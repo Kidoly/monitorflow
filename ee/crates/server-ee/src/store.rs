@@ -3,7 +3,7 @@
 
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use serde::Serialize;
-use sqlx::{PgExecutor, PgPool};
+use sqlx::PgExecutor;
 
 use crate::license::{License, LicenseError, Verifier};
 
@@ -91,9 +91,9 @@ pub fn today() -> NaiveDate {
     Utc::now().date_naive()
 }
 
-pub async fn read(pool: &PgPool) -> Result<Option<Installed>, sqlx::Error> {
+pub async fn read(db: impl PgExecutor<'_>) -> Result<Option<Installed>, sqlx::Error> {
     sqlx::query_as("SELECT text, installed_at, installed_by FROM license")
-        .fetch_optional(pool)
+        .fetch_optional(db)
         .await
 }
 
