@@ -29,7 +29,7 @@ use sqlx::PgExecutor;
 use uuid::Uuid;
 
 use super::access::{authorize, Access, Scope};
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::{self, CurrentUser};
 use super::roles::{Role, RoleGrant};
 use super::sensors::{body, parse_id};
@@ -621,24 +621,20 @@ async fn record(
     action: &str,
     key: &KeyView,
 ) -> Result<(), sqlx::Error> {
-    let actor_id = user.id.to_string();
     let target_id = key.id.to_string();
-    audit::record(
+    audit::by_user(
         db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor_id,
-            action,
-            target: Some(("api_key", &target_id)),
-            details: json!({
-                "name": key.name,
-                "role": key.role,
-                "customer_id": key.customer_id,
-                "site_id": key.site_id,
-                "areas": key.areas,
-                "expires_at": key.expires_at,
-            }),
-        },
+        user.id,
+        action,
+        Some(("api_key", &target_id)),
+        json!({
+            "name": key.name,
+            "role": key.role,
+            "customer_id": key.customer_id,
+            "site_id": key.site_id,
+            "areas": key.areas,
+            "expires_at": key.expires_at,
+        }),
     )
     .await
 }

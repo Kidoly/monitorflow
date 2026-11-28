@@ -23,7 +23,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 pub(super) use super::access::require_global_admin;
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::sensors::body;
 use super::servers::page_limit;
@@ -366,15 +366,12 @@ pub async fn start(
     {
         tracing::warn!(%error, %id, "could not record the update request in the history");
     }
-    audit::record(
+    audit::by_user(
         &state.pool,
-        Event {
-            actor_kind: "user",
-            actor_id: &user.id.to_string(),
-            action: "server.update",
-            target: None,
-            details: json!({ "request_id": id, "from": current.to_string(), "to": target.to_string() }),
-        },
+        user.id,
+        "server.update",
+        None,
+        json!({ "request_id": id, "from": current.to_string(), "to": target.to_string() }),
     )
     .await?;
     tracing::info!(%id, from = %current, to = %target, by = %user.username, "server update requested");

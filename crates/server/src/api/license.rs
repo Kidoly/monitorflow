@@ -78,7 +78,7 @@ pub async fn install(
     user: CurrentUser,
     Json(request): Json<InstallRequest>,
 ) -> Result<Json<LicenseView>, ApiError> {
-    use super::audit::{self, Event};
+    use super::audit;
     use serde_json::json;
 
     require_global_admin(&user)?;
@@ -91,21 +91,18 @@ pub async fn install(
     )
     .await?
     .map_err(|e| ApiError::Invalid(capitalised(&e.to_string())))?;
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &user.id.to_string(),
-            action: "license.install",
-            target: Some(("license", &license.id.to_string())),
-            details: json!({
-                "customer": license.customer,
-                "tier": license.tier,
-                "managed_servers": license.managed_servers,
-                "server_instances": license.server_instances,
-                "expires": license.expires,
-            }),
-        },
+        user.id,
+        "license.install",
+        Some(("license", &license.id.to_string())),
+        json!({
+            "customer": license.customer,
+            "tier": license.tier,
+            "managed_servers": license.managed_servers,
+            "server_instances": license.server_instances,
+            "expires": license.expires,
+        }),
     )
     .await?;
     tx.commit().await?;
@@ -132,7 +129,7 @@ pub async fn remove(
     State(state): State<ApiState>,
     user: CurrentUser,
 ) -> Result<StatusCode, ApiError> {
-    use super::audit::{self, Event};
+    use super::audit;
     use serde_json::json;
 
     require_global_admin(&user)?;
@@ -146,15 +143,12 @@ pub async fn remove(
         return Err(ApiError::NotFound);
     }
     let id = before.license.as_ref().map(|l| l.id.to_string());
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &user.id.to_string(),
-            action: "license.remove",
-            target: id.as_deref().map(|id| ("license", id)),
-            details: json!({ "customer": before.license.map(|l| l.customer) }),
-        },
+        user.id,
+        "license.remove",
+        id.as_deref().map(|id| ("license", id)),
+        json!({ "customer": before.license.map(|l| l.customer) }),
     )
     .await?;
     tx.commit().await?;
@@ -176,22 +170,19 @@ pub async fn remove_server(
     user: CurrentUser,
     axum::extract::Path(name): axum::extract::Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    use super::audit::{self, Event};
+    use super::audit;
 
     require_global_admin(&user)?;
     let mut tx = state.pool.begin().await?;
     if !crate::edition::admission::remove(&mut tx, &name).await? {
         return Err(ApiError::NotFound);
     }
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &user.id.to_string(),
-            action: "server_instance.remove",
-            target: Some(("server_instance", &name)),
-            details: serde_json::json!({ "name": name }),
-        },
+        user.id,
+        "server_instance.remove",
+        Some(("server_instance", &name)),
+        serde_json::json!({ "name": name }),
     )
     .await?;
     tx.commit().await?;

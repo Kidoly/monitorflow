@@ -23,7 +23,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::access::require_global_admin;
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::{self, CurrentUser, Me};
 use super::one_time::OneTimeToken;
 use super::sensors::{body, parse_id};
@@ -282,19 +282,8 @@ async fn record(
     target: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = actor.id.to_string();
     let target = target.to_string();
-    audit::record(
-        tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("user", &target)),
-            details,
-        },
-    )
-    .await
+    audit::by_user(tx, actor.id, action, Some(("user", &target)), details).await
 }
 
 /// The grant's scope, checking that its customer or site exists.
@@ -735,22 +724,11 @@ pub async fn use_link(
         .execute(&mut *tx)
         .await?;
     let session = session::create(&mut *tx, id, &state.settings).await?;
-    let actor = id.to_string();
     for (action, details) in [
         ("user.password_set", json!({ "via": "link" })),
         ("auth.login", json!({ "via": "link" })),
     ] {
-        audit::record(
-            &mut *tx,
-            Event {
-                actor_kind: "user",
-                actor_id: &actor,
-                action,
-                target: None,
-                details,
-            },
-        )
-        .await?;
+        audit::by_user(&mut *tx, id, action, None, details).await?;
     }
     tx.commit().await?;
     tracing::info!(user = %id, "password set from a link");

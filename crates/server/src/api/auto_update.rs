@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::auto_update_versions;
 use super::sensors::body;
@@ -533,16 +533,12 @@ pub async fn set_settings(
     .bind(new.failure_threshold)
     .execute(&mut *tx)
     .await?;
-    let actor = user.id.to_string();
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "settings.auto_update",
-            target: Some(("settings", "auto_update")),
-            details: json!({ "old": old, "new": new }),
-        },
+        user.id,
+        "settings.auto_update",
+        Some(("settings", "auto_update")),
+        json!({ "old": old, "new": new }),
     )
     .await?;
     tx.commit().await?;
@@ -561,16 +557,12 @@ pub async fn resume(
     let Some(rollout) = Rollout::resume(&mut tx, kind, &version).await? else {
         return Err(ApiError::Conflict("this rollout is not halted".into()));
     };
-    let actor = user.id.to_string();
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "auto_update.resume",
-            target: Some(("release", &version)),
-            details: json!({ "kind": kind.as_str(), "version": version }),
-        },
+        user.id,
+        "auto_update.resume",
+        Some(("release", &version)),
+        json!({ "kind": kind.as_str(), "version": version }),
     )
     .await?;
     tx.commit().await?;

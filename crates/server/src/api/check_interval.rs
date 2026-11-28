@@ -11,7 +11,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::access::authorize;
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::sensors::{body, check_interval, parse_id};
 use super::{ApiError, ApiState};
@@ -56,19 +56,15 @@ pub async fn site(
         .bind(value)
         .execute(&mut *tx)
         .await?;
-    let actor = user.id.to_string();
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "site.check_interval",
-            target: Some(("site", &id.to_string())),
-            details: json!({
-                "before": before.and_then(|s| s.1),
-                "after": value,
-            }),
-        },
+        user.id,
+        "site.check_interval",
+        Some(("site", &id.to_string())),
+        json!({
+            "before": before.and_then(|s| s.1),
+            "after": value,
+        }),
     )
     .await?;
     tx.commit().await?;

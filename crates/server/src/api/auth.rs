@@ -352,18 +352,7 @@ pub async fn login(
             let mut tx = state.pool.begin().await?;
             session::prune(&mut *tx, &state.settings).await?;
             let token = session::create(&mut *tx, user, &state.settings).await?;
-            let actor_id = user.to_string();
-            audit::record(
-                &mut *tx,
-                Event {
-                    actor_kind: "user",
-                    actor_id: &actor_id,
-                    action: "auth.login",
-                    target: None,
-                    details: json!({}),
-                },
-            )
-            .await?;
+            audit::by_user(&mut *tx, user, "auth.login", None, json!({})).await?;
             tx.commit().await?;
             tracing::info!(%user, "login succeeded");
             token
@@ -407,18 +396,7 @@ pub async fn logout(
     if let Some(token) = &user.session {
         session::revoke(&mut *tx, token).await?;
     }
-    let actor_id = user.id.to_string();
-    audit::record(
-        &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor_id,
-            action: "auth.logout",
-            target: None,
-            details: json!({}),
-        },
-    )
-    .await?;
+    audit::by_user(&mut *tx, user.id, "auth.logout", None, json!({})).await?;
     tx.commit().await?;
     let cookie = session::clear_cookie(&state.settings);
     Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())

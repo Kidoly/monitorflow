@@ -17,7 +17,7 @@ use serde_json::json;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::server_update::{alive, read_state, require_global_admin, INBOX};
 use super::{is_missing_file, ApiError, ApiState};
@@ -131,15 +131,12 @@ pub async fn start(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .map_err(|e| ApiError::Internal(format!("writing the backup request: {e}")))?;
-    audit::record(
+    audit::by_user(
         &state.pool,
-        Event {
-            actor_kind: "user",
-            actor_id: &user.id.to_string(),
-            action: "server.backup",
-            target: None,
-            details: json!({ "request_id": id }),
-        },
+        user.id,
+        "server.backup",
+        None,
+        json!({ "request_id": id }),
     )
     .await?;
     tracing::info!(%id, by = %user.username, "backup requested");
@@ -179,15 +176,12 @@ pub async fn download(
         }
         _ => return Err(ApiError::NotFound),
     }
-    audit::record(
+    audit::by_user(
         &state.pool,
-        Event {
-            actor_kind: "user",
-            actor_id: &user.id.to_string(),
-            action: "server.backup.download",
-            target: None,
-            details: json!({ "file": name }),
-        },
+        user.id,
+        "server.backup.download",
+        None,
+        json!({ "file": name }),
     )
     .await?;
     tracing::info!(file = %name, by = %user.username, "backup downloaded");

@@ -242,16 +242,12 @@ pub(super) async fn open_session(
     let mut tx = state.pool.begin().await?;
     session::prune(&mut *tx, &state.settings).await?;
     let token = session::create(&mut *tx, user, &state.settings).await?;
-    let actor = user.to_string();
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "auth.login",
-            target: None,
-            details: json!({ "via": provider.settings.kind().as_str(), "provider": provider.id }),
-        },
+        user,
+        "auth.login",
+        None,
+        json!({ "via": provider.settings.kind().as_str(), "provider": provider.id }),
     )
     .await?;
     tx.commit().await?;

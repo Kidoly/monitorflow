@@ -14,7 +14,7 @@ use serde_json::json;
 use sqlx::PgExecutor;
 
 use super::access::{require_global_admin, Scope};
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::sensors::body;
 use super::tokens::EnrollmentSettings;
@@ -186,16 +186,12 @@ pub async fn set(
     .bind(&address)
     .execute(&mut *tx)
     .await?;
-    let actor = user.id.to_string();
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "settings.public_address",
-            target: Some(("settings", "public_address")),
-            details: json!({ "old": old, "new": address }),
-        },
+        user.id,
+        "settings.public_address",
+        Some(("settings", "public_address")),
+        json!({ "old": old, "new": address }),
     )
     .await?;
     tx.commit().await?;

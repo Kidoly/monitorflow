@@ -16,7 +16,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::access::require_global_admin;
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::sensors::{body, parse_id};
 use super::users::GrantScope;
@@ -373,17 +373,13 @@ async fn record(
     target: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
     let target = target.to_string();
-    audit::record(
+    audit::by_user(
         db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("identity_provider", &target)),
-            details,
-        },
+        user.id,
+        action,
+        Some(("identity_provider", &target)),
+        details,
     )
     .await
 }

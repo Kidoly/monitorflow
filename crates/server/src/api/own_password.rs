@@ -14,7 +14,7 @@ use monitorflow_common::redact::Secret;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::client_addr::Peer;
 use super::users::{self, CreateUserError};
@@ -86,7 +86,6 @@ pub async fn change(
     .await
     .map_err(|e| ApiError::Internal(format!("password verification task: {e}")))?;
 
-    let actor_id = user.id.to_string();
     if !matches {
         let mut details = json!({ "reason": "bad_password" });
         if let Some(limit) = state.login_limits.failed(&attempt) {
@@ -94,15 +93,12 @@ pub async fn change(
             details["source"] = json!(source.to_string());
             tracing::warn!(%source, limit = limit.as_str(), "too many wrong current passwords");
         }
-        audit::record(
+        audit::by_user(
             &state.pool,
-            Event {
-                actor_kind: "user",
-                actor_id: &actor_id,
-                action: "user.password_change_failed",
-                target: None,
-                details,
-            },
+            user.id,
+            "user.password_change_failed",
+            None,
+            details,
         )
         .await?;
         tracing::info!(user = %user.id, "password change refused: wrong current password");
@@ -125,15 +121,12 @@ pub async fn change(
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor_id,
-            action: "user.password_set",
-            target: None,
-            details: json!({ "via": "self", "sessions_ended": ended }),
-        },
+        user.id,
+        "user.password_set",
+        None,
+        json!({ "via": "self", "sessions_ended": ended }),
     )
     .await?;
     tx.commit().await?;

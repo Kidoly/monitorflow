@@ -14,7 +14,7 @@ use serde_json::json;
 use sqlx::PgExecutor;
 
 use super::access::Scope;
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::sensors::body;
 use super::server_update::require_global_admin;
@@ -226,20 +226,10 @@ pub async fn set_agent_install(
     .bind(&custom_url)
     .execute(&mut *tx)
     .await?;
-    let actor = user.id.to_string();
-    audit::record(
-        &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "settings.agent_install",
-            target: Some(("settings", "agent_install")),
-            details: json!({
-                "old": { "source": old.agent_install_source, "custom_url": old.agent_install_custom_url },
-                "new": { "source": request.source, "custom_url": custom_url },
-            }),
-        },
-    )
+    audit::by_user(&mut *tx, user.id, "settings.agent_install", Some(("settings", "agent_install")), json!({
+            "old": { "source": old.agent_install_source, "custom_url": old.agent_install_custom_url },
+            "new": { "source": request.source, "custom_url": custom_url },
+        }))
     .await?;
     tx.commit().await?;
     tracing::info!(user = %user.id, source = request.source.as_str(), "changed the default agent install source");
