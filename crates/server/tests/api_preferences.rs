@@ -18,17 +18,8 @@ use uuid::Uuid;
 const PASSWORD: &str = "correct horse battery";
 const URI: &str = "/api/me/preferences";
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod shared;
 
 fn app(pool: &PgPool) -> Router {
     monitorflow_server::secrets::install_for_tests();

@@ -27,17 +27,8 @@ const WINDOW: Duration = Duration::from_secs(600);
 /// file take turns.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::const_new(());
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod shared;
 
 /// One server, so its limits last across requests: 3 wrong attempts per
 /// source and 5 per account.
