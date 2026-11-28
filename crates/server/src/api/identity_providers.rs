@@ -588,22 +588,7 @@ async fn checked_mapping(db: &mut PgConnection, view: MappingView) -> Result<Map
     let scope = GrantScope::from_columns(view.customer_id, view.site_id).ok_or_else(|| {
         ApiError::Invalid("A role applies to a customer or a site, not both.".into())
     })?;
-    let exists: bool = match scope {
-        GrantScope::Global => true,
-        GrantScope::Customer(id) => {
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)")
-                .bind(id)
-                .fetch_one(&mut *db)
-                .await?
-        }
-        GrantScope::Site(id) => {
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sites WHERE id = $1)")
-                .bind(id)
-                .fetch_one(&mut *db)
-                .await?
-        }
-    };
-    if !exists {
+    if !scope.exists(&mut *db).await? {
         return Err(ApiError::Invalid(
             "This customer or site does not exist.".into(),
         ));

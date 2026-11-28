@@ -347,12 +347,7 @@ pub async fn start(
         requested_by: user.username.clone(),
         requested_at: Utc::now(),
     };
-    let bytes = serde_json::to_vec(&file).expect("a request serializes");
-    let inbox = dir.join(INBOX);
-    tokio::task::spawn_blocking(move || write_request(&inbox, &bytes))
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?
-        .map_err(|e| ApiError::Internal(format!("writing the update request: {e}")))?;
+    send_to_updater(&dir, REQUEST_FILE, &file, "update request").await?;
     // The request is out: a failure here only leaves the history to the
     // updater's run.
     if let Err(error) = server_history::requested(
@@ -432,8 +427,20 @@ pub async fn history(
     Ok(Json(History { updates }))
 }
 
-fn write_request(inbox: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    write_atomic(inbox, REQUEST_FILE, bytes, 0o600)
+/// Leaves `request` as `file` in the inbox of the updater whose directory
+/// is `dir`; `what` names it in the error.
+pub(super) async fn send_to_updater<T: Serialize>(
+    dir: &Path,
+    file: &'static str,
+    request: &T,
+    what: &'static str,
+) -> Result<(), ApiError> {
+    let bytes = serde_json::to_vec(request).expect("a request serializes");
+    let inbox = dir.join(INBOX);
+    tokio::task::spawn_blocking(move || write_atomic(&inbox, file, &bytes, 0o600))
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .map_err(|e| ApiError::Internal(format!("writing the {what}: {e}")))
 }
 
 #[cfg(test)]

@@ -291,22 +291,7 @@ async fn scope_of(db: &mut PgConnection, grant: &GrantRequest) -> Result<GrantSc
     let scope = GrantScope::from_columns(grant.customer_id, grant.site_id).ok_or_else(|| {
         ApiError::Invalid("a role applies to a customer or a site, not both".into())
     })?;
-    let exists: bool = match scope {
-        GrantScope::Global => true,
-        GrantScope::Customer(id) => {
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)")
-                .bind(id)
-                .fetch_one(&mut *db)
-                .await?
-        }
-        GrantScope::Site(id) => {
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sites WHERE id = $1)")
-                .bind(id)
-                .fetch_one(&mut *db)
-                .await?
-        }
-    };
-    if !exists {
+    if !scope.exists(&mut *db).await? {
         return Err(ApiError::Invalid(
             "this customer or site does not exist".into(),
         ));
@@ -538,20 +523,7 @@ pub async fn grant(
     )
     .await?;
     let scope = scope_of(&mut tx, &request).await?;
-    let (customer_id, site_id) = scope.columns();
-    let added = sqlx::query(
-        "INSERT INTO user_roles (user_id, role, customer_id, site_id) VALUES ($1, $2, $3, $4)
-         ON CONFLICT ON CONSTRAINT user_roles_key DO NOTHING",
-    )
-    .bind(view.id)
-    .bind(request.role.as_str())
-    .bind(customer_id)
-    .bind(site_id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        == 1;
-    if added {
+    if users::insert_grant(&mut tx, view.id, request.role, scope).await? {
         record(
             &mut tx,
             &user,
