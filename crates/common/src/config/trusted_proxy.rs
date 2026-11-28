@@ -35,7 +35,8 @@ impl TrustedProxy {
 }
 
 fn same_prefix(a: u128, b: u128, bits: u8, prefix: u8) -> bool {
-    let shift = u32::from(bits - prefix);
+    // A prefix past the width matches the address alone, never more.
+    let shift = u32::from(bits.saturating_sub(prefix));
     a.checked_shr(shift).unwrap_or(0) == b.checked_shr(shift).unwrap_or(0)
 }
 
@@ -52,7 +53,16 @@ impl FromStr for TrustedProxy {
             if prefix > bits {
                 return Err(wrong());
             }
-            return Ok(Self::Network(addr.to_canonical(), prefix));
+            // An IPv4-mapped network is the IPv4 network it maps, and its
+            // prefix counts the 96 bits of the mapping: kept as written, a
+            // /104 checked as an IPv4 prefix would contain every address.
+            return match (addr, addr.to_canonical()) {
+                (IpAddr::V6(_), v4 @ IpAddr::V4(_)) => match prefix.checked_sub(96) {
+                    Some(prefix) => Ok(Self::Network(v4, prefix)),
+                    None => Err(wrong()),
+                },
+                _ => Ok(Self::Network(addr, prefix)),
+            };
         }
         if let Ok(addr) = s.parse::<IpAddr>() {
             let addr = addr.to_canonical();
@@ -142,5 +152,23 @@ mod tests {
         assert!(v6.contains(ip("fd12::1")));
         assert!(!v6.contains(ip("fe80::1")));
         assert!(!TrustedProxy::Host("web".into()).contains(ip("127.0.0.1")));
+    }
+
+    #[test]
+    fn a_mapped_network_is_the_ipv4_network_it_maps() {
+        // 10.0.0.0/8 written as an IPv4-mapped IPv6 network: its prefix
+        // counts the 96 bits of the mapping.
+        let net: TrustedProxy = "::ffff:10.0.0.0/104".parse().unwrap();
+        assert_eq!(net, TrustedProxy::Network(ip("10.0.0.0"), 8));
+        assert!(net.contains(ip("10.1.2.3")));
+        assert!(!net.contains(ip("198.51.100.1")));
+        assert!(!net.contains(ip("::ffff:198.51.100.1")));
+        // Shorter than the mapping, it would cover IPv6 addresses no
+        // client of an IPv4 socket has: refused rather than guessed.
+        assert!("::ffff:0:0/95".parse::<TrustedProxy>().is_err());
+        assert_eq!(
+            "::ffff:0:0/96".parse::<TrustedProxy>().unwrap(),
+            TrustedProxy::Network(ip("0.0.0.0"), 0)
+        );
     }
 }
