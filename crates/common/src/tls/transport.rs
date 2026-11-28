@@ -26,6 +26,7 @@ use tower::Service;
 
 use super::TlsError;
 use crate::grpc_url::{GrpcUrl, DEFAULT_GRPC_PORT};
+use crate::limit::{Limited, Limits, Slots};
 
 /// Default for TCP connect and TLS handshake timeouts, both sides.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -41,6 +42,10 @@ pub struct AcceptOptions {
     pub max_handshakes: usize,
     /// A client that does not finish its handshake in time is dropped.
     pub handshake_timeout: Duration,
+    /// Connections open at once and how long one may stay silent, once
+    /// handshaken: none by default, for listeners whose clients
+    /// authenticate; a listener anyone can reach needs both.
+    pub connections: Limits,
 }
 
 impl Default for AcceptOptions {
@@ -48,6 +53,7 @@ impl Default for AcceptOptions {
         Self {
             max_handshakes: 1024,
             handshake_timeout: DEFAULT_TIMEOUT,
+            connections: Limits::NONE,
         }
     }
 }
@@ -57,7 +63,8 @@ impl Default for AcceptOptions {
 ///
 /// Handshakes run concurrently, up to `options.max_handshakes`, so a slow
 /// client cannot stall the others and a flood of idle connections cannot
-/// exhaust file descriptors. Each handshake uses the config current in
+/// exhaust file descriptors; `options.connections` bounds the connections
+/// once handshaken. Each handshake uses the config current in
 /// `config` at accept time: send a new one (for example with a fresh CRL) to
 /// apply it to new connections. For a fixed config, pass the receiver of
 /// `watch::channel(config)`.
@@ -65,11 +72,16 @@ pub fn incoming(
     listener: TcpListener,
     config: watch::Receiver<Arc<ServerConfig>>,
     options: AcceptOptions,
-) -> ReceiverStream<Result<server::TlsStream<TcpStream>, io::Error>> {
+) -> ReceiverStream<Result<Limited<server::TlsStream<TcpStream>>, io::Error>> {
     let (tx, rx) = mpsc::channel(BACKLOG);
     let slots = Arc::new(Semaphore::new(options.max_handshakes.max(1)));
+    let connections = Slots::new(options.connections);
     tokio::spawn(async move {
         loop {
+            let connection = tokio::select! {
+                _ = tx.closed() => return,
+                slot = connections.acquire() => slot,
+            };
             let permit = tokio::select! {
                 _ = tx.closed() => return,
                 permit = slots.clone().acquire_owned() => match permit {
@@ -99,7 +111,7 @@ pub fn incoming(
                 // trigger, so they stay at debug.
                 match handshake {
                     Ok(Ok(tls)) => {
-                        let _ = tx.send(Ok(tls)).await;
+                        let _ = tx.send(Ok(connection.hold(tls))).await;
                     }
                     Ok(Err(error)) => tracing::debug!(%addr, %error, "TLS handshake rejected"),
                     Err(_) => tracing::debug!(%addr, "TLS handshake timed out"),

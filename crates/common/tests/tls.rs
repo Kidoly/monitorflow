@@ -231,6 +231,7 @@ async fn concurrent_handshakes_are_bounded() {
             options: AcceptOptions {
                 max_handshakes: 2,
                 handshake_timeout: Duration::from_secs(60),
+                ..AcceptOptions::default()
             },
             ..Serve::default()
         })
@@ -249,6 +250,61 @@ async fn concurrent_handshakes_are_bounded() {
     drop(idle);
     let id = who_am_i(&url, config).await;
     assert_eq!(id.unwrap(), "monitorflow://agent/agent-7");
+}
+
+/// Opens a TLS connection to `url` that sends nothing more, and returns
+/// how long the server keeps it.
+async fn silent_connection_lifetime(url: &str, config: Arc<ClientConfig>) -> Option<Duration> {
+    use tokio::io::AsyncReadExt;
+    let addr = url.trim_start_matches("https://");
+    let tcp = TcpStream::connect(addr).await.unwrap();
+    let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
+    let mut tls = tokio_rustls::TlsConnector::from(config)
+        .connect(name, tcp)
+        .await
+        .unwrap();
+    let started = Instant::now();
+    let mut buf = [0u8; 1024];
+    // The server's HTTP/2 settings come first; then nothing until it closes.
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Ok(n) = tls.read(&mut buf).await {
+            if n == 0 {
+                break;
+            }
+        }
+    })
+    .await;
+    closed.ok().map(|()| started.elapsed())
+}
+
+#[tokio::test]
+async fn silent_connections_are_closed_and_bounded_when_asked() {
+    use monitorflow_common::limit::Limits;
+
+    let pki = Pki::new();
+    let limits = Limits {
+        max_connections: 1,
+        idle_timeout: Some(Duration::from_millis(300)),
+    };
+    let url = pki
+        .serve(Serve {
+            options: AcceptOptions {
+                connections: limits,
+                ..AcceptOptions::default()
+            },
+            ..Serve::default()
+        })
+        .await;
+    let config = pki.client(&pki.ca.client("agent-7", 10));
+    let kept = silent_connection_lifetime(&url, config.clone()).await;
+    assert!(kept.is_some(), "a silent connection is closed");
+    // The one slot is free again.
+    let id = who_am_i(&url, config.clone()).await;
+    assert_eq!(id.unwrap(), "monitorflow://agent/agent-7");
+
+    // By default a silent connection stays: its peer authenticated.
+    let open = pki.serve(Serve::default()).await;
+    assert_eq!(silent_connection_lifetime(&open, config).await, None);
 }
 
 #[tokio::test]

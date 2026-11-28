@@ -5,6 +5,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use monitorflow_common::limit::Limits;
 use monitorflow_common::proto::v1::enroll_service_server::{EnrollService, EnrollServiceServer};
 use monitorflow_common::proto::v1::{EnrollRequest, EnrollResponse};
 use monitorflow_common::tls::{self, AcceptOptions, EnrollmentToken, PeerIdentity, PeerRole};
@@ -27,6 +28,13 @@ use crate::renew;
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const MAX_HANDSHAKES: usize = 64;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Anyone can open a connection here and, past the TLS handshake, keep
+/// it: at most this many at once, closed after a minute without traffic,
+/// so they cannot take every file descriptor of the server.
+const CONNECTIONS: Limits = Limits {
+    max_connections: 512,
+    idle_timeout: Some(Duration::from_secs(60)),
+};
 const MAX_CONCURRENT_PER_CONNECTION: usize = 4;
 
 /// Why an enrollment failed. Callers only ever see the generic statuses of
@@ -480,6 +488,7 @@ pub async fn serve_following(
 ) -> Result<(), tonic::transport::Error> {
     let options = AcceptOptions {
         max_handshakes: MAX_HANDSHAKES,
+        connections: CONNECTIONS,
         ..AcceptOptions::default()
     };
     Server::builder()
