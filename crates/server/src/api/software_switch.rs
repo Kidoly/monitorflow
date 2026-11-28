@@ -22,13 +22,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::access::authorize;
-use super::audit::{self, Event};
+use super::ai_commands::{authorize_site_admin, last_of_kind, replace_queued};
 use super::auth::CurrentUser;
-use super::commands::{parameters, CommandDetail};
+use super::commands::CommandDetail;
 use super::sensors::{body, parse_id};
-use super::{ApiError, ApiState, Role};
-use crate::commands::{CommandStore, NewCommand, State as CommandState};
+use super::{ApiError, ApiState};
+use crate::commands::{NewCommand, State as CommandState};
 
 /// How long an "off" waits for an offline server.
 pub const OFF_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -127,25 +126,13 @@ pub async fn server(
     .bind(id)
     .fetch_optional(&state.pool)
     .await?;
-    let site = authorize(&user, host.as_ref().map(|h| h.site_id), false)?;
-    if !user.sites_with(Role::Administrator).contains(site) {
-        return Err(ApiError::Forbidden);
-    }
+    authorize_site_admin(&user, host.as_ref().map(|h| h.site_id))?;
     let host = host.ok_or(ApiError::NotFound)?;
     let SwitchRequest { on } = body(request)?;
     if let Some(refusal) = host.refusal(on) {
         return Err(ApiError::Conflict(refusal));
     }
     let mut tx = state.pool.begin().await?;
-    sqlx::query(
-        "UPDATE commands SET state = 'cancelled', finished_at = now(),
-                error = 'replaced by a newer request'
-         WHERE server_id = $1 AND kind = $2 AND state = 'queued'",
-    )
-    .bind(host.id)
-    .bind(command::SOFTWARE_OFF)
-    .execute(&mut *tx)
-    .await?;
     let new = NewCommand {
         server_id: host.id,
         kind: command::SOFTWARE_OFF.to_owned(),
@@ -154,22 +141,13 @@ pub async fn server(
         requested_by: Some(user.id),
         campaign_id: None,
     };
-    let row = CommandStore::enqueue_in(&mut *tx, &new).await?;
-    let actor = user.id.to_string();
-    audit::record(
-        &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "server.software_off",
-            target: Some(("server", &host.id.to_string())),
-            details: json!({
-                "hostname": host.hostname,
-                "peer_id": host.peer_id,
-                "command_id": row.id,
-                "parameters": parameters(&row.kind, &row.payload),
-            }),
-        },
+    let row = replace_queued(
+        &mut tx,
+        &user,
+        &new,
+        (&host.hostname, &host.peer_id),
+        "server.software_off",
+        json!({}),
     )
     .await?;
     tx.commit().await?;
@@ -185,35 +163,15 @@ pub(super) async fn last_change(
     pool: &sqlx::PgPool,
     server_id: Uuid,
 ) -> Result<Option<SoftwareOffChange>, sqlx::Error> {
-    #[allow(clippy::type_complexity)]
-    let row: Option<(
-        Uuid,
-        CommandState,
-        Option<String>,
-        DateTime<Utc>,
-        Option<DateTime<Utc>>,
-        Option<String>,
-    )> = sqlx::query_as(
-        "SELECT c.id, c.state, u.username, c.issued_at, c.finished_at, c.error
-         FROM commands c LEFT JOIN users u ON u.id = c.requested_by
-         WHERE c.server_id = $1 AND c.kind = $2
-         ORDER BY c.issued_at DESC, c.id DESC
-         LIMIT 1",
-    )
-    .bind(server_id)
-    .bind(command::SOFTWARE_OFF)
-    .fetch_optional(pool)
-    .await?;
-    Ok(row.map(
-        |(command_id, state, requested_by, issued_at, finished_at, error)| SoftwareOffChange {
-            command_id,
-            state,
-            requested_by,
-            issued_at,
-            finished_at,
-            error,
-        },
-    ))
+    let row = last_of_kind(pool, server_id, command::SOFTWARE_OFF).await?;
+    Ok(row.map(|row| SoftwareOffChange {
+        command_id: row.id,
+        state: row.state,
+        requested_by: row.username,
+        issued_at: row.issued_at,
+        finished_at: row.finished_at,
+        error: row.error,
+    }))
 }
 
 #[cfg(test)]

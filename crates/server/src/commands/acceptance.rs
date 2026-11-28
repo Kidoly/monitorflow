@@ -180,6 +180,20 @@ pub async fn reported(
     Ok(word.flatten())
 }
 
+/// What `server_id`'s agent last reported for `kind`, with the server's
+/// OS family; `None` for no such server.
+async fn reported_with_os(
+    executor: impl PgExecutor<'_>,
+    server_id: Uuid,
+    kind: &str,
+) -> Result<Option<(Option<String>, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT command_kinds->>$2, os_family FROM servers WHERE id = $1")
+        .bind(server_id)
+        .bind(kind)
+        .fetch_optional(executor)
+        .await
+}
+
 /// The refusal `server_id` last reported for `root_action` commands, if
 /// any. An agent that does not report the kind is not refused here: it
 /// refuses the command itself.
@@ -187,12 +201,7 @@ pub async fn root_refusal(
     executor: impl PgExecutor<'_>,
     server_id: Uuid,
 ) -> Result<Option<RootRefusal>, sqlx::Error> {
-    let row: Option<(Option<String>, String)> = sqlx::query_as(
-        "SELECT command_kinds->>'root_action', os_family FROM servers WHERE id = $1",
-    )
-    .bind(server_id)
-    .fetch_optional(executor)
-    .await?;
+    let row = reported_with_os(executor, server_id, command::ROOT_ACTION).await?;
     Ok(row.and_then(|(word, os_family)| RootRefusal::of(word.as_deref(), &os_family)))
 }
 
@@ -220,11 +229,7 @@ pub async fn script_refusal_of(
     executor: impl PgExecutor<'_>,
     server_id: Uuid,
 ) -> Result<Option<&'static str>, sqlx::Error> {
-    let row: Option<(Option<String>, String)> =
-        sqlx::query_as("SELECT command_kinds->>'run_script', os_family FROM servers WHERE id = $1")
-            .bind(server_id)
-            .fetch_optional(executor)
-            .await?;
+    let row = reported_with_os(executor, server_id, command::RUN_SCRIPT).await?;
     Ok(row.and_then(|(word, os_family)| script_refusal(word.as_deref(), &os_family)))
 }
 
@@ -233,11 +238,7 @@ pub async fn shell_refusal(
     executor: impl PgExecutor<'_>,
     server_id: Uuid,
 ) -> Result<Option<Refusal>, sqlx::Error> {
-    let row: Option<(Option<String>, String)> =
-        sqlx::query_as("SELECT command_kinds->>'shell', os_family FROM servers WHERE id = $1")
-            .bind(server_id)
-            .fetch_optional(executor)
-            .await?;
+    let row = reported_with_os(executor, server_id, command::SHELL).await?;
     Ok(row.and_then(|(word, os_family)| Refusal::of(word.as_deref(), &os_family)))
 }
 
