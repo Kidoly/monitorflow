@@ -177,16 +177,7 @@ pub fn hex(fingerprint: &monitorflow_common::tls::Fingerprint) -> String {
 }
 
 /// Parses [`hex`].
-pub(crate) fn from_hex(hex: &str) -> Option<monitorflow_common::tls::Fingerprint> {
-    if hex.len() != 64 || !hex.is_ascii() {
-        return None;
-    }
-    let mut fingerprint = [0; 32];
-    for (i, byte) in fingerprint.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
-    }
-    Some(fingerprint)
-}
+pub(crate) use monitorflow_common::tls::trust::parse_fingerprint as from_hex;
 
 /// Issues renewed certificates. Cheap to clone.
 #[derive(Clone)]

@@ -275,14 +275,15 @@ impl Forwarder {
     }
 }
 
-/// Agents open streams through the relay, and so do downstream relays,
-/// for themselves or for what is below them (ADR-0028).
-pub fn check_peer(peer: &PeerIdentity) -> Result<(), Status> {
+/// Agents open streams and renew through the relay, and so do downstream
+/// relays, for themselves or for what is below them (ADR-0028); the
+/// server does not `what`.
+pub fn check_peer(peer: &PeerIdentity, what: &str) -> Result<(), Status> {
     match peer.role() {
         PeerRole::Agent | PeerRole::Relay => Ok(()),
-        PeerRole::Server => Err(Status::permission_denied(
-            "role server may not open an agent stream",
-        )),
+        PeerRole::Server => Err(Status::permission_denied(format!(
+            "role server may not {what}"
+        ))),
     }
 }
 
@@ -350,7 +351,7 @@ impl AgentService for Forwarder {
         request: Request<Streaming<Envelope>>,
     ) -> Result<Response<Downstream>, Status> {
         let peer = tls::peer_identity(&request)?;
-        check_peer(&peer).inspect_err(|status| {
+        check_peer(&peer, "open an agent stream").inspect_err(|status| {
             tracing::warn!(%peer, %status, "stream refused");
         })?;
         let received = match peer.role() {
@@ -470,13 +471,16 @@ mod tests {
 
     #[test]
     fn hellos_must_name_the_origin() {
-        assert!(check_peer(&agent("web-01")).is_ok());
+        let stream = "open an agent stream";
+        assert!(check_peer(&agent("web-01"), stream).is_ok());
         let relay = PeerIdentity::new(PeerRole::Relay, "b").unwrap();
-        assert!(check_peer(&relay).is_ok());
+        assert!(check_peer(&relay, stream).is_ok());
         let server = PeerIdentity::new(PeerRole::Server, "x").unwrap();
+        let refused = check_peer(&server, stream).unwrap_err();
+        assert_eq!(refused.code(), Code::PermissionDenied);
         assert_eq!(
-            check_peer(&server).unwrap_err().code(),
-            Code::PermissionDenied
+            refused.message(),
+            "role server may not open an agent stream"
         );
 
         let web01 = agent("web-01");

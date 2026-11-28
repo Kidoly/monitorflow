@@ -26,7 +26,7 @@ use monitorflow_common::via::Via;
 use tokio::sync::watch;
 use tonic::{Request, Response, Status};
 
-use crate::forward::{downstream_status, UPSTREAM_UNAVAILABLE};
+use crate::forward::{check_peer, downstream_status, UPSTREAM_UNAVAILABLE};
 
 /// Largest request accepted, as on the server: a CSR fits in a few KiB.
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
@@ -110,17 +110,6 @@ impl RenewProxy {
     }
 }
 
-/// Agents and downstream relays renew through the relay; the upstream
-/// decides which.
-pub fn check_peer(peer: &PeerIdentity) -> Result<(), Status> {
-    match peer.role() {
-        PeerRole::Agent | PeerRole::Relay => Ok(()),
-        PeerRole::Server => Err(Status::permission_denied(
-            "role server may not renew through a relay",
-        )),
-    }
-}
-
 #[tonic::async_trait]
 impl CertificateService for RenewProxy {
     async fn renew(
@@ -133,7 +122,8 @@ impl CertificateService for RenewProxy {
             .ok_or_else(|| Status::unauthenticated("no client certificate"))?;
         let peer =
             PeerIdentity::from_cert(&leaf).map_err(|e| Status::unauthenticated(e.to_string()))?;
-        check_peer(&peer).inspect_err(|status| {
+        // The upstream decides which agents and relays may renew.
+        check_peer(&peer, "renew through a relay").inspect_err(|status| {
             tracing::warn!(%peer, %status, "renewal refused");
         })?;
         let request = request.into_inner();
@@ -177,13 +167,16 @@ mod tests {
 
     #[test]
     fn agents_and_relays_renew_through_the_relay() {
+        let renew = "renew through a relay";
         for role in [PeerRole::Agent, PeerRole::Relay] {
-            assert!(check_peer(&PeerIdentity::new(role, "x").unwrap()).is_ok());
+            assert!(check_peer(&PeerIdentity::new(role, "x").unwrap(), renew).is_ok());
         }
         let server = PeerIdentity::new(PeerRole::Server, "x").unwrap();
+        let refused = check_peer(&server, renew).unwrap_err();
+        assert_eq!(refused.code(), Code::PermissionDenied);
         assert_eq!(
-            check_peer(&server).unwrap_err().code(),
-            Code::PermissionDenied
+            refused.message(),
+            "role server may not renew through a relay"
         );
     }
 }
