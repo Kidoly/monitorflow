@@ -160,6 +160,30 @@ const OS_FAMILIES: [&str; 4] = ["debian", "rhel", "windows", "linux"];
 const MAX_HOSTNAME: usize = 253;
 const MAX_VERSION: usize = 128;
 
+/// Checks the fields of a Hello that go into the peer's row: its version
+/// for a relay (`relays.relay_version`), and for an agent those of its
+/// `servers` row too.
+fn check_hello(role: PeerRole, hello: &Hello) -> Result<(), HandshakeError> {
+    match role {
+        PeerRole::Agent => check_agent_hello(hello),
+        _ => check_versions(hello),
+    }
+}
+
+/// Versions a peer reports, which pages show: bounded, and the release
+/// on one line (the OS's name is whatever the host says).
+fn check_versions(hello: &Hello) -> Result<(), HandshakeError> {
+    if hello.os_version.len() > MAX_VERSION
+        || hello.agent_version.len() > MAX_VERSION
+        || hello.agent_version.chars().any(char::is_control)
+    {
+        return Err(HandshakeError::BadHello(format!(
+            "os_version and agent_version must be at most {MAX_VERSION} bytes, agent_version on one line"
+        )));
+    }
+    Ok(())
+}
+
 /// Checks the fields of an agent's Hello that go into its `servers` row.
 fn check_agent_hello(hello: &Hello) -> Result<(), HandshakeError> {
     let bad = |why: String| Err(HandshakeError::BadHello(why));
@@ -178,12 +202,7 @@ fn check_agent_hello(hello: &Hello) -> Result<(), HandshakeError> {
     if hello.hostname.chars().any(char::is_control) {
         return bad("hostname must not contain control characters".into());
     }
-    if hello.os_version.len() > MAX_VERSION || hello.agent_version.len() > MAX_VERSION {
-        return bad(format!(
-            "os_version and agent_version must be at most {MAX_VERSION} bytes"
-        ));
-    }
-    Ok(())
+    check_versions(hello)
 }
 
 /// The `AgentService` implementation of the central server.
@@ -345,9 +364,7 @@ impl AgentStreamService {
             via_relay: via_relay.as_deref(),
             role,
         };
-        if accepted.role() == PeerRole::Agent {
-            check_agent_hello(&hello)?;
-        }
+        check_hello(accepted.role(), &hello)?;
         let site = self.inventory.hello(accepted).await?;
         let sensor_config = match (&self.sensor_configs, accepted.role()) {
             (Some(configs), PeerRole::Agent) => configs
@@ -1168,6 +1185,21 @@ mod tests {
             ..agent_hello("debian", "web-01")
         };
         assert!(check_agent_hello(&long).is_err());
+    }
+
+    #[test]
+    fn a_relay_reports_a_bounded_version_on_one_line() {
+        let relay = |version: String| Hello {
+            agent_id: "relay-1".into(),
+            agent_version: version,
+            ..Hello::default()
+        };
+        // A relay has no OS fields of its own.
+        assert!(check_hello(PeerRole::Relay, &relay("0.13.0".into())).is_ok());
+        for bad in ["x".repeat(MAX_VERSION + 1), "0.13.0\nrelay-2".into()] {
+            let error = check_hello(PeerRole::Relay, &relay(bad)).unwrap_err();
+            assert_eq!(Status::from(error).code(), tonic::Code::InvalidArgument);
+        }
     }
 
     #[test]
