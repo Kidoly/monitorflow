@@ -6,14 +6,12 @@ use std::borrow::Cow;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::Router;
 use monitorflow_common::redact::Secret;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::customers::{self, TenancyError};
 use monitorflow_server::api::users::{self, GrantScope};
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
+use monitorflow_server::api::Role;
 use monitorflow_server::db;
-use monitorflow_server::grpc::Registry;
 use serde_json::{json, Value};
 use sqlx::migrate::Migrator;
 use sqlx::PgPool;
@@ -27,13 +25,7 @@ const DEFAULT_CUSTOMER: Uuid = Uuid::from_u128(1);
 #[macro_use]
 mod shared;
 
-fn app(pool: &PgPool) -> Router {
-    api::router(ApiState::new(
-        pool.clone(),
-        Registry::default(),
-        ApiSettings::default(),
-    ))
-}
+use shared::router as app;
 
 async fn send(pool: &PgPool, request: Request<Body>) -> (StatusCode, Value, Option<String>) {
     let response = app(pool).oneshot(request).await.unwrap();

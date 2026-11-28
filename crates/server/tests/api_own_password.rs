@@ -9,8 +9,7 @@ use axum::Router;
 use monitorflow_common::redact::Secret;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::own_password::{UNCHANGED, WRONG_CURRENT};
-use monitorflow_server::api::{users, v1, ApiSettings, ApiState, Role};
-use monitorflow_server::grpc::Registry;
+use monitorflow_server::api::{users, Role};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -23,15 +22,7 @@ const URI: &str = "/api/me/password";
 #[macro_use]
 mod shared;
 
-/// One app per test: the sign-in limits live in its state.
-fn app(pool: &PgPool) -> Router {
-    monitorflow_server::secrets::install_for_tests();
-    v1::app(ApiState::new(
-        pool.clone(),
-        Registry::default(),
-        ApiSettings::default(),
-    ))
-}
+use shared::app;
 
 #[derive(Default)]
 struct Call<'a> {

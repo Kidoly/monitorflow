@@ -4,11 +4,9 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::Router;
 use monitorflow_common::redact::Secret;
 use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::{self, users, ApiSettings, ApiState, Role};
-use monitorflow_server::grpc::Registry;
+use monitorflow_server::api::{users, Role};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -19,13 +17,7 @@ const PASSWORD: &str = "correct horse battery";
 #[macro_use]
 mod shared;
 
-fn app(pool: &PgPool) -> Router {
-    api::router(ApiState::new(
-        pool.clone(),
-        Registry::default(),
-        ApiSettings::default(),
-    ))
-}
+use shared::router as app;
 
 /// `(status, set-cookie, body)` of one request, with `cookie` if any.
 async fn send(
