@@ -207,6 +207,22 @@ enum Reach {
     Site(Uuid, Uuid),
 }
 
+/// The reach of a key stored with `customer` and `site`, `site_customer`
+/// being the customer of `site`. `None` for a site whose customer is not
+/// known: such a key reaches nothing, rather than everything.
+fn reach_of(
+    customer: Option<Uuid>,
+    site: Option<Uuid>,
+    site_customer: Option<Uuid>,
+) -> Option<Reach> {
+    match (customer, site, site_customer) {
+        (Some(c), None, _) => Some(Reach::Customer(c)),
+        (None, Some(s), Some(c)) => Some(Reach::Site(s, c)),
+        (None, None, _) => Some(Reach::All),
+        _ => None,
+    }
+}
+
 /// The maker's `grants` that fall within `reach`, each role lowered to
 /// `cap`. `customer_of` gives the customer of a site.
 fn narrow(
@@ -297,11 +313,8 @@ pub(super) async fn authenticate(parts: &Parts, state: &ApiState) -> Result<Curr
         .role
         .parse()
         .map_err(|e: String| ApiError::Internal(e))?;
-    let reach = match (row.customer_id, row.site_id, row.site_customer) {
-        (Some(c), _, _) => Reach::Customer(c),
-        (None, Some(s), Some(c)) => Reach::Site(s, c),
-        _ => Reach::All,
-    };
+    let reach =
+        reach_of(row.customer_id, row.site_id, row.site_customer).ok_or(ApiError::Unauthorized)?;
     let maker = auth::load_user(&state.pool, row.created_by, None).await?;
     let sites: Vec<Uuid> = maker.roles.iter().filter_map(|g| g.site_id).collect();
     let customers: HashMap<Uuid, Uuid> =
@@ -682,6 +695,19 @@ mod tests {
         // `Debug` never shows a secret; checked on a fixed, made-up one.
         let made_up = KeySecret(format!("{PREFIX}{}", "A".repeat(43)));
         assert_eq!(format!("{made_up:?}"), format!("KeySecret({REDACTED})"));
+    }
+
+    #[test]
+    fn a_key_whose_site_is_unknown_reaches_nothing() {
+        assert_eq!(reach_of(None, None, None), Some(Reach::All));
+        assert_eq!(reach_of(Some(C1), None, None), Some(Reach::Customer(C1)));
+        assert_eq!(
+            reach_of(None, Some(S1), Some(C1)),
+            Some(Reach::Site(S1, C1))
+        );
+        // Never everything for a key limited to a site or a customer.
+        assert_eq!(reach_of(None, Some(S1), None), None);
+        assert_eq!(reach_of(Some(C1), Some(S1), Some(C1)), None);
     }
 
     #[test]

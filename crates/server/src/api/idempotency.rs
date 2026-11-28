@@ -25,7 +25,8 @@ const MAX_VALUE: usize = 255;
 
 /// Routes whose answer hands out a secret once (`/api/…` paths): their
 /// answers are never stored. Moving an integration endpoint to a new URL
-/// (PUT) gives it a new signing secret.
+/// (PUT) gives it a new signing secret; a remote session's answer has the
+/// token that opens its socket.
 fn hands_out_a_secret(method: &Method, path: &str) -> bool {
     let segments: Vec<&str> = path.trim_start_matches("/api/").split('/').collect();
     match *method {
@@ -38,6 +39,7 @@ fn hands_out_a_secret(method: &Method, path: &str) -> bool {
                 | ["users", _, "link"]
                 | ["integrations"]
                 | ["integrations", _, "secret"]
+                | ["servers", _, "remote-sessions"]
         ),
         Method::PUT => matches!(segments.as_slice(), ["integrations", _]),
         _ => false,
@@ -302,6 +304,7 @@ mod tests {
             "/api/users/x/link",
             "/api/integrations",
             "/api/integrations/x/secret",
+            "/api/servers/x/remote-sessions",
         ] {
             assert!(hands_out_a_secret(&Method::POST, path), "{path}");
         }

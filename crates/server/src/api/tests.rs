@@ -136,3 +136,101 @@ async fn login_rejects_malformed_bodies() {
         serde_json::json!({ "error": "invalid request body", "code": "invalid_request" })
     );
 }
+
+/// Routes that answer without a session or an API key, each with why.
+/// Every other route must take [`CurrentUser`], which answers 401 first.
+const PUBLIC: [(&str, &str, &str); 18] = [
+    ("GET", "/api/health", "liveness for the reverse proxy"),
+    ("GET", "/api/health/ready", "readiness, without details"),
+    (
+        "GET",
+        "/agent/{version}/{file}",
+        "signed agent releases for installs (ADR-0054)",
+    ),
+    ("POST", "/api/auth/login", "signing in"),
+    ("GET", "/api/auth/providers", "the login page's buttons"),
+    (
+        "GET",
+        "/api/auth/oidc/{id}/start",
+        "signing in through a provider",
+    ),
+    (
+        "GET",
+        "/api/auth/oidc/callback",
+        "the provider's answer, checked against its state",
+    ),
+    ("GET", "/api/setup", "whether first-run setup is pending"),
+    (
+        "POST",
+        "/api/setup",
+        "first-run setup, with the installer's one-time link",
+    ),
+    ("POST", "/api/password-link", "a password link's own secret"),
+    (
+        "POST",
+        "/api/password-link/use",
+        "a password link's own secret",
+    ),
+    (
+        "POST",
+        "/api/acknowledge-link",
+        "an acknowledge link's own secret",
+    ),
+    (
+        "POST",
+        "/api/acknowledge-link/use",
+        "an acknowledge link's own secret",
+    ),
+    ("POST", "/api/display/start", "a display link's own secret"),
+    ("GET", "/api/display", "a screen session"),
+    ("POST", "/api/display/data", "a screen session"),
+    ("POST", "/api/display/map-background", "a screen session"),
+    (
+        "GET",
+        "/api/remote-sessions/{id}/socket",
+        "the session's one-time token, in the first message",
+    ),
+];
+
+/// A route registered without the [`CurrentUser`] extractor would serve
+/// anyone: every route but [`PUBLIC`] answers 401 without a session.
+#[tokio::test]
+async fn every_route_but_the_public_ones_needs_a_session() {
+    let routes = super::openapi::tests::routes();
+    for (method, path, why) in PUBLIC {
+        assert!(!why.is_empty());
+        assert!(
+            routes.contains(&(method.to_owned(), path.to_owned())),
+            "{method} {path} is listed as public but not routed"
+        );
+    }
+    for (method, path) in routes {
+        if PUBLIC.iter().any(|(m, p, _)| *m == method && *p == path) {
+            continue;
+        }
+        let uri: String = path
+            .split('/')
+            .map(|segment| {
+                if segment.starts_with('{') {
+                    "00000000-0000-0000-0000-000000000001"
+                } else {
+                    segment
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        let request = Request::builder()
+            .method(method.as_str())
+            .uri(&uri)
+            .header(auth::CSRF_HEADER, "1")
+            .header("content-type", "application/json")
+            .body(Body::from("{}"))
+            .unwrap();
+        let response = router_without_db().oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "{method} {path} answers without a session"
+        );
+    }
+}
