@@ -336,6 +336,40 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn a_run_rated_higher_since_its_approval_is_not_sent(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let admin = h.login("alice", Role::Administrator, GrantScope::Customer(h.customer)).await;
+        let approver = h.login("carol", Role::Approver, GrantScope::Site(h.site)).await;
+        // `nginx -t` is unknown, so high impact, until an allow rule makes
+        // it read-only.
+        let (status, rule) = h.send("POST", "/api/remediation/rules", &admin, Some(json!({
+            "customer_id": h.customer, "kind": "allow", "pattern": "nginx -t", "tier": "read_only",
+        }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{rule}");
+        let (_, script) = h.send("POST", "/api/remediation/scripts", &admin,
+            Some(h.script("check", "nginx -t\n", "approver"))).await;
+        let id = script["script"]["id"].as_str().unwrap();
+        let later = (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc3339();
+        let (status, run) = h.send("POST", &format!("/api/remediation/scripts/{id}/runs"), &approver,
+            Some(json!({"target": {"kind": "servers", "server_ids": [h.web1]},
+                        "parameters": {"days": "1"}, "scheduled_at": later}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{run}");
+        assert_eq!((run["run"]["state"].as_str(), run["run"]["tier"].as_str()), (Some("scheduled"), Some("read_only")));
+        let run_id: Uuid = run["run"]["id"].as_str().unwrap().parse().unwrap();
+
+        // The rule goes before the run is due: an approver may not run it now.
+        let rule_id = rule["id"].as_str().unwrap();
+        assert_eq!(h.send("DELETE", &format!("/api/remediation/rules/{rule_id}"), &admin, None).await.0, StatusCode::NO_CONTENT);
+        sqlx::query("UPDATE script_runs SET scheduled_at = now() - interval '1 minute' WHERE id = $1")
+            .bind(run_id).execute(&pool).await.unwrap();
+        assert!(monitorflow_server::scripts::run::dispatch(&pool, None, run_id).await.unwrap());
+        assert!(h.commands(h.web1).await.is_empty(), "nothing is sent at a tier nobody approved");
+        let (_, detail) = h.send("GET", &format!("/api/remediation/script-runs/{run_id}"), &admin, None).await;
+        assert_eq!(detail["servers"][0]["status"], "skipped");
+        assert!(detail["servers"][0]["error"].as_str().unwrap().contains("now rate it high_impact"), "{detail}");
+    }
+
+    #[sqlx::test]
     async fn rules_run_scripts_when_something_happens(pool: PgPool) {
         let h = Harness::new(&pool).await;
         let admin = h.login("alice", Role::Administrator, GrantScope::Customer(h.customer)).await;

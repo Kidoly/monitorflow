@@ -1024,12 +1024,14 @@ pub async fn approve(
     }
     let mut tx = state.pool.begin().await?;
     locked(&mut tx, id, &[RunState::AwaitingApproval]).await?;
+    // The tier approved, which dispatching checks the rules against.
     sqlx::query(
         "UPDATE script_runs SET state = 'scheduled', decided_by = $2, decided_at = now(),
-                scheduled_at = greatest(scheduled_at, now()) WHERE id = $1",
+                scheduled_at = greatest(scheduled_at, now()), tier = $3 WHERE id = $1",
     )
     .bind(id)
     .bind(user.id)
+    .bind(tier.as_str())
     .execute(&mut *tx)
     .await?;
     record(
