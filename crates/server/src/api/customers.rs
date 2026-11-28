@@ -11,7 +11,7 @@ use serde_json::json;
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
-use super::access::Scope;
+use super::access::{require_global_admin, Scope};
 use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::sensors::{body, parse_id, UNIQUE_VIOLATION};
@@ -318,9 +318,7 @@ pub async fn create(
     user: CurrentUser,
     request: Result<Json<NameRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<CustomerView>), ApiError> {
-    if user.administered_customers() != Scope::All {
-        return Err(ApiError::Forbidden);
-    }
+    require_global_admin(&user)?;
     let name = body(request)?.name;
     let actor = user.id.to_string();
     let id = create_customer(&state.pool, &name, ("user", &actor)).await?;
@@ -341,9 +339,7 @@ pub async fn rename(
     Path(id): Path<String>,
     request: Result<Json<NameRequest>, JsonRejection>,
 ) -> Result<Json<CustomerView>, ApiError> {
-    if user.administered_customers() != Scope::All {
-        return Err(ApiError::Forbidden);
-    }
+    require_global_admin(&user)?;
     let customer = parse_id(&id)?;
     let name = body(request)?.name;
     let actor = user.id.to_string();

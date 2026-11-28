@@ -22,7 +22,7 @@ use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::access::Scope;
+use super::access::require_global_admin;
 use super::audit::{self, Event};
 use super::auth::{self, CurrentUser, Me};
 use super::one_time::OneTimeToken;
@@ -116,14 +116,6 @@ pub struct InviteRequest {
 #[serde(deny_unknown_fields)]
 pub struct DisabledRequest {
     pub disabled: bool,
-}
-
-fn require_global_admin(user: &CurrentUser) -> Result<(), ApiError> {
-    if user.administered_customers() == Scope::All {
-        Ok(())
-    } else {
-        Err(ApiError::Forbidden)
-    }
 }
 
 type Row = (

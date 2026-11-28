@@ -15,7 +15,7 @@ use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::access::Scope;
+use super::access::require_global_admin;
 use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::sensors::{body, parse_id};
@@ -156,14 +156,6 @@ pub struct TestResult {
 #[serde(deny_unknown_fields)]
 pub struct Mappings {
     pub mappings: Vec<MappingView>,
-}
-
-fn require_global_admin(user: &CurrentUser) -> Result<(), ApiError> {
-    if user.administered_customers() == Scope::All {
-        Ok(())
-    } else {
-        Err(ApiError::Forbidden)
-    }
 }
 
 fn invalid(error: config::Invalid) -> ApiError {

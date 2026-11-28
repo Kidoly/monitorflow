@@ -22,9 +22,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
+pub(super) use super::access::require_global_admin;
 use super::audit::{self, Event};
 use super::auth::CurrentUser;
-use super::notifications::is_global_admin;
 use super::sensors::body;
 use super::servers::page_limit;
 use super::{ApiError, ApiState};
@@ -160,13 +160,6 @@ pub struct StartRequest {
 pub struct Started {
     /// The `update.id` of the update once the updater takes it.
     pub id: String,
-}
-
-pub(super) fn require_global_admin(user: &CurrentUser) -> Result<(), ApiError> {
-    if !is_global_admin(user) {
-        return Err(ApiError::Forbidden);
-    }
-    Ok(())
 }
 
 /// `status.json` and whether a request waits, read off the runtime.

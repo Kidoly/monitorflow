@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgExecutor;
 
-use super::access::Scope;
+use super::access::{require_global_admin, Scope};
 use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::sensors::body;
@@ -164,9 +164,7 @@ pub async fn set(
     user: CurrentUser,
     request: Result<Json<SetRequest>, JsonRejection>,
 ) -> Result<Json<PublicAddress>, ApiError> {
-    if user.administered_customers() != Scope::All {
-        return Err(ApiError::Forbidden);
-    }
+    require_global_admin(&user)?;
     let request = body(request)?;
     let settings = enrollment(&state)?;
     let address = normalize(request.address.as_deref().unwrap_or_default())
