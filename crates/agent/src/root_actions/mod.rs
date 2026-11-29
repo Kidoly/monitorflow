@@ -22,8 +22,7 @@ use prost::Message;
 
 use crate::commands::ai_switch::AiSwitch;
 use crate::commands::{Handler, Output};
-use crate::helper_trust::HelperRequest;
-use crate::packages::{PackageError, Tools};
+use crate::packages::Tools;
 
 /// The helper's arguments after the agent binary, as sudoers names them.
 pub const HELPER_ARGS: [&str; 1] = ["root-action"];
@@ -65,16 +64,7 @@ impl RootActionHandler {
 /// `sudo -n -l <agent> root-action` answers without running it. Hosts
 /// installed before ADR-0181 keep their old rules after a self-update.
 pub async fn sudo_rule(tools: &Tools) -> bool {
-    let agent = tools.agent.display().to_string();
-    let mut args = vec!["-n", "-l", agent.as_str()];
-    args.extend(HELPER_ARGS);
-    match tools.read(&tools.sudo, &args).await {
-        Ok(run) => run.success(),
-        Err(error) => {
-            tracing::debug!(%error, "cannot ask sudo about the root actions helper");
-            false
-        }
-    }
+    tools.sudo_allows(&HELPER_ARGS).await
 }
 
 /// The action a payload names, checked as the helper will.
@@ -114,36 +104,8 @@ impl Handler for RootActionHandler {
             Err(error) => return Output::rejected(error),
         };
         tracing::info!(action = action.name(), "running an AI root action");
-        let request = HelperRequest::of(command).framed();
-        let run = self
-            .tools
-            .privileged_with_input(&[], &self.tools.agent, &HELPER_ARGS, Some(&request))
-            .await;
-        let mut output = Output::default();
-        match run {
-            Ok(run) => {
-                tracing::info!(exit_code = run.code, "root actions helper finished");
-                if !run.success() {
-                    output.exit_code = if run.code == 0 { 1 } else { run.code };
-                    output.error = Some(error_of(&run));
-                }
-                output.stdout = run.stdout;
-                output.stderr = run.stderr;
-            }
-            Err(error) => {
-                output.exit_code = 1;
-                output.error = Some(error.to_string());
-            }
-        }
-        output
+        self.tools
+            .run_helper(&HELPER_ARGS, command, Some(OLD_SUDO_RULES))
+            .await
     }
-}
-
-/// The helper's last error line, or what sudo's own refusal means.
-fn error_of(run: &crate::packages::Run) -> String {
-    let stderr = String::from_utf8_lossy(&run.stderr);
-    if stderr.contains("a password is required") || stderr.contains("a terminal is required") {
-        return OLD_SUDO_RULES.into();
-    }
-    PackageError::helper(run).to_string()
 }
