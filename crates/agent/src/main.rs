@@ -385,14 +385,12 @@ async fn console(cli: Cli) -> anyhow::Result<()> {
             } else {
                 "major upgrades from the web interface are refused"
             };
-            if changed {
-                println!(
-                    "{what} in {}; the web interface shows it once the agent restarts: systemctl restart monitorflow-agent",
-                    cli.config.display()
-                );
-            } else {
-                println!("{what} already ({})", cli.config.display());
-            }
+            report(
+                &cli.config,
+                what,
+                changed,
+                "the web interface shows it once the agent restarts: systemctl restart monitorflow-agent",
+            );
             return Ok(());
         }
         #[cfg(unix)]
@@ -498,6 +496,24 @@ async fn console(cli: Cli) -> anyhow::Result<()> {
     run(config, stop).await
 }
 
+/// What applies a change on this platform.
+#[cfg(unix)]
+const APPLIES_AT_ONCE: &str = "it applies at once, and the web interface shows it once the agent restarts: systemctl restart monitorflow-agent";
+#[cfg(unix)]
+const RESTART: &str = "systemctl restart monitorflow-agent";
+#[cfg(windows)]
+const RESTART: &str = "Restart-Service MonitorFlowAgent";
+
+/// Says what a setter left in the configuration file at `path`: `what`,
+/// and `then` when the file changed.
+fn report(path: &Path, what: &str, changed: bool, then: &str) {
+    if changed {
+        println!("{what} in {}; {then}", path.display());
+    } else {
+        println!("{what} already ({})", path.display());
+    }
+}
+
 /// `ai-commands`: sets the key in the configuration file. `on` and `off`
 /// also forget what the web interface last set, so they win over it.
 #[cfg(windows)]
@@ -543,14 +559,8 @@ async fn set_software(path: &Path, on: bool) -> anyhow::Result<()> {
     } else {
         "the central server may not install or remove software"
     };
-    if outcome == Outcome::Unchanged && !forgot {
-        println!("{what} already ({})", path.display());
-    } else {
-        println!(
-            "{what} in {}; it applies at once, and the web interface shows it once the agent restarts: systemctl restart monitorflow-agent",
-            path.display()
-        );
-    }
+    let changed = outcome == Outcome::Changed || forgot;
+    report(path, what, changed, APPLIES_AT_ONCE);
     Ok(())
 }
 
@@ -567,10 +577,15 @@ async fn set_key(
     let file = path.to_owned();
     let (outcome, config) =
         tokio::task::spawn_blocking(move || ai_commands::set(&file, key, on)).await??;
-    let forgot = match key {
-        Key::Shell => {
+    let forget: Option<fn(&Path) -> std::io::Result<bool>> = match key {
+        Key::Shell => Some(ai_switch::forget),
+        Key::Software => Some(monitorflow_agent::software::forget),
+        Key::FromWeb | Key::RootActions | Key::Scripts => None,
+    };
+    let forgot = match forget {
+        Some(forget) => {
             let data_dir = config.data_dir.clone();
-            tokio::task::spawn_blocking(move || ai_switch::forget(&data_dir))
+            tokio::task::spawn_blocking(move || forget(&data_dir))
                 .await?
                 .with_context(|| {
                     format!(
@@ -579,18 +594,7 @@ async fn set_key(
                     )
                 })?
         }
-        Key::Software => {
-            let data_dir = config.data_dir.clone();
-            tokio::task::spawn_blocking(move || monitorflow_agent::software::forget(&data_dir))
-                .await?
-                .with_context(|| {
-                    format!(
-                        "cannot remove the web interface's choice in {}",
-                        config.data_dir.display()
-                    )
-                })?
-        }
-        Key::FromWeb | Key::RootActions | Key::Scripts => false,
+        None => false,
     };
     let what = match (key, on) {
         (Key::Shell, true) => "AI commands are on",
@@ -602,14 +606,13 @@ async fn set_key(
         (Key::Software, true) => "the central server may install and remove software",
         (Key::Software, false) => "the central server may not install or remove software",
     };
-    if outcome == Outcome::Unchanged && !forgot {
-        println!("{what} already ({})", path.display());
-    } else {
-        println!(
-            "{what} in {}; restart the agent to apply it: Restart-Service MonitorFlowAgent",
-            path.display()
-        );
-    }
+    let changed = outcome == Outcome::Changed || forgot;
+    report(
+        path,
+        what,
+        changed,
+        &format!("restart the agent to apply it: {RESTART}"),
+    );
     Ok(())
 }
 
@@ -628,14 +631,7 @@ async fn set_root_actions(path: &Path, on: bool) -> anyhow::Result<()> {
     } else {
         "AI root actions are refused"
     };
-    if outcome == Outcome::Unchanged {
-        println!("{what} already ({})", path.display());
-    } else {
-        println!(
-            "{what} in {}; it applies at once, and the web interface shows it once the agent restarts: systemctl restart monitorflow-agent",
-            path.display()
-        );
-    }
+    report(path, what, outcome == Outcome::Changed, APPLIES_AT_ONCE);
     Ok(())
 }
 
@@ -688,14 +684,8 @@ async fn set_scripts(path: &Path, on: bool) -> anyhow::Result<()> {
     } else {
         "library scripts are refused"
     };
-    if outcome == Outcome::Unchanged {
-        println!("{what} already ({})", path.display());
-    } else {
-        println!(
-            "{what} in {}; restart the agent to apply it: Restart-Service MonitorFlowAgent",
-            path.display()
-        );
-    }
+    let then = format!("restart the agent to apply it: {RESTART}");
+    report(path, what, outcome == Outcome::Changed, &then);
     Ok(())
 }
 
@@ -710,17 +700,8 @@ async fn set_remote_terminal(path: &Path, on: bool) -> anyhow::Result<()> {
     } else {
         "remote terminals are refused"
     };
-    #[cfg(unix)]
-    let restart = "systemctl restart monitorflow-agent";
-    #[cfg(windows)]
-    let restart = "Restart-Service MonitorFlowAgent";
-    match outcome {
-        Outcome::Unchanged => println!("{what} already ({})", path.display()),
-        Outcome::Changed => println!(
-            "{what} in {}; restart the agent to apply it: {restart}",
-            path.display()
-        ),
-    }
+    let then = format!("restart the agent to apply it: {RESTART}");
+    report(path, what, outcome == Outcome::Changed, &then);
     Ok(())
 }
 
@@ -737,13 +718,8 @@ async fn set_remote_desktop(path: &Path, on: bool) -> anyhow::Result<()> {
     } else {
         "remote desktops are refused"
     };
-    match outcome {
-        Outcome::Unchanged => println!("{what} already ({})", path.display()),
-        Outcome::Changed => println!(
-            "{what} in {}; restart the agent to apply it: Restart-Service MonitorFlowAgent",
-            path.display()
-        ),
-    }
+    let then = format!("restart the agent to apply it: {RESTART}");
+    report(path, what, outcome == Outcome::Changed, &then);
     Ok(())
 }
 
@@ -764,13 +740,12 @@ async fn set_terminal_user(path: &Path, account: String) -> anyhow::Result<()> {
         Some(user) => format!("remote terminals run as {user}"),
         None => "remote terminals run as the agent's user".to_owned(),
     };
-    match outcome {
-        Outcome::Unchanged => println!("{what} already ({})", path.display()),
-        Outcome::Changed => println!(
-            "{what} in {}; restart the agent to apply it",
-            path.display()
-        ),
-    }
+    report(
+        path,
+        &what,
+        outcome == Outcome::Changed,
+        "restart the agent to apply it",
+    );
     Ok(())
 }
 
