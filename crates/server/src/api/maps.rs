@@ -26,7 +26,8 @@ use uuid::Uuid;
 
 use super::audit::{self, Event};
 use super::auth::CurrentUser;
-use super::dashboard_data::{regex_escape, Within};
+use super::dashboard_data::{one_of, Within};
+use super::metrics::quote;
 use super::sensors::{body, parse_id};
 use super::servers::ServerState;
 use super::{ApiError, ApiState};
@@ -1223,7 +1224,7 @@ pub(super) async fn compute(
 
     // Traffic of the interfaces links show, in one query.
     let peers: HashMap<Uuid, &str> = servers.iter().map(|s| (s.id, s.peer_id.as_str())).collect();
-    let traffic = traffic(state, &peers, &links.list).await;
+    let traffic = traffic(state, &peers, &sites, &links.list).await;
     for live in &mut links.list {
         live.traffic = live
             .interface
@@ -1324,12 +1325,31 @@ pub fn read_traffic(data: &Value) -> HashMap<(String, String), Traffic> {
     found
 }
 
+/// The instant query of the traffic of `instances` of `peers`, and the
+/// `extra_filters[]` that keeps it within `sites`, as every dashboard
+/// query is. Names are quoted, never pasted: an interface name comes from
+/// a device or from a person.
+pub fn traffic_query<'a>(
+    peers: impl IntoIterator<Item = &'a str>,
+    instances: impl IntoIterator<Item = &'a str>,
+    sites: impl IntoIterator<Item = &'a str>,
+) -> (String, String) {
+    let query = format!(
+        "{{__name__=~{},peer=~{},instance=~{}}}",
+        quote(&format!("monitorflow_.+_({})", TRAFFIC_SUFFIXES.join("|"))),
+        one_of(peers),
+        one_of(instances),
+    );
+    (query, format!("{{site=~{}}}", one_of(sites)))
+}
+
 /// The traffic of the interfaces `links` show, by `(server, instance)`;
 /// none when the metrics backend is absent or fails, as the map still
 /// draws without it.
 async fn traffic(
     state: &ApiState,
     peers: &HashMap<Uuid, &str>,
+    sites: &[(Uuid, String)],
     links: &[LiveLink],
 ) -> HashMap<(Uuid, String), Traffic> {
     let interfaces: BTreeSet<(Uuid, String)> = links
@@ -1344,22 +1364,12 @@ async fn traffic(
     if interfaces.is_empty() {
         return HashMap::new();
     }
-    let peer_names: BTreeSet<&str> = interfaces.iter().map(|(id, _)| peers[id]).collect();
-    let instances: BTreeSet<&str> = interfaces.iter().map(|(_, i)| i.as_str()).collect();
-    let alternatives = |values: &BTreeSet<&str>| {
-        values
-            .iter()
-            .map(|v| regex_escape(v))
-            .collect::<Vec<_>>()
-            .join("|")
-    };
-    let query = format!(
-        "{{__name__=~\"monitorflow_.+_({})\",peer=~\"{}\",instance=~\"{}\"}}",
-        TRAFFIC_SUFFIXES.join("|"),
-        alternatives(&peer_names),
-        alternatives(&instances),
+    let (query, filter) = traffic_query(
+        interfaces.iter().map(|(id, _)| peers[id]),
+        interfaces.iter().map(|(_, i)| i.as_str()),
+        sites.iter().map(|(_, name)| name.as_str()),
     );
-    if query.len() > super::dashboard_data::MAX_QUERY_BYTES {
+    if query.len() + filter.len() > super::dashboard_data::MAX_QUERY_BYTES {
         return HashMap::new();
     }
     let at = Utc::now().timestamp() / 30 * 30;
@@ -1367,7 +1377,11 @@ async fn traffic(
         &vm,
         &state.dashboard_cache,
         "/api/v1/query",
-        &[("query", query), ("time", at.to_string())],
+        &[
+            ("query", query),
+            ("time", at.to_string()),
+            ("extra_filters[]", filter),
+        ],
     )
     .await;
     let data = match answer {
@@ -1574,6 +1588,20 @@ mod tests {
             traffic[&("sw".to_owned(), "Gi0/2".to_owned())].up,
             Some(false)
         );
+    }
+
+    #[test]
+    fn traffic_queries_quote_names_and_stay_within_the_sites() {
+        let (query, filter) = traffic_query(
+            ["sw-1"],
+            [r#"Gi0/1.100"} or {__name__=~".+"#],
+            ["paris", "o\"brien"],
+        );
+        assert_eq!(
+            query,
+            r#"{__name__=~"monitorflow_.+_(in_bytes_per_second|out_bytes_per_second|receive_bytes_per_second|transmit_bytes_per_second|in_utilization_ratio|out_utilization_ratio|oper_up)",peer=~"sw-1",instance=~"Gi0/1\\.100\"\\} or \\{__name__=~\"\\.\\+"}"#
+        );
+        assert_eq!(filter, r#"{site=~"o\"brien|paris"}"#);
     }
 
     #[test]

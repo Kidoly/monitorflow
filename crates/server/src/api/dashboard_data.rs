@@ -354,7 +354,7 @@ pub fn resolve<'a>(visible: &'a [Visible], target: &Servers) -> (Vec<&'a Visible
 }
 
 /// `value` as a literal inside a RE2 regular expression.
-pub fn regex_escape(value: &str) -> String {
+fn regex_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for c in value.chars() {
         if "\\.+*?()|[]{}^$".contains(c) {
@@ -366,7 +366,7 @@ pub fn regex_escape(value: &str) -> String {
 }
 
 /// A quoted regex matching exactly one of `names`.
-fn one_of<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
+pub(super) fn one_of<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
     let set: BTreeSet<&str> = names.into_iter().collect();
     quote(
         &set.into_iter()
