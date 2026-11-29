@@ -6,75 +6,27 @@
 
 use std::sync::{Arc, Mutex};
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::StatusCode;
 use base64::Engine;
 use chrono::{DateTime, TimeDelta, Utc};
-use monitorflow_common::redact::Secret;
-use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users::{self, GrantScope};
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
+use monitorflow_server::api::users::GrantScope;
+use monitorflow_server::api::Role;
 use monitorflow_server::availability::schedule::{latest, Frequency};
 use monitorflow_server::availability::sender;
-use monitorflow_server::grpc::Registry;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use tower::ServiceExt;
 use uuid::Uuid;
 
 #[macro_use]
 mod shared;
+mod api_support;
 
-const PASSWORD: &str = "correct horse battery";
+use api_support::{login, send};
+
 const SCHEDULES: &str = "/api/report-schedules";
 const PARIS: chrono_tz::Tz = chrono_tz::Europe::Paris;
-
-async fn call(
-    pool: &PgPool,
-    method: &str,
-    uri: &str,
-    cookie: Option<&str>,
-    body: Option<Value>,
-) -> (StatusCode, Value, Option<String>) {
-    let state = ApiState::new(pool.clone(), Registry::default(), ApiSettings::default());
-    let mut request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(CSRF_HEADER, "1")
-        .header("content-type", "application/json");
-    if let Some(cookie) = cookie {
-        request = request.header("cookie", cookie);
-    }
-    let request = request
-        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-        .unwrap();
-    let response = api::router(state).oneshot(request).await.unwrap();
-    let status = response.status();
-    let cookie = response
-        .headers()
-        .get("set-cookie")
-        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned());
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        cookie,
-    )
-}
-
-async fn login(pool: &PgPool, name: &str, role: Role, scope: GrantScope) -> String {
-    users::create_user_with(pool, name, &Secret::new(PASSWORD), role, scope, "test")
-        .await
-        .unwrap();
-    let body = json!({ "username": name, "password": PASSWORD });
-    let (status, _, cookie) = call(pool, "POST", "/api/auth/login", None, Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
-    cookie.unwrap()
-}
 
 async fn smtp_server() -> (u16, Arc<Mutex<Vec<String>>>) {
     let mails = Arc::new(Mutex::new(Vec::new()));
@@ -229,8 +181,8 @@ db_tests! {
         let (acme, channel) = customer(&pool, "acme", 30, port).await;
         let (globex, globex_channel) = customer(&pool, "globex", 90, port).await;
         let admin = login(&pool, "ada", Role::Administrator, GrantScope::Customer(acme)).await;
-        let (status, view, _) =
-            call(&pool, "POST", SCHEDULES, Some(&admin), Some(schedule(acme, channel))).await;
+        let (status, view) =
+            send(&pool, "POST", SCHEDULES, &admin, Some(schedule(acme, channel))).await;
         assert_eq!(status, StatusCode::CREATED, "{view}");
         assert_eq!(view["frequency"], "monthly");
         assert_eq!(view["channel_recipients"], json!(["ops@acme.example"]));
@@ -268,16 +220,16 @@ db_tests! {
         // Acme's administrator never sees globex's schedule nor uses its
         // channel.
         let root = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
-        let (status, _, _) =
-            call(&pool, "POST", SCHEDULES, Some(&root), Some(schedule(globex, globex_channel))).await;
+        let (status, _) =
+            send(&pool, "POST", SCHEDULES, &root, Some(schedule(globex, globex_channel))).await;
         assert_eq!(status, StatusCode::CREATED);
-        let (_, list, _) = call(&pool, "GET", SCHEDULES, Some(&admin), None).await;
+        let (_, list) = send(&pool, "GET", SCHEDULES, &admin, None).await;
         assert_eq!(list["schedules"].as_array().unwrap().len(), 1);
-        let (status, _, _) =
-            call(&pool, "POST", SCHEDULES, Some(&admin), Some(schedule(acme, globex_channel))).await;
+        let (status, _) =
+            send(&pool, "POST", SCHEDULES, &admin, Some(schedule(acme, globex_channel))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         let operator = login(&pool, "olga", Role::Operator, GrantScope::Customer(acme)).await;
-        let (status, _, _) = call(&pool, "GET", SCHEDULES, Some(&operator), None).await;
+        let (status, _) = send(&pool, "GET", SCHEDULES, &operator, None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
 
@@ -287,8 +239,8 @@ db_tests! {
         let (acme, channel) = customer(&pool, "acme", 30, port).await;
         let (globex, _) = customer(&pool, "globex", 90, port).await;
         let root = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
-        let (status, _, _) =
-            call(&pool, "POST", SCHEDULES, Some(&root), Some(schedule(acme, channel))).await;
+        let (status, _) =
+            send(&pool, "POST", SCHEDULES, &root, Some(schedule(acme, channel))).await;
         assert_eq!(status, StatusCode::CREATED);
         // Acme's channel now covers globex, whose administrators manage it.
         sqlx::query("UPDATE notification_channels SET customer_id = $1 WHERE id = $2")
@@ -303,7 +255,7 @@ db_tests! {
             .unwrap();
         assert_eq!(sender::pass(&pool, Utc::now()).await.unwrap(), 0);
         assert!(mails.lock().unwrap().is_empty(), "acme's report went to globex's channel");
-        let (_, list, _) = call(&pool, "GET", SCHEDULES, Some(&root), None).await;
+        let (_, list) = send(&pool, "GET", SCHEDULES, &root, None).await;
         let error = list["schedules"][0]["last_error"].as_str().unwrap();
         assert!(error.contains("no longer covers this customer"), "{error}");
     }
@@ -313,7 +265,7 @@ db_tests! {
         let (port, mails) = smtp_server().await;
         let (acme, channel) = customer(&pool, "acme", 30, port).await;
         let root = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
-        call(&pool, "POST", SCHEDULES, Some(&root), Some(schedule(acme, channel))).await;
+        send(&pool, "POST", SCHEDULES, &root, Some(schedule(acme, channel))).await;
         sqlx::query("UPDATE report_schedules SET last_period_end = '2020-01-01T00:00:00Z'")
             .execute(&pool)
             .await
@@ -333,7 +285,7 @@ db_tests! {
         let mut body = schedule(acme, channel);
         body["recipients"] = json!(["boss@acme.example"]);
         body["pdf"] = json!(false);
-        let (_, view, _) = call(&pool, "POST", SCHEDULES, Some(&admin), Some(body)).await;
+        let (_, view) = send(&pool, "POST", SCHEDULES, &admin, Some(body)).await;
         let id = view["id"].as_str().unwrap().to_owned();
         sqlx::query("UPDATE report_schedules SET last_period_end = NULL,
                      claimed_until = now() + interval '5 minutes'")
@@ -356,7 +308,7 @@ db_tests! {
             .await
             .unwrap();
         assert_eq!(sender::pass(&pool, Utc::now()).await.unwrap(), 0);
-        let (_, list, _) = call(&pool, "GET", SCHEDULES, Some(&admin), None).await;
+        let (_, list) = send(&pool, "GET", SCHEDULES, &admin, None).await;
         assert!(list["schedules"][0]["last_error"].as_str().unwrap().contains("127.0.0.1"));
         // Not tried again within 15 minutes.
         let retry: Option<DateTime<Utc>> = sqlx::query_scalar("SELECT retry_at FROM report_schedules")
@@ -371,7 +323,7 @@ db_tests! {
             .await
             .unwrap();
         let uri = format!("{SCHEDULES}/{id}/send");
-        let (status, sent, _) = call(&pool, "POST", &uri, Some(&admin), None).await;
+        let (status, sent) = send(&pool, "POST", &uri, &admin, None).await;
         assert_eq!(status, StatusCode::OK, "{sent}");
         assert_eq!(sent["ok"], true, "{sent}");
         assert_eq!(sent["recipients"], json!(["boss@acme.example"]));
@@ -385,7 +337,7 @@ db_tests! {
                 .await
                 .unwrap();
         assert_eq!(end, None);
-        let (status, _, _) = call(&pool, "DELETE", &format!("{SCHEDULES}/{id}"), Some(&admin), None).await;
+        let (status, _) = send(&pool, "DELETE", &format!("{SCHEDULES}/{id}"), &admin, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
     }
 }

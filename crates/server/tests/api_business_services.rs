@@ -2,69 +2,21 @@
 //! checked, the default customer of a single company, and the audit log.
 //! Ignored without `DATABASE_URL`.
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
-use monitorflow_common::redact::Secret;
-use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users::{self, GrantScope};
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
-use monitorflow_server::grpc::Registry;
+use axum::http::StatusCode;
+use monitorflow_server::api::users::GrantScope;
+use monitorflow_server::api::Role;
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use tower::ServiceExt;
 use uuid::Uuid;
 
 #[macro_use]
 mod shared;
+mod api_support;
 
-const PASSWORD: &str = "correct horse battery";
+use api_support::{login, send};
+
 const SERVICES: &str = "/api/business-services";
 const DEFAULT_CUSTOMER: Uuid = Uuid::from_u128(1);
-
-async fn call(
-    pool: &PgPool,
-    method: &str,
-    uri: &str,
-    cookie: Option<&str>,
-    body: Option<Value>,
-) -> (StatusCode, Value, Option<String>) {
-    let state = ApiState::new(pool.clone(), Registry::default(), ApiSettings::default());
-    let mut request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(CSRF_HEADER, "1")
-        .header("content-type", "application/json");
-    if let Some(cookie) = cookie {
-        request = request.header("cookie", cookie);
-    }
-    let request = request
-        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-        .unwrap();
-    let response = api::router(state).oneshot(request).await.unwrap();
-    let status = response.status();
-    let cookie = response
-        .headers()
-        .get("set-cookie")
-        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned());
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        cookie,
-    )
-}
-
-async fn login(pool: &PgPool, name: &str, role: Role, scope: GrantScope) -> String {
-    users::create_user_with(pool, name, &Secret::new(PASSWORD), role, scope, "test")
-        .await
-        .unwrap();
-    let body = json!({ "username": name, "password": PASSWORD });
-    let (status, _, cookie) = call(pool, "POST", "/api/auth/login", None, Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
-    cookie.unwrap()
-}
 
 /// A site of `customer` with a server `web` running postfix.
 async fn site(pool: &PgPool, customer: Uuid, name: &str) -> (Uuid, Uuid) {
@@ -118,7 +70,7 @@ db_tests! {
     async fn a_single_company_needs_no_customer(pool: PgPool) {
         let (_, web) = site(&pool, DEFAULT_CUSTOMER, "paris").await;
         let admin = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
-        let (status, view, _) = call(&pool, "POST", SERVICES, Some(&admin), Some(email(web))).await;
+        let (status, view) = send(&pool, "POST", SERVICES, &admin, Some(email(web))).await;
         assert_eq!(status, StatusCode::CREATED, "{view}");
         assert_eq!(view["customer_id"], json!(DEFAULT_CUSTOMER));
         assert_eq!(view["members"][1]["check"]["name"], "service_postfix");
@@ -127,7 +79,7 @@ db_tests! {
         let audit = audited(&pool, "business_service.create").await;
         assert_eq!(audit[0]["name"], "Email");
         // The name is taken.
-        let (status, _, _) = call(&pool, "POST", SERVICES, Some(&admin), Some(email(web))).await;
+        let (status, _) = send(&pool, "POST", SERVICES, &admin, Some(email(web))).await;
         assert_eq!(status, StatusCode::CONFLICT);
         // At least 2 of 2, then removed.
         let id = view["id"].as_str().unwrap();
@@ -135,10 +87,10 @@ db_tests! {
         change["rule"] = json!("at_least");
         change["at_least"] = json!(2);
         let uri = format!("{SERVICES}/{id}");
-        let (status, view, _) = call(&pool, "PUT", &uri, Some(&admin), Some(change)).await;
+        let (status, view) = send(&pool, "PUT", &uri, &admin, Some(change)).await;
         assert_eq!(status, StatusCode::OK, "{view}");
         assert_eq!(view["at_least"], 2);
-        let (status, _, _) = call(&pool, "DELETE", &uri, Some(&admin), None).await;
+        let (status, _) = send(&pool, "DELETE", &uri, &admin, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(audited(&pool, "business_service.remove").await.len(), 1);
     }
@@ -153,34 +105,34 @@ db_tests! {
         let (_, default_web) = site(&pool, DEFAULT_CUSTOMER, "paris").await;
         let admin = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
         // Two customers: the customer must be named.
-        let (status, _, _) = call(&pool, "POST", SERVICES, Some(&admin), Some(email(acme_web))).await;
+        let (status, _) = send(&pool, "POST", SERVICES, &admin, Some(email(acme_web))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         let mut body = email(acme_web);
         body["customer_id"] = json!(acme);
         let operator = login(&pool, "olga", Role::Operator, GrantScope::Customer(acme)).await;
-        let (status, view, _) = call(&pool, "POST", SERVICES, Some(&operator), Some(body.clone())).await;
+        let (status, view) = send(&pool, "POST", SERVICES, &operator, Some(body.clone())).await;
         assert_eq!(status, StatusCode::CREATED, "{view}");
         // A server of another customer is refused.
         let mut other = body.clone();
         other["name"] = json!("Other");
         other["members"] = json!([{"server_id": default_web}]);
-        let (status, _, _) = call(&pool, "POST", SERVICES, Some(&operator), Some(other)).await;
+        let (status, _) = send(&pool, "POST", SERVICES, &operator, Some(other)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         // A viewer of the customer reads but does not change.
         let viewer = login(&pool, "vic", Role::Viewer, GrantScope::Customer(acme)).await;
-        let (_, list, _) = call(&pool, "GET", SERVICES, Some(&viewer), None).await;
+        let (_, list) = send(&pool, "GET", SERVICES, &viewer, None).await;
         assert_eq!(list["services"][0]["can_change"], false);
         body["name"] = json!("Web");
-        let (status, _, _) = call(&pool, "POST", SERVICES, Some(&viewer), Some(body.clone())).await;
+        let (status, _) = send(&pool, "POST", SERVICES, &viewer, Some(body.clone())).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         let uri = format!("{SERVICES}/{}", view["id"].as_str().unwrap());
-        let (status, _, _) = call(&pool, "DELETE", &uri, Some(&viewer), None).await;
+        let (status, _) = send(&pool, "DELETE", &uri, &viewer, None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         // An operator of one site sees no service and makes none.
         let local = login(&pool, "sam", Role::Operator, GrantScope::Site(acme_site)).await;
-        let (_, list, _) = call(&pool, "GET", SERVICES, Some(&local), None).await;
+        let (_, list) = send(&pool, "GET", SERVICES, &local, None).await;
         assert_eq!(list["services"], json!([]));
-        let (status, _, _) = call(&pool, "POST", SERVICES, Some(&local), Some(body)).await;
+        let (status, _) = send(&pool, "POST", SERVICES, &local, Some(body)).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
@@ -190,13 +142,13 @@ db_tests! {
         let admin = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
         let mut body = email(web);
         body["members"][1]["check"]["name"] = json!("service_exim");
-        let (status, error, _) = call(&pool, "POST", SERVICES, Some(&admin), Some(body)).await;
+        let (status, error) = send(&pool, "POST", SERVICES, &admin, Some(body)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(error["error"].as_str().unwrap().contains("service_exim"), "{error}");
         let mut body = email(web);
         body["rule"] = json!("at_least");
         body["at_least"] = json!(3);
-        let (status, _, _) = call(&pool, "POST", SERVICES, Some(&admin), Some(body)).await;
+        let (status, _) = send(&pool, "POST", SERVICES, &admin, Some(body)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 }
