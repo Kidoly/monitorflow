@@ -2,29 +2,24 @@
 //! an update, what is stored and audited, listings and the package
 //! inventory. Ignored without `DATABASE_URL`.
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
+mod api_support;
+
+use axum::http::StatusCode;
 use monitorflow_common::proto::v1::package_manager_status::State;
 use monitorflow_common::proto::v1::windows_update_source::{Automatic, Origin};
 use monitorflow_common::proto::v1::{
     ApplyUpdates, Package, PackageManager, PackageManagerStatus, PackageReport, PackageScope,
     ThirdPartyPackage, WindowsUpdateSource,
 };
-use monitorflow_common::redact::Secret;
 use monitorflow_server::agent_releases::ReleaseCache;
-use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users::{self, GrantScope};
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
+use monitorflow_server::api::users::GrantScope;
+use monitorflow_server::api::{ApiSettings, Role};
 use monitorflow_server::commands::PackageStore;
-use monitorflow_server::grpc::Registry;
 use monitorflow_server::live_settings::Live;
 use prost::Message;
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use tower::ServiceExt;
 use uuid::Uuid;
-
-const PASSWORD: &str = "correct horse battery";
 
 macro_rules! db_tests {
     ($($item:item)*) => {
@@ -90,57 +85,11 @@ impl Harness {
         cookie: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
-        let state = ApiState::new(self.pool.clone(), Registry::default(), settings);
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(CSRF_HEADER, "1")
-            .header("content-type", "application/json")
-            .header("cookie", cookie)
-            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-            .unwrap();
-        let response = api::router(state).oneshot(request).await.unwrap();
-        let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), 1 << 22)
-            .await
-            .unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        api_support::send_with(&self.pool, settings, method, uri, cookie, body).await
     }
 
     async fn login(&self, name: &str, role: Role, scope: GrantScope) -> String {
-        users::create_user_with(
-            &self.pool,
-            name,
-            &Secret::new(PASSWORD),
-            role,
-            scope,
-            "test",
-        )
-        .await
-        .unwrap();
-        let state = ApiState::new(
-            self.pool.clone(),
-            Registry::default(),
-            ApiSettings::default(),
-        );
-        let body = json!({ "username": name, "password": PASSWORD }).to_string();
-        let request = Request::post("/api/auth/login")
-            .header(CSRF_HEADER, "1")
-            .header("content-type", "application/json")
-            .body(Body::from(body))
-            .unwrap();
-        let response = api::router(state).oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        response.headers()["set-cookie"]
-            .to_str()
-            .unwrap()
-            .split(';')
-            .next()
-            .unwrap()
-            .to_owned()
+        api_support::login(&self.pool, name, role, scope).await
     }
 
     async fn audit_count(&self, action: &str) -> i64 {
