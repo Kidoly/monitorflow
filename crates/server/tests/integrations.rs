@@ -17,11 +17,12 @@ use sqlx::PgPool;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
-const SECRET: &str = "mfwh_test";
 const WEB: &str = "https://mf.example";
 
 #[macro_use]
 mod alert_common;
+
+use alert_common::{incident, SECRET};
 
 /// A customer with a site and a server: `(customer, site, server)`.
 async fn place(pool: &PgPool, name: &str) -> (Uuid, Uuid, Uuid) {
@@ -49,48 +50,6 @@ async fn place(pool: &PgPool, name: &str) -> (Uuid, Uuid, Uuid) {
     .await
     .unwrap();
     (customer, site, server)
-}
-
-/// Opens an incident of `metric` on `server` with `kinds` as its events,
-/// each `(kind, severity, reason)`.
-async fn incident(
-    pool: &PgPool,
-    server: Uuid,
-    metric: &str,
-    kinds: &[(&str, Option<&str>, Option<&str>)],
-) -> Uuid {
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO incidents (server_id, metric, instance, severity, opened_at, last_value,
-                                last_value_at, peak_value, threshold)
-         VALUES ($1, $2, '', 'warning', now(), 91, now(), 91, '{}')
-         RETURNING id",
-    )
-    .bind(server)
-    .bind(metric)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    for (kind, severity, reason) in kinds {
-        let details = match reason {
-            Some(reason) => serde_json::json!({ "reason": reason }),
-            None if *kind == "acknowledged" => {
-                serde_json::json!({ "user_id": Uuid::nil(), "username": "alice" })
-            }
-            None => serde_json::json!({}),
-        };
-        sqlx::query(
-            "INSERT INTO incident_events (incident_id, occurred_at, kind, severity, value, details)
-             VALUES ($1, now(), $2, $3, 91, $4)",
-        )
-        .bind(id)
-        .bind(kind)
-        .bind(severity)
-        .bind(details)
-        .execute(pool)
-        .await
-        .unwrap();
-    }
-    id
 }
 
 /// An endpoint at `url` covering `customer` or `site` (or everything),

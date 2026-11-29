@@ -4,7 +4,6 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Marks every test in the block as ignored when `DATABASE_URL` is unset.
 #[macro_use]
 mod alert_common;
 

@@ -3,130 +3,20 @@
 //! through the engine's store, as in production. Ignored without
 //! `DATABASE_URL`.
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
-use axum::Router;
-use monitorflow_common::redact::Secret;
+use axum::http::StatusCode;
 use monitorflow_server::alerting::store::{IncidentStep, Step};
 use monitorflow_server::alerting::{builtin_defaults, AlertStore, SeriesKey, Severity, Transition};
-use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users;
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
-use monitorflow_server::grpc::Registry;
+use monitorflow_server::api::Role;
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use tower::ServiceExt;
 use uuid::Uuid;
 
 const DISK: &str = "monitorflow_disk_used_ratio";
 const S: i64 = 1000;
-/// Marks every test in the block as ignored when `DATABASE_URL` is unset.
 #[macro_use]
 mod alert_common;
 
-use alert_common::PASSWORD;
-
-fn app(pool: &PgPool) -> Router {
-    api::router(ApiState::new(
-        pool.clone(),
-        Registry::default(),
-        ApiSettings::default(),
-    ))
-}
-
-async fn send(pool: &PgPool, request: Request<Body>) -> (StatusCode, Value, Option<String>) {
-    let response = app(pool).oneshot(request).await.unwrap();
-    let status = response.status();
-    let cookie = response
-        .headers()
-        .get("set-cookie")
-        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned());
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    let body = if bytes.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_slice(&bytes).unwrap()
-    };
-    (status, body, cookie)
-}
-
-/// A user with one role, on `site` or globally, logged in.
-async fn session(pool: &PgPool, username: &str, role: Role, site: Option<Uuid>) -> String {
-    let id = users::create_user(pool, username, &Secret::new(PASSWORD), role, "test")
-        .await
-        .unwrap();
-    sqlx::query("UPDATE user_roles SET site_id = $2 WHERE user_id = $1")
-        .bind(id)
-        .bind(site)
-        .execute(pool)
-        .await
-        .unwrap();
-    let body = json!({ "username": username, "password": PASSWORD }).to_string();
-    let request = Request::post("/api/auth/login")
-        .header("content-type", "application/json")
-        .header(CSRF_HEADER, "1")
-        .body(Body::from(body))
-        .unwrap();
-    let (status, _, cookie) = send(pool, request).await;
-    assert_eq!(status, StatusCode::OK);
-    cookie.unwrap()
-}
-
-async fn call(
-    pool: &PgPool,
-    cookie: &str,
-    method: &str,
-    uri: &str,
-    body: Option<Value>,
-) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("cookie", cookie)
-        .header(CSRF_HEADER, "1")
-        .header("content-type", "application/json");
-    let request = request
-        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-        .unwrap();
-    let (status, body, _) = send(pool, request).await;
-    (status, body)
-}
-
-struct Fleet {
-    paris: Uuid,
-    lyon: Uuid,
-    paris_server: Uuid,
-    lyon_server: Uuid,
-}
-
-async fn fleet(pool: &PgPool) -> Fleet {
-    let mut ids = Vec::new();
-    for name in ["paris", "lyon"] {
-        let site: Uuid = sqlx::query_scalar("INSERT INTO sites (name) VALUES ($1) RETURNING id")
-            .bind(name)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-        let server: Uuid = sqlx::query_scalar(
-            "INSERT INTO servers (peer_id, site_id, hostname, os_family)
-             VALUES ($1, $2, $1, 'debian') RETURNING id",
-        )
-        .bind(format!("agent-{name}"))
-        .bind(site)
-        .fetch_one(pool)
-        .await
-        .unwrap();
-        ids.push((site, server));
-    }
-    Fleet {
-        paris: ids[0].0,
-        paris_server: ids[0].1,
-        lyon: ids[1].0,
-        lyon_server: ids[1].1,
-    }
-}
+use alert_common::{call_as as call, fleet, session};
 
 /// A fixed time in the past, so expected timestamps are easy to write.
 const T0: i64 = 1_790_000_000_000;
