@@ -8,9 +8,8 @@ use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveTime, TimeDelta, Utc};
-use monitorflow_common::redact::Secret;
 use monitorflow_server::alerting::offline::{self, Action, Peer};
-use monitorflow_server::api::users::{self, GrantScope};
+use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::Role;
 use monitorflow_server::notify::on_call::{self, Directory};
 use monitorflow_server::notify::{self, Coverage, Destination, Dispatcher, Webhook};
@@ -26,13 +25,7 @@ const AFTER: std::time::Duration = std::time::Duration::from_secs(300);
 #[macro_use]
 mod alert_common;
 
-use alert_common::{call, sign_in, PASSWORD};
-
-async fn user(pool: &PgPool, name: &str, role: Role, scope: GrantScope) -> Uuid {
-    users::create_user_with(pool, name, &Secret::new(PASSWORD), role, scope, "test")
-        .await
-        .unwrap()
-}
+use alert_common::{call, sign_in, user, wait};
 
 /// A customer with a site and a server.
 #[derive(Debug, Clone, Copy)]
@@ -181,19 +174,6 @@ fn grouping(pool: &PgPool) -> Dispatcher {
     Dispatcher::new(pool.clone(), "https://mf.example")
         .with_retries(Vec::new())
         .without_pace()
-}
-
-/// Moves the outbox's clock back by `seconds`, as if they had passed.
-async fn wait(pool: &PgPool, seconds: i64) {
-    sqlx::query(
-        "UPDATE notification_outbox
-         SET created_at = created_at - make_interval(secs => $1),
-             sent_at = sent_at - make_interval(secs => $1)",
-    )
-    .bind(seconds as f64)
-    .execute(pool)
-    .await
-    .unwrap();
 }
 
 /// A server of `site` with an offline incident, opened the way the offline

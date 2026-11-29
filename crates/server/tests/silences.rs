@@ -23,7 +23,7 @@ const SILENCES: &str = "/api/silences";
 #[macro_use]
 mod alert_common;
 
-use alert_common::{call, login};
+use alert_common::{audited, call, login, taken};
 
 /// A customer with a site, a server and a relay.
 #[derive(Debug, Clone, Copy)]
@@ -187,10 +187,6 @@ async fn settle(dispatcher: &Dispatcher) {
     }
 }
 
-fn taken(seen: &Mutex<Vec<String>>) -> Vec<String> {
-    std::mem::take(&mut seen.lock().unwrap())
-}
-
 /// Scope of a silence: the columns set on it.
 #[derive(Debug, Clone, Copy, Default)]
 struct Scope {
@@ -282,14 +278,6 @@ async fn resolve(pool: &PgPool, incident: Uuid) {
 async fn timeline(pool: &PgPool, incident: Uuid) -> Vec<(String, Value)> {
     sqlx::query_as("SELECT kind, details FROM incident_events WHERE incident_id = $1 ORDER BY id")
         .bind(incident)
-        .fetch_all(pool)
-        .await
-        .unwrap()
-}
-
-async fn audited(pool: &PgPool, action: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT details FROM audit_log WHERE action = $1 ORDER BY id")
-        .bind(action)
         .fetch_all(pool)
         .await
         .unwrap()

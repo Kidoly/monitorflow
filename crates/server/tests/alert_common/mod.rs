@@ -1,8 +1,11 @@
 //! What the alerting tests share: `db_tests!`, which ignores PostgreSQL
-//! tests without `DATABASE_URL`, the password people sign in with, and a
-//! call through the API's router, signed in or not.
+//! tests without `DATABASE_URL`, the password people sign in with, a call
+//! through the API's router, signed in or not, and the fixtures two or
+//! more of them build alike (sites, servers, incidents, the alert store).
 
 #![allow(dead_code)]
+
+use std::sync::Mutex;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -322,4 +325,66 @@ pub async fn events(pool: &PgPool, incident: Uuid) -> Vec<(String, Option<String
 
 pub fn event(kind: &str, severity: Option<&str>) -> (String, Option<String>) {
     (kind.into(), severity.map(Into::into))
+}
+
+// Devices for dependency tests.
+
+pub async fn device(pool: &PgPool, site: Uuid, name: &str) -> Uuid {
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO servers (peer_id, site_id, hostname, os_family, kind, address, package_updates)
+         VALUES ($1, $2, $1, 'device', 'device', '192.0.2.1', false) RETURNING id",
+    )
+    .bind(name)
+    .bind(site)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO sensor_configs (server_id, kind, name, interval_ms, probe)
+         VALUES ($1, 'ping', 'ping', 60000, 'central')",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+// Waits for what the dispatcher does in the background.
+
+/// Moves the outbox's clock back by `seconds`, as if they had passed.
+pub async fn wait(pool: &PgPool, seconds: i64) {
+    sqlx::query(
+        "UPDATE notification_outbox
+         SET created_at = created_at - make_interval(secs => $1),
+             sent_at = sent_at - make_interval(secs => $1)",
+    )
+    .bind(seconds as f64)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+// Silences.
+
+pub fn taken(seen: &Mutex<Vec<String>>) -> Vec<String> {
+    std::mem::take(&mut seen.lock().unwrap())
+}
+
+// Audit rows.
+
+pub async fn audited(pool: &PgPool, action: &str) -> Vec<Value> {
+    sqlx::query_scalar("SELECT details FROM audit_log WHERE action = $1 ORDER BY id")
+        .bind(action)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+// People.
+
+pub async fn user(pool: &PgPool, name: &str, role: Role, scope: GrantScope) -> Uuid {
+    users::create_user_with(pool, name, &Secret::new(PASSWORD), role, scope, "test")
+        .await
+        .unwrap()
 }

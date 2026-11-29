@@ -25,7 +25,7 @@ use uuid::Uuid;
 #[macro_use]
 mod alert_common;
 
-use alert_common::PASSWORD;
+use alert_common::{taken, PASSWORD};
 
 async fn get(pool: &PgPool, uri: &str, cookie: &str) -> Value {
     let state = ApiState::new(pool.clone(), Registry::default(), ApiSettings::default());
@@ -152,10 +152,6 @@ async fn settle(dispatcher: &Dispatcher) {
     for _ in 0..3 {
         dispatcher.pass().await.unwrap();
     }
-}
-
-fn taken(seen: &Mutex<Vec<String>>) -> Vec<String> {
-    std::mem::take(&mut seen.lock().unwrap())
 }
 
 /// Opens a critical incident of `metric` on `server`.

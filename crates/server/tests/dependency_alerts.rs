@@ -25,6 +25,8 @@ use uuid::Uuid;
 #[macro_use]
 mod alert_common;
 
+use alert_common::device;
+
 async fn site(pool: &PgPool) -> Uuid {
     let customer: Uuid =
         sqlx::query_scalar("INSERT INTO customers (name) VALUES ('acme') RETURNING id")
@@ -48,27 +50,6 @@ async fn agent(pool: &PgPool, site: Uuid, name: &str) -> Uuid {
     .fetch_one(pool)
     .await
     .unwrap()
-}
-
-async fn device(pool: &PgPool, site: Uuid, name: &str) -> Uuid {
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO servers (peer_id, site_id, hostname, os_family, kind, address, package_updates)
-         VALUES ($1, $2, $1, 'device', 'device', '192.0.2.1', false) RETURNING id",
-    )
-    .bind(name)
-    .bind(site)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO sensor_configs (server_id, kind, name, interval_ms, probe)
-         VALUES ($1, 'ping', 'ping', 60000, 'central')",
-    )
-    .bind(id)
-    .execute(pool)
-    .await
-    .unwrap();
-    id
 }
 
 async fn depend(pool: &PgPool, child: Uuid, parent: Uuid) {

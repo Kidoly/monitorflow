@@ -15,7 +15,7 @@ const WINDOWS: &str = "/api/maintenance-windows";
 #[macro_use]
 mod alert_common;
 
-use alert_common::{call, login};
+use alert_common::{audited, call, login};
 
 struct Place {
     site: Uuid,
@@ -90,14 +90,6 @@ fn weekly(site: Uuid) -> Value {
         "time_zone": "Europe/Paris",
         "reason": "Patch night",
     })
-}
-
-async fn audited(pool: &PgPool, action: &str) -> Vec<Value> {
-    sqlx::query_scalar("SELECT details FROM audit_log WHERE action = $1 ORDER BY id")
-        .bind(action)
-        .fetch_all(pool)
-        .await
-        .unwrap()
 }
 
 db_tests! {
