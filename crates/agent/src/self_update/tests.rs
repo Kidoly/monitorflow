@@ -103,6 +103,19 @@ pub(crate) fn elf(tag: &str) -> Vec<u8> {
     bytes
 }
 
+/// What a new agent of `version` writes once connected, as the fakes of
+/// both watchdogs' restarts do.
+pub(crate) fn connect(data_dir: &Path, version: &str) {
+    let connected = Connected {
+        version: version.to_owned(),
+        pid: 1,
+        at_unix_ms: unix_ms(),
+    };
+    let path = Connected::path(data_dir);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, serde_json::to_vec(&connected).unwrap()).unwrap();
+}
+
 fn status(phase: Phase, installed_at: i64) -> Status {
     Status {
         command_id: "c-1".into(),

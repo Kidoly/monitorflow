@@ -6,7 +6,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::helper_trust::tests::{Ca, Host as Trusted};
-use crate::self_update::tests::{elf, update_command, ReleaseFiles, Signer};
+use crate::self_update::tests::{connect, elf, update_command, ReleaseFiles, Signer};
 
 const ASSET: &str = "monitorflow-agent-linux-x86_64";
 
@@ -34,14 +34,7 @@ impl Services for FakeServices {
     fn restart_agent(&self) -> io::Result<()> {
         self.calls.lock().unwrap().push("restart".into());
         if let Some((data_dir, version)) = &self.connect_as {
-            let connected = Connected {
-                version: version.clone(),
-                pid: 1,
-                at_unix_ms: unix_ms(),
-            };
-            let path = Connected::path(data_dir);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, serde_json::to_vec(&connected).unwrap()).unwrap();
+            connect(data_dir, version);
         }
         Ok(())
     }

@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use tempfile::TempDir;
 
 use super::*;
-use crate::self_update::tests::Signer;
+use crate::self_update::tests::{connect, Signer};
 
 const ASSET: &str = "monitorflow-agent-windows-x86_64.exe";
 
@@ -29,14 +29,7 @@ impl AgentService for FakeAgent {
     fn restart(&self) -> io::Result<()> {
         *self.restarts.lock().unwrap() += 1;
         if let Some((data_dir, version)) = &self.connect_as {
-            let path = Connected::path(data_dir);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            let connected = Connected {
-                version: version.clone(),
-                pid: 1,
-                at_unix_ms: unix_ms(),
-            };
-            fs::write(path, serde_json::to_vec(&connected).unwrap()).unwrap();
+            connect(data_dir, version);
         }
         Ok(())
     }
