@@ -4,7 +4,7 @@ use serde_json::json;
 use super::*;
 use crate::notify::message::{render, Event};
 
-const WEB: &str = "https://10.1.10.16";
+const WEB: &str = "https://10.0.0.5";
 const SLACK: &str = "https://hooks.slack.com/services/T0/B0/XXXX";
 const DISCORD: &str = "https://discord.com/api/webhooks/123/tok-en_1";
 const TEAMS: &str = "https://abc.de.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/f00/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=SIGNATURE";
@@ -82,7 +82,7 @@ fn slack_gets_blocks_with_title_severity_server_and_link() {
     );
     assert_eq!(
         blocks[2]["text"]["text"],
-        "<https://10.1.10.16/incidents/view/?id=0f5e|Open in MonitorFlow>"
+        "<https://10.0.0.5/incidents/view/?id=0f5e|Open in MonitorFlow>"
     );
 }
 
@@ -122,7 +122,7 @@ fn slack_escapes_the_ampersand_of_a_link() {
     let link = blocks.last().unwrap()["text"]["text"].as_str().unwrap();
     assert_eq!(
         link,
-        "<https://10.1.10.16/servers/view/?id=v&amp;tab=updates|Open in MonitorFlow>"
+        "<https://10.0.0.5/servers/view/?id=v&amp;tab=updates|Open in MonitorFlow>"
     );
 }
 
@@ -163,7 +163,7 @@ fn teams_gets_an_adaptive_card_with_the_required_envelope() {
     );
     let action = &card["actions"][0];
     assert_eq!(action["type"], "Action.OpenUrl");
-    assert_eq!(action["url"], "https://10.1.10.16/incidents/view/?id=0f5e");
+    assert_eq!(action["url"], "https://10.0.0.5/incidents/view/?id=0f5e");
     let server = &card["body"][4]["inlines"];
     assert_eq!(server[0]["text"], "Server: ");
     assert_eq!(server[1]["text"], "web-1");
@@ -208,7 +208,7 @@ fn discord_gets_an_embed_with_mentions_off() {
     );
     assert_eq!(
         embed["description"],
-        "[Open in MonitorFlow](https://10.1.10.16/incidents/view/?id=0f5e)"
+        "[Open in MonitorFlow](https://10.0.0.5/incidents/view/?id=0f5e)"
     );
     assert!(embed.get("url").is_none());
     let fields = embed["fields"].as_array().unwrap();
@@ -331,7 +331,7 @@ fn a_burst_gathers_into_one_message() {
     assert_eq!(gathered[..4], messages[..4]);
     let last = &gathered[4];
     assert_eq!(last.text, "26 more notifications");
-    assert_eq!(last.url, "https://10.1.10.16/incidents/");
+    assert_eq!(last.url, "https://10.0.0.5/incidents/");
     assert_eq!(last.body.lines().count(), GATHERED_LINES + 1);
     assert!(last.body.ends_with("and 11 more"));
     assert!(last.body.contains("web-4 "));
