@@ -8,7 +8,6 @@ use prost::Message;
 
 use super::helper::Inventory;
 use crate::commands::{Handler, Output};
-use crate::helper_trust::HelperRequest;
 use crate::packages::{PackageError, Reports, Tools};
 
 /// The host's system volumes and MonitorFlow's snapshots, from the helper.
@@ -101,32 +100,8 @@ impl Handler for SnapshotHandler {
         if let Err(error) = self.action.name(&command.payload) {
             return Output::rejected(error);
         }
-        let request = HelperRequest::of(command).framed();
-        let run = self
-            .tools
-            .privileged_with_input(
-                &[],
-                &self.tools.agent,
-                &["snapshots", self.action.helper_arg()],
-                Some(&request),
-            )
-            .await;
-        let mut output = Output::default();
-        match run {
-            Ok(run) => {
-                tracing::info!(exit_code = run.code, "snapshots helper finished");
-                if !run.success() {
-                    output.exit_code = if run.code == 0 { 1 } else { run.code };
-                    output.error = Some(PackageError::helper(&run).to_string());
-                }
-                output.stdout = run.stdout;
-                output.stderr = run.stderr;
-            }
-            Err(error) => {
-                output.exit_code = 1;
-                output.error = Some(error.to_string());
-            }
-        }
+        let args = ["snapshots", self.action.helper_arg()];
+        let output = self.tools.run_helper(&args, command, None).await;
         self.reports.collect().await;
         output
     }
