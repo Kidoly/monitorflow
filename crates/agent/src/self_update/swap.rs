@@ -164,6 +164,8 @@ pub struct Scm;
 #[cfg(windows)]
 impl AgentService for Scm {
     fn restart(&self) -> io::Result<()> {
+        use std::time::Instant;
+
         use windows_service::service::{ServiceAccess, ServiceState};
         use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
