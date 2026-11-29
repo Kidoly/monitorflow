@@ -7,78 +7,32 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::body::{Body, Bytes};
+use axum::body::Bytes;
 use axum::extract::{OriginalUri, State};
-use axum::http::{Request, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use monitorflow_common::redact::Secret;
-use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
+use monitorflow_server::api::Role;
 use monitorflow_server::db::MIGRATOR;
-use monitorflow_server::grpc::Registry;
 use monitorflow_server::notify::{self, Chat, Coverage, Destination, Dispatcher, Webhook};
 use monitorflow_server::secrets::{self, Column};
 use serde_json::{json, Value};
 use sqlx::migrate::Migrator;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
-use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
 const CHANNELS: &str = "/api/notifications/channels";
 const SLACK_URL: &str = "https://hooks.slack.com/services/T0/B0/SLACKTOKEN";
 const NEW_SLACK_URL: &str = "https://hooks.slack.com/services/T0/B0/NEWTOKEN";
 /// The migration that added these kinds.
 const CHAT_MIGRATION: i64 = 20261110090000;
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod alert_common;
 
-async fn call(
-    pool: &PgPool,
-    method: &str,
-    uri: &str,
-    cookie: Option<&str>,
-    body: Option<Value>,
-) -> (StatusCode, Value, Option<String>) {
-    let state = ApiState::new(pool.clone(), Registry::default(), ApiSettings::default());
-    let mut request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(CSRF_HEADER, "1")
-        .header("content-type", "application/json");
-    if let Some(cookie) = cookie {
-        request = request.header("cookie", cookie);
-    }
-    let request = request
-        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-        .unwrap();
-    let response = api::router(state).oneshot(request).await.unwrap();
-    let status = response.status();
-    let cookie = response
-        .headers()
-        .get("set-cookie")
-        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned());
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        cookie,
-    )
-}
+use alert_common::{call, PASSWORD};
 
 async fn admin(pool: &PgPool) -> String {
     login(pool, "root", GrantScope::Global).await

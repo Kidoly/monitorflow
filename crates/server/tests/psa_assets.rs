@@ -18,17 +18,8 @@ use uuid::Uuid;
 
 const WEB: &str = "https://mf.example.com";
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod alert_common;
 
 /// A connection with asset sync on, Linux servers as the type 3 with the
 /// host name as asset tag and the serial number, maker and model in their

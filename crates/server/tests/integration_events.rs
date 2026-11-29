@@ -28,17 +28,8 @@ const ALL: [&str; 16] = [
     "approval.decided",
 ];
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod alert_common;
 
 /// A customer with a site and a server: `(customer, site, server)`.
 async fn place(pool: &PgPool, name: &str) -> (Uuid, Uuid, Uuid) {

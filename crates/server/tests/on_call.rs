@@ -4,84 +4,34 @@
 
 use std::sync::{Arc, Mutex};
 
-use axum::body::{Body, Bytes};
+use axum::body::Bytes;
 use axum::extract::Path;
-use axum::http::{Request, StatusCode};
+use axum::http::StatusCode;
 use chrono::{DateTime, NaiveTime, TimeDelta, Utc};
 use monitorflow_common::redact::Secret;
 use monitorflow_server::alerting::offline::{self, Action, Peer};
-use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
-use monitorflow_server::grpc::Registry;
+use monitorflow_server::api::Role;
 use monitorflow_server::notify::on_call::{self, Directory};
 use monitorflow_server::notify::{self, Coverage, Destination, Dispatcher, Webhook};
 use monitorflow_server::secrets::{self, seal, Column};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
-use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
 const SCHEDULES: &str = "/api/on-call/schedules";
 const AFTER: std::time::Duration = std::time::Duration::from_secs(300);
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod alert_common;
 
-async fn call(
-    pool: &PgPool,
-    method: &str,
-    uri: &str,
-    cookie: Option<&str>,
-    body: Option<Value>,
-) -> (StatusCode, Value, Option<String>) {
-    let state = ApiState::new(pool.clone(), Registry::default(), ApiSettings::default());
-    let mut request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(CSRF_HEADER, "1")
-        .header("content-type", "application/json");
-    if let Some(cookie) = cookie {
-        request = request.header("cookie", cookie);
-    }
-    let request = request
-        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-        .unwrap();
-    let response = api::router(state).oneshot(request).await.unwrap();
-    let status = response.status();
-    let cookie = response
-        .headers()
-        .get("set-cookie")
-        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned());
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    (status, body, cookie)
-}
+use alert_common::{call, sign_in, PASSWORD};
 
 async fn user(pool: &PgPool, name: &str, role: Role, scope: GrantScope) -> Uuid {
     users::create_user_with(pool, name, &Secret::new(PASSWORD), role, scope, "test")
         .await
         .unwrap()
-}
-
-async fn login(pool: &PgPool, name: &str) -> String {
-    let body = json!({ "username": name, "password": PASSWORD });
-    let (status, _, cookie) = call(pool, "POST", "/api/auth/login", None, Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
-    cookie.unwrap()
 }
 
 /// A customer with a site and a server.
@@ -648,7 +598,7 @@ db_tests! {
         let alice = user(&pool, "alice", Role::Operator, GrantScope::Customer(a.customer)).await;
         let bob = user(&pool, "bob", Role::Viewer, GrantScope::Site(a.site)).await;
         let carol = user(&pool, "carol", Role::Operator, GrantScope::Customer(b.customer)).await;
-        let cookie = login(&pool, "boss").await;
+        let cookie = sign_in(&pool, "boss").await;
         let request = json!({
             "name": "Paris on call", "site_id": a.site, "time_zone": "Europe/Paris",
             "rotation": "weekly", "handoff_time": "09:00", "handoff_day": 1,
@@ -717,7 +667,7 @@ db_tests! {
         for (id, name) in [(alice, "alice"), (bob, "bob"), (carol, "carol"), (dan, "dan")] {
             inbox.contact(&pool, id, name).await;
         }
-        let cookie = login(&pool, "boss").await;
+        let cookie = sign_in(&pool, "boss").await;
         let request = |per: u32, members: Vec<Uuid>| json!({
             "name": "Pairs", "customer_id": a.customer, "time_zone": "UTC",
             "rotation": "weekly", "handoff_time": "09:00", "handoff_day": 1,
@@ -774,7 +724,7 @@ db_tests! {
             people.push(user(&pool, name, Role::Viewer, GrantScope::Customer(a.customer)).await);
         }
         let [alice, bob, carol, dave] = people[..] else { unreachable!() };
-        let cookie = login(&pool, "boss").await;
+        let cookie = sign_in(&pool, "boss").await;
         let request = |members: Vec<Uuid>, rotation: &str, time: &str| json!({
             "name": "Ops", "customer_id": a.customer, "time_zone": "America/New_York",
             "rotation": rotation, "handoff_time": time, "handoff_day": 3, "members": members,
@@ -824,7 +774,7 @@ db_tests! {
         let carol = user(&pool, "carol", Role::Operator, GrantScope::Customer(b.customer)).await;
         user(&pool, "eve", Role::Operator, GrantScope::Customer(a.customer)).await;
         let theirs = schedule(&pool, Coverage::Customer(b.customer), earlier(), &[carol]).await;
-        let boss = login(&pool, "boss").await;
+        let boss = sign_in(&pool, "boss").await;
         let ask = |members: Vec<Uuid>, customer: Uuid| json!({
             "name": "Ops", "customer_id": customer, "time_zone": "UTC",
             "rotation": "daily", "handoff_time": "08:00", "members": members,
@@ -847,7 +797,7 @@ db_tests! {
         assert!(!body.to_string().contains(&theirs.to_string()));
 
         // A global administrator may put a global user on A's schedule.
-        let root = login(&pool, "root").await;
+        let root = sign_in(&pool, "root").await;
         let uri = format!("{SCHEDULES}/{}", mine["id"].as_str().unwrap());
         let (status, _, _) = call(&pool, "PUT", &uri, Some(&root), Some(ask(vec![alice, staff], a.customer))).await;
         assert_eq!(status, StatusCode::OK);
@@ -857,11 +807,11 @@ db_tests! {
 
         // Alice sees the schedule she is on, without managing it; Eve, not
         // on it, sees nothing, and neither can change anything.
-        let alice_cookie = login(&pool, "alice").await;
+        let alice_cookie = sign_in(&pool, "alice").await;
         let (_, body, _) = call(&pool, "GET", SCHEDULES, Some(&alice_cookie), None).await;
         assert_eq!(body["schedules"][0]["can_manage"], false);
         assert_eq!(body["schedules"][0]["fallback"], json!([]));
-        let eve = login(&pool, "eve").await;
+        let eve = sign_in(&pool, "eve").await;
         let (_, body, _) = call(&pool, "GET", SCHEDULES, Some(&eve), None).await;
         assert_eq!(body["schedules"], json!([]));
         for cookie in [&alice_cookie, &eve] {
@@ -875,7 +825,7 @@ db_tests! {
         monitorflow_server::secrets::install_for_tests();
         let a = place(&pool, "acme").await;
         let alice = user(&pool, "alice", Role::Viewer, GrantScope::Customer(a.customer)).await;
-        let cookie = login(&pool, "alice").await;
+        let cookie = sign_in(&pool, "alice").await;
         let uri = "/api/on-call/contact";
         let (_, body, _) = call(&pool, "GET", uri, Some(&cookie), None).await;
         assert_eq!(body["email"], Value::Null);
