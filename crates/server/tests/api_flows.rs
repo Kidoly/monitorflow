@@ -2,102 +2,21 @@
 //! receives a device's flows, what probes are sent, reports written,
 //! summed into hours and read back. Ignored without `DATABASE_URL`.
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
-use axum::Router;
+use api_support::{login, send};
+use axum::http::StatusCode;
 use chrono::{Duration, DurationRound, Utc};
 use monitorflow_common::proto::v1::{FlowConversation, FlowReport, FlowTop};
-use monitorflow_common::redact::Secret;
-use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users;
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
+use monitorflow_server::api::users::GrantScope;
+use monitorflow_server::api::Role;
 use monitorflow_server::flows::store;
-use monitorflow_server::grpc::Registry;
 use monitorflow_server::probes::ProbeStore;
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
-
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
-
-fn app(pool: &PgPool) -> Router {
-    api::router(ApiState::new(
-        pool.clone(),
-        Registry::default(),
-        ApiSettings::default(),
-    ))
-}
-
-async fn send(pool: &PgPool, request: Request<Body>) -> (StatusCode, Value, Option<String>) {
-    let response = app(pool).oneshot(request).await.unwrap();
-    let status = response.status();
-    let cookie = response
-        .headers()
-        .get("set-cookie")
-        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned());
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    let body = if bytes.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_slice(&bytes).unwrap()
-    };
-    (status, body, cookie)
-}
-
-async fn session(pool: &PgPool, username: &str, role: Role, site: Option<Uuid>) -> String {
-    let id = users::create_user(pool, username, &Secret::new(PASSWORD), role, "test")
-        .await
-        .unwrap();
-    sqlx::query("UPDATE user_roles SET site_id = $2 WHERE user_id = $1")
-        .bind(id)
-        .bind(site)
-        .execute(pool)
-        .await
-        .unwrap();
-    let body = json!({ "username": username, "password": PASSWORD }).to_string();
-    let request = Request::post("/api/auth/login")
-        .header("content-type", "application/json")
-        .header(CSRF_HEADER, "1")
-        .body(Body::from(body))
-        .unwrap();
-    let (status, _, cookie) = send(pool, request).await;
-    assert_eq!(status, StatusCode::OK);
-    cookie.unwrap()
-}
-
-async fn call(
-    pool: &PgPool,
-    cookie: &str,
-    method: &str,
-    uri: &str,
-    body: Option<Value>,
-) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("cookie", cookie)
-        .header(CSRF_HEADER, "1")
-        .header("content-type", "application/json")
-        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-        .unwrap();
-    let (status, body, _) = send(pool, request).await;
-    (status, body)
-}
+#[macro_use]
+mod shared;
+mod api_support;
 
 async fn site(pool: &PgPool, name: &str) -> Uuid {
     sqlx::query_scalar("INSERT INTO sites (name) VALUES ($1) RETURNING id")
@@ -161,24 +80,23 @@ db_tests! {
     async fn exporters_are_set_sent_to_their_probe_and_read(pool: PgPool) {
         let paris = site(&pool, "paris").await;
         let lyon = site(&pool, "lyon").await;
-        let operator = session(&pool, "op", Role::Operator, Some(paris)).await;
-        let viewer = session(&pool, "viewer", Role::Viewer, Some(paris)).await;
-        let stranger = session(&pool, "lyon-op", Role::Operator, Some(lyon)).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(paris)).await;
+        let viewer = login(&pool, "viewer", Role::Viewer, GrantScope::Site(paris)).await;
+        let stranger = login(&pool, "lyon-op", Role::Operator, GrantScope::Site(lyon)).await;
         let relay_id = relay(&pool, paris, "relay-paris").await;
-        let (status, router) = call(&pool, &operator, "POST", "/api/devices",
-            Some(json!({"site_id": paris, "name": "Router", "address": "192.0.2.1", "ping": false}))).await;
+        let (status, router) = send(&pool, "POST", "/api/devices", &operator, Some(json!({"site_id": paris, "name": "Router", "address": "192.0.2.1", "ping": false}))).await;
         assert_eq!(status, StatusCode::CREATED, "{router}");
         let id = router["id"].as_str().unwrap().to_owned();
         let path = format!("/api/devices/{id}/flow-exporter");
 
-        assert_eq!(call(&pool, &viewer, "GET", &path, None).await.0, StatusCode::NOT_FOUND);
-        assert_eq!(call(&pool, &viewer, "PUT", &path, Some(json!({}))).await.0, StatusCode::FORBIDDEN);
-        assert_eq!(call(&pool, &stranger, "GET", &path, None).await.0, StatusCode::NOT_FOUND);
-        let (status, error) = call(&pool, &operator, "PUT", &path, Some(json!({"source_address": "a b"}))).await;
+        assert_eq!(send(&pool, "GET", &path, &viewer, None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(send(&pool, "PUT", &path, &viewer, Some(json!({}))).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(send(&pool, "GET", &path, &stranger, None).await.0, StatusCode::NOT_FOUND);
+        let (status, error) = send(&pool, "PUT", &path, &operator, Some(json!({"source_address": "a b"}))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
 
         // The site's relay by default.
-        let (status, view) = call(&pool, &operator, "PUT", &path, Some(json!({}))).await;
+        let (status, view) = send(&pool, "PUT", &path, &operator, Some(json!({}))).await;
         assert_eq!(status, StatusCode::OK, "{view}");
         assert_eq!(view["probe"], json!(relay_id));
         assert_eq!(view["relay_name"], "relay-paris");
@@ -192,8 +110,7 @@ db_tests! {
         assert!(set.to_proto().flow_exporters.len() == 1);
 
         // The central server, from a loopback.
-        let (_, view) = call(&pool, &operator, "PUT", &path,
-            Some(json!({"probe": "central", "source_address": "192.0.2.254"}))).await;
+        let (_, view) = send(&pool, "PUT", &path, &operator, Some(json!({"probe": "central", "source_address": "192.0.2.254"}))).await;
         assert_eq!((view["probe"].as_str(), view["address"].as_str()), (Some("central"), Some("192.0.2.254")));
         let sets = ProbeStore::new(pool.clone()).load().await.unwrap();
         assert!(sets.get("relay-paris").is_none_or(|s| s.exporters.is_empty()));
@@ -217,7 +134,7 @@ db_tests! {
         assert_eq!(bytes, 20_000, "the same window twice adds up");
 
         let flows = format!("/api/devices/{id}/flows?by=app");
-        let (status, view) = call(&pool, &viewer, "GET", &flows, None).await;
+        let (status, view) = send(&pool, "GET", &flows, &viewer, None).await;
         assert_eq!(status, StatusCode::OK, "{view}");
         assert_eq!(view["bytes"], 20_000);
         let src = view["dimensions"].as_array().unwrap().iter().find(|d| d["dimension"] == "src").unwrap();
@@ -229,23 +146,22 @@ db_tests! {
         let points = view["chart"]["points"].as_array().unwrap();
         assert!((60..=61).contains(&points.len()), "{}", points.len());
         assert!(points.iter().any(|p| p["values"][0].as_f64() == Some(18_000.0 * 8.0 / 60.0)), "{points:?}");
-        let (_, filtered) = call(&pool, &viewer, "GET",
-            &format!("/api/devices/{id}/flows?address=192.0.2.15&by=dst"), None).await;
+        let (_, filtered) = send(&pool, "GET", &format!("/api/devices/{id}/flows?address=192.0.2.15&by=dst"), &viewer, None).await;
         assert_eq!(filtered["address"], "192.0.2.15");
         assert_eq!(filtered["bytes"], 16_000);
         assert_eq!(filtered["chart"]["keys"][0]["key"], "198.51.100.1");
-        let (status, _) = call(&pool, &viewer, "GET", &format!("/api/devices/{id}/flows?by=port"), None).await;
+        let (status, _) = send(&pool, "GET", &format!("/api/devices/{id}/flows?by=port"), &viewer, None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(call(&pool, &stranger, "GET", &flows, None).await.0, StatusCode::NOT_FOUND);
-        let (_, view) = call(&pool, &viewer, "GET", &path, None).await;
+        assert_eq!(send(&pool, "GET", &flows, &stranger, None).await.0, StatusCode::NOT_FOUND);
+        let (_, view) = send(&pool, "GET", &path, &viewer, None).await;
         assert!(view["last_flow_at"].is_string());
 
         // Stopped: no probe gets it, what was stored stays.
-        assert_eq!(call(&pool, &operator, "DELETE", &path, None).await.0, StatusCode::NO_CONTENT);
-        assert_eq!(call(&pool, &operator, "DELETE", &path, None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(send(&pool, "DELETE", &path, &operator, None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(send(&pool, "DELETE", &path, &operator, None).await.0, StatusCode::NOT_FOUND);
         let sets = ProbeStore::new(pool.clone()).load().await.unwrap();
         assert!(sets.values().all(|s| s.exporters.is_empty()));
-        assert_eq!(call(&pool, &viewer, "GET", &flows, None).await.1["bytes"], 20_000);
+        assert_eq!(send(&pool, "GET", &flows, &viewer, None).await.1["bytes"], 20_000);
     }
 
     #[sqlx::test]

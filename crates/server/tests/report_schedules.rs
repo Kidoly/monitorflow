@@ -24,21 +24,12 @@ use tokio::net::TcpListener;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+#[macro_use]
+mod shared;
+
 const PASSWORD: &str = "correct horse battery";
 const SCHEDULES: &str = "/api/report-schedules";
 const PARIS: chrono_tz::Tz = chrono_tz::Europe::Paris;
-
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
 
 async fn call(
     pool: &PgPool,

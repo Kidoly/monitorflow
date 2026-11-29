@@ -22,20 +22,10 @@ use tokio::net::TcpListener;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
+#[macro_use]
+mod shared;
 
-/// Marks every test in the block as ignored when `DATABASE_URL` is unset.
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+const PASSWORD: &str = "correct horse battery";
 
 /// VictoriaLogs answers of the lines and units queries.
 const LINES: &str = r#"{"_msg":"older","_time":"2026-10-19T10:10:00Z","priority":"4","identifier":"kernel","peer":"agent-paris","site":"paris"}
