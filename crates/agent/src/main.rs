@@ -654,49 +654,47 @@ async fn root_action(config: PathBuf) -> anyhow::Result<()> {
     })
     .await??;
     let outcome = helper::execute(&action, &Programs::default()).await;
-    let (mut stdout, mut stderr) = (std::io::stdout().lock(), std::io::stderr().lock());
+    let mut out = Printer::new();
     for run in &outcome.runs {
-        print_run(
-            &mut stdout,
-            &mut stderr,
-            &run.line,
-            run.stdout.as_bytes(),
-            run.stderr.as_bytes(),
-        )?;
+        out.run(&run.line, run.stdout.as_bytes(), run.stderr.as_bytes())?;
     }
-    finish(&mut stdout, &mut stderr, outcome.error.as_ref(), 1)
+    out.finish(outcome.error.as_ref(), 1)
 }
 
-/// Prints one run of a root helper: its command line, then its output.
+/// What a root helper prints: each run's command line and output, its
+/// notes, and its error last on stderr.
 #[cfg(unix)]
-fn print_run(
-    stdout: &mut impl std::io::Write,
-    stderr: &mut impl std::io::Write,
-    line: &str,
-    out: &[u8],
-    err: &[u8],
-) -> std::io::Result<()> {
-    writeln!(stdout, "$ {line}")?;
-    stdout.write_all(out)?;
-    stderr.write_all(err)
-}
+struct Printer(std::io::StdoutLock<'static>, std::io::StderrLock<'static>);
 
-/// Ends a root helper: with `error` last on stderr and exit code `code`,
-/// or with success.
 #[cfg(unix)]
-fn finish(
-    stdout: &mut impl std::io::Write,
-    stderr: &mut impl std::io::Write,
-    error: Option<&impl std::fmt::Display>,
-    code: i32,
-) -> anyhow::Result<()> {
-    stdout.flush()?;
-    if let Some(error) = error {
-        writeln!(stderr, "Error: {error}")?;
-        stderr.flush()?;
-        std::process::exit(code);
+impl Printer {
+    fn new() -> Self {
+        Self(std::io::stdout().lock(), std::io::stderr().lock())
     }
-    Ok(())
+
+    fn line(&mut self, line: impl std::fmt::Display) -> std::io::Result<()> {
+        use std::io::Write;
+        writeln!(self.0, "{line}")
+    }
+
+    fn run(&mut self, line: &str, stdout: &[u8], stderr: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        self.line(format_args!("$ {line}"))?;
+        self.0.write_all(stdout)?;
+        self.1.write_all(stderr)
+    }
+
+    /// Ends with `error` and exit code `code`, or with success.
+    fn finish(mut self, error: Option<&impl std::fmt::Display>, code: i32) -> anyhow::Result<()> {
+        use std::io::Write;
+        self.0.flush()?;
+        if let Some(error) = error {
+            writeln!(self.1, "Error: {error}")?;
+            self.1.flush()?;
+            std::process::exit(code);
+        }
+        Ok(())
+    }
 }
 
 /// `scripts on|off`: sets `commands.scripts` in the configuration file.
@@ -1533,8 +1531,6 @@ fn sources(config: &Path, command: SourcesCommand) -> anyhow::Result<()> {
 /// and output, and the error last on stderr, like `packages update`.
 #[cfg(unix)]
 fn snapshots(config: &Path, command: SnapshotsCommand) -> anyhow::Result<()> {
-    use std::io::Write;
-
     use monitorflow_agent::snapshots::handler::SnapshotAction;
     use monitorflow_agent::snapshots::helper::{self, Host};
     use monitorflow_common::command::{DELETE_SNAPSHOT, TAKE_SNAPSHOT};
@@ -1561,20 +1557,14 @@ fn snapshots(config: &Path, command: SnapshotsCommand) -> anyhow::Result<()> {
             helper::delete(&host, &name)
         }
     };
-    let (mut stdout, mut stderr) = (std::io::stdout().lock(), std::io::stderr().lock());
+    let mut out = Printer::new();
     for run in &outcome.runs {
-        print_run(
-            &mut stdout,
-            &mut stderr,
-            &run.line,
-            run.stdout.as_bytes(),
-            run.stderr.as_bytes(),
-        )?;
+        out.run(&run.line, run.stdout.as_bytes(), run.stderr.as_bytes())?;
     }
     if let Some(note) = &outcome.note {
-        writeln!(stdout, "{note}")?;
+        out.line(note)?;
     }
-    finish(&mut stdout, &mut stderr, outcome.error.as_ref(), 1)
+    out.finish(outcome.error.as_ref(), 1)
 }
 
 /// Checks the signed command and the spec it gives before anything else,
@@ -1582,8 +1572,6 @@ fn snapshots(config: &Path, command: SnapshotsCommand) -> anyhow::Result<()> {
 /// stderr.
 #[cfg(unix)]
 async fn packages_update(config: PathBuf) -> anyhow::Result<()> {
-    use std::io::Write;
-
     use monitorflow_agent::packages::update::{self, UpdateSpec};
     use monitorflow_agent::packages::Tools;
     use monitorflow_common::command::APPLY_UPDATES;
@@ -1600,32 +1588,21 @@ async fn packages_update(config: PathBuf) -> anyhow::Result<()> {
         .context("cannot tell the package manager")?
         .os_family;
     let outcome = update::run(&spec, family, &Tools::default()).await;
-    let (mut stdout, mut stderr) = (std::io::stdout().lock(), std::io::stderr().lock());
+    let mut out = Printer::new();
     let notes = |at: usize| outcome.notes.iter().filter(move |(i, _)| *i == at);
     for (i, run) in outcome.runs.iter().enumerate() {
         for (_, note) in notes(i) {
-            writeln!(stdout, "{note}")?;
+            out.line(note)?;
         }
-        print_run(
-            &mut stdout,
-            &mut stderr,
-            &run.line,
-            &run.stdout,
-            &run.stderr,
-        )?;
+        out.run(&run.line, &run.stdout, &run.stderr)?;
     }
     for (_, note) in notes(outcome.runs.len()) {
-        writeln!(stdout, "{note}")?;
+        out.line(note)?;
     }
     if !outcome.upgraded && outcome.error.is_none() {
-        writeln!(stdout, "nothing to upgrade")?;
+        out.line("nothing to upgrade")?;
     }
-    finish(
-        &mut stdout,
-        &mut stderr,
-        outcome.error.as_ref(),
-        outcome.exit_code(),
-    )
+    out.finish(outcome.error.as_ref(), outcome.exit_code())
 }
 
 /// The software helper (ADR-0188), as root: checks the consent, the web
@@ -1634,8 +1611,6 @@ async fn packages_update(config: PathBuf) -> anyhow::Result<()> {
 /// stderr.
 #[cfg(unix)]
 async fn packages_software(config: PathBuf) -> anyhow::Result<()> {
-    use std::io::Write;
-
     use monitorflow_agent::helper_trust::Place;
     use monitorflow_agent::packages::Tools;
     use monitorflow_agent::software::helper;
@@ -1658,25 +1633,14 @@ async fn packages_software(config: PathBuf) -> anyhow::Result<()> {
     })
     .await??;
     let outcome = helper::execute(&change, family, &Tools::default()).await;
-    let (mut stdout, mut stderr) = (std::io::stdout().lock(), std::io::stderr().lock());
+    let mut out = Printer::new();
     for note in &outcome.notes {
-        writeln!(stdout, "{note}")?;
+        out.line(note)?;
     }
     for run in &outcome.runs {
-        print_run(
-            &mut stdout,
-            &mut stderr,
-            &run.line,
-            &run.stdout,
-            &run.stderr,
-        )?;
+        out.run(&run.line, &run.stdout, &run.stderr)?;
     }
-    finish(
-        &mut stdout,
-        &mut stderr,
-        outcome.error.as_ref(),
-        outcome.exit_code(),
-    )
+    out.finish(outcome.error.as_ref(), outcome.exit_code())
 }
 
 /// The MSI's pin, as LocalSystem, right after `init-config` and before
