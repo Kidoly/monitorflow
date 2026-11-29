@@ -6,7 +6,8 @@
 //! before the handler starts, and again with the final result. Files are
 //! written atomically and synced, so a crash leaves the previous state.
 //! Entries are kept until [`RETENTION`] after the command's expiry, at most
-//! [`MAX_ENTRIES`] of them.
+//! [`MAX_ENTRIES`] of them, beyond which only entries of expired commands
+//! go: one still valid would run again if delivered once more.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -129,7 +130,13 @@ fn prune(dir: &Path, now_unix_ms: i64) -> io::Result<usize> {
     }
     if kept.len() > MAX_ENTRIES {
         kept.sort();
-        for (_, path) in &kept[..kept.len() - MAX_ENTRIES] {
+        let excess = kept.len() - MAX_ENTRIES;
+        // A command that has not expired keeps its entry: without it, a
+        // copy delivered again would run a second time.
+        let expired = kept
+            .iter()
+            .filter(|(expires, _)| *expires < now_unix_ms || *expires == i64::MAX);
+        for (_, path) in expired.take(excess) {
             std::fs::remove_file(path)?;
             removed += 1;
         }
@@ -211,5 +218,25 @@ mod tests {
             .unwrap()
             .count();
         assert_eq!(count, MAX_ENTRIES);
+    }
+
+    #[tokio::test]
+    async fn prune_never_drops_a_command_that_can_still_arrive() {
+        let data = TempDir::new().unwrap();
+        let journal = Journal::in_dir(data.path());
+        let now = 10 * RETENTION.as_millis() as i64;
+        for i in 0..=MAX_ENTRIES {
+            journal
+                .put(&format!("n{i}"), &finished(now + 1 + i as i64))
+                .await
+                .unwrap();
+        }
+        journal.prune(now).await;
+        // Over the limit, but every one is valid until later.
+        assert!(journal.get("n0").await.unwrap().is_some());
+        let count = std::fs::read_dir(data.path().join(DIR_NAME))
+            .unwrap()
+            .count();
+        assert_eq!(count, MAX_ENTRIES + 1);
     }
 }
