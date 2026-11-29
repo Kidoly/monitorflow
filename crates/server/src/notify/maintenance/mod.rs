@@ -22,6 +22,8 @@ pub const MAX_EVERY_WEEKS: u16 = 52;
 pub const EVERY_MONTH: u16 = 0xfff;
 /// The last week of a month, for [`Schedule::month_week`].
 pub const LAST_WEEK: u8 = 5;
+/// The years a rule's first and last days may be in.
+pub const YEARS: std::ops::RangeInclusive<i32> = 2000..=9999;
 /// How far [`Schedule::next`] looks: a rule on the 31st of February
 /// never comes.
 const HORIZON_DAYS: u64 = 4 * 366;
@@ -94,6 +96,15 @@ impl Schedule {
         }
         if self.ends_on.is_some_and(|end| end < self.starts_on) {
             return Err("The last day must be on or after the first.".into());
+        }
+        // Far from the calendar's ends, where the weeks of a rule cannot be
+        // counted without overflowing.
+        if [Some(self.starts_on), self.ends_on]
+            .into_iter()
+            .flatten()
+            .any(|day| !YEARS.contains(&day.year()))
+        {
+            return Err("Choose days between the years 2000 and 9999.".into());
         }
         match self.repeat {
             Repeat::Daily if !(1..=MAX_EVERY_DAYS).contains(&self.every) => {
@@ -249,6 +260,22 @@ mod tests {
             month_week: week,
             ..weekly(days, "22:00", 240, "Europe/Paris")
         }
+    }
+
+    #[test]
+    fn days_stay_far_from_the_calendar_ends() {
+        let rule = |starts_on: &str, ends_on: Option<&str>| Schedule {
+            starts_on: date(starts_on),
+            ends_on: ends_on.map(date),
+            ..weekly(SUNDAY, "02:00", 120, "UTC")
+        };
+        assert!(rule("2026-01-01", Some("9999-12-31")).validate().is_ok());
+        assert!(rule("1999-12-31", None).validate().is_err());
+        assert!(rule("2026-01-01", Some("+10000-01-01")).validate().is_err());
+        // A first day the calendar barely holds would overflow counting
+        // its weeks once the rule is read.
+        let first = NaiveDate::MIN;
+        assert!(rule(&first.to_string(), None).validate().is_err());
     }
 
     #[test]
