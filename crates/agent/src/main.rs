@@ -640,8 +640,6 @@ async fn set_root_actions(path: &Path, on: bool) -> anyhow::Result<()> {
 /// run's command line and output, and the error last on stderr.
 #[cfg(unix)]
 async fn root_action(config: PathBuf) -> anyhow::Result<()> {
-    use std::io::Write;
-
     use monitorflow_agent::helper_trust::Place;
     use monitorflow_agent::root_actions::helper::{self, Programs};
 
@@ -658,15 +656,45 @@ async fn root_action(config: PathBuf) -> anyhow::Result<()> {
     let outcome = helper::execute(&action, &Programs::default()).await;
     let (mut stdout, mut stderr) = (std::io::stdout().lock(), std::io::stderr().lock());
     for run in &outcome.runs {
-        writeln!(stdout, "$ {}", run.line)?;
-        stdout.write_all(run.stdout.as_bytes())?;
-        stderr.write_all(run.stderr.as_bytes())?;
+        print_run(
+            &mut stdout,
+            &mut stderr,
+            &run.line,
+            run.stdout.as_bytes(),
+            run.stderr.as_bytes(),
+        )?;
     }
+    finish(&mut stdout, &mut stderr, outcome.error.as_ref(), 1)
+}
+
+/// Prints one run of a root helper: its command line, then its output.
+#[cfg(unix)]
+fn print_run(
+    stdout: &mut impl std::io::Write,
+    stderr: &mut impl std::io::Write,
+    line: &str,
+    out: &[u8],
+    err: &[u8],
+) -> std::io::Result<()> {
+    writeln!(stdout, "$ {line}")?;
+    stdout.write_all(out)?;
+    stderr.write_all(err)
+}
+
+/// Ends a root helper: with `error` last on stderr and exit code `code`,
+/// or with success.
+#[cfg(unix)]
+fn finish(
+    stdout: &mut impl std::io::Write,
+    stderr: &mut impl std::io::Write,
+    error: Option<&impl std::fmt::Display>,
+    code: i32,
+) -> anyhow::Result<()> {
     stdout.flush()?;
-    if let Some(error) = &outcome.error {
+    if let Some(error) = error {
         writeln!(stderr, "Error: {error}")?;
         stderr.flush()?;
-        std::process::exit(1);
+        std::process::exit(code);
     }
     Ok(())
 }
@@ -1535,20 +1563,18 @@ fn snapshots(config: &Path, command: SnapshotsCommand) -> anyhow::Result<()> {
     };
     let (mut stdout, mut stderr) = (std::io::stdout().lock(), std::io::stderr().lock());
     for run in &outcome.runs {
-        writeln!(stdout, "$ {}", run.line)?;
-        stdout.write_all(run.stdout.as_bytes())?;
-        stderr.write_all(run.stderr.as_bytes())?;
+        print_run(
+            &mut stdout,
+            &mut stderr,
+            &run.line,
+            run.stdout.as_bytes(),
+            run.stderr.as_bytes(),
+        )?;
     }
     if let Some(note) = &outcome.note {
         writeln!(stdout, "{note}")?;
     }
-    stdout.flush()?;
-    if let Some(error) = &outcome.error {
-        writeln!(stderr, "Error: {error}")?;
-        stderr.flush()?;
-        std::process::exit(1);
-    }
-    Ok(())
+    finish(&mut stdout, &mut stderr, outcome.error.as_ref(), 1)
 }
 
 /// Checks the signed command and the spec it gives before anything else,
@@ -1580,9 +1606,13 @@ async fn packages_update(config: PathBuf) -> anyhow::Result<()> {
         for (_, note) in notes(i) {
             writeln!(stdout, "{note}")?;
         }
-        writeln!(stdout, "$ {}", run.line)?;
-        stdout.write_all(&run.stdout)?;
-        stderr.write_all(&run.stderr)?;
+        print_run(
+            &mut stdout,
+            &mut stderr,
+            &run.line,
+            &run.stdout,
+            &run.stderr,
+        )?;
     }
     for (_, note) in notes(outcome.runs.len()) {
         writeln!(stdout, "{note}")?;
@@ -1590,13 +1620,12 @@ async fn packages_update(config: PathBuf) -> anyhow::Result<()> {
     if !outcome.upgraded && outcome.error.is_none() {
         writeln!(stdout, "nothing to upgrade")?;
     }
-    stdout.flush()?;
-    if let Some(error) = &outcome.error {
-        writeln!(stderr, "Error: {error}")?;
-        stderr.flush()?;
-        std::process::exit(outcome.exit_code());
-    }
-    Ok(())
+    finish(
+        &mut stdout,
+        &mut stderr,
+        outcome.error.as_ref(),
+        outcome.exit_code(),
+    )
 }
 
 /// The software helper (ADR-0188), as root: checks the consent, the web
@@ -1634,17 +1663,20 @@ async fn packages_software(config: PathBuf) -> anyhow::Result<()> {
         writeln!(stdout, "{note}")?;
     }
     for run in &outcome.runs {
-        writeln!(stdout, "$ {}", run.line)?;
-        stdout.write_all(&run.stdout)?;
-        stderr.write_all(&run.stderr)?;
+        print_run(
+            &mut stdout,
+            &mut stderr,
+            &run.line,
+            &run.stdout,
+            &run.stderr,
+        )?;
     }
-    stdout.flush()?;
-    if let Some(error) = &outcome.error {
-        writeln!(stderr, "Error: {error}")?;
-        stderr.flush()?;
-        std::process::exit(outcome.exit_code());
-    }
-    Ok(())
+    finish(
+        &mut stdout,
+        &mut stderr,
+        outcome.error.as_ref(),
+        outcome.exit_code(),
+    )
 }
 
 /// The MSI's pin, as LocalSystem, right after `init-config` and before

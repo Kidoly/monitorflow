@@ -262,15 +262,7 @@ pub struct Outcome {
 impl Outcome {
     /// Records `run`; false when it failed.
     pub(super) fn step(&mut self, run: Result<Run, PackageError>) -> bool {
-        match run {
-            Ok(run) => {
-                let failed = (!run.success()).then(|| PackageError::failed(&run));
-                self.runs.push(run);
-                self.error = failed;
-            }
-            Err(error) => self.error = Some(error),
-        }
-        self.error.is_none()
+        record(&mut self.runs, &mut self.error, run)
     }
 
     /// Notes `line` before the next run.
@@ -280,11 +272,34 @@ impl Outcome {
 
     /// The exit code for the helper: the failing tool's, or 1.
     pub fn exit_code(&self) -> i32 {
-        match &self.error {
-            None => 0,
-            Some(PackageError::Failed { code, .. }) if *code > 0 => *code,
-            Some(_) => 1,
+        exit_code(self.error.as_ref())
+    }
+}
+
+/// Records `run` of a root helper in `runs`, and its failure, or nothing,
+/// in `error`; false when it failed.
+pub(crate) fn record(
+    runs: &mut Vec<Run>,
+    error: &mut Option<PackageError>,
+    run: Result<Run, PackageError>,
+) -> bool {
+    match run {
+        Ok(run) => {
+            *error = (!run.success()).then(|| PackageError::failed(&run));
+            runs.push(run);
         }
+        Err(failed) => *error = Some(failed),
+    }
+    error.is_none()
+}
+
+/// The exit code of a root helper that ended with `error`: the failing
+/// tool's, or 1.
+pub(crate) fn exit_code(error: Option<&PackageError>) -> i32 {
+    match error {
+        None => 0,
+        Some(PackageError::Failed { code, .. }) if *code > 0 => *code,
+        Some(_) => 1,
     }
 }
 
