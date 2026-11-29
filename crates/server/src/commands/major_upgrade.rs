@@ -16,7 +16,13 @@ const MAX_CHECKS: usize = 16;
 const MAX_ITEMS: usize = 50;
 
 fn bounded(text: &str) -> String {
-    text.chars().take(MAX_TEXT).collect()
+    storable(text, MAX_TEXT)
+}
+
+/// At most `max` characters of `text`, without NUL, which a `jsonb`
+/// column refuses: one would lose the whole package report.
+fn storable(text: &str, max: usize) -> String {
+    text.chars().filter(|c| *c != '\0').take(max).collect()
 }
 
 /// One check before an upgrade.
@@ -112,7 +118,7 @@ impl Progress {
                 .take(MAX_ITEMS)
                 .map(|s| bounded(s))
                 .collect(),
-            report: (!p.report.is_empty()).then(|| p.report.chars().take(MAX_REPORT).collect()),
+            report: (!p.report.is_empty()).then(|| storable(&p.report, MAX_REPORT)),
             preupgrade_only: p.preupgrade_only,
             started_at: at(p.started_at_unix_ms),
             updated_at: at(p.updated_at_unix_ms),
@@ -232,5 +238,27 @@ mod tests {
         assert!(progress.started_at.is_some() && progress.updated_at.is_none());
         assert_eq!(progress.error, None);
         assert_eq!(progress.report.unwrap().len(), MAX_REPORT);
+    }
+
+    #[test]
+    fn nul_never_reaches_the_jsonb_column() {
+        let report = MajorUpgradeReport {
+            release: "debian\u{0} 12".into(),
+            checks: vec![UpgradeCheck {
+                name: "free_space".into(),
+                state: "ok".into(),
+                detail: "a\u{0}b".into(),
+                items: vec!["\u{0}".into()],
+            }],
+            progress: Some(MajorUpgradeProgress {
+                error: "x\u{0}".into(),
+                report: "leapp\u{0}".into(),
+                ..MajorUpgradeProgress::default()
+            }),
+            ..MajorUpgradeReport::default()
+        };
+        let stored = serde_json::to_string(&Stored::from_report(&report)).unwrap();
+        assert!(!stored.contains("\\u0000"), "{stored}");
+        assert!(stored.contains("debian 12") && stored.contains("leapp"));
     }
 }
