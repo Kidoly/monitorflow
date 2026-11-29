@@ -31,6 +31,9 @@ const ERROR_TEXT: usize = 300;
 const TOKEN_MARGIN: Duration = Duration::from_secs(60);
 /// The token's life when Halo does not say.
 const DEFAULT_TOKEN_LIFE: Duration = Duration::from_secs(3600);
+/// The longest a token is kept, whatever the answer says: an `expires_in`
+/// near `u64::MAX` would overflow the clock.
+const MAX_TOKEN_LIFE: Duration = Duration::from_secs(24 * 3600);
 
 /// HaloPSA's limit, from its public API documentation: 700 requests in a
 /// rolling 5 minutes.
@@ -135,6 +138,15 @@ fn retry_after(headers: &reqwest::header::HeaderMap) -> Duration {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.trim().parse::<u64>().ok())
         .map_or(DEFAULT_PAUSE, Duration::from_secs)
+}
+
+/// How long a token whose answer said `expires_in` seconds is used:
+/// until [`TOKEN_MARGIN`] before it expires, within [`MAX_TOKEN_LIFE`].
+fn token_life(expires_in: Option<u64>) -> Duration {
+    expires_in
+        .map_or(DEFAULT_TOKEN_LIFE, Duration::from_secs)
+        .min(MAX_TOKEN_LIFE)
+        .saturating_sub(TOKEN_MARGIN)
 }
 
 /// Why a request to Halo failed, in plain words.
@@ -398,13 +410,10 @@ impl Halo {
                 "{host} answered the sign-in without a token: is this the address of a HaloPSA?"
             ))
         })?;
-        let life = answer
-            .expires_in
-            .map_or(DEFAULT_TOKEN_LIFE, Duration::from_secs);
         let token = Secret::new(answer.access_token);
         *cached = Some(Token {
             value: token.clone(),
-            until: Instant::now() + life.saturating_sub(TOKEN_MARGIN),
+            until: Instant::now() + token_life(answer.expires_in),
         });
         Ok(token)
     }
@@ -1148,6 +1157,16 @@ impl Halo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_token_lives_what_it_says_within_a_day() {
+        assert_eq!(token_life(Some(3600)), Duration::from_secs(3540));
+        assert_eq!(token_life(None), Duration::from_secs(3540));
+        assert_eq!(token_life(Some(30)), Duration::ZERO);
+        assert_eq!(token_life(Some(u64::MAX)), MAX_TOKEN_LIFE - TOKEN_MARGIN);
+        // What the cache adds it to stays on the clock.
+        let _ = Instant::now() + token_life(Some(u64::MAX));
+    }
 
     #[test]
     fn the_limiter_keeps_under_its_budget_and_pauses_after_a_429() {
