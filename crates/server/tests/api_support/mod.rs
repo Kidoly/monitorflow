@@ -22,6 +22,11 @@ pub async fn login(pool: &PgPool, name: &str, role: Role, scope: GrantScope) -> 
     users::create_user_with(pool, name, &Secret::new(PASSWORD), role, scope, "test")
         .await
         .unwrap();
+    sign_in(pool, name).await
+}
+
+/// Signs in the user `name`, made with [`PASSWORD`]; the session cookie.
+pub async fn sign_in(pool: &PgPool, name: &str) -> String {
     let state = ApiState::new(pool.clone(), Registry::default(), ApiSettings::default());
     let body = json!({ "username": name, "password": PASSWORD }).to_string();
     let request = Request::post("/api/auth/login")

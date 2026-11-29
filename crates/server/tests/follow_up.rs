@@ -4,23 +4,22 @@
 //! resolution, the link in a personal message, and the API's permissions.
 //! Ignored without `DATABASE_URL`.
 
+mod api_support;
+
 use std::sync::{Arc, Mutex};
 
-use axum::body::{Body, Bytes};
+use axum::body::Bytes;
 use axum::extract::Path;
-use axum::http::{Request, StatusCode};
+use axum::http::StatusCode;
 use chrono::{DateTime, TimeDelta, Utc};
 use monitorflow_common::redact::Secret;
 use monitorflow_server::alerting::offline::{self, Action, Peer};
-use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
-use monitorflow_server::grpc::Registry;
+use monitorflow_server::api::Role;
 use monitorflow_server::notify::{self, Coverage, Destination, Dispatcher, Webhook};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
-use tower::ServiceExt;
 use uuid::Uuid;
 
 const PASSWORD: &str = "correct horse battery";
@@ -45,27 +44,7 @@ async fn call(
     cookie: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let state = ApiState::new(pool.clone(), Registry::default(), ApiSettings::default());
-    let mut request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(CSRF_HEADER, "1")
-        .header("content-type", "application/json");
-    if let Some(cookie) = cookie {
-        request = request.header("cookie", cookie);
-    }
-    let request = request
-        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-        .unwrap();
-    let response = api::router(state).oneshot(request).await.unwrap();
-    let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
+    api_support::send(pool, method, uri, cookie.unwrap_or_default(), body).await
 }
 
 async fn user(pool: &PgPool, name: &str, role: Role, scope: GrantScope) -> Uuid {
@@ -75,22 +54,7 @@ async fn user(pool: &PgPool, name: &str, role: Role, scope: GrantScope) -> Uuid 
 }
 
 async fn login(pool: &PgPool, name: &str) -> String {
-    let state = ApiState::new(pool.clone(), Registry::default(), ApiSettings::default());
-    let body = json!({ "username": name, "password": PASSWORD }).to_string();
-    let request = Request::post("/api/auth/login")
-        .header("content-type", "application/json")
-        .header(CSRF_HEADER, "1")
-        .body(Body::from(body))
-        .unwrap();
-    let response = api::router(state).oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    response.headers()["set-cookie"]
-        .to_str()
-        .unwrap()
-        .split(';')
-        .next()
-        .unwrap()
-        .to_owned()
+    api_support::sign_in(pool, name).await
 }
 
 /// A customer with a site.
