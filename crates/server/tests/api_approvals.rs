@@ -348,7 +348,7 @@ db_tests! {
         let tail: Vec<_> = events.iter().rev().take(2).collect();
         let me = user_id(&pool, "approver").await;
         assert_eq!(serde_json::to_value(tail[1].kind).unwrap(), "approval");
-        assert_eq!(tail[1].payload, json!({ "command": LOW }));
+        assert_eq!(tail[1].payload, json!({ "command": LOW, "tier": "low_impact" }));
         assert_eq!((tail[1].actor_kind.as_str(), tail[1].actor_id.clone()), ("user", me.to_string()));
         assert_eq!(tail[0].payload, json!({ "from": "awaiting_approval", "to": "running" }));
         assert_eq!(tail[0].actor_id, me.to_string());
@@ -433,7 +433,7 @@ db_tests! {
         let n = events.len();
         assert_eq!(kinds(&pool, incident).await[n - 3..], ["edit", "approval", "state_change"]);
         assert_eq!(events[n - 3].payload, json!({ "original": LOW, "edited": edited }));
-        assert_eq!(events[n - 2].payload, json!({ "command": edited }));
+        assert_eq!(events[n - 2].payload, json!({ "command": edited, "tier": "low_impact" }));
 
         // An unchanged "edit" is a plain approval.
         let (_, same) = park(&pool, acme.servers[0], LOW, HOUR).await;

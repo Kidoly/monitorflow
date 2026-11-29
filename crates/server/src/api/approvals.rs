@@ -345,7 +345,7 @@ pub async fn approve(
         &user,
         target,
         tier,
-        Verdict::Approve { edited },
+        Verdict::Approve { edited, tier },
         "remediation.approve",
     )
     .await

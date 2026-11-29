@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::reach::DiagnosisOnly;
 use crate::remediation::audit::{EventKind, StoredEvent};
+use crate::remediation::risk::Tier;
 
 /// The end of each output stream sent back to the AI, in bytes. The audit
 /// trail keeps up to the 64 KiB the server stores.
@@ -36,6 +37,9 @@ pub enum Next {
     Run {
         command: String,
         by_system: bool,
+        /// The highest tier a user's approval covers; `None` for the
+        /// system's, and for approvals recorded before it was.
+        approved: Option<Tier>,
         /// Whether the snapshot hook already ran for it.
         snapshot_done: bool,
     },
@@ -116,6 +120,7 @@ pub fn of(events: &[StoredEvent]) -> Progress {
                 progress.next = Next::Run {
                     command: text(p, "command"),
                     by_system: event.actor_kind == "system",
+                    approved: p["tier"].as_str().and_then(Tier::parse),
                     snapshot_done: false,
                 };
             }
@@ -273,6 +278,7 @@ mod tests {
             Next::Run {
                 command: "df -h".into(),
                 by_system: true,
+                approved: None,
                 snapshot_done: false
             }
         );
@@ -328,11 +334,13 @@ mod tests {
             NewEvent::edit(user, "systemctl restart nginx", "systemctl reload nginx"),
             NewEvent::approval(Actor::User(user), "systemctl reload nginx"),
         ];
+        events[3].payload["tier"] = json!("low_impact");
         assert_eq!(
             of(&stored(events.clone())).next,
             Next::Run {
                 command: "systemctl reload nginx".into(),
                 by_system: false,
+                approved: Some(Tier::LowImpact),
                 snapshot_done: false
             }
         );
