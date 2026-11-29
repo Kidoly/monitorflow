@@ -460,7 +460,7 @@ fn incident() {}
             "actor_kind": "user",
             "actor_id": "9a1b2c3d-4e5f-4a6b-8c7d-6e5f4a3b2c1d",
             "actor_name": "alice",
-            "payload": {"command": "systemctl restart nginx"},
+            "payload": {"command": "systemctl restart nginx", "tier": "low_impact"},
             "created_at": "2026-11-05T03:13:02Z",
             "hash": "a1c3e5f7092b4d6f8a0c2e4f6a8b0d2e4f6a8c0e2a4c6e8f0b2d4f6a8c0e2f4a",
             "customer_id": "0b8e6f3a-1c2d-4e5f-9a8b-7c6d5e4f3a2b",
