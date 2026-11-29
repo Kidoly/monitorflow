@@ -329,42 +329,6 @@ fn check_every(every: Option<&str>) -> Result<Option<String>, ApiError> {
     }
 }
 
-/// The probe a scan asks for, resolved in its site.
-async fn probe_of(
-    db: &mut PgConnection,
-    site: Uuid,
-    wanted: Option<&str>,
-) -> Result<RunBy, ApiError> {
-    match wanted {
-        None => Ok(super::sensors::default_probe(&mut *db, site).await?),
-        Some(probe) if probe == monitorflow_probe::CENTRAL => Ok(RunBy {
-            probe: Some("central"),
-            key: probe.into(),
-            ..RunBy::default()
-        }),
-        Some(relay) => {
-            let id: Option<Uuid> = relay.parse().ok();
-            let peer: Option<String> = sqlx::query_scalar(
-                "SELECT peer_id FROM relays WHERE id = $1 AND site_id = $2 AND revoked_at IS NULL",
-            )
-            .bind(id)
-            .bind(site)
-            .fetch_optional(&mut *db)
-            .await?;
-            Ok(RunBy {
-                probe: Some("relay"),
-                relay: id,
-                key: peer.ok_or_else(|| {
-                    ApiError::Invalid(
-                        "`probe` must be `central` or the ID of a relay of the site".into(),
-                    )
-                })?,
-                address: None,
-            })
-        }
-    }
-}
-
 async fn record(
     db: &mut PgConnection,
     user: &CurrentUser,
@@ -632,7 +596,7 @@ pub async fn create(
             "a site has at most {MAX_PER_SITE} scans; remove one first"
         )));
     }
-    let by = probe_of(&mut tx, site, request.probe.as_deref()).await?;
+    let by = super::devices::resolve_probe(&mut tx, site, request.probe.as_deref()).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO network_scans (site_id, name, targets, ports, probe, probe_relay_id, every,
                                     notify, snmp_secret, created_by)
@@ -720,7 +684,7 @@ pub async fn update(
         (None, false) => stored,
         _ => credentials.as_ref().map(save_snmp).transpose()?,
     };
-    let by = probe_of(&mut tx, site, request.probe.as_deref()).await?;
+    let by = super::devices::resolve_probe(&mut tx, site, request.probe.as_deref()).await?;
     sqlx::query(
         "UPDATE network_scans SET name = $2, targets = $3, ports = $4, probe = $5,
              probe_relay_id = $6, every = $7, notify = $8, snmp_secret = $9, updated_at = now()

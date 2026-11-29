@@ -252,6 +252,22 @@ db_tests! {
         assert_eq!(send(&pool, "DELETE", &format!("/api/devices/{id}/snmp"), &operator, None).await.0, StatusCode::NO_CONTENT);
         let sets = ProbeStore::new(pool.clone()).load().await.unwrap();
         assert!(sets["central"].checks.iter().all(|c| c.kind != "snmp"), "no credentials, no SNMP checks");
+
+        // Credentials go to the device's address: a new name keeps them, a
+        // new address does not take them along.
+        let (status, _) = send(&pool, "PUT", &format!("/api/devices/{id}/snmp"), &operator, Some(json!({"version": "v2c", "community": "secret-community"}))).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = send(&pool, "PUT", &format!("/api/devices/{id}"), &operator, Some(json!({"name": "UPS hall", "address": "192.0.2.30"}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(send(&pool, "GET", &format!("/api/devices/{id}/snmp"), &viewer, None).await.0, StatusCode::OK);
+        let (status, _) = send(&pool, "PUT", &format!("/api/devices/{id}"), &operator, Some(json!({"address": "198.51.100.66"}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(send(&pool, "GET", &format!("/api/devices/{id}/snmp"), &viewer, None).await.0, StatusCode::NOT_FOUND);
+        let sets = ProbeStore::new(pool.clone()).load().await.unwrap();
+        assert!(sets["central"].checks.iter().all(|c| !c.config.params.values().any(|v| v.contains("secret-"))));
+        let details: String = sqlx::query_scalar("SELECT details::text FROM audit_log WHERE action = 'device.update' ORDER BY id DESC LIMIT 1")
+            .fetch_one(&pool).await.unwrap();
+        assert!(details.contains("\"credentials_removed\": [\"snmp\"]"), "{details}");
     }
 
     /// Custom SNMP checks (ADR-0157): SNMPv1 credentials, lookups built in
