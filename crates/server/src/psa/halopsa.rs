@@ -234,14 +234,6 @@ pub fn normalize_base_url(url: &str) -> Result<String, String> {
     Ok(base)
 }
 
-/// The host of `base`, for messages.
-fn host(base: &str) -> String {
-    reqwest::Url::parse(base)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_owned))
-        .unwrap_or_default()
-}
-
 /// The body of `response`, at most [`MAX_ANSWER`] bytes.
 async fn read(mut response: reqwest::Response, host: &str) -> Result<Vec<u8>, HaloError> {
     let mut body = Vec::new();
@@ -327,7 +319,7 @@ impl Halo {
     }
 
     fn host(&self) -> String {
-        host(&self.credentials.base_url)
+        crate::integrations::host(&self.credentials.base_url)
     }
 
     /// `text` without the client secret, should Halo echo it.
