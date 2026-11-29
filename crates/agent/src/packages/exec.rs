@@ -118,7 +118,9 @@ impl Tools {
     /// Runs `program args` as the current user with `env` added: the root
     /// helper running a package manager. No timeout, as for
     /// [`Self::privileged`]. On Linux the program gets only `PATH` and
-    /// `env`, as under sudo, whatever the helper's own environment holds.
+    /// `env`, as under sudo, whatever the helper's own environment holds,
+    /// and runs from `/`: dnf reads a name ending in `.rpm` as a file in
+    /// its working directory, which sudo keeps from the caller.
     pub async fn direct(
         &self,
         env: &[(&str, &str)],
@@ -174,7 +176,7 @@ async fn run_with(
 ) -> Result<Run, PackageError> {
     let mut command = tokio::process::Command::new(program);
     if clean {
-        command.env_clear().env("PATH", SAFE_PATH);
+        command.env_clear().env("PATH", SAFE_PATH).current_dir("/");
     }
     command
         .args(args)
