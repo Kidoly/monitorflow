@@ -17,9 +17,10 @@ use serde_json::{json, Value};
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
-use super::notifications::{check_exists, is_global_admin, manages, require_administrator};
+use super::notifications::{
+    audit_by, check_exists, is_global_admin, manages, require_administrator,
+};
 use super::roles::Role;
 use super::sensors::{body, parse_id};
 use super::{ApiError, ApiState};
@@ -332,19 +333,8 @@ async fn record(
     id: Uuid,
     details: Value,
 ) -> Result<(), ApiError> {
-    let actor = user.id.to_string();
     let target = id.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("integration_endpoint", &target)),
-            details,
-        },
-    )
-    .await?;
+    audit_by(db, user, action, ("integration_endpoint", &target), details).await?;
     Ok(())
 }
 

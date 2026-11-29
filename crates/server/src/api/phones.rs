@@ -18,8 +18,8 @@ use serde_json::{json, Value};
 use sqlx::{PgExecutor, Row};
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
+use super::notifications::audit_by;
 use super::sensors::{body, parse_id};
 use super::{session, ApiError, ApiState};
 use crate::notify::push::{self, Notice, Outcome, Subscription};
@@ -169,19 +169,8 @@ async fn record(
     phone: Uuid,
     details: Value,
 ) -> Result<(), ApiError> {
-    let actor = user.id.to_string();
     let id = phone.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("phone", &id)),
-            details,
-        },
-    )
-    .await?;
+    audit_by(db, user, action, ("phone", &id), details).await?;
     Ok(())
 }
 

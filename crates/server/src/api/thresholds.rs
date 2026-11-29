@@ -20,9 +20,9 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::access::authorize;
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::metrics::check_metric;
+use super::notifications::audit_by;
 use super::sensors::{
     body, parse_id, Origin, Owner, CHECK_VIOLATION, FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION,
 };
@@ -637,19 +637,8 @@ async fn record(
     entry: &Entry,
     details: Value,
 ) -> Result<(), sqlx::Error> {
-    let actor_id = user.id.to_string();
     let target = entry.id.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor_id,
-            action,
-            target: Some(("threshold", &target)),
-            details,
-        },
-    )
-    .await
+    audit_by(db, user, action, ("threshold", &target), details).await
 }
 
 /// Maps constraint violations to client errors.

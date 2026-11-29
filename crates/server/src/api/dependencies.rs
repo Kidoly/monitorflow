@@ -19,9 +19,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::access::{authorize, Scope};
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::error::ApiError;
+use super::notifications::audit_by;
 use super::sensors::{body, parse_id};
 use super::servers::{ServerState, ServerView};
 use super::ApiState;
@@ -587,16 +587,12 @@ async fn record(
             json!({ "server_id": id, "check": {"name": name, "instance": instance} })
         }
     };
-    let actor = user.id.to_string();
-    audit::record(
+    audit_by(
         &mut *db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("dependency", &id.to_string())),
-            details: json!({ "child": end(child), "parent": end(parent) }),
-        },
+        user,
+        action,
+        ("dependency", &id.to_string()),
+        json!({ "child": end(child), "parent": end(parent) }),
     )
     .await
 }
