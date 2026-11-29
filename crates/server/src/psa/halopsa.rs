@@ -473,6 +473,16 @@ impl Halo {
             .await
     }
 
+    /// One record at `path`; `None` when Halo answers 404, as it does for
+    /// an ID it does not know (any more).
+    async fn get_one(&self, what: &str, path: &str) -> Result<Option<Value>, HaloError> {
+        match self.get(what, path, &[]).await {
+            Ok(answer) => Ok(Some(answer)),
+            Err(error) if error.status == Some(404) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// The agent the application acts as: what "Test connection" shows.
     pub async fn me(&self) -> Result<Agent, HaloError> {
         let answer = self.get("the agent request", "Agent/me", &[]).await?;
@@ -605,11 +615,8 @@ impl Halo {
 
     /// The client `id`; `None` when Halo does not know it.
     pub async fn client(&self, id: i64) -> Result<Option<Record>, HaloError> {
-        match self.get("the client", &format!("Client/{id}"), &[]).await {
-            Ok(answer) => Ok(record(&answer)),
-            Err(error) if error.status == Some(404) => Ok(None),
-            Err(error) => Err(error),
-        }
+        let answer = self.get_one("the client", &format!("Client/{id}")).await?;
+        Ok(answer.as_ref().and_then(record))
     }
 
     /// The sites of client `client`, by name.
@@ -792,14 +799,10 @@ impl Halo {
 
     /// The site `id` and its client; `None` when Halo does not know it.
     pub async fn site(&self, id: i64) -> Result<Option<(Record, Option<i64>)>, HaloError> {
-        match self.get("the site", &format!("Site/{id}"), &[]).await {
-            Ok(answer) => {
-                Ok(record(&answer)
-                    .map(|site| (site, answer.get("client_id").and_then(Value::as_i64))))
-            }
-            Err(error) if error.status == Some(404) => Ok(None),
-            Err(error) => Err(error),
-        }
+        let answer = self.get_one("the site", &format!("Site/{id}")).await?;
+        Ok(answer.and_then(|answer| {
+            record(&answer).map(|site| (site, answer.get("client_id").and_then(Value::as_i64)))
+        }))
     }
 }
 
@@ -954,24 +957,19 @@ const ASSET_PAGES: usize = 20;
 impl Halo {
     /// The ticket `id` as it is now; `None` when Halo no longer has it.
     pub async fn ticket(&self, id: i64) -> Result<Option<TicketState>, HaloError> {
-        match self.get("the ticket", &format!("Tickets/{id}"), &[]).await {
-            Ok(answer) => Ok(Some(TicketState::from_answer(&answer))),
-            Err(error) if error.status == Some(404) => Ok(None),
-            Err(error) => Err(error),
-        }
+        let answer = self.get_one("the ticket", &format!("Tickets/{id}")).await?;
+        Ok(answer.as_ref().map(TicketState::from_answer))
     }
 
     /// The name of the agent `id`.
     pub async fn agent(&self, id: i64) -> Result<Option<String>, HaloError> {
-        match self.get("the agent", &format!("Agent/{id}"), &[]).await {
-            Ok(answer) => Ok(answer
-                .get("name")
-                .and_then(Value::as_str)
-                .map(|n| n.trim().to_owned())
-                .filter(|n| !n.is_empty())),
-            Err(error) if error.status == Some(404) => Ok(None),
-            Err(error) => Err(error),
-        }
+        let answer = self.get_one("the agent", &format!("Agent/{id}")).await?;
+        Ok(answer
+            .as_ref()
+            .and_then(|a| a.get("name"))
+            .and_then(Value::as_str)
+            .map(|n| n.trim().to_owned())
+            .filter(|n| !n.is_empty()))
     }
 
     /// Moves `ticket` to the priority `priority`.
@@ -1123,12 +1121,11 @@ impl Halo {
 
     /// The asset `id` and its client; `None` when Halo does not know it.
     pub async fn asset(&self, id: i64) -> Result<Option<(RemoteAsset, Option<i64>)>, HaloError> {
-        match self.get("the asset", &format!("Asset/{id}"), &[]).await {
-            Ok(answer) => Ok(RemoteAsset::from_answer(&answer)
-                .map(|asset| (asset, answer.get("client_id").and_then(Value::as_i64)))),
-            Err(error) if error.status == Some(404) => Ok(None),
-            Err(error) => Err(error),
-        }
+        let answer = self.get_one("the asset", &format!("Asset/{id}")).await?;
+        Ok(answer.and_then(|answer| {
+            RemoteAsset::from_answer(&answer)
+                .map(|asset| (asset, answer.get("client_id").and_then(Value::as_i64)))
+        }))
     }
 
     /// Creates or updates an asset, posted in an array as Halo takes them;

@@ -1143,9 +1143,9 @@ pub async fn set_contact(
         }
     };
     let host = chat.as_ref().and_then(|(d, _)| match d {
-        Destination::Webhook(hook) => reqwest::Url::parse(&hook.url)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_owned)),
+        Destination::Webhook(hook) => {
+            Some(crate::integrations::host(&hook.url)).filter(|h| !h.is_empty())
+        }
         other => other.chat().map(|(_, c)| c.host.clone()),
     });
     let sealed = secret

@@ -369,9 +369,7 @@ fn audited(destination: &Destination, coverage: Coverage) -> Value {
             "host": email.host, "port": email.port, "to": email.to,
         }),
         Destination::Webhook(webhook) => json!({
-            "host": reqwest::Url::parse(&webhook.url)
-                .ok()
-                .and_then(|u| u.host_str().map(str::to_owned)),
+            "host": Some(crate::integrations::host(&webhook.url)).filter(|h| !h.is_empty()),
         }),
         Destination::Slack(chat) | Destination::Teams(chat) | Destination::Discord(chat) => {
             json!({ "host": chat.host, "name": chat.name })

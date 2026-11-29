@@ -118,11 +118,10 @@ fn name(text: &str) -> Result<String, ApiError> {
 fn view(row: &sqlx::postgres::PgRow, this: Option<Uuid>) -> Result<PhoneView, sqlx::Error> {
     let id: Uuid = row.try_get("id")?;
     let endpoint: Option<String> = row.try_get("push_endpoint")?;
-    let push_host = endpoint.as_deref().and_then(|e| {
-        reqwest::Url::parse(e)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_owned))
-    });
+    let push_host = endpoint
+        .as_deref()
+        .map(crate::integrations::host)
+        .filter(|h| !h.is_empty());
     Ok(PhoneView {
         id,
         name: row.try_get("name")?,
