@@ -309,6 +309,55 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn a_cause_in_another_site_is_not_named_to_who_cannot_read_it(pool: PgPool) {
+        let f = fleet(&pool).await;
+        // The switch is in a second site of the same customer.
+        let lyon: Uuid = sqlx::query_scalar(
+            "INSERT INTO sites (name, customer_id) VALUES ('lyon', $1) RETURNING id",
+        )
+        .bind(f.customer)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE servers SET site_id = $2 WHERE id = $1")
+            .bind(f.switch)
+            .bind(lyon)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let admin = session(&pool, "alice", Role::Administrator).await;
+        let body = json!({"parent": {"server_id": f.switch}, "children": [{"server_id": f.web}]});
+        let (status, created) = call(&pool, &admin, "POST", "/api/dependencies", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        sqlx::query(
+            "INSERT INTO incidents (server_id, metric, instance, severity, opened_at, last_value,
+                                    last_value_at, peak_value, threshold)
+             VALUES ($1, 'monitorflow_ping_up', '', 'critical', now(), 0, now(), 0, '{}')",
+        )
+        .bind(f.switch)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Who reads both sites is told why.
+        let web = format!("/api/servers/{}", f.web);
+        let (_, detail) = call(&pool, &admin, "GET", &web, None).await;
+        assert_eq!(detail["unreachable"]["because"]["name"], "sw-core", "{detail}");
+        // Who reads only paris is not told of a device of lyon.
+        let paris = session(&pool, "paula", Role::Operator).await;
+        sqlx::query("UPDATE user_roles SET site_id = $1 WHERE user_id = (SELECT id FROM users WHERE username = 'paula')")
+            .bind(f.site)
+            .execute(&pool)
+            .await
+            .unwrap();
+        for uri in [web.clone(), format!("{web}/dependencies"), "/api/servers".to_owned()] {
+            let (status, answer) = call(&pool, &paris, "GET", &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {answer}");
+            assert!(!answer.to_string().contains("sw-core"), "{uri}: {answer}");
+            assert!(!answer.to_string().contains(&lyon.to_string()), "{uri}: {answer}");
+        }
+    }
+
+    #[sqlx::test]
     async fn what_makes_no_sense_is_refused_in_words(pool: PgPool) {
         let f = fleet(&pool).await;
         let admin = session(&pool, "alice", Role::Administrator).await;

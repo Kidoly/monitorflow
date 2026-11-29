@@ -598,7 +598,7 @@ pub async fn list(
         .into_iter()
         .map(|row| ServerView::new(&state, row))
         .collect();
-    super::dependencies::mark_unreachable(&state, &mut servers).await?;
+    super::dependencies::mark_unreachable(&state, &user, &mut servers).await?;
     Ok(Json(ServerList {
         servers,
         next_cursor,
@@ -628,7 +628,7 @@ pub async fn detail(
     let software_off_change = super::software_switch::last_change(&state.pool, row.id).await?;
     let remote_terminal = super::remote_sessions::access(&state, &user, row.site_id).await?;
     let mut server = [ServerView::new(&state, row)];
-    super::dependencies::mark_unreachable(&state, &mut server).await?;
+    super::dependencies::mark_unreachable(&state, &user, &mut server).await?;
     let [server] = server;
     Ok(Json(ServerDetail {
         server,

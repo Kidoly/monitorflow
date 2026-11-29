@@ -1020,6 +1020,7 @@ pub(super) async fn compute(
 
     let unreachable = super::dependencies::unreachable_notes(
         state,
+        user,
         &request
             .panels
             .iter()
