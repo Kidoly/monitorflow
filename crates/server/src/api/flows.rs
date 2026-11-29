@@ -21,7 +21,6 @@ use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::devices::{device_site, probe_for};
 use super::metrics::{self, backend_error, Target};
@@ -146,19 +145,7 @@ async fn record(
     id: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor_id = user.id.to_string();
-    let target = id.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor_id,
-            action,
-            target: Some(("server", &target)),
-            details,
-        },
-    )
-    .await
+    super::sensors::audit_by(db, user, action, ("server", &id.to_string()), details).await
 }
 
 /// `GET /api/devices/{id}/flow-exporter`.

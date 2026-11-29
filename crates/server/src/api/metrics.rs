@@ -403,6 +403,81 @@ pub(super) fn series(data: Value) -> Result<Vec<SeriesView>, ApiError> {
         .collect()
 }
 
+/// The newest series of one metric and instance: its last value, when it
+/// was written, in unix seconds, and its labels.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Last {
+    pub(super) value: f64,
+    pub(super) at: f64,
+    pub(super) labels: BTreeMap<String, String>,
+}
+
+/// By `(metric, instance)`, the newest series.
+pub(super) type Newest = BTreeMap<(String, String), Last>;
+
+/// Joins the values and times of the same series, keeping the newest per
+/// `(metric, instance)`: a label that changed leaves an older series in
+/// the window.
+pub(super) fn newest(values: Vec<SeriesView>, times: Vec<SeriesView>) -> Newest {
+    let last = |s: &SeriesView| s.points.last().and_then(|p| p.1);
+    let times: BTreeMap<BTreeMap<String, String>, f64> = times
+        .iter()
+        .filter_map(|s| Some((s.labels.clone(), last(s)?)))
+        .collect();
+    let mut newest = Newest::new();
+    for series in values {
+        let (Some(value), Some(&at)) = (last(&series), times.get(&series.labels)) else {
+            continue;
+        };
+        let key = (
+            series.labels.get("__name__").cloned().unwrap_or_default(),
+            series.labels.get("instance").cloned().unwrap_or_default(),
+        );
+        let entry = newest.entry(key).or_default();
+        if entry.labels.is_empty() || at > entry.at {
+            *entry = Last {
+                value,
+                at,
+                labels: series.labels,
+            };
+        }
+    }
+    newest
+}
+
+/// The newest series of `selector`, a selector of `target`'s series,
+/// within `lookback` seconds of now: two instant queries, the last values
+/// and their times, one after the other.
+pub(super) async fn last_values(
+    vm: &VmQuery,
+    target: &Target,
+    selector: &str,
+    lookback: i64,
+) -> Result<Newest, ApiError> {
+    let now = Utc::now().timestamp().to_string();
+    let mut results = Vec::new();
+    for function in ["last_over_time", "tlast_over_time"] {
+        let params: Vec<(&str, String)> = [
+            (
+                "query",
+                format!("{function}({selector}[{lookback}s]) keep_metric_names"),
+            ),
+            ("time", now.clone()),
+        ]
+        .into_iter()
+        .chain(target.extra_labels())
+        .collect();
+        let data = vm
+            .get("/api/v1/query", &params)
+            .await
+            .map_err(backend_error)?;
+        results.push(series(data)?);
+    }
+    let times = results.pop().unwrap_or_default();
+    let values = results.pop().unwrap_or_default();
+    Ok(newest(values, times))
+}
+
 /// `GET /api/metrics/query`: the value of one metric of one server at
 /// `time`.
 pub async fn query(

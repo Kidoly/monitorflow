@@ -24,7 +24,6 @@ use serde_json::{json, Value};
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::dashboard_data::{one_of, Within};
 use super::metrics::quote;
@@ -486,18 +485,7 @@ async fn record(
     id: Uuid,
     details: Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("network_map", &id.to_string())),
-            details,
-        },
-    )
-    .await
+    super::sensors::audit_by(db, user, action, ("network_map", &id.to_string()), details).await
 }
 
 fn details(name: &str, place: Place, document: &MapDocument) -> Value {

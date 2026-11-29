@@ -15,7 +15,6 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::access::authorize_admin;
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::notifications::is_global_admin;
 use super::sensors::{body, parse_id, site_of_server, UNIQUE_VIOLATION};
@@ -587,16 +586,12 @@ async fn record(
     server: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         &mut **tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("server", &server.to_string())),
-            details,
-        },
+        user,
+        action,
+        ("server", &server.to_string()),
+        details,
     )
     .await
 }

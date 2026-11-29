@@ -18,9 +18,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::access::authorize;
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
-use super::devices;
+use super::devices::{self, check_name};
 use super::sensors::{body, parse_id, run_by, Owner, RunBy};
 use super::{ApiError, ApiState};
 use crate::netscan::proposals::{self, Known, Proposal};
@@ -28,7 +27,7 @@ use crate::netscan::{self, results::Host, targets};
 use crate::snmp;
 
 /// Longest name of a scan.
-pub const MAX_NAME: usize = 128;
+pub use super::devices::MAX_NAME;
 /// Most scans of one site.
 pub const MAX_PER_SITE: i64 = 50;
 
@@ -309,16 +308,6 @@ pub struct AddressRequest {
     pub address: String,
 }
 
-fn check_name(name: &str) -> Result<String, ApiError> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
-        return Err(ApiError::Invalid(format!(
-            "`name` must be 1 to {MAX_NAME} characters without control characters"
-        )));
-    }
-    Ok(name.to_owned())
-}
-
 fn check_every(every: Option<&str>) -> Result<Option<String>, ApiError> {
     match every {
         None => Ok(None),
@@ -336,17 +325,12 @@ async fn record(
     scan: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
-    let target = scan.to_string();
-    audit::record(
+    super::sensors::audit_by(
         db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("network_scan", &target)),
-            details,
-        },
+        user,
+        action,
+        ("network_scan", &scan.to_string()),
+        details,
     )
     .await
 }
@@ -1102,21 +1086,16 @@ pub async fn add(
             }
             _ => add_ports(&mut tx, device, &host.ports, &by).await?,
         }
-        let actor = user.id.to_string();
-        let target = device.to_string();
-        audit::record(
+        super::sensors::audit_by(
             &mut *tx,
-            Event {
-                actor_kind: "user",
-                actor_id: &actor,
-                action: "device.create",
-                target: Some(("server", &target)),
-                details: json!({
-                    "peer_id": peer_id, "site_id": site, "name": name, "address": address,
-                    "probe": by.key, "template": template, "network_scan_id": id,
-                    "snmp": credentials.as_ref().map(snmp::audit),
-                }),
-            },
+            &user,
+            "device.create",
+            ("server", &device.to_string()),
+            json!({
+                "peer_id": peer_id, "site_id": site, "name": name, "address": address,
+                "probe": by.key, "template": template, "network_scan_id": id,
+                "snmp": credentials.as_ref().map(snmp::audit),
+            }),
         )
         .await?;
         known.push(Known {

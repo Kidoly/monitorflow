@@ -311,17 +311,12 @@ pub async fn watch_hyperv(
         &vmware::HYPERV_THRESHOLDS,
     )
     .await?;
-    let actor = user.id.to_string();
-    let target = id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "server.hyperv_watch",
-            target: Some(("server", &target)),
-            details: serde_json::json!({ "added": added }),
-        },
+        &user,
+        "server.hyperv_watch",
+        ("server", &id.to_string()),
+        serde_json::json!({ "added": added }),
     )
     .await?;
     tx.commit().await?;

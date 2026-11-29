@@ -17,7 +17,6 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::access::authorize;
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::sensors::{body, default_probe, parse_id, RunBy};
 use super::servers::{self, ServerView};
@@ -124,7 +123,7 @@ pub struct ProbeList {
     pub probes: Vec<Probe>,
 }
 
-fn check_name(name: &str) -> Result<String, ApiError> {
+pub(super) fn check_name(name: &str) -> Result<String, ApiError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
         return Err(ApiError::Invalid(format!(
@@ -204,19 +203,7 @@ async fn record(
     id: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor_id = user.id.to_string();
-    let target = id.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor_id,
-            action,
-            target: Some(("server", &target)),
-            details,
-        },
-    )
-    .await
+    super::sensors::audit_by(db, user, action, ("server", &id.to_string()), details).await
 }
 
 /// The view of a device just written.
