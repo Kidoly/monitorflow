@@ -922,6 +922,49 @@ fn what_cannot_be_moved_is_one_line_per_source_item() {
     assert_eq!(lines[0].origin.detail.as_deref(), Some("net.if.in[eth0]"));
 }
 
+/// Many items of one name, or one line of many hosts, cost no more than
+/// one each: a file of repeated names cannot keep the server busy for
+/// hours.
+#[test]
+fn repeated_names_are_planned_in_linear_time() {
+    const MANY: usize = 30_000;
+    let silence = Silence {
+        scope: SilenceScope::Everything,
+        checks: vec![],
+        starts_at: now(),
+        ends_at: now() + TimeDelta::hours(1),
+        reason: String::new(),
+        origin: Origin::new("maintenance", "Backup"),
+        fidelity: Fidelity::Exact,
+    };
+    let inventory = Inventory {
+        silences: vec![silence; MANY],
+        unmovable: (0..MANY)
+            .map(|n| Unmovable {
+                hosts: vec![format!("host-{n}")],
+                origin: Origin::new("item", "Bits received"),
+                why: Note::plain("network_traffic"),
+            })
+            .collect(),
+        ..Inventory::default()
+    };
+    let started = std::time::Instant::now();
+    let planned = run(&inventory, &Existing::default());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "planning took {:?}",
+        started.elapsed()
+    );
+    by_id(&planned, "silence:site:Backup");
+    by_id(&planned, &format!("silence:site:Backup#{MANY}"));
+    let line = planned
+        .items
+        .iter()
+        .find(|i| i.list == List::NotMovable)
+        .unwrap();
+    assert_eq!(line.hosts.len(), MANY);
+}
+
 #[test]
 fn servers_of_sites_one_does_not_administer_get_nothing() {
     let inventory = Inventory {
