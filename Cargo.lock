@@ -2946,17 +2946,16 @@ dependencies = [
  "hyper",
  "hyper-util",
  "monitorflow-apps",
+ "monitorflow-common",
  "monitorflow-probe",
  "monitorflow-sensors",
  "rcgen",
  "rustls",
- "rustls-native-certs",
  "time",
  "tokio",
  "tokio-rustls",
  "tracing",
  "url",
- "webpki-roots",
  "x509-parser",
 ]
 
