@@ -56,11 +56,7 @@ export interface AccountProvider {
 export type IdentityProviderKind = "oidc" | "ldap";
 
 /** `GET /api/auth/providers`: what the login page offers. */
-export interface LoginProvider {
-  id: string;
-  name: string;
-  kind: IdentityProviderKind;
-}
+export type LoginProvider = AccountProvider;
 
 export interface OidcSettings {
   kind: "oidc";
@@ -388,15 +384,8 @@ export interface RemoteAccessSettings {
 }
 
 /** An `ai_commands` command: who asked to turn AI commands on or off, and what came of it (ADR-0098). */
-export interface AiCommandsChange {
-  command_id: string;
+export interface AiCommandsChange extends SoftwareOffChange {
   on: boolean;
-  state: CommandState;
-  /** The username; null when the account is gone. */
-  requested_by: string | null;
-  issued_at: string;
-  finished_at: string | null;
-  error: string | null;
 }
 
 /** A `software_off` command: who asked to turn software installs off, and what came of it (ADR-0188). */
@@ -3122,8 +3111,8 @@ export interface TokenRequest {
   server_names: string[];
 }
 
-/** `POST /api/tokens`: the only answer that carries the token itself. */
-export interface CreatedToken extends EnrollmentToken {
+/** What a new token or install key answers for the install commands, its secret included. */
+export interface InstallSecret {
   token: string;
   upstream_url: string;
   enroll_url: string;
@@ -3132,6 +3121,9 @@ export interface CreatedToken extends EnrollmentToken {
   /** The address in `upstream_url` and `enroll_url`. */
   address: PublicAddress;
 }
+
+/** `POST /api/tokens`: the only answer that carries the token itself. */
+export interface CreatedToken extends EnrollmentToken, InstallSecret {}
 
 export type InstallKeyState = "active" | "expired" | "used_up" | "revoked";
 
@@ -3185,13 +3177,7 @@ export interface InstallKeyRequest {
 }
 
 /** `POST /api/install-keys`: the only answer that carries the key, in `token` as installers take it. */
-export interface CreatedInstallKey extends InstallKey {
-  token: string;
-  upstream_url: string;
-  enroll_url: string;
-  install: AgentInstall;
-  address: PublicAddress;
-}
+export interface CreatedInstallKey extends InstallKey, InstallSecret {}
 
 /** `GET /api/settings/public-address`, and the `address` of a new token. */
 export interface PublicAddress {
