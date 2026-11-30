@@ -25,6 +25,8 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
+# shellcheck source=deploy/lib/e2e.sh
+. "$HERE/../lib/e2e.sh"
 WORK=${MF_E2E_DIR:-${TMPDIR:-/tmp}/mf-website-e2e}
 DB_URL=${DATABASE_URL:-}
 DB_NAME=mf_website_e2e
@@ -39,9 +41,6 @@ DEFAULT_CUSTOMER=00000000-0000-0000-0000-000000000001
 AGENT=mf-website-e2e-agent
 RELAY=mf-website-e2e-relay
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
-ok() { echo "ok: $*"; }
-step() { echo; echo "== $*"; }
 for tool in docker jq curl openssl psql cargo; do
     command -v "$tool" >/dev/null || fail "needs $tool"
 done
@@ -134,16 +133,7 @@ curl -sf "$API/api/health" >/dev/null || fail "the server did not start"
 ok "server up on $API"
 
 JAR=$WORK/cookies
-curl -sf -c "$JAR" -o /dev/null -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' \
-    -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" "$API/api/auth/login" || fail "sign-in"
-get() { curl -sf -b "$JAR" "$API$1"; }
-send() { printf '%s' "$3" | curl -s -b "$JAR" -X "$1" -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' --data-binary @- -w '\n%{http_code}' "$API$2"; }
-expect() {
-    local out status
-    out=$(cat); status=${out##*$'\n'}
-    [[ "$status" == "$1" ]] || { echo "${out%$'\n'*}" >&2; fail "expected HTTP $1, got $status"; }
-    echo "${out%$'\n'*}"
-}
+sign_in
 SITE=$(get /api/sites | jq -r '.sites[0].id // empty')
 [[ -n "$SITE" ]] || SITE=$(send POST "/api/customers/$DEFAULT_CUSTOMER/sites" '{"name":"main"}' | expect 201 | jq -r .id)
 

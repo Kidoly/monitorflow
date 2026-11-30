@@ -24,6 +24,8 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
+# shellcheck source=deploy/lib/e2e.sh
+. "$HERE/../lib/e2e.sh"
 WORK=${MF_E2E_DIR:-${TMPDIR:-/tmp}/mf-silence-e2e}
 DB_URL=${DATABASE_URL:?set DATABASE_URL to a PostgreSQL server, as in .env.example}
 DB_NAME=mf_silence_e2e
@@ -40,9 +42,6 @@ PASSWORD=e2e-silence-password-2026
 DEFAULT_CUSTOMER=00000000-0000-0000-0000-000000000001
 ZONE=Europe/Paris
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
-ok() { echo "ok: $*"; }
-step() { echo; echo "== $*"; }
 
 step "build"
 (cd "$REPO" && cargo build -q -p monitorflow-server -p monitorflow-agent)
@@ -94,16 +93,7 @@ for _ in $(seq 30); do curl -sf "$MAIL/api/v1/messages" >/dev/null && break; sle
 ok "server on $API, Mailpit on $MAIL, webhook receiver on $BRIDGE:$HOOK_PORT"
 
 JAR=$WORK/cookies
-curl -sf -c "$JAR" -o /dev/null -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' \
-    -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" "$API/api/auth/login" || fail "sign-in"
-get() { curl -sf -b "$JAR" "$API$1"; }
-send() { printf '%s' "$3" | curl -s -b "$JAR" -X "$1" -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' --data-binary @- -w '\n%{http_code}' "$API$2"; }
-expect() {
-    local out status
-    out=$(cat); status=${out##*$'\n'}
-    [[ "$status" == "$1" ]] || { echo "${out%$'\n'*}" >&2; fail "expected HTTP $1, got $status"; }
-    echo "${out%$'\n'*}"
-}
+sign_in
 
 SITE=$(get /api/sites | jq -r '.sites[0].id // empty')
 [[ -n "$SITE" ]] || SITE=$(send POST "/api/customers/$DEFAULT_CUSTOMER/sites" '{"name":"main"}' | expect 201 | jq -r .id)

@@ -23,6 +23,8 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
+# shellcheck source=deploy/lib/e2e.sh
+. "$HERE/../lib/e2e.sh"
 WHICH=${1:-all}
 WORK=${MF_E2E_DIR:-${TMPDIR:-/tmp}/mf-import-e2e}
 DB_URL=${DATABASE_URL:?set DATABASE_URL to a PostgreSQL server, as in .env.example}
@@ -36,9 +38,6 @@ PASSWORD=e2e-import-password-2026
 AGENT_NAME=${MF_E2E_AGENT_NAME:-mf-import-e2e-agent}
 DEFAULT_CUSTOMER=00000000-0000-0000-0000-000000000001
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
-ok() { echo "ok: $*"; }
-step() { echo; echo "== $*"; }
 
 # Builds the server and agent of this checkout.
 step "build"
@@ -83,18 +82,8 @@ curl -sf "$API/api/health" >/dev/null || { tail -20 "$WORK/server.log"; fail "th
 ok "server up on $API"
 
 JAR=$WORK/cookies
-curl -sf -c "$JAR" -o /dev/null -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' \
-    -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" "$API/api/auth/login" || fail "sign-in"
-get() { curl -sf -b "$JAR" "$API$1"; }
-# The body goes on stdin: an export does not fit on a command line.
-send() { printf '%s' "$3" | curl -s -b "$JAR" -X "$1" -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' --data-binary @- -w '\n%{http_code}' "$API$2"; }
+sign_in
 # The body of a send, failing unless its status is $2.
-expect() {
-    local out status
-    out=$(cat); status=${out##*$'\n'}
-    [[ "$status" == "$1" ]] || { echo "${out%$'\n'*}" >&2; fail "expected HTTP $1, got $status"; }
-    echo "${out%$'\n'*}"
-}
 
 # The site a new server has; one is made if there is none.
 SITE=$(get /api/sites | jq -r '.sites[0].id // empty')
