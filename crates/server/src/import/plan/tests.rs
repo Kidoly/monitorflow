@@ -939,9 +939,12 @@ fn repeated_names_are_planned_in_linear_time() {
     };
     let inventory = Inventory {
         silences: vec![silence; MANY],
+        hosts: (0..MANY)
+            .map(|n| host(&format!("k{n}"), &format!("h{n}"), Os::Linux))
+            .collect(),
         unmovable: (0..MANY)
             .map(|n| Unmovable {
-                hosts: vec![format!("host-{n}")],
+                hosts: vec![format!("k{}", MANY - 1 - n)],
                 origin: Origin::new("item", "Bits received"),
                 why: Note::plain("network_traffic"),
             })

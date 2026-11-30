@@ -152,8 +152,13 @@ pub fn plan_in(
     now: DateTime<Utc>,
     zone: Tz,
 ) -> Planned {
+    let mut by_key = HashMap::new();
+    for host in &inventory.hosts {
+        by_key.entry(host.key.as_str()).or_insert(host);
+    }
     let mut planner = Planner {
         inventory,
+        by_key,
         site_id,
         zone,
         channels_everywhere,
@@ -252,6 +257,8 @@ struct WebRule {
 
 struct Planner<'a> {
     inventory: &'a Inventory,
+    /// The inventory's hosts by key, the first of each.
+    by_key: HashMap<&'a str, &'a monitorflow_import::model::Host>,
     site_id: Uuid,
     /// For windows whose source does not say its time zone.
     zone: Tz,
@@ -870,7 +877,7 @@ impl Planner<'_> {
                     });
                     (kind, params, (kind.into(), text))
                 } else {
-                    let host = self.inventory.host(&check.host);
+                    let host = self.by_key.get(check.host.as_str()).copied();
                     // The server itself, however the source wrote it.
                     let elsewhere = app.address.as_deref().map(str::trim).filter(|a| {
                         let own = is_own_address(a)
@@ -2266,8 +2273,8 @@ impl Planner<'_> {
                 .hosts
                 .iter()
                 .map(|k| {
-                    self.inventory
-                        .host(k)
+                    self.by_key
+                        .get(k.as_str())
                         .map_or_else(|| k.clone(), |h| h.name.clone())
                 })
                 .collect();
