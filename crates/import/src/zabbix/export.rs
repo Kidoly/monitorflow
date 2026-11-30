@@ -6,6 +6,8 @@
 //! trigger's priority, a delay of one minute), so absent fields read as
 //! Zabbix's defaults.
 
+use std::collections::HashMap;
+
 use serde_json::Value;
 
 use super::config::{
@@ -43,8 +45,13 @@ pub fn read(files: &[File]) -> Result<Config, ReadError> {
         }
         loose.extend(list(export, "triggers").into_iter().map(trigger_of));
     }
+    // Hosts by name, the first of each, to place them in one pass.
+    let mut hosts = HashMap::new();
+    for (index, host) in config.hosts.iter().enumerate() {
+        hosts.entry(host.host.clone()).or_insert(index);
+    }
     for trigger in loose {
-        place(&mut config, trigger);
+        place(&mut config, &hosts, trigger);
     }
     Ok(config)
 }
@@ -442,7 +449,7 @@ fn media_type_of(value: &Value) -> MediaType {
 /// Puts a top-level trigger on the host or template its expression names
 /// first; one naming nothing known stays on the first host, where the
 /// mapping says what it misses.
-fn place(config: &mut Config, trigger: Trigger) {
+fn place(config: &mut Config, hosts: &HashMap<String, usize>, trigger: Trigger) {
     let owner = expression::parse(&trigger.expression)
         .ok()
         .and_then(|e| first_host(&e));
@@ -451,7 +458,7 @@ fn place(config: &mut Config, trigger: Trigger) {
             template.triggers.push(trigger);
             return;
         }
-        if let Some(host) = config.hosts.iter_mut().find(|h| h.host == owner) {
+        if let Some(host) = hosts.get(&owner).and_then(|&i| config.hosts.get_mut(i)) {
             host.triggers.push(trigger);
             return;
         }

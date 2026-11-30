@@ -8,7 +8,7 @@
 //! Every reference between items is by a host's [`Host::key`], unique in
 //! one [`Inventory`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
@@ -60,7 +60,7 @@ impl Inventory {
 }
 
 /// Where an item came from in the source, in the source's own terms.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub struct Origin {
     /// What it is there, a code the web interface translates (see
     /// [`crate::notes::ORIGIN_KINDS`]): `host`, `item`, `trigger`,
@@ -630,6 +630,39 @@ impl Measure {
                     _ => None,
                 })
                 .unwrap_or_else(|| Watch::web(Website::new(url.clone()))),
+        }
+    }
+}
+
+/// [`Measure::watch`] over checks that only grow between calls, each
+/// looked at once: the web check of a URL is the first one there.
+#[derive(Debug, Default)]
+pub struct Watches {
+    /// How many of the checks were looked at.
+    seen: usize,
+    /// The first web check's watch of each URL.
+    web: HashMap<String, Watch>,
+}
+
+impl Watches {
+    /// What `measure` watches among `checks`, which hold the checks of the
+    /// previous call and maybe more after them.
+    pub fn watch(&mut self, measure: &Measure, checks: &[Check]) -> Watch {
+        for check in checks.iter().skip(self.seen) {
+            if let Watch::Web(site) = &check.watch {
+                self.web
+                    .entry(site.url.clone())
+                    .or_insert_with(|| check.watch.clone());
+            }
+        }
+        self.seen = checks.len();
+        match measure {
+            Measure::WebResponseTime { url } | Measure::CertificateDays { url } => self
+                .web
+                .get(url)
+                .cloned()
+                .unwrap_or_else(|| Watch::web(Website::new(url.clone()))),
+            other => other.watch([]),
         }
     }
 }

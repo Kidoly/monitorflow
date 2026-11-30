@@ -5,6 +5,10 @@
 //! then without context. Host macros (`{HOST.CONN}` and the like) come
 //! from the host's main interface.
 
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
 use regex::Regex;
 
 use super::config::Macro;
@@ -25,9 +29,67 @@ pub struct HostValues {
 /// The macros one host sees.
 #[derive(Debug, Clone, Default)]
 pub struct Macros {
-    /// Host, templates, global: the first level that has a macro wins.
-    levels: Vec<Vec<Macro>>,
+    index: Index,
     host: HostValues,
+    /// Regular expressions of contexts, compiled once per pattern; `None`
+    /// for one that does not compile. Shared by the hosts of one reading
+    /// with [`Macros::sharing`].
+    regexes: Rc<RefCell<HashMap<String, Option<Regex>>>>,
+}
+
+/// The macros of every level by name, the first level that has one
+/// winning, so a lookup costs the same however many there are.
+#[derive(Debug, Clone, Default)]
+struct Index {
+    /// By name and fixed context.
+    exact: HashMap<(String, String), Option<String>>,
+    /// Those with a regular expression context, by name, in order.
+    regex: HashMap<String, Vec<(String, Option<String>)>>,
+    /// Without context, by name.
+    plain: HashMap<String, Option<String>>,
+    /// Fixed contexts with a value, LLD macros left out, by name.
+    contexts: HashMap<String, Vec<(String, String)>>,
+}
+
+impl Index {
+    fn new(levels: &[Vec<Macro>]) -> Self {
+        let mut index = Self::default();
+        let mut seen: HashSet<(String, String)> = HashSet::new();
+        for m in levels.iter().flatten() {
+            let Some((base, context)) = split(&m.name) else {
+                continue;
+            };
+            match context {
+                None => {
+                    index
+                        .plain
+                        .entry(base.to_owned())
+                        .or_insert_with(|| m.value.clone());
+                }
+                Some(Context::Static(c)) => {
+                    if let Some(value) = &m.value {
+                        if !c.contains("{#") && seen.insert((base.to_owned(), c.clone())) {
+                            index
+                                .contexts
+                                .entry(base.to_owned())
+                                .or_default()
+                                .push((c.clone(), value.clone()));
+                        }
+                    }
+                    index
+                        .exact
+                        .entry((base.to_owned(), c))
+                        .or_insert_with(|| m.value.clone());
+                }
+                Some(Context::Regex(pattern)) => index
+                    .regex
+                    .entry(base.to_owned())
+                    .or_default()
+                    .push((pattern, m.value.clone())),
+            }
+        }
+        index
+    }
 }
 
 /// `{$NAME:context}` split, the context unquoted.
@@ -67,9 +129,38 @@ pub enum Lookup {
     Missing,
 }
 
+impl Lookup {
+    fn of(value: &Option<String>) -> Self {
+        match value {
+            Some(v) => Self::Found(v.clone()),
+            None => Self::Hidden,
+        }
+    }
+}
+
 impl Macros {
     pub fn new(levels: Vec<Vec<Macro>>, host: HostValues) -> Self {
-        Self { levels, host }
+        Self {
+            index: Index::new(&levels),
+            host,
+            regexes: Rc::default(),
+        }
+    }
+
+    /// These macros, compiling regular expressions once with `other`.
+    pub fn sharing(mut self, other: &Macros) -> Self {
+        self.regexes = Rc::clone(&other.regexes);
+        self
+    }
+
+    /// Whether the regular expression `pattern` matches `text`.
+    fn matches(&self, pattern: &str, text: &str) -> bool {
+        let mut regexes = self.regexes.borrow_mut();
+        regexes
+            .entry(pattern.to_owned())
+            .or_insert_with(|| Regex::new(pattern).ok())
+            .as_ref()
+            .is_some_and(|r| r.is_match(text))
     }
 
     /// The value of a user macro as written in an expression or a key.
@@ -77,42 +168,22 @@ impl Macros {
         let Some((base, context)) = split(name) else {
             return Lookup::Missing;
         };
-        let found = |m: &Macro| match &m.value {
-            Some(v) => Lookup::Found(v.clone()),
-            None => Lookup::Hidden,
-        };
         if let Some(Context::Static(wanted)) = &context {
             // Exact context, on every level.
-            for level in &self.levels {
-                for m in level {
-                    if let Some((b, Some(Context::Static(c)))) = split(&m.name) {
-                        if b == base && c == *wanted {
-                            return found(m);
-                        }
-                    }
-                }
+            if let Some(value) = self.index.exact.get(&(base.to_owned(), wanted.clone())) {
+                return Lookup::of(value);
             }
             // A regular expression context matching it.
-            for level in &self.levels {
-                for m in level {
-                    if let Some((b, Some(Context::Regex(pattern)))) = split(&m.name) {
-                        if b == base && Regex::new(&pattern).is_ok_and(|r| r.is_match(wanted)) {
-                            return found(m);
-                        }
-                    }
+            for (pattern, value) in self.index.regex.get(base).into_iter().flatten() {
+                if self.matches(pattern, wanted) {
+                    return Lookup::of(value);
                 }
             }
         }
-        for level in &self.levels {
-            for m in level {
-                if let Some((b, None)) = split(&m.name) {
-                    if b == base {
-                        return found(m);
-                    }
-                }
-            }
-        }
-        Lookup::Missing
+        self.index
+            .plain
+            .get(base)
+            .map_or(Lookup::Missing, Lookup::of)
     }
 
     /// Macros of this name with a fixed context, on any level: the
@@ -122,19 +193,7 @@ impl Macros {
         let Some((base, _)) = split(base_name) else {
             return vec![];
         };
-        let mut out: Vec<(String, String)> = Vec::new();
-        for level in &self.levels {
-            for m in level {
-                if let (Some((b, Some(Context::Static(c)))), Some(value)) =
-                    (split(&m.name), &m.value)
-                {
-                    if b == base && !c.contains("{#") && !out.iter().any(|(o, _)| *o == c) {
-                        out.push((c, value.clone()));
-                    }
-                }
-            }
-        }
-        out
+        self.index.contexts.get(base).cloned().unwrap_or_default()
     }
 
     /// `text` with its user and host macros replaced; LLD macros
