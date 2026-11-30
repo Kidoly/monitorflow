@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { stubFetch } from "../test/fetch";
+import { requestHeaders, stubFetch } from "../test/fetch";
 import { ApiError, CSRF_HEADER, type Server, api, describeError, setUnauthorizedHandler } from "./api";
 
 function mockFetch(status: number, body?: unknown) {
@@ -15,10 +15,6 @@ function mockFetch(status: number, body?: unknown) {
   return fetchMock;
 }
 
-function headersOf(fetchMock: ReturnType<typeof mockFetch>): Record<string, string> {
-  return fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
-}
-
 describe("api client", () => {
   let restore: (() => void) | undefined;
   afterEach(() => restore?.());
@@ -31,7 +27,7 @@ describe("api client", () => {
     expect(url).toBe("/api/auth/login");
     expect(init?.method).toBe("POST");
     expect(init?.credentials).toBe("same-origin");
-    expect(headersOf(fetchMock)[CSRF_HEADER]).toBe("1");
+    expect(requestHeaders(fetchMock)[CSRF_HEADER]).toBe("1");
     expect(JSON.parse(init?.body as string)).toEqual({ username: "alice", password: "secret" });
   });
 
@@ -39,7 +35,7 @@ describe("api client", () => {
     const fetchMock = mockFetch(200, { servers: [] });
     await api.servers();
     expect(fetchMock.mock.calls[0]?.[1]?.credentials).toBe("same-origin");
-    expect(headersOf(fetchMock)).not.toHaveProperty(CSRF_HEADER);
+    expect(requestHeaders(fetchMock)).not.toHaveProperty(CSRF_HEADER);
   });
 
   it("follows next_cursor until the last page of servers", async () => {
@@ -104,6 +100,17 @@ describe("api client", () => {
     const offline = await api.servers().catch((e: unknown) => e);
     expect(offline).toMatchObject({ status: 0 });
     expect(describeError(offline)).toMatch(/Cannot reach/);
+  });
+
+  it("refuses an identifier that would climb to another endpoint", async () => {
+    const fetchMock = mockFetch(204);
+    for (const id of ["..", "."]) {
+      await expect(api.server(id)).rejects.toMatchObject({ status: 400 });
+      await expect(api.removeUser(id)).rejects.toMatchObject({ status: 400 });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    await api.removeUser("..a.b");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/users/..a.b");
   });
 
   it("falls back to the status text when the body is not JSON", async () => {
