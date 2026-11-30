@@ -347,7 +347,7 @@ fn check_name(prefix: &str, text: &str) -> String {
         .to_owned()
 }
 
-const WEEKDAYS: [&str; 7] = [
+pub(super) const WEEKDAYS: [&str; 7] = [
     "monday",
     "tuesday",
     "wednesday",
@@ -356,6 +356,16 @@ const WEEKDAYS: [&str; 7] = [
     "saturday",
     "sunday",
 ];
+
+/// The names of the bits set in `value`, bit 0 naming `names[0]`.
+pub(super) fn bits(value: u16, names: &[&str]) -> Vec<String> {
+    names
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| value & (1 << i) != 0)
+        .map(|(_, n)| (*n).to_owned())
+        .collect()
+}
 
 /// A reader's rule as MonitorFlow keeps it, in `zone`; starting today
 /// when the source gives no first day.
@@ -674,6 +684,16 @@ impl Planner<'_> {
         );
     }
 
+    /// Lists a check of `server` as not movable, for `code`'s reason.
+    fn refuse_check(&mut self, origin: OriginView, server: &Server, code: &str) {
+        self.not_movable(
+            "check",
+            origin,
+            vec![server.name.clone()],
+            note(code, args! {}),
+        );
+    }
+
     fn check(&mut self, check: &Check) {
         let origin: OriginView = (&check.origin).into();
         let Some(server) = self.server_of(&check.host) else {
@@ -707,23 +727,11 @@ impl Planner<'_> {
         let (kind, params, prefix_text): (&str, Map<String, Value>, (String, String)) = match &watch
         {
             Watch::DiskIo | Watch::Agent if server.device.is_some() => {
-                self.not_movable(
-                    "check",
-                    origin,
-                    vec![server.name.clone()],
-                    note("device_no_agent", args! {}),
-                );
-                return;
+                return self.refuse_check(origin, &server, "device_no_agent");
             }
             Watch::Ping { address } => {
                 let Some(host) = target(address) else {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("no_address", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "no_address");
                 };
                 probe = true;
                 let mut params = Map::new();
@@ -743,13 +751,7 @@ impl Planner<'_> {
                 query,
             } => {
                 let Some(host) = target(address) else {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("no_address", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "no_address");
                 };
                 probe = true;
                 let mut params = Map::new();
@@ -765,13 +767,7 @@ impl Planner<'_> {
             }
             Watch::Snmp { group } => {
                 if server.device.is_none() {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("snmp_of_agent", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "snmp_of_agent");
                 }
                 probe = true;
                 let mut params = Map::new();
@@ -794,13 +790,7 @@ impl Planner<'_> {
             // Objects picked by OID (ADR-0157): the device's custom check.
             Watch::SnmpCustom(custom) => {
                 if server.device.is_none() {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("snmp_of_agent", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "snmp_of_agent");
                 }
                 probe = true;
                 if list == List::Exact {
@@ -821,13 +811,7 @@ impl Planner<'_> {
             // password comes after the import (ADR-0156).
             Watch::Vmware => {
                 if server.device.is_none() {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("vmware_of_agent", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "vmware_of_agent");
                 }
                 probe = true;
                 if list == List::Exact {
@@ -838,13 +822,7 @@ impl Planner<'_> {
             }
             Watch::HyperV => {
                 if server.device.is_some() || server.os != Os::Windows {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("hyperv_windows", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "hyperv_windows");
                 }
                 if list == List::Exact {
                     list = List::Approximated;
@@ -861,13 +839,7 @@ impl Planner<'_> {
                 let mut params = Map::new();
                 if app.kind == AppKind::Docker {
                     if server.device.is_some() {
-                        self.not_movable(
-                            "check",
-                            origin,
-                            vec![server.name.clone()],
-                            note("app_docker_agent", args! {}),
-                        );
-                        return;
+                        return self.refuse_check(origin, &server, "app_docker_agent");
                     }
                     if let Some(containers) = &app.containers {
                         params.insert("containers".into(), json!(containers));
@@ -1001,13 +973,7 @@ impl Planner<'_> {
             }
         };
         if !server.may_change {
-            self.not_movable(
-                "check",
-                origin,
-                vec![server.name.clone()],
-                note("server_elsewhere", args! {}),
-            );
-            return;
+            return self.refuse_check(origin, &server, "server_elsewhere");
         }
         let interval_ms = match check.interval_s.map(|s| s.saturating_mul(1000)) {
             None => DEFAULT_INTERVAL_MS,
@@ -1847,14 +1813,6 @@ impl Planner<'_> {
             if reason.is_empty() {
                 reason = "Maintenance".into();
             }
-            let bits = |value: u16, names: &[&str]| -> Vec<String> {
-                names
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| value & (1 << i) != 0)
-                    .map(|(_, n)| (*n).to_owned())
-                    .collect()
-            };
             let create = Create::Window {
                 servers: servers.iter().map(|s| s.peer_id.clone()).collect(),
                 checks,

@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::plan::{channel_key, Existing, ExistingServer};
+use super::plan::{bits, channel_key, Existing, ExistingServer, WEEKDAYS};
 use super::{ChannelSecret, CheckRef, Create, Item, PREVIEW_HOURS};
 use crate::dependencies::{self, Node};
 use crate::enroll::identity::{self, Pending};
@@ -1073,16 +1073,6 @@ async fn create_scan(
     .map_err(db_error)
 }
 
-const WEEKDAYS: [&str; 7] = [
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-];
-
 /// The [`window_key`](super::plan::window_key)s of the site's windows not
 /// removed.
 async fn existing_windows(
@@ -1108,14 +1098,6 @@ async fn existing_windows(
                 .bind(&row.servers)
                 .fetch_all(&mut *db)
                 .await?;
-        let bits = |value: i16, names: &[&str]| -> Vec<String> {
-            names
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| value & (1 << i) != 0)
-                .map(|(_, n)| (*n).to_owned())
-                .collect()
-        };
         let create = Create::Window {
             servers: peers,
             checks: row
@@ -1125,7 +1107,7 @@ async fn existing_windows(
                 .unwrap_or_default(),
             repeat: row.repeat.clone(),
             every: u16::try_from(row.every).unwrap_or(1),
-            weekdays: bits(row.weekdays, &WEEKDAYS),
+            weekdays: bits(row.weekdays as u16, &WEEKDAYS),
             month_day: row.month_day.and_then(|v| u8::try_from(v).ok()),
             month_week: row.month_week.and_then(|v| u8::try_from(v).ok()),
             months: (1..=12u8)
