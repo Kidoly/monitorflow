@@ -2123,7 +2123,14 @@ impl Planner<'_> {
                 secret.secret.clone(),
                 None,
             ) {
-                let reason = error.to_string();
+                // The preview is kept and shown: a URL whose path may hold a
+                // token stays out of it, as out of the settings.
+                let mut reason = error.to_string();
+                for hidden in [&secret.url, &secret.secret].into_iter().flatten() {
+                    if !hidden.is_empty() {
+                        reason = reason.replace(hidden.as_str(), "the URL");
+                    }
+                }
                 self.not_movable(
                     "channel",
                     origin,

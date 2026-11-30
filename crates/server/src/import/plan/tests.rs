@@ -1067,6 +1067,29 @@ fn channels_the_channels_page_would_refuse_cannot_be_moved() {
     assert!(planned.secrets.is_empty());
 }
 
+/// A webhook the channels page refuses is shown without its URL, whose
+/// path may hold a token.
+#[test]
+fn a_refused_webhook_keeps_its_url_out_of_the_preview() {
+    let inventory = Inventory {
+        channels: vec![Channel {
+            name: "Hook".into(),
+            target: Target::Webhook {
+                url: Secret::new("ftp://hooks.example.com/t/s3cret"),
+            },
+            origin: Origin::new("media_type", "Hook"),
+            fidelity: Fidelity::Exact,
+        }],
+        ..Inventory::default()
+    };
+    let planned = run(&inventory, &Existing::default());
+    let item = &planned.items[0];
+    assert_eq!(item.list, List::NotMovable);
+    let shown = serde_json::to_string(item).unwrap();
+    assert!(!shown.contains("s3cret"), "{shown}");
+    assert!(planned.secrets.is_empty());
+}
+
 #[test]
 fn the_same_check_twice_is_one_check_with_the_more_severe_alert() {
     let inventory = Inventory {
