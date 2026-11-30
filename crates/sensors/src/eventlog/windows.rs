@@ -8,7 +8,6 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::time::Duration;
 
 use tokio::time::{timeout_at, Instant};
 use windows_sys::Win32::Foundation::{
@@ -25,9 +24,6 @@ use windows_sys::Win32::System::EventLog::{
 use super::{EventLogSensor, Filter, MAX_EVENTS};
 use crate::win::{from_wide, from_wide_ptr, wide};
 use crate::{Sample, Sensor, SensorError};
-
-/// Time kept before the deadline, so a slow read is reported as such.
-const MARGIN: Duration = Duration::from_millis(200);
 /// How long one `EvtNext` may wait, in milliseconds.
 const NEXT_TIMEOUT_MS: u32 = 5_000;
 /// Bytes of a message that are matched.
@@ -289,7 +285,7 @@ fn read(
 impl Sensor for EventLogSensor {
     async fn collect(&self, deadline: Instant) -> Result<Vec<Sample>, SensorError> {
         let now = Instant::now();
-        let cutoff = deadline - MARGIN.min(deadline.saturating_duration_since(now) / 2);
+        let cutoff = crate::cutoff(deadline, now);
         // The read stops on its own well before the cutoff, so what it
         // examined is reported rather than lost to the timeout.
         let budget = cutoff.saturating_duration_since(now).mul_f64(0.75);
@@ -324,6 +320,7 @@ impl Sensor for EventLogSensor {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::time::Duration;
 
     use super::*;
     use crate::registry::{build_local, Local};

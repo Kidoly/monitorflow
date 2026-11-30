@@ -55,7 +55,7 @@ pub fn service_name(name: &str) -> Result<(), String> {
     ok.then_some(()).ok_or_else(|| {
         format!(
             "`{}` is not a service name: at most {NAME_MAX} bytes of [A-Za-z0-9 _.$@{{}}-]",
-            name.chars().take(64).collect::<String>().escape_debug()
+            crate::validate::shown(name)
         )
     })
 }

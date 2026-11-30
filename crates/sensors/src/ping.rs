@@ -35,8 +35,6 @@ pub const WAIT: Duration = Duration::from_secs(2);
 /// Echoes per collection by default.
 pub const DEFAULT_COUNT: u32 = 5;
 const MAX_COUNT: u32 = 20;
-/// Time kept before the deadline to report what was measured.
-const MARGIN: Duration = Duration::from_millis(200);
 
 #[derive(Debug)]
 pub struct PingSensor {
@@ -189,7 +187,7 @@ async fn echo(_: IpAddr, _: u32, _: Instant) -> Result<Outcome, SensorError> {
 impl Sensor for PingSensor {
     async fn collect(&self, deadline: Instant) -> Result<Vec<Sample>, SensorError> {
         let now = Instant::now();
-        let cutoff = deadline - MARGIN.min(deadline.saturating_duration_since(now) / 2);
+        let cutoff = crate::cutoff(deadline, now);
         let outcome = match self.address(cutoff).await {
             Some(ip) => echo(ip, self.count, cutoff).await?,
             None => Outcome {

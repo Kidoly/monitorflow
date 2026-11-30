@@ -26,7 +26,6 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
 
 use tokio::task::JoinSet;
 use tokio::time::{timeout_at, Instant};
@@ -41,8 +40,6 @@ const MOUNTINFO: &str = "/proc/self/mountinfo";
 /// Thousands of mounts on a busy container host still fit.
 #[cfg(unix)]
 const MOUNTINFO_CAP: usize = 4 << 20;
-/// Time kept before the deadline to return the samples gathered so far.
-const MARGIN: Duration = Duration::from_millis(200);
 
 /// Pseudo, virtual and read-only image filesystems, skipped by default.
 pub const SKIPPED_FSTYPES: &[&str] = &[
@@ -360,8 +357,9 @@ impl Sensor for DiskSensor {
         let mounts = parse_mountinfo(&procfs::read_capped(MOUNTINFO, MOUNTINFO_CAP)?)?;
         let mounts = self.filter.select(mounts);
         let now = Instant::now();
-        let margin = MARGIN.min(deadline.saturating_duration_since(now) / 2);
-        Ok(self.stat_all(mounts, deadline - margin, statvfs).await)
+        Ok(self
+            .stat_all(mounts, crate::cutoff(deadline, now), statvfs)
+            .await)
     }
 }
 

@@ -65,7 +65,7 @@ fn name(name: &str, slash: bool) -> Result<(), String> {
     ok.then_some(()).ok_or_else(|| {
         format!(
             "`{}` must be at most {NAME_MAX} bytes of [A-Za-z0-9 ._-{}]",
-            name.chars().take(64).collect::<String>().escape_debug(),
+            crate::validate::shown(name),
             if slash { "/" } else { "" }
         )
     })

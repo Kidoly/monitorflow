@@ -21,7 +21,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 
-use super::{DiskSensor, Filter, Mount, Usage, MARGIN};
+use super::{DiskSensor, Filter, Mount, Usage};
 use crate::win::{from_wide, wide};
 use crate::{Sample, Sensor, SensorError};
 
@@ -123,7 +123,7 @@ fn free_space(root: &str) -> io::Result<Usage> {
 impl Sensor for DiskSensor {
     async fn collect(&self, deadline: Instant) -> Result<Vec<Sample>, SensorError> {
         let now = Instant::now();
-        let cutoff = deadline - MARGIN.min(deadline.saturating_duration_since(now) / 2);
+        let cutoff = crate::cutoff(deadline, now);
         // Volume queries go to the storage stack; keep them off the runtime.
         let mounts = match timeout_at(cutoff, tokio::task::spawn_blocking(volumes)).await {
             Ok(Ok(mounts)) => mounts,

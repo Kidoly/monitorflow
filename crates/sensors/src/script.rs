@@ -35,7 +35,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 #[cfg(unix)]
 use std::process::Stdio;
-use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
 use tokio::time::{timeout_at, Instant};
@@ -63,9 +62,6 @@ const MAX_NAME_LEN: usize = 64;
 const UNKNOWN: f64 = 3.0;
 /// Metric suffixes the sensor sets itself; perfdata cannot use them.
 const OWN_METRICS: [&str; 2] = ["status", "duration_seconds"];
-/// Time kept before the deadline to report UNKNOWN rather than be
-/// cancelled with nothing, which could not alert.
-const MARGIN: Duration = Duration::from_millis(200);
 /// The only environment, with `LC_ALL=C`.
 #[cfg(unix)]
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
@@ -98,7 +94,7 @@ pub fn script_name(name: &str) -> Result<(), String> {
     ok.then_some(()).ok_or_else(|| {
         format!(
             "`{}` is not a script name: a file name of at most {MAX_NAME_LEN} bytes of [A-Za-z0-9_.-], not starting with `.` or `-`",
-            shown(name)
+            validate::shown(name)
         )
     })
 }
@@ -114,17 +110,9 @@ pub fn script_arg(arg: &str) -> Result<(), String> {
     ok.then_some(()).ok_or_else(|| {
         format!(
             "`{}` is not a plain argument: at most {MAX_ARG_LEN} bytes of [A-Za-z0-9_.:/=@%+-]",
-            shown(arg)
+            validate::shown(arg)
         )
     })
-}
-
-fn shown(text: &str) -> String {
-    text.chars()
-        .take(64)
-        .collect::<String>()
-        .escape_debug()
-        .to_string()
 }
 
 /// Checks that `name` is installed safely in `dir` and returns the path to
@@ -409,7 +397,7 @@ impl ScriptSensor {
 impl Sensor for ScriptSensor {
     async fn collect(&self, deadline: Instant) -> Result<Vec<Sample>, SensorError> {
         let started = Instant::now();
-        let cutoff = deadline - MARGIN.min(deadline.saturating_duration_since(started) / 2);
+        let cutoff = crate::cutoff(deadline, started);
         // A few stats of a local directory, like the /proc reads.
         let path = check(&self.dir, &self.script, &self.owners).map_err(SensorError::Permanent)?;
         let outcome = self.run(&path, cutoff).await?;

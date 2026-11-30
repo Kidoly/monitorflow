@@ -23,7 +23,7 @@ use std::process::ExitStatus;
 
 use tokio::time::Instant;
 
-use super::{parse_params, report, script_name, spawn_error, wait, DEFAULT_DIR, MARGIN};
+use super::{parse_params, report, script_name, spawn_error, wait, DEFAULT_DIR};
 use crate::powershell::{self, Job};
 use crate::registry::{BuildError, Local, Params};
 use crate::win;
@@ -154,7 +154,7 @@ impl ScriptSensor {
 impl Sensor for ScriptSensor {
     async fn collect(&self, deadline: Instant) -> Result<Vec<Sample>, SensorError> {
         let started = Instant::now();
-        let cutoff = deadline - MARGIN.min(deadline.saturating_duration_since(started) / 2);
+        let cutoff = crate::cutoff(deadline, started);
         // A few metadata and ACL reads of local files.
         let agent = win::process_sid()
             .map_err(|e| SensorError::Transient(format!("agent account: {e}")))?;
