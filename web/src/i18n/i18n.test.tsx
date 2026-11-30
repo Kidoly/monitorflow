@@ -25,6 +25,13 @@ describe("t", () => {
   it("falls back to the key for a message it does not know", () => {
     expect(t("shell.nope" as "shell.menu")).toBe("shell.nope");
   });
+
+  it("takes no message from an object's built-in properties", () => {
+    // Keys are often built from server values, such as a state or a group name.
+    for (const key of ["shell.constructor", "shell.toString", "__proto__.toString", "constructor.name"]) {
+      expect(t(key as "shell.menu")).toBe(key);
+    }
+  });
 });
 
 describe("rich", () => {

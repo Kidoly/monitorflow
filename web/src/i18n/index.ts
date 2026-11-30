@@ -51,9 +51,17 @@ function cached<T>(map: Map<Locale, T>, locale: Locale, make: () => T): T {
   return value;
 }
 
+// Keys and placeholders are often built from server values, which may say "constructor".
+const hasOwn = (record: object, key: string) => Object.prototype.hasOwnProperty.call(record, key);
+
+/** `record[key]` when it is the record's own property. */
+function own<T>(record: Record<string, T> | undefined, key: string): T | undefined {
+  return record && hasOwn(record, key) ? record[key] : undefined;
+}
+
 function lookup(locale: Locale, key: string): Message | undefined {
   const dot = key.indexOf(".");
-  return CATALOGS[locale][key.slice(0, dot)]?.[key.slice(dot + 1)];
+  return own(own(CATALOGS[locale], key.slice(0, dot)), key.slice(dot + 1));
 }
 
 /** The text of `key` in the active language, English when it has none, the plural form picked by `count`. */
@@ -82,7 +90,7 @@ const PLACEHOLDER = /\{(\w+)\}/g;
 export function t<K extends MessageKey>(key: K, ...[values]: Args<K, string | number>): string {
   const all = (values ?? {}) as Record<string, unknown>;
   return template(key, all.count).replace(PLACEHOLDER, (whole, name: string) =>
-    name in all ? show(all[name]) : whole,
+    hasOwn(all, name) ? show(all[name]) : whole,
   );
 }
 
@@ -95,7 +103,7 @@ export function rich<K extends MessageKey>(key: K, ...[values]: Args<K, ReactNod
     null,
     ...parts.map((part, index) => {
       if (index % 2 === 0) return part;
-      if (!(part in all)) return `{${part}}`;
+      if (!hasOwn(all, part)) return `{${part}}`;
       const value = all[part];
       return typeof value === "number" ? show(value) : value;
     }),
