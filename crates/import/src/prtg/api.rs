@@ -12,7 +12,7 @@ use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use serde_json::Value;
 use tokio::task::JoinSet;
 
-use crate::source::ReadError;
+use crate::source::{ReadError, MAX_HOSTS};
 
 use super::sensors::wanted;
 use super::tree::{
@@ -21,6 +21,8 @@ use super::tree::{
 
 /// Requests in flight at once, to keep the load on PRTG low.
 const PARALLEL: usize = 4;
+/// Most sensors read through the API, each with its own requests.
+pub const MAX_SENSORS: usize = 5 * MAX_HOSTS;
 
 /// One GET request of the API, authenticated by the implementation.
 #[async_trait::async_trait]
@@ -577,12 +579,13 @@ pub async fn read(fetch: Arc<dyn Fetch>, now: DateTime<Utc>) -> Result<Tree, Rea
         .await?,
         Kind::Probe,
     )?;
+    let probe_ids: std::collections::HashSet<_> = probes.iter().map(|p| p.id).collect();
     let groups: Vec<Object> = objects(
         &table("groups", "objid,name,parentid,status", None).await?,
         Kind::Group,
     )?
     .into_iter()
-    .filter(|g| !probes.iter().any(|p| p.id == g.id))
+    .filter(|g| !probe_ids.contains(&g.id))
     .collect();
     let devices = objects(
         &table("devices", "objid,name,parentid,host,status", None).await?,
@@ -592,6 +595,19 @@ pub async fn read(fetch: Arc<dyn Fetch>, now: DateTime<Utc>) -> Result<Tree, Rea
         &table("sensors", "objid,name,parentid,type,interval,status", None).await?,
         Kind::Sensor,
     )?;
+    // Each object is asked for its details one request at a time: an
+    // answer listing more than an import takes stops here, not after
+    // millions of requests.
+    if devices.len() > MAX_HOSTS {
+        return Err(ReadError::Input(format!(
+            "More than {MAX_HOSTS} devices: import them in parts."
+        )));
+    }
+    if sensors.len() > MAX_SENSORS {
+        return Err(ReadError::Input(format!(
+            "More than {MAX_SENSORS} sensors: import them in parts."
+        )));
+    }
 
     let mut containers = probes;
     containers.extend(groups);
