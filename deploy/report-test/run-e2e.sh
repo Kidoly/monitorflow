@@ -71,6 +71,7 @@ sleep 1
 # shellcheck disable=SC2086
 docker rm -f $CONTAINERS >/dev/null 2>&1 || true
 rm -rf "$WORK"; mkdir -p "$WORK/server" "$WORK/files"
+own_dir "$WORK"
 docker run -d --name mf-report-mail -p "$BRIDGE:$SMTP_PORT:1025" -p "127.0.0.1:$MAIL_API_PORT:8025" \
     axllent/mailpit:v1.21 >/dev/null
 

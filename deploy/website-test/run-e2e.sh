@@ -70,6 +70,7 @@ step "certificates, pages and sites"
 docker rm -f "$AGENT" "$RELAY" >/dev/null 2>&1 || true
 compose --profile db down -v --remove-orphans >/dev/null 2>&1 || true
 rm -rf "$WORK"; mkdir -p "$WORK/server" "$WORK/agent" "$MF_WEBSITE_OUT/pages"
+own_dir "$WORK"
 "$HERE/certs.sh" "$MF_WEBSITE_OUT/certs" >/dev/null
 P=$MF_WEBSITE_OUT/pages
 echo "<h1>Welcome to the shop</h1>" >"$P/index.html"

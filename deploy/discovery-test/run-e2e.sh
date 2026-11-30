@@ -69,6 +69,7 @@ BRIDGE=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
 step "the test network"
 cleanup
 mkdir -p "$WORK"
+own_dir "$WORK"
 docker network create "$NET" >/dev/null
 GATEWAY=$(docker network inspect "$NET" -f '{{(index .IPAM.Config 0).Gateway}}')
 BASE=${GATEWAY%.*}

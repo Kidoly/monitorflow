@@ -57,6 +57,7 @@ if [[ -f "$WORK/server.pid" ]] && kill -0 "$(cat "$WORK/server.pid")" 2>/dev/nul
     kill "$(cat "$WORK/server.pid")"; sleep 2
 fi
 rm -rf "$WORK"; mkdir -p "$WORK/server"
+own_dir "$WORK"
 ADMIN_URL=${DB_URL%/*}
 psql "$ADMIN_URL/postgres" -qc "DROP DATABASE IF EXISTS $DB_NAME" -c "CREATE DATABASE $DB_NAME" >/dev/null
 cat > "$WORK/server.toml" <<EOF

@@ -64,6 +64,7 @@ step "targets"
 cleanup
 docker network create "$NET" >/dev/null
 mkdir -p "$WORK"
+own_dir "$WORK"
 cat >"$WORK/Corefile" <<'EOF'
 . {
     hosts {

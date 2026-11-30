@@ -70,6 +70,7 @@ step "targets"
 cleanup
 docker network create "$NET" >/dev/null
 mkdir -p "$WORK/rows"
+own_dir "$WORK"
 # The jobs table of snmpd: index|name|state|count, rewritten by the test.
 printf '1|backup-nightly|1|100\n2|backup-weekly|1|200\n' >"$WORK/rows/rows"
 chmod 777 "$WORK/rows"; chmod 666 "$WORK/rows/rows"

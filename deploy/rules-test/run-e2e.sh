@@ -73,6 +73,7 @@ if [[ -f "$WORK/server.pid" ]] && kill -0 "$(cat "$WORK/server.pid")" 2>/dev/nul
 fi
 docker rm -f "${CONTAINERS[@]}" >/dev/null 2>&1 || true
 rm -rf "$WORK"; mkdir -p "$WORK/server"
+own_dir "$WORK"
 docker run -d --name mf-rules-mail -p "$BRIDGE:$SMTP_PORT:1025" -p "127.0.0.1:$MAIL_API_PORT:8025" \
     axllent/mailpit:v1.21 >/dev/null
 docker run -d --name mf-rules-vm -p "127.0.0.1:$VM_PORT:8428" \

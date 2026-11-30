@@ -8,6 +8,15 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
 step() { echo; echo "== $*"; }
 
+# Fails unless the working directory $1 is this user's own and not a
+# link, then makes it private. Under a shared /tmp another user could
+# have made it first, to read or replace the keys, passwords and binaries
+# a test puts there.
+own_dir() {
+    [[ -d "$1" && ! -L "$1" && -O "$1" ]] || fail "$1 is not this user's own directory: remove it, or set MF_E2E_DIR"
+    chmod 700 "$1"
+}
+
 # Signs in as admin, keeping the session in $JAR.
 sign_in() {
     curl -sf -c "$JAR" -o /dev/null -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' \

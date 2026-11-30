@@ -72,6 +72,7 @@ BRIDGE=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
 step "vcsim"
 cleanup
 mkdir -p "$WORK"
+own_dir "$WORK"
 docker network create "$NET" >/dev/null
 docker run -d --name "$P-vcsim" --network "$NET" -p "127.0.0.1:$VCSIM_PORT:8989" "$VCSIM_IMAGE" \
     -l 0.0.0.0:8989 -username "$VC_USER" -password "$VC_PASSWORD" -cluster 2 -host 2 -ds 2 >/dev/null

@@ -86,6 +86,7 @@ fi
 docker rm -f $CONTAINERS >/dev/null 2>&1 || true
 docker network rm "$LAN" "$WAN" >/dev/null 2>&1 || true
 rm -rf "$WORK"; mkdir -p "$WORK/server" "$WORK/hook"
+own_dir "$WORK"
 : >"$WORK/hook/received.jsonl"
 for port in "$API_PORT" "$MIRROR_PORT" "$MAIL_API_PORT" "$UI_PORT"; do
     ! ss -ltn "sport = :$port" | grep -q LISTEN || fail "port $port is taken; set MF_E2E_*_PORT"

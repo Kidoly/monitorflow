@@ -61,6 +61,7 @@ if [[ -f "$WORK/server.pid" ]] && kill -0 "$(cat "$WORK/server.pid")" 2>/dev/nul
 fi
 docker rm -f mf-silence-mail mf-silence-hook mf-silence-web-01 mf-silence-db-01 >/dev/null 2>&1 || true
 rm -rf "$WORK"; mkdir -p "$WORK/server" "$WORK/hook"
+own_dir "$WORK"
 : >"$WORK/hook/received.jsonl"
 docker run -d --name mf-silence-mail -p "$BRIDGE:$SMTP_PORT:1025" -p "127.0.0.1:$MAIL_API_PORT:8025" \
     axllent/mailpit:v1.21 >/dev/null
