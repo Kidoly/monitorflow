@@ -136,7 +136,6 @@ export const en = {
   "page.locked":
     "Locked by {name} in the server’s {file}, which takes precedence. To change it here, remove that line and run the installer again.",
   "page.address": "Server address",
-  "page.addressNote": "The name or address servers and relays use to reach this server.",
   "page.theAddress": "the address",
   "page.save": "Save",
   "page.saved": "Saved.",
@@ -312,7 +311,6 @@ export const fr: Translation<typeof en> = {
   "page.locked":
     "Verrouillé par {name} dans le fichier {file} du serveur, qui l’emporte. Pour le changer ici, retirez cette ligne et relancez l’installateur.",
   "page.address": "Adresse du serveur",
-  "page.addressNote": "Le nom ou l’adresse par lequel les serveurs et les relais joignent ce serveur.",
   "page.theAddress": "l’adresse",
   "page.save": "Enregistrer",
   "page.saved": "Enregistré.",

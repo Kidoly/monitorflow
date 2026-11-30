@@ -101,7 +101,6 @@ export const en = {
   "check.inMaintenance": "In maintenance until {when}",
   "check.bar": "Checks silenced: {checks}.",
   "check.line": "{checks} until {when}: {because}.",
-  "check.end": "End the silence of {checks}",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -204,5 +203,4 @@ export const fr: Translation<typeof en> = {
   "check.inMaintenance": "En maintenance jusqu’à {when}",
   "check.bar": "Contrôles en silence : {checks}.",
   "check.line": "{checks} jusqu’à {when} : {because}.",
-  "check.end": "Mettre fin au silence de {checks}",
 };
