@@ -9,6 +9,8 @@
 //! which readers take as absent. Text beside attributes or children goes
 //! under `#text`.
 
+use std::collections::HashSet;
+
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use serde_json::{Map, Value};
@@ -136,30 +138,22 @@ fn build(name: &str, mut children: Vec<(String, Value)>, text: String) -> Value 
         return Value::Array(children.into_iter().map(|(_, v)| v).collect());
     }
     let mut object = Map::new();
+    // Keys turned into arrays here, as opposed to arrays read as such.
+    let mut repeated: HashSet<String> = HashSet::new();
     for (key, value) in children {
         match object.get_mut(&key) {
-            Some(Value::Array(items)) if repeated(&key) => items.push(value),
+            Some(Value::Array(items)) if repeated.contains(&key) => items.push(value),
             Some(existing) => {
                 let first = existing.take();
                 *existing = Value::Array(vec![first, value]);
-                REPEATED.with(|r| r.borrow_mut().push(key));
+                repeated.insert(key);
             }
             None => {
                 object.insert(key, value);
             }
         }
     }
-    REPEATED.with(|r| r.borrow_mut().clear());
     Value::Object(object)
-}
-
-thread_local! {
-    /// Keys turned into arrays while building one object.
-    static REPEATED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-fn repeated(key: &str) -> bool {
-    REPEATED.with(|r| r.borrow().iter().any(|k| k == key))
 }
 
 /// `hosts`/`host`, `dependencies`/`dependency`, `statuses`/`status`.
@@ -251,5 +245,24 @@ mod tests {
         let deep = "<a>".repeat(100) + &"</a>".repeat(100);
         assert!(to_json(&deep).is_err());
         assert!(to_json("").is_err());
+    }
+
+    /// Many children repeated under one element cost no more than one
+    /// each.
+    #[test]
+    fn many_repeated_children_are_read_in_linear_time() {
+        let mut xml = String::from("<root>");
+        for n in 0..60_000 {
+            xml.push_str(&format!("<k{n}/><k{n}/><k{n}/>"));
+        }
+        xml.push_str("</root>");
+        let started = std::time::Instant::now();
+        let read = to_json(&xml).unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(read["root"]["k59999"], json!(["", "", ""]));
     }
 }

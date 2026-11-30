@@ -191,6 +191,10 @@ pub fn targets<S: AsRef<str>>(entries: &[S]) -> Targets {
             v6.push(address.clone());
             continue;
         }
+        // Full already: the range would only walk addresses seen.
+        if out.cut {
+            continue;
+        }
         range.each(&mut |n| {
             if seen.contains(&n) {
                 return true;
@@ -241,14 +245,23 @@ pub struct Ports {
 impl Ports {
     /// Adds the ports from `from` to `to`.
     pub fn add(&mut self, from: u16, to: u16) {
-        for port in from.max(1)..=to {
-            if self.kept.contains(&port) {
-                continue;
+        let (mut port, to) = (u32::from(from.max(1)), u32::from(to));
+        while port <= to && self.kept.len() < MAX_PORTS {
+            let p = port as u16;
+            if !self.kept.contains(&p) {
+                self.asked += 1;
+                self.kept.push(p);
             }
-            self.asked += 1;
-            if self.kept.len() < MAX_PORTS {
-                self.kept.push(port);
-            }
+            port += 1;
+        }
+        // Full: the rest are counted, not tried one by one.
+        if port <= to {
+            let kept = self
+                .kept
+                .iter()
+                .filter(|&&k| (port..=to).contains(&u32::from(k)))
+                .count();
+            self.asked += u64::from(to - port + 1) - kept as u64;
         }
     }
 
@@ -405,6 +418,24 @@ mod tests {
         assert_eq!(ports.kept.len(), MAX_PORTS);
         // 5 first, then 98 more but 22 and 80 again.
         assert_eq!(ports.note().unwrap().args["count"], "103");
+    }
+
+    /// Long lists of wide ranges cost what is kept, not what they hold.
+    #[test]
+    fn long_lists_of_wide_ranges_stay_cheap() {
+        let started = std::time::Instant::now();
+        let mut ports = Ports::default();
+        assert!(ports.add_text(&vec!["1-65535"; 20_000].join(",")));
+        assert_eq!(ports.kept.len(), MAX_PORTS);
+        assert_eq!(ports.asked, 32 + 20_000 * (65_535 - 32));
+        let t = targets(&vec!["10.0.0.0/8"; 20_000]);
+        assert!(t.cut);
+        assert_eq!(t.total, 20_000 * ((1 << 24) - 2));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
