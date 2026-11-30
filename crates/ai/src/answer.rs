@@ -5,7 +5,7 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::{Action, AiError, ProposedCommand, Step, StopDecision, StopOutcome};
+use crate::{Action, AiError, Exchange, ProposedCommand, Step, StopDecision, StopOutcome};
 
 pub const PROPOSE_TOOL: &str = "propose_command";
 pub const STOP_TOOL: &str = "stop";
@@ -17,6 +17,24 @@ pub(crate) struct Tool {
     pub name: &'static str,
     pub description: &'static str,
     pub schema: Value,
+}
+
+/// The earlier steps of an incident as every adapter sends them: a JSON
+/// array, numbered from 1, data apart from the instructions.
+pub(crate) fn earlier_steps(history: &[Exchange]) -> Value {
+    history
+        .iter()
+        .enumerate()
+        .map(|(i, ex)| {
+            json!({
+                "step": i + 1,
+                "diagnosis": ex.diagnosis,
+                "proposed_command": ex.proposal.command,
+                "reasoning": ex.proposal.reasoning,
+                "outcome": ex.outcome,
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn tools() -> [Tool; 2] {

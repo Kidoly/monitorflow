@@ -120,6 +120,21 @@ fn user_text(body: &Value) -> &str {
 }
 
 #[tokio::test]
+async fn an_error_never_quotes_the_bearer_key() {
+    let (_, url) = serve(vec![error(401, "Incorrect API key provided: sk-echoed")]).await;
+    let error = provider(&url, Some("sk-echoed"))
+        .next_step(&request())
+        .await
+        .unwrap_err();
+    let text = error.to_string();
+    assert!(!text.contains("sk-echoed"), "{text}");
+    assert!(
+        text.contains("Incorrect API key provided: [redacted]"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
 async fn a_tool_call_is_a_step() {
     let (fake, url) = serve(vec![tool_call()]).await;
     let step = provider(&url, Some("sk-local"))

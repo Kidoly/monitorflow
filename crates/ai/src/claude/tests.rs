@@ -292,3 +292,35 @@ fn every_model_has_a_known_fit() {
     }
     assert_eq!(MODELS[0].fit, "recommended");
 }
+
+#[tokio::test]
+async fn the_address_follows_the_rules_of_other_providers() {
+    let options = |url: &str| ClaudeOptions {
+        base_url: url.into(),
+        ..ClaudeOptions::new(Secret::new("sk-ant-test"))
+    };
+    // The key and the incident never go in plain text over the internet.
+    let provider = ClaudeProvider::new(options("http://192.0.2.1:8080")).unwrap();
+    for result in [
+        provider.next_step(&request()).await.map(drop),
+        provider.check().await,
+    ] {
+        match result {
+            Err(AiError::InvalidAddress(reason)) => {
+                assert!(reason.contains("https://"), "{reason}")
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    for url in ["https://user:pw@api.example.com", "api.example.com"] {
+        assert!(
+            matches!(
+                ClaudeProvider::new(options(url)),
+                Err(AiError::InvalidAddress(_))
+            ),
+            "{url}"
+        );
+    }
+    let provider = ClaudeProvider::new(options("https://api.example.com/")).unwrap();
+    assert_eq!(provider.url, "https://api.example.com/v1/messages");
+}
