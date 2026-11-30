@@ -11,7 +11,7 @@
 //! `predict_linear`, `absent` or a series it has no name for, makes the
 //! whole expression unreadable rather than guessed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 /// A token of an expression.
@@ -147,6 +147,34 @@ pub fn tokenize(text: &str) -> Result<Vec<Token>, SyntaxError> {
     Ok(tokens)
 }
 
+/// Most compiled expressions [`anchored`] keeps.
+const KEPT_REGEXES: usize = 256;
+
+thread_local! {
+    /// Expressions compiled by [`anchored`], by pattern; `None` for one
+    /// that does not compile.
+    static REGEXES: std::cell::RefCell<HashMap<String, Option<regex::Regex>>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+/// `pattern` anchored at both ends, as Prometheus anchors its regular
+/// expressions; `None` when it does not compile. Each pattern is compiled
+/// once, not for every value it is matched against.
+pub fn anchored(pattern: &str) -> Option<regex::Regex> {
+    REGEXES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(found) = cache.get(pattern) {
+            return found.clone();
+        }
+        if cache.len() >= KEPT_REGEXES {
+            cache.clear();
+        }
+        let compiled = regex::Regex::new(&format!("^(?:{pattern})$")).ok();
+        cache.insert(pattern.to_owned(), compiled.clone());
+        compiled
+    })
+}
+
 /// How a label matcher compares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MatchOp {
@@ -172,8 +200,7 @@ impl Matcher {
             MatchOp::Eq => value == self.value,
             MatchOp::Ne => value != self.value,
             MatchOp::Re | MatchOp::Nre => {
-                let found = regex::Regex::new(&format!("^(?:{})$", self.value))
-                    .is_ok_and(|re| re.is_match(value));
+                let found = anchored(&self.value).is_some_and(|re| re.is_match(value));
                 found == (self.op == MatchOp::Re)
             }
         }

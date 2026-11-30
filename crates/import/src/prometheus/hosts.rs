@@ -8,7 +8,7 @@
 //! and Redis, the SQL Server exporters, cAdvisor and the JMX exporter,
 //! become the ready-made check of what they read instead (ADR-0183).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::args;
 use crate::model::{App, AppKind, Check, Fidelity, Host, Inventory, Origin, Os, Unmovable, Watch};
@@ -86,6 +86,13 @@ pub struct Fleet {
     pub exporters: Vec<Member>,
     /// The host running each blackbox exporter job.
     pub blackbox_hosts: Vec<Member>,
+    /// Hosts by key.
+    by_key: HashMap<String, usize>,
+    /// The first host of each lowercase name and address.
+    by_name: HashMap<String, usize>,
+    /// Checks by host and watch written out, and how many were indexed.
+    by_watch: HashMap<(String, String), usize>,
+    checks_indexed: usize,
 }
 
 impl Fleet {
@@ -117,42 +124,54 @@ impl Fleet {
         if text.is_empty() {
             return None;
         }
-        self.inventory
-            .hosts
-            .iter()
-            .find(|h| {
-                h.name.eq_ignore_ascii_case(&text)
-                    || h.addresses.iter().any(|a| a.eq_ignore_ascii_case(&text))
-            })
-            .map(|h| h.key.clone())
+        let at = *self.by_name.get(&text)?;
+        self.inventory.hosts.get(at).map(|h| h.key.clone())
     }
 
-    /// Every name a host is known by: its name, addresses and the
-    /// instances of its own targets. A probe's instance names what is
-    /// probed, not the machine that probes: a silence of `db-01` must not
-    /// silence the machine probing it.
-    pub fn names_of(&self, key: &str) -> BTreeSet<String> {
-        let mut names = BTreeSet::new();
-        if let Some(host) = self.inventory.host(key) {
-            names.insert(host.name.clone());
-            names.extend(host.addresses.iter().cloned());
-        }
+    /// Notes `name` as one of the host at `at`, the first one winning.
+    fn named(&mut self, name: &str, at: usize) {
+        self.by_name
+            .entry(name.to_ascii_lowercase())
+            .and_modify(|first| *first = (*first).min(at))
+            .or_insert(at);
+    }
+
+    /// The host of `key`.
+    fn host_mut(&mut self, key: &str) -> Option<&mut Host> {
+        let at = *self.by_key.get(key)?;
+        self.inventory.hosts.get_mut(at)
+    }
+
+    /// Each host's key, with every name it is known by and the jobs of
+    /// its targets, in one pass. Its names are its name, addresses and the
+    /// instances of its own targets: a probe's instance names what is
+    /// probed, not the machine that probes, and a silence of `db-01` must
+    /// not silence the machine probing it.
+    pub fn names_and_jobs(&self) -> Vec<(String, BTreeSet<String>, BTreeSet<String>)> {
+        let mut by_host: HashMap<&str, (BTreeSet<String>, BTreeSet<String>)> = HashMap::new();
         let own = self
             .nodes
             .iter()
             .chain(&self.exporters)
             .chain(&self.blackbox_hosts);
-        for member in own.filter(|m| m.host == key) {
+        for member in own {
+            let (names, _) = by_host.entry(member.host.as_str()).or_default();
             names.insert(member.instance.clone());
         }
-        names
-    }
-
-    /// The jobs of a host's targets.
-    pub fn jobs_of(&self, key: &str) -> BTreeSet<String> {
-        self.all_members()
-            .filter(|m| m.host == key)
-            .map(|m| m.job.clone())
+        for member in self.all_members() {
+            let (_, jobs) = by_host.entry(member.host.as_str()).or_default();
+            jobs.insert(member.job.clone());
+        }
+        // Keys are unique: each host gives its own name and addresses.
+        self.inventory
+            .hosts
+            .iter()
+            .map(|host| {
+                let (mut names, jobs) = by_host.get(host.key.as_str()).cloned().unwrap_or_default();
+                names.insert(host.name.clone());
+                names.extend(host.addresses.iter().cloned());
+                (host.key.clone(), names, jobs)
+            })
             .collect()
     }
 
@@ -179,33 +198,44 @@ impl Fleet {
             }
         }
         let address = host_of(address);
-        match self.inventory.hosts.iter_mut().find(|h| h.key == key) {
-            Some(host) => {
+        match self.by_key.get(&key).copied() {
+            Some(at) => {
+                let host = &mut self.inventory.hosts[at];
                 host.os = host.os.or(os);
                 if !address.is_empty() && !host.addresses.contains(&address) {
-                    host.addresses.push(address);
+                    host.addresses.push(address.clone());
+                    self.named(&address, at);
                 }
+                let host = &mut self.inventory.hosts[at];
                 for group in groups {
                     if !host.groups.contains(&group) {
                         host.groups.push(group);
                     }
                 }
             }
-            None => self.inventory.hosts.push(Host {
-                key: key.clone(),
-                name: name.to_owned(),
-                visible_name: None,
-                addresses: if address.is_empty() {
-                    vec![]
-                } else {
-                    vec![address]
-                },
-                os,
-                groups,
-                origin: Origin::new("scrape_target", shown)
-                    .with_detail(format!("job: {}", target.job)),
-                agentless: false,
-            }),
+            None => {
+                let at = self.inventory.hosts.len();
+                self.by_key.insert(key.clone(), at);
+                self.named(name, at);
+                if !address.is_empty() {
+                    self.named(&address, at);
+                }
+                self.inventory.hosts.push(Host {
+                    key: key.clone(),
+                    name: name.to_owned(),
+                    visible_name: None,
+                    addresses: if address.is_empty() {
+                        vec![]
+                    } else {
+                        vec![address]
+                    },
+                    os,
+                    groups,
+                    origin: Origin::new("scrape_target", shown)
+                        .with_detail(format!("job: {}", target.job)),
+                    agentless: false,
+                });
+            }
         }
         key
     }
@@ -244,16 +274,24 @@ impl Fleet {
 
     /// A check made from a target, unless the same host has it already.
     fn add_check(&mut self, check: Check) -> usize {
-        if let Some(i) = self
-            .inventory
-            .checks
-            .iter()
-            .position(|c| c.host == check.host && c.watch == check.watch)
-        {
-            return i;
+        // Checks added since the last call, wherever from: the first of
+        // each host and watch.
+        for at in self.checks_indexed..self.inventory.checks.len() {
+            let c = &self.inventory.checks[at];
+            self.by_watch
+                .entry((c.host.clone(), format!("{:?}", c.watch)))
+                .or_insert(at);
         }
+        self.checks_indexed = self.inventory.checks.len();
+        let key = (check.host.clone(), format!("{:?}", check.watch));
+        if let Some(&at) = self.by_watch.get(&key) {
+            return at;
+        }
+        let at = self.inventory.checks.len();
         self.inventory.checks.push(check);
-        self.inventory.checks.len() - 1
+        self.by_watch.insert(key, at);
+        self.checks_indexed = at + 1;
+        at
     }
 
     fn probe(&mut self, target: &Target, collected: &Collected) {
@@ -280,7 +318,10 @@ impl Fleet {
         }
         let host = match self.find(&exporter) {
             Some(key) => {
-                let name = self.inventory.host(&key).map(|h| h.name.clone());
+                let name = self
+                    .by_key
+                    .get(&key)
+                    .map(|&at| self.inventory.hosts[at].name.clone());
                 self.host(
                     &name.unwrap_or(exporter),
                     &target.address,
@@ -398,7 +439,7 @@ impl Fleet {
             Some(key) => key,
             None => {
                 let key = self.host(&subject, &probe.target, Os::Unknown, target, &probe.target);
-                if let Some(host) = self.inventory.hosts.iter_mut().find(|h| h.key == key) {
+                if let Some(host) = self.host_mut(&key) {
                     host.agentless = true;
                 }
                 key
@@ -664,6 +705,34 @@ mod tests {
         )]);
         assert_eq!(prober("shop", &custom), Prober::Http);
         assert_eq!(prober("shop", &none), Prober::Other);
+    }
+
+    /// Tens of thousands of targets cost no more than one each: hosts,
+    /// names and checks are found by index.
+    #[test]
+    fn many_targets_are_read_in_linear_time() {
+        const MANY: usize = 20_000;
+        let mut collected = Collected::default();
+        for n in 0..MANY {
+            let address = format!("10.{}.{}.{}", n >> 16, (n >> 8) & 255, n & 255);
+            collected
+                .targets
+                .push(target("node", &format!("{address}:9100"), &[]));
+            collected
+                .targets
+                .push(target("mysql", &format!("{address}:9104"), &[]));
+        }
+        let started = std::time::Instant::now();
+        let fleet = Fleet::new(&collected);
+        let known = fleet.names_and_jobs();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(fleet.inventory.hosts.len(), MANY);
+        assert_eq!(known.len(), MANY);
+        assert!(known.iter().all(|(_, _, jobs)| jobs.len() == 2));
     }
 
     #[test]

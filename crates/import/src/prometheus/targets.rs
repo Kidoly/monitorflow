@@ -5,8 +5,6 @@
 
 use std::collections::BTreeMap;
 
-use regex::Regex;
-
 use super::config::{Relabel, ScrapeConfig, TargetGroup};
 
 /// A target, after relabeling.
@@ -51,7 +49,7 @@ pub fn relabel(labels: &mut BTreeMap<String, String>, rules: &[Relabel]) -> bool
         let pattern = rule.regex.as_deref().unwrap_or("(.*)");
         // An invalid expression makes Prometheus refuse the file; here the
         // step is skipped.
-        let Ok(regex) = Regex::new(&format!("^(?:{pattern})$")) else {
+        let Some(regex) = super::promql::anchored(pattern) else {
             continue;
         };
         let separator = rule.separator.as_deref().unwrap_or(";");
