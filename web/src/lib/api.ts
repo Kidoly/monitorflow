@@ -820,20 +820,6 @@ export interface DashboardCatalog {
   instances: string[];
 }
 
-/** One metric of `GET /api/servers/{id}/metrics`, with the instances seen. */
-export interface MetricInfo {
-  /** Full name, like `monitorflow_cpu_usage_ratio`. */
-  name: string;
-  instances: string[];
-}
-
-/** Metrics a server wrote in the last day (ADR-0018). */
-export interface MetricList {
-  metrics: MetricInfo[];
-  /** The backend's series limit was hit; some metrics may be missing. */
-  truncated: boolean;
-}
-
 /** Parameters of `GET /api/metrics/query_range`. */
 export interface RangeQuery {
   serverId: string;
@@ -5936,9 +5922,6 @@ export const api = {
   /** Makes this browser a phone of the person: its session lasts longer. */
   addPhone: (name: string) => request<Phone>("/api/me/phones", { method: "POST", body: { name } }),
 
-  renamePhone: (id: string, name: string) =>
-    request<Phone>(`/api/me/phones/${encodeURIComponent(id)}`, { method: "PUT", body: { name } }),
-
   /** Signs the phone out and stops its notifications. */
   removePhone: (id: string) => request<void>(`/api/me/phones/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
@@ -6070,7 +6053,6 @@ export const api = {
   setDeviceSnmp: (id: string, body: SnmpCredentialsRequest) =>
     request<SnmpCredentials>(`/api/devices/${encodeURIComponent(id)}/snmp`, { method: "PUT", body }),
 
-  deleteDeviceSnmp: (id: string) => request<void>(`/api/devices/${encodeURIComponent(id)}/snmp`, { method: "DELETE" }),
 
   deviceFlowExporter: (id: string, signal?: AbortSignal) =>
     request<FlowExporter>(`/api/devices/${encodeURIComponent(id)}/flow-exporter`, { signal }),
@@ -6241,12 +6223,6 @@ export const api = {
     request<void>(`/api/sensor_configs/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
-
-  serverMetrics: (serverId: string, signal?: AbortSignal) =>
-    request<MetricList>(
-      `/api/servers/${encodeURIComponent(serverId)}/metrics`,
-      { signal },
-    ),
 
   /** The newest 500 campaigns of the customers the user reads as a whole. */
   campaigns: (signal?: AbortSignal) =>
@@ -6871,21 +6847,6 @@ export const api = {
         site_id: query.siteId || undefined,
         customer_id: query.customerId || undefined,
         metric: query.metric || undefined,
-      }),
-      { signal },
-    ),
-
-  /** The latest value of each series of `metric`, as of now. */
-  queryInstant: (
-    query: { serverId: string; metric: string; instance?: string; lookbackS?: number },
-    signal?: AbortSignal,
-  ) =>
-    request<QueryResult>(
-      withQuery("/api/metrics/query", {
-        server_id: query.serverId,
-        metric: query.metric,
-        instance: query.instance,
-        lookback: query.lookbackS,
       }),
       { signal },
     ),

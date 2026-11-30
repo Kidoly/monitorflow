@@ -65,8 +65,8 @@ describe("api client", () => {
       "/api/metrics/query_range?server_id=s+1&metric=monitorflow_disk_used_ratio&instance=%2Fvar%2Flib" +
         "&start=2026-10-19T11%3A00%3A00.000Z&end=2026-10-19T12%3A00%3A00.000Z&step=30&agg=max",
     );
-    await api.serverMetrics("a/b");
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/servers/a%2Fb/metrics");
+    await api.server("a/b");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/servers/a%2Fb");
   });
 
   it("returns nothing for 204", async () => {
