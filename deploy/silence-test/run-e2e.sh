@@ -66,7 +66,7 @@ own_dir "$WORK"
 docker run -d --name mf-silence-mail -p "$BRIDGE:$SMTP_PORT:1025" -p "127.0.0.1:$MAIL_API_PORT:8025" \
     axllent/mailpit:v1.21 >/dev/null
 docker run -d --name mf-silence-hook --user "$(id -u):$(id -g)" -p "$BRIDGE:$HOOK_PORT:8080" \
-    -v "$HERE/hook.py:/hook.py:ro" -v "$WORK/hook:/out" python:3.12-slim python3 /hook.py /out/received.jsonl >/dev/null
+    -v "$REPO/deploy/lib/hook.py:/hook.py:ro" -v "$WORK/hook:/out" python:3.12-slim python3 /hook.py /out/received.jsonl >/dev/null
 
 ADMIN_URL=${DB_URL%/*}
 psql "$ADMIN_URL/postgres" -qc "DROP DATABASE IF EXISTS $DB_NAME WITH (FORCE)" -c "CREATE DATABASE $DB_NAME" >/dev/null

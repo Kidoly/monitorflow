@@ -1,6 +1,6 @@
-"""A webhook receiver for the dependency test: appends each JSON body it
-gets, one per line, to the file named by its first argument, and answers
-200. Local Docker only."""
+"""A webhook receiver for the dependency and silence tests: appends each
+JSON body it gets, one per line, to the file named by its first argument,
+and answers 200. Local Docker only."""
 
 import http.server
 import sys
