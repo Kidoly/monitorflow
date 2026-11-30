@@ -107,7 +107,10 @@ fn import() {}
 /// Creates the preview's items but those in `skip` and those that need
 /// one of them, in one transaction. What exists meanwhile is not created
 /// again; an item that fails is listed in `result.failed` and the others
-/// are created. Audited as `import.confirm`.
+/// are created. Servers already there are used only in the sites the
+/// confirming person administers, and channels a preview planned for
+/// every event cover the import's site unless that person is a global
+/// administrator. Audited as `import.confirm`.
 #[utoipa::path(post, path = "/api/v1/imports/{id}/confirm", tag = "imports",
     params(("id" = uuid::Uuid, Path, description = "The import")),
     request_body(content = imports::ConfirmRequest, example = json!({
@@ -122,9 +125,11 @@ fn confirm_import() {}
 
 /// Undo an import
 ///
-/// Removes what the import created and still exists. A server an agent
-/// has taken over stays, with what was created on it, and is listed in
-/// `result.kept_servers`. Audited as `import.undo`.
+/// Removes what the import created and still exists, in the sites the
+/// person administers: checks it added to servers of other sites, and
+/// channels of every event, stay unless a global administrator undoes it.
+/// A server an agent has taken over stays, with what was created on it,
+/// and is listed in `result.kept_servers`. Audited as `import.undo`.
 #[utoipa::path(post, path = "/api/v1/imports/{id}/undo", tag = "imports",
     params(("id" = uuid::Uuid, Path, description = "The import")),
     responses(
