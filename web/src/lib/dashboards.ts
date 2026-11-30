@@ -36,24 +36,6 @@ export function isRange(value: string | null): value is TimeRangeLabel {
   return value !== null && (RANGES as readonly string[]).includes(value);
 }
 
-export const PANEL_KINDS: readonly PanelKind[] = [
-  "chart",
-  "area",
-  "columns",
-  "heatmap",
-  "figure",
-  "gauge",
-  "top",
-  "bars",
-  "table",
-  "states",
-  "pie",
-  "timeline",
-  "alerts",
-  "text",
-  "map",
-];
-
 /** The colour of a server's state on dashboards: alarming ones loud, quiet ones grey. */
 export function stateColor(state: ServerState): string {
   switch (state) {
@@ -558,14 +540,6 @@ export const readyMades = (): ReadyMade[] => [
     },
   },
 ];
-
-/**
- * A layout to start a new dashboard from: the ready-made dashboard's
- * panels and range, kept as they are.
- */
-export function starter(id: string): DashboardSpec | undefined {
-  return readyMade(id)?.spec;
-}
 
 export function readyMade(id: string | null): ReadyMade | undefined {
   return readyMades().find((d) => d.id === id);

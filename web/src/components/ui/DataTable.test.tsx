@@ -6,7 +6,7 @@ import { useSelection } from "@/lib/bulk";
 import { setUrl } from "@/test/navigation";
 
 import { type Column, DataTable, PrimaryCell, nextSort, parseSort, useUrlSort } from "./DataTable";
-import { isHealthy, problemRank, problemsFirst } from "./problemsFirst";
+import { problemRank, problemsFirst } from "./problemsFirst";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
@@ -209,7 +209,7 @@ describe("problemsFirst", () => {
     expect(problemRank({ ...base, warning: 2 })).toBe(1);
     expect(problemRank({ ...base, offline: true, certificateWarning: true })).toBe(2);
     expect(problemRank({ ...base, certificateWarning: true })).toBe(3);
-    expect(isHealthy(base)).toBe(true);
+    expect(problemRank(base)).toBe(4);
   });
 });
 

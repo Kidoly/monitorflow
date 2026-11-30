@@ -6,11 +6,11 @@ import type { EffectiveSensor, EffectiveThreshold } from "./api";
 import {
   CHECK_TYPES,
   DEVICE_CHECK_TYPES,
+  onSystem,
   checkErrors,
   checkName,
   checkRequests,
   checkTitle,
-  checkTypesFor,
   describeThreshold,
   formOf,
   pluginCheckTypes,
@@ -171,9 +171,9 @@ describe("adding a check", () => {
     const named = checkRequests(mssql, { ...mssqlValues, instance: "SALES", auth: "windows", tls: "strict" }, 60_000).sensor;
     expect(named.params).toEqual({ host: "127.0.0.1", instance: "SALES", auth: "windows", tls: "strict" });
     expect(mssql.fields.find((f) => f.key === "tls")!.options!.map((o) => o.value)).toEqual(["prefer", "verify", "strict", "off"]);
-    const auth = (os: string) => checkTypesFor(os).find((t) => t.kind === "mssql")!.fields.find((f) => f.key === "auth")!;
+    const auth = (os: "linux" | "windows") => onSystem(mssql, os).fields.find((f) => f.key === "auth")!;
     expect(auth("windows").options!.map((o) => o.value)).toEqual(["sql", "windows"]);
-    expect(auth("debian").options!.map((o) => o.value)).toEqual(["sql"]);
+    expect(auth("linux").options!.map((o) => o.value)).toEqual(["sql"]);
     // A device's check runs from a probe, which cannot sign in to Windows.
     expect(DEVICE_CHECK_TYPES.find((t) => t.kind === "mssql")!.fields.map((f) => f.key)).not.toContain("auth");
     expect(checkErrors(mssql, { ...mssqlValues, port: "0" })).toHaveProperty("port");
@@ -216,15 +216,14 @@ describe("adding a check", () => {
     expect(k8s.fields.find((f) => f.key === "token")?.optional).toBeFalsy();
   });
 
-  it("offers what the server's system runs, everything for a site", () => {
-    expect(checkTypesFor("debian").map((t) => t.kind)).toEqual(["port", "systemd", "log", "script", "http", "postgresql", "mysql", "mssql", "redis", "jmx", "docker"]);
-    expect(checkTypesFor("windows").map((t) => t.kind)).toEqual(["port", "windows_service", "log", "eventlog", "script", "http", "postgresql", "mysql", "mssql", "redis", "jmx"]);
-    expect(checkTypesFor(null)).toHaveLength(CHECK_TYPES.length);
-    const path = (os: string | null) => checkTypesFor(os).find((t) => t.kind === "log")!.fields[0]!;
+  it("gives a check the texts of the server's system, the shared ones for a site", () => {
+    const log = type("log");
+    const path = (os?: "linux" | "windows") => (os ? onSystem(log, os) : log).fields[0]!;
     expect(path("windows").placeholder).toBe("C:\\Logs\\app.log");
     expect(path("windows").hint).toMatch(/log_dirs/);
-    expect(path("ubuntu").hint).toBe("Under /var/log unless the agent allows more.");
-    expect(path(null).hint).toMatch(/Linux.*Windows/);
+    expect(path("linux").hint).toBe("Under /var/log unless the agent allows more.");
+    expect(path().hint).toMatch(/Linux.*Windows/);
+    expect(onSystem(type("port"), "windows")).toBe(type("port"));
   });
 
   it("names the check after what it watches", () => {

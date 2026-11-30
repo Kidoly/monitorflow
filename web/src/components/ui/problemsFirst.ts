@@ -23,11 +23,6 @@ export function problemRank(facts: ProblemFacts): number {
   return 4;
 }
 
-/** Whether the row has none of the problems, so it may be collapsed. */
-export function isHealthy(facts: ProblemFacts): boolean {
-  return problemRank(facts) === 4;
-}
-
 const byName = new Intl.Collator("en", { numeric: true });
 
 /**

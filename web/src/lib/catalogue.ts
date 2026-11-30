@@ -1,6 +1,6 @@
 import { type PlainKey, t } from "@/i18n";
 
-import { type CheckType, CHECK_TYPES, checkName, pluginCheckTypes } from "./alerts";
+import { type CheckType, CHECK_TYPES, checkName, onSystem, pluginCheckTypes } from "./alerts";
 import { type CheckUsage, type UsablePlugin } from "./api";
 
 /**
@@ -260,9 +260,8 @@ export function entriesFor(entries: CatalogueEntry[], osFamily: string | null): 
   return entries
     .filter((e) => e.systems.some((s) => (s === "windows") === windows))
     .map((e) => {
-      if (!e.type) return e;
-      const texts = e.type.on?.[windows ? "windows" : "linux"];
-      return texts ? { ...e, type: { ...e.type, fields: e.type.fields.map((f) => ({ ...f, ...texts[f.key] })) } } : e;
+      const type = e.type && onSystem(e.type, windows ? "windows" : "linux");
+      return type === e.type ? e : { ...e, type };
     });
 }
 
