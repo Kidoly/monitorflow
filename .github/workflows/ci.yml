@@ -404,3 +404,6 @@ jobs:
         with:
           persist-credentials: false
       - run: shellcheck --version && shellcheck deploy/*.sh deploy/docker/*.sh deploy/mirror-fixture/*.sh deploy/website-test/*.sh scripts/*.sh
+      # The installers' checks of their settings, and that a download cut
+      # short runs nothing.
+      - run: deploy/install-inputs-test.sh

@@ -257,6 +257,38 @@ valid_name() {
     esac
 }
 
+# Sets $base, the https URL of the release files: MF_DOWNLOAD_URL, or the
+# GitHub release of MF_VERSION. Both are checked: the URL also goes into
+# .env, as RELEASE_URL, and into messages. As in install.sh.
+release_base() {
+    case $MF_VERSION in
+        *[!0-9A-Za-z.-]*) die "MF_VERSION must be a release version like 0.2.0" ;;
+    esac
+    if [ -n "$MF_DOWNLOAD_URL" ]; then
+        [ -z "$MF_VERSION" ] || die "MF_VERSION selects a GitHub release; with MF_DOWNLOAD_URL, point it at the files of that version instead"
+        base=${MF_DOWNLOAD_URL%/}
+    elif [ -z "$MF_VERSION" ] || [ "$MF_VERSION" = latest ]; then
+        base=$RELEASES/latest/download
+    else
+        base=$RELEASES/download/v${MF_VERSION#v}
+    fi
+    case $base in
+        https://*[!A-Za-z0-9.:_/~%@+=,\[\]-]*) die "MF_DOWNLOAD_URL must be an https:// URL without spaces or quotes" ;;
+        https://?*) ;;
+        *) die "MF_DOWNLOAD_URL must be an https:// URL" ;;
+    esac
+}
+
+# Whether $1 is an address Docker can publish ports on: IPv4, or IPv6 in
+# brackets. It goes into .env and the join file.
+valid_address() {
+    case $1 in
+        '' | *[!0-9A-Fa-f.:\[\]]*) return 1 ;;
+        \[*:*\] | [0-9]*.*[0-9]) ;;
+        *) return 1 ;;
+    esac
+}
+
 # Sets $name: MF_PUBLIC_NAME, else what the terminal says, else the guess.
 choose_name() {
     if [ -n "$MF_PUBLIC_NAME" ]; then
@@ -603,6 +635,7 @@ add_server() {
     check_license compose exec -T server monitorflow-server license check-add
     share=${MF_SHARE_ADDRESS:-$(env_get SHARE_ADDRESS "$(primary_ip)")}
     [ -n "$share" ] || die "cannot tell this machine's address: set MF_SHARE_ADDRESS"
+    valid_address "$share" || die "MF_SHARE_ADDRESS must be an IP address of this machine, like 192.0.2.10"
     [ "$(env_get SHARE_ADDRESS '')" = "$share" ] || env_set SHARE_ADDRESS "$share"
     say "sharing the database and the metric and log stores on $share, ports 5432, 8428 and 9428, with TLS and a password; allow only the added central servers to reach them"
     start
@@ -769,119 +802,114 @@ uninstall() {
     fi
 }
 
-mode=install
-purge=
-backup=
-join_file=
-while [ "$#" -gt 0 ]; do
-    case $1 in
-        --uninstall) mode=uninstall ;;
-        --purge) purge=1 ;;
-        --restore)
-            [ "$#" -ge 2 ] || usage
-            mode=restore
-            backup=$2
-            shift
-            ;;
-        --add-server) mode=add ;;
-        --join)
-            [ "$#" -ge 2 ] || usage
-            mode='join'
-            join_file=$2
-            shift
-            ;;
-        *) usage ;;
+# Everything that changes the machine is in main, called on the last line:
+# a download cut short (curl | sh) is a syntax error and runs none of it.
+main() {
+    mode=install
+    purge=
+    backup=
+    join_file=
+    while [ "$#" -gt 0 ]; do
+        case $1 in
+            --uninstall) mode=uninstall ;;
+            --purge) purge=1 ;;
+            --restore)
+                [ "$#" -ge 2 ] || usage
+                mode=restore
+                backup=$2
+                shift
+                ;;
+            --add-server) mode=add ;;
+            --join)
+                [ "$#" -ge 2 ] || usage
+                mode='join'
+                join_file=$2
+                shift
+                ;;
+            *) usage ;;
+        esac
+        shift
+    done
+    [ -z "$purge" ] || [ "$mode" = uninstall ] || usage
+
+    [ "$(id -u)" -eq 0 ] || die "run as root, like: curl -fsSL …/install-server.sh | sudo sh"
+    [ "$(uname -s)" = Linux ] || die "this installer is for Linux"
+
+    if [ "$mode" = uninstall ]; then
+        uninstall
+        exit 0
+    fi
+
+    # What the installer cannot do without, said before anything changes.
+    case $(uname -m) in
+        x86_64 | amd64 | aarch64 | arm64) ;;
+        *) die "no server images for $(uname -m); amd64 and arm64 are available" ;;
     esac
-    shift
-done
-[ -z "$purge" ] || [ "$mode" = uninstall ] || usage
+    for tool in awk gzip sha256sum tar; do
+        command -v "$tool" >/dev/null 2>&1 || die "this installer needs $tool: install it with your package manager and run the installer again"
+    done
+    if [ "$mode" = restore ]; then
+        [ -f "$backup" ] || die "$backup: no such file"
+    fi
+    if [ "$mode" = join ]; then
+        [ -f "$join_file" ] || die "$join_file: no such file. On the first central server, run this installer with --add-server; it writes the file to copy here"
+        join_file=$(cd "$(dirname "$join_file")" && pwd)/$(basename "$join_file")
+    fi
+    if [ "$mode" = add ] && [ ! -f "$ENV_FILE" ]; then
+        die "MonitorFlow is not installed on this machine: install it first, then run --add-server here"
+    fi
 
-[ "$(id -u)" -eq 0 ] || die "run as root, like: curl -fsSL …/install-server.sh | sudo sh"
-[ "$(uname -s)" = Linux ] || die "this installer is for Linux"
+    release_base
 
-if [ "$mode" = uninstall ]; then
-    uninstall
-    exit 0
-fi
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    trap 'exit 1' INT TERM
 
-# What the installer cannot do without, said before anything changes.
-case $(uname -m) in
-    x86_64 | amd64 | aarch64 | arm64) ;;
-    *) die "no server images for $(uname -m); amd64 and arm64 are available" ;;
-esac
-for tool in awk gzip sha256sum tar; do
-    command -v "$tool" >/dev/null 2>&1 || die "this installer needs $tool: install it with your package manager and run the installer again"
-done
-if [ "$mode" = restore ]; then
-    [ -f "$backup" ] || die "$backup: no such file"
-fi
-if [ "$mode" = join ]; then
-    [ -f "$join_file" ] || die "$join_file: no such file. On the first central server, run this installer with --add-server; it writes the file to copy here"
-    join_file=$(cd "$(dirname "$join_file")" && pwd)/$(basename "$join_file")
-fi
-if [ "$mode" = add ] && [ ! -f "$ENV_FILE" ]; then
-    die "MonitorFlow is not installed on this machine: install it first, then run --add-server here"
-fi
+    download_release
+    ensure_docker
 
-if [ -n "$MF_DOWNLOAD_URL" ]; then
-    [ -z "$MF_VERSION" ] || die "MF_VERSION selects a GitHub release; with MF_DOWNLOAD_URL, point it at the files of that version instead"
-    base=${MF_DOWNLOAD_URL%/}
-elif [ -z "$MF_VERSION" ] || [ "$MF_VERSION" = latest ]; then
-    base=$RELEASES/latest/download
-else
-    base=$RELEASES/download/v${MF_VERSION#v}
-fi
-case $base in
-    https://*) ;;
-    *) die "MF_DOWNLOAD_URL must be an https:// URL" ;;
-esac
+    if [ "$mode" = join ] || joined; then
+        case $mode in
+            restore | add) die "this is an added central server: run that on the first one" ;;
+        esac
+        if [ "$mode" = join ]; then join_server; else update_joined; fi
+        settle_certificate
+        report
+        say "this machine is a central server of $(env_get DOMAIN ''): add its address $(primary_ip) to that name in your DNS, so agents and browsers reach either. Back up and update the first central server; then run this installer again here"
+        exit 0
+    fi
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-trap 'exit 1' INT TERM
+    installed=0
+    if [ -f "$ENV_FILE" ]; then
+        installed=1
+        say "already installed: settings and secrets in $ENV_FILE are kept"
+        [ -z "$MF_PUBLIC_NAME" ] || say "MF_PUBLIC_NAME is not used: edit DOMAIN and SERVER_NAMES in $ENV_FILE to change the name"
+    else
+        data_exists && die "this machine has MonitorFlow data in Docker volumes but no $ENV_FILE, which holds its database password. To start over and delete that data, run this with --uninstall --purge"
+        choose_name
+        say "installing MonitorFlow $version in $DEPLOY"
+        install_bundle
+        write_env
+    fi
+    # Before this setting existed Caddy tried ACME for such a name by itself.
+    if [ "$installed" = 1 ]; then choose_certificate acme; else choose_certificate internal; fi
 
-download_release
-ensure_docker
-
-if [ "$mode" = join ] || joined; then
-    case $mode in
-        restore | add) die "this is an added central server: run that on the first one" ;;
-    esac
-    if [ "$mode" = join ]; then join_server; else update_joined; fi
+    if [ "$mode" = restore ]; then
+        [ -f "$DEPLOY/docker-compose.yml" ] || install_bundle
+        check_ports
+        pull_images
+        restore_backup
+    elif [ "$installed" = 1 ]; then
+        repair_or_upgrade
+        [ "$mode" != add ] || add_server
+    else
+        check_ports
+        pull_images
+        start
+    fi
     settle_certificate
     report
-    say "this machine is a central server of $(env_get DOMAIN ''): add its address $(primary_ip) to that name in your DNS, so agents and browsers reach either. Back up and update the first central server; then run this installer again here"
-    exit 0
-fi
+    [ "$mode" != add ] || join_instructions
+}
 
-installed=0
-if [ -f "$ENV_FILE" ]; then
-    installed=1
-    say "already installed: settings and secrets in $ENV_FILE are kept"
-    [ -z "$MF_PUBLIC_NAME" ] || say "MF_PUBLIC_NAME is not used: edit DOMAIN and SERVER_NAMES in $ENV_FILE to change the name"
-else
-    data_exists && die "this machine has MonitorFlow data in Docker volumes but no $ENV_FILE, which holds its database password. To start over and delete that data, run this with --uninstall --purge"
-    choose_name
-    say "installing MonitorFlow $version in $DEPLOY"
-    install_bundle
-    write_env
-fi
-# Before this setting existed Caddy tried ACME for such a name by itself.
-if [ "$installed" = 1 ]; then choose_certificate acme; else choose_certificate internal; fi
-
-if [ "$mode" = restore ]; then
-    [ -f "$DEPLOY/docker-compose.yml" ] || install_bundle
-    check_ports
-    pull_images
-    restore_backup
-elif [ "$installed" = 1 ]; then
-    repair_or_upgrade
-    [ "$mode" != add ] || add_server
-else
-    check_ports
-    pull_images
-    start
-fi
-settle_certificate
-report
-[ "$mode" != add ] || join_instructions
+main "$@"
