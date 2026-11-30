@@ -11,6 +11,12 @@ inputs:
   package:
     description: monitorflow-agent or monitorflow-relay
     default: monitorflow-agent
+  cache:
+    description: >-
+      Whether to restore and save the Rust cache. A build whose files are
+      signed and published passes false: it starts from nothing that another
+      run left.
+    default: "true"
 outputs:
   path:
     description: Path of the built binary
@@ -20,20 +26,25 @@ runs:
   steps:
     - name: Install the toolchain, zig and cargo-zigbuild
       shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
       run: |
-        rustup toolchain install && rustup target add ${{ inputs.target }}
+        rustup toolchain install && rustup target add "$TARGET"
         # A venv first on PATH: cargo-zigbuild finds zig with `python3 -m ziglang`.
         python3 -m venv "$RUNNER_TEMP/zigbuild"
         "$RUNNER_TEMP/zigbuild/bin/pip" install -q cargo-zigbuild==0.24.0 ziglang==0.14.1
         echo "$RUNNER_TEMP/zigbuild/bin" >>"$GITHUB_PATH"
         sudo apt-get update && sudo apt-get install -y protobuf-compiler
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      if: inputs.cache == 'true'
       with:
         key: ${{ inputs.target }}
     - id: build
       shell: bash
       env:
         SQLX_OFFLINE: "true"
+        TARGET: ${{ inputs.target }}
+        PACKAGE: ${{ inputs.package }}
       run: |
-        cargo zigbuild --release --locked -p ${{ inputs.package }} --target ${{ inputs.target }}
-        echo "path=target/${{ inputs.target }}/release/${{ inputs.package }}" >>"$GITHUB_OUTPUT"
+        cargo zigbuild --release --locked -p "$PACKAGE" --target "$TARGET"
+        echo "path=target/$TARGET/release/$PACKAGE" >>"$GITHUB_OUTPUT"

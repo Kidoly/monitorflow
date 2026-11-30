@@ -57,6 +57,8 @@ jobs:
       registry: ${{ steps.version.outputs.registry }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # A tag must name the version in Cargo.toml: v0.2.0 for 0.2.0.
       - id: version
         run: |
@@ -84,29 +86,42 @@ jobs:
         arch: [x86_64, aarch64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A published release builds from nothing another run cached.
       - id: build
         uses: ./.github/actions/build-agent-linux
         with:
           target: ${{ matrix.arch }}-unknown-linux-musl
+          cache: ${{ needs.version.outputs.publish != 'true' }}
       # Now: the next build's cache restore may clean target/.
-      - run: |
+      - env:
+          BUILT: ${{ steps.build.outputs.path }}
+          ARCH: ${{ matrix.arch }}
+        run: |
           mkdir dist
-          cp "${{ steps.build.outputs.path }}" "dist/monitorflow-agent-linux-${{ matrix.arch }}"
+          cp "$BUILT" "dist/monitorflow-agent-linux-$ARCH"
       - id: relay
         uses: ./.github/actions/build-agent-linux
         with:
           target: ${{ matrix.arch }}-unknown-linux-musl
           package: monitorflow-relay
+          cache: ${{ needs.version.outputs.publish != 'true' }}
       # Static, for the right machine; the x86_64 ones also run here.
-      - run: |
-          cp "${{ steps.relay.outputs.path }}" "dist/monitorflow-relay-linux-${{ matrix.arch }}"
+      - env:
+          BUILT: ${{ steps.relay.outputs.path }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          cp "$BUILT" "dist/monitorflow-relay-linux-$ARCH"
           for built in dist/*; do
             file "$built" | tee /dev/stderr | grep -q 'statically linked'
           done
       - if: matrix.arch == 'x86_64'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          test "$(dist/monitorflow-agent-linux-x86_64 --version)" = "monitorflow-agent ${{ needs.version.outputs.version }}"
-          test "$(dist/monitorflow-relay-linux-x86_64 --version)" = "monitorflow-relay ${{ needs.version.outputs.version }}"
+          test "$(dist/monitorflow-agent-linux-x86_64 --version)" = "monitorflow-agent $VERSION"
+          test "$(dist/monitorflow-relay-linux-x86_64 --version)" = "monitorflow-relay $VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-${{ matrix.arch }}
@@ -119,9 +134,13 @@ jobs:
       SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust toolchain
         run: rustup toolchain install && rustc --version
+      # Not for a published release, as in the linux job.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: needs.version.outputs.publish != 'true'
       - run: choco install protoc --no-progress -y
       - run: cargo build --release --locked -p monitorflow-agent
       - name: Build the MSI
@@ -151,6 +170,8 @@ jobs:
         platform: [amd64, arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - if: needs.version.outputs.publish == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -170,11 +191,16 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           outputs: type=image,name=${{ needs.version.outputs.registry }}/monitorflow-${{ matrix.image }},push-by-digest=true,name-canonical=true,push=${{ needs.version.outputs.publish }}
+          # A published image uses no layer another run cached.
+          no-cache: ${{ needs.version.outputs.publish == 'true' }}
           cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.platform }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.platform }}
-      - run: |
+      - env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          NAME: ${{ matrix.image }}-${{ matrix.platform }}
+        run: |
           mkdir digests
-          echo "${{ steps.build.outputs.digest }}" >"digests/${{ matrix.image }}-${{ matrix.platform }}"
+          echo "$DIGEST" >"digests/$NAME"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ matrix.image }}-${{ matrix.platform }}
@@ -243,6 +269,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The release files only, not the image digests.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -270,6 +298,7 @@ jobs:
         run: |
           umask 077
           key=$RUNNER_TEMP/release-signing.pem
+          trap 'rm -f "$key"' EXIT
           if [ "$PUBLISH" = true ]; then
             if [ -z "$RELEASE_SIGNING_KEY" ]; then
               echo "::error::the RELEASE_SIGNING_KEY secret is not set in the release environment; see docs/releasing.md"
@@ -282,7 +311,6 @@ jobs:
             export MF_RELEASE_KEYS=$RUNNER_TEMP/release-keys.pem
           fi
           MF_SIGNING_KEY=$key deploy/release-files.sh dist
-          rm -f "$key"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
@@ -318,6 +346,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Sign and publish tested.json
         env:
           GH_TOKEN: ${{ github.token }}
@@ -335,6 +365,7 @@ jobs:
             { echo "::error::the RELEASE_SIGNING_KEY secret is not set in the release environment; see docs/releasing.md"; exit 1; }
           umask 077
           key=$RUNNER_TEMP/release-signing.pem
+          trap 'rm -f "$key"' EXIT
           printf '%s\n' "$RELEASE_SIGNING_KEY" >"$key"
           MF_SIGNING_KEY=$key deploy/channel-file.sh sign "${tag#v}" "$RUNNER_TEMP/channel"
           rm -f "$key"
