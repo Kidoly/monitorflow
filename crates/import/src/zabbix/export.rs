@@ -64,7 +64,7 @@ fn parse(file: &File) -> Result<Value, ReadError> {
     let result = match (extension.as_str(), first) {
         ("xml", _) | (_, Some('<')) => xml::to_json(text),
         ("json", _) | (_, Some('{')) => serde_json::from_str(text).map_err(|e| e.to_string()),
-        _ => serde_norway::from_str(text).map_err(|e| e.to_string()),
+        _ => crate::yaml::from_str(text),
     };
     result.map_err(|reason| ReadError::file(&file.name, reason))
 }

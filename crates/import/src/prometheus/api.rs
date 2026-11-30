@@ -214,7 +214,7 @@ pub async fn collect(connection: &Connection, context: &Context) -> Result<Colle
     let mut collected = Collected::default();
 
     let config: ConfigData = prometheus.data("api/v1/status/config", &[]).await?;
-    let config: PromConfig = serde_norway::from_str(&config.yaml).unwrap_or_default();
+    let config: PromConfig = crate::yaml::from_str(&config.yaml).unwrap_or_default();
     let default_interval = config
         .global
         .scrape_interval
@@ -287,7 +287,7 @@ pub async fn collect(connection: &Connection, context: &Context) -> Result<Colle
             headers,
         };
         let status: AmStatus = alertmanager.get("api/v2/status", &[]).await?;
-        let config: AmConfig = serde_norway::from_str(&status.config.original).map_err(|_| {
+        let config: AmConfig = crate::yaml::from_str(&status.config.original).map_err(|_| {
             ReadError::Connect("Alertmanager's configuration could not be read.".into())
         })?;
         collected.alertmanager = Some(config);

@@ -18,6 +18,7 @@ pub mod source;
 pub mod text;
 pub mod web;
 pub mod xml;
+pub mod yaml;
 pub mod zabbix;
 
 pub use model::Inventory;
