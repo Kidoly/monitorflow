@@ -258,6 +258,19 @@ enabled = false
         Some(pid)
     }
 
+    /// A password for the run's administrator that nobody can guess: a
+    /// held run leaves the API up on loopback, which every user of the
+    /// machine reaches.
+    pub fn admin_password() -> anyhow::Result<String> {
+        use std::io::Read;
+        let mut bytes = [0u8; 16];
+        std::fs::File::open("/dev/urandom")
+            .and_then(|mut random| random.read_exact(&mut bytes))
+            .context("reading /dev/urandom")?;
+        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        Ok(format!("loadtest-{hex}"))
+    }
+
     /// `user add`: an administrator of everything, password on stdin.
     pub async fn add_admin(&self, username: &str, password: &str) -> anyhow::Result<()> {
         let mut child = self
@@ -353,6 +366,14 @@ mirror_listen_addr = "{mirror}"
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_admin_password_is_random() {
+        let first = Server::admin_password().unwrap();
+        let second = Server::admin_password().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(first.len(), "loadtest-".len() + 32);
+    }
 
     #[test]
     fn a_wrapper_runs_the_command_after_its_own_arguments() {

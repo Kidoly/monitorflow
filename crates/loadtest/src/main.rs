@@ -224,7 +224,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         }
         None => measure::Store::plain(&cli.victoriametrics_url),
     };
-    let password = format!("loadtest-{}", std::process::id());
+    let password = Server::admin_password()?;
     server.add_admin(ADMIN, &password).await?;
     let api = Api::login(&server.ports.api_url(), ADMIN, &password).await?;
     let customer = api.default_customer().await?;
