@@ -33,6 +33,8 @@ export LC_ALL=C
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
+# shellcheck source=deploy/lib/e2e.sh
+. "$HERE/../lib/e2e.sh"
 WORK=${MF_E2E_DIR:-${TMPDIR:-/tmp}/mf-report-e2e}
 DB_URL=${DATABASE_URL:?set DATABASE_URL to a PostgreSQL server, as in .env.example}
 DB_NAME=mf_report_e2e
@@ -50,9 +52,6 @@ PASSWORD=e2e-report-password-2026
 DEFAULT_CUSTOMER=00000000-0000-0000-0000-000000000001
 CONTAINERS="mf-report-mail mf-report-web-01 mf-report-db-01"
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
-ok() { echo "ok: $*"; }
-step() { echo; echo "== $*"; }
 
 step "build"
 (cd "$REPO" && cargo build -q -p monitorflow-server -p monitorflow-agent)
@@ -72,6 +71,7 @@ sleep 1
 # shellcheck disable=SC2086
 docker rm -f $CONTAINERS >/dev/null 2>&1 || true
 rm -rf "$WORK"; mkdir -p "$WORK/server" "$WORK/files"
+own_dir "$WORK"
 docker run -d --name mf-report-mail -p "$BRIDGE:$SMTP_PORT:1025" -p "127.0.0.1:$MAIL_API_PORT:8025" \
     axllent/mailpit:v1.21 >/dev/null
 
@@ -114,12 +114,6 @@ AS=admin
 get() { curl -sf -b "$WORK/$AS.jar" "$API$1"; }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -b "$WORK/$AS.jar" "$API$1"; }
 send() { printf '%s' "$3" | curl -s -b "$WORK/$AS.jar" -X "$1" -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' --data-binary @- -w '\n%{http_code}' "$API$2"; }
-expect() {
-    local out status
-    out=$(cat); status=${out##*$'\n'}
-    [[ "$status" == "$1" ]] || { echo "${out%$'\n'*}" >&2; fail "expected HTTP $1, got $status"; }
-    echo "${out%$'\n'*}"
-}
 login admin
 
 step "two customers, each with a site"

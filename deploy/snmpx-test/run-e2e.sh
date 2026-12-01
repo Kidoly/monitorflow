@@ -30,6 +30,8 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
+# shellcheck source=deploy/lib/e2e.sh
+. "$HERE/../lib/e2e.sh"
 CLEAN=${1:-}
 WORK=${MF_E2E_DIR:-${TMPDIR:-/tmp}/mf-snmpx-e2e}
 DB_URL=${DATABASE_URL:?set DATABASE_URL to a PostgreSQL server, as in .env.example}
@@ -46,9 +48,6 @@ DEFAULT_CUSTOMER=00000000-0000-0000-0000-000000000001
 NET=mf-snmpx-e2e
 P=mf-snmpx-e2e
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
-ok() { echo "ok: $*"; }
-step() { echo; echo "== $*"; }
 
 cleanup() {
     [[ -f "$WORK/web.pid" ]] && kill -- -"$(cat "$WORK/web.pid")" 2>/dev/null || true
@@ -70,8 +69,8 @@ BRIDGE=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
 step "targets"
 cleanup
 docker network create "$NET" >/dev/null
-ip_of() { docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$P-$1"; }
 mkdir -p "$WORK/rows"
+own_dir "$WORK"
 # The jobs table of snmpd: index|name|state|count, rewritten by the test.
 printf '1|backup-nightly|1|100\n2|backup-weekly|1|200\n' >"$WORK/rows/rows"
 chmod 777 "$WORK/rows"; chmod 666 "$WORK/rows/rows"
@@ -124,22 +123,8 @@ curl -sf "$API/api/health" >/dev/null || { tail -20 "$WORK/server.log"; fail "th
 ok "server up on $API"
 
 JAR=$WORK/cookies
-curl -sf -c "$JAR" -o /dev/null -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' \
-    -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" "$API/api/auth/login" || fail "sign-in"
-get() { curl -sf -b "$JAR" "$API$1"; }
-send() { printf '%s' "$3" | curl -s -b "$JAR" -X "$1" -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' --data-binary @- -w '\n%{http_code}' "$API$2"; }
-expect() {
-    local out status
-    out=$(cat); status=${out##*$'\n'}
-    [[ "$status" == "$1" ]] || { echo "${out%$'\n'*}" >&2; fail "expected HTTP $1, got $status"; }
-    echo "${out%$'\n'*}"
-}
+sign_in
 # Waits up to $1 seconds for the command $2... to succeed.
-until_ok() {
-    local seconds=$1; shift
-    for _ in $(seq "$seconds"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done
-    return 1
-}
 
 SITE=$(get /api/sites | jq -r '.sites[0].id // empty')
 [[ -n "$SITE" ]] || SITE=$(send POST "/api/customers/$DEFAULT_CUSTOMER/sites" '{"name":"branch"}' | expect 201 | jq -r .id)

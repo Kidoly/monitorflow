@@ -116,13 +116,16 @@ impl Http {
 
 /// `base` is a test server on this machine: `http://127.0.0.1:port`,
 /// `http://localhost:port` or `http://[::1]:port`. Nothing else may stand
-/// in for a provider's endpoints.
+/// in for a provider's endpoints: the host is the URL's own, so a user
+/// name that looks like one (`http://127.0.0.1:1@example.com`) is not.
 pub fn is_local(base: &str) -> bool {
-    let Some(rest) = base.strip_prefix("http://") else {
+    let Ok(url) = reqwest::Url::parse(base) else {
         return false;
     };
-    let host = rest.split(['/', ':']).next().unwrap_or("");
-    host == "127.0.0.1" || host == "localhost" || rest.starts_with("[::1]")
+    url.scheme() == "http"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
 }
 
 /// An error and its sources, which say what actually failed.

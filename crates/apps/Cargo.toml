@@ -28,9 +28,7 @@ serde_json.workspace = true
 sqlx = { workspace = true, features = ["mysql"] }
 # SQL Server's TDS encryption, on ring like the rest of the workspace.
 rustls = { workspace = true, features = ["tls12"] }
-rustls-native-certs.workspace = true
 tokio-rustls.workspace = true
-webpki-roots.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

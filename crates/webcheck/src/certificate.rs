@@ -9,7 +9,7 @@
 //! the peer holds the key of the certificate it showed. Secrets are never
 //! sent over a connection whose certificate failed (see `fetch`).
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::WebPkiServerVerifier;
@@ -75,21 +75,10 @@ impl Report {
 }
 
 /// The roots the machine trusts: the system's, or Mozilla's when the
-/// system has none (a minimal container). Loaded once per process.
+/// system has none (a minimal container). Loaded once per process, shared
+/// with the other checks.
 pub fn roots() -> Arc<RootCertStore> {
-    static ROOTS: OnceLock<Arc<RootCertStore>> = OnceLock::new();
-    ROOTS
-        .get_or_init(|| {
-            let mut store = RootCertStore::empty();
-            let native = rustls_native_certs::load_native_certs();
-            let (added, _) = store.add_parsable_certificates(native.certs);
-            if added == 0 {
-                tracing::info!("no system certificate authorities; website checks trust Mozilla's");
-                store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-            }
-            Arc::new(store)
-        })
-        .clone()
+    monitorflow_common::tls::trust::roots()
 }
 
 pub fn provider() -> Arc<CryptoProvider> {
