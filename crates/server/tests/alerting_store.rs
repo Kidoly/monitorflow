@@ -5,106 +5,11 @@
 use monitorflow_server::alerting::store::{IncidentStep, Step};
 use monitorflow_server::alerting::{AlertStore, SeriesKey, SeriesState, Severity, Transition};
 use sqlx::PgPool;
-use uuid::Uuid;
 
-/// Marks every test in the block as ignored when `DATABASE_URL` is unset.
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod alert_common;
 
-const DISK: &str = "monitorflow_disk_used_ratio";
-const S: i64 = 1000;
-
-async fn site(pool: &PgPool, name: &str) -> Uuid {
-    sqlx::query_scalar("INSERT INTO sites (name) VALUES ($1) RETURNING id")
-        .bind(name)
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
-async fn server(pool: &PgPool, peer_id: &str, site_id: Uuid) -> Uuid {
-    sqlx::query_scalar(
-        "INSERT INTO servers (peer_id, site_id, hostname, os_family)
-         VALUES ($1, $2, $1, 'debian') RETURNING id",
-    )
-    .bind(peer_id)
-    .bind(site_id)
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
-
-/// A `>` threshold on the disk metric for a site or a server.
-async fn threshold(
-    pool: &PgPool,
-    owner: (Option<Uuid>, Option<Uuid>),
-    instance: Option<&str>,
-    warning: Option<f64>,
-    duration_s: i32,
-    enabled: bool,
-) -> Uuid {
-    sqlx::query_scalar(
-        "INSERT INTO thresholds (site_id, server_id, metric, instance, comparison, warning,
-                                 critical, duration_s, enabled)
-         VALUES ($1, $2, $3, $4, '>', $5, 0.95, $6, $7) RETURNING id",
-    )
-    .bind(owner.0)
-    .bind(owner.1)
-    .bind(DISK)
-    .bind(instance)
-    .bind(warning)
-    .bind(duration_s)
-    .bind(enabled)
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
-
-/// A recent base time, so samples pass ingest validation.
-fn base() -> i64 {
-    chrono::Utc::now().timestamp_millis() - 3_600 * S
-}
-
-#[derive(Debug, PartialEq, sqlx::FromRow)]
-struct Incident {
-    id: Uuid,
-    instance: String,
-    severity: String,
-    state: String,
-    last_value: f64,
-    peak_value: f64,
-}
-
-async fn incidents(pool: &PgPool) -> Vec<Incident> {
-    sqlx::query_as(
-        "SELECT id, instance, severity, state, last_value, peak_value FROM incidents
-         ORDER BY opened_at, instance",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap()
-}
-
-async fn events(pool: &PgPool, incident: Uuid) -> Vec<(String, Option<String>)> {
-    sqlx::query_as("SELECT kind, severity FROM incident_events WHERE incident_id = $1 ORDER BY id")
-        .bind(incident)
-        .fetch_all(pool)
-        .await
-        .unwrap()
-}
-
-fn event(kind: &str, severity: Option<&str>) -> (String, Option<String>) {
-    (kind.into(), severity.map(Into::into))
-}
+use alert_common::{base, event, events, incidents, server, site, threshold, DISK, S};
 
 db_tests! {
     #[sqlx::test]

@@ -18,8 +18,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::access::authorize;
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
+use super::notifications::audit_by;
 use super::sensors::{body, parse_id};
 use super::silences::{known_checks, Place, MAX_REASON};
 use super::{ApiError, ApiState};
@@ -507,16 +507,12 @@ async fn record(
     id: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
-    audit::record(
+    audit_by(
         &mut *db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("maintenance_window", &id.to_string())),
-            details,
-        },
+        user,
+        action,
+        ("maintenance_window", &id.to_string()),
+        details,
     )
     .await
 }

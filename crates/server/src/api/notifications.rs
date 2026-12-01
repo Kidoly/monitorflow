@@ -151,6 +151,29 @@ pub(super) fn manages(user: &CurrentUser, coverage: Coverage) -> bool {
     }
 }
 
+/// Writes `action` on `target`, a kind and an ID, to the audit log as done
+/// by `user`; within a request made with an API key the log names the key
+/// too ([`audit::record`]).
+pub(super) async fn audit_by(
+    db: impl PgExecutor<'_>,
+    user: &CurrentUser,
+    action: &str,
+    target: (&str, &str),
+    details: Value,
+) -> Result<(), sqlx::Error> {
+    audit::record(
+        db,
+        Event {
+            actor_kind: "user",
+            actor_id: &user.id.to_string(),
+            action,
+            target: Some(target),
+            details,
+        },
+    )
+    .await
+}
+
 /// Only administrators reach channels at all; for them a channel they do
 /// not manage is 404, like a site they do not read.
 pub(super) fn require_administrator(user: &CurrentUser) -> Result<(), ApiError> {
@@ -346,9 +369,7 @@ fn audited(destination: &Destination, coverage: Coverage) -> Value {
             "host": email.host, "port": email.port, "to": email.to,
         }),
         Destination::Webhook(webhook) => json!({
-            "host": reqwest::Url::parse(&webhook.url)
-                .ok()
-                .and_then(|u| u.host_str().map(str::to_owned)),
+            "host": Some(crate::integrations::host(&webhook.url)).filter(|h| !h.is_empty()),
         }),
         Destination::Slack(chat) | Destination::Teams(chat) | Destination::Discord(chat) => {
             json!({ "host": chat.host, "name": chat.name })
@@ -376,19 +397,8 @@ async fn record(
     secret_set: bool,
 ) -> Result<(), ApiError> {
     details["secret_set"] = secret_set.into();
-    let actor = user.id.to_string();
     let target = id.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("notification_channel", &target)),
-            details,
-        },
-    )
-    .await?;
+    audit_by(db, user, action, ("notification_channel", &target), details).await?;
     Ok(())
 }
 

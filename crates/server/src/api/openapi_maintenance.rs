@@ -95,8 +95,8 @@ incidents those checks write: the server going offline and its other checks stil
             example = json!(window())),
         (status = 400, description = "An unknown repeat, weekday, month or time zone, a time not \
 `HH:MM`, no weekday for a weekly window, neither or both of `month_day` and `month_week`, not one \
-weekday for a monthly window by week, a duration over 7 days, a last day before the first, servers of \
-another site or over 500, unknown checks or over 20, or a reason missing or over 200 characters: \
+weekday for a monthly window by week, a duration over 7 days, a last day before the first, a day outside \
+the years 2000 to 9999, servers of another site or over 500, unknown checks or over 20, or a reason missing or over 200 characters: \
 `invalid`", body = ErrorBody),
         (status = 403, description = "The key may only read the site: `forbidden`; or outside the key's \
 areas: `api_key_scope`", body = ErrorBody),

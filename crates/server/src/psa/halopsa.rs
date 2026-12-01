@@ -31,6 +31,9 @@ const ERROR_TEXT: usize = 300;
 const TOKEN_MARGIN: Duration = Duration::from_secs(60);
 /// The token's life when Halo does not say.
 const DEFAULT_TOKEN_LIFE: Duration = Duration::from_secs(3600);
+/// The longest a token is kept, whatever the answer says: an `expires_in`
+/// near `u64::MAX` would overflow the clock.
+const MAX_TOKEN_LIFE: Duration = Duration::from_secs(24 * 3600);
 
 /// HaloPSA's limit, from its public API documentation: 700 requests in a
 /// rolling 5 minutes.
@@ -137,6 +140,15 @@ fn retry_after(headers: &reqwest::header::HeaderMap) -> Duration {
         .map_or(DEFAULT_PAUSE, Duration::from_secs)
 }
 
+/// How long a token whose answer said `expires_in` seconds is used:
+/// until [`TOKEN_MARGIN`] before it expires, within [`MAX_TOKEN_LIFE`].
+fn token_life(expires_in: Option<u64>) -> Duration {
+    expires_in
+        .map_or(DEFAULT_TOKEN_LIFE, Duration::from_secs)
+        .min(MAX_TOKEN_LIFE)
+        .saturating_sub(TOKEN_MARGIN)
+}
+
 /// Why a request to Halo failed, in plain words.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
@@ -234,14 +246,6 @@ pub fn normalize_base_url(url: &str) -> Result<String, String> {
     Ok(base)
 }
 
-/// The host of `base`, for messages.
-fn host(base: &str) -> String {
-    reqwest::Url::parse(base)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_owned))
-        .unwrap_or_default()
-}
-
 /// The body of `response`, at most [`MAX_ANSWER`] bytes.
 async fn read(mut response: reqwest::Response, host: &str) -> Result<Vec<u8>, HaloError> {
     let mut body = Vec::new();
@@ -327,7 +331,7 @@ impl Halo {
     }
 
     fn host(&self) -> String {
-        host(&self.credentials.base_url)
+        crate::integrations::host(&self.credentials.base_url)
     }
 
     /// `text` without the client secret, should Halo echo it.
@@ -406,13 +410,10 @@ impl Halo {
                 "{host} answered the sign-in without a token: is this the address of a HaloPSA?"
             ))
         })?;
-        let life = answer
-            .expires_in
-            .map_or(DEFAULT_TOKEN_LIFE, Duration::from_secs);
         let token = Secret::new(answer.access_token);
         *cached = Some(Token {
             value: token.clone(),
-            until: Instant::now() + life.saturating_sub(TOKEN_MARGIN),
+            until: Instant::now() + token_life(answer.expires_in),
         });
         Ok(token)
     }
@@ -470,6 +471,16 @@ impl Halo {
     pub async fn post(&self, what: &str, path: &str, body: &Value) -> Result<Value, HaloError> {
         self.send(what, |http, url| http.post(url).json(body), path)
             .await
+    }
+
+    /// One record at `path`; `None` when Halo answers 404, as it does for
+    /// an ID it does not know (any more).
+    async fn get_one(&self, what: &str, path: &str) -> Result<Option<Value>, HaloError> {
+        match self.get(what, path, &[]).await {
+            Ok(answer) => Ok(Some(answer)),
+            Err(error) if error.status == Some(404) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// The agent the application acts as: what "Test connection" shows.
@@ -604,11 +615,8 @@ impl Halo {
 
     /// The client `id`; `None` when Halo does not know it.
     pub async fn client(&self, id: i64) -> Result<Option<Record>, HaloError> {
-        match self.get("the client", &format!("Client/{id}"), &[]).await {
-            Ok(answer) => Ok(record(&answer)),
-            Err(error) if error.status == Some(404) => Ok(None),
-            Err(error) => Err(error),
-        }
+        let answer = self.get_one("the client", &format!("Client/{id}")).await?;
+        Ok(answer.as_ref().and_then(record))
     }
 
     /// The sites of client `client`, by name.
@@ -791,14 +799,10 @@ impl Halo {
 
     /// The site `id` and its client; `None` when Halo does not know it.
     pub async fn site(&self, id: i64) -> Result<Option<(Record, Option<i64>)>, HaloError> {
-        match self.get("the site", &format!("Site/{id}"), &[]).await {
-            Ok(answer) => {
-                Ok(record(&answer)
-                    .map(|site| (site, answer.get("client_id").and_then(Value::as_i64))))
-            }
-            Err(error) if error.status == Some(404) => Ok(None),
-            Err(error) => Err(error),
-        }
+        let answer = self.get_one("the site", &format!("Site/{id}")).await?;
+        Ok(answer.and_then(|answer| {
+            record(&answer).map(|site| (site, answer.get("client_id").and_then(Value::as_i64)))
+        }))
     }
 }
 
@@ -953,24 +957,19 @@ const ASSET_PAGES: usize = 20;
 impl Halo {
     /// The ticket `id` as it is now; `None` when Halo no longer has it.
     pub async fn ticket(&self, id: i64) -> Result<Option<TicketState>, HaloError> {
-        match self.get("the ticket", &format!("Tickets/{id}"), &[]).await {
-            Ok(answer) => Ok(Some(TicketState::from_answer(&answer))),
-            Err(error) if error.status == Some(404) => Ok(None),
-            Err(error) => Err(error),
-        }
+        let answer = self.get_one("the ticket", &format!("Tickets/{id}")).await?;
+        Ok(answer.as_ref().map(TicketState::from_answer))
     }
 
     /// The name of the agent `id`.
     pub async fn agent(&self, id: i64) -> Result<Option<String>, HaloError> {
-        match self.get("the agent", &format!("Agent/{id}"), &[]).await {
-            Ok(answer) => Ok(answer
-                .get("name")
-                .and_then(Value::as_str)
-                .map(|n| n.trim().to_owned())
-                .filter(|n| !n.is_empty())),
-            Err(error) if error.status == Some(404) => Ok(None),
-            Err(error) => Err(error),
-        }
+        let answer = self.get_one("the agent", &format!("Agent/{id}")).await?;
+        Ok(answer
+            .as_ref()
+            .and_then(|a| a.get("name"))
+            .and_then(Value::as_str)
+            .map(|n| n.trim().to_owned())
+            .filter(|n| !n.is_empty()))
     }
 
     /// Moves `ticket` to the priority `priority`.
@@ -1122,12 +1121,11 @@ impl Halo {
 
     /// The asset `id` and its client; `None` when Halo does not know it.
     pub async fn asset(&self, id: i64) -> Result<Option<(RemoteAsset, Option<i64>)>, HaloError> {
-        match self.get("the asset", &format!("Asset/{id}"), &[]).await {
-            Ok(answer) => Ok(RemoteAsset::from_answer(&answer)
-                .map(|asset| (asset, answer.get("client_id").and_then(Value::as_i64)))),
-            Err(error) if error.status == Some(404) => Ok(None),
-            Err(error) => Err(error),
-        }
+        let answer = self.get_one("the asset", &format!("Asset/{id}")).await?;
+        Ok(answer.and_then(|answer| {
+            RemoteAsset::from_answer(&answer)
+                .map(|asset| (asset, answer.get("client_id").and_then(Value::as_i64)))
+        }))
     }
 
     /// Creates or updates an asset, posted in an array as Halo takes them;
@@ -1156,6 +1154,16 @@ impl Halo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_token_lives_what_it_says_within_a_day() {
+        assert_eq!(token_life(Some(3600)), Duration::from_secs(3540));
+        assert_eq!(token_life(None), Duration::from_secs(3540));
+        assert_eq!(token_life(Some(30)), Duration::ZERO);
+        assert_eq!(token_life(Some(u64::MAX)), MAX_TOKEN_LIFE - TOKEN_MARGIN);
+        // What the cache adds it to stays on the clock.
+        let _ = Instant::now() + token_life(Some(u64::MAX));
+    }
 
     #[test]
     fn the_limiter_keeps_under_its_budget_and_pauses_after_a_429() {

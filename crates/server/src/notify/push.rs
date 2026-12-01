@@ -111,10 +111,7 @@ impl Subscription {
     /// The push service's host, for messages and logs: the endpoint's path
     /// names the phone.
     pub fn host(&self) -> String {
-        reqwest::Url::parse(&self.endpoint)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_owned))
-            .unwrap_or_default()
+        crate::integrations::host(&self.endpoint)
     }
 }
 

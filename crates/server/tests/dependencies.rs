@@ -13,18 +13,10 @@ use monitorflow_server::dependencies::{Holds, Node};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Marks every test in the block as ignored when `DATABASE_URL` is unset.
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod alert_common;
+
+use alert_common::device;
 
 async fn one(pool: &PgPool, sql: &'static str, binds: &[Uuid]) -> Uuid {
     let mut query = sqlx::query_scalar(sql);
@@ -58,27 +50,6 @@ async fn agent(pool: &PgPool, site: Uuid, name: &str) -> Uuid {
     .fetch_one(pool)
     .await
     .unwrap()
-}
-
-async fn device(pool: &PgPool, site: Uuid, name: &str) -> Uuid {
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO servers (peer_id, site_id, hostname, os_family, kind, address, package_updates)
-         VALUES ($1, $2, $1, 'device', 'device', '192.0.2.1', false) RETURNING id",
-    )
-    .bind(name)
-    .bind(site)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO sensor_configs (server_id, kind, name, interval_ms, probe)
-         VALUES ($1, 'ping', 'ping', 60000, 'central')",
-    )
-    .bind(id)
-    .execute(pool)
-    .await
-    .unwrap();
-    id
 }
 
 async fn depend(pool: &PgPool, child: Uuid, parent: Uuid) -> Result<Uuid, sqlx::Error> {

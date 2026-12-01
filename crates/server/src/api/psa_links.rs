@@ -12,8 +12,8 @@ use serde_json::json;
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
+use super::notifications::audit_by;
 use super::psa::{connected, recorded, require_global_admin, ConnectionView};
 use super::sensors::{body, parse_id};
 use super::{ApiError, ApiState};
@@ -160,28 +160,6 @@ pub async fn suggestions(
     Ok(Json(SuggestionList { suggestions }))
 }
 
-async fn audited(
-    db: impl PgExecutor<'_>,
-    user: &CurrentUser,
-    action: &str,
-    target: (&str, &str),
-    details: serde_json::Value,
-) -> Result<(), ApiError> {
-    let actor = user.id.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(target),
-            details,
-        },
-    )
-    .await?;
-    Ok(())
-}
-
 /// `PUT /api/psa/customer-links/{customer_id}`: matches a customer to a
 /// PSA client, checked with the PSA; audited as `psa.link.update`.
 pub async fn put_customer_link(
@@ -241,7 +219,7 @@ pub async fn put_customer_link(
     .execute(&mut *tx)
     .await?;
     let target = customer.to_string();
-    audited(
+    audit_by(
         &mut *tx,
         &user,
         "psa.link.update",
@@ -272,7 +250,7 @@ pub async fn delete_customer_link(
     .await?;
     let client = removed.ok_or(ApiError::NotFound)?;
     let target = customer.to_string();
-    audited(
+    audit_by(
         &mut *tx,
         &user,
         "psa.link.delete",
@@ -336,7 +314,7 @@ pub async fn put_default_client(
     .bind(site.as_ref().map(|s| s.name.as_str()))
     .execute(&mut *tx)
     .await?;
-    audited(
+    audit_by(
         &mut *tx,
         &user,
         "psa.connection.default",

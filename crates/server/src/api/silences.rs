@@ -19,9 +19,8 @@ use sqlx::PgExecutor;
 use uuid::Uuid;
 
 use super::access::authorize;
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
-use super::notifications::is_global_admin;
+use super::notifications::{audit_by, is_global_admin};
 use super::sensors::{body, parse_id};
 use super::{ApiError, ApiState};
 use crate::notify::silence::{CheckRef, MAX_CHECKS};
@@ -448,23 +447,19 @@ pub async fn create(
     .bind(&checks)
     .fetch_one(&mut *tx)
     .await?;
-    let actor = user.id.to_string();
-    audit::record(
+    audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "silence.create",
-            target: Some(("silence", &id.to_string())),
-            details: json!({
-                "scope": request.scope,
-                "target_id": request.target_id,
-                "starts_at": starts_at,
-                "ends_at": request.ends_at,
-                "reason": reason,
-                "checks": checks,
-            }),
-        },
+        &user,
+        "silence.create",
+        ("silence", &id.to_string()),
+        json!({
+            "scope": request.scope,
+            "target_id": request.target_id,
+            "starts_at": starts_at,
+            "ends_at": request.ends_at,
+            "reason": reason,
+            "checks": checks,
+        }),
     )
     .await?;
     // SQL-safe: interpolates only the constant SELECT.
@@ -516,22 +511,18 @@ pub async fn end(
     if done.rows_affected() == 0 {
         return Err(ApiError::Conflict("This silence is already over.".into()));
     }
-    let actor = user.id.to_string();
-    audit::record(
+    audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "silence.end",
-            target: Some(("silence", &id.to_string())),
-            details: json!({
-                "scope": silence.scope,
-                "target_id": silence.target_id,
-                "planned_end": silence.ends_at,
-                "started": silence.active,
-                "window_id": silence.window_id,
-            }),
-        },
+        &user,
+        "silence.end",
+        ("silence", &id.to_string()),
+        json!({
+            "scope": silence.scope,
+            "target_id": silence.target_id,
+            "planned_end": silence.ends_at,
+            "started": silence.active,
+            "window_id": silence.window_id,
+        }),
     )
     .await?;
     tx.commit().await?;
