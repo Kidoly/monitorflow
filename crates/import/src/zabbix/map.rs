@@ -6,15 +6,16 @@
 //! stock template of that name when Zabbix ships one, its items and
 //! triggers marked approximated; otherwise it is listed as missing.
 
-use std::collections::{BTreeMap, HashSet};
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveTime, TimeZone, Utc};
 
 use crate::args;
 use crate::model::{
-    Alert, App, AppKind, Check, Dependency, DependencyEnd, Fidelity, Host, Inventory, Origin, Os,
-    Repeat, Rule, Severity, Silence, SilenceScope, Threshold, Unmovable, Watch, Window,
-    EVERY_MONTH, MAX_WINDOW_MINUTES,
+    Alert, App, AppKind, Check, Dependency, DependencyEnd, Fidelity, Host, Inventory, Measure,
+    Origin, Os, Repeat, Rule, Severity, Silence, SilenceScope, Threshold, Unmovable, Watch,
+    Watches, Window, EVERY_MONTH, MAX_WINDOW_MINUTES,
 };
 use crate::notes::Note;
 
@@ -38,13 +39,25 @@ pub fn inventory(config: &Config, now: DateTime<Utc>) -> Inventory {
     let mut out = Inventory::default();
     let mut tagged = Tagged::new();
     let mut triggers = Triggers::default();
+    // One cache of compiled regular expressions for every host.
+    let shared = Macros::default();
+    let mut watches = Watches::default();
     for host in &config.hosts {
-        map_host(config, host, &mut out, &mut tagged, &mut triggers);
+        let view = view(config, host, &shared);
+        map_host(
+            host,
+            &view,
+            &mut out,
+            &mut tagged,
+            &mut triggers,
+            &mut watches,
+        );
     }
     silences(config, now, &tagged, &mut out);
     super::services::services(config, &tagged, &mut out);
     dependencies(config, &triggers, &mut out);
-    let globals = Macros::new(vec![config.global_macros.clone()], HostValues::default());
+    let globals =
+        Macros::new(vec![config.global_macros.clone()], HostValues::default()).sharing(&shared);
     media::channels(config, &globals, &mut out);
     super::discovery::scans(config, &mut out);
     merge(&mut out);
@@ -72,6 +85,14 @@ impl Owner {
 struct View {
     macros: Macros,
     items: Vec<(Item, Owner)>,
+    /// Items by key, the first of each.
+    by_key: HashMap<String, usize>,
+    /// Items by key with its macros expanded, the first of each; made
+    /// when first needed.
+    by_expanded: OnceCell<HashMap<String, usize>>,
+    /// The first web scenario of each name.
+    by_scenario: HashMap<String, usize>,
+    certificate: OnceCell<Option<String>>,
     triggers: Vec<(Trigger, Owner)>,
     web: Vec<(WebScenario, Owner)>,
     /// Linked templates neither in the source nor known.
@@ -88,29 +109,43 @@ impl triggers::Host for View {
     /// By key as written, or with its macros expanded: the API expands
     /// them in trigger expressions.
     fn item(&self, key: &str) -> Option<&Item> {
-        let items = || self.items.iter().map(|(i, _)| i);
-        items()
-            .find(|i| i.key == key)
-            .or_else(|| items().find(|i| self.macros.expand(&i.key).is_ok_and(|k| k == key)))
+        let at = self.by_key.get(key).or_else(|| {
+            self.by_expanded
+                .get_or_init(|| {
+                    let mut expanded = HashMap::new();
+                    for (at, (item, _)) in self.items.iter().enumerate() {
+                        if let Ok(key) = self.macros.expand(&item.key) {
+                            expanded.entry(key).or_insert(at);
+                        }
+                    }
+                    expanded
+                })
+                .get(key)
+        })?;
+        self.items.get(*at).map(|(item, _)| item)
     }
 
     fn scenario(&self, name: &str) -> Option<(String, String)> {
-        let (scenario, _) = self.web.iter().find(|(w, _)| w.name == name)?;
+        let (scenario, _) = self.web.get(*self.by_scenario.get(name)?)?;
         let first = scenario.steps.first()?.name.clone();
         let (site, _) = web::scenario(scenario, &self.macros).ok()?;
         Some((first, site.url))
     }
 
     fn certificate_url(&self) -> Option<String> {
-        self.items.iter().find_map(|(item, _)| {
-            if items::split_key(&item.key).0 != "web.certificate.get" {
-                return None;
-            }
-            match items::map(item, &self.macros) {
-                Mapped::Check(Watch::Web(site), _) => Some(site.url),
-                _ => None,
-            }
-        })
+        self.certificate
+            .get_or_init(|| {
+                self.items.iter().find_map(|(item, _)| {
+                    if items::split_key(&item.key).0 != "web.certificate.get" {
+                        return None;
+                    }
+                    match items::map(item, &self.macros) {
+                        Mapped::Check(Watch::Web(site), _) => Some(site.url),
+                        _ => None,
+                    }
+                })
+            })
+            .clone()
     }
 }
 
@@ -141,7 +176,7 @@ fn templates(config: &Config, names: &[String]) -> (Vec<(Template, Option<String
     (found, missing)
 }
 
-fn view(config: &Config, host: &config::Host) -> View {
+fn view(config: &Config, host: &config::Host, shared: &Macros) -> View {
     let (linked, missing) = templates(config, &host.templates);
     let main = host
         .interfaces
@@ -182,7 +217,11 @@ fn view(config: &Config, host: &config::Host) -> View {
         None => own.clone(),
     };
     let mut view = View {
-        macros: Macros::new(levels, values),
+        macros: Macros::new(levels, values).sharing(shared),
+        by_key: HashMap::new(),
+        by_expanded: OnceCell::new(),
+        by_scenario: HashMap::new(),
+        certificate: OnceCell::new(),
         items: host
             .items
             .iter()
@@ -214,6 +253,12 @@ fn view(config: &Config, host: &config::Host) -> View {
             view.web
                 .extend(template.web.into_iter().map(|w| (w, owner.clone())));
         }
+    }
+    for (at, (item, _)) in view.items.iter().enumerate() {
+        view.by_key.entry(item.key.clone()).or_insert(at);
+    }
+    for (at, (scenario, _)) in view.web.iter().enumerate() {
+        view.by_scenario.entry(scenario.name.clone()).or_insert(at);
     }
     view
 }
@@ -281,11 +326,12 @@ struct Pending {
 }
 
 fn map_host(
-    config: &Config,
     host: &config::Host,
+    view: &View,
     out: &mut Inventory,
     tagged: &mut Tagged,
     mapped: &mut Triggers,
+    watches: &mut Watches,
 ) {
     let key = host.host.clone();
     if !host.enabled {
@@ -296,7 +342,6 @@ fn map_host(
         });
         return;
     }
-    let view = view(config, host);
     // Hypervisors and virtual machines Zabbix's VMware discovery made are
     // in their vCenter's inventory (ADR-0156).
     let named = |names: &[&str]| {
@@ -365,7 +410,7 @@ fn map_host(
     });
     // Database, Redis and Docker templates: one ready-made check each,
     // in place of their items and triggers (ADR-0183).
-    let apps = app_templates(&view);
+    let apps = app_templates(view);
     let covered = |owner: &Owner| {
         owner.origin.kind == "template" && apps.iter().any(|(_, t)| *t == owner.origin.name)
     };
@@ -379,7 +424,7 @@ fn map_host(
 
     // Items: built-in groups by owner and measure, checks one by one.
     let mut groups: Groups = BTreeMap::new();
-    let mut pending: Vec<Pending> = Vec::new();
+    let mut pending = Pendings::default();
     // No-data alerts (ADR-0153) come beside a check's own alert, as copies
     // of the check that carry only them.
     let mut silent: Vec<Check> = Vec::new();
@@ -393,34 +438,28 @@ fn map_host(
                 group(&mut groups, watch, owner, &item.key);
             }
             Mapped::Agent(None) => group(&mut groups, Watch::Agent, owner, &item.key),
-            Mapped::Agent(Some(note)) => add(
-                &mut pending,
-                Pending {
-                    check: Check {
-                        host: key.clone(),
-                        watch: Watch::Agent,
-                        interval_s: items::interval(item.delay.as_deref(), &view.macros),
-                        alert: None,
-                        origin,
-                        fidelity: Fidelity::Approximated(note),
-                    },
-                    keys: keys_of(item, &view.macros),
+            Mapped::Agent(Some(note)) => pending.add(Pending {
+                check: Check {
+                    host: key.clone(),
+                    watch: Watch::Agent,
+                    interval_s: items::interval(item.delay.as_deref(), &view.macros),
+                    alert: None,
+                    origin,
+                    fidelity: Fidelity::Approximated(note),
                 },
-            ),
-            Mapped::Check(watch, note) => add(
-                &mut pending,
-                Pending {
-                    check: Check {
-                        host: key.clone(),
-                        watch,
-                        interval_s: items::interval(item.delay.as_deref(), &view.macros),
-                        alert: None,
-                        origin,
-                        fidelity: fidelity([note, owner.note()]),
-                    },
-                    keys: keys_of(item, &view.macros),
+                keys: keys_of(item, &view.macros),
+            }),
+            Mapped::Check(watch, note) => pending.add(Pending {
+                check: Check {
+                    host: key.clone(),
+                    watch,
+                    interval_s: items::interval(item.delay.as_deref(), &view.macros),
+                    alert: None,
+                    origin,
+                    fidelity: fidelity([note, owner.note()]),
                 },
-            ),
+                keys: keys_of(item, &view.macros),
+            }),
             Mapped::Unmovable(why) => out.unmovable.push(Unmovable {
                 hosts: vec![key.clone()],
                 origin,
@@ -452,20 +491,17 @@ fn map_host(
             }
         };
         let detail = site.url.clone();
-        add(
-            &mut pending,
-            Pending {
-                check: Check {
-                    host: key.clone(),
-                    watch: Watch::web(site),
-                    interval_s: items::interval(scenario.delay.as_deref(), &view.macros),
-                    alert: None,
-                    origin: origin.with_detail(detail),
-                    fidelity: fidelity(notes.into_iter().map(Some).chain([owner.note()])),
-                },
-                keys: vec![format!("web:{}", scenario.name)],
+        pending.add(Pending {
+            check: Check {
+                host: key.clone(),
+                watch: Watch::web(site),
+                interval_s: items::interval(scenario.delay.as_deref(), &view.macros),
+                alert: None,
+                origin: origin.with_detail(detail),
+                fidelity: fidelity(notes.into_iter().map(Some).chain([owner.note()])),
             },
-        );
+            keys: vec![format!("web:{}", scenario.name)],
+        });
     }
     let mut builtins: Vec<Pending> = groups
         .into_values()
@@ -482,7 +518,16 @@ fn map_host(
         })
         .collect();
 
-    // Triggers: thresholds, alerts of checks, or why not.
+    // Triggers: thresholds, alerts of checks, or why not. Their checks
+    // by item key: the agent's built-in ones after the others.
+    let pending_of = by_item_key(pending.list.iter());
+    let agent_of = by_item_key(builtins.iter().filter(|p| p.check.watch == Watch::Agent));
+    let agents: Vec<usize> = builtins
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.check.watch == Watch::Agent)
+        .map(|(at, _)| at)
+        .collect();
     for (trigger, _) in view
         .triggers
         .iter()
@@ -493,10 +538,10 @@ fn map_host(
     for (trigger, owner) in view.triggers.iter().filter(|(_, o)| !covered(o)) {
         let origin = Origin::new("trigger", &trigger.name).with_detail(&trigger.expression);
         let (severity, severity_note) = severity(trigger.priority);
-        match triggers::map(trigger, &view) {
+        match triggers::map(trigger, view) {
             Outcome::Thresholds(levels) => {
                 for level in levels {
-                    let watch = level.measure.watch(&out.checks);
+                    let watch = watches.watch(&level.measure, &out.checks);
                     mapped.add(&key, trigger, &watch);
                     tagged
                         .entry(key.clone())
@@ -532,14 +577,19 @@ fn map_host(
                     for_s,
                     no_data,
                 };
-                let targets: Vec<&mut Pending> = pending
-                    .iter_mut()
+                // (whether a built-in one, index), in order.
+                let targets: Vec<(bool, usize)> = pending_of
+                    .get(&item_key)
+                    .into_iter()
+                    .flatten()
+                    .map(|&at| (false, at))
                     .chain(
-                        builtins
-                            .iter_mut()
-                            .filter(|p| p.check.watch == Watch::Agent),
+                        agent_of
+                            .get(&item_key)
+                            .into_iter()
+                            .flatten()
+                            .map(|&n| (true, agents[n])),
                     )
-                    .filter(|p| p.keys.contains(&item_key))
                     .collect();
                 if targets.is_empty() {
                     out.unmovable.push(Unmovable {
@@ -549,7 +599,12 @@ fn map_host(
                     });
                     continue;
                 }
-                for target in targets {
+                for (builtin, at) in targets {
+                    let target = if builtin {
+                        &mut builtins[at]
+                    } else {
+                        &mut pending.list[at]
+                    };
                     mapped.add(&key, trigger, &target.check.watch);
                     tagged
                         .entry(key.clone())
@@ -587,7 +642,7 @@ fn map_host(
         }
     }
     out.checks
-        .extend(builtins.into_iter().chain(pending).map(|p| p.check));
+        .extend(builtins.into_iter().chain(pending.list).map(|p| p.check));
     out.checks.extend(silent);
     for (kind, template) in apps {
         let code = match kind {
@@ -918,16 +973,50 @@ fn keys_of(item: &Item, macros: &Macros) -> Vec<String> {
     keys
 }
 
-/// Adds a check, or merges it into one of the same host watching the
-/// same thing: two items checking one port are one check.
-fn add(pending: &mut Vec<Pending>, new: Pending) {
-    match pending
-        .iter_mut()
-        .find(|p| p.check.host == new.check.host && p.check.watch == new.check.watch)
-    {
-        Some(existing) => existing.keys.extend(new.keys),
-        None => pending.push(new),
+/// Checks being built, and where each watch is among them.
+#[derive(Default)]
+struct Pendings {
+    list: Vec<Pending>,
+    /// Indexes in `list` by watch as written out, which equal watches
+    /// share.
+    by_watch: HashMap<String, Vec<usize>>,
+}
+
+impl Pendings {
+    /// Adds a check, or merges it into one of the same host watching the
+    /// same thing: two items checking one port are one check.
+    fn add(&mut self, new: Pending) {
+        let same = self
+            .by_watch
+            .entry(format!("{:?}", new.check.watch))
+            .or_default();
+        let found = same.iter().copied().find(|&at| {
+            let p = &self.list[at];
+            p.check.host == new.check.host && p.check.watch == new.check.watch
+        });
+        match found {
+            Some(at) => self.list[at].keys.extend(new.keys),
+            None => {
+                same.push(self.list.len());
+                self.list.push(new);
+            }
+        }
     }
+}
+
+/// Indexes of `checks` by the item keys whose triggers are their alert,
+/// each index once and in order.
+fn by_item_key<'a>(checks: impl Iterator<Item = &'a Pending>) -> HashMap<String, Vec<usize>> {
+    let mut found: HashMap<String, Vec<usize>> = HashMap::new();
+    for (at, check) in checks.enumerate() {
+        for key in &check.keys {
+            let list = found.entry(key.clone()).or_default();
+            if list.last() != Some(&at) {
+                list.push(at);
+            }
+        }
+    }
+    found
 }
 
 fn group(groups: &mut Groups, watch: Watch, owner: &Owner, key: &str) {
@@ -1152,43 +1241,87 @@ fn silences(config: &Config, now: DateTime<Utc>, tagged: &Tagged, out: &mut Inve
 /// items and equal thresholds of several hosts are merged.
 fn merge(out: &mut Inventory) {
     let mut unmovable: Vec<Unmovable> = Vec::new();
+    let mut lines: HashMap<(Origin, Note), (usize, HashSet<String>)> = HashMap::new();
     for item in std::mem::take(&mut out.unmovable) {
-        match unmovable
-            .iter_mut()
-            .find(|u| u.origin == item.origin && u.why == item.why)
-        {
-            Some(existing) => {
-                for host in item.hosts {
-                    if !existing.hosts.contains(&host) {
-                        existing.hosts.push(host);
-                    }
-                }
+        match lines.get_mut(&(item.origin.clone(), item.why.clone())) {
+            Some((at, listed)) => add_hosts(&mut unmovable[*at].hosts, listed, item.hosts),
+            None => {
+                let listed = item.hosts.iter().cloned().collect();
+                lines.insert(
+                    (item.origin.clone(), item.why.clone()),
+                    (unmovable.len(), listed),
+                );
+                unmovable.push(item);
             }
-            None => unmovable.push(item),
         }
     }
     out.unmovable = unmovable;
     let mut thresholds: Vec<Threshold> = Vec::new();
+    // Thresholds by what equal ones share, each with the hosts listed.
+    let mut alike: HashMap<ThresholdKey, Vec<(usize, HashSet<String>)>> = HashMap::new();
     for item in std::mem::take(&mut out.thresholds) {
-        let same = |t: &Threshold| {
-            Threshold {
-                hosts: vec![],
-                ..t.clone()
-            } == Threshold {
-                hosts: vec![],
-                ..item.clone()
+        let candidates = alike.entry(threshold_key(&item)).or_default();
+        match candidates
+            .iter_mut()
+            .find(|(at, _)| same_but_hosts(&thresholds[*at], &item))
+        {
+            Some((at, listed)) => add_hosts(&mut thresholds[*at].hosts, listed, item.hosts),
+            None => {
+                candidates.push((thresholds.len(), item.hosts.iter().cloned().collect()));
+                thresholds.push(item);
             }
-        };
-        match thresholds.iter_mut().find(|t| same(t)) {
-            Some(existing) => {
-                for host in item.hosts {
-                    if !existing.hosts.contains(&host) {
-                        existing.hosts.push(host);
-                    }
-                }
-            }
-            None => thresholds.push(item),
         }
     }
     out.thresholds = thresholds;
+}
+
+/// Adds to `hosts` those of `more` not `listed` yet.
+fn add_hosts(hosts: &mut Vec<String>, listed: &mut HashSet<String>, more: Vec<String>) {
+    for host in more {
+        if listed.insert(host.clone()) {
+            hosts.push(host);
+        }
+    }
+}
+
+/// What equal thresholds share: their origin, measure and levels.
+type ThresholdKey = (Origin, Measure, Option<u64>, Option<u64>, u32);
+
+fn threshold_key(t: &Threshold) -> ThresholdKey {
+    // Zero and minus zero are equal levels.
+    let bits = |v: Option<f64>| v.map(|v| if v == 0.0 { 0 } else { v.to_bits() });
+    (
+        t.origin.clone(),
+        t.measure.clone(),
+        bits(t.warning),
+        bits(t.critical),
+        t.for_s,
+    )
+}
+
+/// Whether `a` and `b` are the same threshold but for their hosts.
+fn same_but_hosts(a: &Threshold, b: &Threshold) -> bool {
+    let Threshold {
+        judged,
+        conditions,
+        hosts: _,
+        measure,
+        direction,
+        warning,
+        critical,
+        for_s,
+        recovery,
+        origin,
+        fidelity,
+    } = a;
+    *judged == b.judged
+        && *conditions == b.conditions
+        && *measure == b.measure
+        && *direction == b.direction
+        && *warning == b.warning
+        && *critical == b.critical
+        && *for_s == b.for_s
+        && *recovery == b.recovery
+        && *origin == b.origin
+        && *fidelity == b.fidelity
 }

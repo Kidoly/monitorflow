@@ -838,3 +838,55 @@ async fn application_templates_become_their_checks() {
     );
     assert!(inventory.thresholds.is_empty());
 }
+
+/// One host with many items, each with its trigger and a macro, costs no
+/// more than one item each: a large export cannot keep the server busy
+/// for hours.
+#[tokio::test]
+async fn a_large_host_is_read_in_linear_time() {
+    const MANY: u16 = 20_000;
+    let items: Vec<serde_json::Value> = (1..=MANY)
+        .map(|port| {
+            serde_json::json!({
+                "name": format!("Port {port}"),
+                "key": format!("net.tcp.port[,{{$P{port}}}]"),
+                "triggers": [{
+                    "name": format!("Port {port} down"),
+                    "expression": format!("last(/big/net.tcp.port[,{port}])=0"),
+                    "priority": "HIGH",
+                }],
+            })
+        })
+        .collect();
+    let macros: Vec<serde_json::Value> = (1..=MANY)
+        .map(
+            |port| serde_json::json!({"macro": format!("{{$P{port}}}"), "value": port.to_string()}),
+        )
+        .collect();
+    let export = serde_json::json!({"zabbix_export": {
+        "version": "7.0",
+        "hosts": [{
+            "host": "big",
+            "interfaces": [{"ip": "192.0.2.1"}],
+            "macros": macros,
+            "items": items,
+        }],
+    }});
+    let file = File {
+        name: "big.json".into(),
+        content: export.to_string().into_bytes(),
+    };
+    let started = std::time::Instant::now();
+    let inventory = read(vec![file]).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        started.elapsed()
+    );
+    let ports = inventory
+        .checks
+        .iter()
+        .filter(|c| matches!(c.watch, Watch::Port { .. }) && c.alert.is_some())
+        .count();
+    assert_eq!(ports, usize::from(MANY));
+}

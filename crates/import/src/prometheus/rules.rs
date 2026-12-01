@@ -70,13 +70,12 @@ fn select<'a>(members: &'a [Member], reading: &Reading) -> Vec<&'a Member> {
 
 /// The host keys of `members`, each once, in order.
 fn hosts_of(members: &[&Member]) -> Vec<String> {
-    let mut hosts: Vec<String> = Vec::new();
-    for member in members {
-        if !hosts.contains(&member.host) {
-            hosts.push(member.host.clone());
-        }
-    }
-    hosts
+    let mut seen = std::collections::HashSet::new();
+    members
+        .iter()
+        .filter(|m| seen.insert(m.host.as_str()))
+        .map(|m| m.host.clone())
+        .collect()
 }
 
 fn apply_one(fleet: &mut Fleet, rule: &Rule) {

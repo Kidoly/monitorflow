@@ -111,21 +111,6 @@ pub fn window_key(create: &Create) -> Option<String> {
     ))
 }
 
-impl Existing {
-    /// The server a host of `name` (or `peer_id`) is, if MonitorFlow has
-    /// it.
-    fn server(&self, peer_id: &str, name: &str) -> Option<&ExistingServer> {
-        self.servers
-            .iter()
-            .find(|s| s.peer_id.eq_ignore_ascii_case(peer_id))
-            .or_else(|| {
-                self.servers
-                    .iter()
-                    .find(|s| s.hostname.eq_ignore_ascii_case(name.trim()))
-            })
-    }
-}
-
 /// A preview's items, and the secrets of its channel items.
 #[derive(Debug, Default)]
 pub struct Planned {
@@ -167,8 +152,13 @@ pub fn plan_in(
     now: DateTime<Utc>,
     zone: Tz,
 ) -> Planned {
+    let mut by_key = HashMap::new();
+    for host in &inventory.hosts {
+        by_key.entry(host.key.as_str()).or_insert(host);
+    }
     let mut planner = Planner {
         inventory,
+        by_key,
         site_id,
         zone,
         channels_everywhere,
@@ -177,7 +167,11 @@ pub fn plan_in(
         out: Planned::default(),
         hosts: HashMap::new(),
         used_ids: HashSet::new(),
+        next_id: HashMap::new(),
+        pushed: HashSet::new(),
+        lines: HashMap::new(),
         check_names: HashSet::new(),
+        next_name: HashMap::new(),
         checks: HashMap::new(),
         watch_names: HashMap::new(),
         alerts: HashMap::new(),
@@ -218,6 +212,14 @@ struct Server {
     address: Option<String>,
 }
 
+/// What makes one line of several hosts: a built-in check by its origin,
+/// or a line of what cannot be moved by its origin and note.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Line {
+    Builtin(OriginView),
+    NotMovable(OriginView, Option<NoteView>),
+}
+
 /// Thresholds merged by (server, metric, instance, kind).
 type ThresholdKey = (String, String, Option<String>, String);
 
@@ -234,6 +236,8 @@ struct Merged {
     duration_s: u32,
     hysteresis: f64,
     origins: Vec<OriginView>,
+    /// The same, to tell a new one at once.
+    seen: HashSet<OriginView>,
     note: Option<NoteView>,
     /// The item of the website check whose measure it compares.
     check: Option<String>,
@@ -253,6 +257,8 @@ struct WebRule {
 
 struct Planner<'a> {
     inventory: &'a Inventory,
+    /// The inventory's hosts by key, the first of each.
+    by_key: HashMap<&'a str, &'a monitorflow_import::model::Host>,
     site_id: Uuid,
     /// For windows whose source does not say its time zone.
     zone: Tz,
@@ -263,8 +269,19 @@ struct Planner<'a> {
     /// By host key.
     hosts: HashMap<String, Server>,
     used_ids: HashSet<String>,
+    /// The next number to try after a base ID taken already, so that many
+    /// items of one name cost no more than one each.
+    next_id: HashMap<String, usize>,
+    /// IDs of the items in the preview.
+    pushed: HashSet<String>,
+    /// Lines that gather the hosts of one source item, by [`Line`]: their
+    /// index and the hosts listed.
+    lines: HashMap<Line, (usize, HashSet<String>)>,
     /// (lowercase peer ID, check name) planned already.
     check_names: HashSet<(String, String)>,
+    /// The next number to try after a check name taken already on a
+    /// server, as [`Planner::next_id`].
+    next_name: HashMap<(String, String), usize>,
     /// Checks planned by (lowercase peer ID, kind, parameters), to their
     /// name.
     checks: HashMap<(String, String, String), String>,
@@ -330,7 +347,7 @@ fn check_name(prefix: &str, text: &str) -> String {
         .to_owned()
 }
 
-const WEEKDAYS: [&str; 7] = [
+pub(super) const WEEKDAYS: [&str; 7] = [
     "monday",
     "tuesday",
     "wednesday",
@@ -339,6 +356,16 @@ const WEEKDAYS: [&str; 7] = [
     "saturday",
     "sunday",
 ];
+
+/// The names of the bits set in `value`, bit 0 naming `names[0]`.
+pub(super) fn bits(value: u16, names: &[&str]) -> Vec<String> {
+    names
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| value & (1 << i) != 0)
+        .map(|(_, n)| (*n).to_owned())
+        .collect()
+}
 
 /// A reader's rule as MonitorFlow keeps it, in `zone`; starting today
 /// when the source gives no first day.
@@ -385,12 +412,12 @@ enum Spec {
 }
 
 fn watch_spec(watch: &Watch, os: Os) -> Spec {
-    let (kind, params, prefix) = match watch {
-        Watch::Cpu => return Spec::Builtin("cpu"),
-        Watch::Memory => return Spec::Builtin("memory"),
-        Watch::Disk => return Spec::Builtin("disk"),
-        Watch::DiskIo => return Spec::Builtin("diskio"),
-        Watch::Agent => return Spec::Agent,
+    match watch {
+        Watch::Cpu => Spec::Builtin("cpu"),
+        Watch::Memory => Spec::Builtin("memory"),
+        Watch::Disk => Spec::Builtin("disk"),
+        Watch::DiskIo => Spec::Builtin("diskio"),
+        Watch::Agent => Spec::Agent,
         // Probe and SNMP checks depend on the server; the plan names them
         // when it makes them.
         Watch::Ping { .. }
@@ -400,37 +427,62 @@ fn watch_spec(watch: &Watch, os: Os) -> Spec {
         | Watch::Traffic
         | Watch::Vmware
         | Watch::HyperV
-        | Watch::App(_) => return Spec::NoPort,
+        | Watch::App(_) => Spec::NoPort,
+        // A website check (ADR-0150), named as the plan names it.
+        Watch::Web(site) => {
+            let (params, _) = website::params(site);
+            let label = website::label(site.url.trim());
+            Spec::Check {
+                kind: "http",
+                params,
+                prefix: ("http".into(), label),
+            }
+        }
+        Watch::Service { .. } | Watch::Port { .. } | Watch::Log { .. } | Watch::EventLog { .. } => {
+            let (kind, params, prefix) = agent_check(watch, os);
+            Spec::Check {
+                kind,
+                params,
+                prefix,
+            }
+        }
+    }
+}
+
+/// Whether `address` is the server itself, however the source wrote it.
+fn is_own_address(address: &str) -> bool {
+    matches!(
+        address.trim().to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "::1" | "[::1]" | ""
+    )
+}
+
+/// The kind, parameters and name of the check an agent runs for a service,
+/// a port of the server, a log file or an Event Log channel; anything else
+/// is not one of them.
+fn agent_check(watch: &Watch, os: Os) -> (&'static str, Map<String, Value>, (String, String)) {
+    let mut params = Map::new();
+    match watch {
         Watch::Service { name } => {
             let (kind, key) = if os == Os::Windows {
                 ("windows_service", "services")
             } else {
                 ("systemd", "units")
             };
-            let mut params = Map::new();
             params.insert(key.into(), json!(name));
             (kind, params, ("service".into(), name.clone()))
         }
         Watch::Port { address, port } => {
-            // The server itself, however the source wrote it.
-            let address = address.as_deref().filter(|a| {
-                !matches!(
-                    a.trim().to_ascii_lowercase().as_str(),
-                    "127.0.0.1" | "localhost" | "::1" | "[::1]" | ""
-                )
-            });
-            let mut params = Map::new();
+            let address = address.as_deref().filter(|a| !is_own_address(a));
             params.insert("port".into(), json!(port.to_string()));
-            let host = address.unwrap_or("127.0.0.1").to_owned();
             let text = match address {
                 Some(a) => format!("{a}_{port}"),
                 None => port.to_string(),
             };
-            params.insert("host".into(), json!(host));
+            params.insert("host".into(), json!(address.unwrap_or("127.0.0.1")));
             ("port", params, ("port".into(), text))
         }
         Watch::Log { path, pattern } => {
-            let mut params = Map::new();
             params.insert("path".into(), json!(path));
             params.insert("pattern".into(), json!(pattern));
             ("log", params, ("log".into(), path.clone()))
@@ -441,19 +493,12 @@ fn watch_spec(watch: &Watch, os: Os) -> Spec {
             providers,
             event_ids,
         } => {
-            let mut params = Map::new();
             params.insert("channel".into(), json!(channel));
+            let event_ids: Vec<String> = event_ids.iter().map(u32::to_string).collect();
             let lists = [
                 ("levels", levels.join(",")),
                 ("providers", providers.join(",")),
-                (
-                    "event_ids",
-                    event_ids
-                        .iter()
-                        .map(u32::to_string)
-                        .collect::<Vec<_>>()
-                        .join(","),
-                ),
+                ("event_ids", event_ids.join(",")),
             ];
             for (key, list) in lists {
                 if !list.is_empty() {
@@ -462,38 +507,72 @@ fn watch_spec(watch: &Watch, os: Os) -> Spec {
             }
             ("eventlog", params, ("eventlog".into(), channel.clone()))
         }
-        // A website check (ADR-0150), named as the plan names it.
-        Watch::Web(site) => {
-            let (params, _) = website::params(site);
-            let label = website::label(site.url.trim());
-            ("http", params, ("http".into(), label))
-        }
-    };
-    Spec::Check {
-        kind,
-        params,
-        prefix,
+        _ => unreachable!("agent_check is called for agent checks only"),
     }
 }
 
 impl Planner<'_> {
     fn push(&mut self, item: Item) {
         if self.out.items.len() < super::MAX_ITEMS {
+            self.pushed.insert(item.id.clone());
             self.out.items.push(item);
         }
     }
 
+    /// `base`, or `base#2`, `base#3`… the first one not used yet.
     fn unique_id(&mut self, base: String) -> String {
-        let mut id = base.clone();
-        let mut n = 2;
-        while !self.used_ids.insert(id.clone()) {
-            id = format!("{base}#{n}");
-            n += 1;
+        if self.used_ids.insert(base.clone()) {
+            return base;
         }
-        id
+        let n = self.next_id.entry(base.clone()).or_insert(2);
+        loop {
+            let id = format!("{base}#{n}");
+            *n += 1;
+            if self.used_ids.insert(id.clone()) {
+                return id;
+            }
+        }
+    }
+
+    /// Adds `hosts` to the line `key`, if there is one; whether there was.
+    fn merge_hosts(&mut self, key: &Line, hosts: &[String]) -> bool {
+        let Some((index, listed)) = self.lines.get_mut(key) else {
+            return false;
+        };
+        let Some(item) = self.out.items.get_mut(*index) else {
+            return true;
+        };
+        for host in hosts {
+            if listed.insert(host.clone()) {
+                item.hosts.push(host.clone());
+            }
+        }
+        true
+    }
+
+    /// Pushes `item` as the line `key` when it is the first one, so that
+    /// [`Planner::merge_hosts`] finds it.
+    fn push_line(&mut self, key: Line, item: Item) {
+        let hosts = item.hosts.iter().cloned().collect();
+        self.lines
+            .entry(key)
+            .or_insert((self.out.items.len(), hosts));
+        self.push(item);
     }
 
     fn hosts(&mut self) {
+        // The servers MonitorFlow has by lowercase ID and name, the first
+        // one of each.
+        let (mut by_id, mut by_name) = (HashMap::new(), HashMap::new());
+        let had: &Existing = self.existing;
+        for server in &had.servers {
+            by_id
+                .entry(server.peer_id.to_ascii_lowercase())
+                .or_insert(server);
+            by_name
+                .entry(server.hostname.to_ascii_lowercase())
+                .or_insert(server);
+        }
         let mut by_peer: HashMap<String, Server> = HashMap::new();
         for host in &self.inventory.hosts {
             let peer_id = peer_id_from_hostname(&host.name);
@@ -503,7 +582,10 @@ impl Planner<'_> {
                 self.hosts.insert(host.key.clone(), server.clone());
                 continue;
             }
-            let existing = self.existing.server(&peer_id, &host.name);
+            let existing: Option<&ExistingServer> = by_id
+                .get(&lower)
+                .or_else(|| by_name.get(&host.name.trim().to_ascii_lowercase()))
+                .copied();
             // What MonitorFlow has already decides: an imported host that
             // exists as a server with its agent stays one.
             let device = existing.map_or(host.agentless, |s| s.device);
@@ -585,17 +667,31 @@ impl Planner<'_> {
         why: Option<NoteView>,
     ) {
         let id = self.unique_id(format!("other:{}:{}", origin.kind, origin.name));
-        self.push(Item {
-            id,
-            kind: kind.into(),
-            list: List::NotMovable,
-            note: why,
+        let line = Line::NotMovable(origin.clone(), why.clone());
+        self.push_line(
+            line,
+            Item {
+                id,
+                kind: kind.into(),
+                list: List::NotMovable,
+                note: why,
+                origin,
+                hosts,
+                present: false,
+                needs: vec![],
+                create: None,
+            },
+        );
+    }
+
+    /// Lists a check of `server` as not movable, for `code`'s reason.
+    fn refuse_check(&mut self, origin: OriginView, server: &Server, code: &str) {
+        self.not_movable(
+            "check",
             origin,
-            hosts,
-            present: false,
-            needs: vec![],
-            create: None,
-        });
+            vec![server.name.clone()],
+            note(code, args! {}),
+        );
     }
 
     fn check(&mut self, check: &Check) {
@@ -631,23 +727,11 @@ impl Planner<'_> {
         let (kind, params, prefix_text): (&str, Map<String, Value>, (String, String)) = match &watch
         {
             Watch::DiskIo | Watch::Agent if server.device.is_some() => {
-                self.not_movable(
-                    "check",
-                    origin,
-                    vec![server.name.clone()],
-                    note("device_no_agent", args! {}),
-                );
-                return;
+                return self.refuse_check(origin, &server, "device_no_agent");
             }
             Watch::Ping { address } => {
                 let Some(host) = target(address) else {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("no_address", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "no_address");
                 };
                 probe = true;
                 let mut params = Map::new();
@@ -667,13 +751,7 @@ impl Planner<'_> {
                 query,
             } => {
                 let Some(host) = target(address) else {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("no_address", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "no_address");
                 };
                 probe = true;
                 let mut params = Map::new();
@@ -689,13 +767,7 @@ impl Planner<'_> {
             }
             Watch::Snmp { group } => {
                 if server.device.is_none() {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("snmp_of_agent", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "snmp_of_agent");
                 }
                 probe = true;
                 let mut params = Map::new();
@@ -718,13 +790,7 @@ impl Planner<'_> {
             // Objects picked by OID (ADR-0157): the device's custom check.
             Watch::SnmpCustom(custom) => {
                 if server.device.is_none() {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("snmp_of_agent", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "snmp_of_agent");
                 }
                 probe = true;
                 if list == List::Exact {
@@ -745,13 +811,7 @@ impl Planner<'_> {
             // password comes after the import (ADR-0156).
             Watch::Vmware => {
                 if server.device.is_none() {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("vmware_of_agent", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "vmware_of_agent");
                 }
                 probe = true;
                 if list == List::Exact {
@@ -762,13 +822,7 @@ impl Planner<'_> {
             }
             Watch::HyperV => {
                 if server.device.is_some() || server.os != Os::Windows {
-                    self.not_movable(
-                        "check",
-                        origin,
-                        vec![server.name.clone()],
-                        note("hyperv_windows", args! {}),
-                    );
-                    return;
+                    return self.refuse_check(origin, &server, "hyperv_windows");
                 }
                 if list == List::Exact {
                     list = List::Approximated;
@@ -785,13 +839,7 @@ impl Planner<'_> {
                 let mut params = Map::new();
                 if app.kind == AppKind::Docker {
                     if server.device.is_some() {
-                        self.not_movable(
-                            "check",
-                            origin,
-                            vec![server.name.clone()],
-                            note("app_docker_agent", args! {}),
-                        );
-                        return;
+                        return self.refuse_check(origin, &server, "app_docker_agent");
                     }
                     if let Some(containers) = &app.containers {
                         params.insert("containers".into(), json!(containers));
@@ -801,16 +849,15 @@ impl Planner<'_> {
                     });
                     (kind, params, (kind.into(), text))
                 } else {
-                    let host = self.inventory.host(&check.host);
+                    let host = self.by_key.get(check.host.as_str()).copied();
                     // The server itself, however the source wrote it.
                     let elsewhere = app.address.as_deref().map(str::trim).filter(|a| {
-                        let own = matches!(
-                            a.to_ascii_lowercase().as_str(),
-                            "127.0.0.1" | "localhost" | "::1" | "[::1]" | ""
-                        ) || host.is_some_and(|h| {
-                            h.name.trim().eq_ignore_ascii_case(a)
-                                || h.addresses.iter().any(|x| x.trim().eq_ignore_ascii_case(a))
-                        }) || server.address.as_deref() == Some(*a);
+                        let own = is_own_address(a)
+                            || host.is_some_and(|h| {
+                                h.name.trim().eq_ignore_ascii_case(a)
+                                    || h.addresses.iter().any(|x| x.trim().eq_ignore_ascii_case(a))
+                            })
+                            || server.address.as_deref() == Some(*a);
                         !own
                     });
                     let kubernetes = app.kind == AppKind::Kubernetes;
@@ -883,17 +930,6 @@ impl Planner<'_> {
                 );
                 return;
             }
-            Watch::Service { name } => {
-                let windows = server.os == Os::Windows;
-                let (kind, key) = if windows {
-                    ("windows_service", "services")
-                } else {
-                    ("systemd", "units")
-                };
-                let mut params = Map::new();
-                params.insert(key.into(), json!(name));
-                (kind, params, ("service".into(), name.clone()))
-            }
             Watch::Port { address, port } if server.device.is_some() => {
                 probe = true;
                 let mut params = Map::new();
@@ -907,60 +943,17 @@ impl Planner<'_> {
                 };
                 ("port", params, ("port".into(), text))
             }
-            Watch::Port { address, port } => {
-                // The server itself, however the source wrote it.
-                let address = address.as_deref().filter(|a| {
-                    !matches!(
-                        a.trim().to_ascii_lowercase().as_str(),
-                        "127.0.0.1" | "localhost" | "::1" | "[::1]" | ""
-                    )
-                });
-                let mut params = Map::new();
-                params.insert("port".into(), json!(port.to_string()));
-                let host = address.unwrap_or("127.0.0.1").to_owned();
-                let text = match address {
-                    Some(a) => format!("{a}_{port}"),
-                    None => port.to_string(),
-                };
-                params.insert("host".into(), json!(host));
-                ("port", params, ("port".into(), text))
-            }
-            Watch::Log { path, pattern } => {
-                let mut params = Map::new();
-                params.insert("path".into(), json!(path));
-                params.insert("pattern".into(), json!(pattern));
-                if list == List::Exact {
+            Watch::Service { .. }
+            | Watch::Port { .. }
+            | Watch::Log { .. }
+            | Watch::EventLog { .. } => {
+                // The person adds the file's directory to the agent's
+                // allowed ones.
+                if matches!(watch, Watch::Log { .. }) && list == List::Exact {
                     list = List::Approximated;
                     why = note("log_dirs", args! {});
                 }
-                ("log", params, ("log".into(), path.clone()))
-            }
-            Watch::EventLog {
-                channel,
-                levels,
-                providers,
-                event_ids,
-            } => {
-                let mut params = Map::new();
-                params.insert("channel".into(), json!(channel));
-                let lists = [
-                    ("levels", levels.join(",")),
-                    ("providers", providers.join(",")),
-                    (
-                        "event_ids",
-                        event_ids
-                            .iter()
-                            .map(u32::to_string)
-                            .collect::<Vec<_>>()
-                            .join(","),
-                    ),
-                ];
-                for (key, list) in lists {
-                    if !list.is_empty() {
-                        params.insert(key.into(), json!(list));
-                    }
-                }
-                ("eventlog", params, ("eventlog".into(), channel.clone()))
+                agent_check(&watch, server.os)
             }
             Watch::Web(site) => {
                 let (params, left) = website::params(site);
@@ -980,13 +973,7 @@ impl Planner<'_> {
             }
         };
         if !server.may_change {
-            self.not_movable(
-                "check",
-                origin,
-                vec![server.name.clone()],
-                note("server_elsewhere", args! {}),
-            );
-            return;
+            return self.refuse_check(origin, &server, "server_elsewhere");
         }
         let interval_ms = match check.interval_s.map(|s| s.saturating_mul(1000)) {
             None => DEFAULT_INTERVAL_MS,
@@ -1053,11 +1040,19 @@ impl Planner<'_> {
                 .trim_end_matches('_')
                 .to_owned();
         }
-        let base = name.clone();
-        let mut n = 2;
-        while !self.check_names.insert((lower.clone(), name.clone())) {
-            name = format!("{base}_{n}");
-            n += 1;
+        if !self.check_names.insert((lower.clone(), name.clone())) {
+            let base = name.clone();
+            let n = self
+                .next_name
+                .entry((lower.clone(), base.clone()))
+                .or_insert(2);
+            loop {
+                name = format!("{base}_{n}");
+                *n += 1;
+                if self.check_names.insert((lower.clone(), name.clone())) {
+                    break;
+                }
+            }
         }
         let present = self
             .existing
@@ -1353,15 +1348,8 @@ impl Planner<'_> {
         code: &str,
         args: monitorflow_import::model::Args,
     ) {
-        if let Some(item) = self
-            .out
-            .items
-            .iter_mut()
-            .find(|i| i.kind == "builtin" && i.origin == origin)
-        {
-            if !item.hosts.contains(&server.name) {
-                item.hosts.push(server.name.clone());
-            }
+        let line = Line::Builtin(origin.clone());
+        if self.merge_hosts(&line, std::slice::from_ref(&server.name)) {
             return;
         }
         let (list, why) = match fidelity {
@@ -1369,17 +1357,20 @@ impl Planner<'_> {
             Fidelity::Approximated(n) => (List::Approximated, Some(n.into())),
         };
         let id = self.unique_id(format!("builtin:{}:{}", origin.kind, origin.name));
-        self.push(Item {
-            id,
-            kind: "builtin".into(),
-            list,
-            note: why,
-            origin,
-            hosts: vec![server.name.clone()],
-            present: true,
-            needs: vec![],
-            create: None,
-        });
+        self.push_line(
+            line,
+            Item {
+                id,
+                kind: "builtin".into(),
+                list,
+                note: why,
+                origin,
+                hosts: vec![server.name.clone()],
+                present: true,
+                needs: vec![],
+                create: None,
+            },
+        );
     }
 
     fn thresholds(&mut self) {
@@ -1483,7 +1474,7 @@ impl Planner<'_> {
                         merged.critical = merged.critical.or(threshold.critical);
                         merged.duration_s = merged.duration_s.min(threshold.for_s);
                         merged.hysteresis = merged.hysteresis.max(hysteresis);
-                        if !merged.origins.contains(&origin) {
+                        if merged.seen.insert(origin.clone()) {
                             merged.origins.push(origin.clone());
                         }
                         if merged.note.is_none() {
@@ -1502,6 +1493,7 @@ impl Planner<'_> {
                                 duration_s: threshold.for_s,
                                 hysteresis,
                                 origins: vec![origin.clone()],
+                                seen: HashSet::from([origin.clone()]),
                                 note: why.clone(),
                                 check,
                             },
@@ -1527,6 +1519,7 @@ impl Planner<'_> {
                 critical: web.rule.critical,
                 duration_s: web.rule.duration_s,
                 hysteresis: 0.0,
+                seen: HashSet::from([web.origin.clone()]),
                 origins: vec![web.origin],
                 note: None,
                 check: Some(web.check),
@@ -1820,14 +1813,6 @@ impl Planner<'_> {
             if reason.is_empty() {
                 reason = "Maintenance".into();
             }
-            let bits = |value: u16, names: &[&str]| -> Vec<String> {
-                names
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| value & (1 << i) != 0)
-                    .map(|(_, n)| (*n).to_owned())
-                    .collect()
-            };
             let create = Create::Window {
                 servers: servers.iter().map(|s| s.peer_id.clone()).collect(),
                 checks,
@@ -1975,6 +1960,7 @@ impl Planner<'_> {
             let (list, why) = list_of(&service.fidelity);
             let mut members: Vec<ServiceMember> = Vec::new();
             let mut servers: Vec<Server> = Vec::new();
+            let (mut seen, mut seen_servers) = (HashSet::new(), HashSet::new());
             for member in &service.members {
                 // A server of a site the person does not administer would
                 // tell its state through the service.
@@ -1992,10 +1978,10 @@ impl Planner<'_> {
                     server: server.peer_id.clone(),
                     check,
                 };
-                if !members.contains(&member) {
+                if seen.insert((member.server.clone(), member.check.clone())) {
                     members.push(member);
                 }
-                if !servers.iter().any(|s| s.peer_id == server.peer_id) {
+                if seen_servers.insert(server.peer_id.clone()) {
                     servers.push(server);
                 }
             }
@@ -2102,7 +2088,14 @@ impl Planner<'_> {
                 secret.secret.clone(),
                 None,
             ) {
-                let reason = error.to_string();
+                // The preview is kept and shown: a URL whose path may hold a
+                // token stays out of it, as out of the settings.
+                let mut reason = error.to_string();
+                for hidden in [&secret.url, &secret.secret].into_iter().flatten() {
+                    if !hidden.is_empty() {
+                        reason = reason.replace(hidden.as_str(), "the URL");
+                    }
+                }
                 self.not_movable(
                     "channel",
                     origin,
@@ -2207,7 +2200,7 @@ impl Planner<'_> {
                         server.peer_id.to_ascii_lowercase(),
                         check.name
                     );
-                    if self.out.items.iter().any(|i| i.id == item) {
+                    if self.pushed.contains(&item) {
                         needs.push(item);
                     }
                 }
@@ -2234,29 +2227,22 @@ impl Planner<'_> {
 
     fn unmovable(&mut self) {
         for item in &self.inventory.unmovable {
-            let hosts = item
+            let hosts: Vec<String> = item
                 .hosts
                 .iter()
                 .map(|k| {
-                    self.inventory
-                        .host(k)
+                    self.by_key
+                        .get(k.as_str())
                         .map_or_else(|| k.clone(), |h| h.name.clone())
                 })
                 .collect();
             let origin: OriginView = (&item.origin).into();
             // The same source item on many hosts is one line.
             let why: NoteView = (&item.why).into();
-            if let Some(existing) = self.out.items.iter_mut().find(|i| {
-                i.list == List::NotMovable && i.origin == origin && i.note.as_ref() == Some(&why)
-            }) {
-                for host in hosts {
-                    if !existing.hosts.contains(&host) {
-                        existing.hosts.push(host);
-                    }
-                }
-                continue;
+            let line = Line::NotMovable(origin.clone(), Some(why.clone()));
+            if !self.merge_hosts(&line, &hosts) {
+                self.not_movable("other", origin, hosts, Some(why));
             }
-            self.not_movable("other", origin, hosts, Some(why));
         }
     }
 }

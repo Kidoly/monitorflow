@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::Write;
+use std::time::Duration;
 
 use tempfile::TempDir;
 

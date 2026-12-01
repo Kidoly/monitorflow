@@ -922,6 +922,52 @@ fn what_cannot_be_moved_is_one_line_per_source_item() {
     assert_eq!(lines[0].origin.detail.as_deref(), Some("net.if.in[eth0]"));
 }
 
+/// Many items of one name, or one line of many hosts, cost no more than
+/// one each: a file of repeated names cannot keep the server busy for
+/// hours.
+#[test]
+fn repeated_names_are_planned_in_linear_time() {
+    const MANY: usize = 30_000;
+    let silence = Silence {
+        scope: SilenceScope::Everything,
+        checks: vec![],
+        starts_at: now(),
+        ends_at: now() + TimeDelta::hours(1),
+        reason: String::new(),
+        origin: Origin::new("maintenance", "Backup"),
+        fidelity: Fidelity::Exact,
+    };
+    let inventory = Inventory {
+        silences: vec![silence; MANY],
+        hosts: (0..MANY)
+            .map(|n| host(&format!("k{n}"), &format!("h{n}"), Os::Linux))
+            .collect(),
+        unmovable: (0..MANY)
+            .map(|n| Unmovable {
+                hosts: vec![format!("k{}", MANY - 1 - n)],
+                origin: Origin::new("item", "Bits received"),
+                why: Note::plain("network_traffic"),
+            })
+            .collect(),
+        ..Inventory::default()
+    };
+    let started = std::time::Instant::now();
+    let planned = run(&inventory, &Existing::default());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "planning took {:?}",
+        started.elapsed()
+    );
+    by_id(&planned, "silence:site:Backup");
+    by_id(&planned, &format!("silence:site:Backup#{MANY}"));
+    let line = planned
+        .items
+        .iter()
+        .find(|i| i.list == List::NotMovable)
+        .unwrap();
+    assert_eq!(line.hosts.len(), MANY);
+}
+
 #[test]
 fn servers_of_sites_one_does_not_administer_get_nothing() {
     let inventory = Inventory {
@@ -1021,6 +1067,29 @@ fn channels_the_channels_page_would_refuse_cannot_be_moved() {
     assert_eq!(item.list, List::NotMovable);
     assert_eq!(item.note.as_ref().unwrap().code, "refused");
     assert!(item.note.as_ref().unwrap().text.contains("retired"));
+    assert!(planned.secrets.is_empty());
+}
+
+/// A webhook the channels page refuses is shown without its URL, whose
+/// path may hold a token.
+#[test]
+fn a_refused_webhook_keeps_its_url_out_of_the_preview() {
+    let inventory = Inventory {
+        channels: vec![Channel {
+            name: "Hook".into(),
+            target: Target::Webhook {
+                url: Secret::new("ftp://hooks.example.com/t/s3cret"),
+            },
+            origin: Origin::new("media_type", "Hook"),
+            fidelity: Fidelity::Exact,
+        }],
+        ..Inventory::default()
+    };
+    let planned = run(&inventory, &Existing::default());
+    let item = &planned.items[0];
+    assert_eq!(item.list, List::NotMovable);
+    let shown = serde_json::to_string(item).unwrap();
+    assert!(!shown.contains("s3cret"), "{shown}");
     assert!(planned.secrets.is_empty());
 }
 

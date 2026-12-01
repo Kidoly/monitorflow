@@ -1101,5 +1101,52 @@ db_tests! {
         assert_eq!(on_lyon, 0);
         // web-01 is made in paris with its check.
         assert_eq!(count(&pool, "SELECT count(*) FROM servers WHERE peer_id = 'web-01'").await, 1);
+        // The preview's channels of everything are the site's when someone
+        // else confirms it.
+        let channels: Vec<(Option<Uuid>, Option<Uuid>)> =
+            sqlx::query_as("SELECT customer_id, site_id FROM notification_channels")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(channels, [(None, Some(paris)), (None, Some(paris))]);
+    }
+
+    /// An import a global administrator confirmed, undone by an
+    /// administrator of its site: what it added to a server of another
+    /// site, and its channels of everything, stay.
+    #[sqlx::test]
+    async fn an_undo_removes_only_what_is_in_the_sites_one_administers(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let paris = site(&pool, "paris").await;
+        let lyon = site(&pool, "lyon").await;
+        let (alice, admin) = login(&pool, "alice", Role::Administrator, GrantScope::Global).await;
+        let (bob, _) = login(&pool, "bob", Role::Administrator, GrantScope::Site(paris)).await;
+        sqlx::query("INSERT INTO servers (peer_id, site_id, hostname, os_family) VALUES ('db-01', $1, 'db-01', 'debian')")
+            .bind(lyon).execute(&pool).await.unwrap();
+        let id = preview(&pool, paris, admin, &inventory()).await;
+        let (status, body) = call(&pool, "POST", &format!("/api/imports/{id}/confirm"), &alice, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let on_lyon = || async {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT (SELECT count(*) FROM sensor_configs c JOIN servers s ON s.id = c.server_id WHERE s.site_id = $1)
+                      + (SELECT count(*) FROM thresholds t JOIN servers s ON s.id = t.server_id WHERE s.site_id = $1)
+                      + (SELECT count(*) FROM silences t JOIN servers s ON s.id = t.server_id WHERE s.site_id = $1)",
+            )
+            .bind(lyon)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        let made_on_lyon = on_lyon().await;
+        assert!(made_on_lyon > 0);
+        assert_eq!(count(&pool, "SELECT count(*) FROM notification_channels WHERE site_id IS NULL").await, 2);
+
+        let (status, run) = call(&pool, "POST", &format!("/api/imports/{id}/undo"), &bob, None).await;
+        assert_eq!(status, StatusCode::OK, "{run}");
+        assert_eq!(run["result"]["removed"]["server"], 1);
+        assert_eq!(run["result"]["removed"]["channel"], 0);
+        assert_eq!(on_lyon().await, made_on_lyon);
+        assert_eq!(count(&pool, "SELECT count(*) FROM notification_channels").await, 2);
+        assert_eq!(count(&pool, "SELECT count(*) FROM servers WHERE peer_id = 'web-01'").await, 0);
     }
 }

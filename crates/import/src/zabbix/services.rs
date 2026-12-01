@@ -33,6 +33,11 @@ fn members(
     seen: &mut HashSet<String>,
     out: &mut Vec<Member>,
 ) {
+    // Members listed, as host and watch written out.
+    let mut listed: HashSet<(String, String)> = out
+        .iter()
+        .map(|m| (m.host.clone(), format!("{:?}", m.check)))
+        .collect();
     let mut stack = vec![service];
     while let Some(service) = stack.pop() {
         if !seen.insert(service.id.clone()) {
@@ -45,7 +50,9 @@ fn members(
                         host: host.clone(),
                         check: Some(watch.clone()),
                     };
-                    if selects(&service.problem_tags, tags) && !out.contains(&member) {
+                    if selects(&service.problem_tags, tags)
+                        && listed.insert((member.host.clone(), format!("{:?}", member.check)))
+                    {
                         out.push(member);
                     }
                 }

@@ -545,3 +545,54 @@ fn a_proxy_in_front_gets_basic_authentication() {
     assert!(super::proxy_auth(&connection(&[])).unwrap().is_empty());
     assert!(super::proxy_auth(&connection(&[("proxy_password", "p")])).is_err());
 }
+
+/// Answers tables of `devices` devices and `sensors` sensors, counting
+/// the requests.
+struct Huge {
+    devices: usize,
+    sensors: usize,
+    asked: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl Fetch for Huge {
+    async fn get(&self, path: &str, query: &[(&str, String)]) -> Result<String, ReadError> {
+        self.asked
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let content = query
+            .iter()
+            .find(|(k, _)| *k == "content")
+            .map(|(_, v)| v.as_str());
+        let rows = |n: usize| -> String {
+            let rows: Vec<Value> = (0..n)
+                .map(|i| serde_json::json!({"objid": i + 10_000, "name": format!("o{i}"), "parentid": 0}))
+                .collect();
+            serde_json::json!({ "rows": rows }).to_string()
+        };
+        Ok(match (path, content) {
+            ("/api/table.json", Some("devices")) => rows(self.devices),
+            ("/api/table.json", Some("sensors")) => rows(self.sensors),
+            ("/api/table.json", _) => rows(0),
+            _ => "<prtg><result>(Property not found)</result></prtg>".into(),
+        })
+    }
+}
+
+/// A PRTG listing more objects than an import takes is refused before
+/// each is asked for its details, one request at a time.
+#[tokio::test]
+async fn an_answer_listing_too_many_objects_stops_before_their_details() {
+    for (devices, sensors) in [(crate::source::MAX_HOSTS + 1, 0), (0, api::MAX_SENSORS + 1)] {
+        let huge = Arc::new(Huge {
+            devices,
+            sensors,
+            asked: Default::default(),
+        });
+        let error = api::read(huge.clone(), now()).await.unwrap_err();
+        assert!(
+            error.to_string().contains("import them in parts"),
+            "{error}"
+        );
+        assert!(huge.asked.load(std::sync::atomic::Ordering::Relaxed) < 10);
+    }
+}

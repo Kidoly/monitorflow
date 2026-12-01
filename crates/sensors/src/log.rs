@@ -29,7 +29,6 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use regex::bytes::Regex;
 use tokio::time::{timeout_at, Instant};
@@ -60,8 +59,6 @@ const CHUNK: usize = 64 * 1024;
 /// Bytes at the start of a file that tell it from another file with the
 /// same ID, or from itself rewritten (copytruncate).
 const HEAD: u64 = 256;
-/// Time kept before the deadline, so a slow read is reported as such.
-const MARGIN: Duration = Duration::from_millis(200);
 
 /// Which file, whatever its name: device and inode on Unix, volume serial
 /// number and file index on Windows.
@@ -125,7 +122,7 @@ pub fn log_path(path: &str) -> Result<PathBuf, String> {
     ok.then(|| PathBuf::from(path)).ok_or_else(|| {
         format!(
             "`{}` must be a full path like /var/log/app.log or C:\\Logs\\app.log, without `.` or `..`, at most {} bytes",
-            path.chars().take(64).collect::<String>().escape_debug(),
+            crate::validate::shown(path),
             validate::MAX_VALUE_LEN
         )
     })
@@ -656,7 +653,7 @@ impl Reader {
 impl Sensor for LogSensor {
     async fn collect(&self, deadline: Instant) -> Result<Vec<Sample>, SensorError> {
         let now = Instant::now();
-        let cutoff = deadline - MARGIN.min(deadline.saturating_duration_since(now) / 2);
+        let cutoff = crate::cutoff(deadline, now);
         let reader = self.0.clone();
         // Bounded by MAX_READ; one that outlives the deadline keeps the
         // lock, so the next collection does not start another.

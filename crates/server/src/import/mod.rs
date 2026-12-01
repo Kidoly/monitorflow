@@ -41,7 +41,7 @@ pub enum List {
 
 /// A note: a code the web interface translates, its arguments, and the
 /// English text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
 #[schema(as = ImportNote)]
 pub struct NoteView {
     /// One of the codes of `crates/import/src/notes.rs`.
@@ -63,7 +63,7 @@ impl From<&monitorflow_import::Note> for NoteView {
 }
 
 /// Where an item came from in the source.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
 #[schema(as = ImportOrigin)]
 pub struct OriginView {
     /// What it is there: `host`, `item`, `trigger`, `template`,

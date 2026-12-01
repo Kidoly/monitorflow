@@ -52,6 +52,19 @@ pub use win::give_away;
 pub use win::{check_owner, check_writers, process_sid};
 pub mod windows_service;
 
+/// Time kept before a collection's deadline, so that a slow read or probe
+/// is reported as such rather than cancelled with nothing to alert on.
+pub(crate) const MARGIN: Duration = Duration::from_millis(200);
+
+/// When work started at `now` stops to report before `deadline`: [`MARGIN`]
+/// before it, or halfway there when less time is left.
+pub(crate) fn cutoff(
+    deadline: tokio::time::Instant,
+    now: tokio::time::Instant,
+) -> tokio::time::Instant {
+    deadline - MARGIN.min(deadline.saturating_duration_since(now) / 2)
+}
+
 pub use registry::BuildError;
 pub use scheduler::{Scheduler, SchedulerHandle, SchedulerOptions, Stats};
 pub use validate::ValidationError;

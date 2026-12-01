@@ -28,8 +28,6 @@ use crate::{Sample, Sensor, SensorError};
 const MAX_DRIVES: u32 = 64;
 /// 100 ns units per millisecond.
 const TICKS_PER_MS: i64 = 10_000;
-/// Time kept before the deadline to give up on a stuck drive.
-const MARGIN: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// The counters of one reading. Times are in 100 ns; `QueryTime` is the
 /// system time of the reading and `IdleTime` the idle time so far, so
@@ -117,7 +115,7 @@ fn drives() -> Vec<Device> {
 impl Sensor for DiskIoSensor {
     async fn collect(&self, deadline: Instant) -> Result<Vec<Sample>, SensorError> {
         let now = Instant::now();
-        let cutoff = deadline - MARGIN.min(deadline.saturating_duration_since(now) / 2);
+        let cutoff = crate::cutoff(deadline, now);
         // Drive I/O controls go to the storage stack; keep them off the
         // runtime.
         let devices = match timeout_at(cutoff, tokio::task::spawn_blocking(drives)).await {
