@@ -40,7 +40,7 @@ import { usePolledData } from "@/lib/usePolledData";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
-import { Banner, ErrorState, LoadingBlock, StaleBanner } from "@/components/ui/PageState";
+import { Banner, StaleBanner } from "@/components/ui/PageState";
 import { Label } from "@/components/ui/StatusLabel";
 import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -54,6 +54,7 @@ import { type Inherit, IntervalControl, IntervalSelect } from "./IntervalSelect"
 
 import admin from "./AdminPages.module.css";
 import styles from "./MonitoringSettings.module.css";
+import { LoadState } from "./LoadState";
 
 /** Whose settings the panel shows: one server of a site, or a whole site. */
 export type Target =
@@ -105,11 +106,7 @@ export function MonitoringSettings({ target, canEdit }: { target: Target; canEdi
   const fetcher = useCallback((signal: AbortSignal) => load(target, signal), [target]);
   const { data, error, stale, failures, updatedAt, refresh } = usePolledData(fetcher);
   if (!data || !updatedAt) {
-    return error ? (
-      <ErrorState what={t("monitoring.what")} error={describeError(error)} onRetry={refresh} />
-    ) : (
-      <LoadingBlock label={t("monitoring.loading")} />
-    );
+    return <LoadState what={t("monitoring.what")} error={error} onRetry={refresh} label={t("monitoring.loading")} />;
   }
   return (
     <div className={styles.panel}>
@@ -658,7 +655,7 @@ function Checks({ target, data, canEdit, onChanged }: { target: Target; data: Da
 }
 
 /** "Built-in checks run every 1 min on every server of Paris", which operators change for the site. */
-export function BuiltinInterval({
+function BuiltinInterval({
   target,
   interval,
   canEdit,

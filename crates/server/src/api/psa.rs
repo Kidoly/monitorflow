@@ -15,9 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgExecutor;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
-use super::notifications::is_global_admin;
+use super::notifications::{audit_by, is_global_admin};
 use super::sensors::{body, parse_id};
 use super::{ApiError, ApiState};
 use crate::psa::halopsa::{HaloError, Record};
@@ -224,18 +223,7 @@ async fn record(
     action: &str,
     details: Value,
 ) -> Result<(), ApiError> {
-    let actor = user.id.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("psa_connection", HALOPSA)),
-            details,
-        },
-    )
-    .await?;
+    audit_by(db, user, action, ("psa_connection", HALOPSA), details).await?;
     Ok(())
 }
 
@@ -605,20 +593,16 @@ pub async fn put_site_link(
     .bind(psa_site.as_ref().map(|s| s.name.as_str()))
     .execute(&mut *tx)
     .await?;
-    let actor = user.id.to_string();
     let target = site.to_string();
-    audit::record(
+    audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "psa.link.update",
-            target: Some(("site", &target)),
-            details: json!({
-                "client_id": client.id,
-                "psa_site_id": psa_site.as_ref().map(|s| s.id),
-            }),
-        },
+        &user,
+        "psa.link.update",
+        ("site", &target),
+        json!({
+            "client_id": client.id,
+            "psa_site_id": psa_site.as_ref().map(|s| s.id),
+        }),
     )
     .await?;
     let link = site_link(&mut *tx, site).await?;
@@ -643,17 +627,13 @@ pub async fn delete_site_link(
             .fetch_optional(&mut *tx)
             .await?;
     let client = removed.ok_or(ApiError::NotFound)?;
-    let actor = user.id.to_string();
     let target = site.to_string();
-    audit::record(
+    audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "psa.link.delete",
-            target: Some(("site", &target)),
-            details: json!({ "client_id": client }),
-        },
+        &user,
+        "psa.link.delete",
+        ("site", &target),
+        json!({ "client_id": client }),
     )
     .await?;
     tx.commit().await?;

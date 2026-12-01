@@ -118,7 +118,9 @@ impl Tools {
     /// Runs `program args` as the current user with `env` added: the root
     /// helper running a package manager. No timeout, as for
     /// [`Self::privileged`]. On Linux the program gets only `PATH` and
-    /// `env`, as under sudo, whatever the helper's own environment holds.
+    /// `env`, as under sudo, whatever the helper's own environment holds,
+    /// and runs from `/`: dnf reads a name ending in `.rpm` as a file in
+    /// its working directory, which sudo keeps from the caller.
     pub async fn direct(
         &self,
         env: &[(&str, &str)],
@@ -143,6 +145,65 @@ impl Tools {
             None,
         )
         .await
+    }
+}
+
+#[cfg(unix)]
+impl Tools {
+    /// Whether sudo's rules let this user run the agent's root helper
+    /// `args`: `sudo -n -l` with its exact line.
+    pub async fn sudo_allows(&self, args: &[&str]) -> bool {
+        let agent = self.agent.display().to_string();
+        let mut argv = vec!["-n", "-l", agent.as_str()];
+        argv.extend(args);
+        match self.read(&self.sudo, &argv).await {
+            Ok(run) => run.success(),
+            Err(error) => {
+                tracing::debug!(%error, helper = ?args, "cannot ask sudo about a root helper");
+                false
+            }
+        }
+    }
+
+    /// Runs the agent's root helper `args` through sudo, with `command`
+    /// as the central server signed it on its stdin, which the helper
+    /// checks itself (ADR-0108), and makes the command's output of what
+    /// it printed. When it fails, the error is its last line on stderr,
+    /// or `old_rules` when sudo refused to run it, and the exit code at
+    /// least 1.
+    pub async fn run_helper(
+        &self,
+        args: &[&str],
+        command: &monitorflow_common::proto::v1::Command,
+        old_rules: Option<&str>,
+    ) -> crate::commands::Output {
+        let request = crate::helper_trust::HelperRequest::of(command).framed();
+        let run = self
+            .privileged_with_input(&[], &self.agent, args, Some(&request))
+            .await;
+        let mut output = crate::commands::Output::default();
+        match run {
+            Ok(run) => {
+                tracing::info!(exit_code = run.code, helper = ?args, "root helper finished");
+                if !run.success() {
+                    output.exit_code = if run.code == 0 { 1 } else { run.code };
+                    let stderr = String::from_utf8_lossy(&run.stderr);
+                    let refused = stderr.contains("a password is required")
+                        || stderr.contains("a terminal is required");
+                    output.error = Some(match old_rules {
+                        Some(old_rules) if refused => old_rules.to_owned(),
+                        _ => PackageError::helper(&run).to_string(),
+                    });
+                }
+                output.stdout = run.stdout;
+                output.stderr = run.stderr;
+            }
+            Err(error) => {
+                output.exit_code = 1;
+                output.error = Some(error.to_string());
+            }
+        }
+        output
     }
 }
 
@@ -174,7 +235,7 @@ async fn run_with(
 ) -> Result<Run, PackageError> {
     let mut command = tokio::process::Command::new(program);
     if clean {
-        command.env_clear().env("PATH", SAFE_PATH);
+        command.env_clear().env("PATH", SAFE_PATH).current_dir("/");
     }
     command
         .args(args)

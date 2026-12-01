@@ -6,6 +6,7 @@ import { setActiveLocale } from "@/i18n/locale";
 import type { CheckRecommendation } from "@/lib/api";
 import { stubFetch } from "@/test/fetch";
 
+import { sentBodies } from "./sentBodies";
 import { CheckRecommendations } from "./CheckRecommendations";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
@@ -30,11 +31,6 @@ const share: CheckRecommendation = {
   dismissed_by: "alice",
   dismissed_at: new Date().toISOString(),
 };
-
-const bodies = (fetchMock: ReturnType<typeof stubFetch>, key: string) =>
-  fetchMock.mock.calls
-    .filter(([input, init]) => `${init?.method ?? "GET"} ${String(input)}` === key)
-    .map(([, init]) => JSON.parse(String(init?.body)));
 
 const props = { serverId: "srv-1", osFamily: "debian", intervalMs: 60_000, onAdded: vi.fn() };
 
@@ -63,12 +59,12 @@ describe("CheckRecommendations", () => {
 
     await user.click(within(box).getByRole("button", { name: "Add 2 checks for PostgreSQL is running" }));
     await vi.waitFor(() => expect(onAdded).toHaveBeenCalled());
-    expect(bodies(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toEqual([
+    expect(sentBodies(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toEqual([
       { kind: "systemd", name: "service_postgresql_16_main", interval_ms: 60_000, params: { units: "postgresql@16-main.service" } },
       { kind: "port", name: "port_5432", interval_ms: 60_000, params: { port: "5432", host: "127.0.0.1" } },
     ]);
     // The port check existed already: only the service's alert is added.
-    expect(bodies(fetchMock, "POST /api/servers/srv-1/thresholds")).toEqual([
+    expect(sentBodies(fetchMock, "POST /api/servers/srv-1/thresholds")).toEqual([
       expect.objectContaining({ metric: "monitorflow_service_postgresql_16_main_active", critical: 1 }),
     ]);
     expect(await within(box).findByText("Nothing to add: what runs here is checked.")).toBeInTheDocument();
@@ -99,8 +95,8 @@ describe("CheckRecommendations", () => {
     expect(screen.getByText("Dismissed by alice.")).toBeInTheDocument();
     expect(screen.queryByText(/each with its alert/)).toHaveTextContent("Adds: Service postgresql@16-main.service, Port 5432, each with its alert.");
     await user.click(screen.getByRole("button", { name: "Bring back" }));
-    await vi.waitFor(() => expect(bodies(fetchMock, "POST /api/servers/srv-1/recommendations/restore")).toEqual([{ key: "share:/mnt/backup" }]));
-    expect(bodies(fetchMock, "POST /api/servers/srv-1/recommendations/dismiss")).toEqual([{ key: "postgresql" }]);
+    await vi.waitFor(() => expect(sentBodies(fetchMock, "POST /api/servers/srv-1/recommendations/restore")).toEqual([{ key: "share:/mnt/backup" }]));
+    expect(sentBodies(fetchMock, "POST /api/servers/srv-1/recommendations/dismiss")).toEqual([{ key: "postgresql" }]);
   });
 
   it("says why there is nothing, and shows no buttons to viewers", async () => {

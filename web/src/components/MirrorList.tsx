@@ -16,10 +16,11 @@ import styles from "./Mirrors.module.css";
 import { Button } from "./ui/Button";
 import { type Column, DataTable, PrimaryCell, useUrlSort } from "./ui/DataTable";
 import { FilterBar, NoMatches } from "./ui/FilterBar";
-import { Banner, EmptyState, ErrorState, LoadingBlock, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
+import { Banner, EmptyState, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { StatTiles } from "./ui/StatTiles";
 import { Label, StatusLabel } from "./ui/StatusLabel";
+import { LoadState, isForbidden } from "./LoadState";
 
 type RunFilter = MirrorRunSummary["state"] | "never";
 
@@ -39,7 +40,7 @@ export function RemovalLabel({ mirror }: { mirror: Mirror }) {
 }
 
 /** The last run as a status word and when, or "Never run". */
-export function LastRun({ run, now }: { run: MirrorRunSummary | null; now: Date }) {
+function LastRun({ run, now }: { run: MirrorRunSummary | null; now: Date }) {
   if (!run) return <Label tone="neutral">{t("mirrors.neverRun")}</Label>;
   return (
     <>
@@ -140,19 +141,11 @@ function MirrorList() {
     </Button>
   );
   const header = <PageHeader title={t("mirrors.title")} meta={meta} actions={!adding && addButton} />;
-  if (error instanceof ApiError && error.status === 403) {
+  if (!data || !updatedAt || isForbidden(error)) {
     return (
       <div className={styles.page}>
         {header}
-        <NoPermission title={t("mirrors.role.title")} />
-      </div>
-    );
-  }
-  if (!data || !updatedAt) {
-    return (
-      <div className={styles.page}>
-        {header}
-        {error ? <ErrorState what={t("mirrors.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
+        <LoadState what={t("mirrors.what")} error={error} onRetry={refresh} forbidden={t("mirrors.role.title")} />
       </div>
     );
   }

@@ -28,6 +28,10 @@ use crate::availability::{csv, pdf, uptime_at_end, Span};
 pub const SHORTEST: TimeDelta = TimeDelta::hours(1);
 /// The longest: 13 months and a little.
 pub const LONGEST: TimeDelta = TimeDelta::days(400);
+/// The earliest instant a report or uptime may look at: far enough back
+/// for any history, and far from the calendar's ends, where date arithmetic
+/// would overflow.
+pub const EARLIEST: DateTime<Utc> = DateTime::from_timestamp_nanos(946_684_800_000_000_000);
 
 /// Query string of `GET /api/availability`.
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
@@ -88,6 +92,9 @@ pub fn period(
             .unwrap_or(now)
     });
     let to = to.unwrap_or(now);
+    if from < EARLIEST {
+        return Err("The period starts in 2000 or later.".into());
+    }
     if to - from < SHORTEST {
         return Err("The period ends at least an hour after it starts.".into());
     }
@@ -209,6 +216,9 @@ pub async fn uptime(
     let (_, zone) = language_and_zone(None, params.time_zone.as_deref())?;
     let now = Utc::now();
     let at = params.at.map_or(now, |at| at.min(now));
+    if at < EARLIEST {
+        return Err(ApiError::Invalid("`at` is in 2000 or later.".into()));
+    }
     let mut conn = state.pool.acquire().await?;
     let (reach, _) = reach(&mut conn, &user, params.customer_id).await?;
     let data = load(&mut conn, &reach, uptime::period(at), now).await?;
@@ -307,6 +317,17 @@ mod tests {
             now
         )
         .is_err());
+        // The far past that a signed year in RFC 3339 can name.
+        let ancient: DateTime<Utc> = "-262143-01-01T00:00:00Z".parse().unwrap();
+        assert!(period(Some(ancient), Some(ancient + TimeDelta::days(1)), now).is_err());
+        assert!(period(Some(EARLIEST - TimeDelta::seconds(1)), None, now).is_err());
+        assert!(period(Some(EARLIEST), Some(EARLIEST + TimeDelta::days(31)), now).is_ok());
+        assert_eq!(
+            EARLIEST,
+            DateTime::parse_from_rfc3339("2000-01-01T00:00:00Z")
+                .unwrap()
+                .to_utc()
+        );
     }
 
     #[test]

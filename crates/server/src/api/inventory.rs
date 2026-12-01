@@ -18,7 +18,6 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::access::authorize;
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::sensors::parse_id;
 use super::servers::{decode_cursor, encode_cursor, page_limit};
@@ -309,16 +308,12 @@ pub async fn set_warranty(
             updated_at,
         })
     };
-    let actor = user.id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "server.warranty",
-            target: Some(("server", &id.to_string())),
-            details: json!({ "ends_on": warranty.ends_on, "note": warranty.note }),
-        },
+        &user,
+        "server.warranty",
+        ("server", &id.to_string()),
+        json!({ "ends_on": warranty.ends_on, "note": warranty.note }),
     )
     .await?;
     tx.commit().await?;

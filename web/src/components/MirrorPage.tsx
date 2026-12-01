@@ -20,10 +20,11 @@ import { Button, ButtonLink } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { Missing } from "./ui/Missing";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, EmptyState, ErrorState, LoadingBlock, NoPermission, NotFound, PageHeader, StaleBanner } from "./ui/PageState";
+import { Banner, EmptyState, NoPermission, NotFound, PageHeader, StaleBanner } from "./ui/PageState";
 import { StatTiles } from "./ui/StatTiles";
 import { Label, StatusLabel, statusWord } from "./ui/StatusLabel";
 import type { Tone } from "./ui/tone";
+import { LoadState } from "./LoadState";
 
 const SNAPSHOT_TONES: Record<MirrorSnapshot["state"], Tone> = {
   creating: "info",
@@ -82,7 +83,7 @@ export function MirrorPage({ id }: { id: string | null }) {
 
   if (!valid || (error instanceof ApiError && error.status === 404)) return data?.deleting_at ? removed() : notFound();
   if (!data || !updatedAt) {
-    return error ? <ErrorState what={t("mirrors.theMirror")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />;
+    return <LoadState what={t("mirrors.theMirror")} error={error} onRetry={refresh} />;
   }
 
   const mirror = data;
@@ -408,7 +409,7 @@ function Runs({
 }
 
 /** The tools' output, plain text, scrolling, with a "Wrap lines" toggle. */
-export function RunLog({ output }: { output: string }) {
+function RunLog({ output }: { output: string }) {
   const [wrap, setWrap] = useState(false);
   if (!output) return <span className={styles.dim}>{t("mirrors.noOutput")}</span>;
   return (

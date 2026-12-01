@@ -3,14 +3,14 @@
 //! connection allow, the one-time token and the audit entries. Ignored
 //! without `DATABASE_URL`.
 
+mod api_support;
+
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use std::sync::Arc;
 
-use monitorflow_common::redact::Secret;
 use monitorflow_common::tls::PeerRole;
-use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users::{self, GrantScope};
+use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
 use monitorflow_server::ca::{CaOptions, CertificateAuthority};
 use monitorflow_server::grpc::{Counters, PeerInfo, Registry};
@@ -19,8 +19,6 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
-
-const PASSWORD: &str = "correct horse battery";
 
 macro_rules! db_tests {
     ($($item:item)*) => {
@@ -101,23 +99,7 @@ impl Harness {
     ) -> (StatusCode, Value) {
         let state = ApiState::new(self.pool.clone(), self.registry.clone(), settings)
             .with_remote(self.hub.clone());
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(CSRF_HEADER, "1")
-            .header("content-type", "application/json")
-            .header("cookie", cookie)
-            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-            .unwrap();
-        let response = api::router(state).oneshot(request).await.unwrap();
-        let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), 1 << 22)
-            .await
-            .unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        api_support::send_to(state, method, uri, cookie, body).await
     }
 
     /// A GET whose answer is not JSON: its status, content type and bytes.
@@ -147,36 +129,7 @@ impl Harness {
     }
 
     async fn login(&self, name: &str, role: Role, scope: GrantScope) -> String {
-        users::create_user_with(
-            &self.pool,
-            name,
-            &Secret::new(PASSWORD),
-            role,
-            scope,
-            "test",
-        )
-        .await
-        .unwrap();
-        let state = ApiState::new(
-            self.pool.clone(),
-            Registry::default(),
-            ApiSettings::default(),
-        );
-        let body = json!({ "username": name, "password": PASSWORD }).to_string();
-        let request = Request::post("/api/auth/login")
-            .header(CSRF_HEADER, "1")
-            .header("content-type", "application/json")
-            .body(Body::from(body))
-            .unwrap();
-        let response = api::router(state).oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        response.headers()["set-cookie"]
-            .to_str()
-            .unwrap()
-            .split(';')
-            .next()
-            .unwrap()
-            .to_owned()
+        api_support::login(&self.pool, name, role, scope).await
     }
 }
 

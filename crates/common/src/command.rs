@@ -136,20 +136,21 @@ pub fn signed_bytes(command: &Command) -> Vec<u8> {
 /// Checks the signature of `command` against the public key of any of
 /// `ca_certs`. Certificates that do not parse are skipped.
 pub fn verify(command: &Command, ca_certs: &[CertificateDer<'_>]) -> Result<(), SignatureError> {
-    if command.signature.is_empty() {
-        return Err(SignatureError::Missing);
-    }
     verify_signed(&signed_bytes(command), &command.signature, ca_certs)
 }
 
 /// Checks `signature` of `message` against the public key of any of
-/// `ca_certs`, as the command key signs. Certificates that do not parse
-/// are skipped.
+/// `ca_certs`, as the command key signs; an empty one is
+/// [`SignatureError::Missing`]. Certificates that do not parse are
+/// skipped.
 pub fn verify_signed(
     message: &[u8],
     signature: &[u8],
     ca_certs: &[CertificateDer<'_>],
 ) -> Result<(), SignatureError> {
+    if signature.is_empty() {
+        return Err(SignatureError::Missing);
+    }
     let valid = ca_certs.iter().any(|der| {
         let Ok((_, cert)) = x509_parser::parse_x509_certificate(der) else {
             return false;

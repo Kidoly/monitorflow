@@ -16,9 +16,8 @@ use sqlx::PgExecutor;
 use uuid::Uuid;
 
 use crate::notify::send::{
-    error_body, http_client, public_http_client, refuse_private_address_in, request_error,
-    signature, webhook_refusal, SendError, DELIVERY_HEADER, EVENT_HEADER, SIGNATURE_HEADER,
-    TIMESTAMP_HEADER,
+    http_client, post_signed, public_http_client, refuse_private_address_in, SendError,
+    DELIVERY_HEADER, EVENT_HEADER,
 };
 use crate::notify::Coverage;
 
@@ -310,35 +309,20 @@ impl Clients {
             message: message.clone(),
         })?;
         let body = serde_json::to_vec(&payload(event, web_url)).unwrap_or_default();
-        let timestamp = Utc::now().timestamp();
-        let mut request = http
-            .post(&endpoint.url)
-            .header("content-type", "application/json")
-            .header(EVENT_HEADER, &event.event)
-            .header(DELIVERY_HEADER, event.id.to_string())
-            .header(TIMESTAMP_HEADER, timestamp.to_string())
-            .header(
-                SIGNATURE_HEADER,
-                signature(secret.expose(), timestamp, &body),
-            );
+        let delivery = event.id.to_string();
+        let mut headers = vec![
+            (EVENT_HEADER, event.event.as_str()),
+            (DELIVERY_HEADER, delivery.as_str()),
+        ];
         if replay {
-            request = request.header(REPLAY_HEADER, "1");
+            headers.push((REPLAY_HEADER, "1"));
         }
-        let host = host(&endpoint.url);
-        let response = request
-            .body(body)
-            .send()
+        post_signed(http, &endpoint.url, &headers, Some(secret), body)
             .await
-            .map_err(|error| request_error(&host, error))?;
-        let status = response.status();
-        if status.is_success() {
-            return Ok(status.as_u16());
-        }
-        let text = error_body(response).await;
-        Err(Failure {
-            status: Some(status.as_u16()),
-            message: webhook_refusal(&endpoint.url, status, &text).message,
-        })
+            .map_err(|refused| Failure {
+                status: refused.status,
+                message: refused.error.message,
+            })
     }
 }
 

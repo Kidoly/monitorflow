@@ -11,8 +11,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::access::authorize;
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
+use super::notifications::audit_by;
 use super::sensors::{body, parse_id};
 use super::{ApiError, ApiState};
 
@@ -105,17 +105,13 @@ async fn set(
         .bind(request.enabled)
         .execute(&mut *tx)
         .await?;
-    let actor = user.id.to_string();
     let action = format!("{}.offline_alerts", owner.kind());
-    audit::record(
+    audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: &action,
-            target: Some((owner.kind(), &id.to_string())),
-            details: json!({ "enabled": request.enabled }),
-        },
+        &user,
+        &action,
+        (owner.kind(), &id.to_string()),
+        json!({ "enabled": request.enabled }),
     )
     .await?;
     tx.commit().await?;

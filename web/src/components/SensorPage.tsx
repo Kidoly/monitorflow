@@ -49,6 +49,7 @@ import type { Tone } from "@/components/ui/tone";
 import { sensorSiblings, serverSiblings } from "./breadcrumbSiblings";
 import { SensorConfiguration } from "./SensorConfiguration";
 import styles from "./DetailPages.module.css";
+import { saveFile } from "./saveFile";
 
 /** A metric name without the prefix, as in `?sensor=disk_used_ratio`. */
 const SENSOR = /^[a-z0-9_]{1,200}$/;
@@ -441,10 +442,5 @@ function SensorIncidents({ incidents, now, format }: { incidents: Incident[]; no
 
 function download(title: string, hostname: string, series: MetricSeries[]) {
   const csv = seriesCsv(series.map((s) => ({ label: s.labels.instance || title, points: s.points })));
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${hostname}-${title.replace(/[^\w.-]+/g, "_")}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  saveFile(new Blob([csv], { type: "text/csv" }), `${hostname}-${title.replace(/[^\w.-]+/g, "_")}.csv`);
 }

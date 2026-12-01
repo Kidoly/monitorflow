@@ -9,13 +9,15 @@
 //! from the API has users' media, and media types nobody uses are left
 //! out; an export has none, so recipients are missing.
 
+use std::collections::{HashMap, HashSet};
+
 use monitorflow_common::redact::Secret;
 
 use crate::args;
 use crate::model::{Channel, Fidelity, Inventory, Origin, Smtp, Target, Unmovable};
 use crate::notes::Note;
 
-use super::config::{Config, MediaKind, MediaType};
+use super::config::{Config, MediaKind, MediaType, UserMedia};
 use super::macros::Macros;
 
 const SENDTO: &str = "{ALERT.SENDTO}";
@@ -23,11 +25,18 @@ const SENDTO: &str = "{ALERT.SENDTO}";
 /// Channels of `config` into `out`; `globals` resolves global macros in
 /// parameters.
 pub fn channels(config: &Config, globals: &Macros, out: &mut Inventory) {
+    // Users' media by media type, in order.
+    let mut by_type: HashMap<&str, Vec<&UserMedia>> = HashMap::new();
+    for m in config.user_media.iter().flatten().filter(|m| m.enabled) {
+        by_type.entry(m.media_type.as_str()).or_default().push(m);
+    }
     for media in &config.media_types {
         // Who receives it: `None` when the source cannot say.
-        let recipients: Option<Vec<(String, String)>> = config.user_media.as_ref().map(|all| {
-            all.iter()
-                .filter(|m| m.enabled && m.media_type == media.name)
+        let recipients: Option<Vec<(String, String)>> = config.user_media.as_ref().map(|_| {
+            by_type
+                .get(media.name.as_str())
+                .into_iter()
+                .flatten()
                 .flat_map(|m| {
                     m.sendto
                         .iter()
@@ -172,12 +181,11 @@ fn webhook(
         let Some(recipients) = recipients else {
             return unmovable(out, Note::plain("zabbix_no_recipients"));
         };
-        let mut seen: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
         for (user, to) in recipients {
-            if seen.contains(&to) {
+            if !seen.insert(to.clone()) {
                 continue;
             }
-            seen.push(to.clone());
             let origin = Origin::new("user_media", format!("{} ({user})", media.name));
             if !to.starts_with("http://") && !to.starts_with("https://") {
                 out.unmovable.push(Unmovable {

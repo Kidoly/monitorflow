@@ -227,6 +227,16 @@ impl CurrentUser {
     }
 }
 
+/// 403 unless the user administers everything: a global administrator
+/// grant, or a key reaching everything with administrator access.
+pub(super) fn require_global_admin(user: &CurrentUser) -> Result<(), ApiError> {
+    if user.administered_customers() == Scope::All {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden)
+    }
+}
+
 /// The site `site` if the user may read it (and change it, with
 /// `modify`). A user without any role gets 403; a missing or unreadable
 /// site 404, so the API does not reveal which IDs exist; a readable one

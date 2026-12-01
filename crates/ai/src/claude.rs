@@ -14,11 +14,13 @@ use async_trait::async_trait;
 use monitorflow_common::config::{AiConfig, DEFAULT_AI_MODEL};
 use monitorflow_common::redact::Secret;
 use reqwest::header::HeaderValue;
+use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub use crate::answer::{PROPOSE_TOOL, STOP_TOOL};
 use crate::http::{self, Retries};
+use crate::openai::{ensure_reachable_safely, parse_base_url};
 use crate::{answer, AiError, AiProvider, Step, StepRequest};
 
 #[cfg(test)]
@@ -99,7 +101,9 @@ pub struct ClaudeOptions {
     pub max_retries: u32,
     /// First backoff without `retry-after`, doubled at each attempt.
     pub retry_base_delay: Duration,
-    /// Tests point this at a local server.
+    /// Tests point this at a local server. Checked like the address of an
+    /// OpenAI-compatible server: no credentials, and plain HTTP only to a
+    /// private address (ADR-0096).
     pub base_url: String,
 }
 
@@ -131,6 +135,7 @@ impl ClaudeOptions {
 #[derive(Debug)]
 pub struct ClaudeProvider {
     client: reqwest::Client,
+    base: Url,
     url: String,
     api_key: HeaderValue,
     options: ClaudeOptions,
@@ -141,9 +146,11 @@ impl ClaudeProvider {
         let mut api_key = HeaderValue::from_str(options.api_key.expose())
             .map_err(|_| AiError::InvalidApiKey("not a valid HTTP header value"))?;
         api_key.set_sensitive(true);
+        let base = parse_base_url(&options.base_url)?;
         Ok(Self {
-            client: http::client(options.request_timeout, false)?,
-            url: format!("{}/v1/messages", options.base_url.trim_end_matches('/')),
+            client: http::client(options.request_timeout, base.scheme() == "http")?,
+            url: format!("{}/v1/messages", base.as_str().trim_end_matches('/')),
+            base,
             api_key,
             options,
         })
@@ -166,9 +173,16 @@ impl ClaudeProvider {
             "max_tokens": 1,
             "messages": [{"role": "user", "content": "ping"}],
         });
-        let request = self.request(body.to_string().into_bytes());
-        match tokio::time::timeout(CHECK_TIMEOUT, http::send(request)).await {
-            Ok(result) => result.map(drop).map_err(|(error, _)| error),
+        let attempt = async {
+            ensure_reachable_safely(&self.base).await?;
+            let request = self.request(body.to_string().into_bytes());
+            http::send(request)
+                .await
+                .map(drop)
+                .map_err(|(error, _)| error)
+        };
+        match tokio::time::timeout(CHECK_TIMEOUT, attempt).await {
+            Ok(result) => result,
             Err(_) => Err(AiError::Transport("no answer within 30 seconds".into())),
         }
     }
@@ -201,6 +215,7 @@ impl AiProvider for ClaudeProvider {
             max: self.options.max_retries,
             base_delay: self.options.retry_base_delay,
         };
+        ensure_reachable_safely(&self.base).await?;
         let answer = http::post(retries, || self.request(body.clone())).await?;
         parse_response(&answer)
     }
@@ -303,20 +318,7 @@ fn build_request(model: &str, max_tokens: u32, request: &StepRequest) -> Value {
         last["cache_control"] = json!({"type": "ephemeral"});
     }
     if !request.history.is_empty() {
-        let steps: Vec<Value> = request
-            .history
-            .iter()
-            .enumerate()
-            .map(|(i, ex)| {
-                json!({
-                    "step": i + 1,
-                    "diagnosis": ex.diagnosis,
-                    "proposed_command": ex.proposal.command,
-                    "reasoning": ex.proposal.reasoning,
-                    "outcome": ex.outcome,
-                })
-            })
-            .collect();
+        let steps = answer::earlier_steps(&request.history);
         let steps = serde_json::to_string_pretty(&steps).expect("a JSON value serializes");
         content.push(document("Earlier steps of this incident (JSON)", &steps));
     }

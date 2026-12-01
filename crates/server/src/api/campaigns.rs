@@ -669,9 +669,7 @@ pub async fn update(
     Path(id): Path<String>,
     request: Result<Json<CreateRequest>, JsonRejection>,
 ) -> Result<Json<CampaignDetail>, ApiError> {
-    let id = parse_id(&id)?;
-    let customer = customer_of(&state, &user, id).await?;
-    authorize_customer(&user, customer, true)?;
+    let id = authorized(&state, &user, &id, true).await?;
     let request = body(request)?;
     let new = new_campaign(&state, &user, request, Some(id)).await?;
     check_rollback(&state, &user, &new).await?;
@@ -695,9 +693,7 @@ pub async fn delete(
     user: CurrentUser,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let id = parse_id(&id)?;
-    let customer = customer_of(&state, &user, id).await?;
-    authorize_customer(&user, customer, true)?;
+    let id = authorized(&state, &user, &id, true).await?;
     let actor = user.id.to_string();
     CampaignStore::new(state.pool.clone())
         .delete(id, ("user", &actor))
@@ -737,9 +733,7 @@ pub async fn relaunch(
     Path(id): Path<String>,
     request: Result<Json<RelaunchRequest>, JsonRejection>,
 ) -> Result<Json<CampaignDetail>, ApiError> {
-    let id = parse_id(&id)?;
-    let customer = customer_of(&state, &user, id).await?;
-    authorize_customer(&user, customer, true)?;
+    let id = authorized(&state, &user, &id, true).await?;
     let RelaunchRequest { servers } = body(request)?;
     let actor = user.id.to_string();
     CampaignStore::new(state.pool.clone())
@@ -786,9 +780,7 @@ pub async fn runs(
     user: CurrentUser,
     Path(id): Path<String>,
 ) -> Result<Json<RunList>, ApiError> {
-    let id = parse_id(&id)?;
-    let customer = customer_of(&state, &user, id).await?;
-    authorize_customer(&user, customer, false)?;
+    let id = authorized(&state, &user, &id, false).await?;
     let mut runs = Vec::new();
     for run in query::runs(&state.pool, id).await? {
         let (waves, counts, targets) = query::run_detail(&state.pool, id, run.number).await?;
@@ -835,9 +827,7 @@ pub async fn detail(
     user: CurrentUser,
     Path(id): Path<String>,
 ) -> Result<Json<CampaignDetail>, ApiError> {
-    let id = parse_id(&id)?;
-    let customer = customer_of(&state, &user, id).await?;
-    authorize_customer(&user, customer, false)?;
+    let id = authorized(&state, &user, &id, false).await?;
     Ok(Json(detail_of(&state, id).await?))
 }
 
@@ -854,15 +844,27 @@ async fn customer_of(state: &ApiState, user: &CurrentUser, id: Uuid) -> Result<U
         .ok_or(ApiError::NotFound)
 }
 
+/// The campaign `id` once `user` may read it, or with `admin` change it:
+/// 404 for an unknown or unseen one, 403 as [`authorize_customer`] says.
+async fn authorized(
+    state: &ApiState,
+    user: &CurrentUser,
+    id: &str,
+    admin: bool,
+) -> Result<Uuid, ApiError> {
+    let id = parse_id(id)?;
+    let customer = customer_of(state, user, id).await?;
+    authorize_customer(user, customer, admin)?;
+    Ok(id)
+}
+
 async fn act(
     state: ApiState,
     user: CurrentUser,
     id: &str,
     action: Action,
 ) -> Result<Json<CampaignDetail>, ApiError> {
-    let id = parse_id(id)?;
-    let customer = customer_of(&state, &user, id).await?;
-    authorize_customer(&user, customer, true)?;
+    let id = authorized(&state, &user, id, true).await?;
     let actor = user.id.to_string();
     let row = CampaignStore::new(state.pool.clone())
         .act(id, action, ("user", &actor))

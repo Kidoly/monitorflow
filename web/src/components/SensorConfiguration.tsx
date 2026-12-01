@@ -56,7 +56,7 @@ import { IntervalSelect } from "./IntervalSelect";
 import { ConditionFields, KindFields, KindSelect, RulePreview } from "./RuleEditor";
 
 /** What the sensor page read, for its Configuration card; null where it could not be read. */
-export interface ConfigurationData {
+interface ConfigurationData {
   server: ServerDetail;
   config: EffectiveSensors | null;
   rows: SensorConfigEntry[] | null;

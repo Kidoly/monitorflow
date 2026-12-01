@@ -5,7 +5,7 @@ use monitorflow_common::proto::v1::revocation_service_server::{
     RevocationService, RevocationServiceServer,
 };
 use monitorflow_common::proto::v1::{GetCrlRequest, GetCrlResponse};
-use monitorflow_common::tls::{self, PeerRole};
+use monitorflow_common::tls;
 use tokio::sync::watch;
 use tonic::{Request, Response, Status};
 
@@ -33,16 +33,6 @@ impl RevocationService for CrlService {
         &self,
         request: Request<GetCrlRequest>,
     ) -> Result<Response<GetCrlResponse>, Status> {
-        let peer = tls::peer_identity(&request)?;
-        if peer.role() != PeerRole::Relay {
-            tracing::info!(%peer, "CRL request refused: not a relay");
-            return Err(Status::permission_denied("only relays may fetch the CRL"));
-        }
-        let crl_ders: Vec<Vec<u8>> = self.crl.borrow().iter().map(|crl| crl.to_vec()).collect();
-        tracing::debug!(%peer, crls = crl_ders.len(), "CRL sent");
-        Ok(Response::new(tls::crl_response(
-            crl_ders,
-            request.get_ref().reads_crl_ders,
-        )))
+        tls::answer_get_crl(&request, &self.crl.borrow())
     }
 }

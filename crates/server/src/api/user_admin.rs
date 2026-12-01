@@ -22,8 +22,8 @@ use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::access::Scope;
-use super::audit::{self, Event};
+use super::access::require_global_admin;
+use super::audit;
 use super::auth::{self, CurrentUser, Me};
 use super::one_time::OneTimeToken;
 use super::sensors::{body, parse_id};
@@ -116,14 +116,6 @@ pub struct InviteRequest {
 #[serde(deny_unknown_fields)]
 pub struct DisabledRequest {
     pub disabled: bool,
-}
-
-fn require_global_admin(user: &CurrentUser) -> Result<(), ApiError> {
-    if user.administered_customers() == Scope::All {
-        Ok(())
-    } else {
-        Err(ApiError::Forbidden)
-    }
 }
 
 type Row = (
@@ -290,19 +282,8 @@ async fn record(
     target: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = actor.id.to_string();
     let target = target.to_string();
-    audit::record(
-        tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("user", &target)),
-            details,
-        },
-    )
-    .await
+    audit::by_user(tx, actor.id, action, Some(("user", &target)), details).await
 }
 
 /// The grant's scope, checking that its customer or site exists.
@@ -310,22 +291,7 @@ async fn scope_of(db: &mut PgConnection, grant: &GrantRequest) -> Result<GrantSc
     let scope = GrantScope::from_columns(grant.customer_id, grant.site_id).ok_or_else(|| {
         ApiError::Invalid("a role applies to a customer or a site, not both".into())
     })?;
-    let exists: bool = match scope {
-        GrantScope::Global => true,
-        GrantScope::Customer(id) => {
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)")
-                .bind(id)
-                .fetch_one(&mut *db)
-                .await?
-        }
-        GrantScope::Site(id) => {
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sites WHERE id = $1)")
-                .bind(id)
-                .fetch_one(&mut *db)
-                .await?
-        }
-    };
-    if !exists {
+    if !scope.exists(&mut *db).await? {
         return Err(ApiError::Invalid(
             "this customer or site does not exist".into(),
         ));
@@ -557,20 +523,7 @@ pub async fn grant(
     )
     .await?;
     let scope = scope_of(&mut tx, &request).await?;
-    let (customer_id, site_id) = scope.columns();
-    let added = sqlx::query(
-        "INSERT INTO user_roles (user_id, role, customer_id, site_id) VALUES ($1, $2, $3, $4)
-         ON CONFLICT ON CONSTRAINT user_roles_key DO NOTHING",
-    )
-    .bind(view.id)
-    .bind(request.role.as_str())
-    .bind(customer_id)
-    .bind(site_id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        == 1;
-    if added {
+    if users::insert_grant(&mut tx, view.id, request.role, scope).await? {
         record(
             &mut tx,
             &user,
@@ -743,22 +696,11 @@ pub async fn use_link(
         .execute(&mut *tx)
         .await?;
     let session = session::create(&mut *tx, id, &state.settings).await?;
-    let actor = id.to_string();
     for (action, details) in [
         ("user.password_set", json!({ "via": "link" })),
         ("auth.login", json!({ "via": "link" })),
     ] {
-        audit::record(
-            &mut *tx,
-            Event {
-                actor_kind: "user",
-                actor_id: &actor,
-                action,
-                target: None,
-                details,
-            },
-        )
-        .await?;
+        audit::by_user(&mut *tx, id, action, None, details).await?;
     }
     tx.commit().await?;
     tracing::info!(user = %id, "password set from a link");

@@ -524,3 +524,17 @@ async fn the_helper_runs_the_os_then_third_party_managers() {
     assert_eq!(outcome.exit_code(), 1);
     assert!(outcome.notes.is_empty(), "nothing after a failure");
 }
+
+/// The root helper's package managers run from `/`, never from where the
+/// agent's user called sudo: dnf would read `name.rpm` as a file there.
+#[cfg(unix)]
+#[tokio::test]
+async fn package_managers_run_from_the_root_directory() {
+    // Tests run from the crate's directory.
+    assert_ne!(std::env::current_dir().unwrap(), Path::new("/"));
+    let dir = TempDir::new().unwrap();
+    let pwd = dir.path().join("pwd");
+    write_executable(&pwd, "#!/bin/sh\npwd -P\n", 0o755);
+    let run = Tools::default().direct(&[], &pwd, &[]).await.unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "/\n");
+}

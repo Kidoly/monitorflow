@@ -289,15 +289,42 @@ async fn post_webhook(
     message: &Message,
 ) -> Result<(), SendError> {
     let body = serde_json::to_vec(&message.payload).unwrap_or_default();
+    let headers: Vec<(&str, &str)> = [(EVENT_HEADER, "event"), (DELIVERY_HEADER, "id")]
+        .into_iter()
+        .filter_map(|(header, field)| Some((header, message.payload.get(field)?.as_str()?)))
+        .collect();
+    post_signed(http, &webhook.url, &headers, secret, body)
+        .await
+        .map(drop)
+        .map_err(|refused| refused.error)
+}
+
+/// Why [`post_signed`] failed: the answer's status when there was one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Refused {
+    pub status: Option<u16>,
+    pub error: SendError,
+}
+
+/// Posts `body`, JSON, to `url` with `headers`, the timestamp and, with a
+/// `secret`, the signature (ADR-0060): what webhook channels and
+/// integration endpoints (ADR-0102) send. `http` follows no redirect, and
+/// the URL, whose path may be a token, never appears in the error. The
+/// answer's status when 2xx.
+pub(crate) async fn post_signed(
+    http: &reqwest::Client,
+    url: &str,
+    headers: &[(&str, &str)],
+    secret: Option<&Secret>,
+    body: Vec<u8>,
+) -> Result<u16, Refused> {
     let timestamp = chrono::Utc::now().timestamp();
     let mut request = http
-        .post(&webhook.url)
+        .post(url)
         .header("content-type", "application/json")
         .header(TIMESTAMP_HEADER, timestamp.to_string());
-    for (header, field) in [(EVENT_HEADER, "event"), (DELIVERY_HEADER, "id")] {
-        if let Some(value) = message.payload.get(field).and_then(|v| v.as_str()) {
-            request = request.header(header, value);
-        }
+    for &(header, value) in headers {
+        request = request.header(header, value);
     }
     if let Some(secret) = secret {
         request = request.header(
@@ -305,18 +332,20 @@ async fn post_webhook(
             signature(secret.expose(), timestamp, &body),
         );
     }
-    let host = crate::integrations::host(&webhook.url);
-    let response = request
-        .body(body)
-        .send()
-        .await
-        .map_err(|error| request_error(&host, error))?;
+    let host = crate::integrations::host(url);
+    let response = request.body(body).send().await.map_err(|error| Refused {
+        status: None,
+        error: request_error(&host, error),
+    })?;
     let status = response.status();
     if status.is_success() {
-        return Ok(());
+        return Ok(status.as_u16());
     }
     let text = error_body(response).await;
-    Err(webhook_refusal(&webhook.url, status, &text))
+    Err(Refused {
+        status: Some(status.as_u16()),
+        error: webhook_refusal(url, status, &text),
+    })
 }
 
 /// A webhook's refusal in plain words, without what its URL holds should

@@ -4,7 +4,6 @@ import { type FormEvent, useCallback, useId, useState } from "react";
 
 import { t } from "@/i18n";
 import {
-  ApiError,
   type GroupMapping,
   type IdentityProvider,
   type IdentityProviderKind,
@@ -23,12 +22,15 @@ import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
 import styles from "./AdminPages.module.css";
-import { describeGrant } from "./UsersAdmin";
+import { loadPlaces } from "./adminParts";
+import { apiMessage } from "./apiMessage";
+import { ScopeSelect, describeGrant, scopeOption } from "./UsersAdmin";
 import { Button, fieldClass } from "./ui/Button";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader } from "./ui/PageState";
+import { Banner, NoPermission, PageHeader } from "./ui/PageState";
 import { CopyButton } from "./ui/SecretField";
 import { Label } from "./ui/StatusLabel";
+import { LoadState } from "./LoadState";
 
 /** `/settings/sign-in/`: global administrators only, like the API (ADR-0145). */
 export function SignInSettingsPage() {
@@ -90,7 +92,7 @@ function SignIn() {
     return (
       <div className={styles.page}>
         {header}
-        {error ? <ErrorState what={t("signIn.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
+        <LoadState what={t("signIn.what")} error={error} onRetry={refresh} />
       </div>
     );
   }
@@ -127,7 +129,7 @@ function SignIn() {
           onCancel={() => setEditing(null)}
         />
       )}
-      {editing?.provider && current && <GroupsEditor key={current.id} provider={current} onSaved={refresh} />}
+      {editing?.provider && current && <GroupsEditor key={`groups-${current.id}`} provider={current} onSaved={refresh} />}
       {!editing && (
         <div className={styles.buttons}>
           <Button variant="k" onClick={() => setEditing({ kind: "oidc", provider: null })}>
@@ -235,7 +237,7 @@ function ProviderForm({
     } catch (e) {
       setTest({
         ok: false,
-        error: e instanceof ApiError && e.status === 400 ? e.message : describeError(e),
+        error: apiMessage(e, 400),
         oidc: null,
         ldap: null,
         roles: [],
@@ -252,10 +254,12 @@ function ProviderForm({
         ? await api.updateIdentityProvider(provider.id, body)
         : await api.createIdentityProvider(body);
       setSecret("");
+      // The person tried was only for the test: their password is not kept once the directory is saved.
+      setPerson((p) => ({ ...p, password: "" }));
       setSaved(true);
       onSaved(result);
     } catch (e) {
-      setError(e instanceof ApiError && (e.status === 400 || e.status === 409) ? e.message : describeError(e));
+      setError(apiMessage(e, 400, 409));
     }
     setBusy(false);
   }
@@ -637,11 +641,7 @@ function GroupsEditor({ provider, onSaved }: { provider: IdentityProvider; onSav
   const titleId = useId();
   const multiCustomer = useMultiCustomer();
   const namesFetcher = useCallback(
-    async (signal: AbortSignal) => {
-      if (!multiCustomer) return null;
-      const [{ customers }, { sites }] = await Promise.all([api.customers(signal), api.sites(signal)]);
-      return { customers, sites };
-    },
+    async (signal: AbortSignal) => (multiCustomer ? loadPlaces(signal) : null),
     [multiCustomer],
   );
   const { data: names } = usePolledData(namesFetcher);
@@ -669,13 +669,11 @@ function GroupsEditor({ provider, onSaved }: { provider: IdentityProvider; onSav
       setSaved(true);
       onSaved();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 400 ? err.message : describeError(err));
+      setError(apiMessage(err, 400));
     }
     setBusy(false);
   }
 
-  const scopeValue = (row: GroupMapping) =>
-    row.site_id ? `s:${row.site_id}` : row.customer_id ? `c:${row.customer_id}` : "";
   const scopeOf = (value: string): Pick<GroupMapping, "customer_id" | "site_id"> =>
     value.startsWith("c:")
       ? { customer_id: value.slice(2), site_id: null }
@@ -714,28 +712,13 @@ function GroupsEditor({ provider, onSaved }: { provider: IdentityProvider; onSav
           </label>
           {/* A single company has one place: no customer or site to pick (ADR-0104). */}
           {multiCustomer && (
-            <label className={styles.field}>
-              {t("signIn.where")}
-              <select
-                className={fieldClass}
-                value={scopeValue(row)}
-                onChange={(e) => edit(index, scopeOf(e.target.value))}
-              >
-                <option value="">{t("signIn.everything")}</option>
-                {names?.customers.map((customer) => (
-                  <optgroup key={customer.id} label={customer.name}>
-                    <option value={`c:${customer.id}`}>{t("users.allOf", { name: customer.name })}</option>
-                    {names.sites
-                      .filter((site) => site.customer_id === customer.id)
-                      .map((site) => (
-                        <option key={site.id} value={`s:${site.id}`}>
-                          {t("users.siteOption", { name: site.name })}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
+            <ScopeSelect
+              label={t("signIn.where")}
+              names={names ?? { customers: [], sites: [] }}
+              value={scopeOption(row)}
+              onChange={(value) => edit(index, scopeOf(value))}
+              everything={t("signIn.everything")}
+            />
           )}
           <div className={styles.field}>
             <span aria-hidden="true">&nbsp;</span>

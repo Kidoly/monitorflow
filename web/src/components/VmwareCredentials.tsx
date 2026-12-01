@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 
 import { t } from "@/i18n";
 import {
@@ -15,6 +15,7 @@ import { Button, fieldClass } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
 
 import styles from "./AdminPages.module.css";
+import { CredentialsForm } from "./CredentialsForm";
 
 /** New credentials: port 443. */
 export const NEW_VMWARE: VmwareCredentialsRequest = { port: 443 };
@@ -218,29 +219,23 @@ export function EditVmware({
     stored ? { port: stored.port, user: stored.user } : NEW_VMWARE,
   );
   const [tested, setTested] = useState<VmwareTested | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const keep = stored !== null;
   // What the probe will trust: the fingerprint chosen here, else the stored one.
   const effective = { ...value, fingerprint: value.fingerprint ?? stored?.fingerprint ?? undefined };
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const found = vmwareProblem(value, keep) ?? (needsTrust(tested, effective) ? t("virtualization.vmware.needTrust") : null);
-    if (found) return setProblem(found);
-    setBusy(true);
-    setProblem(null);
-    try {
-      await api.setDeviceVmware(server.id, vmwareRequest(value));
-      onSaved();
-    } catch (e) {
-      setProblem(t("virtualization.vmware.failed", { error: describeError(e) }));
-      setBusy(false);
-    }
-  }
-
   return (
-    <form className={styles.panel} onSubmit={(e) => void submit(e)} aria-label={t("virtualization.vmware.title")} noValidate>
+    <CredentialsForm
+      label={t("virtualization.vmware.title")}
+      problem={() =>
+        vmwareProblem(value, keep) ?? (needsTrust(tested, effective) ? t("virtualization.vmware.needTrust") : null)
+      }
+      save={() => api.setDeviceVmware(server.id, vmwareRequest(value))}
+      failed={(error) => t("virtualization.vmware.failed", { error })}
+      saveLabel={t("virtualization.vmware.save")}
+      savingLabel={t("virtualization.vmware.saving")}
+      cancelLabel={t("virtualization.vmware.cancel")}
+      onClose={onClose}
+      onSaved={onSaved}
+    >
       <VmwareFields value={value} onChange={setValue} keep={keep} />
       <VmwareTest
         siteId={server.site_id}
@@ -249,19 +244,6 @@ export function EditVmware({
         onTrust={(fingerprint) => setValue({ ...value, fingerprint: fingerprint ?? "" })}
         onTested={setTested}
       />
-      {problem && (
-        <p className={styles.formError} role="alert">
-          {problem}
-        </p>
-      )}
-      <div className={styles.formFoot}>
-        <Button variant="k" type="submit" disabled={busy}>
-          {busy ? t("virtualization.vmware.saving") : t("virtualization.vmware.save")}
-        </Button>
-        <Button onClick={onClose} disabled={busy}>
-          {t("virtualization.vmware.cancel")}
-        </Button>
-      </div>
-    </form>
+    </CredentialsForm>
   );
 }

@@ -1149,7 +1149,9 @@ impl LoadConfig for RelayConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// `Debug` hides the passwords a URL may carry: the server logs its
+/// configuration at start.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServerConfig {
     /// gRPC listener for agents and relays.
@@ -1320,6 +1322,111 @@ pub fn valid_mirror_url(url: &str) -> bool {
         && !authority.contains('@')
         && !url.contains(['?', '#'])
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+impl fmt::Debug for ServerConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Every field, by name: a new one does not compile until it is
+        // listed here.
+        let Self {
+            grpc_listen_addr,
+            enroll_listen_addr,
+            grpc_public_port,
+            enroll_public_port,
+            api_listen_addr,
+            api_cookie_secure,
+            api_trusted_proxies,
+            api_session_lifetime,
+            api_session_idle_timeout,
+            database_url,
+            database_migrate_url,
+            database_require_restricted_role,
+            victoriametrics_url,
+            victorialogs_url,
+            storage_tls_dir,
+            additional_instance,
+            data_dir,
+            heartbeat_timeout,
+            server_names,
+            web_url,
+            ingest,
+            tls,
+            log,
+            mirror_listen_addr,
+            mirror_dir,
+            mirror_public_url,
+            mirror_default_url,
+            agent_download_url,
+            release_url,
+            server_update_dir,
+            backup_dir,
+            agent_install_source,
+            mirror,
+            ai,
+            proxmox,
+            remediation,
+            auto_update,
+            flows,
+        } = self;
+        f.debug_struct("ServerConfig")
+            .field("grpc_listen_addr", grpc_listen_addr)
+            .field("enroll_listen_addr", enroll_listen_addr)
+            .field("grpc_public_port", grpc_public_port)
+            .field("enroll_public_port", enroll_public_port)
+            .field("api_listen_addr", api_listen_addr)
+            .field("api_cookie_secure", api_cookie_secure)
+            .field("api_trusted_proxies", api_trusted_proxies)
+            .field("api_session_lifetime", api_session_lifetime)
+            .field("api_session_idle_timeout", api_session_idle_timeout)
+            .field("database_url", database_url)
+            .field("database_migrate_url", database_migrate_url)
+            .field(
+                "database_require_restricted_role",
+                database_require_restricted_role,
+            )
+            .field(
+                "victoriametrics_url",
+                &redact_url_password(victoriametrics_url),
+            )
+            .field("victorialogs_url", &redact_url_password(victorialogs_url))
+            .field("storage_tls_dir", storage_tls_dir)
+            .field("additional_instance", additional_instance)
+            .field("data_dir", data_dir)
+            .field("heartbeat_timeout", heartbeat_timeout)
+            .field("server_names", server_names)
+            .field("web_url", &web_url.as_deref().map(redact_url_password))
+            .field("ingest", ingest)
+            .field("tls", tls)
+            .field("log", log)
+            .field("mirror_listen_addr", mirror_listen_addr)
+            .field("mirror_dir", mirror_dir)
+            .field(
+                "mirror_public_url",
+                &mirror_public_url.as_deref().map(redact_url_password),
+            )
+            .field(
+                "mirror_default_url",
+                &mirror_default_url.as_deref().map(redact_url_password),
+            )
+            .field(
+                "agent_download_url",
+                &redact_url_password(agent_download_url),
+            )
+            .field(
+                "release_url",
+                &release_url.as_deref().map(redact_url_password),
+            )
+            .field("server_update_dir", server_update_dir)
+            .field("backup_dir", backup_dir)
+            .field("agent_install_source", agent_install_source)
+            .field("mirror", mirror)
+            .field("ai", ai)
+            .field("proxmox", proxmox)
+            .field("remediation", remediation)
+            .field("auto_update", auto_update)
+            .field("flows", flows)
+            .finish()
+    }
 }
 
 impl Default for ServerConfig {

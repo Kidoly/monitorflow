@@ -395,14 +395,14 @@ pub async fn preview(
     let administered = user.sites_with(Role::Administrator);
     let existing =
         store::existing(&state.pool, &inventory, site, |s| administered.contains(s)).await?;
-    let planned = import::plan_in(
-        &inventory,
-        site,
-        is_global_admin(&user),
-        &existing,
-        now,
-        zone,
-    );
+    let hosts = inventory.hosts.len();
+    let everywhere = is_global_admin(&user);
+    // Seconds of work for a large file: not on the server's runtime.
+    let planned = tokio::task::spawn_blocking(move || {
+        import::plan_in(&inventory, site, everywhere, &existing, now, zone)
+    })
+    .await
+    .map_err(|_| ApiError::Internal("The import stopped unexpectedly: try again.".into()))?;
     let id = store::create(
         &state.pool,
         source_id,
@@ -425,7 +425,7 @@ pub async fn preview(
                 "source": source_id,
                 "site_id": site,
                 "input": shown,
-                "hosts": inventory.hosts.len(),
+                "hosts": hosts,
                 "exact": counts.exact,
                 "approximated": counts.approximated,
                 "not_movable": counts.not_movable,
@@ -524,7 +524,8 @@ pub async fn undo(
     Path(id): Path<String>,
 ) -> Result<Json<RunView>, ApiError> {
     let run = run_for(&state, &user, &id).await?;
-    let (run, outcome) = store::undo(&state.pool, run.id, user.id).await?;
+    let (all, sites) = user.sites_with(Role::Administrator).bind();
+    let (run, outcome) = store::undo(&state.pool, run.id, user.id, all, &sites).await?;
     tracing::info!(user = %user.id, import = %run.id, removed = ?outcome.removed, "import undone");
     Ok(Json(view(&state, run, true).await?))
 }

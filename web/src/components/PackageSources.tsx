@@ -14,10 +14,11 @@ import admin from "./AdminPages.module.css";
 import { Button, ButtonLink } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, ErrorState, LoadingBlock } from "./ui/PageState";
+import { Banner } from "./ui/PageState";
 import { Label } from "./ui/StatusLabel";
 import type { Tone } from "./ui/tone";
 import { UpdateSource, describeUpdateSource } from "./UpdateSource";
+import { LoadState } from "./LoadState";
 
 /** The word for where a server's packages come from. */
 function standing(status: SourcesStatus): [string, Tone] {
@@ -45,11 +46,7 @@ export function PackageSources({ server }: { server: ServerDetail }) {
   const canChange = administersCustomer(me, server.customer_id);
 
   if (!status) {
-    return error ? (
-      <ErrorState what={t("mirrors.sources.what")} error={describeError(error)} onRetry={refresh} />
-    ) : (
-      <LoadingBlock label={t("mirrors.sources.loading")} />
-    );
+    return <LoadState what={t("mirrors.sources.what")} error={error} onRetry={refresh} label={t("mirrors.sources.loading")} />;
   }
   if (server.os_family === "windows") return <UpdateSource source={status.windows_update_source} />;
   const [word, tone] = standing(status);
@@ -193,11 +190,7 @@ export function SiteSources({ site }: { site: Site }) {
   const canChange = administersCustomer(me, site.customer_id);
 
   if (!data) {
-    return error ? (
-      <ErrorState what={t("mirrors.sources.what")} error={describeError(error)} onRetry={refresh} />
-    ) : (
-      <LoadingBlock label={t("mirrors.sources.loading")} />
-    );
+    return <LoadState what={t("mirrors.sources.what")} error={error} onRetry={refresh} label={t("mirrors.sources.loading")} />;
   }
   if (data.servers.length === 0) return null;
   const free = (s: SiteRow) => s.changing_to === null && !s.campaign;

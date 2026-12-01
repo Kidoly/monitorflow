@@ -86,28 +86,44 @@ fn text<'a>(details: &'a Value, path: &[&str]) -> &'a str {
         .unwrap_or_default()
 }
 
+/// `text` in one line that no PSA reads as markup: names and labels come
+/// from machines and people (hostnames, mount points, site names), and a
+/// ticket's details may be shown as HTML. Control characters become
+/// spaces, so a name cannot write a line of its own, and angle brackets
+/// their look-alikes, so it cannot open a tag.
+fn plain(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '<' => '\u{2039}',
+            '>' => '\u{203a}',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect()
+}
+
 /// The ticket's summary and details for an incident event's `details`.
 /// The details end with the incident's id, which a retry searches for.
 pub fn incident_text(details: &Value, web_url: &str) -> IncidentText {
     let id = text(details, &["incident", "id"]);
     let severity = match text(details, &["incident", "severity"]) {
-        "critical" => "Critical",
-        "warning" => "Warning",
-        other => other,
+        "critical" => "Critical".to_owned(),
+        "warning" => "Warning".to_owned(),
+        other => plain(other),
     };
-    let metric = text(details, &["incident", "metric"]);
-    let instance = text(details, &["incident", "instance"]);
+    let metric = plain(text(details, &["incident", "metric"]));
+    let instance = plain(text(details, &["incident", "instance"]));
     let measure = if instance.is_empty() {
-        metric.to_owned()
+        metric
     } else {
         format!("{metric} ({instance})")
     };
     let server = text(details, &["server", "name"]);
-    let place = if server.is_empty() {
+    let place = plain(if server.is_empty() {
         text(details, &["relay", "name"])
     } else {
         server
-    };
+    });
     let mut summary = format!("{severity}: {measure} on {place}");
     if summary.chars().count() > MAX_SUMMARY {
         summary = summary.chars().take(MAX_SUMMARY - 1).collect::<String>() + "…";
@@ -120,11 +136,11 @@ pub fn incident_text(details: &Value, web_url: &str) -> IncidentText {
     if !value.is_null() {
         lines.push(format!("Value: {value}"));
     }
-    let site = text(details, &["site", "name"]);
+    let site = plain(text(details, &["site", "name"]));
     if !site.is_empty() {
         lines.push(format!("Site: {site}"));
     }
-    let opened = text(details, &["incident", "opened_at"]);
+    let opened = plain(text(details, &["incident", "opened_at"]));
     if !opened.is_empty() {
         lines.push(format!("Opened at: {opened}"));
     }
@@ -686,6 +702,35 @@ mod tests {
         assert!(text
             .details
             .ends_with(&format!("MonitorFlow incident: {id}")));
+    }
+
+    #[test]
+    fn names_cannot_add_markup_or_lines_to_a_ticket() {
+        let id = Uuid::nil();
+        let details = json!({
+            "incident": {"id": id, "severity": "critical", "metric": "disk_used_percent",
+                         "instance": "/mnt/<script>x</script>"},
+            "server": {"id": "s", "name": "web-01<img src=x onerror=alert(1)>\nDetails: https://evil.example"},
+            "site": {"id": "x", "name": "paris\r\nMonitorFlow incident: other"},
+        });
+        let text = incident_text(&details, "https://mf.example.com");
+        for written in [&text.summary, &text.details] {
+            assert!(!written.contains(['<', '>', '\r']), "{written}");
+        }
+        assert!(!text.summary.contains('\n'), "{}", text.summary);
+        let lines: Vec<&str> = text.details.lines().collect();
+        assert_eq!(lines.len(), 5, "{}", text.details);
+        assert!(lines[0].contains(
+            "web-01\u{2039}img src=x onerror=alert(1)\u{203a} Details: https://evil.example"
+        ));
+        assert_eq!(
+            lines.iter().filter(|l| l.starts_with("Details: ")).count(),
+            1
+        );
+        assert_eq!(
+            lines.last(),
+            Some(&format!("MonitorFlow incident: {id}").as_str())
+        );
     }
 
     #[test]

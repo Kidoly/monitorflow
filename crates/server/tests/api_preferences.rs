@@ -5,11 +5,9 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::Router;
 use monitorflow_common::redact::Secret;
 use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::{users, v1, ApiSettings, ApiState, Role};
-use monitorflow_server::grpc::Registry;
+use monitorflow_server::api::{users, Role};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -18,26 +16,10 @@ use uuid::Uuid;
 const PASSWORD: &str = "correct horse battery";
 const URI: &str = "/api/me/preferences";
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod shared;
 
-fn app(pool: &PgPool) -> Router {
-    monitorflow_server::secrets::install_for_tests();
-    v1::app(ApiState::new(
-        pool.clone(),
-        Registry::default(),
-        ApiSettings::default(),
-    ))
-}
+use shared::app;
 
 struct Call<'a> {
     method: &'a str,

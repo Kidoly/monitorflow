@@ -16,9 +16,9 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::access::{authorize, Scope};
-use super::audit;
 use super::auth::CurrentUser;
 use super::follow_up::{follow_up_view, FollowUpView};
+use super::notifications::audit_by;
 use super::sensors::{body, parse_id};
 use super::servers::{decode_cursor, encode_cursor, page_limit};
 use super::{ApiError, ApiState};
@@ -517,20 +517,16 @@ pub async fn acknowledge(
         Utc::now(),
     )
     .await?;
-    let actor = user.id.to_string();
     for incident in &acknowledged {
         let target = incident.to_string();
-        audit::record(
+        audit_by(
             &mut *tx,
-            audit::Event {
-                actor_kind: "user",
-                actor_id: &actor,
-                action: "incident.acknowledge",
-                target: Some(("incident", &target)),
-                details: match &note {
-                    Some(note) => json!({ "via": "page", "note": note }),
-                    None => json!({ "via": "page" }),
-                },
+            &user,
+            "incident.acknowledge",
+            ("incident", &target),
+            match &note {
+                Some(note) => json!({ "via": "page", "note": note }),
+                None => json!({ "via": "page" }),
             },
         )
         .await?;

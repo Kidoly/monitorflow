@@ -34,6 +34,8 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
           df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: scripts/check-numbers.sh
       - run: scripts/check-typography.sh
       # Installs the toolchain and components named in rust-toolchain.toml,
@@ -67,6 +69,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust toolchain
         run: rustup toolchain install && rustup target add wasm32-unknown-unknown && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -93,6 +97,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust toolchain
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -118,6 +124,8 @@ jobs:
       SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust toolchain
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -181,6 +189,8 @@ jobs:
       SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust toolchain
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -196,6 +206,8 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: web/.nvmrc
@@ -215,6 +227,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: deploy/smoke-test.sh
       # Both agents trust a throwaway release key, so the test can sign
       # releases they accept (ADR-0053).
@@ -227,7 +241,9 @@ jobs:
         uses: ./.github/actions/build-agent-linux
         with:
           target: x86_64-unknown-linux-musl
-      - run: cp "${{ steps.agent.outputs.path }}" "$RUNNER_TEMP/agent-old"
+      - run: cp "$BUILT" "$RUNNER_TEMP/agent-old"
+        env:
+          BUILT: ${{ steps.agent.outputs.path }}
       # A newer version to self-update to.
       - id: newer
         uses: ./.github/actions/build-agent-linux
@@ -236,14 +252,18 @@ jobs:
         with:
           target: x86_64-unknown-linux-musl
       # Kept aside: the relay builds below link the agent library.
-      - run: cp "${{ steps.newer.outputs.path }}" "$RUNNER_TEMP/agent-new"
+      - run: cp "$BUILT" "$RUNNER_TEMP/agent-new"
+        env:
+          BUILT: ${{ steps.newer.outputs.path }}
       # The relay, installed with MF_ROLE=relay (ADR-0055).
       - id: relay
         uses: ./.github/actions/build-agent-linux
         with:
           target: x86_64-unknown-linux-musl
           package: monitorflow-relay
-      - run: cp "${{ steps.relay.outputs.path }}" "$RUNNER_TEMP/relay-old"
+      - run: cp "$BUILT" "$RUNNER_TEMP/relay-old"
+        env:
+          BUILT: ${{ steps.relay.outputs.path }}
       - id: newer-relay
         uses: ./.github/actions/build-agent-linux
         env:
@@ -253,7 +273,9 @@ jobs:
           package: monitorflow-relay
       - run: |
           ls -l target/x86_64-unknown-linux-musl/release/
-          cp "${{ steps.newer-relay.outputs.path }}" "$RUNNER_TEMP/relay-new"
+          cp "$BUILT" "$RUNNER_TEMP/relay-new"
+        env:
+          BUILT: ${{ steps.newer-relay.outputs.path }}
       - run: deploy/install-test.sh "$RUNNER_TEMP/agent-old" "$RUNNER_TEMP/agent-new"
         env:
           MF_TEST_SIGNING_KEY: ${{ runner.temp }}/e2e-signing.pem
@@ -271,6 +293,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Throwaway release key
         run: |
           openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/e2e-signing.pem"
@@ -303,6 +327,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust toolchain
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -331,6 +357,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust toolchain
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -347,6 +375,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust toolchain
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -371,4 +401,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: shellcheck --version && shellcheck deploy/*.sh deploy/docker/*.sh deploy/mirror-fixture/*.sh deploy/website-test/*.sh scripts/*.sh
+        with:
+          persist-credentials: false
+      - run: shellcheck --version && shellcheck deploy/*.sh deploy/docker/*.sh deploy/lib/*.sh deploy/mirror-fixture/*.sh deploy/website-test/*.sh scripts/*.sh
+      # The installers' checks of their settings, and that a download cut
+      # short runs nothing.
+      - run: deploy/install-inputs-test.sh

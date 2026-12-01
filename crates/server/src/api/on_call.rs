@@ -23,9 +23,8 @@ use serde_json::{json, Value};
 use sqlx::{PgConnection, PgExecutor, Row};
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
-use super::notifications::{checked, is_global_admin, manages, require_administrator};
+use super::notifications::{audit_by, checked, is_global_admin, manages, require_administrator};
 use super::sensors::{body, parse_id};
 use super::{ApiError, ApiState};
 use crate::enroll::limiter::{Attempts, MAX_SOURCES};
@@ -671,19 +670,8 @@ async fn record(
     target: (&str, Uuid),
     details: Value,
 ) -> Result<(), ApiError> {
-    let actor = user.id.to_string();
     let id = target.1.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some((target.0, &id)),
-            details,
-        },
-    )
-    .await?;
+    audit_by(db, user, action, (target.0, &id), details).await?;
     Ok(())
 }
 
@@ -1155,9 +1143,9 @@ pub async fn set_contact(
         }
     };
     let host = chat.as_ref().and_then(|(d, _)| match d {
-        Destination::Webhook(hook) => reqwest::Url::parse(&hook.url)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_owned)),
+        Destination::Webhook(hook) => {
+            Some(crate::integrations::host(&hook.url)).filter(|h| !h.is_empty())
+        }
         other => other.chat().map(|(_, c)| c.host.clone()),
     });
     let sealed = secret

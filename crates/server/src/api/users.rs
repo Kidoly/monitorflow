@@ -86,6 +86,17 @@ impl GrantScope {
         }
     }
 
+    /// Whether the customer or site of the grant exists; everything
+    /// always does.
+    pub(crate) async fn exists(self, db: &mut PgConnection) -> Result<bool, sqlx::Error> {
+        let (query, id) = match self {
+            Self::Global => return Ok(true),
+            Self::Customer(id) => ("SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)", id),
+            Self::Site(id) => ("SELECT EXISTS (SELECT 1 FROM sites WHERE id = $1)", id),
+        };
+        sqlx::query_scalar(query).bind(id).fetch_one(db).await
+    }
+
     /// Audit details of a grant: `role`, plus the scope unless global.
     pub(crate) fn details(self, role: Role) -> serde_json::Value {
         let mut details = json!({ "role": role });
@@ -181,16 +192,7 @@ pub(super) async fn insert_user(
     .bind(hash)
     .fetch_one(&mut *tx)
     .await?;
-    let (customer_id, site_id) = scope.columns();
-    sqlx::query(
-        "INSERT INTO user_roles (user_id, role, customer_id, site_id) VALUES ($1, $2, $3, $4)",
-    )
-    .bind(id)
-    .bind(role.as_str())
-    .bind(customer_id)
-    .bind(site_id)
-    .execute(&mut *tx)
-    .await?;
+    insert_grant(tx, id, role, scope).await?;
     sqlx::query("DELETE FROM setup_tokens")
         .execute(&mut *tx)
         .await?;
@@ -219,17 +221,15 @@ pub async fn user_id(pool: &PgPool, username: &str) -> Result<Option<Uuid>, sqlx
         .await
 }
 
-/// Grants `role` on `scope` to `user` and audits it; `false` when the user
-/// already had that exact grant.
-pub async fn grant(
-    pool: &PgPool,
+/// Gives `user` the grant of `role` on `scope`, in the caller's
+/// transaction; `false` when the user already had that exact grant.
+pub(super) async fn insert_grant(
+    tx: &mut PgConnection,
     user: Uuid,
     role: Role,
     scope: GrantScope,
-    actor: &str,
 ) -> Result<bool, sqlx::Error> {
     let (customer_id, site_id) = scope.columns();
-    let mut tx = pool.begin().await?;
     let added = sqlx::query(
         "INSERT INTO user_roles (user_id, role, customer_id, site_id) VALUES ($1, $2, $3, $4)
          ON CONFLICT ON CONSTRAINT user_roles_key DO NOTHING",
@@ -240,8 +240,21 @@ pub async fn grant(
     .bind(site_id)
     .execute(&mut *tx)
     .await?
-    .rows_affected()
-        == 1;
+    .rows_affected();
+    Ok(added == 1)
+}
+
+/// Grants `role` on `scope` to `user` and audits it; `false` when the user
+/// already had that exact grant.
+pub async fn grant(
+    pool: &PgPool,
+    user: Uuid,
+    role: Role,
+    scope: GrantScope,
+    actor: &str,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let added = insert_grant(&mut tx, user, role, scope).await?;
     if added {
         let target = user.to_string();
         audit::record(

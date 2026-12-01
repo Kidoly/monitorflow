@@ -2,23 +2,24 @@
 //! Without `DATABASE_URL` at build time the tests are reported as ignored
 //! (see `build.rs`).
 
+mod pki;
+
 use std::net::Ipv4Addr;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use monitorflow_common::ca_bundle;
-use monitorflow_common::config::TlsPaths;
 use monitorflow_common::proto::v1::certificate_service_client::CertificateServiceClient;
 use monitorflow_common::proto::v1::RenewRequest;
-use monitorflow_common::tls::{self, Identity, PeerIdentity, PeerRole};
+use monitorflow_common::tls::{self, PeerIdentity, PeerRole};
 use monitorflow_common::via::Via;
-use monitorflow_server::ca::{CaOptions, CertificateAuthority, RevocationReason, ServerName};
+use monitorflow_server::ca::{CertificateAuthority, RevocationReason, ServerName};
 use monitorflow_server::enroll::token::{self, Creator, TokenRequest};
 use monitorflow_server::enroll::{self, Enroller, FailureLimiter};
 use monitorflow_server::grpc::{self, AgentStreamService, DenyRelayedAgents, Registry};
 use monitorflow_server::renew::{PresentedCert, RenewError, Renewer};
-use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, SanType};
+use pki::{count, csr, temp_ca, write_identity};
+use rcgen::{CertificateParams, KeyPair, SanType};
 use rustls::pki_types::CertificateDer;
 use sqlx::PgPool;
 use tempfile::TempDir;
@@ -55,13 +56,8 @@ struct Peer {
 
 impl Pki {
     fn new() -> Self {
-        let dir = TempDir::new().unwrap();
-        let ca = CertificateAuthority::open_or_create(&dir.path().join("ca"), CaOptions::default())
-            .unwrap();
-        Self {
-            _dir: dir,
-            ca: Arc::new(ca),
-        }
+        let (_dir, ca) = temp_ca();
+        Self { _dir, ca }
     }
 
     /// Enrolls `role`/`peer_id` with a token, as an administrator would.
@@ -135,15 +131,6 @@ impl Pki {
     }
 }
 
-/// CSR for `key` asking for `cn` and `sans`, which the CA must ignore.
-fn csr(key: &KeyPair, cn: &str, sans: Vec<SanType>) -> String {
-    let mut params = CertificateParams::default();
-    params.distinguished_name = DistinguishedName::new();
-    params.distinguished_name.push(DnType::CommonName, cn);
-    params.subject_alt_names = sans;
-    params.serialize_request(key).unwrap().pem().unwrap()
-}
-
 fn fresh_csr() -> String {
     csr(&KeyPair::generate().unwrap(), "renewal", vec![])
 }
@@ -153,27 +140,11 @@ fn presented(cert_pem: &str) -> PresentedCert {
     PresentedCert::from_der(&der).unwrap()
 }
 
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
-}
-
 fn refused<T: std::fmt::Debug>(result: Result<T, RenewError>, why: &str) {
     let err = result.unwrap_err();
     assert!(matches!(err, RenewError::Refused(_)), "{err:?}");
     assert!(err.to_string().contains(why), "{err}");
     assert_eq!(tonic::Status::from(err).code(), Code::PermissionDenied);
-}
-
-fn write_identity(dir: &Path, name: &str, ca: &str, cert: &str, key: &str) -> Identity {
-    let paths = TlsPaths {
-        ca_cert: dir.join(format!("{name}-ca.pem")),
-        cert: dir.join(format!("{name}.pem")),
-        key: dir.join(format!("{name}-key.pem")),
-    };
-    std::fs::write(&paths.ca_cert, ca).unwrap();
-    std::fs::write(&paths.cert, cert).unwrap();
-    std::fs::write(&paths.key, key).unwrap();
-    Identity::load(&paths).unwrap()
 }
 
 /// `renewed_from`, `relay_path` and `relay_serial` of a certificate.

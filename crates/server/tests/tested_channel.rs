@@ -30,17 +30,8 @@ const PASSWORD: &str = "correct horse battery";
 const LATEST: &str = "99.1.0";
 const TESTED: &str = "99.0.0";
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod shared;
 
 fn pair() -> Ed25519KeyPair {
     let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();

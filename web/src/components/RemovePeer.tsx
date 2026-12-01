@@ -5,14 +5,13 @@ import { useEffect, useId, useState } from "react";
 
 import { rich, t } from "@/i18n";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
-import { CopyButton } from "@/components/ui/SecretField";
 import { formatExact } from "@/components/ui/time";
 import { api, describeError } from "@/lib/api";
 import { uninstallCommand } from "@/lib/install";
 import { TOKENS_PATH } from "@/lib/routes";
 
 import styles from "./RemovePeer.module.css";
-import pageStyles from "./AdminPages.module.css";
+import { CopySnippet } from "./adminParts";
 
 /**
  * "Remove web-01…": revokes the server or relay, hides it from lists and
@@ -104,12 +103,7 @@ export function RemovedPanel({
               : t(osFamily === "windows" ? "server.remove.runAgentWindows" : "server.remove.runAgent", { name })}
           </p>
           {command && (
-            <div className={pageStyles.snippet}>
-              <pre className={pageStyles.code} aria-labelledby={labelId}>
-                {command}
-              </pre>
-              <CopyButton text={command} name={t("server.remove.copy")} size="small" className={pageStyles.snippetCopy} />
-            </div>
+            <CopySnippet text={command} copyName={t("server.remove.copy")} labelledBy={labelId} />
           )}
           {error && (
             <p className={styles.error} role="alert">

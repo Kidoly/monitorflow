@@ -135,6 +135,22 @@ describe("ServerUpdatePage", () => {
     expect(screen.getByRole("button", { name: "Mettre à jour vers 0.2.0…" })).toBeInTheDocument();
   });
 
+  it("links release notes only at an http or https address", async () => {
+    const user = userEvent.setup();
+    stubFetch({
+      ...HISTORY,
+      "GET /api/server-update": { status: 200, body: view() },
+      "POST /api/server-update/check": {
+        status: 200,
+        body: { ...available, latest: { ...available.latest!, release_notes_url: "javascript:alert(document.cookie)" } },
+      },
+    });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Check for updates" }));
+    expect(await screen.findByText("MonitorFlow 0.2.0 is available.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Release notes" })).not.toBeInTheDocument();
+  });
+
   it("checks for an update, shows what changes and starts it after confirmation", async () => {
     const user = userEvent.setup();
     const fetchMock = stubFetch({

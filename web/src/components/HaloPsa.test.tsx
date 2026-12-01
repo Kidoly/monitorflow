@@ -7,6 +7,7 @@ import { As, customerAdmin, me } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 import { connection, psaListStubs } from "@/test/psa";
 
+import { sentBody } from "./sentBodies";
 import { HaloPsaPage, sameAddress } from "./HaloPsa";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
@@ -21,11 +22,6 @@ const page = (user = globalAdmin) =>
       <HaloPsaPage />
     </As>,
   );
-
-function sent(fetchMock: ReturnType<typeof stubFetch>, method: string, url: string) {
-  const call = fetchMock.mock.calls.find(([u, init]) => u === url && init?.method === method);
-  return JSON.parse(String(call?.[1]?.body));
-}
 
 describe("sameAddress", () => {
   it("ignores slashes and /api as the server does", () => {
@@ -68,7 +64,7 @@ describe("HaloPsaPage", () => {
     await user.type(screen.getByLabelText(/^Client Secret/), "s3cret");
     await user.click(testButton);
     expect(await screen.findByText("Connected as MonitorFlow")).toBeInTheDocument();
-    expect(sent(fetchMock, "POST", `${CONNECTION}/test`)).toEqual({
+    expect(sentBody(fetchMock, `POST ${CONNECTION}/test`)).toEqual({
       base_url: "https://halo.example.com",
       tenant: null,
       client_id: "id-1",
@@ -76,7 +72,7 @@ describe("HaloPsaPage", () => {
       enabled: true,
     });
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(sent(fetchMock, "PUT", CONNECTION).client_secret).toBe("s3cret");
+    expect(sentBody(fetchMock, `PUT ${CONNECTION}`).client_secret).toBe("s3cret");
     expect(await screen.findByRole("button", { name: "Remove the connection" })).toBeInTheDocument();
   });
 

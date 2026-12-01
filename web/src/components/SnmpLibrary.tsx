@@ -27,9 +27,9 @@ import { formatExact } from "@/components/ui/time";
 import admin from "./AdminPages.module.css";
 
 /** Most MIB files one upload takes, as the API does. */
-export const MAX_FILES = 20;
+const MAX_FILES = 20;
 /** Largest MIB file, as the API takes it. */
-export const MAX_FILE_BYTES = 1 << 20;
+const MAX_FILE_BYTES = 1 << 20;
 
 const STATES: SnmpState[] = ["ok", "warning", "critical"];
 
@@ -43,6 +43,58 @@ export function entriesText(entries: SnmpLookupEntry[]): string {
     return `${value} = ${e.name}`;
   });
   return entries.length > 6 ? `${shown.join(", ")}, …` : shown.join(", ");
+}
+
+/** "Remove <name>" in a row, confirmed in place. */
+export function RemoveButton({
+  name,
+  title,
+  failed,
+  onConfirm,
+}: {
+  name: string;
+  title: string;
+  /** Words a refusal; the usual "could not" by default. */
+  failed?: (error: string) => string;
+  onConfirm: () => Promise<void>;
+}) {
+  return (
+    <InlineConfirm
+      trigger={t("snmp.remove")}
+      triggerName={`${t("snmp.remove")} ${name}`}
+      triggerVariant="ghost"
+      layout="row"
+      title={title}
+      consequence=""
+      confirmLabel={`${t("snmp.remove")} ${name}`}
+      describeError={failed && ((e) => failed(describeError(e)))}
+      onConfirm={onConfirm}
+    />
+  );
+}
+
+/** Whose lookup or MIB it is, for someone who sees several customers. */
+function CustomerSelect({
+  customers,
+  value,
+  onChange,
+}: {
+  customers: Customer[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <label className={admin.field}>
+      {t("snmp.lookups.customer")}
+      <select className={fieldClass} value={value} onChange={(e) => onChange(e.target.value)}>
+        {customers.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 /** One entry as the form holds it. */
@@ -134,18 +186,7 @@ function LookupForm({
       <h2 id={titleId} className={admin.sectionTitle}>
         {initial.id ? t("snmp.lookups.editTitle", { name: initial.name }) : t("snmp.lookups.newTitle")}
       </h2>
-      {customers && !initial.id && (
-        <label className={admin.field}>
-          {t("snmp.lookups.customer")}
-          <select className={fieldClass} value={customer} onChange={(e) => setCustomer(e.target.value)}>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      {customers && !initial.id && <CustomerSelect customers={customers} value={customer} onChange={setCustomer} />}
       <label className={admin.field}>
         {t("snmp.lookups.name")}
         <input className={fieldClass} value={name} maxLength={64} onChange={(e) => setName(e.target.value)} />
@@ -256,18 +297,7 @@ function Upload({ customers, onUploaded }: { customers: Customer[] | null; onUpl
 
   return (
     <div className={admin.panel}>
-      {customers && (
-        <label className={admin.field}>
-          {t("snmp.lookups.customer")}
-          <select className={fieldClass} value={customer} onChange={(e) => setCustomer(e.target.value)}>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      {customers && <CustomerSelect customers={customers} value={customer} onChange={setCustomer} />}
       <label className={admin.field} htmlFor={inputId}>
         {busy ? t("snmp.mibs.uploading") : t("snmp.mibs.upload")}
         <input
@@ -390,14 +420,9 @@ export function SnmpLibraryPage() {
             rowKey={(m) => m.id}
             rowActions={(m) =>
               m.can_change && (
-                <InlineConfirm
-                  trigger={t("snmp.remove")}
-                  triggerName={`${t("snmp.remove")} ${m.module}`}
-                  triggerVariant="ghost"
-                  layout="row"
+                <RemoveButton
+                  name={m.module}
                   title={t("snmp.mibs.removeConfirm", { module: m.module })}
-                  consequence=""
-                  confirmLabel={`${t("snmp.remove")} ${m.module}`}
                   onConfirm={async () => {
                     await api.deleteSnmpMib(m.id);
                     refresh();
@@ -442,15 +467,10 @@ export function SnmpLibraryPage() {
                   <Button variant="ghost" size="small" onClick={() => setEditing(l)} aria-label={`${t("snmp.edit")} ${l.name}`}>
                     {t("snmp.edit")}
                   </Button>
-                  <InlineConfirm
-                    trigger={t("snmp.remove")}
-                    triggerName={`${t("snmp.remove")} ${l.name}`}
-                    triggerVariant="ghost"
-                    layout="row"
+                  <RemoveButton
+                    name={l.name}
                     title={t("snmp.lookups.removeConfirm", { name: l.name })}
-                    consequence=""
-                    confirmLabel={`${t("snmp.remove")} ${l.name}`}
-                    describeError={(e) => t("snmp.lookups.removeFailed", { error: describeError(e) })}
+                    failed={(error) => t("snmp.lookups.removeFailed", { error })}
                     onConfirm={async () => {
                       await api.deleteSnmpLookup(l.id);
                       refresh();

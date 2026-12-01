@@ -14,7 +14,7 @@ use std::io::{self, BufRead, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use base64::Engine;
 use monitorflow_common::command::SELF_UPDATE;
@@ -25,9 +25,8 @@ use monitorflow_common::release::{
 use prost::Message;
 use ring::digest::{Context, SHA256};
 
-use super::{
-    unix_ms, Connected, Header, Phase, Product, Status, AGENT, PREVIOUS_FILE, STATUS_FILE,
-};
+pub use super::Watched;
+use super::{unix_ms, Header, Phase, Product, Status, AGENT, PREVIOUS_FILE, STATUS_FILE};
 use crate::helper_trust::{self, HelperRequest, Place, TrustError};
 
 /// Longest header line.
@@ -197,10 +196,8 @@ pub fn install(
 
     prepare_state_dir(&paths.state_dir)?;
     let _lock = lock(&paths.state_dir)?;
-    if let Some(status) = Status::read(&paths.status()).map_err(io_error(paths.status()))? {
-        if status.phase == Phase::Watching && unix_ms() <= status.deadline_unix_ms() {
-            return Err(HelperError::InProgress(status.to));
-        }
+    if let Some(to) = Status::in_progress(&paths.status()).map_err(io_error(paths.status()))? {
+        return Err(HelperError::InProgress(to));
     }
 
     let staging = paths.staging();
@@ -360,72 +357,21 @@ fn sync_dir(path: &Path) -> Result<(), HelperError> {
         .map_err(io_error(dir))
 }
 
-/// What [`watch`] decided.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Watched {
-    Succeeded,
-    RolledBack,
-    /// No update was being watched.
-    Nothing,
-}
-
 /// The watchdog: restarts the agent, waits for the new version's
-/// [`Connected`] file, and puts the previous binary back when it does not
-/// come within the status's health timeout.
+/// [`super::Connected`] file, and puts the previous binary back when it
+/// does not come within the status's health timeout.
 pub fn watch(
     paths: &Paths,
     services: &dyn Services,
     poll: Duration,
 ) -> Result<Watched, HelperError> {
-    let Some(mut status) = Status::read(&paths.status()).map_err(io_error(paths.status()))? else {
-        return Ok(Watched::Nothing);
-    };
-    if status.phase != Phase::Watching {
-        return Ok(Watched::Nothing);
-    }
-    let restarted_at = unix_ms();
-    let started = Instant::now();
-    let restart = services.restart_agent();
-    let timeout = Duration::from_millis(status.health_timeout_ms);
-    let healthy = restart.is_ok()
-        && loop {
-            let connected = Connected::read(&status.data_dir).ok().flatten();
-            if connected.is_some_and(|c| c.version == status.to && c.at_unix_ms >= restarted_at) {
-                break true;
-            }
-            if started.elapsed() >= timeout {
-                break false;
-            }
-            std::thread::sleep(poll);
-        };
-    if healthy {
-        status.phase = Phase::Succeeded;
-        status
-            .write(&paths.status())
-            .map_err(io_error(paths.status()))?;
-        return Ok(Watched::Succeeded);
-    }
-    copy_atomic(&paths.previous(), &paths.bin, 0o755)?;
-    let restored = services.restart_agent();
-    status.phase = Phase::RolledBack;
-    let mut reason = match restart {
-        Err(error) => format!("cannot restart the agent: {error}"),
-        Ok(()) => format!(
-            "{} did not connect within {} s",
-            status.to,
-            timeout.as_secs()
-        ),
-    };
-    if let Err(error) = restored {
-        reason.push_str(&format!(
-            "; restarting the previous agent failed too: {error}"
-        ));
-    }
-    status.reason = Some(reason);
-    status
-        .write(&paths.status())
-        .map_err(io_error(paths.status()))?;
-    Ok(Watched::RolledBack)
+    super::watch_status(
+        &paths.status(),
+        &|| services.restart_agent(),
+        || copy_atomic(&paths.previous(), &paths.bin, 0o755),
+        poll,
+        |path, error| io_error(path)(error),
+    )
 }
 
 #[cfg(test)]

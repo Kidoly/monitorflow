@@ -15,18 +15,8 @@ use monitorflow_common::mirror::{swap_current, write_pinned};
 use monitorflow_server::mirror::{cache, CommandRunner, Family, Layout, Mirrors};
 use sqlx::PgPool;
 
-/// Marks every test in the block as ignored when `DATABASE_URL` is unset.
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod shared;
 
 fn checksum(c: char) -> Checksum {
     Checksum::new(Algorithm::Sha256, &c.to_string().repeat(64)).unwrap()

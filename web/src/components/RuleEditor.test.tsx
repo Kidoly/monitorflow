@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { EffectiveSensor, EffectiveThreshold } from "@/lib/api";
 import { stubFetch } from "@/test/fetch";
 
+import { sentBodies } from "./sentBodies";
 import { MonitoringSettings, type Target } from "./MonitoringSettings";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
@@ -68,11 +69,6 @@ function routes(recommended: unknown[] = []) {
   };
 }
 
-const bodiesOf = (fetchMock: ReturnType<typeof stubFetch>, key: string) =>
-  fetchMock.mock.calls
-    .filter(([input, init]) => `${init?.method ?? "GET"} ${String(input)}` === key)
-    .map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
-
 describe("the richer rule editor", () => {
   it("turns an alert into a forecast with a live preview, and adds it beside the threshold", async () => {
     const user = userEvent.setup();
@@ -115,15 +111,15 @@ describe("the richer rule editor", () => {
     const preview = within(form).getByRole("region", { name: "What this rule would have done" });
     expect(await within(preview).findByText("1 incident would have opened.")).toBeInTheDocument();
     expect(within(preview).getByText(/Warning from .*, still open/)).toBeInTheDocument();
-    expect(bodiesOf(fetchMock, "POST /api/servers/srv-1/thresholds/preview").at(-1)).toEqual({ rule: forecastRule, days: 3 });
+    expect(sentBodies(fetchMock, "POST /api/servers/srv-1/thresholds/preview").at(-1)).toEqual({ rule: forecastRule, days: 3 });
 
     // Another period replays again.
     await user.click(within(preview).getByRole("button", { name: "7 days" }));
-    await waitFor(() => expect(bodiesOf(fetchMock, "POST /api/servers/srv-1/thresholds/preview").at(-1)?.days).toBe(7));
+    await waitFor(() => expect(sentBodies(fetchMock, "POST /api/servers/srv-1/thresholds/preview").at(-1)?.days).toBe(7));
 
     await user.click(within(form).getByRole("button", { name: "Save" }));
     // The server has a value row on this disk: the forecast is a new row, not an update of it.
-    await waitFor(() => expect(bodiesOf(fetchMock, "POST /api/servers/srv-1/thresholds")).toEqual([forecastRule]));
+    await waitFor(() => expect(sentBodies(fetchMock, "POST /api/servers/srv-1/thresholds")).toEqual([forecastRule]));
   });
 
   it("asks nothing it cannot preview, and says why", async () => {
@@ -151,9 +147,9 @@ describe("the richer rule editor", () => {
     const offer = (await screen.findByText("Warn 3 days before a disk is full")).closest("li")!;
     expect(offer).toHaveTextContent("Suggested for every server of paris.");
     await user.click(within(offer).getByRole("button", { name: "No thanks" }));
-    await waitFor(() => expect(bodiesOf(fetchMock, "POST /api/sites/site-1/thresholds")).toEqual([{ ...forecastRule, enabled: false }]));
+    await waitFor(() => expect(sentBodies(fetchMock, "POST /api/sites/site-1/thresholds")).toEqual([{ ...forecastRule, enabled: false }]));
     await user.click(within(offer).getByRole("button", { name: "Add" }));
-    await waitFor(() => expect(bodiesOf(fetchMock, "POST /api/sites/site-1/thresholds").at(-1)).toEqual(forecastRule));
+    await waitFor(() => expect(sentBodies(fetchMock, "POST /api/sites/site-1/thresholds").at(-1)).toEqual(forecastRule));
   });
 
   it("hides the buttons of a suggestion from readers", async () => {

@@ -31,6 +31,7 @@ use monitorflow_server::grpc::{
 use monitorflow_server::remediation::approval::{self, Verdict};
 use monitorflow_server::remediation::audit::{self, StoredEvent};
 use monitorflow_server::remediation::context::Backends;
+use monitorflow_server::remediation::risk::Tier;
 use monitorflow_server::remediation::runner::hook::{self, Change, ChangeHook};
 use monitorflow_server::remediation::runner::retry;
 use monitorflow_server::remediation::runner::{Remediation, Settings};
@@ -1689,7 +1690,7 @@ db_tests! {
         ]));
         let running = h.remediation(&ai, settings());
         let id = h.wait_state("awaiting_approval").await;
-        decide(&pool, id, Verdict::Approve { edited: Some("systemctl reload nginx".into()) }).await;
+        decide(&pool, id, Verdict::Approve { edited: Some("systemctl reload nginx".into()), tier: Tier::LowImpact }).await;
         // The loop picks the incident up again on its own.
         h.wait_event("ai_proposal", |p| p["stop"] == "resolved").await;
         h.resolve_alert().await;
@@ -1712,6 +1713,31 @@ db_tests! {
         assert_eq!((command.as_str(), *exit_code), ("systemctl reload nginx", Some(0)));
         assert!(audit::verify(&pool, id).await.unwrap().valid);
         assert_eq!(h.leases().await, 0);
+        h.close().await;
+    }
+
+    /// An approval covers the tier the approver may approve: a command the
+    /// rules rate higher by the time it runs, as after an allow rule went,
+    /// goes back to a person instead.
+    #[sqlx::test]
+    async fn an_approval_below_the_tier_of_now_escalates(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let h = Harness::start(&pool, &[]).await;
+        let ai = Arc::new(MockProvider::new([
+            Step::run("nginx leaks memory", "systemctl restart nginx", "restart it"),
+        ]));
+        let running = h.remediation(&ai, settings());
+        let id = h.wait_state("awaiting_approval").await;
+        let edited = Some("systemctl restart sshd".into());
+        decide(&pool, id, Verdict::Approve { edited, tier: Tier::LowImpact }).await;
+        h.wait_state("escalated").await;
+        running.stop().await;
+
+        assert!(h.agent.seen().is_empty(), "nothing runs above the approved tier");
+        let events = h.events().await;
+        assert_eq!(of_kind(&events, "approval")[0]["tier"], "low_impact");
+        assert_eq!(of_kind(&events, "escalation")[0]["code"], "needs_approval");
+        assert!(of_kind(&events, "command_queued").is_empty());
         h.close().await;
     }
 

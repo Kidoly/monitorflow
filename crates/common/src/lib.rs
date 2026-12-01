@@ -7,6 +7,7 @@ pub mod command;
 pub mod config;
 pub mod grpc_url;
 pub mod inventory;
+pub mod limit;
 pub mod logging;
 pub mod major_upgrade;
 pub mod mirror;

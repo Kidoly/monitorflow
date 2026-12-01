@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 use sqlx::PgExecutor;
+use uuid::Uuid;
 
 /// One audit row. `actor_kind` is one of the schema's values: `user`,
 /// `system`, `ai` or `peer`.
@@ -36,4 +37,26 @@ pub async fn record(db: impl PgExecutor<'_>, mut event: Event<'_>) -> Result<(),
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// [`record`] for what the user `actor` did.
+pub async fn by_user(
+    db: impl PgExecutor<'_>,
+    actor: Uuid,
+    action: &str,
+    target: Option<(&str, &str)>,
+    details: Value,
+) -> Result<(), sqlx::Error> {
+    let actor_id = actor.to_string();
+    record(
+        db,
+        Event {
+            actor_kind: "user",
+            actor_id: &actor_id,
+            action,
+            target,
+            details,
+        },
+    )
+    .await
 }

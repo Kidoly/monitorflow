@@ -12,8 +12,8 @@ use serde_json::json;
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
+use super::notifications::audit_by;
 use super::psa::{connected, recorded, require_global_admin, RecordList};
 use super::sensors::{body, parse_id};
 use super::{ApiError, ApiState};
@@ -145,28 +145,6 @@ async fn settings(
         asset_inactive_on_removal: connection.assets.asset_inactive_on_removal,
         types,
     })
-}
-
-async fn audited(
-    db: impl PgExecutor<'_>,
-    user: &CurrentUser,
-    action: &str,
-    target: (&str, &str),
-    details: serde_json::Value,
-) -> Result<(), ApiError> {
-    let actor = user.id.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(target),
-            details,
-        },
-    )
-    .await?;
-    Ok(())
 }
 
 /// `GET /api/psa/asset-types`: the PSA's asset types.
@@ -314,7 +292,7 @@ pub async fn put_settings(
     sqlx::query("UPDATE psa_asset_links SET pushed_hash = '' WHERE pushed_hash IS NOT NULL")
         .execute(&mut *tx)
         .await?;
-    audited(
+    audit_by(
         &mut *tx,
         &user,
         "psa.connection.assets",
@@ -463,7 +441,7 @@ pub async fn put_asset_link(
     .execute(&mut *tx)
     .await?;
     let target = server.to_string();
-    audited(
+    audit_by(
         &mut *tx,
         &user,
         "psa.asset.link",
@@ -494,7 +472,7 @@ pub async fn delete_asset_link(
             .await?;
     let asset = removed.ok_or(ApiError::NotFound)?;
     let target = server.to_string();
-    audited(
+    audit_by(
         &mut *tx,
         &user,
         "psa.asset.unlink",

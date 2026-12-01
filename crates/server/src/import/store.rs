@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::plan::{channel_key, Existing, ExistingServer};
+use super::plan::{bits, channel_key, Existing, ExistingServer, WEEKDAYS};
 use super::{ChannelSecret, CheckRef, Create, Item, PREVIEW_HOURS};
 use crate::dependencies::{self, Node};
 use crate::enroll::identity::{self, Pending};
@@ -804,7 +804,13 @@ async fn create_one(
             let (destination, secret) =
                 crate::api::notifications::checked(kind, settings, secret.secret, None)
                     .map_err(|e| e.to_string())?;
-            let coverage = covered.map_or(Coverage::Everything, Coverage::Site);
+            // A channel of everything is a global administrator's to make,
+            // whoever made the preview: anyone else's covers the site.
+            let coverage = match covered {
+                Some(site) => Coverage::Site(*site),
+                None if public_only => Coverage::Site(site_id),
+                None => Coverage::Everything,
+            };
             if channel_exists(tx, site_id, &destination, secret.as_deref())
                 .await
                 .map_err(db_error)?
@@ -1067,16 +1073,6 @@ async fn create_scan(
     .map_err(db_error)
 }
 
-const WEEKDAYS: [&str; 7] = [
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-];
-
 /// The [`window_key`](super::plan::window_key)s of the site's windows not
 /// removed.
 async fn existing_windows(
@@ -1102,14 +1098,6 @@ async fn existing_windows(
                 .bind(&row.servers)
                 .fetch_all(&mut *db)
                 .await?;
-        let bits = |value: i16, names: &[&str]| -> Vec<String> {
-            names
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| value & (1 << i) != 0)
-                .map(|(_, n)| (*n).to_owned())
-                .collect()
-        };
         let create = Create::Window {
             servers: peers,
             checks: row
@@ -1119,7 +1107,7 @@ async fn existing_windows(
                 .unwrap_or_default(),
             repeat: row.repeat.clone(),
             every: u16::try_from(row.every).unwrap_or(1),
-            weekdays: bits(row.weekdays, &WEEKDAYS),
+            weekdays: bits(row.weekdays as u16, &WEEKDAYS),
             month_day: row.month_day.and_then(|v| u8::try_from(v).ok()),
             month_week: row.month_week.and_then(|v| u8::try_from(v).ok()),
             months: (1..=12u8)
@@ -1219,8 +1207,18 @@ fn stored_key(kind: &str, settings: &Value, sealed: Option<String>) -> Option<St
 }
 
 /// Removes what run `id` created and still exists; servers an agent took
-/// over stay, with what was created on them.
-pub async fn undo(pool: &PgPool, id: Uuid, user: Uuid) -> Result<(Run, Outcome), StoreError> {
+/// over stay, with what was created on them. Only what is in the sites the
+/// person administers goes (`sites`, or every one with `all`): a run a
+/// global administrator confirmed may have added checks to servers of
+/// other sites, or a channel of everything, which an administrator of the
+/// run's site may not remove.
+pub async fn undo(
+    pool: &PgPool,
+    id: Uuid,
+    user: Uuid,
+    all: bool,
+    sites: &[Uuid],
+) -> Result<(Run, Outcome), StoreError> {
     let mut tx = pool.begin().await?;
     let run = get(&mut tx, id, true)
         .await?
@@ -1247,60 +1245,80 @@ pub async fn undo(pool: &PgPool, id: Uuid, user: Uuid) -> Result<(Run, Outcome),
     let kept_ids: Vec<Uuid> = kept.iter().map(|k| k.0).collect();
     outcome.kept_servers = kept.into_iter().map(|k| k.1).collect();
     let mut removed = BTreeMap::new();
+    // Rows made by the run, of `object`.
+    const MADE: &str = "SELECT object_id FROM import_created WHERE run_id = $1 AND object = ";
+    // Servers of the sites the person administers.
+    const MINE: &str = "(SELECT id FROM servers WHERE $3 OR site_id = ANY($4))";
     for (object, sql) in [
         (
             "dependency",
-            "DELETE FROM dependencies WHERE id IN
-                 (SELECT object_id FROM import_created WHERE run_id = $1 AND object = 'dependency')",
+            format!(
+                "DELETE FROM dependencies WHERE id IN ({MADE}'dependency')
+                   AND server_id IN {MINE} AND parent_server_id IN {MINE}"
+            ),
         ),
         (
             "check",
-            "DELETE FROM sensor_configs WHERE id IN
-                 (SELECT object_id FROM import_created WHERE run_id = $1 AND object = 'check')
-               AND NOT (server_id = ANY($2))",
+            format!(
+                "DELETE FROM sensor_configs WHERE id IN ({MADE}'check')
+                   AND NOT (server_id = ANY($2)) AND server_id IN {MINE}"
+            ),
         ),
         (
             "threshold",
-            "DELETE FROM thresholds WHERE id IN
-                 (SELECT object_id FROM import_created WHERE run_id = $1 AND object = 'threshold')
-               AND NOT (server_id = ANY($2))",
+            format!(
+                "DELETE FROM thresholds WHERE id IN ({MADE}'threshold')
+                   AND NOT (server_id = ANY($2)) AND server_id IN {MINE}"
+            ),
         ),
         (
             "silence",
-            "DELETE FROM silences WHERE id IN
-                 (SELECT object_id FROM import_created WHERE run_id = $1 AND object = 'silence')
-               AND (server_id IS NULL OR NOT (server_id = ANY($2)))",
+            format!(
+                "DELETE FROM silences WHERE id IN ({MADE}'silence')
+                   AND (server_id IS NULL OR NOT (server_id = ANY($2)))
+                   AND (server_id IS NULL OR server_id IN {MINE})
+                   AND (site_id IS NULL OR $3 OR site_id = ANY($4))"
+            ),
         ),
         (
             "window",
-            "DELETE FROM maintenance_windows WHERE id IN
-                 (SELECT object_id FROM import_created WHERE run_id = $1 AND object = 'window')",
+            format!(
+                "DELETE FROM maintenance_windows WHERE id IN ({MADE}'window')
+                   AND ($3 OR site_id = ANY($4))"
+            ),
         ),
         (
             "network_scan",
-            "DELETE FROM network_scans WHERE id IN
-                 (SELECT object_id FROM import_created WHERE run_id = $1 AND object = 'network_scan')",
+            format!(
+                "DELETE FROM network_scans WHERE id IN ({MADE}'network_scan')
+                   AND ($3 OR site_id = ANY($4))"
+            ),
         ),
         (
             "service",
-            "DELETE FROM business_services WHERE id IN
-                 (SELECT object_id FROM import_created WHERE run_id = $1 AND object = 'service')",
+            format!("DELETE FROM business_services WHERE id IN ({MADE}'service')"),
         ),
         (
             "channel",
-            "DELETE FROM notification_channels WHERE id IN
-                 (SELECT object_id FROM import_created WHERE run_id = $1 AND object = 'channel')",
+            format!(
+                "DELETE FROM notification_channels WHERE id IN ({MADE}'channel')
+                   AND ($3 OR site_id = ANY($4))"
+            ),
         ),
         (
             "server",
-            "DELETE FROM servers WHERE id IN
-                 (SELECT object_id FROM import_created WHERE run_id = $1 AND object = 'server')
-               AND (awaiting_agent OR kind = 'device')",
+            format!(
+                "DELETE FROM servers WHERE id IN ({MADE}'server')
+                   AND (awaiting_agent OR kind = 'device') AND id IN {MINE}"
+            ),
         ),
     ] {
-        let done = sqlx::query(sql)
+        // SQL-safe: interpolates only the constants above.
+        let done = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(run.id)
             .bind(&kept_ids)
+            .bind(all)
+            .bind(sites)
             .execute(&mut *tx)
             .await?;
         removed.insert(

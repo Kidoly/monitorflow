@@ -33,7 +33,7 @@ Every run is **classified by the risk rules of AI commands**, for each server by
 - **An automation rule** is treated as the AI: read-only runs at once, low impact when every site's policy lets AI changes run on their own, the rest waits for approval.
 - **Forbidden** never runs.
 
-A run waiting for approval expires after 24 hours. Approving classifies it again: rules added since still refuse it, and the role needed is that of the higher tier. When its time comes, every server gets a signed `run_script` command, queued behind its other commands, waiting an hour beyond the script's timeout for an offline server. A server that was removed, runs the other system, reports scripts off, or that a rule now forbids is skipped, with the reason. **Each server's output** is the command's row: exit code, the last 64 KiB of stdout and stderr, times, kept as every command result is, and shown per server.
+A run waiting for approval expires after 24 hours. Approving classifies it again: rules added since still refuse it, and the role needed is that of the higher tier. When its time comes, every server gets a signed `run_script` command, queued behind its other commands, waiting an hour beyond the script's timeout for an offline server. A server that was removed, runs the other system, reports scripts off, that a rule now forbids, or whose rules now rate the run higher than the tier it was approved at (by a person or by the rules) is skipped, with the reason. **Each server's output** is the command's row: exit code, the last 64 KiB of stdout and stderr, times, kept as every command result is, and shown per server.
 
 Approve, reject and cancel are audited (`script_run.*`), as are runs (`script.run`) and changes to scripts and rules.
 

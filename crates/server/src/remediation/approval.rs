@@ -9,10 +9,12 @@
 //! new events. Who may decide is the API's business; this module only
 //! checks that the decision is still possible.
 
+use serde_json::json;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::audit::{self, Actor, AuditError, IncidentState, NewEvent};
+use super::risk::Tier;
 
 /// Longest command, as `remediation_pending_commands` allows.
 pub const MAX_COMMAND_BYTES: usize = 4096;
@@ -23,8 +25,9 @@ pub const MAX_REASON_CHARS: usize = 1000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     /// Runs the proposed command, or `edited` instead when given and
-    /// different.
-    Approve { edited: Option<String> },
+    /// different, as long as the rules rate it at most `tier`: the highest
+    /// tier the approver may approve that the decision was checked at.
+    Approve { edited: Option<String>, tier: Tier },
     /// Drops the command; the reason goes back to the AI.
     Reject { reason: String },
 }
@@ -124,18 +127,16 @@ pub async fn decide(
     }
 
     let (decided, new_state) = match verdict {
-        Verdict::Approve { edited } => {
+        Verdict::Approve { edited, tier } => {
             let edited = edited.as_deref().filter(|e| *e != proposed);
             if let Some(edited) = edited {
                 audit::append_in(tx, incident, NewEvent::edit(user, &proposed, edited)).await?;
             }
             let command = edited.unwrap_or(&proposed).to_owned();
-            audit::append_in(
-                tx,
-                incident,
-                NewEvent::approval(Actor::User(user), &command),
-            )
-            .await?;
+            // The loop checks the rules against it before the command runs.
+            let mut approval = NewEvent::approval(Actor::User(user), &command);
+            approval.payload["tier"] = json!(tier.as_str());
+            audit::append_in(tx, incident, approval).await?;
             let decided = Decided {
                 incident_id: incident,
                 command,

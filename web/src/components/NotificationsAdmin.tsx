@@ -1,9 +1,8 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 
 import {
-  ApiError,
   type ChannelTestResult,
   type ChatKind,
   type ChatSettings,
@@ -17,7 +16,7 @@ import {
 } from "@/lib/api";
 import { rich, t } from "@/i18n";
 import { administersEverything, isAdministrator, multiCustomer, useMe } from "@/lib/me";
-import { channelScopes, scopeName, scopeValue } from "@/lib/notifications";
+import { channelScopes, scopeValue } from "@/lib/notifications";
 import { usePolledData } from "@/lib/usePolledData";
 import { Switch } from "@/components/ui/Switch";
 
@@ -26,15 +25,15 @@ import { Button, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import {
-  Banner,
   EmptyState,
-  ErrorState,
-  LoadingBlock,
   NoPermission,
   PageHeader,
 } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
+import { field, loadPlaces, scopeColumn, showsScope, urlHost } from "./adminParts";
+import { apiMessage } from "./apiMessage";
+import { LoadState, isForbidden } from "./LoadState";
 
 /** `/settings/notifications/`: administrators, each of what they administer, like the API (ADR-0078). */
 export function NotificationsPage() {
@@ -97,11 +96,7 @@ export function destination(channel: NotificationChannel): string {
     const { name, host } = channel.settings;
     return t("notifications.named", { service: CHAT[channel.kind].name, name: name || host });
   }
-  try {
-    return t("notifications.webhookTo", { host: new URL(channel.settings.origin).host });
-  } catch {
-    return t("notifications.webhookTo", { host: channel.settings.origin });
-  }
+  return t("notifications.webhookTo", { host: urlHost(channel.settings.origin) });
 }
 
 /** A random signing secret: 32 bytes in hex. */
@@ -120,15 +115,13 @@ interface Editing {
 
 function Notifications() {
   const { data, error, refresh } = usePolledData(api.notificationChannels);
-  const customers = usePolledData(api.customers, { intervalMs: 60_000 });
-  const sites = usePolledData(api.sites, { intervalMs: 60_000 });
+  const places = usePolledData(loadPlaces, { intervalMs: 60_000 });
   const usable = usePolledData(api.usablePlugins, { intervalMs: 60_000 });
   const me = useMe();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [tests, setTests] = useState<
     Record<string, ChannelTestResult | "sending">
   >({});
-  const [actionError, setActionError] = useState<string | null>(null);
 
   async function test(id: string) {
     setTests((t) => ({ ...t, [id]: "sending" }));
@@ -142,7 +135,6 @@ function Notifications() {
   }
 
   async function remove(id: string) {
-    setActionError(null);
     await api.deleteNotificationChannel(id);
     refresh();
   }
@@ -150,27 +142,16 @@ function Notifications() {
   const header = (
     <PageHeader title={t("notifications.title")} />
   );
-  if (error instanceof ApiError && error.status === 403) {
+  if (!data || isForbidden(error)) {
     return (
       <div className={styles.page}>
         {header}
-        <NoPermission title={t("notifications.noPermission.title")} />
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className={styles.page}>
-        {header}
-        {error ? (
-          <ErrorState
-            what={t("notifications.what")}
-            error={describeError(error)}
-            onRetry={refresh}
-          />
-        ) : (
-          <LoadingBlock />
-        )}
+        <LoadState
+          what={t("notifications.what")}
+          error={error}
+          onRetry={refresh}
+          forbidden={t("notifications.noPermission.title")}
+        />
       </div>
     );
   }
@@ -193,13 +174,12 @@ function Notifications() {
       </Button>
     )),
   ];
-  const allCustomers = customers.data?.customers ?? [];
-  const allSites = sites.data?.sites ?? [];
+  const allCustomers = places.data?.customers ?? [];
+  const allSites = places.data?.sites ?? [];
   const global = administersEverything(me);
   return (
     <div className={styles.page}>
       {header}
-      {actionError && <Banner tone="bad">{actionError}</Banner>}
       <p className={styles.footnote}>
         {global
           ? t("notifications.intro.global")
@@ -233,12 +213,7 @@ function Notifications() {
           <Channels
             channels={data.channels}
             tests={tests}
-            showScope={
-              !global ||
-              multiCustomer(me) ||
-              allSites.length > 1 ||
-              data.channels.some((c) => c.customer_id)
-            }
+            showScope={showsScope(me, allSites, data.channels)}
             severalCustomers={multiCustomer(me)}
             onTest={(id) => void test(id)}
             onEdit={(channel) =>
@@ -335,20 +310,7 @@ function Channels({
         </>
       ),
     },
-    ...(showScope
-      ? [
-          {
-            key: "scope",
-            header: t("notifications.column.about"),
-            cell: (c: NotificationChannel) =>
-              c.customer_id ? (
-                scopeName(c, severalCustomers)
-              ) : (
-                <span className={styles.dim}>{scopeName(c, false)}</span>
-              ),
-          },
-        ]
-      : []),
+    ...(showScope ? [scopeColumn<NotificationChannel>(t("notifications.column.about"), severalCustomers)] : []),
     {
       key: "status",
       header: t("notifications.column.status"),
@@ -487,22 +449,11 @@ function ChannelForm({
         : await api.createNotificationChannel(body);
       onSaved(saved);
     } catch (e) {
-      setError(
-        e instanceof ApiError && e.status === 400
-          ? e.message
-          : describeError(e),
-      );
+      setError(apiMessage(e, 400));
       setBusy(false);
     }
   }
 
-  const field = (label: string, input: ReactNode, note?: string) => (
-    <label className={styles.field}>
-      {label}
-      {input}
-      {note && <span className={styles.fieldNote}>{note}</span>}
-    </label>
-  );
   return (
     <form
       className={styles.panel}
@@ -542,6 +493,7 @@ function ChannelForm({
                 setting.type === "secret"
                   ? `${setting.help ? `${setting.help} ` : ""}${t("notifications.stored")}`
                   : setting.help,
+                setting.key,
               ),
             )}
             {field(
@@ -636,10 +588,12 @@ function ChannelForm({
         <>
           {field(
             t("notifications.webhookUrl"),
+            // The whole URL is the secret (ADR-0077): masked like a password.
             <input
               className={fieldClass}
+              type="password"
               required={!channel}
-              autoComplete="off"
+              autoComplete="new-password"
               spellCheck={false}
               value={secret}
               onChange={(e) => setSecret(e.target.value)}

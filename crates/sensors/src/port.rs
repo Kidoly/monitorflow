@@ -43,10 +43,6 @@ use crate::{Sample, Sensor, SensorError};
 mod targets;
 
 pub use targets::{PortTargets, PortTargetsError};
-
-/// Time kept before the deadline to return `up 0` rather than be
-/// cancelled with nothing, which could not alert.
-const MARGIN: Duration = Duration::from_millis(200);
 /// Longest DNS name.
 const HOST_MAX: usize = 253;
 
@@ -77,7 +73,7 @@ pub fn parse_host(host: &str) -> Result<Host, String> {
     if host.len() > HOST_MAX || !labels_ok {
         return Err(format!(
             "`{}` is neither an IP address nor a host name",
-            host.chars().take(64).collect::<String>().escape_debug()
+            crate::validate::shown(host)
         ));
     }
     Ok(Host::Name(host.to_owned()))
@@ -280,7 +276,7 @@ impl PortSensor {
 impl Sensor for PortSensor {
     async fn collect(&self, deadline: Instant) -> Result<Vec<Sample>, SensorError> {
         let now = Instant::now();
-        let cutoff = deadline - MARGIN.min(deadline.saturating_duration_since(now) / 2);
+        let cutoff = crate::cutoff(deadline, now);
         let sample = |metric: &str, value: f64| {
             Sample::metric(metric, value).with_label("target", &self.target)
         };

@@ -22,7 +22,6 @@ use serde_json::{json, Value};
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::metrics::check_metric;
 use super::roles::Role;
@@ -927,16 +926,12 @@ async fn record(
     sharing: Sharing,
     panels: usize,
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("dashboard", &id.to_string())),
-            details: json!({ "name": name, "shared_with": sharing, "panels": panels }),
-        },
+        user,
+        action,
+        ("dashboard", &id.to_string()),
+        json!({ "name": name, "shared_with": sharing, "panels": panels }),
     )
     .await
 }

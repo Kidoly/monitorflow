@@ -104,20 +104,7 @@ function value(shape: Shape, v: number): string {
 
 /** "every 1 min · warn > 70% · crit > 80% · for 5 min", or "every 1 min · critical when it fails". */
 export function ruleSummary(shape: Shape, rule: EffectiveThreshold | undefined, intervalMs: number): string {
-  const parts = [every(intervalMs)];
-  if (!rule) {
-    parts.push(t("sensors.summary.noAlert"));
-  } else if (!rule.enabled) {
-    parts.push(t("sensors.summary.off"));
-  } else if (shape.type === "event") {
-    parts.push(t(rule.critical !== null ? "sensors.summary.event.critical" : "sensors.summary.event.warning", { brief: shape.brief }));
-  } else {
-    const sign = SIGNS[rule.comparison];
-    if (rule.warning !== null) parts.push(t("sensors.summary.warn", { sign, value: value(shape, rule.warning) }));
-    if (rule.critical !== null) parts.push(t("sensors.summary.crit", { sign, value: value(shape, rule.critical) }));
-  }
-  if (rule?.enabled && rule.duration_s > 0) parts.push(t("sensors.summary.for", { duration: formatSeconds(rule.duration_s) }));
-  return parts.join(" · ");
+  return summary(shape, rule, intervalMs, false);
 }
 
 /**
@@ -125,18 +112,29 @@ export function ruleSummary(shape: Shape, rule: EffectiveThreshold | undefined, 
  * warning / critical, how long), with `ruleSummary` as its tooltip.
  */
 export function ruleCompact(shape: Shape, rule: EffectiveThreshold | undefined, intervalMs: number): string {
-  const parts = [formatSeconds(intervalMs / 1000)];
+  return summary(shape, rule, intervalMs, true);
+}
+
+function summary(shape: Shape, rule: EffectiveThreshold | undefined, intervalMs: number, compact: boolean): string {
+  const parts = [compact ? formatSeconds(intervalMs / 1000) : every(intervalMs)];
   if (!rule) {
     parts.push(t("sensors.summary.noAlert"));
   } else if (!rule.enabled) {
     parts.push(t("sensors.summary.off"));
   } else if (shape.type === "event") {
     parts.push(t(rule.critical !== null ? "sensors.summary.event.critical" : "sensors.summary.event.warning", { brief: shape.brief }));
-  } else {
+  } else if (compact) {
     const limits = [rule.warning, rule.critical].filter((v): v is number => v !== null).map((v) => value(shape, v));
     if (limits.length > 0) parts.push(`${SIGNS[rule.comparison]} ${limits.join(" / ")}`);
+  } else {
+    const sign = SIGNS[rule.comparison];
+    if (rule.warning !== null) parts.push(t("sensors.summary.warn", { sign, value: value(shape, rule.warning) }));
+    if (rule.critical !== null) parts.push(t("sensors.summary.crit", { sign, value: value(shape, rule.critical) }));
   }
-  if (rule?.enabled && rule.duration_s > 0) parts.push(formatSeconds(rule.duration_s));
+  if (rule?.enabled && rule.duration_s > 0) {
+    const duration = formatSeconds(rule.duration_s);
+    parts.push(compact ? duration : t("sensors.summary.for", { duration }));
+  }
   return parts.join(" · ");
 }
 

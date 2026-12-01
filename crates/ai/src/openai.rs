@@ -553,21 +553,7 @@ fn data(request: &StepRequest) -> String {
         .collect();
     let mut data = json!({ "documents": documents });
     if !request.history.is_empty() {
-        let steps: Vec<Value> = request
-            .history
-            .iter()
-            .enumerate()
-            .map(|(i, ex)| {
-                json!({
-                    "step": i + 1,
-                    "diagnosis": ex.diagnosis,
-                    "proposed_command": ex.proposal.command,
-                    "reasoning": ex.proposal.reasoning,
-                    "outcome": ex.outcome,
-                })
-            })
-            .collect();
-        data["earlier_steps"] = json!(steps);
+        data["earlier_steps"] = answer::earlier_steps(&request.history);
     }
     serde_json::to_string_pretty(&data).expect("a JSON value serializes")
 }

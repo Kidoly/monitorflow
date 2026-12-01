@@ -385,14 +385,12 @@ async fn console(cli: Cli) -> anyhow::Result<()> {
             } else {
                 "major upgrades from the web interface are refused"
             };
-            if changed {
-                println!(
-                    "{what} in {}; the web interface shows it once the agent restarts: systemctl restart monitorflow-agent",
-                    cli.config.display()
-                );
-            } else {
-                println!("{what} already ({})", cli.config.display());
-            }
+            report(
+                &cli.config,
+                what,
+                changed,
+                "the web interface shows it once the agent restarts: systemctl restart monitorflow-agent",
+            );
             return Ok(());
         }
         #[cfg(unix)]
@@ -498,6 +496,24 @@ async fn console(cli: Cli) -> anyhow::Result<()> {
     run(config, stop).await
 }
 
+/// What applies a change on this platform.
+#[cfg(unix)]
+const APPLIES_AT_ONCE: &str = "it applies at once, and the web interface shows it once the agent restarts: systemctl restart monitorflow-agent";
+#[cfg(unix)]
+const RESTART: &str = "systemctl restart monitorflow-agent";
+#[cfg(windows)]
+const RESTART: &str = "Restart-Service MonitorFlowAgent";
+
+/// Says what a setter left in the configuration file at `path`: `what`,
+/// and `then` when the file changed.
+fn report(path: &Path, what: &str, changed: bool, then: &str) {
+    if changed {
+        println!("{what} in {}; {then}", path.display());
+    } else {
+        println!("{what} already ({})", path.display());
+    }
+}
+
 /// `ai-commands`: sets the key in the configuration file. `on` and `off`
 /// also forget what the web interface last set, so they win over it.
 #[cfg(windows)]
@@ -543,14 +559,8 @@ async fn set_software(path: &Path, on: bool) -> anyhow::Result<()> {
     } else {
         "the central server may not install or remove software"
     };
-    if outcome == Outcome::Unchanged && !forgot {
-        println!("{what} already ({})", path.display());
-    } else {
-        println!(
-            "{what} in {}; it applies at once, and the web interface shows it once the agent restarts: systemctl restart monitorflow-agent",
-            path.display()
-        );
-    }
+    let changed = outcome == Outcome::Changed || forgot;
+    report(path, what, changed, APPLIES_AT_ONCE);
     Ok(())
 }
 
@@ -567,10 +577,15 @@ async fn set_key(
     let file = path.to_owned();
     let (outcome, config) =
         tokio::task::spawn_blocking(move || ai_commands::set(&file, key, on)).await??;
-    let forgot = match key {
-        Key::Shell => {
+    let forget: Option<fn(&Path) -> std::io::Result<bool>> = match key {
+        Key::Shell => Some(ai_switch::forget),
+        Key::Software => Some(monitorflow_agent::software::forget),
+        Key::FromWeb | Key::RootActions | Key::Scripts => None,
+    };
+    let forgot = match forget {
+        Some(forget) => {
             let data_dir = config.data_dir.clone();
-            tokio::task::spawn_blocking(move || ai_switch::forget(&data_dir))
+            tokio::task::spawn_blocking(move || forget(&data_dir))
                 .await?
                 .with_context(|| {
                     format!(
@@ -579,18 +594,7 @@ async fn set_key(
                     )
                 })?
         }
-        Key::Software => {
-            let data_dir = config.data_dir.clone();
-            tokio::task::spawn_blocking(move || monitorflow_agent::software::forget(&data_dir))
-                .await?
-                .with_context(|| {
-                    format!(
-                        "cannot remove the web interface's choice in {}",
-                        config.data_dir.display()
-                    )
-                })?
-        }
-        Key::FromWeb | Key::RootActions | Key::Scripts => false,
+        None => false,
     };
     let what = match (key, on) {
         (Key::Shell, true) => "AI commands are on",
@@ -602,14 +606,13 @@ async fn set_key(
         (Key::Software, true) => "the central server may install and remove software",
         (Key::Software, false) => "the central server may not install or remove software",
     };
-    if outcome == Outcome::Unchanged && !forgot {
-        println!("{what} already ({})", path.display());
-    } else {
-        println!(
-            "{what} in {}; restart the agent to apply it: Restart-Service MonitorFlowAgent",
-            path.display()
-        );
-    }
+    let changed = outcome == Outcome::Changed || forgot;
+    report(
+        path,
+        what,
+        changed,
+        &format!("restart the agent to apply it: {RESTART}"),
+    );
     Ok(())
 }
 
@@ -628,14 +631,7 @@ async fn set_root_actions(path: &Path, on: bool) -> anyhow::Result<()> {
     } else {
         "AI root actions are refused"
     };
-    if outcome == Outcome::Unchanged {
-        println!("{what} already ({})", path.display());
-    } else {
-        println!(
-            "{what} in {}; it applies at once, and the web interface shows it once the agent restarts: systemctl restart monitorflow-agent",
-            path.display()
-        );
-    }
+    report(path, what, outcome == Outcome::Changed, APPLIES_AT_ONCE);
     Ok(())
 }
 
@@ -644,8 +640,6 @@ async fn set_root_actions(path: &Path, on: bool) -> anyhow::Result<()> {
 /// run's command line and output, and the error last on stderr.
 #[cfg(unix)]
 async fn root_action(config: PathBuf) -> anyhow::Result<()> {
-    use std::io::Write;
-
     use monitorflow_agent::helper_trust::Place;
     use monitorflow_agent::root_actions::helper::{self, Programs};
 
@@ -660,19 +654,47 @@ async fn root_action(config: PathBuf) -> anyhow::Result<()> {
     })
     .await??;
     let outcome = helper::execute(&action, &Programs::default()).await;
-    let (mut stdout, mut stderr) = (std::io::stdout().lock(), std::io::stderr().lock());
+    let mut out = Printer::new();
     for run in &outcome.runs {
-        writeln!(stdout, "$ {}", run.line)?;
-        stdout.write_all(run.stdout.as_bytes())?;
-        stderr.write_all(run.stderr.as_bytes())?;
+        out.run(&run.line, run.stdout.as_bytes(), run.stderr.as_bytes())?;
     }
-    stdout.flush()?;
-    if let Some(error) = &outcome.error {
-        writeln!(stderr, "Error: {error}")?;
-        stderr.flush()?;
-        std::process::exit(1);
+    out.finish(outcome.error.as_ref(), 1)
+}
+
+/// What a root helper prints: each run's command line and output, its
+/// notes, and its error last on stderr.
+#[cfg(unix)]
+struct Printer(std::io::StdoutLock<'static>, std::io::StderrLock<'static>);
+
+#[cfg(unix)]
+impl Printer {
+    fn new() -> Self {
+        Self(std::io::stdout().lock(), std::io::stderr().lock())
     }
-    Ok(())
+
+    fn line(&mut self, line: impl std::fmt::Display) -> std::io::Result<()> {
+        use std::io::Write;
+        writeln!(self.0, "{line}")
+    }
+
+    fn run(&mut self, line: &str, stdout: &[u8], stderr: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        self.line(format_args!("$ {line}"))?;
+        self.0.write_all(stdout)?;
+        self.1.write_all(stderr)
+    }
+
+    /// Ends with `error` and exit code `code`, or with success.
+    fn finish(mut self, error: Option<&impl std::fmt::Display>, code: i32) -> anyhow::Result<()> {
+        use std::io::Write;
+        self.0.flush()?;
+        if let Some(error) = error {
+            writeln!(self.1, "Error: {error}")?;
+            self.1.flush()?;
+            std::process::exit(code);
+        }
+        Ok(())
+    }
 }
 
 /// `scripts on|off`: sets `commands.scripts` in the configuration file.
@@ -688,14 +710,8 @@ async fn set_scripts(path: &Path, on: bool) -> anyhow::Result<()> {
     } else {
         "library scripts are refused"
     };
-    if outcome == Outcome::Unchanged {
-        println!("{what} already ({})", path.display());
-    } else {
-        println!(
-            "{what} in {}; restart the agent to apply it: Restart-Service MonitorFlowAgent",
-            path.display()
-        );
-    }
+    let then = format!("restart the agent to apply it: {RESTART}");
+    report(path, what, outcome == Outcome::Changed, &then);
     Ok(())
 }
 
@@ -710,17 +726,8 @@ async fn set_remote_terminal(path: &Path, on: bool) -> anyhow::Result<()> {
     } else {
         "remote terminals are refused"
     };
-    #[cfg(unix)]
-    let restart = "systemctl restart monitorflow-agent";
-    #[cfg(windows)]
-    let restart = "Restart-Service MonitorFlowAgent";
-    match outcome {
-        Outcome::Unchanged => println!("{what} already ({})", path.display()),
-        Outcome::Changed => println!(
-            "{what} in {}; restart the agent to apply it: {restart}",
-            path.display()
-        ),
-    }
+    let then = format!("restart the agent to apply it: {RESTART}");
+    report(path, what, outcome == Outcome::Changed, &then);
     Ok(())
 }
 
@@ -737,13 +744,8 @@ async fn set_remote_desktop(path: &Path, on: bool) -> anyhow::Result<()> {
     } else {
         "remote desktops are refused"
     };
-    match outcome {
-        Outcome::Unchanged => println!("{what} already ({})", path.display()),
-        Outcome::Changed => println!(
-            "{what} in {}; restart the agent to apply it: Restart-Service MonitorFlowAgent",
-            path.display()
-        ),
-    }
+    let then = format!("restart the agent to apply it: {RESTART}");
+    report(path, what, outcome == Outcome::Changed, &then);
     Ok(())
 }
 
@@ -764,13 +766,12 @@ async fn set_terminal_user(path: &Path, account: String) -> anyhow::Result<()> {
         Some(user) => format!("remote terminals run as {user}"),
         None => "remote terminals run as the agent's user".to_owned(),
     };
-    match outcome {
-        Outcome::Unchanged => println!("{what} already ({})", path.display()),
-        Outcome::Changed => println!(
-            "{what} in {}; restart the agent to apply it",
-            path.display()
-        ),
-    }
+    report(
+        path,
+        &what,
+        outcome == Outcome::Changed,
+        "restart the agent to apply it",
+    );
     Ok(())
 }
 
@@ -1530,8 +1531,6 @@ fn sources(config: &Path, command: SourcesCommand) -> anyhow::Result<()> {
 /// and output, and the error last on stderr, like `packages update`.
 #[cfg(unix)]
 fn snapshots(config: &Path, command: SnapshotsCommand) -> anyhow::Result<()> {
-    use std::io::Write;
-
     use monitorflow_agent::snapshots::handler::SnapshotAction;
     use monitorflow_agent::snapshots::helper::{self, Host};
     use monitorflow_common::command::{DELETE_SNAPSHOT, TAKE_SNAPSHOT};
@@ -1558,22 +1557,14 @@ fn snapshots(config: &Path, command: SnapshotsCommand) -> anyhow::Result<()> {
             helper::delete(&host, &name)
         }
     };
-    let (mut stdout, mut stderr) = (std::io::stdout().lock(), std::io::stderr().lock());
+    let mut out = Printer::new();
     for run in &outcome.runs {
-        writeln!(stdout, "$ {}", run.line)?;
-        stdout.write_all(run.stdout.as_bytes())?;
-        stderr.write_all(run.stderr.as_bytes())?;
+        out.run(&run.line, run.stdout.as_bytes(), run.stderr.as_bytes())?;
     }
     if let Some(note) = &outcome.note {
-        writeln!(stdout, "{note}")?;
+        out.line(note)?;
     }
-    stdout.flush()?;
-    if let Some(error) = &outcome.error {
-        writeln!(stderr, "Error: {error}")?;
-        stderr.flush()?;
-        std::process::exit(1);
-    }
-    Ok(())
+    out.finish(outcome.error.as_ref(), 1)
 }
 
 /// Checks the signed command and the spec it gives before anything else,
@@ -1581,8 +1572,6 @@ fn snapshots(config: &Path, command: SnapshotsCommand) -> anyhow::Result<()> {
 /// stderr.
 #[cfg(unix)]
 async fn packages_update(config: PathBuf) -> anyhow::Result<()> {
-    use std::io::Write;
-
     use monitorflow_agent::packages::update::{self, UpdateSpec};
     use monitorflow_agent::packages::Tools;
     use monitorflow_common::command::APPLY_UPDATES;
@@ -1599,29 +1588,21 @@ async fn packages_update(config: PathBuf) -> anyhow::Result<()> {
         .context("cannot tell the package manager")?
         .os_family;
     let outcome = update::run(&spec, family, &Tools::default()).await;
-    let (mut stdout, mut stderr) = (std::io::stdout().lock(), std::io::stderr().lock());
+    let mut out = Printer::new();
     let notes = |at: usize| outcome.notes.iter().filter(move |(i, _)| *i == at);
     for (i, run) in outcome.runs.iter().enumerate() {
         for (_, note) in notes(i) {
-            writeln!(stdout, "{note}")?;
+            out.line(note)?;
         }
-        writeln!(stdout, "$ {}", run.line)?;
-        stdout.write_all(&run.stdout)?;
-        stderr.write_all(&run.stderr)?;
+        out.run(&run.line, &run.stdout, &run.stderr)?;
     }
     for (_, note) in notes(outcome.runs.len()) {
-        writeln!(stdout, "{note}")?;
+        out.line(note)?;
     }
     if !outcome.upgraded && outcome.error.is_none() {
-        writeln!(stdout, "nothing to upgrade")?;
+        out.line("nothing to upgrade")?;
     }
-    stdout.flush()?;
-    if let Some(error) = &outcome.error {
-        writeln!(stderr, "Error: {error}")?;
-        stderr.flush()?;
-        std::process::exit(outcome.exit_code());
-    }
-    Ok(())
+    out.finish(outcome.error.as_ref(), outcome.exit_code())
 }
 
 /// The software helper (ADR-0188), as root: checks the consent, the web
@@ -1630,8 +1611,6 @@ async fn packages_update(config: PathBuf) -> anyhow::Result<()> {
 /// stderr.
 #[cfg(unix)]
 async fn packages_software(config: PathBuf) -> anyhow::Result<()> {
-    use std::io::Write;
-
     use monitorflow_agent::helper_trust::Place;
     use monitorflow_agent::packages::Tools;
     use monitorflow_agent::software::helper;
@@ -1654,22 +1633,14 @@ async fn packages_software(config: PathBuf) -> anyhow::Result<()> {
     })
     .await??;
     let outcome = helper::execute(&change, family, &Tools::default()).await;
-    let (mut stdout, mut stderr) = (std::io::stdout().lock(), std::io::stderr().lock());
+    let mut out = Printer::new();
     for note in &outcome.notes {
-        writeln!(stdout, "{note}")?;
+        out.line(note)?;
     }
     for run in &outcome.runs {
-        writeln!(stdout, "$ {}", run.line)?;
-        stdout.write_all(&run.stdout)?;
-        stderr.write_all(&run.stderr)?;
+        out.run(&run.line, &run.stdout, &run.stderr)?;
     }
-    stdout.flush()?;
-    if let Some(error) = &outcome.error {
-        writeln!(stderr, "Error: {error}")?;
-        stderr.flush()?;
-        std::process::exit(outcome.exit_code());
-    }
-    Ok(())
+    out.finish(outcome.error.as_ref(), outcome.exit_code())
 }
 
 /// The MSI's pin, as LocalSystem, right after `init-config` and before

@@ -20,10 +20,11 @@ import styles from "./AdminPages.module.css";
 import { psaError } from "./PsaSiteLinks";
 import { Button, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
-import { EmptyState, ErrorState, LoadingBlock } from "./ui/PageState";
+import { EmptyState } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
 import type { Tone } from "./ui/tone";
+import { LoadState } from "./LoadState";
 
 const FAMILIES = ["linux", "windows"] as const;
 type Family = (typeof FAMILIES)[number];
@@ -71,10 +72,8 @@ export function PsaAssets() {
             <AssetSettings key={JSON.stringify(data)} saved={data} onSaved={refresh} />
             {data.asset_sync && <AssetLinks />}
           </>
-        ) : error ? (
-          <ErrorState what={t("psa.assets.what")} error={psaError(error)} onRetry={refresh} />
         ) : (
-          <LoadingBlock />
+          <LoadState what={t("psa.assets.what")} error={error} onRetry={refresh} describe={psaError} />
         )}
       </div>
     </section>
@@ -264,11 +263,7 @@ function AssetLinks() {
   const [failure, setFailure] = useState<string | null>(null);
   const [queued, setQueued] = useState<number | null>(null);
   if (!data) {
-    return error ? (
-      <ErrorState what={t("psa.assets.linksWhat")} error={psaError(error)} onRetry={refresh} />
-    ) : (
-      <LoadingBlock />
-    );
+    return <LoadState what={t("psa.assets.linksWhat")} error={error} onRetry={refresh} describe={psaError} />;
   }
   const act = (work: Promise<unknown>) => {
     setFailure(null);

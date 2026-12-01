@@ -23,10 +23,11 @@ import styles from "./CertificateAuthority.module.css";
 import { type Column, DataTable } from "./ui/DataTable";
 import { FactsBox } from "./ui/FactsBox";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader, RefreshLine } from "./ui/PageState";
+import { Banner, NoPermission, PageHeader, RefreshLine } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
 import { formatDay } from "./ui/time";
+import { LoadState, isForbidden } from "./LoadState";
 
 /** Polling while a change is under way. */
 const ACTIVE_MS = 10_000;
@@ -67,23 +68,11 @@ function CertificateAuthority() {
       meta={updatedAt !== null || error !== null ? <RefreshLine updatedAt={updatedAt} stale={stale} intervalMs={intervalMs} /> : undefined}
     />
   );
-  if (error instanceof ApiError && error.status === 403) {
+  if (!data || isForbidden(error)) {
     return (
       <div className={styles.page}>
         {header}
-        <NoPermission title={t("authority.noPermission")} />
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className={styles.page}>
-        {header}
-        {error ? (
-          <ErrorState what={t("authority.what")} error={describeError(error)} onRetry={refresh} />
-        ) : (
-          <LoadingBlock />
-        )}
+        <LoadState what={t("authority.what")} error={error} onRetry={refresh} forbidden={t("authority.noPermission")} />
       </div>
     );
   }

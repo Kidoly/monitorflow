@@ -130,7 +130,7 @@ const PICTURES: Record<PanelKind, ReactNode> = {
 };
 
 /** The picture of `kind`, for tiles and empty states. */
-export function KindPicture({ kind }: { kind: PanelKind }) {
+function KindPicture({ kind }: { kind: PanelKind }) {
   return (
     <svg className={styles.picture} viewBox="0 0 48 32" aria-hidden="true">
       {PICTURES[kind]}

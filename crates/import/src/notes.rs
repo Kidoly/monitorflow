@@ -20,7 +20,7 @@ macro_rules! args {
 }
 
 /// A sentence by code, with its arguments.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub struct Note {
     pub code: String,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]

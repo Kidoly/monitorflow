@@ -23,20 +23,10 @@ use tokio::net::TcpListener;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
+#[macro_use]
+mod shared;
 
-/// Marks every test in the block as ignored when `DATABASE_URL` is unset.
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+const PASSWORD: &str = "correct horse battery";
 
 /// Records decoded query strings and answers one series per peer named
 /// in the query, so answers show which servers were asked for.

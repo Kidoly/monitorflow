@@ -187,11 +187,14 @@ fn size_range() -> String {
 /// `500M` or `2G` in megabytes, within the bounds.
 fn journal_size(text: &str) -> Result<u32, String> {
     let bad = || format!("`{text}` is not a size like 500M or 2G");
-    let (digits, unit) = text.split_at(text.len().saturating_sub(1));
-    let factor: u64 = match unit {
-        "M" | "m" => 1,
-        "G" | "g" => 1024,
-        _ => return Err(bad()),
+    // Words come from untrusted text (the AI's commands): never cut a
+    // string at a byte that may be inside a character.
+    let (digits, factor): (&str, u64) = match text.strip_suffix(['M', 'm']) {
+        Some(digits) => (digits, 1),
+        None => match text.strip_suffix(['G', 'g']) {
+            Some(digits) => (digits, 1024),
+            None => return Err(bad()),
+        },
     };
     if digits.is_empty() || digits.len() > 6 || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return Err(bad());
@@ -305,6 +308,9 @@ mod tests {
             "vacuum-journal 500M 1G",
             "vacuum-journal 9999999M",
             "vacuum-journal 1T",
+            // Not ASCII: the unit is the last character, not the last byte.
+            "vacuum-journal 5é",
+            "vacuum-journal é",
             "restart-service",
             "restart-service a b",
             "restart-service sshd",

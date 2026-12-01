@@ -290,7 +290,7 @@ pub fn parse_value(text: &str) -> Result<Value, String> {
             return Ok(value);
         }
     }
-    serde_norway::from_str(trimmed).map_err(|e| format!("not JSON or YAML ({e})"))
+    crate::yaml::from_str(trimmed).map_err(|e| format!("not JSON or YAML ({e})"))
 }
 
 /// What `text` is.

@@ -25,9 +25,10 @@ import { PsaTickets } from "./PsaTickets";
 import { Breadcrumb } from "./ui/Breadcrumb";
 import { Button, fieldClass } from "./ui/Button";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader } from "./ui/PageState";
+import { Banner, NoPermission, PageHeader } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
+import { LoadState } from "./LoadState";
 
 /** `/settings/integrations/halopsa/`: global administrators only, like the API (ADR-0164). */
 export function HaloPsaPage() {
@@ -61,10 +62,8 @@ function HaloPsa() {
         {header}
         {error instanceof ApiError && error.status === 403 ? (
           <NoPermission title={t("psa.needGlobal")} />
-        ) : error ? (
-          <ErrorState what={t("psa.what")} error={describeError(error)} onRetry={refresh} />
         ) : (
-          <LoadingBlock />
+          <LoadState what={t("psa.what")} error={error} onRetry={refresh} />
         )}
       </div>
     );

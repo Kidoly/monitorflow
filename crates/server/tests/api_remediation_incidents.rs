@@ -3,13 +3,14 @@
 //! report. Incidents are written through `remediation::audit`, as the
 //! loop will. Ignored without `DATABASE_URL`.
 
+mod api_support;
+
 use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use monitorflow_common::redact::Secret;
 use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users;
+use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
 use monitorflow_server::grpc::Registry;
 use monitorflow_server::remediation::audit::{self, Actor, NewEvent, NewIncident};
@@ -18,8 +19,6 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
-
-const PASSWORD: &str = "correct horse battery";
 
 /// Marks every test in the block as ignored when `DATABASE_URL` is unset.
 macro_rules! db_tests {
@@ -65,34 +64,16 @@ async fn session(
     customer: Option<Uuid>,
     site: Option<Uuid>,
 ) -> String {
-    let id = users::create_user(pool, username, &Secret::new(PASSWORD), role, "test")
-        .await
-        .unwrap();
-    sqlx::query("UPDATE user_roles SET customer_id = $2, site_id = $3 WHERE user_id = $1")
-        .bind(id)
-        .bind(customer)
-        .bind(site)
-        .execute(pool)
-        .await
-        .unwrap();
-    let body = json!({ "username": username, "password": PASSWORD }).to_string();
-    let request = Request::post("/api/auth/login")
-        .header("content-type", "application/json")
-        .header(CSRF_HEADER, "1")
-        .body(Body::from(body))
-        .unwrap();
-    let (status, _, cookie) = send(pool, request).await;
-    assert_eq!(status, StatusCode::OK);
-    cookie.unwrap()
+    let scope = match (customer, site) {
+        (_, Some(site)) => GrantScope::Site(site),
+        (Some(customer), None) => GrantScope::Customer(customer),
+        (None, None) => GrantScope::Global,
+    };
+    api_support::login(pool, username, role, scope).await
 }
 
 async fn get(pool: &PgPool, cookie: &str, uri: &str) -> (StatusCode, Value) {
-    let request = Request::get(uri)
-        .header("cookie", cookie)
-        .body(Body::empty())
-        .unwrap();
-    let (status, body, _) = send(pool, request).await;
-    (status, body)
+    api_support::send(pool, "GET", uri, cookie, None).await
 }
 
 struct Tenant {

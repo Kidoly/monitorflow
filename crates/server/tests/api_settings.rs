@@ -24,17 +24,8 @@ const PASSWORD: &str = "correct horse battery";
 const SETTING: &str = "/api/settings/agent-install";
 const ADDRESS: &str = "/api/settings/public-address";
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod shared;
 
 async fn call(
     pool: &PgPool,

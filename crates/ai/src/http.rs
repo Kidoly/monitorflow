@@ -90,13 +90,25 @@ pub(crate) async fn post(
     }
 }
 
+/// Headers that carry the API key, as `x-api-key: KEY` or
+/// `authorization: Bearer KEY`.
+const KEY_HEADERS: [&str; 2] = ["x-api-key", "authorization"];
+
 /// One attempt: the body of a 2xx answer, or the error with the
 /// `retry-after` the API asked for.
 pub(crate) async fn send(
     request: reqwest::RequestBuilder,
 ) -> Result<Vec<u8>, (AiError, Option<Duration>)> {
     let transport = |e: reqwest::Error| (AiError::Transport(e.without_url().to_string()), None);
-    let response = request.send().await.map_err(transport)?;
+    let (client, request) = request.build_split();
+    let request = request.map_err(transport)?;
+    // A server may quote the key it refused: errors never hold it.
+    let keys: Vec<String> = KEY_HEADERS
+        .iter()
+        .filter_map(|name| request.headers().get(*name)?.to_str().ok())
+        .map(|value| value.strip_prefix("Bearer ").unwrap_or(value).to_owned())
+        .collect();
+    let response = client.execute(request).await.map_err(transport)?;
     let status = response.status();
     let headers = response.headers().clone();
     if status.is_success() {
@@ -116,7 +128,7 @@ pub(crate) async fn send(
         .map_err(transport)?;
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let request_id = header("request-id").or_else(|| header("x-request-id"));
-    let error = api_error(status.as_u16(), &bytes, request_id);
+    let error = api_error(status.as_u16(), &bytes, request_id, &keys);
     Err((error, header("retry-after").and_then(parse_retry_after)))
 }
 
@@ -153,8 +165,14 @@ pub(crate) fn parse_retry_after(value: &str) -> Option<Duration> {
 
 /// The error of a failed answer. Anthropic and OpenAI wrap it in `error`,
 /// vLLM puts it at the top, Ollama sometimes gives `error` as a string;
-/// anything else keeps the body as text.
-pub(crate) fn api_error(status: u16, body: &[u8], request_id: Option<&str>) -> AiError {
+/// anything else keeps the body as text. Each of `keys` in the message is
+/// replaced, whatever the server quoted back.
+pub(crate) fn api_error(
+    status: u16,
+    body: &[u8],
+    request_id: Option<&str>,
+    keys: &[String],
+) -> AiError {
     let value: Option<Value> = serde_json::from_slice(body).ok();
     let detail = value
         .as_ref()
@@ -164,9 +182,12 @@ pub(crate) fn api_error(status: u16, body: &[u8], request_id: Option<&str>) -> A
             .and_then(Value::as_str)
             .map(str::to_owned)
     };
-    let message = text(detail, "message")
+    let mut message = text(detail, "message")
         .or_else(|| text(value.as_ref(), "error"))
         .unwrap_or_else(|| String::from_utf8_lossy(body).into_owned());
+    for key in keys.iter().filter(|key| !key.is_empty()) {
+        message = message.replace(key.as_str(), "[redacted]");
+    }
     let error_type = text(detail, "type").or_else(|| text(detail, "code"));
     AiError::Api {
         status,
@@ -184,13 +205,13 @@ mod tests {
     fn api_errors_of_every_shape() {
         let body =
             br#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#;
-        let error = api_error(529, body, Some("req_1"));
+        let error = api_error(529, body, Some("req_1"), &[]);
         assert!(error.is_transient());
         assert_eq!(
             error.to_string(),
             "AI API answered HTTP 529 (overloaded_error): Overloaded"
         );
-        let error = api_error(400, &[b'x'; 2000], None);
+        let error = api_error(400, &[b'x'; 2000], None, &[]);
         assert!(!error.is_transient());
         match error {
             AiError::Api {
@@ -220,7 +241,7 @@ mod tests {
                 "model 'x' not found",
             ),
         ] {
-            match api_error(404, body.as_bytes(), None) {
+            match api_error(404, body.as_bytes(), None, &[]) {
                 AiError::Api {
                     error_type,
                     message: got,
@@ -232,6 +253,27 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn api_errors_never_quote_the_key() {
+        let key = "sk-live-0123456789".to_owned();
+        let body =
+            br#"{"error":{"message":"Invalid API key: sk-live-0123456789 (sk-live-0123456789)"}}"#;
+        let error = api_error(401, body, None, std::slice::from_ref(&key));
+        assert!(!error.to_string().contains(&key), "{error}");
+        assert!(
+            error.to_string().contains("Invalid API key: [redacted]"),
+            "{error}"
+        );
+        // A body that is not JSON is kept as text, the key still out.
+        let error = api_error(
+            502,
+            format!("bad gateway for {key}").as_bytes(),
+            None,
+            std::slice::from_ref(&key),
+        );
+        assert!(!error.to_string().contains(&key), "{error}");
     }
 
     #[test]

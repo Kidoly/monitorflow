@@ -48,30 +48,69 @@ impl SessionToken {
     }
 }
 
-fn cookie_name(settings: &ApiSettings) -> &'static str {
-    if settings.cookie_secure {
-        COOKIE_SECURE
-    } else {
-        COOKIE_PLAIN
-    }
+/// A cookie of the API: `secure` is its `__Host-` name, `plain` its name
+/// without `Secure`, for development over plain HTTP.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Cookie {
+    pub secure: &'static str,
+    pub plain: &'static str,
+    /// `SameSite`.
+    pub same_site: &'static str,
 }
 
-fn cookie(settings: &ApiSettings, value: &str, max_age: u64) -> HeaderValue {
-    let secure = if settings.cookie_secure {
-        "; Secure"
-    } else {
-        ""
-    };
-    let cookie = format!(
-        "{}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}",
-        cookie_name(settings)
-    );
-    HeaderValue::from_str(&cookie).expect("cookie is ASCII")
+/// The session cookie.
+const SESSION: Cookie = Cookie {
+    secure: COOKIE_SECURE,
+    plain: COOKIE_PLAIN,
+    same_site: "Strict",
+};
+
+impl Cookie {
+    fn name(self, settings: &ApiSettings) -> &'static str {
+        if settings.cookie_secure {
+            self.secure
+        } else {
+            self.plain
+        }
+    }
+
+    /// `Set-Cookie` that stores `value` for `max_age` seconds, `HttpOnly`,
+    /// and `Secure` unless the settings turn it off.
+    pub(super) fn set(self, settings: &ApiSettings, value: &str, max_age: u64) -> HeaderValue {
+        let secure = if settings.cookie_secure {
+            "; Secure"
+        } else {
+            ""
+        };
+        let cookie = format!(
+            "{}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite={}{secure}",
+            self.name(settings),
+            self.same_site
+        );
+        HeaderValue::from_str(&cookie).expect("cookie is ASCII")
+    }
+
+    /// The cookie's value in the request's headers.
+    pub(super) fn read<'h>(
+        self,
+        headers: &'h HeaderMap,
+        settings: &ApiSettings,
+    ) -> Option<&'h str> {
+        let name = self.name(settings);
+        headers
+            .get_all(COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(';'))
+            .filter_map(|pair| pair.trim().split_once('='))
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| v)
+    }
 }
 
 /// `Set-Cookie` value that stores `token` for the session lifetime.
 pub fn set_cookie(settings: &ApiSettings, token: &SessionToken) -> HeaderValue {
-    cookie(
+    SESSION.set(
         settings,
         &token.0,
         settings.live.session_lifetime().as_secs(),
@@ -80,20 +119,14 @@ pub fn set_cookie(settings: &ApiSettings, token: &SessionToken) -> HeaderValue {
 
 /// `Set-Cookie` value that removes the session cookie.
 pub fn clear_cookie(settings: &ApiSettings) -> HeaderValue {
-    cookie(settings, "", 0)
+    SESSION.set(settings, "", 0)
 }
 
 /// The session token in the request's cookies, if well formed.
 pub fn from_headers(headers: &HeaderMap, settings: &ApiSettings) -> Option<SessionToken> {
-    let name = cookie_name(settings);
-    headers
-        .get_all(COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(k, _)| *k == name)
-        .and_then(|(_, v)| SessionToken::parse(v))
+    SESSION
+        .read(headers, settings)
+        .and_then(SessionToken::parse)
 }
 
 /// How long a session opened on a phone lasts at most (ADR-0186), unless
@@ -115,7 +148,7 @@ pub fn phone_idle(settings: &ApiSettings) -> Duration {
 
 /// `Set-Cookie` value that keeps `token` for a phone's session.
 pub fn set_phone_cookie(settings: &ApiSettings, token: &SessionToken) -> HeaderValue {
-    cookie(settings, &token.0, phone_lifetime(settings).as_secs())
+    SESSION.set(settings, &token.0, phone_lifetime(settings).as_secs())
 }
 
 /// Makes the session of `token` the session of `phone`: it lasts as long

@@ -430,23 +430,19 @@ impl Kubernetes {
 
 /// A client trusting `roots`, or the machine's roots without them.
 fn client(roots: Option<Vec<CertificateDer<'static>>>) -> Result<reqwest::Client, String> {
-    let mut store = rustls::RootCertStore::empty();
-    match roots {
+    let store = match roots {
         Some(roots) => {
+            let mut store = rustls::RootCertStore::empty();
             for root in roots {
                 store
                     .add(root)
                     .map_err(|e| format!("is not a usable CA certificate: {e}"))?;
             }
+            store
         }
-        None => {
-            let (added, _) =
-                store.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-            if added == 0 {
-                store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-            }
-        }
-    }
+        // The machine's roots, loaded once per process.
+        None => (*crate::roots()).clone(),
+    };
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

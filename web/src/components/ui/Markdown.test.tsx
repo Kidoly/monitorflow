@@ -26,6 +26,16 @@ describe("Markdown", () => {
     expect(screen.getByRole("link", { name: "home" })).toHaveAttribute("href", "/fleet/");
     expect([safeHref("//evil.example"), safeHref("mailto:a@b.c"), safeHref("data:text/html,x")]).toEqual([null, "mailto:a@b.c", null]);
   });
+
+  it("keeps a page of this site on this site, whatever its dot segments", () => {
+    for (const href of ["/.//evil.example/x", "/a/..//evil.example/x", "/a/%2e%2e//evil.example/x"]) {
+      expect(safeHref(href)).toBe("/evil.example/x");
+    }
+    expect(safeHref("/\\evil.example")).toBe("/");
+    const { container } = render(<Markdown text="[runbook](/.//evil.example/run)" />);
+    expect(container.querySelector("a")).toHaveAttribute("href", "/evil.example/run");
+    expect(container.querySelector("a")).not.toHaveAttribute("target");
+  });
 });
 
 describe("Markdown for the AI's words", () => {

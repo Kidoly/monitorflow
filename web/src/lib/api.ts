@@ -56,11 +56,7 @@ export interface AccountProvider {
 export type IdentityProviderKind = "oidc" | "ldap";
 
 /** `GET /api/auth/providers`: what the login page offers. */
-export interface LoginProvider {
-  id: string;
-  name: string;
-  kind: IdentityProviderKind;
-}
+export type LoginProvider = AccountProvider;
 
 export interface OidcSettings {
   kind: "oidc";
@@ -388,15 +384,8 @@ export interface RemoteAccessSettings {
 }
 
 /** An `ai_commands` command: who asked to turn AI commands on or off, and what came of it (ADR-0098). */
-export interface AiCommandsChange {
-  command_id: string;
+export interface AiCommandsChange extends SoftwareOffChange {
   on: boolean;
-  state: CommandState;
-  /** The username; null when the account is gone. */
-  requested_by: string | null;
-  issued_at: string;
-  finished_at: string | null;
-  error: string | null;
 }
 
 /** A `software_off` command: who asked to turn software installs off, and what came of it (ADR-0188). */
@@ -818,20 +807,6 @@ export type Within = { kind: "all" } | { kind: "site"; id: string } | { kind: "c
 export interface DashboardCatalog {
   metrics: string[];
   instances: string[];
-}
-
-/** One metric of `GET /api/servers/{id}/metrics`, with the instances seen. */
-export interface MetricInfo {
-  /** Full name, like `monitorflow_cpu_usage_ratio`. */
-  name: string;
-  instances: string[];
-}
-
-/** Metrics a server wrote in the last day (ADR-0018). */
-export interface MetricList {
-  metrics: MetricInfo[];
-  /** The backend's series limit was hit; some metrics may be missing. */
-  truncated: boolean;
 }
 
 /** Parameters of `GET /api/metrics/query_range`. */
@@ -3136,8 +3111,8 @@ export interface TokenRequest {
   server_names: string[];
 }
 
-/** `POST /api/tokens`: the only answer that carries the token itself. */
-export interface CreatedToken extends EnrollmentToken {
+/** What a new token or install key answers for the install commands, its secret included. */
+export interface InstallSecret {
   token: string;
   upstream_url: string;
   enroll_url: string;
@@ -3146,6 +3121,9 @@ export interface CreatedToken extends EnrollmentToken {
   /** The address in `upstream_url` and `enroll_url`. */
   address: PublicAddress;
 }
+
+/** `POST /api/tokens`: the only answer that carries the token itself. */
+export interface CreatedToken extends EnrollmentToken, InstallSecret {}
 
 export type InstallKeyState = "active" | "expired" | "used_up" | "revoked";
 
@@ -3199,13 +3177,7 @@ export interface InstallKeyRequest {
 }
 
 /** `POST /api/install-keys`: the only answer that carries the key, in `token` as installers take it. */
-export interface CreatedInstallKey extends InstallKey {
-  token: string;
-  upstream_url: string;
-  enroll_url: string;
-  install: AgentInstall;
-  address: PublicAddress;
-}
+export interface CreatedInstallKey extends InstallKey, InstallSecret {}
 
 /** `GET /api/settings/public-address`, and the `address` of a new token. */
 export interface PublicAddress {
@@ -4059,6 +4031,10 @@ export interface RequestOptions {
   redirectOn401?: boolean;
   /** Lets the request outlive the page, for a save sent as it closes. */
   keepalive?: boolean;
+  /** The `Accept` header, `application/json` unless the answer is a file. */
+  accept?: string;
+  /** "no-store" unless the server lets the browser keep the answer, as with a recording's pictures. */
+  cache?: RequestCache;
 }
 
 /** The main sidebar as the person arranged it (ADR-0137); item identifiers are `NavItem.id`. */
@@ -4929,29 +4905,30 @@ export interface AvailabilityQuery {
   customer_id?: string | null;
 }
 
-function availabilityQuery(query: AvailabilityQuery, extra: Record<string, string> = {}): string {
-  const params = new URLSearchParams({ from: query.from, to: query.to, ...extra });
-  if (query.customer_id) params.set("customer_id", query.customer_id);
-  return params.toString();
+function availabilityPath(path: string, query: AvailabilityQuery, extra: Record<string, string> = {}): string {
+  return withQuery(path, { from: query.from, to: query.to, ...extra, customer_id: query.customer_id || undefined });
 }
 
 /** Where the report's file is downloaded from, in `language` and `zone`. */
 export function availabilityFileHref(query: AvailabilityQuery, format: "pdf" | "csv", language: string, zone: string): string {
-  return `/api/availability/report?${availabilityQuery(query, { format, language, time_zone: zone })}`;
+  return availabilityPath("/api/availability/report", query, { format, language, time_zone: zone });
 }
 
-async function request<T>(
-  path: string,
-  options: RequestOptions = {},
-): Promise<T> {
-  // Replaced at build time: without the flag, the branch and the made-up
-  // data it loads are left out of the bundle.
-  if (process.env.NEXT_PUBLIC_MONITORFLOW_DEMO === "1") {
-    const { demoRequest } = await import("./demo/handler");
-    return demoRequest<T>(path, options);
+/**
+ * A "." or ".." segment, written or percent-encoded: `encodeURIComponent`
+ * leaves dots alone, so an identifier taken from a page's address could
+ * otherwise make the browser send the request to another endpoint.
+ */
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
+/** Sends one request to the API and returns its successful response. */
+async function send(path: string, options: RequestOptions = {}): Promise<Response> {
+  const pathname = path.split(/[?#]/, 1)[0]!;
+  if (pathname.split("/").some((segment) => DOT_SEGMENT.test(segment))) {
+    throw new ApiError(400, "invalid request path");
   }
   const method = options.method ?? "GET";
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: options.accept ?? "application/json" };
   if (method !== "GET") {
     headers[CSRF_HEADER] = "1";
   }
@@ -4964,12 +4941,9 @@ async function request<T>(
     response = await fetch(path, {
       method,
       headers,
-      body:
-        options.form ??
-        options.file ??
-        (options.body === undefined ? undefined : JSON.stringify(options.body)),
+      body: options.form ?? options.file ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
       credentials: "same-origin",
-      cache: "no-store",
+      cache: options.cache ?? "no-store",
       signal: options.signal,
       ...(options.keepalive && { keepalive: true }),
     });
@@ -4987,6 +4961,43 @@ async function request<T>(
     }
     throw new ApiError(response.status, message);
   }
+  return response;
+}
+
+/** A query parameter's value; `undefined` and `null` leave the parameter out. */
+type QueryValue = string | number | boolean | null | undefined;
+
+/** `path` with `params` added to its query, if any is set. */
+function withQuery(path: string, params: Record<string, QueryValue>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) query.set(key, String(value));
+  }
+  const text = query.toString();
+  return text ? `${path}${path.includes("?") ? "&" : "?"}${text}` : path;
+}
+
+/** Every page of a list at `path`, following `next_cursor`, as the last page holding all of `key`. */
+async function allPages<P extends { next_cursor: string | null }>(path: string, key: keyof P, signal?: AbortSignal): Promise<P> {
+  const items: unknown[] = [];
+  let cursor: string | null = null;
+  let page: P;
+  do {
+    page = await request<P>(withQuery(path, { cursor }), { signal });
+    items.push(...(page[key] as unknown[]));
+    cursor = page.next_cursor ?? null;
+  } while (cursor !== null);
+  return { ...page, [key]: items, next_cursor: null };
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  // Replaced at build time: without the flag, the branch and the made-up
+  // data it loads are left out of the bundle.
+  if (process.env.NEXT_PUBLIC_MONITORFLOW_DEMO === "1") {
+    const { demoRequest } = await import("./demo/handler");
+    return demoRequest<T>(path, options);
+  }
+  const response = await send(path, options);
   if (response.status === 204) {
     return undefined as T;
   }
@@ -5270,39 +5281,19 @@ export const api = {
     request<Preferences>("/api/me/preferences", { method: "PUT", body: preferences, ...options }),
 
   /** One page of servers, from `cursor` when given. */
-  serversPage: (cursor?: string, signal?: AbortSignal) =>
-    request<ServerList>(
-      cursor === undefined
-        ? "/api/servers"
-        : `/api/servers?cursor=${encodeURIComponent(cursor)}`,
-      { signal },
-    ),
-
   /** The first 500 servers of one site, by hostname. */
   siteServers: (siteId: string, signal?: AbortSignal) =>
     request<ServerList>(`/api/servers?site_id=${encodeURIComponent(siteId)}&limit=500`, { signal }),
 
   /** Every server the user may read, following `next_cursor` across pages. */
-  servers: async (signal?: AbortSignal): Promise<ServerList> => {
-    const servers: Server[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await api.serversPage(cursor, signal);
-      servers.push(...page.servers);
-      cursor = page.next_cursor ?? undefined;
-    } while (cursor !== undefined);
-    return { servers, next_cursor: null };
-  },
+  servers: (signal?: AbortSignal) => allPages<ServerList>("/api/servers", "servers", signal),
 
   /** Servers per state in `scope`, for the status strip (ADR-0130). */
-  serverSummary: (scope: { customerId: string | null; siteId: string | null }, signal?: AbortSignal) => {
-    const query = scope.siteId
-      ? `?site_id=${encodeURIComponent(scope.siteId)}`
-      : scope.customerId
-        ? `?customer_id=${encodeURIComponent(scope.customerId)}`
-        : "";
-    return request<ServerSummary>(`/api/servers/summary${query}`, { signal });
-  },
+  serverSummary: (scope: { customerId: string | null; siteId: string | null }, signal?: AbortSignal) =>
+    request<ServerSummary>(
+      withQuery("/api/servers/summary", scope.siteId ? { site_id: scope.siteId } : { customer_id: scope.customerId || undefined }),
+      { signal },
+    ),
 
   /** One server with its certificate; 404 when missing or outside the user's sites. */
   server: (id: string, signal?: AbortSignal) =>
@@ -5322,28 +5313,8 @@ export const api = {
     ),
 
   /** The server's whole package report, following `next_cursor` across pages. */
-  serverPackages: async (
-    serverId: string,
-    signal?: AbortSignal,
-  ): Promise<PackageList> => {
-    const base = `/api/servers/${encodeURIComponent(serverId)}/packages?limit=5000`;
-    const packages: Package[] = [];
-    let cursor: string | undefined;
-    let page: PackageList;
-    do {
-      page = await request<PackageList>(
-        cursor === undefined
-          ? base
-          : `${base}&cursor=${encodeURIComponent(cursor)}`,
-        {
-          signal,
-        },
-      );
-      packages.push(...page.packages);
-      cursor = page.next_cursor ?? undefined;
-    } while (cursor !== undefined);
-    return { ...page, packages, next_cursor: null };
-  },
+  serverPackages: (serverId: string, signal?: AbortSignal) =>
+    allPages<PackageList>(`/api/servers/${encodeURIComponent(serverId)}/packages?limit=5000`, "packages", signal),
 
   /** The server's hardware and software inventory (ADR-0187). */
   serverInventory: (serverId: string, signal?: AbortSignal) =>
@@ -5352,7 +5323,7 @@ export const api = {
   /** What changed in the server's inventory and packages, newest first. */
   inventoryChanges: (serverId: string, cursor?: string, signal?: AbortSignal) =>
     request<InventoryChangeList>(
-      `/api/servers/${encodeURIComponent(serverId)}/inventory/changes?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+      withQuery(`/api/servers/${encodeURIComponent(serverId)}/inventory/changes?limit=50`, { cursor: cursor || undefined }),
       { signal },
     ),
 
@@ -5365,21 +5336,8 @@ export const api = {
     request<InventorySearch>(`/api/inventory?${inventoryQueryString(query)}`, { signal }),
 
   /** The server's third-party managers and apps (ADR-0138), following `next_cursor` across pages. */
-  serverThirdParty: async (serverId: string, signal?: AbortSignal): Promise<ThirdPartyList> => {
-    const base = `/api/servers/${encodeURIComponent(serverId)}/third-party?limit=5000`;
-    const packages: ThirdPartyPackage[] = [];
-    let cursor: string | undefined;
-    let page: ThirdPartyList;
-    do {
-      page = await request<ThirdPartyList>(
-        cursor === undefined ? base : `${base}&cursor=${encodeURIComponent(cursor)}`,
-        { signal },
-      );
-      packages.push(...page.packages);
-      cursor = page.next_cursor ?? undefined;
-    } while (cursor !== undefined);
-    return { ...page, packages, next_cursor: null };
-  },
+  serverThirdParty: (serverId: string, signal?: AbortSignal) =>
+    allPages<ThirdPartyList>(`/api/servers/${encodeURIComponent(serverId)}/third-party?limit=5000`, "packages", signal),
 
   sites: (signal?: AbortSignal) => request<SiteList>("/api/sites", { signal }),
 
@@ -5523,10 +5481,8 @@ export const api = {
     request<void>(`/api/servers/${encodeURIComponent(id)}/proxmox`, { method: "DELETE" }),
 
   /** Active and upcoming silences of what the user reads, or those covering one server, relay or site (ADR-0079). */
-  silences: (filter: { server_id?: string; relay_id?: string; site_id?: string }, signal?: AbortSignal) => {
-    const query = new URLSearchParams(filter).toString();
-    return request<{ silences: Silence[] }>(`/api/silences${query ? `?${query}` : ""}`, { signal });
-  },
+  silences: (filter: { server_id?: string; relay_id?: string; site_id?: string }, signal?: AbortSignal) =>
+    request<{ silences: Silence[] }>(withQuery("/api/silences", filter), { signal }),
 
   /** Silences something for a while; operators of it. */
   createSilence: (body: SilenceRequest) => request<Silence>("/api/silences", { method: "POST", body }),
@@ -5535,10 +5491,8 @@ export const api = {
   endSilence: (id: string) => request<void>(`/api/silences/${encodeURIComponent(id)}/end`, { method: "POST" }),
 
   /** Maintenance windows of what the user reads, or those covering one site or server (ADR-0151). */
-  maintenanceWindows: (filter: { site_id?: string; server_id?: string }, signal?: AbortSignal) => {
-    const query = new URLSearchParams(filter).toString();
-    return request<{ windows: MaintenanceWindow[] }>(`/api/maintenance-windows${query ? `?${query}` : ""}`, { signal });
-  },
+  maintenanceWindows: (filter: { site_id?: string; server_id?: string }, signal?: AbortSignal) =>
+    request<{ windows: MaintenanceWindow[] }>(withQuery("/api/maintenance-windows", filter), { signal }),
 
   /** Makes a maintenance window; operators of its site. */
   createMaintenanceWindow: (body: MaintenanceWindowRequest) =>
@@ -5554,14 +5508,14 @@ export const api = {
 
   /** Availability over a period of what the user reads (ADR-0155). */
   availability: (query: AvailabilityQuery, signal?: AbortSignal) =>
-    request<AvailabilityReport>(`/api/availability?${availabilityQuery(query)}`, { signal }),
+    request<AvailabilityReport>(availabilityPath("/api/availability", query), { signal }),
 
   /** The last 24 hours, 7, 30 and 90 days and 90 daily bars, days cut in `time_zone` (ADR-0180). */
-  uptime: (query: { customer_id?: string | null; time_zone: string }, signal?: AbortSignal) => {
-    const params = new URLSearchParams({ time_zone: query.time_zone });
-    if (query.customer_id) params.set("customer_id", query.customer_id);
-    return request<Uptime>(`/api/availability/uptime?${params.toString()}`, { signal });
-  },
+  uptime: (query: { customer_id?: string | null; time_zone: string }, signal?: AbortSignal) =>
+    request<Uptime>(
+      withQuery("/api/availability/uptime", { time_zone: query.time_zone, customer_id: query.customer_id || undefined }),
+      { signal },
+    ),
 
   /** Business services of the customers the user is granted as a whole. */
   businessServices: (signal?: AbortSignal) => request<{ services: BusinessService[] }>("/api/business-services", { signal }),
@@ -5614,20 +5568,7 @@ export const api = {
     }),
 
   /** Every relay the user may read, following `next_cursor` across pages. */
-  relays: async (signal?: AbortSignal): Promise<RelayList> => {
-    const relays: Relay[] = [];
-    let cursor: string | undefined;
-    do {
-      const path =
-        cursor === undefined
-          ? "/api/relays"
-          : `/api/relays?cursor=${encodeURIComponent(cursor)}`;
-      const page = await request<RelayList>(path, { signal });
-      relays.push(...page.relays);
-      cursor = page.next_cursor ?? undefined;
-    } while (cursor !== undefined);
-    return { relays, next_cursor: null };
-  },
+  relays: (signal?: AbortSignal) => allPages<RelayList>("/api/relays", "relays", signal),
 
   relay: (id: string, signal?: AbortSignal) =>
     request<RelayDetail>(`/api/relays/${encodeURIComponent(id)}`, { signal }),
@@ -5721,13 +5662,11 @@ export const api = {
   deleteOnCallOverride: (id: string) => request<void>(`/api/on-call/overrides/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   /** Who the user may put on a schedule covering this. */
-  onCallPeople: (scope: { customer_id: string | null; site_id: string | null }, signal?: AbortSignal) => {
-    const query = new URLSearchParams();
-    if (scope.customer_id) query.set("customer_id", scope.customer_id);
-    if (scope.site_id) query.set("site_id", scope.site_id);
-    const text = query.toString();
-    return request<{ people: OnCallPerson[] }>(`/api/on-call/people${text ? `?${text}` : ""}`, { signal });
-  },
+  onCallPeople: (scope: { customer_id: string | null; site_id: string | null }, signal?: AbortSignal) =>
+    request<{ people: OnCallPerson[] }>(
+      withQuery("/api/on-call/people", { customer_id: scope.customer_id || undefined, site_id: scope.site_id || undefined }),
+      { signal },
+    ),
 
   contact: (signal?: AbortSignal) => request<Contact>("/api/on-call/contact", { signal }),
 
@@ -5955,17 +5894,8 @@ export const api = {
       body: { reason },
     }),
 
-  incidents: (query: IncidentQuery, signal?: AbortSignal) => {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined) params.set(key, String(value));
-    }
-    const search = params.toString();
-    return request<IncidentList>(
-      search ? `/api/incidents?${search}` : "/api/incidents",
-      { signal },
-    );
-  },
+  incidents: (query: IncidentQuery, signal?: AbortSignal) =>
+    request<IncidentList>(withQuery("/api/incidents", { ...query }), { signal }),
 
   incident: (id: string, signal?: AbortSignal) =>
     request<IncidentDetail>(`/api/incidents/${encodeURIComponent(id)}`, {
@@ -5977,9 +5907,6 @@ export const api = {
 
   /** Makes this browser a phone of the person: its session lasts longer. */
   addPhone: (name: string) => request<Phone>("/api/me/phones", { method: "POST", body: { name } }),
-
-  renamePhone: (id: string, name: string) =>
-    request<Phone>(`/api/me/phones/${encodeURIComponent(id)}`, { method: "PUT", body: { name } }),
 
   /** Signs the phone out and stops its notifications. */
   removePhone: (id: string) => request<void>(`/api/me/phones/${encodeURIComponent(id)}`, { method: "DELETE" }),
@@ -6112,7 +6039,6 @@ export const api = {
   setDeviceSnmp: (id: string, body: SnmpCredentialsRequest) =>
     request<SnmpCredentials>(`/api/devices/${encodeURIComponent(id)}/snmp`, { method: "PUT", body }),
 
-  deleteDeviceSnmp: (id: string) => request<void>(`/api/devices/${encodeURIComponent(id)}/snmp`, { method: "DELETE" }),
 
   deviceFlowExporter: (id: string, signal?: AbortSignal) =>
     request<FlowExporter>(`/api/devices/${encodeURIComponent(id)}/flow-exporter`, { signal }),
@@ -6123,11 +6049,16 @@ export const api = {
   deleteDeviceFlowExporter: (id: string) =>
     request<void>(`/api/devices/${encodeURIComponent(id)}/flow-exporter`, { method: "DELETE" }),
 
-  deviceFlows: (id: string, query: FlowQuery, signal?: AbortSignal) => {
-    const params = new URLSearchParams({ from: query.from, to: query.to, by: query.by });
-    if (query.address) params.set("address", query.address);
-    return request<FlowView>(`/api/devices/${encodeURIComponent(id)}/flows?${params.toString()}`, { signal });
-  },
+  deviceFlows: (id: string, query: FlowQuery, signal?: AbortSignal) =>
+    request<FlowView>(
+      withQuery(`/api/devices/${encodeURIComponent(id)}/flows`, {
+        from: query.from,
+        to: query.to,
+        by: query.by,
+        address: query.address || undefined,
+      }),
+      { signal },
+    ),
 
   /** A device's custom SNMP checks, their channels' limits and last values (ADR-0157). */
   snmpChecks: (id: string, signal?: AbortSignal) =>
@@ -6279,21 +6210,20 @@ export const api = {
       method: "DELETE",
     }),
 
-  serverMetrics: (serverId: string, signal?: AbortSignal) =>
-    request<MetricList>(
-      `/api/servers/${encodeURIComponent(serverId)}/metrics`,
-      { signal },
-    ),
-
   /** The newest 500 campaigns of the customers the user reads as a whole. */
   campaigns: (signal?: AbortSignal) =>
     request<CampaignList>("/api/campaigns?limit=500", { signal }),
 
   /** Servers that can move to the next release, with their checks (ADR-0182). */
-  majorUpgrades: (filter: { customer_id?: string; site_id?: string; server_id?: string }, signal?: AbortSignal) => {
-    const query = new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]);
-    return request<{ servers: ServerUpgrade[] }>(`/api/major-upgrades?${query}`, { signal });
-  },
+  majorUpgrades: (filter: { customer_id?: string; site_id?: string; server_id?: string }, signal?: AbortSignal) =>
+    request<{ servers: ServerUpgrade[] }>(
+      withQuery("/api/major-upgrades", {
+        customer_id: filter.customer_id || undefined,
+        site_id: filter.site_id || undefined,
+        server_id: filter.server_id || undefined,
+      }),
+      { signal },
+    ),
 
   campaign: (id: string, signal?: AbortSignal) =>
     request<CampaignDetail>(`/api/campaigns/${encodeURIComponent(id)}`, {
@@ -6369,18 +6299,17 @@ export const api = {
     state: AutoUpdatePeerState,
     siteId: string | null,
     signal?: AbortSignal,
-  ) => {
-    const query = new URLSearchParams({ state, limit: String(AUTO_UPDATE_PEERS_MAX) });
-    if (siteId) query.set("site_id", siteId);
-    return request<AutoUpdatePeerList>(`/api/auto-update/${kind}/peers?${query}`, { signal });
-  },
+  ) =>
+    request<AutoUpdatePeerList>(
+      withQuery(`/api/auto-update/${kind}/peers`, { state, limit: AUTO_UPDATE_PEERS_MAX, site_id: siteId || undefined }),
+      { signal },
+    ),
 
   /** The agents or relays on `version`; `null` lists those that reported none. */
-  autoUpdateVersionPeers: (kind: RolloutKind, version: string | null, signal?: AbortSignal) => {
-    const query = new URLSearchParams({ limit: String(AUTO_UPDATE_PEERS_MAX) });
-    if (version !== null) query.set("version", version);
-    return request<AutoUpdateVersionPeerList>(`/api/auto-update/${kind}/versions/peers?${query}`, { signal });
-  },
+  autoUpdateVersionPeers: (kind: RolloutKind, version: string | null, signal?: AbortSignal) =>
+    request<AutoUpdateVersionPeerList>(withQuery(`/api/auto-update/${kind}/versions/peers`, { limit: AUTO_UPDATE_PEERS_MAX, version }), {
+      signal,
+    }),
 
   /** Changes automatic update settings; global administrators only; audited. */
   setAutoUpdate: (change: AutoUpdateChange) =>
@@ -6495,32 +6424,25 @@ export const api = {
     serverId: string,
     query: { limit?: number; cursor?: string } = {},
     signal?: AbortSignal,
-  ) => {
-    const params = new URLSearchParams();
-    if (query.limit !== undefined) params.set("limit", String(query.limit));
-    if (query.cursor !== undefined) params.set("cursor", query.cursor);
-    const search = params.toString();
-    return request<CommandList>(
-      `/api/servers/${encodeURIComponent(serverId)}/commands${search ? `?${search}` : ""}`,
+  ) =>
+    request<CommandList>(
+      withQuery(`/api/servers/${encodeURIComponent(serverId)}/commands`, { limit: query.limit, cursor: query.cursor }),
       { signal },
-    );
-  },
+    ),
 
   /** The server's system logs, newest first (ADR-0091). */
-  serverLogs: (serverId: string, query: LogQuery = {}, signal?: AbortSignal) => {
-    const params = new URLSearchParams();
-    if (query.start) params.set("start", query.start.toISOString());
-    if (query.end) params.set("end", query.end.toISOString());
-    if (query.level) params.set("level", query.level);
-    if (query.unit) params.set("unit", query.unit);
-    if (query.q) params.set("q", query.q);
-    if (query.limit !== undefined) params.set("limit", String(query.limit));
-    const search = params.toString();
-    return request<LogList>(
-      `/api/servers/${encodeURIComponent(serverId)}/logs${search ? `?${search}` : ""}`,
+  serverLogs: (serverId: string, query: LogQuery = {}, signal?: AbortSignal) =>
+    request<LogList>(
+      withQuery(`/api/servers/${encodeURIComponent(serverId)}/logs`, {
+        start: query.start?.toISOString(),
+        end: query.end?.toISOString(),
+        level: query.level || undefined,
+        unit: query.unit || undefined,
+        q: query.q || undefined,
+        limit: query.limit,
+      }),
       { signal },
-    );
-  },
+    ),
 
   agentReleases: (signal?: AbortSignal) =>
     request<AgentReleases>("/api/agent-releases", { signal }),
@@ -6662,18 +6584,8 @@ export const api = {
 
   /** One picture of a desktop's recording, a PNG. */
   remoteDesktopFrame: async (sessionId: string, seq: number, signal?: AbortSignal): Promise<Blob> => {
-    let response: Response;
-    try {
-      response = await fetch(
-        `/api/remote-sessions/${encodeURIComponent(sessionId)}/recording/frames/${encodeURIComponent(seq)}`,
-        { credentials: "same-origin", signal },
-      );
-    } catch (cause) {
-      if (isAbortError(cause)) throw cause;
-      throw new ApiError(0, "network error", { cause });
-    }
-    if (!response.ok) throw new ApiError(response.status, await errorMessage(response));
-    return response.blob();
+    const path = `/api/remote-sessions/${encodeURIComponent(sessionId)}/recording/frames/${encodeURIComponent(seq)}`;
+    return (await send(path, { signal, accept: "image/png", cache: "default", redirectOn401: false })).blob();
   },
 
   remoteAccessSettings: (signal?: AbortSignal) =>
@@ -6739,12 +6651,8 @@ export const api = {
   runScript: (id: string, body: ScriptRunRequest) =>
     request<ScriptRunDetail>(`/api/remediation/scripts/${encodeURIComponent(id)}/runs`, { method: "POST", body }),
 
-  scriptRuns: (query: ScriptRunQuery, signal?: AbortSignal) => {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, String(value));
-    const qs = params.toString();
-    return request<{ runs: ScriptRun[] }>(`/api/remediation/script-runs${qs ? `?${qs}` : ""}`, { signal });
-  },
+  scriptRuns: (query: ScriptRunQuery, signal?: AbortSignal) =>
+    request<{ runs: ScriptRun[] }>(withQuery("/api/remediation/script-runs", { ...query }), { signal }),
 
   scriptRun: (id: string, signal?: AbortSignal) =>
     request<ScriptRunDetail>(`/api/remediation/script-runs/${encodeURIComponent(id)}`, { signal }),
@@ -6808,19 +6716,8 @@ export const api = {
     ),
 
   /** Remediation events across incidents, newest first. */
-  remediationEvents: (query: RemediationEventQuery, signal?: AbortSignal) => {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined) params.set(key, String(value));
-    }
-    const search = params.toString();
-    return request<RemediationEventList>(
-      search ? `/api/remediation/events?${search}` : "/api/remediation/events",
-      {
-        signal,
-      },
-    );
-  },
+  remediationEvents: (query: RemediationEventQuery, signal?: AbortSignal) =>
+    request<RemediationEventList>(withQuery("/api/remediation/events", { ...query }), { signal }),
 
   /** Dashboards the user sees, by name (ADR-0095). */
   dashboards: (signal?: AbortSignal) =>
@@ -6914,14 +6811,13 @@ export const api = {
 
   /** A map's background for a screen, as a data URL (the page allows no other image sources); null without one. */
   displayMapBackground: async (dashboardId: string, mapId: string): Promise<string | null> => {
-    const response = await fetch("/api/display/map-background", {
+    const response = await send("/api/display/map-background", {
       method: "POST",
-      headers: { [CSRF_HEADER]: "1", "Content-Type": "application/json" },
-      body: JSON.stringify({ dashboard_id: dashboardId, map_id: mapId }),
-      credentials: "same-origin",
-      cache: "no-store",
-    });
-    if (!response.ok) return null;
+      body: { dashboard_id: dashboardId, map_id: mapId },
+      accept: "image/*",
+      redirectOn401: false,
+    }).catch(() => null);
+    if (!response) return null;
     const blob = await response.blob();
     return new Promise((resolve) => {
       const reader = new FileReader();
@@ -6931,44 +6827,30 @@ export const api = {
     });
   },
 
-  dashboardCatalog: (query: { siteId?: string; customerId?: string; metric?: string }, signal?: AbortSignal) => {
-    const params = new URLSearchParams();
-    if (query.siteId) params.set("site_id", query.siteId);
-    if (query.customerId) params.set("customer_id", query.customerId);
-    if (query.metric) params.set("metric", query.metric);
-    const search = params.toString();
-    return request<DashboardCatalog>(`/api/dashboard-metrics${search ? `?${search}` : ""}`, { signal });
-  },
+  dashboardCatalog: (query: { siteId?: string; customerId?: string; metric?: string }, signal?: AbortSignal) =>
+    request<DashboardCatalog>(
+      withQuery("/api/dashboard-metrics", {
+        site_id: query.siteId || undefined,
+        customer_id: query.customerId || undefined,
+        metric: query.metric || undefined,
+      }),
+      { signal },
+    ),
 
-  /** The latest value of each series of `metric`, as of now. */
-  queryInstant: (
-    query: { serverId: string; metric: string; instance?: string; lookbackS?: number },
-    signal?: AbortSignal,
-  ) => {
-    const params = new URLSearchParams({
-      server_id: query.serverId,
-      metric: query.metric,
-    });
-    if (query.instance !== undefined) params.set("instance", query.instance);
-    if (query.lookbackS !== undefined) params.set("lookback", String(query.lookbackS));
-    return request<QueryResult>(`/api/metrics/query?${params}`, { signal });
-  },
-
-  queryRange: (query: RangeQuery, signal?: AbortSignal) => {
-    const params = new URLSearchParams({
-      server_id: query.serverId,
-      metric: query.metric,
-    });
-    if (query.instance !== undefined) params.set("instance", query.instance);
-    params.set("start", query.start.toISOString());
-    params.set("end", query.end.toISOString());
-    params.set("step", String(query.step));
-    if (query.agg) params.set("agg", query.agg);
-    if (query.rollup) params.set("rollup", query.rollup);
-    return request<QueryResult>(`/api/metrics/query_range?${params}`, {
-      signal,
-    });
-  },
+  queryRange: (query: RangeQuery, signal?: AbortSignal) =>
+    request<QueryResult>(
+      withQuery("/api/metrics/query_range", {
+        server_id: query.serverId,
+        metric: query.metric,
+        instance: query.instance,
+        start: query.start.toISOString(),
+        end: query.end.toISOString(),
+        step: query.step,
+        agg: query.agg || undefined,
+        rollup: query.rollup || undefined,
+      }),
+      { signal },
+    ),
 };
 
 /** The parts of an OpenAPI 3.1 document the documentation page reads (ADR-0101). */

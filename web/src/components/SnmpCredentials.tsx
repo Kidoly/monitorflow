@@ -1,12 +1,13 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 
 import { t } from "@/i18n";
-import { type ServerDetail, type SnmpCredentials, type SnmpCredentialsRequest, api, describeError } from "@/lib/api";
-import { Button, fieldClass } from "@/components/ui/Button";
+import { type ServerDetail, type SnmpCredentials, type SnmpCredentialsRequest, api } from "@/lib/api";
+import { fieldClass } from "@/components/ui/Button";
 
 import styles from "./AdminPages.module.css";
+import { CredentialsForm } from "./CredentialsForm";
 
 const AUTH = ["sha", "sha256", "sha384", "sha512", "md5"] as const;
 const PRIVACY = ["aes128", "aes256", "aes256c"] as const;
@@ -185,44 +186,24 @@ export function EditSnmp({
   onSaved: () => void;
 }) {
   const [value, setValue] = useState<SnmpCredentialsRequest>(stored ? fromStored(stored) : NEW_CREDENTIALS);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   // v1 and v2c share the stored community (ADR-0157).
   const community = (v: string) => v !== "v3";
   const keep = stored !== null && (stored.version === value.version || (community(stored.version) && community(value.version)));
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const found = snmpProblem(value, keep);
-    if (found) return setProblem(found);
-    setBusy(true);
-    setProblem(null);
-    try {
-      await api.setDeviceSnmp(server.id, snmpRequest(value));
-      onSaved();
-    } catch (e) {
-      setProblem(t("devices.snmp.failed", { error: describeError(e) }));
-      setBusy(false);
-    }
-  }
-
+  const title = t("devices.snmp.editTitle", { name: server.hostname });
   return (
-    <form className={styles.panel} onSubmit={(e) => void submit(e)} aria-label={t("devices.snmp.editTitle", { name: server.hostname })} noValidate>
-      <h2 className={styles.sectionTitle}>{t("devices.snmp.editTitle", { name: server.hostname })}</h2>
+    <CredentialsForm
+      label={title}
+      title={title}
+      problem={() => snmpProblem(value, keep)}
+      save={() => api.setDeviceSnmp(server.id, snmpRequest(value))}
+      failed={(error) => t("devices.snmp.failed", { error })}
+      saveLabel={t("devices.snmp.save")}
+      savingLabel={t("devices.snmp.saving")}
+      cancelLabel={t("devices.add.cancel")}
+      onClose={onClose}
+      onSaved={onSaved}
+    >
       <SnmpFields value={value} onChange={setValue} keep={keep} />
-      <div className={styles.formFoot}>
-        <Button variant="k" type="submit" disabled={busy}>
-          {busy ? t("devices.snmp.saving") : t("devices.snmp.save")}
-        </Button>
-        <Button onClick={onClose} disabled={busy}>
-          {t("devices.add.cancel")}
-        </Button>
-      </div>
-      {problem && (
-        <p className={styles.formError} role="alert">
-          {problem}
-        </p>
-      )}
-    </form>
+    </CredentialsForm>
   );
 }

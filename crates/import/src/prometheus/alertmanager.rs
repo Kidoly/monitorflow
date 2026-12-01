@@ -227,6 +227,8 @@ fn keeps(matcher: &Matcher, names: &BTreeSet<String>) -> bool {
 
 /// Silences of the hosts their matchers name.
 pub fn silences(fleet: &mut Fleet, silences: &[SilenceIn]) {
+    // Silences add no host, member or name: each host's are read once.
+    let known = fleet.names_and_jobs();
     for silence in silences {
         let shown = silence
             .matchers
@@ -249,22 +251,18 @@ pub fn silences(fleet: &mut Fleet, silences: &[SilenceIn]) {
         let hosts: Vec<String> = if on_hosts.is_empty() {
             vec![]
         } else {
-            fleet
-                .inventory
-                .hosts
+            known
                 .iter()
-                .map(|h| h.key.clone())
-                .filter(|key| {
-                    let names = fleet.names_of(key);
-                    let jobs = fleet.jobs_of(key);
+                .filter(|(_, names, jobs)| {
                     on_hosts.iter().all(|m| {
                         if m.label == "job" {
-                            keeps(m, &jobs)
+                            keeps(m, jobs)
                         } else {
-                            keeps(m, &names)
+                            keeps(m, names)
                         }
                     })
                 })
+                .map(|(key, _, _)| key.clone())
                 .collect()
         };
         if hosts.is_empty() {
@@ -573,6 +571,8 @@ pub fn interval_rules(spec: &IntervalSpec) -> Result<(Vec<Rule>, Vec<Note>), Not
 /// hosts and checks the routes select (ADR-0151).
 pub fn windows(fleet: &mut Fleet, config: &AmConfig) {
     let Some(root) = &config.route else { return };
+    // Windows add no host, member or name: each host's are read once.
+    let known = fleet.names_and_jobs();
     let mut stack: Vec<(&Route, Vec<Matcher>)> = vec![(root, vec![])];
     while let Some((route, inherited)) = stack.pop() {
         let matchers = route_matchers(route, &inherited);
@@ -594,22 +594,18 @@ pub fn windows(fleet: &mut Fleet, config: &AmConfig) {
             .partition(|m| HOST_LABELS.contains(&m.label.as_str()));
         let (alertnames, others): (Vec<&Matcher>, Vec<&Matcher>) =
             others.into_iter().partition(|m| m.label == ALERTNAME);
-        let hosts: Vec<String> = fleet
-            .inventory
-            .hosts
+        let hosts: Vec<String> = known
             .iter()
-            .map(|h| h.key.clone())
-            .filter(|key| {
-                let names = fleet.names_of(key);
-                let jobs = fleet.jobs_of(key);
+            .filter(|(_, names, jobs)| {
                 on_hosts.iter().all(|m| {
                     if m.label == "job" {
-                        keeps(m, &jobs)
+                        keeps(m, jobs)
                     } else {
-                        keeps(m, &names)
+                        keeps(m, names)
                     }
                 })
             })
+            .map(|(key, _, _)| key.clone())
             .collect();
         let scope = if on_hosts.is_empty() {
             SilenceScope::Everything

@@ -1262,7 +1262,7 @@
             }
           },
           "400": {
-            "description": "A period shorter than an hour, longer than 13 months or starting in the future, or an unknown parameter: `invalid`",
+            "description": "A period shorter than an hour, longer than 13 months, starting in the future or before 2000, or an unknown parameter: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1573,7 +1573,7 @@
             }
           },
           "400": {
-            "description": "An unknown time zone, an `at` that is not RFC 3339, or an unknown parameter: `invalid`",
+            "description": "An unknown time zone, an `at` that is not RFC 3339 or is before 2000, or an unknown parameter: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -9502,7 +9502,7 @@
           "devices"
         ],
         "summary": "Rename a device or change its address",
-        "description": "Changes what is given and keeps the rest. Checks without a `host` of their own follow the new address within seconds.\n\n**Who**: operator or above on the site. **Area**: `servers`. Audited as `device.update`.",
+        "description": "Changes what is given and keeps the rest. Checks without a `host` of their own follow the new address within seconds. A new address does not take the secrets stored for the old one along: the SNMP and vCenter credentials, and the passwords of those checks, are removed and set again, so they never go where whoever changes the address points them.\n\n**Who**: operator or above on the site. **Area**: `servers`. Audited as `device.update`.",
         "operationId": "update_device",
         "parameters": [
           {
@@ -15294,7 +15294,7 @@
           "imports"
         ],
         "summary": "Confirm an import",
-        "description": "Creates the preview's items but those in `skip` and those that need\none of them, in one transaction. What exists meanwhile is not created\nagain; an item that fails is listed in `result.failed` and the others\nare created. Audited as `import.confirm`.",
+        "description": "Creates the preview's items but those in `skip` and those that need\none of them, in one transaction. What exists meanwhile is not created\nagain; an item that fails is listed in `result.failed` and the others\nare created. Servers already there are used only in the sites the\nconfirming person administers, and channels a preview planned for\nevery event cover the import's site unless that person is a global\nadministrator. Audited as `import.confirm`.",
         "operationId": "confirm_import",
         "parameters": [
           {
@@ -15585,7 +15585,7 @@
           "imports"
         ],
         "summary": "Undo an import",
-        "description": "Removes what the import created and still exists. A server an agent\nhas taken over stays, with what was created on it, and is listed in\n`result.kept_servers`. Audited as `import.undo`.",
+        "description": "Removes what the import created and still exists, in the sites the\nperson administers: checks it added to servers of other sites, and\nchannels of every event, stay unless a global administrator undoes it.\nA server an agent has taken over stays, with what was created on it,\nand is listed in `result.kept_servers`. Audited as `import.undo`.",
         "operationId": "undo_import",
         "parameters": [
           {
@@ -19245,7 +19245,7 @@
             }
           },
           "400": {
-            "description": "An unknown repeat, weekday, month or time zone, a time not `HH:MM`, no weekday for a weekly window, neither or both of `month_day` and `month_week`, not one weekday for a monthly window by week, a duration over 7 days, a last day before the first, servers of another site or over 500, unknown checks or over 20, or a reason missing or over 200 characters: `invalid`",
+            "description": "An unknown repeat, weekday, month or time zone, a time not `HH:MM`, no weekday for a weekly window, neither or both of `month_day` and `month_week`, not one weekday for a monthly window by week, a duration over 7 days, a last day before the first, a day outside the years 2000 to 9999, servers of another site or over 500, unknown checks or over 20, or a reason missing or over 200 characters: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -36013,7 +36013,8 @@
                       "kind": "approval",
                       "metric": "monitorflow_service_active",
                       "payload": {
-                        "command": "systemctl restart nginx"
+                        "command": "systemctl restart nginx",
+                        "tier": "low_impact"
                       },
                       "seq": 2,
                       "server_id": "1e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b",

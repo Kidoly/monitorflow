@@ -262,6 +262,15 @@ pub fn values(
     Ok(values)
 }
 
+/// Whether `line` holds a character an interpreter may take for the end
+/// of a line, where [`str::lines`] does not: a control character but tab,
+/// or a Unicode line or paragraph separator. A comment with one is
+/// classified, so that nothing hides after it.
+fn may_break_line(line: &str) -> bool {
+    line.chars()
+        .any(|c| (c.is_control() && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}'))
+}
+
 fn decision(tier: Tier, id: &'static str, reason: String) -> Decision {
     Decision {
         tier,
@@ -294,7 +303,7 @@ pub fn classify(
     let mut worst: Option<(usize, Decision)> = None;
     for (number, line) in body.lines().enumerate() {
         let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+        if line.is_empty() || (line.starts_with('#') && !may_break_line(line)) {
             continue;
         }
         let verdict = risk::classify_for(shell, line, rules);
@@ -446,6 +455,39 @@ mod tests {
             classify(Interpreter::Sh, "Get-Service", &[], &rules).tier,
             Tier::HighImpact
         );
+    }
+
+    #[test]
+    fn nothing_hides_after_a_comment() {
+        let rules = RuleSet::default();
+        for (interpreter, body) in [
+            (
+                Interpreter::PowerShell,
+                "Get-Service\n# note\u{2028}Remove-Item -Recurse C:\\data\n",
+            ),
+            (
+                Interpreter::PowerShell,
+                "Get-Service\n# note\rStop-Service Spooler\n",
+            ),
+            (Interpreter::Sh, "df -h\n# note\u{85}rm -r /var/tmp/x\n"),
+            (Interpreter::Sh, "df -h\n#\x0brm -r /var/tmp/x\n"),
+        ] {
+            let decision = classify(interpreter, body, &[], &rules);
+            assert_eq!(decision.tier, Tier::HighImpact, "{body:?}");
+            assert!(
+                decision.reason.starts_with("line 2: "),
+                "{}",
+                decision.reason
+            );
+        }
+        // Plain comments, with tabs or accents, are still left out.
+        let windows = classify(
+            Interpreter::PowerShell,
+            "# Vérifie\tles services\nGet-Service\n",
+            &[],
+            &rules,
+        );
+        assert_eq!(windows.tier, Tier::ReadOnly);
     }
 
     #[test]

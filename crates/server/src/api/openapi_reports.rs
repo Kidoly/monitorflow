@@ -191,8 +191,8 @@ of customers the key is granted as a whole. **Area**: `alerts`.",
     responses(
         (status = 200, description = "The report", body = crate::availability::report::Report,
             example = json!(report())),
-        (status = 400, description = "A period shorter than an hour, longer than 13 months or starting \
-in the future, or an unknown parameter: `invalid`", body = ErrorBody),
+        (status = 400, description = "A period shorter than an hour, longer than 13 months, starting \
+in the future or before 2000, or an unknown parameter: `invalid`", body = ErrorBody),
         (status = 404, description = "The customer does not exist or is outside the key's reach: \
 `not_found`", body = ErrorBody),
     ))]
@@ -253,8 +253,8 @@ of customers the key is granted as a whole. **Area**: `alerts`.",
     responses(
         (status = 200, description = "The uptime", body = crate::availability::uptime::Uptime,
             example = json!(uptime())),
-        (status = 400, description = "An unknown time zone, an `at` that is not RFC 3339, or an \
-unknown parameter: `invalid`", body = ErrorBody),
+        (status = 400, description = "An unknown time zone, an `at` that is not RFC 3339 or is before \
+2000, or an unknown parameter: `invalid`", body = ErrorBody),
         (status = 404, description = "The customer does not exist or is outside the key's reach: \
 `not_found`", body = ErrorBody),
     ))]

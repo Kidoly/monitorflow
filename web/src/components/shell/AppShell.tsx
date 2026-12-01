@@ -28,9 +28,7 @@ import { SettingsSidebar } from "./SettingsSidebar";
 import styles from "./Shell.module.css";
 import { ScopeSwitcher } from "./ScopeSwitcher";
 import { StatusStrip } from "./StatusStrip";
-import { CertificateAuthorityBanner } from "./CertificateAuthorityBanner";
-import { LicenseBanner } from "./LicenseBanner";
-import { UpdateBanner } from "./UpdateBanner";
+import { CertificateAuthorityBanner, LicenseBanner, UpdateBanner } from "./Notices";
 
 /** The API caps a page at 500; past that the count reads "500+". */
 const COUNT_LIMIT = 500;

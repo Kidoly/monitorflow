@@ -2,7 +2,6 @@
 
 import {
   type FormEvent,
-  type ReactNode,
   useCallback,
   useId,
   useState,
@@ -10,7 +9,6 @@ import {
 
 import { rich, t } from "@/i18n";
 import {
-  ApiError,
   type Customer,
   type IntegrationDelivery,
   type IntegrationEndpoint,
@@ -40,7 +38,6 @@ import {
 import {
   type ChannelScope,
   channelScopes,
-  scopeName,
   scopeValue,
 } from "@/lib/notifications";
 import { INTEGRATIONS_PATH } from "@/lib/routes";
@@ -64,6 +61,9 @@ import {
 import { RelativeTime } from "./ui/RelativeTime";
 import { SecretField } from "./ui/SecretField";
 import { Label } from "./ui/StatusLabel";
+import { field, loadPlaces, scopeColumn, showsScope, urlHost } from "./adminParts";
+import { apiMessage } from "./apiMessage";
+import { LoadState, isForbidden } from "./LoadState";
 
 /** `/settings/integrations/webhooks/`: administrators, each of what they administer, like the API (ADR-0102). */
 export function IntegrationsPage() {
@@ -100,8 +100,7 @@ type Editing = { endpoint?: IntegrationEndpoint };
 
 function Integrations() {
   const { data, error, refresh } = usePolledData(api.integrations);
-  const customers = usePolledData(api.customers, { intervalMs: 60_000 });
-  const sites = usePolledData(api.sites, { intervalMs: 60_000 });
+  const places = usePolledData(loadPlaces, { intervalMs: 60_000 });
   const me = useMe();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [secret, setSecret] = useState<IntegrationWithSecret | null>(null);
@@ -140,34 +139,17 @@ function Integrations() {
       <PageHeader title={t("integrations.webhooksTitle")} />
     </>
   );
-  if (error instanceof ApiError && error.status === 403) {
+  if (!data || isForbidden(error)) {
     return (
       <div className={styles.page}>
         {header}
-        <NoPermission title={t("integrations.needAdmin")} />
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className={styles.page}>
-        {header}
-        {error ? (
-          <ErrorState
-            what={t("integrations.what")}
-            error={describeError(error)}
-            onRetry={refresh}
-          />
-        ) : (
-          <LoadingBlock />
-        )}
+        <LoadState what={t("integrations.what")} error={error} onRetry={refresh} forbidden={t("integrations.needAdmin")} />
       </div>
     );
   }
 
-  const allCustomers = customers.data?.customers ?? [];
-  const allSites = sites.data?.sites ?? [];
-  const global = administersEverything(me);
+  const allCustomers = places.data?.customers ?? [];
+  const allSites = places.data?.sites ?? [];
   const add = (
     <Button variant="k" onClick={() => setEditing({})}>
       {t("integrations.add")}
@@ -222,12 +204,7 @@ function Integrations() {
             endpoints={data.endpoints}
             events={data.events}
             tests={tests}
-            showScope={
-              !global ||
-              multiCustomer(me) ||
-              allSites.length > 1 ||
-              data.endpoints.some((e) => e.customer_id)
-            }
+            showScope={showsScope(me, allSites, data.endpoints)}
             severalCustomers={multiCustomer(me)}
             onTest={(id) => void test(id)}
             onLog={setLog}
@@ -305,14 +282,6 @@ function Status({
   );
 }
 
-function host(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-}
-
 function Endpoints({
   endpoints,
   events,
@@ -346,26 +315,13 @@ function Endpoints({
       cell: (e) => (
         <>
           <strong>{e.name}</strong>{" "}
-          <span className={styles.dim}>{host(e.origin)}</span>
+          <span className={styles.dim}>{urlHost(e.origin)}</span>
           <br />
           <span className={styles.dim}>{eventsSummary(e.events, events)}</span>
         </>
       ),
     },
-    ...(showScope
-      ? [
-          {
-            key: "scope",
-            header: t("integrations.column.about"),
-            cell: (e: IntegrationEndpoint) =>
-              e.customer_id ? (
-                scopeName(e, severalCustomers)
-              ) : (
-                <span className={styles.dim}>{scopeName(e, false)}</span>
-              ),
-          },
-        ]
-      : []),
+    ...(showScope ? [scopeColumn<IntegrationEndpoint>(t("integrations.column.about"), severalCustomers)] : []),
     {
       key: "status",
       header: t("integrations.column.status"),
@@ -506,22 +462,11 @@ function IntegrationForm({
         onSaved({ secret: await api.createIntegration(body) });
       }
     } catch (e) {
-      setError(
-        e instanceof ApiError && e.status === 400
-          ? e.message
-          : describeError(e),
-      );
+      setError(apiMessage(e, 400));
       setBusy(false);
     }
   }
 
-  const field = (label: string, input: ReactNode, note?: string) => (
-    <label className={styles.field}>
-      {label}
-      {input}
-      {note && <span className={styles.fieldNote}>{note}</span>}
-    </label>
-  );
   return (
     <form
       className={styles.panel}
@@ -675,13 +620,7 @@ function DeliveryLog({
       });
       refresh();
     } catch (e) {
-      setNotice({
-        tone: "bad",
-        text:
-          e instanceof ApiError && e.status === 400
-            ? e.message
-            : describeError(e),
-      });
+      setNotice({ tone: "bad", text: apiMessage(e, 400) });
     }
   }
 

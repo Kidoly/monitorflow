@@ -9,7 +9,7 @@ import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { type Fact, FactsBox } from "@/components/ui/FactsBox";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { missingText } from "@/components/ui/Missing";
-import { ErrorState, LoadingBlock, NotFound, PageHeader, StaleBanner } from "@/components/ui/PageState";
+import { NotFound, PageHeader, StaleBanner } from "@/components/ui/PageState";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { StatusLabel } from "@/components/ui/StatusLabel";
 import { t } from "@/i18n";
@@ -47,6 +47,7 @@ import { SilenceBar } from "./Silences";
 import { RemovedPanel, RemovePeer } from "./RemovePeer";
 import { CertificateCell, relayStatus } from "./RelayList";
 import { NewInstallKey } from "./TokensAdmin";
+import { LoadState } from "./LoadState";
 
 /** RFC 5280 reasons, as the revoke route takes them (ADR-0029). */
 const REASONS: readonly RevocationReason[] = [
@@ -115,7 +116,7 @@ async function load(id: string, signal: AbortSignal): Promise<Data | null> {
 const ACTIVE: RelayCommand["state"][] = ["queued", "sent", "running"];
 
 /** The state of the relay's latest self-update, in a few words. */
-export function updateText(update: RelayCommand): string {
+function updateText(update: RelayCommand): string {
   switch (update.state) {
     case "queued":
     case "sent":
@@ -258,11 +259,7 @@ export function RelayPage({ id, me }: { id: string | null; me: Me }) {
     return (
       <div className={styles.page}>
         {crumb}
-        {error ? (
-          <ErrorState what={t("relays.whatOne")} error={describeError(error)} onRetry={refresh} />
-        ) : (
-          <LoadingBlock label={t("relays.loading")} />
-        )}
+        <LoadState what={t("relays.whatOne")} error={error} onRetry={refresh} label={t("relays.loading")} />
       </div>
     );
   }

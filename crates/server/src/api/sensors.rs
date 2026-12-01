@@ -615,6 +615,29 @@ pub(super) fn body<T>(body: Result<Json<T>, JsonRejection>) -> Result<T, ApiErro
         .map_err(|rejection| ApiError::Invalid(rejection.body_text()))
 }
 
+/// Records `action` of `user` on `target`, a kind and an ID, in the audit
+/// log: what the routes of every module write.
+pub(super) async fn audit_by(
+    db: impl sqlx::PgExecutor<'_>,
+    user: &CurrentUser,
+    action: &str,
+    (kind, id): (&str, &str),
+    details: Value,
+) -> Result<(), sqlx::Error> {
+    let actor = user.id.to_string();
+    audit::record(
+        db,
+        Event {
+            actor_kind: "user",
+            actor_id: &actor,
+            action,
+            target: Some((kind, id)),
+            details,
+        },
+    )
+    .await
+}
+
 async fn site_exists(pool: &PgPool, site: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
     sqlx::query_scalar("SELECT id FROM sites WHERE id = $1")
         .bind(site)
@@ -724,17 +747,12 @@ async fn record(
     entry: &Entry,
     details: Value,
 ) -> Result<(), sqlx::Error> {
-    let actor_id = user.id.to_string();
-    let target = entry.id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor_id,
-            action,
-            target: Some(("sensor_config", &target)),
-            details,
-        },
+        user,
+        action,
+        ("sensor_config", &entry.id.to_string()),
+        details,
     )
     .await
 }

@@ -77,46 +77,73 @@ impl Key {
             Self::Software => "software",
         }
     }
-
-    fn get(self, config: &AgentConfig) -> bool {
-        match self {
-            Self::Shell => config.commands.shell,
-            Self::FromWeb => config.commands.from_web,
-            Self::RootActions => config.commands.root_actions,
-            Self::Scripts => config.commands.scripts,
-            Self::Software => config.commands.software,
-        }
-    }
 }
 
 /// `text` with `commands.<key>` set to `on`.
 pub fn edit(text: &str, key: Key, on: bool, path: &Path) -> Result<String, AiCommandsError> {
-    let mut document: toml_edit::DocumentMut =
-        text.parse().map_err(|error| AiCommandsError::Toml {
-            path: path.to_owned(),
-            error: Box::new(error),
-        })?;
-    let commands = document
-        .entry("commands")
-        .or_insert_with(toml_edit::table)
-        .as_table_like_mut()
-        .ok_or_else(|| AiCommandsError::NotATable {
-            path: path.to_owned(),
-        })?;
-    commands.insert(key.name(), toml_edit::value(on));
-    Ok(document.to_string())
+    edit_key(
+        text,
+        "commands",
+        key.name(),
+        Some(toml_edit::value(on)),
+        path,
+    )
 }
 
 /// Sets `commands.<key>` to `on` in the configuration file at `path`.
 /// Also returns the configuration as it now reads.
 pub fn set(path: &Path, key: Key, on: bool) -> Result<(Outcome, AgentConfig), AiCommandsError> {
+    write_key(path, "commands", key.name(), Some(toml_edit::value(on)))
+}
+
+/// `text` with `<table>.<key>` set to `value`, or removed with `None`,
+/// every other line, comments included, as it was.
+pub fn edit_key(
+    text: &str,
+    table: &str,
+    key: &str,
+    value: Option<toml_edit::Item>,
+    path: &Path,
+) -> Result<String, AiCommandsError> {
+    let mut document: toml_edit::DocumentMut =
+        text.parse().map_err(|error| AiCommandsError::Toml {
+            path: path.to_owned(),
+            error: Box::new(error),
+        })?;
+    let section = document
+        .entry(table)
+        .or_insert_with(toml_edit::table)
+        .as_table_like_mut()
+        .ok_or_else(|| AiCommandsError::NotATable {
+            path: path.to_owned(),
+        })?;
+    match value {
+        Some(value) => {
+            section.insert(key, value);
+        }
+        None => {
+            section.remove(key);
+        }
+    }
+    Ok(document.to_string())
+}
+
+/// [`edit_key`] on the configuration file at `path`, written in place,
+/// so it keeps its owner and access list, and only when the result still
+/// loads. Also returns the configuration as it now reads.
+pub fn write_key(
+    path: &Path,
+    table: &str,
+    key: &str,
+    value: Option<toml_edit::Item>,
+) -> Result<(Outcome, AgentConfig), AiCommandsError> {
     let text = std::fs::read_to_string(path).map_err(|error| AiCommandsError::Read {
         path: path.to_owned(),
         error,
     })?;
-    let edited = edit(&text, key, on, path)?;
+    let edited = edit_key(&text, table, key, value, path)?;
     let config: AgentConfig = config::parse_with_env(&edited, path, &Env::new())?;
-    if key.get(&config) == on && edited == text {
+    if edited == text {
         return Ok((Outcome::Unchanged, config));
     }
     std::fs::write(path, edited).map_err(|error| AiCommandsError::Write {

@@ -11,15 +11,14 @@ use chrono::Utc;
 use monitorflow_common::server_update::backup::{
     parse_file_name, BackupRequest, BackupState, Backups, BACKUP_REQUEST_FILE, KEEP,
 };
-use monitorflow_common::server_update::write_atomic;
 use serde::Serialize;
 use serde_json::json;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
-use super::server_update::{alive, read_state, require_global_admin, INBOX};
+use super::server_update::{alive, read_state, require_global_admin, send_to_updater, INBOX};
 use super::{is_missing_file, ApiError, ApiState};
 
 /// Body of `GET /api/backups`.
@@ -125,21 +124,13 @@ pub async fn start(
         requested_by: user.username.clone(),
         requested_at: Utc::now(),
     };
-    let bytes = serde_json::to_vec(&file).expect("a request serializes");
-    let inbox = dir.join(INBOX);
-    tokio::task::spawn_blocking(move || write_atomic(&inbox, BACKUP_REQUEST_FILE, &bytes, 0o600))
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?
-        .map_err(|e| ApiError::Internal(format!("writing the backup request: {e}")))?;
-    audit::record(
+    send_to_updater(&dir, BACKUP_REQUEST_FILE, &file, "backup request").await?;
+    audit::by_user(
         &state.pool,
-        Event {
-            actor_kind: "user",
-            actor_id: &user.id.to_string(),
-            action: "server.backup",
-            target: None,
-            details: json!({ "request_id": id }),
-        },
+        user.id,
+        "server.backup",
+        None,
+        json!({ "request_id": id }),
     )
     .await?;
     tracing::info!(%id, by = %user.username, "backup requested");
@@ -179,15 +170,12 @@ pub async fn download(
         }
         _ => return Err(ApiError::NotFound),
     }
-    audit::record(
+    audit::by_user(
         &state.pool,
-        Event {
-            actor_kind: "user",
-            actor_id: &user.id.to_string(),
-            action: "server.backup.download",
-            target: None,
-            details: json!({ "file": name }),
-        },
+        user.id,
+        "server.backup.download",
+        None,
+        json!({ "file": name }),
     )
     .await?;
     tracing::info!(file = %name, by = %user.username, "backup downloaded");

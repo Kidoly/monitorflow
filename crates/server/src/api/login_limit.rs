@@ -152,9 +152,13 @@ impl LoginLimits {
     }
 }
 
+/// The account `username` names, as sign-in finds it: a directory is
+/// searched for the name trimmed, so spaces around it name the same
+/// account and share its limit.
 fn account_key(username: &str) -> AccountKey {
+    let name = username.trim().to_lowercase();
     let mut key = [0; 32];
-    key.copy_from_slice(digest(&SHA256, username.to_lowercase().as_bytes()).as_ref());
+    key.copy_from_slice(digest(&SHA256, name.as_bytes()).as_ref());
     key
 }
 
@@ -230,6 +234,17 @@ mod tests {
             assert!(limits.begin(ip(4), "rOOt").is_none());
         }
         assert_eq!(fail(&limits, ip(4), "bob"), Some(None));
+    }
+
+    #[test]
+    fn spaces_around_a_name_do_not_make_another_account() {
+        let limits = LoginLimits::new(100, 3, WINDOW);
+        assert_eq!(fail(&limits, ip(1), "alice"), Some(None));
+        assert_eq!(fail(&limits, ip(2), " alice"), Some(None));
+        assert_eq!(fail(&limits, ip(3), "alice\t "), Some(Some(Limit::Account)));
+        for name in ["alice", " alice", "Alice  ", "\talice"] {
+            assert!(limits.begin(ip(4), name).is_none(), "{name:?}");
+        }
     }
 
     #[test]

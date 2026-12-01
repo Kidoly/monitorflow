@@ -16,8 +16,7 @@ use super::checks::{self, Host};
 use super::sources;
 use super::state::{self, STATE_DIR};
 use crate::commands::{Handler, Output};
-use crate::helper_trust::HelperRequest;
-use crate::packages::{PackageError, Reports, Tools};
+use crate::packages::{Reports, Tools};
 use crate::shutdown::Shutdown;
 
 /// How often a running upgrade's state is looked at.
@@ -140,11 +139,7 @@ pub fn refusal(payload: &[u8], preupgrade: bool) -> Option<String> {
 /// Whether sudo's rules let this user run the helper: `sudo -n -l` with
 /// its exact line.
 pub async fn sudo_rule(tools: &Tools) -> bool {
-    let agent = tools.agent.display().to_string();
-    tools
-        .read(&tools.sudo, &["-n", "-l", &agent, "major-upgrade"])
-        .await
-        .is_ok_and(|run| run.success())
+    tools.sudo_allows(&["major-upgrade"]).await
 }
 
 /// What the log says when the host agreed and sudo does not know the
@@ -175,31 +170,10 @@ impl Handler for MajorUpgradeHandler {
         if let Some(refusal) = refusal(&command.payload, self.preupgrade) {
             return Output::rejected(refusal);
         }
-        let request = HelperRequest::of(command).framed();
-        let run = self
+        let output = self
             .tools
-            .privileged_with_input(&[], &self.tools.agent, &["major-upgrade"], Some(&request))
+            .run_helper(&["major-upgrade"], command, None)
             .await;
-        let mut output = Output::default();
-        match run {
-            Ok(run) => {
-                tracing::info!(
-                    exit_code = run.code,
-                    preupgrade = self.preupgrade,
-                    "major upgrade helper finished"
-                );
-                if !run.success() {
-                    output.exit_code = if run.code == 0 { 1 } else { run.code };
-                    output.error = Some(PackageError::helper(&run).to_string());
-                }
-                output.stdout = run.stdout;
-                output.stderr = run.stderr;
-            }
-            Err(error) => {
-                output.exit_code = 1;
-                output.error = Some(error.to_string());
-            }
-        }
         self.reports.refresh_major_upgrade().await;
         output
     }

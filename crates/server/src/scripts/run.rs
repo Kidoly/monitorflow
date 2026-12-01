@@ -15,7 +15,8 @@
 //!
 //! A run due now or later is `scheduled`; [`dispatch`] queues its
 //! commands once its time comes, classifying again so a rule added since
-//! still refuses it.
+//! still refuses it, and so does a rule change that rates it higher than
+//! the tier it was approved at.
 
 use std::collections::BTreeMap;
 
@@ -243,6 +244,8 @@ struct Claimed {
     version: i32,
     parameters: Json<BTreeMap<String, String>>,
     requested_by: Option<Uuid>,
+    /// The tier it was approved at, by a person or by the rules.
+    tier: String,
 }
 
 #[derive(sqlx::FromRow)]
@@ -267,7 +270,7 @@ pub async fn dispatch(
     let claimed: Option<Claimed> = sqlx::query_as(
         "UPDATE script_runs SET state = 'dispatched', dispatched_at = now()
          WHERE id = $1 AND state = 'scheduled' AND scheduled_at <= now()
-         RETURNING script_id, version, parameters, requested_by",
+         RETURNING script_id, version, parameters, requested_by, tier",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
@@ -275,6 +278,8 @@ pub async fn dispatch(
     let Some(claimed) = claimed else {
         return Ok(false);
     };
+    // A tier it does not know was never approved for anything.
+    let approved = Tier::parse(&claimed.tier).unwrap_or(Tier::ReadOnly);
     let script = store::get(&mut *tx, claimed.script_id).await?;
     let version = store::version(&mut *tx, claimed.script_id, claimed.version).await?;
     let due: Vec<Due> = sqlx::query_as(
@@ -312,6 +317,14 @@ pub async fn dispatch(
                     ))
                 } else if decision.tier == Tier::Forbidden {
                     Some(format!("forbidden by the risk rules: {}", decision.reason))
+                } else if decision.tier > approved {
+                    // The rules changed since it was approved or scheduled:
+                    // who let it run may not approve what it is now.
+                    Some(format!(
+                        "the risk rules now rate it {} where it was approved as {}; start it \
+                         again",
+                        decision.tier, approved
+                    ))
                 } else if let Some(why) =
                     script_refusal(server.acceptance.as_deref(), &server.os_family)
                 {

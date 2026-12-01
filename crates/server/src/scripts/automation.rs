@@ -192,37 +192,11 @@ async fn take(
     };
     let script = match (skipped, script) {
         (None, Some(script)) => script,
-        (why, _) => {
-            let why = why.unwrap_or_default();
-            sqlx::query(
-                "UPDATE automation_firings SET skipped = left($3, 1000)
-                 WHERE rule_id = $1 AND event_id = $2",
-            )
-            .bind(c.rule_id)
-            .bind(c.event_id)
-            .bind(&why)
-            .execute(&mut *tx)
-            .await?;
-            tx.commit().await?;
-            tracing::info!(rule = %c.rule_id, server = %c.server_id, reason = %why, "automation rule skipped an event");
-            return Ok(false);
-        }
+        (why, _) => return skip(tx, c, &why.unwrap_or_default()).await,
     };
     let values = match super::values(&script.parameters, &c.parameters.0) {
         Ok(values) => values,
-        Err(why) => {
-            sqlx::query(
-                "UPDATE automation_firings SET skipped = left($3, 1000)
-                 WHERE rule_id = $1 AND event_id = $2",
-            )
-            .bind(c.rule_id)
-            .bind(c.event_id)
-            .bind(&why)
-            .execute(&mut *tx)
-            .await?;
-            tx.commit().await?;
-            return Ok(false);
-        }
+        Err(why) => return skip(tx, c, &why).await,
     };
     let servers = [TargetServer {
         id: c.server_id,
@@ -298,6 +272,26 @@ async fn take(
         run::dispatch(pool, commands, id).await?;
     }
     Ok(true)
+}
+
+/// Records why the rule made no run of the event it took, and commits.
+async fn skip(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    c: &Candidate,
+    why: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query(
+        "UPDATE automation_firings SET skipped = left($3, 1000)
+         WHERE rule_id = $1 AND event_id = $2",
+    )
+    .bind(c.rule_id)
+    .bind(c.event_id)
+    .bind(why)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    tracing::info!(rule = %c.rule_id, server = %c.server_id, reason = %why, "automation rule skipped an event");
+    Ok(false)
 }
 
 /// A rule's last firings, for its page: what it ran or why it did not.

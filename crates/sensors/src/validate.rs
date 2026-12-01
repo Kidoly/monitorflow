@@ -115,6 +115,16 @@ pub fn sample(sample: &Sample) -> Result<(), ValidationError> {
     Ok(())
 }
 
+/// Text quoted in an error: its first 64 characters, escaped so that a
+/// hostile parameter cannot forge log lines.
+pub fn shown(text: &str) -> String {
+    text.chars()
+        .take(64)
+        .collect::<String>()
+        .escape_debug()
+        .to_string()
+}
+
 /// Names in errors are logged; keep a hostile one short.
 fn truncate(name: &str) -> String {
     let end = (0..=MAX_NAME_LEN.min(name.len()))

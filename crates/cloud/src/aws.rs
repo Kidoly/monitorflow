@@ -560,6 +560,9 @@ mod tests {
             "http://example.com",
             "http://127.0.0.1.example.com",
             "https://127.0.0.1:1",
+            "http://127.0.0.1:1@example.com",
+            "http://localhost:x@example.com/",
+            "http://[::1]@example.com",
         ] {
             assert!(!is_local(base), "{base}");
         }

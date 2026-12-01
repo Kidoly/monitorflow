@@ -287,6 +287,11 @@ async fn a_failed_check_says_what_to_do_and_is_not_retried() {
             "in a few minutes",
         ),
         (failure(400, "invalid_request_error", "odd"), "(400): odd"),
+        // A server that quotes the key back: the error never holds it.
+        (
+            failure(400, "invalid_request_error", "bad key sk-ant-test-key"),
+            "(400): bad key [redacted]",
+        ),
     ];
     for (reply, words) in cases {
         let (mock, options) = serve(vec![reply]).await;

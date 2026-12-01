@@ -5,8 +5,6 @@
 
 use std::collections::BTreeMap;
 
-use regex::Regex;
-
 use super::config::{Relabel, ScrapeConfig, TargetGroup};
 
 /// A target, after relabeling.
@@ -44,23 +42,46 @@ pub struct Probe {
     pub target: String,
 }
 
+/// Longest label a relabeling step writes, in bytes. Each step may
+/// repeat the values it reads, and the next step read what it wrote: a
+/// few rules would otherwise make labels of terabytes.
+const MAX_LABEL: usize = 64 * 1024;
+
+/// Whether `template` expanded with captures of `value` stays within
+/// [`MAX_LABEL`]: each `$` may stand for all of `value`.
+fn fits(template: &str, value: &str) -> bool {
+    let refs = template.matches('$').count();
+    template
+        .len()
+        .saturating_add(refs.saturating_mul(value.len()))
+        <= MAX_LABEL
+}
+
 /// Applies `rules` to `labels` as Prometheus does. `false` when the target
-/// is dropped.
+/// is dropped. A step that would write a label longer than [`MAX_LABEL`]
+/// is skipped, as one with an invalid expression.
 pub fn relabel(labels: &mut BTreeMap<String, String>, rules: &[Relabel]) -> bool {
     for rule in rules {
         let pattern = rule.regex.as_deref().unwrap_or("(.*)");
         // An invalid expression makes Prometheus refuse the file; here the
         // step is skipped.
-        let Ok(regex) = Regex::new(&format!("^(?:{pattern})$")) else {
+        let Some(regex) = super::promql::anchored(pattern) else {
             continue;
         };
         let separator = rule.separator.as_deref().unwrap_or(";");
-        let value = rule
+        let sources: Vec<&str> = rule
             .source_labels
             .iter()
             .map(|l| labels.get(l).map_or("", String::as_str))
-            .collect::<Vec<_>>()
-            .join(separator);
+            .collect();
+        let length = sources
+            .iter()
+            .map(|v| v.len().saturating_add(separator.len()))
+            .fold(0usize, usize::saturating_add);
+        if length > MAX_LABEL {
+            continue;
+        }
+        let value = sources.join(separator);
         let replacement = rule.replacement.as_deref().unwrap_or("$1");
         let action = rule
             .action
@@ -74,6 +95,9 @@ pub fn relabel(labels: &mut BTreeMap<String, String>, rules: &[Relabel]) -> bool
                 else {
                     continue;
                 };
+                if !fits(target, &value) || !fits(replacement, &value) {
+                    continue;
+                }
                 let mut name = String::new();
                 captures.expand(target, &mut name);
                 let mut out = String::new();
@@ -109,6 +133,7 @@ pub fn relabel(labels: &mut BTreeMap<String, String>, rules: &[Relabel]) -> bool
             "labelmap" => {
                 let mapped: Vec<(String, String)> = labels
                     .iter()
+                    .filter(|(name, _)| fits(replacement, name))
                     .filter_map(|(name, v)| {
                         let captures = regex.captures(name)?;
                         let mut out = String::new();
@@ -255,6 +280,28 @@ relabel_configs:
         let mut labels = BTreeMap::from([("a".to_owned(), "x".to_owned())]);
         relabel(&mut labels, &[rule("labeldrop", &[], "a", "", "")]);
         assert!(labels.is_empty());
+    }
+
+    /// Steps that repeat what they read, each reading what the one before
+    /// wrote, stop growing a label at its cap instead of doubling it 64
+    /// times.
+    #[test]
+    fn relabeling_cannot_grow_a_label_without_bound() {
+        let rule = |source: &[&str], rep: &str| Relabel {
+            source_labels: source.iter().map(|s| (*s).to_owned()).collect(),
+            separator: Some(String::new()),
+            regex: None,
+            target_label: Some("a".into()),
+            replacement: Some(rep.into()),
+            action: None,
+        };
+        let mut labels = BTreeMap::from([("a".to_owned(), "x".repeat(1024))]);
+        let doubling: Vec<Relabel> = (0..64).map(|_| rule(&["a", "a"], "$1")).collect();
+        assert!(relabel(&mut labels, &doubling));
+        assert!(labels["a"].len() <= MAX_LABEL, "{}", labels["a"].len());
+        let repeating: Vec<Relabel> = (0..64).map(|_| rule(&["a"], "$1$1$1$1")).collect();
+        assert!(relabel(&mut labels, &repeating));
+        assert!(labels["a"].len() <= MAX_LABEL, "{}", labels["a"].len());
     }
 
     #[test]

@@ -18,10 +18,10 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::access::authorize;
-use super::audit::{self, Event};
+use super::access::{authorize, Scope};
 use super::auth::CurrentUser;
 use super::error::ApiError;
+use super::notifications::audit_by;
 use super::sensors::{body, parse_id};
 use super::servers::{ServerState, ServerView};
 use super::ApiState;
@@ -371,6 +371,7 @@ async fn note(
     holds: &Holds,
     hold: Option<&Hold>,
     places: &mut HashMap<Node, Place>,
+    readable: &Scope,
 ) -> Result<Option<UnreachableNote>, sqlx::Error> {
     let Some((cause, incident)) = hold.and_then(Hold::unreachable) else {
         return Ok(None);
@@ -378,7 +379,9 @@ async fn note(
     if !places.contains_key(&whole(cause)) {
         places.extend(self::places(&mut *db, [cause]).await?);
     }
-    let Some(because) = end_view(cause, places) else {
+    // A cause in a site the reader cannot read does not exist for them,
+    // like the dependency itself.
+    let Some(because) = end_view(cause, places).filter(|v| readable.contains(v.site_id)) else {
         return Ok(None);
     };
     let since = holds.down(cause).map_or_else(Utc::now, |d| d.since);
@@ -394,6 +397,7 @@ async fn note(
 /// their agent (ADR-0152).
 pub(super) async fn mark_unreachable(
     state: &ApiState,
+    user: &CurrentUser,
     views: &mut [ServerView],
 ) -> Result<(), sqlx::Error> {
     if views.is_empty() {
@@ -402,12 +406,13 @@ pub(super) async fn mark_unreachable(
     let mut conn = state.pool.acquire().await?;
     let holds = holds(state, &mut conn).await?;
     let mut places = HashMap::new();
+    let readable = user.readable_sites();
     for view in views.iter_mut() {
         if matches!(view.state, ServerState::Silenced | ServerState::Waiting) {
             continue;
         }
         let hold = holds.of(&Node::Server(view.id));
-        if let Some(note) = note(&mut conn, &holds, hold, &mut places).await? {
+        if let Some(note) = note(&mut conn, &holds, hold, &mut places, &readable).await? {
             view.state = ServerState::Unreachable;
             view.unreachable = Some(note);
         }
@@ -437,6 +442,7 @@ pub(super) async fn hides(
 /// Why each of `servers` that is unreachable now is, for dashboards.
 pub(super) async fn unreachable_notes(
     state: &ApiState,
+    user: &CurrentUser,
     servers: &[Uuid],
 ) -> Result<HashMap<Uuid, UnreachableNote>, sqlx::Error> {
     let mut found = HashMap::new();
@@ -446,10 +452,10 @@ pub(super) async fn unreachable_notes(
     let mut conn = state.pool.acquire().await?;
     let holds = holds(state, &mut conn).await?;
     let mut places = HashMap::new();
+    let readable = user.readable_sites();
     for id in servers {
-        if let Some(note) =
-            note(&mut conn, &holds, holds.of(&Node::Server(*id)), &mut places).await?
-        {
+        let hold = holds.of(&Node::Server(*id));
+        if let Some(note) = note(&mut conn, &holds, hold, &mut places, &readable).await? {
             found.insert(*id, note);
         }
     }
@@ -581,16 +587,12 @@ async fn record(
             json!({ "server_id": id, "check": {"name": name, "instance": instance} })
         }
     };
-    let actor = user.id.to_string();
-    audit::record(
+    audit_by(
         &mut *db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("dependency", &id.to_string())),
-            details: json!({ "child": end(child), "parent": end(parent) }),
-        },
+        user,
+        action,
+        ("dependency", &id.to_string()),
+        json!({ "child": end(child), "parent": end(parent) }),
     )
     .await
 }
@@ -821,11 +823,12 @@ async fn page(
         .filter_map(|n| end_view(n, &places))
         .filter(|v| readable.contains(v.site_id))
         .collect();
-    let unreachable = note(&mut conn, &holds, holds.of(&node), &mut places).await?;
+    let unreachable = note(&mut conn, &holds, holds.of(&node), &mut places, &readable).await?;
     let mut unreachable_checks = Vec::new();
     if let Node::Server(server) = node {
         for (check, hold) in holds.checks_of(server) {
-            if let Some(note) = note(&mut conn, &holds, Some(&hold), &mut places).await? {
+            let hold = Some(&hold);
+            if let Some(note) = note(&mut conn, &holds, hold, &mut places, &readable).await? {
                 unreachable_checks.push(UnreachableCheck {
                     check: check.into(),
                     note,

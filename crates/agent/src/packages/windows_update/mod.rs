@@ -877,20 +877,7 @@ pub fn to_packages(updates: &[Update]) -> Vec<Package> {
 /// The command's output for an install: one line per update, then the
 /// names not pending, and the error when any update did not succeed.
 pub fn describe(installed: &Installed) -> (String, Option<String>) {
-    let mut out = String::new();
-    for r in &installed.results {
-        if r.result.succeeded() {
-            out.push_str(&format!("{} {}: {}\n", r.name, r.result.as_str(), r.title));
-        } else {
-            out.push_str(&format!(
-                "{} {} ({:#010x}): {}\n",
-                r.name,
-                r.result.as_str(),
-                r.hresult,
-                r.title
-            ));
-        }
-    }
+    let mut out = result_lines(installed);
     for name in &installed.not_pending {
         out.push_str(&format!("{name} is not pending\n"));
     }
@@ -903,27 +890,11 @@ pub fn describe(installed: &Installed) -> (String, Option<String>) {
     if installed.reboot_required {
         out.push_str("a restart is required\n");
     }
-    let failed: Vec<String> = installed
-        .results
-        .iter()
-        .filter(|r| !r.result.succeeded())
-        .map(|r| format!("{} ({:#010x})", r.name, r.hresult))
-        .collect();
-    let error = (!failed.is_empty()).then(|| {
-        format!(
-            "{} of {} updates did not install: {}",
-            failed.len(),
-            installed.results.len(),
-            failed.join(", ")
-        )
-    });
-    (out, error)
+    (out, failures(installed, "updates did not install"))
 }
 
-/// The command's output for a software install (`install`) or removal:
-/// one line per package, then those already as asked, and the error when
-/// any package did not succeed (ADR-0188).
-pub fn describe_change(installed: &Installed, install: bool) -> (String, Option<String>) {
+/// One line per result, with its HRESULT when it did not succeed.
+fn result_lines(installed: &Installed) -> String {
     let mut out = String::new();
     for r in &installed.results {
         if r.result.succeeded() {
@@ -938,6 +909,32 @@ pub fn describe_change(installed: &Installed, install: bool) -> (String, Option<
             ));
         }
     }
+    out
+}
+
+/// The error of results that did not all succeed: "2 of 3 `what`: …".
+fn failures(installed: &Installed, what: &str) -> Option<String> {
+    let failed: Vec<String> = installed
+        .results
+        .iter()
+        .filter(|r| !r.result.succeeded())
+        .map(|r| format!("{} ({:#010x})", r.name, r.hresult))
+        .collect();
+    (!failed.is_empty()).then(|| {
+        format!(
+            "{} of {} {what}: {}",
+            failed.len(),
+            installed.results.len(),
+            failed.join(", ")
+        )
+    })
+}
+
+/// The command's output for a software install (`install`) or removal:
+/// one line per package, then those already as asked, and the error when
+/// any package did not succeed (ADR-0188).
+pub fn describe_change(installed: &Installed, install: bool) -> (String, Option<String>) {
+    let mut out = result_lines(installed);
     let state = if install {
         "is installed already"
     } else {
@@ -949,22 +946,11 @@ pub fn describe_change(installed: &Installed, install: bool) -> (String, Option<
     if installed.reboot_required {
         out.push_str("a restart is required\n");
     }
-    let failed: Vec<String> = installed
-        .results
-        .iter()
-        .filter(|r| !r.result.succeeded())
-        .map(|r| format!("{} ({:#010x})", r.name, r.hresult))
-        .collect();
     let verb = if install { "install" } else { "remove" };
-    let error = (!failed.is_empty()).then(|| {
-        format!(
-            "{} of {} packages did not {verb}: {}",
-            failed.len(),
-            installed.results.len(),
-            failed.join(", ")
-        )
-    });
-    (out, error)
+    (
+        out,
+        failures(installed, &format!("packages did not {verb}")),
+    )
 }
 
 /// The SID of a service's virtual account, `NT SERVICE\<name>`:

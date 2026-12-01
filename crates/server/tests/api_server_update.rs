@@ -32,17 +32,8 @@ const PASSWORD: &str = "correct horse battery";
 const NEWER: &str = "99.0.0";
 const AGENT: &str = "monitorflow-agent-linux-x86_64";
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod shared;
 
 fn image(name: &str) -> String {
     format!("registry.test/monitorflow-{name}@sha256:{}", "a".repeat(64))

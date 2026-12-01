@@ -24,7 +24,6 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::access::Scope;
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::sensors::body;
 use super::{ApiError, ApiState};
@@ -305,18 +304,7 @@ async fn record(
     target: (&str, String),
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
-    audit::record(
-        &mut *db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some((target.0, &target.1)),
-            details,
-        },
-    )
-    .await
+    super::sensors::audit_by(db, user, action, (target.0, &target.1), details).await
 }
 
 /// `POST /api/snmp-lookups`.

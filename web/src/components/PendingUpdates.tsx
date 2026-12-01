@@ -48,7 +48,7 @@ const columns = (): Column<Row>[] => [
 const ANY_ARCH = new Set(["all", "noarch", ""]);
 
 /** The architecture most packages have, which then goes without saying. */
-export function usualArch(packages: Pick<Package, "arch">[]): string | null {
+function usualArch(packages: Pick<Package, "arch">[]): string | null {
   const counts = new Map<string, number>();
   for (const { arch } of packages) if (!ANY_ARCH.has(arch)) counts.set(arch, (counts.get(arch) ?? 0) + 1);
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;

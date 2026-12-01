@@ -2,13 +2,14 @@
 //! mTLS stream with the issued certificate. Without `DATABASE_URL` at build
 //! time the tests are reported as ignored (see `build.rs`).
 
+mod pki;
+
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use monitorflow_common::config::TlsPaths;
 use monitorflow_common::proto::v1::agent_service_client::AgentServiceClient;
 use monitorflow_common::proto::v1::enroll_service_client::EnrollServiceClient;
 use monitorflow_common::proto::v1::envelope::Payload;
@@ -16,7 +17,7 @@ use monitorflow_common::proto::v1::{EnrollRequest, EnrollResponse, Envelope, Hel
 use monitorflow_common::tls::{self, EnrollmentToken, Identity, PeerIdentity, PeerRole};
 use monitorflow_common::PROTOCOL_VERSION;
 use monitorflow_server::api::{self, auth::CSRF_HEADER, users, ApiSettings, ApiState, Role};
-use monitorflow_server::ca::{CaOptions, CertificateAuthority, ServerName};
+use monitorflow_server::ca::{CertificateAuthority, ServerName};
 use monitorflow_server::db;
 use monitorflow_server::enroll::install_key::{self, KeyRequest};
 use monitorflow_server::enroll::token::{self, Creator, TokenError, TokenRequest};
@@ -25,7 +26,8 @@ use monitorflow_server::grpc::{
     self, AcceptedHello, AgentStreamService, DbInventory, DbRelayPolicy, Inventory, InventoryError,
     Registry, StreamSettings,
 };
-use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, SanType};
+use pki::{count, csr, temp_ca, write_identity};
+use rcgen::{KeyPair, SanType};
 use rustls::pki_types::CertificateDer;
 use sqlx::PgPool;
 use tempfile::TempDir;
@@ -75,13 +77,8 @@ struct Pki {
 
 impl Pki {
     fn new() -> Self {
-        let dir = TempDir::new().unwrap();
-        let ca = CertificateAuthority::open_or_create(&dir.path().join("ca"), CaOptions::default())
-            .unwrap();
-        Self {
-            _dir: dir,
-            ca: Arc::new(ca),
-        }
+        let (_dir, ca) = temp_ca();
+        Self { _dir, ca }
     }
 
     fn fingerprint(&self) -> [u8; 32] {
@@ -122,34 +119,9 @@ impl Pki {
     }
 }
 
-/// CSR for `key` asking for `cn` and `sans`, which the CA must ignore.
-fn csr(key: &KeyPair, cn: &str, sans: Vec<SanType>) -> String {
-    let mut params = CertificateParams::default();
-    params.distinguished_name = DistinguishedName::new();
-    params.distinguished_name.push(DnType::CommonName, cn);
-    params.subject_alt_names = sans;
-    params.serialize_request(key).unwrap().pem().unwrap()
-}
-
-fn write_identity(dir: &Path, name: &str, ca: &str, cert: &str, key: &str) -> Identity {
-    let paths = TlsPaths {
-        ca_cert: dir.join(format!("{name}-ca.pem")),
-        cert: dir.join(format!("{name}.pem")),
-        key: dir.join(format!("{name}-key.pem")),
-    };
-    std::fs::write(&paths.ca_cert, ca).unwrap();
-    std::fs::write(&paths.cert, cert).unwrap();
-    std::fs::write(&paths.key, key).unwrap();
-    Identity::load(&paths).unwrap()
-}
-
 fn identity_of(cert_pem: &str) -> PeerIdentity {
     let der = CertificateDer::from(pem::parse(cert_pem).unwrap().into_contents());
     PeerIdentity::from_cert(&der).unwrap()
-}
-
-async fn count(pool: &PgPool, sql: impl sqlx::SqlSafeStr) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
 
 fn refused<T: std::fmt::Debug>(result: Result<T, EnrollError>) {

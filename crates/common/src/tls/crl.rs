@@ -1,12 +1,36 @@
 //! The `GetCrl` answer shared by the server and relays (ADR-0025,
 //! ADR-0088, ADR-0113).
 
-use crate::proto::v1::GetCrlResponse;
+use rustls::pki_types::CertificateRevocationListDer;
+use tonic::{Request, Response, Status};
+
+use super::{peer_identity, PeerRole};
+use crate::proto::v1::{GetCrlRequest, GetCrlResponse};
 
 /// Largest `GetCrlResponse` a relay decodes, well above tonic's 4 MiB
 /// default: a CRL takes about 35 bytes per revoked certificate, and two
 /// travel during a change of certificate authority (ADR-0113).
 pub const MAX_CRL_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+
+/// `RevocationService.GetCrl` of the server and of relays: `crls`, the
+/// active CA's first, to relays only, which enforce them on their own
+/// listener and pass them down a chain (ADR-0025, ADR-0028).
+pub fn answer_get_crl(
+    request: &Request<GetCrlRequest>,
+    crls: &[CertificateRevocationListDer<'_>],
+) -> Result<Response<GetCrlResponse>, Status> {
+    let peer = peer_identity(request)?;
+    if peer.role() != PeerRole::Relay {
+        tracing::info!(%peer, "CRL request refused: not a relay");
+        return Err(Status::permission_denied("only relays may fetch the CRL"));
+    }
+    let crl_ders: Vec<Vec<u8>> = crls.iter().map(|crl| crl.to_vec()).collect();
+    tracing::debug!(%peer, crls = crl_ders.len(), "CRL sent");
+    Ok(Response::new(crl_response(
+        crl_ders,
+        request.get_ref().reads_crl_ders,
+    )))
+}
 
 /// `crl_ders`, the active CA's first. `crl_der` repeats the first one only
 /// for a caller that does not set `reads_crl_ders`: relays older than

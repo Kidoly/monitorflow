@@ -18,8 +18,8 @@ use serde_json::{json, Value};
 use sqlx::{PgExecutor, Row};
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
+use super::notifications::audit_by;
 use super::sensors::{body, parse_id};
 use super::{session, ApiError, ApiState};
 use crate::notify::push::{self, Notice, Outcome, Subscription};
@@ -118,11 +118,10 @@ fn name(text: &str) -> Result<String, ApiError> {
 fn view(row: &sqlx::postgres::PgRow, this: Option<Uuid>) -> Result<PhoneView, sqlx::Error> {
     let id: Uuid = row.try_get("id")?;
     let endpoint: Option<String> = row.try_get("push_endpoint")?;
-    let push_host = endpoint.as_deref().and_then(|e| {
-        reqwest::Url::parse(e)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_owned))
-    });
+    let push_host = endpoint
+        .as_deref()
+        .map(crate::integrations::host)
+        .filter(|h| !h.is_empty());
     Ok(PhoneView {
         id,
         name: row.try_get("name")?,
@@ -169,19 +168,8 @@ async fn record(
     phone: Uuid,
     details: Value,
 ) -> Result<(), ApiError> {
-    let actor = user.id.to_string();
     let id = phone.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("phone", &id)),
-            details,
-        },
-    )
-    .await?;
+    audit_by(db, user, action, ("phone", &id), details).await?;
     Ok(())
 }
 

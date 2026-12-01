@@ -20,17 +20,8 @@ use uuid::Uuid;
 const PASSWORD: &str = "correct horse battery";
 const CA_PIN: [u8; 32] = [7; 32];
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod shared;
 
 struct Harness {
     pool: PgPool,

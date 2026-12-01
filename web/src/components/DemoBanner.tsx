@@ -8,8 +8,8 @@ import { t } from "@/i18n";
 import styles from "./DemoBanner.module.css";
 
 /** Where the banner's links lead; the website repository sets the first at build time. */
-export const DEMO_SITE_URL = process.env.NEXT_PUBLIC_MONITORFLOW_SITE_URL || "https://monitorflow.eu";
-export const DEMO_SOURCE_URL = "https://github.com/Kidoly/monitorflow";
+const DEMO_SITE_URL = process.env.NEXT_PUBLIC_MONITORFLOW_SITE_URL || "https://monitorflow.eu";
+const DEMO_SOURCE_URL = "https://github.com/Kidoly/monitorflow";
 
 /** Pages of signing in, which the demo skips: its user is always signed in. */
 const SIGN_IN = ["/login/", "/setup/", "/welcome/"];

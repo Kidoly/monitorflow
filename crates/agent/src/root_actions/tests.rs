@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 use monitorflow_common::command::{ROOT_ACTION, SHELL};
 use monitorflow_common::proto::v1::{self, Command, CommandAcceptance};
+
+use crate::helper_trust::HelperRequest;
 use monitorflow_common::root_action::RootAction;
 use monitorflow_sensors::testing::write_executable;
 use prost::Message;

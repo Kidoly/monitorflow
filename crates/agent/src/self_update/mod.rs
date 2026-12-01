@@ -28,7 +28,7 @@ use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use monitorflow_common::client::identity::write_atomic;
 use monitorflow_common::release::Platform;
@@ -185,6 +185,14 @@ impl Status {
         }
     }
 
+    /// The version an update still being watched at `path` goes to, which
+    /// a new update must wait for.
+    pub fn in_progress(path: &Path) -> io::Result<Option<String>> {
+        Ok(Self::read(path)?
+            .filter(|s| s.phase == Phase::Watching && unix_ms() <= s.deadline_unix_ms())
+            .map(|s| s.to))
+    }
+
     /// Readable by the agent, which answers its command from it.
     pub fn write(&self, path: &Path) -> io::Result<()> {
         let bytes = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
@@ -222,6 +230,78 @@ impl Status {
             ))),
         }
     }
+}
+
+/// What a watchdog decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Watched {
+    Succeeded,
+    RolledBack,
+    /// No update was being watched.
+    Nothing,
+}
+
+/// The watchdog of both platforms: when the status at `status_path` is
+/// `watching`, restarts the agent, waits for the new version's
+/// [`Connected`] file within the health timeout, and when it does not
+/// come, has `roll_back` put the previous binary back and restarts again.
+/// `io_error` names the file an I/O error is about.
+pub(crate) fn watch_status<E>(
+    status_path: &Path,
+    restart: &dyn Fn() -> io::Result<()>,
+    roll_back: impl FnOnce() -> Result<(), E>,
+    poll: Duration,
+    io_error: impl Fn(&Path, io::Error) -> E,
+) -> Result<Watched, E> {
+    let Some(mut status) = Status::read(status_path).map_err(|e| io_error(status_path, e))? else {
+        return Ok(Watched::Nothing);
+    };
+    if status.phase != Phase::Watching {
+        return Ok(Watched::Nothing);
+    }
+    let restarted_at = unix_ms();
+    let started = Instant::now();
+    let restarted = restart();
+    let timeout = Duration::from_millis(status.health_timeout_ms);
+    let healthy = restarted.is_ok()
+        && loop {
+            let connected = Connected::read(&status.data_dir).ok().flatten();
+            if connected.is_some_and(|c| c.version == status.to && c.at_unix_ms >= restarted_at) {
+                break true;
+            }
+            if started.elapsed() >= timeout {
+                break false;
+            }
+            std::thread::sleep(poll);
+        };
+    if healthy {
+        status.phase = Phase::Succeeded;
+        status
+            .write(status_path)
+            .map_err(|e| io_error(status_path, e))?;
+        return Ok(Watched::Succeeded);
+    }
+    roll_back()?;
+    let restored = restart();
+    let mut reason = match restarted {
+        Err(error) => format!("cannot restart the agent: {error}"),
+        Ok(()) => format!(
+            "{} did not connect within {} s",
+            status.to,
+            timeout.as_secs()
+        ),
+    };
+    if let Err(error) = restored {
+        reason.push_str(&format!(
+            "; restarting the previous agent failed too: {error}"
+        ));
+    }
+    status.phase = Phase::RolledBack;
+    status.reason = Some(reason);
+    status
+        .write(status_path)
+        .map_err(|e| io_error(status_path, e))?;
+    Ok(Watched::RolledBack)
 }
 
 /// Written by an agent each time the upstream accepts its stream: the

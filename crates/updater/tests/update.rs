@@ -115,6 +115,8 @@ struct HostState {
     migrates: bool,
     /// The new server starts but reports this version.
     reports: Option<String>,
+    /// The running server answers this version, whatever its image is.
+    claims: Option<String>,
     /// Recreation never returns, as when the updater is killed.
     hangs: bool,
     /// `pg_dump` fails.
@@ -150,7 +152,8 @@ impl FakeHost {
 #[async_trait]
 impl Host for FakeHost {
     async fn server_version(&self) -> Result<Version, HostError> {
-        Ok(v(&self.state().version))
+        let state = self.state();
+        Ok(v(state.claims.as_ref().unwrap_or(&state.version)))
     }
 
     async fn pull(&self, image: &ImageRef) -> Result<(), HostError> {
@@ -460,6 +463,27 @@ async fn refuses_downgrades_and_the_running_version_without_touching_anything() 
         assert!(volumes.backups().is_empty());
         assert_eq!(volumes.pins(), Pins::default());
     }
+}
+
+/// The request comes from the server: one taken over could say it runs
+/// an older release to have an older signed one installed.
+#[tokio::test]
+async fn a_server_saying_it_is_older_gets_no_downgrade() {
+    let signer = Signer::new();
+    let release = signer.release("0.2.0", None);
+    let volumes = Volumes::new();
+    let host = FakeHost::new(&volumes.env, "0.3.0");
+    host.state().claims = Some("0.1.0".into());
+    let source = dir_source(&release, signer.public());
+    let mut updater = volumes.updater(&host, &source);
+    assert_eq!(
+        updater.update(&request("0.2.0"), &v("0.2.0")).await,
+        UpdateState::Failed
+    );
+    let error = volumes.status().update.unwrap().error.unwrap();
+    assert!(error.contains("older"), "{error}");
+    assert!(host.state().pulled.is_empty());
+    assert_eq!(volumes.pins(), Pins::default());
 }
 
 #[tokio::test]

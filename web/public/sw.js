@@ -23,9 +23,14 @@ function words() {
   return language.startsWith("fr") ? WORDS.fr : WORDS.en;
 }
 
-/** `path` ("/mobile/…", "api/…") under the app's own address. */
+/**
+ * `path` ("/mobile/…", "api/…") under the app's own address. Whatever else a
+ * push names (another site, a backslash or scheme trick) opens the app.
+ */
 function within(path) {
-  return new URL(path.replace(/^\//, ""), self.registration.scope).href;
+  const scope = self.registration.scope;
+  const url = new URL(String(path).replace(/^[/\\]+/, ""), scope).href;
+  return url.startsWith(scope) ? url : new URL("mobile/", scope).href;
 }
 
 self.addEventListener("install", () => self.skipWaiting());

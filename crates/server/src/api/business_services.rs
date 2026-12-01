@@ -15,7 +15,6 @@ use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::sensors::{body, parse_id};
 use super::silences::{known_checks, Place};
@@ -425,16 +424,12 @@ async fn record(
     id: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
-    audit::record(
-        &mut *db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("business_service", &id.to_string())),
-            details,
-        },
+    super::sensors::audit_by(
+        db,
+        user,
+        action,
+        ("business_service", &id.to_string()),
+        details,
     )
     .await
 }

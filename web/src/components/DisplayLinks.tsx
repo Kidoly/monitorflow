@@ -61,6 +61,10 @@ export function DisplayLinks({ dashboard }: { dashboard: { id: string; name: str
         <>
           <Banner tone="warn">{t("display.links.created", { name: created.name })}</Banner>
           <SecretField label={t("display.links.address")} value={created.url} copyName={t("display.links.copy")} />
+          {/* Like the other secrets shown once, it goes once copied, not when the page is left. */}
+          <div>
+            <Button onClick={() => setCreated(null)}>{t("install.done")}</Button>
+          </div>
         </>
       )}
       {error !== null && !data && <Banner tone="bad">{t("display.links.failed", { error: describeError(error) })}</Banner>}

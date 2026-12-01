@@ -70,7 +70,7 @@ export const COMMANDS_PAGE = 50;
 const MAX_LIMIT = 500;
 
 const TABS = ["sensors", "dependencies", "flows", "logs", "updates", "commands", "terminal", "desktop", "inventory"] as const;
-export type ServerTab = (typeof TABS)[number];
+type ServerTab = (typeof TABS)[number];
 
 /** The server page for the `id` query parameter. */
 export function ServerView() {
@@ -80,7 +80,7 @@ export function ServerView() {
 }
 
 /** Everything the server page shows, loaded in one cycle every 15 s. */
-export interface ServerData {
+interface ServerData {
   server: ServerDetail;
   /** The effective sensor configuration, or why it is missing. */
   sensors: EffectiveSensors | { error: string };

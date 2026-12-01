@@ -716,14 +716,15 @@ fn used_templates(hosts: &[Value], templates: &[Value]) -> Vec<String> {
         .flat_map(|h| list(h, "parentTemplates"))
         .map(|p| text(p, "templateid"))
         .collect();
-    let mut seen = Vec::new();
+    let mut seen = HashSet::new();
     while let Some(id) = queue.pop() {
         if seen.contains(&id) {
             continue;
         }
         queue.extend(links.get(&id).cloned().unwrap_or_default());
-        seen.push(id);
+        seen.insert(id);
     }
+    let mut seen: Vec<String> = seen.into_iter().collect();
     seen.sort();
     seen
 }

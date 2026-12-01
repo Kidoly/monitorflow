@@ -27,6 +27,8 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
+# shellcheck source=deploy/lib/e2e.sh
+. "$HERE/../lib/e2e.sh"
 CLEAN=${1:-}
 WORK=${MF_E2E_DIR:-${TMPDIR:-/tmp}/mf-vmware-e2e}
 DB_URL=${DATABASE_URL:?set DATABASE_URL to a PostgreSQL server, as in .env.example}
@@ -47,9 +49,6 @@ P=mf-vmware-e2e
 VCSIM_IMAGE=vmware/vcsim:v0.52.0
 GOVC_IMAGE=vmware/govc:v0.52.0
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
-ok() { echo "ok: $*"; }
-step() { echo; echo "== $*"; }
 
 cleanup() {
     [[ -f "$WORK/server.pid" ]] && kill "$(cat "$WORK/server.pid")" 2>/dev/null || true
@@ -73,8 +72,8 @@ BRIDGE=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
 step "vcsim"
 cleanup
 mkdir -p "$WORK"
+own_dir "$WORK"
 docker network create "$NET" >/dev/null
-ip_of() { docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$P-$1"; }
 docker run -d --name "$P-vcsim" --network "$NET" -p "127.0.0.1:$VCSIM_PORT:8989" "$VCSIM_IMAGE" \
     -l 0.0.0.0:8989 -username "$VC_USER" -password "$VC_PASSWORD" -cluster 2 -host 2 -ds 2 >/dev/null
 VCSIM=$(ip_of vcsim)
@@ -126,22 +125,8 @@ curl -sf "$API/api/health" >/dev/null || { tail -20 "$WORK/server.log"; fail "th
 ok "server up on $API"
 
 JAR=$WORK/cookies
-curl -sf -c "$JAR" -o /dev/null -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' \
-    -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" "$API/api/auth/login" || fail "sign-in"
-get() { curl -sf -b "$JAR" "$API$1"; }
-send() { printf '%s' "$3" | curl -s -b "$JAR" -X "$1" -H 'Content-Type: application/json' -H 'X-MonitorFlow-CSRF: 1' --data-binary @- -w '\n%{http_code}' "$API$2"; }
-expect() {
-    local out status
-    out=$(cat); status=${out##*$'\n'}
-    [[ "$status" == "$1" ]] || { echo "${out%$'\n'*}" >&2; fail "expected HTTP $1, got $status"; }
-    echo "${out%$'\n'*}"
-}
+sign_in
 # Waits up to $1 seconds for the command $2... to succeed.
-until_ok() {
-    local seconds=$1; shift
-    for _ in $(seq "$seconds"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done
-    return 1
-}
 
 SITE=$(get /api/sites | jq -r '.sites[0].id // empty')
 [[ -n "$SITE" ]] || SITE=$(send POST "/api/customers/$DEFAULT_CUSTOMER/sites" '{"name":"branch"}' | expect 201 | jq -r .id)

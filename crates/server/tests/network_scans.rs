@@ -6,98 +6,21 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use api_support::{login, send};
+use axum::http::StatusCode;
 use monitorflow_common::proto::v1::Sample;
-use monitorflow_common::redact::Secret;
 use monitorflow_probe::Check;
-use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users;
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
-use monitorflow_server::grpc::Registry;
+use monitorflow_server::api::users::GrantScope;
+use monitorflow_server::api::Role;
 use monitorflow_server::netscan::{self, Tester};
 use monitorflow_server::probes::{ProbeStore, TestError};
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
-
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
-
-async fn send(pool: &PgPool, request: Request<Body>) -> (StatusCode, Value, Option<String>) {
-    let app = api::router(ApiState::new(
-        pool.clone(),
-        Registry::default(),
-        ApiSettings::default(),
-    ));
-    let response = app.oneshot(request).await.unwrap();
-    let status = response.status();
-    let cookie = response
-        .headers()
-        .get("set-cookie")
-        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned());
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    let body = if bytes.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_slice(&bytes).unwrap()
-    };
-    (status, body, cookie)
-}
-
-async fn session(pool: &PgPool, username: &str, role: Role, site: Option<Uuid>) -> String {
-    let id = users::create_user(pool, username, &Secret::new(PASSWORD), role, "test")
-        .await
-        .unwrap();
-    sqlx::query("UPDATE user_roles SET site_id = $2 WHERE user_id = $1")
-        .bind(id)
-        .bind(site)
-        .execute(pool)
-        .await
-        .unwrap();
-    let body = json!({ "username": username, "password": PASSWORD }).to_string();
-    let request = Request::post("/api/auth/login")
-        .header("content-type", "application/json")
-        .header(CSRF_HEADER, "1")
-        .body(Body::from(body))
-        .unwrap();
-    let (status, _, cookie) = send(pool, request).await;
-    assert_eq!(status, StatusCode::OK);
-    cookie.unwrap()
-}
-
-async fn call(
-    pool: &PgPool,
-    cookie: &str,
-    method: &str,
-    uri: &str,
-    body: Option<Value>,
-) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("cookie", cookie)
-        .header(CSRF_HEADER, "1")
-        .header("content-type", "application/json")
-        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-        .unwrap();
-    let (status, body, _) = send(pool, request).await;
-    (status, body)
-}
+#[macro_use]
+mod shared;
+mod api_support;
 
 async fn site(pool: &PgPool, name: &str) -> Uuid {
     sqlx::query_scalar("INSERT INTO sites (name) VALUES ($1) RETURNING id")
@@ -211,34 +134,34 @@ db_tests! {
         monitorflow_server::secrets::install_for_tests();
         let paris = site(&pool, "paris").await;
         let lyon = site(&pool, "lyon").await;
-        let operator = session(&pool, "op", Role::Operator, Some(paris)).await;
-        let viewer = session(&pool, "viewer", Role::Viewer, Some(paris)).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(paris)).await;
+        let viewer = login(&pool, "viewer", Role::Viewer, GrantScope::Site(paris)).await;
 
         // The site already has an agent and a device with SNMP credentials.
         sqlx::query("INSERT INTO servers (peer_id, site_id, hostname, os_family, mac_addresses)
                      VALUES ('web-01', $1, 'web-01', 'debian', '{02:00:00:00:00:0a}')")
             .bind(paris).execute(&pool).await.unwrap();
-        let (status, switch) = call(&pool, &operator, "POST", "/api/devices", Some(json!({
+        let (status, switch) = send(&pool, "POST", "/api/devices", &operator, Some(json!({
             "site_id": paris, "name": "Old switch", "address": "192.0.2.1", "template": "switch",
             "snmp": {"version": "v2c", "community": "s1te-community"}}))).await;
         assert_eq!(status, StatusCode::CREATED, "{switch}");
 
         // Viewers read, other sites are not found, bad ranges are refused.
         let body = json!({"site_id": paris, "name": "Office", "targets": ["192.0.2.0/28"]});
-        assert_eq!(call(&pool, &viewer, "POST", "/api/network-scans", Some(body.clone())).await.0,
+        assert_eq!(send(&pool, "POST", "/api/network-scans", &viewer, Some(body.clone())).await.0,
                    StatusCode::FORBIDDEN);
         let mut other = body.clone();
         other["site_id"] = json!(lyon);
-        assert_eq!(call(&pool, &operator, "POST", "/api/network-scans", Some(other)).await.0,
+        assert_eq!(send(&pool, "POST", "/api/network-scans", &operator, Some(other)).await.0,
                    StatusCode::NOT_FOUND);
         for targets in [json!(["printer.lan"]), json!(["10.0.0.0/8"]), json!(["127.0.0.1"]), json!([])] {
             let mut bad = body.clone();
             bad["targets"] = targets;
-            let (status, error) = call(&pool, &operator, "POST", "/api/network-scans", Some(bad)).await;
+            let (status, error) = send(&pool, "POST", "/api/network-scans", &operator, Some(bad)).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
         }
 
-        let (status, scan) = call(&pool, &operator, "POST", "/api/network-scans", Some(json!({
+        let (status, scan) = send(&pool, "POST", "/api/network-scans", &operator, Some(json!({
             "site_id": paris, "name": "Office", "targets": ["192.0.2.0/28"], "ports": [22, 80, 3389],
             "notify": true, "snmp": {"version": "v2c", "community": "sc4n-community"}}))).await;
         assert_eq!(status, StatusCode::CREATED, "{scan}");
@@ -248,7 +171,7 @@ db_tests! {
         assert!(!scan.to_string().contains("sc4n-community"), "no secret is returned");
         assert_eq!(scan["last_run"]["state"], "queued");
         let id = scan["id"].as_str().unwrap().to_owned();
-        let (status, _) = call(&pool, &operator, "POST", &format!("/api/network-scans/{id}/run"), None).await;
+        let (status, _) = send(&pool, "POST", &format!("/api/network-scans/{id}/run"), &operator, None).await;
         assert_eq!(status, StatusCode::CONFLICT, "one run at a time");
 
         let fake = Arc::new(Fake::default());
@@ -272,7 +195,7 @@ db_tests! {
         assert_eq!(asked[0].1["ports"], "22,80,3389");
         assert_eq!(asked[0].1["targets"].split(',').count(), 14);
 
-        let (status, results) = call(&pool, &viewer, "GET", &format!("/api/network-scans/{id}/results"), None).await;
+        let (status, results) = send(&pool, "GET", &format!("/api/network-scans/{id}/results"), &viewer, None).await;
         assert_eq!(status, StatusCode::OK, "{results}");
         assert_eq!(results["run"]["state"], "done");
         assert_eq!(results["run"]["answered"], 5);
@@ -293,48 +216,46 @@ db_tests! {
 
         // Dismiss the shop, then add everything proposed as a device.
         let dismiss = |a: &str| Some(json!({"address": a}));
-        assert_eq!(call(&pool, &operator, "POST", &format!("/api/network-scans/{id}/dismiss"), dismiss("192.0.2.5")).await.0,
+        assert_eq!(send(&pool, "POST", &format!("/api/network-scans/{id}/dismiss"), &operator, dismiss("192.0.2.5")).await.0,
                    StatusCode::NO_CONTENT);
-        assert_eq!(call(&pool, &operator, "POST", &format!("/api/network-scans/{id}/dismiss"), dismiss("192.0.2.9")).await.0,
+        assert_eq!(send(&pool, "POST", &format!("/api/network-scans/{id}/dismiss"), &operator, dismiss("192.0.2.9")).await.0,
                    StatusCode::NOT_FOUND, "never found");
-        assert_eq!(call(&pool, &viewer, "POST", &format!("/api/network-scans/{id}/add"), Some(json!({"all": true}))).await.0,
+        assert_eq!(send(&pool, "POST", &format!("/api/network-scans/{id}/add"), &viewer, Some(json!({"all": true}))).await.0,
                    StatusCode::FORBIDDEN);
-        let (status, added) = call(&pool, &operator, "POST", &format!("/api/network-scans/{id}/add"),
-            Some(json!({"all": true}))).await;
+        let (status, added) = send(&pool, "POST", &format!("/api/network-scans/{id}/add"), &operator, Some(json!({"all": true}))).await;
         assert_eq!(status, StatusCode::OK, "{added}");
         assert_eq!(added["added"].as_array().unwrap().len(), 1, "{added}");
         assert_eq!(added["added"][0]["name"], "ups-1");
         let ups_id = added["added"][0]["server_id"].as_str().unwrap().to_owned();
-        let (_, checks) = call(&pool, &viewer, "GET", &format!("/api/servers/{ups_id}/sensor_configs"), None).await;
+        let (_, checks) = send(&pool, "GET", &format!("/api/servers/{ups_id}/sensor_configs"), &viewer, None).await;
         let names: Vec<&str> = checks["entries"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
         assert_eq!(names.len(), 3, "{names:?}");
         assert!(names.contains(&"snmp_ups") && names.contains(&"ping"), "{names:?}");
-        let (_, credentials) = call(&pool, &viewer, "GET", &format!("/api/devices/{ups_id}/snmp"), None).await;
+        let (_, credentials) = send(&pool, "GET", &format!("/api/devices/{ups_id}/snmp"), &viewer, None).await;
         assert_eq!(credentials["community_set"], true);
         let sets = ProbeStore::new(pool.clone()).load().await.unwrap();
         let ups_check = sets["central"].checks.iter().find(|c| c.config.name == "snmp_ups").unwrap();
         assert_eq!(ups_check.config.params["community"], "sc4n-community", "the set that answered");
 
         // The Windows desk is added as a plain device when listed.
-        let (_, added) = call(&pool, &operator, "POST", &format!("/api/network-scans/{id}/add"),
-            Some(json!({"devices": [{"address": "192.0.2.3", "name": "Desk 7"}, {"address": "192.0.2.4"},
+        let (_, added) = send(&pool, "POST", &format!("/api/network-scans/{id}/add"), &operator, Some(json!({"devices": [{"address": "192.0.2.3", "name": "Desk 7"}, {"address": "192.0.2.4"},
                                     {"address": "192.0.2.12"}]}))).await;
         assert_eq!(added["added"][0]["name"], "Desk 7", "{added}");
         let reasons: Vec<&str> = added["skipped"].as_array().unwrap().iter().map(|s| s["reason"].as_str().unwrap()).collect();
         assert_eq!(reasons, ["not_found", "monitored"]);
-        let (_, results) = call(&pool, &viewer, "GET", &format!("/api/network-scans/{id}/results"), None).await;
+        let (_, results) = send(&pool, "GET", &format!("/api/network-scans/{id}/results"), &viewer, None).await;
         assert_eq!(action(&results, "192.0.2.4")["proposal"]["action"], "monitored");
         assert_eq!(action(&results, "192.0.2.5")["proposal"]["action"], "dismissed");
-        assert_eq!(call(&pool, &operator, "POST", &format!("/api/network-scans/{id}/restore"), dismiss("192.0.2.5")).await.0,
+        assert_eq!(send(&pool, "POST", &format!("/api/network-scans/{id}/restore"), &operator, dismiss("192.0.2.5")).await.0,
                    StatusCode::NO_CONTENT);
 
         // A second run reports only what changed, and notifies.
         fake.silence("192.0.2.5");
         fake.answer("192.0.2.6", &[("ping", "1")]);
-        assert_eq!(call(&pool, &operator, "POST", &format!("/api/network-scans/{id}/run"), None).await.0,
+        assert_eq!(send(&pool, "POST", &format!("/api/network-scans/{id}/run"), &operator, None).await.0,
                    StatusCode::ACCEPTED);
         settle(&pool, &tester).await;
-        let (_, results) = call(&pool, &viewer, "GET", &format!("/api/network-scans/{id}/results"), None).await;
+        let (_, results) = send(&pool, "GET", &format!("/api/network-scans/{id}/results"), &viewer, None).await;
         assert_eq!(results["run"]["compared"], true);
         assert_eq!(results["run"]["new"], 1);
         assert_eq!(results["run"]["gone"], json!(["192.0.2.5"]));
@@ -345,7 +266,7 @@ db_tests! {
             .fetch_one(&pool).await.unwrap();
         assert_eq!(details["network_scan"]["new"], json!(["192.0.2.6"]));
         assert_eq!(details["site"]["name"], "paris");
-        let (_, runs) = call(&pool, &viewer, "GET", &format!("/api/network-scans/{id}/runs"), None).await;
+        let (_, runs) = send(&pool, "GET", &format!("/api/network-scans/{id}/runs"), &viewer, None).await;
         assert_eq!(runs["runs"].as_array().unwrap().len(), 2);
 
         // Audited, without secrets.
@@ -360,12 +281,11 @@ db_tests! {
         assert!(!audit.contains("sc4n-community") && !audit.contains("s1te-community"));
 
         // Changing it keeps the credentials; removing it removes its runs.
-        let (status, changed) = call(&pool, &operator, "PUT", &format!("/api/network-scans/{id}"),
-            Some(json!({"name": "Office", "targets": ["192.0.2.0/29"], "every": "day"}))).await;
+        let (status, changed) = send(&pool, "PUT", &format!("/api/network-scans/{id}"), &operator, Some(json!({"name": "Office", "targets": ["192.0.2.0/29"], "every": "day"}))).await;
         assert_eq!(status, StatusCode::OK, "{changed}");
         assert_eq!((changed["every"].as_str(), changed["addresses"].as_u64()), (Some("day"), Some(6)));
         assert_eq!(changed["snmp"]["version"], "v2c");
-        assert_eq!(call(&pool, &operator, "DELETE", &format!("/api/network-scans/{id}"), None).await.0,
+        assert_eq!(send(&pool, "DELETE", &format!("/api/network-scans/{id}"), &operator, None).await.0,
                    StatusCode::NO_CONTENT);
         let left: i64 = sqlx::query_scalar("SELECT count(*) FROM network_scan_runs").fetch_one(&pool).await.unwrap();
         assert_eq!(left, 0);
@@ -378,8 +298,8 @@ db_tests! {
         let relay: Uuid = sqlx::query_scalar(
             "INSERT INTO relays (peer_id, site_id, name) VALUES ('relay-paris', $1, 'relay-paris') RETURNING id")
             .bind(paris).fetch_one(&pool).await.unwrap();
-        let admin = session(&pool, "admin", Role::Administrator, None).await;
-        let (status, scan) = call(&pool, &admin, "POST", "/api/network-scans", Some(json!({
+        let admin = login(&pool, "admin", Role::Administrator, GrantScope::Global).await;
+        let (status, scan) = send(&pool, "POST", "/api/network-scans", &admin, Some(json!({
             "site_id": paris, "name": "Branch", "targets": ["198.51.100.10-12"], "every": "hour"}))).await;
         assert_eq!(status, StatusCode::CREATED, "{scan}");
         assert_eq!((scan["probe"].as_str(), scan["probe_key"].as_str()), (Some("relay"), Some("relay-paris")));
@@ -400,11 +320,10 @@ db_tests! {
 
         // What a relay's scan adds is checked from the relay, so it is
         // behind it (ADR-0152) without anything set.
-        let (status, added) = call(&pool, &admin, "POST", &format!("/api/network-scans/{id}/add"),
-            Some(json!({"all": true}))).await;
+        let (status, added) = send(&pool, "POST", &format!("/api/network-scans/{id}/add"), &admin, Some(json!({"all": true}))).await;
         assert_eq!(status, StatusCode::OK, "{added}");
         let device = added["added"][0]["server_id"].as_str().unwrap().to_owned();
-        let (status, page) = call(&pool, &admin, "GET", &format!("/api/servers/{device}/dependencies"), None).await;
+        let (status, page) = send(&pool, "GET", &format!("/api/servers/{device}/dependencies"), &admin, None).await;
         assert_eq!(status, StatusCode::OK, "{page}");
         let parents = page["parents"].as_array().unwrap();
         assert!(

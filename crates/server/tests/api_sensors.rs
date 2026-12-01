@@ -1,103 +1,19 @@
 //! Sensor configuration endpoints against a real PostgreSQL: site scoping,
 //! validation, audit rows and revisions. Ignored without `DATABASE_URL`.
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
-use axum::Router;
-use monitorflow_common::redact::Secret;
-use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users;
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
-use monitorflow_server::grpc::Registry;
+use api_support::{login, send};
+use axum::http::StatusCode;
+use monitorflow_server::api::users::GrantScope;
+use monitorflow_server::api::Role;
 use monitorflow_server::probes::ProbeStore;
 use monitorflow_server::sensor_config::SensorConfigStore;
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
-
-/// Marks every test in the block as ignored when `DATABASE_URL` is unset.
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
-
-fn app(pool: &PgPool) -> Router {
-    api::router(ApiState::new(
-        pool.clone(),
-        Registry::default(),
-        ApiSettings::default(),
-    ))
-}
-
-async fn send(pool: &PgPool, request: Request<Body>) -> (StatusCode, Value, Option<String>) {
-    let response = app(pool).oneshot(request).await.unwrap();
-    let status = response.status();
-    let cookie = response
-        .headers()
-        .get("set-cookie")
-        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned());
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-        .await
-        .unwrap();
-    let body = if bytes.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_slice(&bytes).unwrap()
-    };
-    (status, body, cookie)
-}
-
-/// A user with one role, on `site` or globally, logged in.
-async fn session(pool: &PgPool, username: &str, role: Role, site: Option<Uuid>) -> String {
-    let id = users::create_user(pool, username, &Secret::new(PASSWORD), role, "test")
-        .await
-        .unwrap();
-    sqlx::query("UPDATE user_roles SET site_id = $2 WHERE user_id = $1")
-        .bind(id)
-        .bind(site)
-        .execute(pool)
-        .await
-        .unwrap();
-    let body = json!({ "username": username, "password": PASSWORD }).to_string();
-    let request = Request::post("/api/auth/login")
-        .header("content-type", "application/json")
-        .header(CSRF_HEADER, "1")
-        .body(Body::from(body))
-        .unwrap();
-    let (status, _, cookie) = send(pool, request).await;
-    assert_eq!(status, StatusCode::OK);
-    cookie.unwrap()
-}
-
-async fn call(
-    pool: &PgPool,
-    cookie: &str,
-    method: &str,
-    uri: &str,
-    body: Option<Value>,
-) -> (StatusCode, Value) {
-    let request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("cookie", cookie)
-        .header(CSRF_HEADER, "1")
-        .header("content-type", "application/json");
-    let request = request
-        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-        .unwrap();
-    let (status, body, _) = send(pool, request).await;
-    (status, body)
-}
+#[macro_use]
+mod shared;
+mod api_support;
 
 struct Fleet {
     paris: Uuid,
@@ -158,10 +74,10 @@ db_tests! {
     #[sqlx::test]
     async fn viewers_read_their_sites_only(pool: PgPool) {
         let f = fleet(&pool).await;
-        let viewer = session(&pool, "paris-viewer", Role::Viewer, Some(f.paris)).await;
+        let viewer = login(&pool, "paris-viewer", Role::Viewer, GrantScope::Site(f.paris)).await;
 
         let (status, body) =
-            call(&pool, &viewer, "GET", &format!("/api/servers/{}/sensors", f.paris_server), None).await;
+            send(&pool, "GET", &format!("/api/servers/{}/sensors", f.paris_server), &viewer, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["site_id"], json!(f.paris));
         assert_eq!(body["revision"], 0);
@@ -183,24 +99,20 @@ db_tests! {
             format!("/api/servers/{}/sensors", Uuid::new_v4()),
             "/api/servers/not-a-uuid/sensors".to_owned(),
         ] {
-            let (status, body) = call(&pool, &viewer, "GET", &uri, None).await;
+            let (status, body) = send(&pool, "GET", &uri, &viewer, None).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
             assert_eq!(body, json!({ "error": "not found", "code": "not_found" }));
         }
 
         // Reading is allowed, changing is not.
         let (status, body) =
-            call(&pool, &viewer, "GET", &format!("/api/sites/{}/sensor_configs", f.paris), None).await;
+            send(&pool, "GET", &format!("/api/sites/{}/sensor_configs", f.paris), &viewer, None).await;
         assert_eq!((status, body), (StatusCode::OK, json!({ "entries": [] })));
         let row = json!({ "kind": "cpu", "interval_ms": 5_000 });
-        let (status, _) = call(
-            &pool, &viewer, "POST", &format!("/api/sites/{}/sensor_configs", f.paris), Some(row.clone()),
-        )
+        let (status, _) = send(&pool, "POST", &format!("/api/sites/{}/sensor_configs", f.paris), &viewer, Some(row.clone()))
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
-        let (status, _) = call(
-            &pool, &viewer, "POST", &format!("/api/sites/{}/sensor_configs", f.lyon), Some(row),
-        )
+        let (status, _) = send(&pool, "POST", &format!("/api/sites/{}/sensor_configs", f.lyon), &viewer, Some(row))
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert!(audit(&pool).await.is_empty());
@@ -209,14 +121,11 @@ db_tests! {
     #[sqlx::test]
     async fn operators_change_rows_with_audit_and_revision_bumps(pool: PgPool) {
         let f = fleet(&pool).await;
-        let operator = session(&pool, "paris-op", Role::Operator, Some(f.paris)).await;
+        let operator = login(&pool, "paris-op", Role::Operator, GrantScope::Site(f.paris)).await;
         let rev0 = revision(&pool, f.paris_server).await;
 
         // A site row, then a server override of it.
-        let (status, site_row) = call(
-            &pool, &operator, "POST", &format!("/api/sites/{}/sensor_configs", f.paris),
-            Some(json!({ "kind": "cpu", "interval_ms": 30_000, "params": { "per_core": false } })),
-        )
+        let (status, site_row) = send(&pool, "POST", &format!("/api/sites/{}/sensor_configs", f.paris), &operator, Some(json!({ "kind": "cpu", "interval_ms": 30_000, "params": { "per_core": false } })))
         .await;
         assert_eq!(status, StatusCode::CREATED, "{site_row}");
         assert_eq!(site_row["site_id"], json!(f.paris));
@@ -226,11 +135,8 @@ db_tests! {
         let rev1 = revision(&pool, f.paris_server).await;
         assert!(rev1 > rev0);
 
-        let (status, server_row) = call(
-            &pool, &operator, "POST", &format!("/api/servers/{}/sensor_configs", f.paris_server),
-            Some(json!({ "kind": "disk", "instance": "/data", "name": "disk_data", "interval_ms": 10_000,
-                         "timeout_ms": 2_000, "params": { "mounts_exclude": "/boot" } })),
-        )
+        let (status, server_row) = send(&pool, "POST", &format!("/api/servers/{}/sensor_configs", f.paris_server), &operator, Some(json!({ "kind": "disk", "instance": "/data", "name": "disk_data", "interval_ms": 10_000,
+                         "timeout_ms": 2_000, "params": { "mounts_exclude": "/boot" } })))
         .await;
         assert_eq!(status, StatusCode::CREATED, "{server_row}");
         assert!(revision(&pool, f.paris_server).await > rev1);
@@ -245,7 +151,7 @@ db_tests! {
             .await
             .unwrap();
         let (_, body) =
-            call(&pool, &operator, "GET", &format!("/api/servers/{}/sensors", f.paris_server), None).await;
+            send(&pool, "GET", &format!("/api/servers/{}/sensors", f.paris_server), &operator, None).await;
         assert_eq!(body["revision"], revision(&pool, f.paris_server).await);
         assert_eq!(body["applied_revision"], rev1);
         assert_eq!(body["in_sync"], false);
@@ -269,15 +175,12 @@ db_tests! {
         assert_eq!(body["sensors"][0]["params"], json!({ "per_core": "false" }));
 
         let (status, list) =
-            call(&pool, &operator, "GET", &format!("/api/servers/{}/sensor_configs", f.paris_server), None).await;
+            send(&pool, "GET", &format!("/api/servers/{}/sensor_configs", f.paris_server), &operator, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(list["entries"].as_array().unwrap().len(), 1);
 
         // Same name and instance twice for one owner.
-        let (status, body) = call(
-            &pool, &operator, "POST", &format!("/api/sites/{}/sensor_configs", f.paris),
-            Some(json!({ "kind": "cpu", "interval_ms": 10_000 })),
-        )
+        let (status, body) = send(&pool, "POST", &format!("/api/sites/{}/sensor_configs", f.paris), &operator, Some(json!({ "kind": "cpu", "interval_ms": 10_000 })))
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["error"], "sensor `cpu` instance `` is already configured here");
@@ -285,18 +188,16 @@ db_tests! {
         // Update, then delete.
         let rev2 = revision(&pool, f.paris_server).await;
         let uri = format!("/api/sensor_configs/{}", site_row["id"].as_str().unwrap());
-        let (status, updated) = call(
-            &pool, &operator, "PUT", &uri, Some(json!({ "kind": "cpu", "interval_ms": 15_000, "enabled": false })),
-        )
+        let (status, updated) = send(&pool, "PUT", &uri, &operator, Some(json!({ "kind": "cpu", "interval_ms": 15_000, "enabled": false })))
         .await;
         assert_eq!(status, StatusCode::OK, "{updated}");
         assert_eq!(updated["interval_ms"], 15_000);
         assert_eq!(updated["enabled"], false);
         assert_eq!(updated["params"], json!({}));
         assert!(revision(&pool, f.paris_server).await > rev2);
-        let (status, _) = call(&pool, &operator, "DELETE", &uri, None).await;
+        let (status, _) = send(&pool, "DELETE", &uri, &operator, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, _) = call(&pool, &operator, "DELETE", &uri, None).await;
+        let (status, _) = send(&pool, "DELETE", &uri, &operator, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
         let rows = audit(&pool).await;
@@ -327,22 +228,22 @@ db_tests! {
         .await
         .unwrap();
         let rev = revision(&pool, f.lyon_server).await;
-        let operator = session(&pool, "paris-op", Role::Operator, Some(f.paris)).await;
+        let operator = login(&pool, "paris-op", Role::Operator, GrantScope::Site(f.paris)).await;
         let uri = format!("/api/sensor_configs/{lyon_row}");
         let (status, _) =
-            call(&pool, &operator, "PUT", &uri, Some(json!({ "kind": "cpu", "interval_ms": 1_000 }))).await;
+            send(&pool, "PUT", &uri, &operator, Some(json!({ "kind": "cpu", "interval_ms": 1_000 }))).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-        let (status, _) = call(&pool, &operator, "DELETE", &uri, None).await;
+        let (status, _) = send(&pool, "DELETE", &uri, &operator, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
         // A global viewer sees it but may not change it.
-        let viewer = session(&pool, "viewer", Role::Viewer, None).await;
-        let (status, _) = call(&pool, &viewer, "DELETE", &uri, None).await;
+        let viewer = login(&pool, "viewer", Role::Viewer, GrantScope::Global).await;
+        let (status, _) = send(&pool, "DELETE", &uri, &viewer, None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         // A global administrator may.
-        let admin = session(&pool, "admin", Role::Administrator, None).await;
+        let admin = login(&pool, "admin", Role::Administrator, GrantScope::Global).await;
         let (status, _) =
-            call(&pool, &admin, "PUT", &uri, Some(json!({ "kind": "cpu", "interval_ms": 10_000 }))).await;
+            send(&pool, "PUT", &uri, &admin, Some(json!({ "kind": "cpu", "interval_ms": 10_000 }))).await;
         assert_eq!(status, StatusCode::OK);
         assert!(revision(&pool, f.lyon_server).await > rev);
         assert_eq!(revision(&pool, f.paris_server).await, 0);
@@ -351,7 +252,7 @@ db_tests! {
     #[sqlx::test]
     async fn invalid_rows_are_refused_with_a_reason(pool: PgPool) {
         let f = fleet(&pool).await;
-        let operator = session(&pool, "op", Role::Operator, None).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Global).await;
         let uri = format!("/api/sites/{}/sensor_configs", f.paris);
         let cases = [
             (json!({ "kind": "gpu", "interval_ms": 1_000 }), "unknown sensor kind `gpu`"),
@@ -362,7 +263,7 @@ db_tests! {
             (json!({ "kind": "cpu", "interval_ms": 1_000, "owner": "x" }), "unknown field `owner`"),
         ];
         for (body, expected) in cases {
-            let (status, response) = call(&pool, &operator, "POST", &uri, Some(body.clone())).await;
+            let (status, response) = send(&pool, "POST", &uri, &operator, Some(body.clone())).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
             let message = response["error"].as_str().unwrap();
             assert!(message.contains(expected), "{body}: {message}");
@@ -379,7 +280,7 @@ db_tests! {
     #[sqlx::test]
     async fn site_view_overlays_site_rows_on_defaults(pool: PgPool) {
         let f = fleet(&pool).await;
-        let operator = session(&pool, "paris-op", Role::Operator, Some(f.paris)).await;
+        let operator = login(&pool, "paris-op", Role::Operator, GrantScope::Site(f.paris)).await;
         for (owner, row) in [
             (format!("/api/sites/{}/sensor_configs", f.paris),
              json!({ "kind": "port", "name": "port_443", "interval_ms": 60_000, "params": { "port": 443 } })),
@@ -389,11 +290,11 @@ db_tests! {
             (format!("/api/servers/{}/sensor_configs", f.paris_server),
              json!({ "kind": "systemd", "name": "service_nginx", "interval_ms": 60_000, "params": { "units": "nginx" } })),
         ] {
-            let (status, body) = call(&pool, &operator, "POST", &owner, Some(row)).await;
+            let (status, body) = send(&pool, "POST", &owner, &operator, Some(row)).await;
             assert_eq!(status, StatusCode::CREATED, "{body}");
         }
         let (status, body) =
-            call(&pool, &operator, "GET", &format!("/api/sites/{}/sensors", f.paris), None).await;
+            send(&pool, "GET", &format!("/api/sites/{}/sensors", f.paris), &operator, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["site_id"], json!(f.paris));
         let sensors: Vec<_> = body["sensors"]
@@ -410,7 +311,7 @@ db_tests! {
             format!("/api/sites/{}/sensors", Uuid::new_v4()),
             "/api/sites/not-a-uuid/sensors".to_owned(),
         ] {
-            let (status, _) = call(&pool, &operator, "GET", &uri, None).await;
+            let (status, _) = send(&pool, "GET", &uri, &operator, None).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
         }
     }
@@ -418,8 +319,8 @@ db_tests! {
     #[sqlx::test]
     async fn operators_set_how_often_their_sites_builtin_checks_run(pool: PgPool) {
         let f = fleet(&pool).await;
-        let operator = session(&pool, "paris-op", Role::Operator, Some(f.paris)).await;
-        let viewer = session(&pool, "paris-viewer", Role::Viewer, Some(f.paris)).await;
+        let operator = login(&pool, "paris-op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let viewer = login(&pool, "paris-viewer", Role::Viewer, GrantScope::Site(f.paris)).await;
         let uri = format!("/api/sites/{}/check-interval", f.paris);
         let intervals = |body: &Value| -> Vec<(String, u64)> {
             body["sensors"]
@@ -431,32 +332,29 @@ db_tests! {
         };
 
         // The built-in interval until the site sets one.
-        let (_, body) = call(&pool, &viewer, "GET", &format!("/api/sites/{}/sensors", f.paris), None).await;
+        let (_, body) = send(&pool, "GET", &format!("/api/sites/{}/sensors", f.paris), &viewer, None).await;
         assert_eq!((body["check_interval_ms"].clone(), body["check_interval_origin"].clone()), (json!(60_000), json!("default")));
 
         // A custom check keeps its own interval.
-        let (status, _) = call(
-            &pool, &operator, "POST", &format!("/api/sites/{}/sensor_configs", f.paris),
-            Some(json!({ "kind": "port", "name": "port_443", "interval_ms": 30_000, "params": { "port": 443 } })),
-        )
+        let (status, _) = send(&pool, "POST", &format!("/api/sites/{}/sensor_configs", f.paris), &operator, Some(json!({ "kind": "port", "name": "port_443", "interval_ms": 30_000, "params": { "port": 443 } })))
         .await;
         assert_eq!(status, StatusCode::CREATED);
         let rev = revision(&pool, f.paris_server).await;
-        let (status, body) = call(&pool, &operator, "PUT", &uri, Some(json!({ "interval_ms": 3_600_000 }))).await;
+        let (status, body) = send(&pool, "PUT", &uri, &operator, Some(json!({ "interval_ms": 3_600_000 }))).await;
         assert_eq!((status, body), (StatusCode::OK, json!({ "interval_ms": 3_600_000 })));
         assert!(revision(&pool, f.paris_server).await > rev);
         assert_eq!(revision(&pool, f.lyon_server).await, 0);
 
-        let (_, body) = call(&pool, &viewer, "GET", &format!("/api/servers/{}/sensors", f.paris_server), None).await;
+        let (_, body) = send(&pool, "GET", &format!("/api/servers/{}/sensors", f.paris_server), &viewer, None).await;
         assert_eq!((body["check_interval_ms"].clone(), body["check_interval_origin"].clone()), (json!(3_600_000), json!("site")));
         let hourly = |name: &str| (name.to_owned(), 3_600_000);
         assert_eq!(
             intervals(&body),
             [hourly("cpu"), hourly("disk"), hourly("diskio"), hourly("memory"), hourly("net"), ("port_443".to_owned(), 30_000)]
         );
-        let (_, body) = call(&pool, &viewer, "GET", &format!("/api/sites/{}/sensors", f.paris), None).await;
+        let (_, body) = send(&pool, "GET", &format!("/api/sites/{}/sensors", f.paris), &viewer, None).await;
         assert_eq!(body["check_interval_ms"], 3_600_000);
-        let (_, body) = call(&pool, &viewer, "GET", &format!("/api/servers/{}/sensors", f.lyon_server), None).await;
+        let (_, body) = send(&pool, "GET", &format!("/api/servers/{}/sensors", f.lyon_server), &viewer, None).await;
         assert_eq!(body, json!({ "error": "not found", "code": "not_found" }));
 
         // Out of bounds, unknown fields.
@@ -465,24 +363,24 @@ db_tests! {
             (json!({ "interval_ms": 86_400_001u64 }), "interval must be between 10 s and 24 h"),
             (json!({ "interval_ms": 60_000, "site_id": "x" }), "unknown field `site_id`"),
         ] {
-            let (status, body) = call(&pool, &operator, "PUT", &uri, Some(bad.clone())).await;
+            let (status, body) = send(&pool, "PUT", &uri, &operator, Some(bad.clone())).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
             assert!(body["error"].as_str().unwrap().contains(expected), "{body}");
         }
 
         // Viewers may not; another site's operator does not see it.
-        let (status, _) = call(&pool, &viewer, "PUT", &uri, Some(json!({ "interval_ms": 30_000 }))).await;
+        let (status, _) = send(&pool, "PUT", &uri, &viewer, Some(json!({ "interval_ms": 30_000 }))).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
-        let lyon_op = session(&pool, "lyon-op", Role::Operator, Some(f.lyon)).await;
+        let lyon_op = login(&pool, "lyon-op", Role::Operator, GrantScope::Site(f.lyon)).await;
         for uri in [uri.clone(), format!("/api/sites/{}/check-interval", Uuid::new_v4()), "/api/sites/x/check-interval".into()] {
-            let (status, _) = call(&pool, &lyon_op, "PUT", &uri, Some(json!({ "interval_ms": 30_000 }))).await;
+            let (status, _) = send(&pool, "PUT", &uri, &lyon_op, Some(json!({ "interval_ms": 30_000 }))).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
         }
 
         // Back to the built-in interval.
-        let (status, body) = call(&pool, &operator, "PUT", &uri, Some(json!({ "interval_ms": null }))).await;
+        let (status, body) = send(&pool, "PUT", &uri, &operator, Some(json!({ "interval_ms": null }))).await;
         assert_eq!((status, body), (StatusCode::OK, json!({ "interval_ms": null })));
-        let (_, body) = call(&pool, &viewer, "GET", &format!("/api/sites/{}/sensors", f.paris), None).await;
+        let (_, body) = send(&pool, "GET", &format!("/api/sites/{}/sensors", f.paris), &viewer, None).await;
         assert_eq!(body["check_interval_origin"], "default");
 
         // Audited with the value before and after.
@@ -506,11 +404,11 @@ db_tests! {
     async fn recommendations_follow_the_report_and_the_checks(pool: PgPool) {
         let f = fleet(&pool).await;
         let uri = format!("/api/servers/{}/recommendations", f.paris_server);
-        let viewer = session(&pool, "paris-viewer", Role::Viewer, Some(f.paris)).await;
-        let operator = session(&pool, "paris-op", Role::Operator, Some(f.paris)).await;
+        let viewer = login(&pool, "paris-viewer", Role::Viewer, GrantScope::Site(f.paris)).await;
+        let operator = login(&pool, "paris-op", Role::Operator, GrantScope::Site(f.paris)).await;
 
         // No report yet.
-        let (status, body) = call(&pool, &viewer, "GET", &uri, None).await;
+        let (status, body) = send(&pool, "GET", &uri, &viewer, None).await;
         assert_eq!((status, body), (StatusCode::OK, json!({ "reported_at": null, "recommendations": [] })));
 
         sqlx::query(
@@ -526,7 +424,7 @@ db_tests! {
         .execute(&pool)
         .await
         .unwrap();
-        let (status, body) = call(&pool, &viewer, "GET", &uri, None).await;
+        let (status, body) = send(&pool, "GET", &uri, &viewer, None).await;
         assert_eq!(status, StatusCode::OK);
         assert!(body["reported_at"].is_string());
         assert_eq!(
@@ -545,23 +443,23 @@ db_tests! {
         );
 
         // Lyon's people do not see it; viewers cannot dismiss.
-        let lyon = session(&pool, "lyon-op", Role::Operator, Some(f.lyon)).await;
-        let (status, _) = call(&pool, &lyon, "GET", &uri, None).await;
+        let lyon = login(&pool, "lyon-op", Role::Operator, GrantScope::Site(f.lyon)).await;
+        let (status, _) = send(&pool, "GET", &uri, &lyon, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let key = json!({ "key": "postgresql" });
-        let (status, _) = call(&pool, &viewer, "POST", &format!("{uri}/dismiss"), Some(key.clone())).await;
+        let (status, _) = send(&pool, "POST", &format!("{uri}/dismiss"), &viewer, Some(key.clone())).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
 
         // Only a current recommendation is dismissed.
-        let (status, _) = call(&pool, &operator, "POST", &format!("{uri}/dismiss"), Some(json!({ "key": "redis" }))).await;
+        let (status, _) = send(&pool, "POST", &format!("{uri}/dismiss"), &operator, Some(json!({ "key": "redis" }))).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-        let (status, _) = call(&pool, &operator, "POST", &format!("{uri}/dismiss"), Some(key.clone())).await;
+        let (status, _) = send(&pool, "POST", &format!("{uri}/dismiss"), &operator, Some(key.clone())).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        let (_, body) = call(&pool, &viewer, "GET", &uri, None).await;
+        let (_, body) = send(&pool, "GET", &uri, &viewer, None).await;
         assert_eq!(body["recommendations"][0]["dismissed_by"], "paris-op");
-        let (status, _) = call(&pool, &operator, "POST", &format!("{uri}/restore"), Some(key.clone())).await;
+        let (status, _) = send(&pool, "POST", &format!("{uri}/restore"), &operator, Some(key.clone())).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, _) = call(&pool, &operator, "POST", &format!("{uri}/restore"), Some(key)).await;
+        let (status, _) = send(&pool, "POST", &format!("{uri}/restore"), &operator, Some(key)).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let actions: Vec<(String, Option<String>, Value)> = sqlx::query_as(
             "SELECT action, target_id, details FROM audit_log
@@ -587,10 +485,10 @@ db_tests! {
                 json!({ "kind": "systemd", "name": "service_pg", "interval_ms": 60_000, "params": { "units": "postgresql@16-main.service" } }),
             ),
         ] {
-            let (status, body) = call(&pool, &operator, "POST", &owner, Some(row)).await;
+            let (status, body) = send(&pool, "POST", &owner, &operator, Some(row)).await;
             assert_eq!(status, StatusCode::CREATED, "{body}");
         }
-        let (_, body) = call(&pool, &viewer, "GET", &uri, None).await;
+        let (_, body) = send(&pool, "GET", &uri, &viewer, None).await;
         assert_eq!(body["recommendations"], json!([]));
     }
 
@@ -636,7 +534,7 @@ db_tests! {
         let usage = |cookie: String| {
             let pool = pool.clone();
             async move {
-                let (status, body) = call(&pool, &cookie, "GET", "/api/checks/usage", None).await;
+                let (status, body) = send(&pool, "GET", "/api/checks/usage", &cookie, None).await;
                 assert_eq!(status, StatusCode::OK);
                 body["checks"]
                     .as_array()
@@ -646,9 +544,9 @@ db_tests! {
                     .collect::<Vec<_>>()
             }
         };
-        let paris = session(&pool, "paris-viewer", Role::Viewer, Some(f.paris)).await;
+        let paris = login(&pool, "paris-viewer", Role::Viewer, GrantScope::Site(f.paris)).await;
         assert_eq!(usage(paris).await, [("port_22".to_owned(), 2), ("port_5432".to_owned(), 1)]);
-        let admin = session(&pool, "admin", Role::Administrator, None).await;
+        let admin = login(&pool, "admin", Role::Administrator, GrantScope::Global).await;
         assert_eq!(
             usage(admin).await,
             [("port_22".to_owned(), 2), ("port_5432".to_owned(), 2), ("port_443".to_owned(), 1)]
@@ -659,20 +557,20 @@ db_tests! {
     async fn website_checks_keep_their_password_sealed(pool: PgPool) {
         monitorflow_server::secrets::install_for_tests();
         let f = fleet(&pool).await;
-        let operator = session(&pool, "op", Role::Operator, Some(f.paris)).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
         let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
         let row = |params: Value| {
             json!({"kind": "http", "instance": "shop", "interval_ms": 60_000, "params": params})
         };
 
         // Never in clear on the network, never over a plain URL.
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(row(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(row(json!({
             "url": "http://shop.test/", "username": "monitor", "password": "s3cret"
         })))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert!(body["error"].as_str().unwrap().contains("https"), "{body}");
 
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(row(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(row(json!({
             "url": "https://shop.test/", "username": "monitor", "password": "s3cret",
             "contains": "Add to cart"
         })))).await;
@@ -696,37 +594,31 @@ db_tests! {
         assert_eq!(check.params["username"], "monitor");
 
         // An update without it keeps it; "" removes it.
-        let (status, body) = call(&pool, &operator, "PUT", &format!("/api/sensor_configs/{id}"),
-            Some(row(json!({"url": "https://shop.test/", "username": "monitor"})))).await;
+        let (status, body) = send(&pool, "PUT", &format!("/api/sensor_configs/{id}"), &operator, Some(row(json!({"url": "https://shop.test/", "username": "monitor"})))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["secret_set"], true);
         let config = store.load("agent-paris").await.unwrap().unwrap();
         let check = config.sensors.iter().find(|s| s.kind == "http").unwrap();
         assert_eq!(check.params["password"], "s3cret");
         // A kept password still needs https.
-        let (status, _) = call(&pool, &operator, "PUT", &format!("/api/sensor_configs/{id}"),
-            Some(row(json!({"url": "http://shop.test/", "username": "monitor"})))).await;
+        let (status, _) = send(&pool, "PUT", &format!("/api/sensor_configs/{id}"), &operator, Some(row(json!({"url": "http://shop.test/", "username": "monitor"})))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         // Nor does it follow the check to another host or port.
         for url in ["https://other.test/", "https://shop.test:8443/"] {
-            let (status, body) = call(&pool, &operator, "PUT", &format!("/api/sensor_configs/{id}"),
-                Some(row(json!({"url": url, "username": "monitor"})))).await;
+            let (status, body) = send(&pool, "PUT", &format!("/api/sensor_configs/{id}"), &operator, Some(row(json!({"url": url, "username": "monitor"})))).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
             assert!(body["error"].as_str().unwrap().contains("password"), "{body}");
         }
-        let (status, body) = call(&pool, &operator, "PUT", &format!("/api/sensor_configs/{id}"),
-            Some(row(json!({"url": "https://shop.test/cart", "username": "monitor"})))).await;
+        let (status, body) = send(&pool, "PUT", &format!("/api/sensor_configs/{id}"), &operator, Some(row(json!({"url": "https://shop.test/cart", "username": "monitor"})))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["secret_set"], true);
-        let (status, body) = call(&pool, &operator, "PUT", &format!("/api/sensor_configs/{id}"),
-            Some(row(json!({"url": "https://shop.test/", "password": ""})))).await;
+        let (status, body) = send(&pool, "PUT", &format!("/api/sensor_configs/{id}"), &operator, Some(row(json!({"url": "https://shop.test/", "password": ""})))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["secret_set"], false);
 
         // Lists, the effective view and the audit log never show it.
-        let (_, list) = call(&pool, &operator, "GET", &uri, None).await;
-        let (_, effective) = call(&pool, &operator, "GET",
-            &format!("/api/servers/{}/sensors", f.paris_server), None).await;
+        let (_, list) = send(&pool, "GET", &uri, &operator, None).await;
+        let (_, effective) = send(&pool, "GET", &format!("/api/servers/{}/sensors", f.paris_server), &operator, None).await;
         for text in [list.to_string(), effective.to_string()] {
             assert!(!text.contains("s3cret"), "{text}");
         }
@@ -739,10 +631,8 @@ db_tests! {
     async fn website_checks_run_by_a_probe_get_their_password_there(pool: PgPool) {
         monitorflow_server::secrets::install_for_tests();
         let f = fleet(&pool).await;
-        let operator = session(&pool, "op", Role::Operator, Some(f.paris)).await;
-        let (status, body) = call(&pool, &operator, "POST",
-            &format!("/api/servers/{}/sensor_configs", f.paris_server),
-            Some(json!({"kind": "http", "instance": "shop", "interval_ms": 60_000,
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let (status, body) = send(&pool, "POST", &format!("/api/servers/{}/sensor_configs", f.paris_server), &operator, Some(json!({"kind": "http", "instance": "shop", "interval_ms": 60_000,
                         "params": {"url": "https://shop.test/", "password": "t0ken"},
                         "probe": "central"}))).await;
         // Who runs it is the row's probe (ADR-0148).
@@ -759,11 +649,9 @@ db_tests! {
 
         // Without checks there is nothing to read; with one, the metrics
         // database answers (none here).
-        let (status, body) = call(&pool, &operator, "GET",
-            &format!("/api/servers/{}/website-checks", f.lyon_server), None).await;
+        let (status, body) = send(&pool, "GET", &format!("/api/servers/{}/website-checks", f.lyon_server), &operator, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
-        let (status, _) = call(&pool, &operator, "GET",
-            &format!("/api/servers/{}/website-checks", f.paris_server), None).await;
+        let (status, _) = send(&pool, "GET", &format!("/api/servers/{}/website-checks", f.paris_server), &operator, None).await;
         assert_eq!(status, StatusCode::BAD_GATEWAY);
     }
 
@@ -771,8 +659,8 @@ db_tests! {
     async fn kubernetes_checks_seal_their_token_and_ca(pool: PgPool) {
         monitorflow_server::secrets::install_for_tests();
         let f = fleet(&pool).await;
-        let operator = session(&pool, "op", Role::Operator, Some(f.paris)).await;
-        let (status, device) = call(&pool, &operator, "POST", "/api/devices", Some(json!({
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let (status, device) = send(&pool, "POST", "/api/devices", &operator, Some(json!({
             "site_id": f.paris, "name": "k8s-prod", "address": "192.0.2.60"
         }))).await;
         assert_eq!(status, StatusCode::CREATED, "{device}");
@@ -784,19 +672,17 @@ db_tests! {
         let token = "eyJhbGciOiJSUzI1NiJ9.k8s-s3cret-token.sig";
 
         // Run by a probe only, never by an agent.
-        let (status, body) = call(&pool, &operator, "POST",
-            &format!("/api/servers/{}/sensor_configs", f.paris_server),
-            Some(json!({"kind": "kubernetes", "interval_ms": 60_000, "params": {"host": "192.0.2.61", "token": token}}))).await;
+        let (status, body) = send(&pool, "POST", &format!("/api/servers/{}/sensor_configs", f.paris_server), &operator, Some(json!({"kind": "kubernetes", "interval_ms": 60_000, "params": {"host": "192.0.2.61", "token": token}}))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert!(body["error"].as_str().unwrap().contains("set `probe`"), "{body}");
         // A CA that is not one is refused.
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "kubernetes", "interval_ms": 60_000, "probe": "central",
             "params": {"token": token, "ca_certificate": "not a certificate"}
         }))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "kubernetes", "interval_ms": 60_000, "probe": "central", "default_alerts": true,
             "params": {"token": token, "ca_certificate": ca, "namespaces": "^shop"}
         }))).await;
@@ -825,16 +711,16 @@ db_tests! {
         // a new token without a CA replaces both.
         let row = |params: Value| json!({"kind": "kubernetes", "interval_ms": 120_000, "probe": "central", "params": params});
         let put = format!("/api/sensor_configs/{id}");
-        let (status, body) = call(&pool, &operator, "PUT", &put, Some(row(json!({})))).await;
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(row(json!({})))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(probe_params().await["ca_certificate"], ca);
-        let (status, body) = call(&pool, &operator, "PUT", &put, Some(row(json!({"ca_certificate": ca})))).await;
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(row(json!({"ca_certificate": ca})))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert!(body["error"].as_str().unwrap().contains("`token` must be given with `ca_certificate`"), "{body}");
-        let (status, body) = call(&pool, &operator, "PUT", &put, Some(row(json!({"host": "192.0.2.99"})))).await;
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(row(json!({"host": "192.0.2.99"})))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert!(body["error"].as_str().unwrap().contains("`token`"), "{body}");
-        let (status, body) = call(&pool, &operator, "PUT", &put, Some(row(json!({"token": "new-token-value"})))).await;
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(row(json!({"token": "new-token-value"})))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let sent = probe_params().await;
         assert_eq!(sent["token"], "new-token-value");
@@ -850,23 +736,23 @@ db_tests! {
     async fn application_checks_keep_their_password_and_bring_their_alerts(pool: PgPool) {
         monitorflow_server::secrets::install_for_tests();
         let f = fleet(&pool).await;
-        let operator = session(&pool, "op", Role::Operator, Some(f.paris)).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
         let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
 
         // The templates, for anyone signed in.
-        let (status, body) = call(&pool, &operator, "GET", "/api/check-templates", None).await;
+        let (status, body) = send(&pool, "GET", "/api/check-templates", &operator, None).await;
         assert_eq!(status, StatusCode::OK);
         let kinds: Vec<&str> = body["templates"].as_array().unwrap().iter()
             .map(|t| t["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes"]);
 
         // Bad parameters are refused as the agent would.
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "postgresql", "interval_ms": 60_000, "params": {"tls": "maybe"}
         }))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "postgresql", "interval_ms": 60_000, "default_alerts": true,
             "params": {"user": "monitorflow", "password": "pg-s3cret"}
         }))).await;
@@ -895,23 +781,21 @@ db_tests! {
 
         // Kept on an update at the same address, not to another one.
         let row = |params: Value| json!({"kind": "postgresql", "interval_ms": 120_000, "params": params});
-        let (status, body) = call(&pool, &operator, "PUT", &format!("/api/sensor_configs/{id}"),
-            Some(row(json!({"user": "monitorflow"})))).await;
+        let (status, body) = send(&pool, "PUT", &format!("/api/sensor_configs/{id}"), &operator, Some(row(json!({"user": "monitorflow"})))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["secret_set"], true);
         for params in [json!({"host": "10.0.0.9"}), json!({"port": 6432})] {
-            let (status, body) = call(&pool, &operator, "PUT", &format!("/api/sensor_configs/{id}"),
-                Some(row(params))).await;
+            let (status, body) = send(&pool, "PUT", &format!("/api/sensor_configs/{id}"), &operator, Some(row(params))).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
             assert!(body["error"].as_str().unwrap().contains("password"), "{body}");
         }
 
         // Docker runs on the agent only; Redis from a probe names its host.
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "docker", "interval_ms": 60_000, "probe": "central"
         }))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "redis", "interval_ms": 60_000, "probe": "central",
             "params": {"host": "10.0.0.12", "password": "r3dis-pw"}
         }))).await;
@@ -927,7 +811,7 @@ db_tests! {
         assert_eq!(redis_alerts, 0);
 
         // SQL Server from the central server, with its alerts.
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "mssql", "interval_ms": 60_000, "probe": "central", "default_alerts": true,
             "params": {"host": "10.0.0.13", "password": "mssql-pw"}
         }))).await;
@@ -945,20 +829,20 @@ db_tests! {
 
         // A Windows sign-in runs on the Windows agent, never from a probe;
         // a named instance's port comes from SQL Server Browser.
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "mssql", "name": "mssql_sales", "interval_ms": 60_000, "probe": "central",
             "params": {"host": "192.0.2.13", "instance": "SALES", "auth": "windows"}
         }))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert!(body["error"].as_str().unwrap().contains("Windows agent"), "{body}");
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "mssql", "name": "mssql_sales", "interval_ms": 60_000,
             "params": {"instance": "SALES", "auth": "windows", "tls": "strict"}
         }))).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         assert_eq!(body["params"]["instance"], "SALES");
         assert_eq!(body["secret_set"], false);
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "mssql", "name": "mssql_bad", "interval_ms": 60_000,
             "params": {"auth": "windows", "user": "EXAMPLE\\svc"}
         }))).await;
@@ -976,12 +860,12 @@ db_tests! {
     async fn jmx_checks_send_their_password_over_https_only(pool: PgPool) {
         monitorflow_server::secrets::install_for_tests();
         let f = fleet(&pool).await;
-        let operator = session(&pool, "op", Role::Operator, Some(f.paris)).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
         let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
 
         // From a probe over plain HTTP, the password would cross the
         // network in clear.
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "jmx", "interval_ms": 60_000, "probe": "central",
             "params": {"host": "10.0.0.20", "user": "monitorflow", "password": "jmx-s3cret"}
         }))).await;
@@ -989,7 +873,7 @@ db_tests! {
         assert!(body["error"].as_str().unwrap().contains("HTTPS"), "{body}");
 
         // Over HTTPS from the central server, sealed and sent to it alone.
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "jmx", "interval_ms": 60_000, "probe": "central", "default_alerts": true,
             "params": {"host": "10.0.0.20", "tls": "verify", "groups": "kafka",
                 "user": "monitorflow", "password": "jmx-s3cret"}
@@ -1009,12 +893,12 @@ db_tests! {
         }
 
         // On the agent, to the loopback over HTTP.
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "jmx", "name": "tomcat", "interval_ms": 60_000,
             "params": {"port": 8778, "groups": "tomcat", "user": "monitorflow", "password": "jmx-s3cret"}
         }))).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        let (status, body) = call(&pool, &operator, "POST", &uri, Some(json!({
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
             "kind": "jmx", "name": "jvm2", "interval_ms": 60_000, "params": {"groups": "jetty"}
         }))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");

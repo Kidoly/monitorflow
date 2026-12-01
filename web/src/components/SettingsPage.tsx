@@ -13,7 +13,8 @@ import { ServerAddress } from "./TokensAdmin";
 import { Button, fieldClass } from "./ui/Button";
 import { Switch } from "./ui/Switch";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader } from "./ui/PageState";
+import { Banner, NoPermission, PageHeader } from "./ui/PageState";
+import { LoadState } from "./LoadState";
 
 /** While a retention change runs. */
 const APPLYING_REFRESH_MS = 3_000;
@@ -50,11 +51,9 @@ function Settings() {
           <RetentionSection retention={settings.retention} onSaved={refresh} />
           <RemoteAccessSection />
         </>
-      ) : error ? (
-        <ErrorState what={t("settings.page.theSettings")} error={describeError(error)} onRetry={refresh} />
       ) : (
-        <LoadingBlock />
-      )}
+          <LoadState what={t("settings.page.theSettings")} error={error} onRetry={refresh} />
+        )}
     </div>
   );
 }
@@ -89,10 +88,8 @@ function AddressSection() {
       <div className={styles.sectionBody}>
         {address ? (
           <ServerAddress value={address} editable onChange={refresh} note={t("settings.page.addressFieldNote")} />
-        ) : error ? (
-          <ErrorState what={t("settings.page.theAddress")} error={describeError(error)} onRetry={refresh} />
         ) : (
-          <LoadingBlock />
+          <LoadState what={t("settings.page.theAddress")} error={error} onRetry={refresh} />
         )}
       </div>
     </Section>
@@ -478,11 +475,9 @@ function RemoteAccessSection() {
     <Section title={t("remote.settings.title")} note={t("remote.settings.note")}>
       {data ? (
         <RemoteAccessForm key={JSON.stringify(data)} settings={data} onSaved={refresh} />
-      ) : error ? (
-        <ErrorState what={t("remote.settings.what")} error={describeError(error)} onRetry={refresh} />
       ) : (
-        <LoadingBlock />
-      )}
+          <LoadState what={t("remote.settings.what")} error={error} onRetry={refresh} />
+        )}
     </Section>
   );
 }

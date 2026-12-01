@@ -18,10 +18,9 @@ use serde_json::{json, Map, Value};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::devices::{device_site, probe_for, run_once};
-use super::metrics::{self, backend_error, quote, Target, MAX_LOOKBACK, METRIC_PREFIX};
+use super::metrics::{self, quote, Target, MAX_LOOKBACK, METRIC_PREFIX};
 use super::sensors::{body, check_lookups, check_run_by, parse_id, run_by, EntryRequest, Owner};
 use super::snmp_library::{name_oids, readable_customers};
 use super::{ApiError, ApiState};
@@ -403,18 +402,7 @@ async fn record(
     device: Uuid,
     details: Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
-    audit::record(
-        &mut *db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("server", &device.to_string())),
-            details,
-        },
-    )
-    .await
+    super::sensors::audit_by(db, user, action, ("server", &device.to_string()), details).await
 }
 
 fn audited(name: &str, valid: &Valid) -> Value {
@@ -622,53 +610,16 @@ async fn last_values(state: &ApiState, peer: String, site: String, metrics: &[St
         quote(&metrics.join("|")),
         target.matchers()
     );
-    let now = Utc::now().timestamp().to_string();
-    let mut results = Vec::new();
-    for function in ["last_over_time", "tlast_over_time"] {
-        let params: Vec<(&str, String)> = [
-            (
-                "query",
-                format!("{function}({selector}[{MAX_LOOKBACK}s]) keep_metric_names"),
-            ),
-            ("time", now.clone()),
-        ]
-        .into_iter()
-        .chain(target.extra_labels())
-        .collect();
-        match vm
-            .get("/api/v1/query", &params)
-            .await
-            .map_err(backend_error)
-            .and_then(metrics::series)
-        {
-            Ok(series) => results.push(series),
-            Err(error) => {
-                tracing::debug!(?error, "no last values for custom SNMP checks");
-                return Newest::new();
-            }
+    match metrics::last_values(&vm, &target, &selector, MAX_LOOKBACK).await {
+        Ok(newest) => newest
+            .into_iter()
+            .map(|(key, last)| (key, (last.value, last.at, last.labels.get("text").cloned())))
+            .collect(),
+        Err(error) => {
+            tracing::debug!(?error, "no last values for custom SNMP checks");
+            Newest::new()
         }
     }
-    let times = results.pop().unwrap_or_default();
-    let values = results.pop().unwrap_or_default();
-    let last = |s: &metrics::SeriesView| s.points.last().and_then(|p| p.1);
-    let times: BTreeMap<BTreeMap<String, String>, f64> = times
-        .iter()
-        .filter_map(|s| Some((s.labels.clone(), last(s)?)))
-        .collect();
-    let mut newest = Newest::new();
-    for series in values {
-        let (Some(value), Some(&at)) = (last(&series), times.get(&series.labels)) else {
-            continue;
-        };
-        let key = (
-            series.labels.get("__name__").cloned().unwrap_or_default(),
-            series.labels.get("instance").cloned().unwrap_or_default(),
-        );
-        if newest.get(&key).is_none_or(|(_, before, _)| at > *before) {
-            newest.insert(key, (value, at, series.labels.get("text").cloned()));
-        }
-    }
-    newest
 }
 
 fn view(row: Row, limits: &BTreeMap<String, Limits>, newest: &Newest) -> CheckView {

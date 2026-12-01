@@ -261,7 +261,7 @@ export function ConditionFields({
 const time = (ms: number, now: Date) => formatWhen(new Date(ms), now);
 
 /** Where the preview replays: one server, or the servers of a site. */
-export type PreviewTarget = { kind: "server"; id: string } | { kind: "site"; id: string };
+type PreviewTarget = { kind: "server"; id: string } | { kind: "site"; id: string };
 
 type Loaded = { server: ServerPreview } | { site: SitePreview };
 

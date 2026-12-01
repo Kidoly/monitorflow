@@ -9,9 +9,8 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use chrono::{TimeDelta, Utc};
-use monitorflow_common::redact::Secret;
 use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users::{self, GrantScope};
+use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
 use monitorflow_server::grpc::Registry;
 use monitorflow_server::notify::Dispatcher;
@@ -23,20 +22,12 @@ use tokio::net::TcpListener;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
 const PHONES: &str = "/api/me/phones";
 
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod alert_common;
+
+use alert_common::{user, PASSWORD};
 
 struct Answer {
     status: StatusCode,
@@ -77,12 +68,6 @@ async fn call(
         body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         set_cookie,
     }
-}
-
-async fn user(pool: &PgPool, name: &str, role: Role, scope: GrantScope) -> Uuid {
-    users::create_user_with(pool, name, &Secret::new(PASSWORD), role, scope, "test")
-        .await
-        .unwrap()
 }
 
 async fn login(pool: &PgPool, name: &str) -> String {

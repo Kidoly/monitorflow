@@ -28,20 +28,11 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 use uuid::Uuid;
 
+#[macro_use]
+mod shared;
+
 const TOKEN_ID: &str = "monitorflow@pve!snapshots";
 const SECRET: &str = "5f1d2a8e-0c4b-4e6a-9d3f-7b2e1c0a9f88";
-
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
 
 /// How the fake's next tasks end.
 #[derive(Debug, Clone)]
