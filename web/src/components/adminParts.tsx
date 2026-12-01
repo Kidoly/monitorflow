@@ -6,6 +6,7 @@ import { scopeName } from "@/lib/notifications";
 
 import styles from "./AdminPages.module.css";
 import type { Column } from "./ui/DataTable";
+import { CopyButton } from "./ui/SecretField";
 
 /** The customers and sites the user sees, for scope choices and names. */
 export async function loadPlaces(signal: AbortSignal) {
@@ -51,4 +52,29 @@ export function scopeColumn<T extends Covered>(header: string, severalCustomers:
     cell: (row) =>
       row.customer_id ? scopeName(row, severalCustomers) : <span className={styles.dim}>{scopeName(row, false)}</span>,
   };
+}
+
+/**
+ * A command or configuration to paste, with Copy: named by `label`, or by
+ * the element `labelledBy` points at.
+ */
+export function CopySnippet({
+  text,
+  copyName,
+  label,
+  labelledBy,
+}: {
+  text: string;
+  copyName: string;
+  label?: string;
+  labelledBy?: string;
+}) {
+  return (
+    <div className={styles.snippet}>
+      <pre className={styles.code} aria-label={label} aria-labelledby={labelledBy}>
+        {text}
+      </pre>
+      <CopyButton text={text} name={copyName} size="small" className={styles.snippetCopy} />
+    </div>
+  );
 }

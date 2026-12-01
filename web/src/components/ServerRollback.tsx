@@ -10,15 +10,13 @@ import { usePolledData } from "@/lib/usePolledData";
 
 import admin from "./AdminPages.module.css";
 import styles from "./ServerRollback.module.css";
-import { ProxmoxRollback, useProxmox } from "./ProxmoxRollback";
+import { ProxmoxRollback, capitalize, useProxmox } from "./ProxmoxRollback";
 import { type Column, DataTable } from "./ui/DataTable";
 import { Hint } from "./ui/Hint";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
 import { formatExact } from "./ui/time";
 import { LoadState } from "./LoadState";
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What a server's rollback is, polled for everyone who sees the server. */
 export function useRollback(serverId: string, enabled = true) {

@@ -13,9 +13,8 @@ import { Button } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { Banner, EmptyState, ErrorState, SkeletonLines } from "@/components/ui/PageState";
 import { RelativeTime } from "@/components/ui/RelativeTime";
-import { CopyButton } from "@/components/ui/SecretField";
 
-import adminStyles from "./AdminPages.module.css";
+import { CopySnippet } from "./adminParts";
 import type { TerminalState } from "./RemoteTerminal";
 import terminalStyles from "./RemoteTerminal.module.css";
 import styles from "./ServerPage.module.css";
@@ -55,32 +54,12 @@ export function ServerTerminalTab({ server }: { server: ServerDetail }) {
   const admin = administersSite(me, server.customer_id, server.site_id);
   // A new key starts a new session; null shows none.
   const [run, setRun] = useState<number | null>(null);
-  const [state, setState] = useState<TerminalState | null>(null);
-  const [sessionId, setSessionId] = useState<string | null>(null);
   const [replay, setReplay] = useState<string | null>(null);
-  const fetcher = useCallback((signal: AbortSignal) => api.remoteSessions(server.id, signal), [server.id]);
-  const sessions = usePolledData(fetcher, { enabled: access?.can_review ?? false });
-  const refreshSessions = sessions.refresh;
-  const onState = useCallback(
-    (next: TerminalState, id: string | null) => {
-      setState(next);
-      if (id) setSessionId(id);
-      if (next.step === "open" || next.step === "closed") refreshSessions();
-    },
-    [refreshSessions],
-  );
+  const { sessions, state, setState, sessionId, setSessionId, onState, closeSession } = useRemoteSession<TerminalState>(server);
 
   if (!access) return null;
   const canStart = access.can_open && accepts === "accepted" && !server.revoked_at;
   const live = run !== null && state?.step !== "closed";
-
-  async function closeSession(id: string) {
-    try {
-      await api.closeRemoteSession(id);
-    } finally {
-      refreshSessions();
-    }
-  }
 
   return (
     <div className={styles.tab}>
@@ -136,6 +115,37 @@ export function ServerTerminalTab({ server }: { server: ServerDetail }) {
       )}
     </div>
   );
+}
+
+/**
+ * A server's sessions, polled for those who may review them, and where the
+ * live one stands: its state and id as it moves on, and Close.
+ */
+export function useRemoteSession<S extends { step: string }>(server: ServerDetail) {
+  const [state, setState] = useState<S | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const fetcher = useCallback((signal: AbortSignal) => api.remoteSessions(server.id, signal), [server.id]);
+  const sessions = usePolledData(fetcher, { enabled: server.remote_terminal?.can_review ?? false });
+  const refreshSessions = sessions.refresh;
+  const onState = useCallback(
+    (next: S, id: string | null) => {
+      setState(next);
+      if (id) setSessionId(id);
+      if (next.step === "open" || next.step === "closed") refreshSessions();
+    },
+    [refreshSessions],
+  );
+  const closeSession = useCallback(
+    async (id: string) => {
+      try {
+        await api.closeRemoteSession(id);
+      } finally {
+        refreshSessions();
+      }
+    },
+    [refreshSessions],
+  );
+  return { sessions, state, setState, sessionId, setSessionId, onState, closeSession };
 }
 
 /**
@@ -241,11 +251,6 @@ function AllowTerminalLine({ osFamily }: { osFamily: string }) {
   if (!command) return null;
   if ("unavailable" in command) return <Banner tone="warn">{command.unavailable}</Banner>;
   return (
-    <div className={adminStyles.snippet}>
-      <pre className={adminStyles.code} aria-label={t("remote.allowLine")}>
-        {command.text}
-      </pre>
-      <CopyButton text={command.text} name={t("remote.copy")} size="small" className={adminStyles.snippetCopy} />
-    </div>
+    <CopySnippet text={command.text} copyName={t("remote.copy")} label={t("remote.allowLine")} />
   );
 }

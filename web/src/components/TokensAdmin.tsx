@@ -9,7 +9,7 @@ import { cx } from "@/components/ui/cx";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Banner, EmptyState, ErrorState, NoPermission, PageHeader, StaleBanner } from "@/components/ui/PageState";
-import { CopyButton, SecretField } from "@/components/ui/SecretField";
+import { SecretField } from "@/components/ui/SecretField";
 import { Label, StatusLabel } from "@/components/ui/StatusLabel";
 import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -46,6 +46,7 @@ import { usePolledData } from "@/lib/usePolledData";
 import { AdminLayout } from "./AdminLayout";
 import { SERVER_UPDATE_PATH, SITES_PATH } from "@/lib/routes";
 import styles from "./AdminPages.module.css";
+import { CopySnippet } from "./adminParts";
 import { CreateInstallKey, InstallKeyTable, PendingHosts, createdCell, expiresCell } from "./InstallKeys";
 
 /** Validity choices; the API takes 60 s to 7 days. */
@@ -417,12 +418,7 @@ export function NewToken({
           <span id={snippetId}>
             {t("install.newToken.snippet")} <span className={styles.fieldNote}>({file})</span>
           </span>
-          <div className={styles.snippet}>
-            <pre className={styles.code} aria-labelledby={snippetId}>
-              {snippet}
-            </pre>
-            <CopyButton text={snippet} name={t("install.newToken.copySnippet")} size="small" className={styles.snippetCopy} />
-          </div>
+          <CopySnippet text={snippet} copyName={t("install.newToken.copySnippet")} labelledBy={snippetId} />
           {token.role === "agent" && (
             <span className={styles.fieldNote}>
               {rich("install.newToken.env", {
@@ -954,12 +950,7 @@ function InstallCommand({ name, note, text }: { name: string; note: string; text
       <span id={labelId}>
         {name} <span className={styles.fieldNote}>({note})</span>
       </span>
-      <div className={styles.snippet}>
-        <pre className={styles.code} aria-labelledby={labelId}>
-          {text}
-        </pre>
-        <CopyButton text={text} name={t("install.command.copy", { name })} size="small" className={styles.snippetCopy} />
-      </div>
+      <CopySnippet text={text} copyName={t("install.command.copy", { name })} labelledBy={labelId} />
     </div>
   );
 }

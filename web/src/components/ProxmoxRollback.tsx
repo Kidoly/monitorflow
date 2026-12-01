@@ -194,7 +194,8 @@ function Candidates({
   );
 }
 
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** `text` with a capital first letter. */
+export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The server's Proxmox guest, loaded for administrators of its customer. */
 export function useProxmox(serverId: string, enabled: boolean) {

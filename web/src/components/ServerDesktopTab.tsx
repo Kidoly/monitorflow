@@ -4,21 +4,20 @@ import dynamic from "next/dynamic";
 import { type FormEvent, useCallback, useRef, useState } from "react";
 
 import { t } from "@/i18n";
-import { type ServerDetail, api } from "@/lib/api";
+import { type ServerDetail } from "@/lib/api";
 import { WINDOWS_ALLOW_DESKTOP } from "@/lib/install";
 import { administersSite, useMe } from "@/lib/me";
 import { desktopAcceptance } from "@/lib/remote";
-import { usePolledData } from "@/lib/usePolledData";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/PageState";
-import { CopyButton } from "@/components/ui/SecretField";
 
 import adminStyles from "./AdminPages.module.css";
+import { CopySnippet } from "./adminParts";
 import type { DesktopControls, DesktopCredentials, DesktopState, FilesEvent } from "./RemoteDesktop";
 import desktopStyles from "./RemoteDesktop.module.css";
 import terminalStyles from "./RemoteTerminal.module.css";
 import styles from "./ServerPage.module.css";
-import { RemoteSessionsTable } from "./ServerTerminalTab";
+import { RemoteSessionsTable, useRemoteSession } from "./ServerTerminalTab";
 
 // IronRDP's WebAssembly client, a few MB, is loaded only on this tab.
 const RemoteDesktop = dynamic(() => import("./RemoteDesktop").then((m) => m.RemoteDesktop), { ssr: false });
@@ -75,34 +74,14 @@ export function ServerDesktopTab({ server }: { server: ServerDetail }) {
     account.current = EMPTY;
     return taken;
   }, []);
-  const [state, setState] = useState<DesktopState | null>(null);
-  const [sessionId, setSessionId] = useState<string | null>(null);
   const [controls, setControls] = useState<DesktopControls | null>(null);
   const [replay, setReplay] = useState<string | null>(null);
   const [files, setFiles] = useState<FilesEvent | null>(null);
-  const fetcher = useCallback((signal: AbortSignal) => api.remoteSessions(server.id, signal), [server.id]);
-  const sessions = usePolledData(fetcher, { enabled: access?.can_review ?? false });
-  const refreshSessions = sessions.refresh;
-  const onState = useCallback(
-    (next: DesktopState, id: string | null) => {
-      setState(next);
-      if (id) setSessionId(id);
-      if (next.step === "open" || next.step === "closed") refreshSessions();
-    },
-    [refreshSessions],
-  );
+  const { sessions, state, setState, sessionId, setSessionId, onState, closeSession } = useRemoteSession<DesktopState>(server);
 
   if (!access) return null;
   const canStart = access.can_open && accepts === "accepted" && !server.revoked_at;
   const live = run !== null && state?.step !== "closed";
-
-  async function closeSession(id: string) {
-    try {
-      await api.closeRemoteSession(id);
-    } finally {
-      refreshSessions();
-    }
-  }
 
   function connect(event: FormEvent) {
     event.preventDefault();
@@ -244,17 +223,7 @@ function NotAllowed({ accepts, admin }: { accepts: ReturnType<typeof desktopAcce
     <div className={styles.tab}>
       <Banner tone="info">{admin ? t("remote.desktop.notAllowedAdmin") : t("remote.desktop.notAllowed")}</Banner>
       {admin && (
-        <div className={adminStyles.snippet}>
-          <pre className={adminStyles.code} aria-label={t("remote.desktop.allowLine")}>
-            {WINDOWS_ALLOW_DESKTOP}
-          </pre>
-          <CopyButton
-            text={WINDOWS_ALLOW_DESKTOP}
-            name={t("remote.copy")}
-            size="small"
-            className={adminStyles.snippetCopy}
-          />
-        </div>
+        <CopySnippet text={WINDOWS_ALLOW_DESKTOP} copyName={t("remote.copy")} label={t("remote.desktop.allowLine")} />
       )}
     </div>
   );
