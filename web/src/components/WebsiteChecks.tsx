@@ -29,7 +29,7 @@ export function failureText(check: WebsiteCheck): string {
 }
 
 /** Who runs it: this server's agent, the central server or a relay. */
-export function runByText(check: WebsiteCheck): string {
+function runByText(check: WebsiteCheck): string {
   if (check.run_by === "central") return t("server.websites.runBy.central");
   if (check.run_by === "relay") return t("server.websites.runBy.relay", { relay: check.relay ?? "" });
   return t("server.websites.runBy.agent");

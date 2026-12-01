@@ -13,7 +13,7 @@ import admin from "./AdminPages.module.css";
 import styles from "./CheckRecommendations.module.css";
 
 /** "Service postgresql@16-main.service", "Port 5432": what Add creates. */
-export function proposedTitle(check: ProposedCheck): string {
+function proposedTitle(check: ProposedCheck): string {
   return checkTitle({ origin: "server", entry_id: null, kind: check.kind, name: check.kind, instance: "", interval_ms: 0, timeout_ms: null, params: check.params });
 }
 
@@ -22,7 +22,7 @@ export function proposedTitle(check: ProposedCheck): string {
  * that comes with it, as Add a check does. One that exists already is
  * left as it is.
  */
-export async function addRecommended(serverId: string, recommendation: CheckRecommendation, intervalMs: number): Promise<void> {
+async function addRecommended(serverId: string, recommendation: CheckRecommendation, intervalMs: number): Promise<void> {
   const owner = { kind: "servers" as const, id: serverId };
   for (const check of recommendation.checks) {
     const type = CHECK_TYPES.find((k) => k.kind === check.kind);

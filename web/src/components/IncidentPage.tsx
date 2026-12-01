@@ -476,7 +476,7 @@ function Acknowledgement({ incident, now, onDone }: { incident: IncidentDetail; 
 }
 
 /** Whether the incident has done nothing yet but open. */
-export function onlyOpened(events: IncidentEvent[]): boolean {
+function onlyOpened(events: IncidentEvent[]): boolean {
   return events.length === 1 && events[0]!.kind === "opened";
 }
 
@@ -652,7 +652,7 @@ export type Why = { text: string; link?: { href: string; label: string } };
 const REFUSALS = ["commands_off", "commands_off_windows"];
 
 /** Why the latest attempt ended where it did, or what it does now. */
-export function attemptWhy(attempt: RemediationIncident, serverId: string | null, hostname: string): Why | null {
+function attemptWhy(attempt: RemediationIncident, serverId: string | null, hostname: string): Why | null {
   const commands = serverId ? { href: serverHref(serverId, "commands"), label: t("incidents.ai.why.turnOn") } : undefined;
   const audit = { href: auditHref({ incident: attempt.id }), label: t("incidents.ai.seeAudit") };
   switch (attempt.state) {
@@ -688,7 +688,7 @@ export function attemptWhy(attempt: RemediationIncident, serverId: string | null
 }
 
 /** Why an open alert has no AI remediation yet. */
-export function noAttemptWhy(run: RemediationRunStatus | null): Why | null {
+function noAttemptWhy(run: RemediationRunStatus | null): Why | null {
   switch (run?.no_attempt) {
     case "ai_off":
       return { text: t("incidents.ai.why.aiOff"), link: { href: AI_SETTINGS_PATH, label: t("incidents.ai.why.turnAiOn") } };
@@ -702,7 +702,7 @@ export function noAttemptWhy(run: RemediationRunStatus | null): Why | null {
 }
 
 /** Why AI cannot run again now, for the reasons a person can act on; null for the others. */
-export function runBlockedText(run: RemediationRunStatus): string | null {
+function runBlockedText(run: RemediationRunStatus): string | null {
   switch (run.blocked) {
     case "ai_off":
       return t("incidents.ai.blocked.aiOff");

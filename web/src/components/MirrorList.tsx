@@ -40,7 +40,7 @@ export function RemovalLabel({ mirror }: { mirror: Mirror }) {
 }
 
 /** The last run as a status word and when, or "Never run". */
-export function LastRun({ run, now }: { run: MirrorRunSummary | null; now: Date }) {
+function LastRun({ run, now }: { run: MirrorRunSummary | null; now: Date }) {
   if (!run) return <Label tone="neutral">{t("mirrors.neverRun")}</Label>;
   return (
     <>

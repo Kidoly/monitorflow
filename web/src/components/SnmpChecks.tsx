@@ -393,7 +393,7 @@ function TestedTable({ tested, types }: { tested: SnmpTested; types: ChannelForm
 }
 
 /** Browse: what the device answers under an OID, each to watch with one click. */
-export function SnmpBrowse({
+function SnmpBrowse({
   server,
   probe,
   onPick,
@@ -477,7 +477,7 @@ export function SnmpBrowse({
 }
 
 /** Find an object of the library or the MIBs by name, words or OID. */
-export function SnmpObjectPicker({ onPick, onClose }: { onPick: (object: SnmpObject) => void; onClose: () => void }) {
+function SnmpObjectPicker({ onPick, onClose }: { onPick: (object: SnmpObject) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
   const [results, setFound] = useState<SnmpObject[] | null>(null);
   // Two characters at least, like the API's search.
@@ -539,7 +539,7 @@ export function SnmpObjectPicker({ onPick, onClose }: { onPick: (object: SnmpObj
 }
 
 /** Add or change a custom check: its channels, Test, Browse and the library. */
-export function SnmpCheckForm({
+function SnmpCheckForm({
   server,
   initial,
   existing,

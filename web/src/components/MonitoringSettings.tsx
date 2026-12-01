@@ -655,7 +655,7 @@ function Checks({ target, data, canEdit, onChanged }: { target: Target; data: Da
 }
 
 /** "Built-in checks run every 1 min on every server of Paris", which operators change for the site. */
-export function BuiltinInterval({
+function BuiltinInterval({
   target,
   interval,
   canEdit,

@@ -21,7 +21,7 @@ import admin from "./AdminPages.module.css";
 import styles from "./DetailPages.module.css";
 
 /** "VM 101" or "container 104". */
-export function guestName(kind: GuestKind, vmid: number): string {
+function guestName(kind: GuestKind, vmid: number): string {
   return t(kind === "lxc" ? "rollback.container" : "rollback.vm", { id: String(vmid) });
 }
 

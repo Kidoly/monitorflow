@@ -8,7 +8,7 @@ import { Label } from "./ui/StatusLabel";
 import type { Tone } from "./ui/tone";
 
 /** What a Windows server's update source says, in plain words (ADR-0086). */
-export interface UpdateSourceWords {
+interface UpdateSourceWords {
   /** One to four words for a label. */
   label: string;
   tone: Tone;

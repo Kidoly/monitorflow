@@ -25,7 +25,7 @@ import { LoadState } from "./LoadState";
 const TEMPLATES = ["switch", "router", "firewall", "printer", "ups", "nas", "generic"] as const;
 
 /** What answered, in words: "Answers ping · Open ports 22, 80 · SNMP: UPS card". */
-export function answeredWords(host: NetworkScanHost): string {
+function answeredWords(host: NetworkScanHost): string {
   const parts = [host.ping ? t("discovery.pingAnswers") : t("discovery.noPing")];
   if (host.ports.length > 0) parts.push(t("discovery.openPorts", { ports: host.ports.join(", ") }));
   if (host.snmp) parts.push(t("discovery.snmpSays", { description: host.snmp_description ?? host.snmp_name ?? "" }));
@@ -33,7 +33,7 @@ export function answeredWords(host: NetworkScanHost): string {
 }
 
 /** The proposal of `host` in one line. */
-export function proposalWords(host: NetworkScanHost): string {
+function proposalWords(host: NetworkScanHost): string {
   const p = host.proposal;
   switch (p.action) {
     case "agent":
@@ -53,7 +53,7 @@ export function proposalWords(host: NetworkScanHost): string {
 }
 
 /** Words for what `add` did. */
-export function addedWords(result: NetworkScanAddResult): string[] {
+function addedWords(result: NetworkScanAddResult): string[] {
   const lines = result.added.length > 0 ? [t("discovery.added", { count: result.added.length })] : [];
   for (const s of result.skipped) lines.push(t(`discovery.skipped.${s.reason}`, { address: s.address }));
   return lines;

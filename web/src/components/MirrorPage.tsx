@@ -409,7 +409,7 @@ function Runs({
 }
 
 /** The tools' output, plain text, scrolling, with a "Wrap lines" toggle. */
-export function RunLog({ output }: { output: string }) {
+function RunLog({ output }: { output: string }) {
   const [wrap, setWrap] = useState(false);
   if (!output) return <span className={styles.dim}>{t("mirrors.noOutput")}</span>;
   return (

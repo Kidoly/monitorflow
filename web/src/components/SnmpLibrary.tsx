@@ -27,9 +27,9 @@ import { formatExact } from "@/components/ui/time";
 import admin from "./AdminPages.module.css";
 
 /** Most MIB files one upload takes, as the API does. */
-export const MAX_FILES = 20;
+const MAX_FILES = 20;
 /** Largest MIB file, as the API takes it. */
-export const MAX_FILE_BYTES = 1 << 20;
+const MAX_FILE_BYTES = 1 << 20;
 
 const STATES: SnmpState[] = ["ok", "warning", "critical"];
 

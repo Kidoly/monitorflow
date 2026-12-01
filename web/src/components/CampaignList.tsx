@@ -93,7 +93,7 @@ export function ServerStatusLabel({ status }: { status: CampaignServerStatus }) 
 }
 
 /** "3 / 4" in bold, then what is not succeeded: "· 1 failed · 1 in progress". */
-export function ProgressText({ campaign }: { campaign: Pick<Campaign, "progress" | "state"> }) {
+function ProgressText({ campaign }: { campaign: Pick<Campaign, "progress" | "state"> }) {
   const { total, succeeded, failed, in_progress, cancelled } = campaign.progress;
   const rest = [
     failed > 0 && t("campaigns.progress.failed", { count: failed }),

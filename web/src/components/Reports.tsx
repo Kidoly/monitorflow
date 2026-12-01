@@ -153,7 +153,7 @@ type Shown = ReturnType<typeof shownInUptime>;
  * the uptime rows above do not already carry (all of them without uptime),
  * then outages and planned maintenance.
  */
-export function ReportView({ report, shown = null }: { report: AvailabilityReport; shown?: Shown }) {
+function ReportView({ report, shown = null }: { report: AvailabilityReport; shown?: Shown }) {
   const outages = report.machines.flatMap((m) => m.outage_list).sort((a, b) => a.start.localeCompare(b.start));
   const services = shown ? report.services.filter((s) => !shown("service", s.id)) : report.services;
   const machines = shown ? report.machines.filter((m) => !shown("machine", m.id)) : report.machines;

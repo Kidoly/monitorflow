@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { t } from "@/i18n";
-import { type IntegrationList, type PsaConnection, api } from "@/lib/api";
+import { type PsaConnection, api } from "@/lib/api";
 import { administersEverything, isAdministrator, useMe } from "@/lib/me";
 import { HALOPSA_PATH, WEBHOOKS_PATH } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
@@ -15,7 +15,7 @@ import { NoPermission, PageHeader } from "./ui/PageState";
 import { Label } from "./ui/StatusLabel";
 import type { Tone } from "./ui/tone";
 
-export interface CardStatus {
+interface CardStatus {
   text: string;
   tone: Tone;
 }
@@ -33,11 +33,6 @@ export function psaStatus(connection: PsaConnection | null | undefined): CardSta
     return { text: t("psa.status.connected", { agent: connection.agent_name }), tone: "ok" };
   }
   return { text: t("psa.status.notTested"), tone: "warn" };
-}
-
-/** What the custom webhook card says; undefined when there is none. */
-export function webhookStatus(list: IntegrationList | undefined): CardStatus | undefined {
-  return list ? integrationsStatus(list) : undefined;
 }
 
 interface Card {
@@ -76,7 +71,7 @@ export function IntegrationsCatalogue() {
       name: t("psa.catalogue.webhook"),
       about: t("psa.catalogue.webhookAbout"),
       href: WEBHOOKS_PATH,
-      status: webhookStatus(webhooks.data),
+      status: webhooks.data && integrationsStatus(webhooks.data),
     },
   ];
   const configured = cards.filter((c) => c.status);

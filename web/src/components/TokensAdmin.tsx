@@ -830,7 +830,7 @@ function RelayInstallCommand({ target }: { target: InstallTarget }) {
 }
 
 /** The server-wide default source (ADR-0054); global administrators change it. */
-export function DefaultInstallSource({ editable }: { editable: boolean }) {
+function DefaultInstallSource({ editable }: { editable: boolean }) {
   const titleId = useId();
   const [current, setCurrent] = useState<AgentInstall | null>(null);
   const [source, setSource] = useState<InstallSource>("github");

@@ -116,7 +116,7 @@ async function load(id: string, signal: AbortSignal): Promise<Data | null> {
 const ACTIVE: RelayCommand["state"][] = ["queued", "sent", "running"];
 
 /** The state of the relay's latest self-update, in a few words. */
-export function updateText(update: RelayCommand): string {
+function updateText(update: RelayCommand): string {
   switch (update.state) {
     case "queued":
     case "sent":
