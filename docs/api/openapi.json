@@ -15294,7 +15294,7 @@
           "imports"
         ],
         "summary": "Confirm an import",
-        "description": "Creates the preview's items but those in `skip` and those that need\none of them, in one transaction. What exists meanwhile is not created\nagain; an item that fails is listed in `result.failed` and the others\nare created. Audited as `import.confirm`.",
+        "description": "Creates the preview's items but those in `skip` and those that need\none of them, in one transaction. What exists meanwhile is not created\nagain; an item that fails is listed in `result.failed` and the others\nare created. Servers already there are used only in the sites the\nconfirming person administers, and channels a preview planned for\nevery event cover the import's site unless that person is a global\nadministrator. Audited as `import.confirm`.",
         "operationId": "confirm_import",
         "parameters": [
           {
@@ -15585,7 +15585,7 @@
           "imports"
         ],
         "summary": "Undo an import",
-        "description": "Removes what the import created and still exists. A server an agent\nhas taken over stays, with what was created on it, and is listed in\n`result.kept_servers`. Audited as `import.undo`.",
+        "description": "Removes what the import created and still exists, in the sites the\nperson administers: checks it added to servers of other sites, and\nchannels of every event, stay unless a global administrator undoes it.\nA server an agent has taken over stays, with what was created on it,\nand is listed in `result.kept_servers`. Audited as `import.undo`.",
         "operationId": "undo_import",
         "parameters": [
           {
