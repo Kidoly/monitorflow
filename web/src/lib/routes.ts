@@ -6,6 +6,14 @@ export function serverHref(id: string, tab?: "sensors" | "dependencies" | "updat
   return `/servers/view/?id=${encodeURIComponent(id)}${tab ? `&tab=${tab}` : ""}`;
 }
 
+/** The page of a server's live remote desktop, outside the signed-in layout (ADR-0193). */
+export const DESKTOP_PATH = "/desktop/";
+
+/** Link to the live remote desktop of the server `id`, for a browser tab of its own. */
+export function desktopHref(id: string): string {
+  return `${DESKTOP_PATH}?id=${encodeURIComponent(id)}`;
+}
+
 /** Margin around an incident in its logs link: 15 minutes. */
 const LOG_MARGIN_MS = 15 * 60 * 1000;
 

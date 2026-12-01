@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import type { DesktopFrame } from "./api";
 import {
+  DESKTOP_MAX,
+  DESKTOP_MIN,
   clock,
   decodeChunk,
   desktopAcceptance,
+  desktopRefusal,
   desktopSize,
   framesToDraw,
   hasDesktopTab,
@@ -14,6 +17,7 @@ import {
   socketUrl,
   terminalAcceptance,
 } from "./remote";
+import { desktopHref } from "./routes";
 
 describe("remote terminals", () => {
   it("opens the WebSocket on this page's host, secure behind HTTPS", () => {
@@ -68,11 +72,51 @@ describe("remote desktops", () => {
     expect(terminalAcceptance({ command_kinds: { remote_desktop: "accepted" } })).toBe("unknown");
   });
 
-  it("ask for a 16:9 desktop as wide as the page, within bounds", () => {
-    expect(desktopSize(1280)).toEqual({ width: 1280, height: 720 });
-    expect(desktopSize(300)).toEqual({ width: 1024, height: 576 });
-    expect(desktopSize(5000)).toEqual({ width: 2560, height: 1440 });
-    expect(desktopSize(1365)).toEqual({ width: 1366, height: 768 });
+  it("open in a page of their own, by the server's ID", () => {
+    expect(desktopHref("6b1f0e2a-58a4-4f3e-9d43-0c6f6a3f2b10")).toBe("/desktop/?id=6b1f0e2a-58a4-4f3e-9d43-0c6f6a3f2b10");
+    expect(desktopHref("a/b&c")).toBe("/desktop/?id=a%2Fb%26c");
+  });
+
+  it("ask for a desktop the size of its box, so the picture fills it", () => {
+    expect(desktopSize(1840, 1012)).toEqual({ width: 1840, height: 1012 });
+    expect(desktopSize(1280, 720)).toEqual({ width: 1280, height: 720 });
+    // Not 16:9: a tall or a wide window gets a tall or a wide desktop.
+    expect(desktopSize(1200, 1600)).toEqual({ width: 1200, height: 1600 });
+    expect(desktopSize(3440, 1340)).toEqual({ width: 3440, height: 1340 });
+  });
+
+  it("keep even numbers, never more than the box", () => {
+    expect(desktopSize(1365, 767)).toEqual({ width: 1364, height: 766 });
+    expect(desktopSize(1365.9, 900.5)).toEqual({ width: 1364, height: 900 });
+    for (const [w, h] of [[1025, 577], [2001, 1333], [3839, 2159]] as const) {
+      const size = desktopSize(w, h);
+      expect(size.width % 2, `${w}`).toBe(0);
+      expect(size.height % 2, `${h}`).toBe(0);
+      expect(size.width).toBeLessThanOrEqual(w);
+      expect(size.height).toBeLessThanOrEqual(h);
+    }
+  });
+
+  it("stay within bounds on each side", () => {
+    expect(desktopSize(300, 200)).toEqual(DESKTOP_MIN);
+    expect(desktopSize(5000, 3000)).toEqual(DESKTOP_MAX);
+    expect(desktopSize(5000, 400)).toEqual({ width: 3840, height: 576 });
+    expect(desktopSize(800, 1400)).toEqual({ width: 1024, height: 1400 });
+    expect(desktopSize(0, 0)).toEqual(DESKTOP_MIN);
+    expect(desktopSize(Number.NaN, Number.POSITIVE_INFINITY)).toEqual(DESKTOP_MIN);
+  });
+
+  it("say why none opens: role, removed server, then what the agent reported", () => {
+    const windows = { kind: "agent" as const, revoked_at: null, remote_terminal: access };
+    expect(desktopRefusal({ ...windows, command_kinds: { remote_desktop: "accepted" } })).toBeNull();
+    expect(desktopRefusal({ ...windows, command_kinds: { remote_desktop: "off" } })).toBe("notAllowed");
+    expect(desktopRefusal({ ...windows, command_kinds: { remote_desktop: "unsupported" } })).toBe("unsupported");
+    expect(desktopRefusal({ ...windows, command_kinds: {} })).toBe("notYet");
+    const accepted = { ...windows, command_kinds: { remote_desktop: "accepted" } };
+    expect(desktopRefusal({ ...accepted, remote_terminal: { ...access, can_open: false } })).toBe("forbidden");
+    expect(desktopRefusal({ ...accepted, remote_terminal: undefined })).toBe("forbidden");
+    expect(desktopRefusal({ ...accepted, revoked_at: "2026-11-30T10:00:00Z" })).toBe("removed");
+    expect(desktopRefusal({ ...accepted, kind: "device" })).toBe("unsupported");
   });
 });
 

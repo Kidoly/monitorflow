@@ -12,44 +12,13 @@ import { describeDesktopError } from "./RemoteDesktop";
 import { ServerDesktopTab } from "./ServerDesktopTab";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
-const sendFiles = vi.fn(async () => {});
-const downloadFiles = vi.fn(async () => {});
-// IronRDP's client needs a real browser: the live desktop, and the replay, are stand-ins here. The
-// account "files" gets a session that copies files.
-vi.mock("next/dynamic", async () => {
-  const { useEffect, useState } = await import("react");
-  return {
-    default: () =>
-      function Stub({
-        serverId,
-        takeAccount,
-        sessionId,
-        onControls,
-        onFiles,
-      }: {
-        serverId?: string;
-        takeAccount?: () => { username: string; password: string };
-        sessionId?: string;
-        onControls?: (c: unknown) => void;
-        onFiles?: (e: unknown) => void;
-      }) {
-        // Taken once when the session starts, as RemoteDesktop does.
-        const [account] = useState(() => takeAccount?.());
-        useEffect(() => {
-          if (account?.username !== "files") return;
-          onControls?.({ ctrlAltDel: () => {}, sendFiles, downloadFiles });
-          onFiles?.({ kind: "offered", names: ["report.pdf", "notes.txt"] });
-        }, [account, onControls, onFiles]);
-        if (sessionId) return <div data-testid="replay">{sessionId}</div>;
-        return (
-          // What the tab would hand over again: nothing, once the session took the account.
-          <div data-testid="desktop" data-again={takeAccount?.().password}>
-            {serverId} {account?.username} {account?.password}
-          </div>
-        );
-      },
-  };
-});
+// The replay needs a real browser's canvas: a stand-in here.
+vi.mock("next/dynamic", () => ({
+  default: () =>
+    function Replay({ sessionId }: { sessionId: string }) {
+      return <div data-testid="replay">{sessionId}</div>;
+    },
+}));
 
 const operator = me({ role: "operator", customer_id: null, site_id: "site-1" });
 
@@ -87,7 +56,7 @@ beforeEach(() => {
 });
 
 describe("ServerDesktopTab", () => {
-  it("signs in with a Windows account and lists only desktop sessions", async () => {
+  it("opens the desktop in a browser tab of its own and lists only desktop sessions", async () => {
     const s = detail();
     stubFetch({
       [`GET /api/servers/${s.id}/remote-sessions`]: {
@@ -104,7 +73,17 @@ describe("ServerDesktopTab", () => {
         <ServerDesktopTab server={s} />
       </As>,
     );
-    expect(screen.getByText(/closes after 15 minutes without input\. What it shows is recorded\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/closes after 15 minutes without input\. What it shows is recorded\. The clipboard is shared with the server\. The desktop opens in a browser tab of its own/),
+    ).toBeInTheDocument();
+    const open = screen.getByRole("link", { name: "Open the desktop" });
+    expect(open).toHaveAttribute("href", expect.stringMatching(new RegExp(`^/desktop/?\\?id=${s.id}$`)));
+    expect(open).toHaveAttribute("target", "_blank");
+    expect(open).toHaveAttribute("rel", "noopener");
+    // Nothing of the session is typed here: the password goes to the desktop's own tab.
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
+
     const table = await screen.findByRole("table", { name: "Remote desktop sessions" });
     expect(within(table).getByText("closed after 15 minutes without input")).toBeInTheDocument();
     expect(within(table).queryByText("closed by carol")).not.toBeInTheDocument();
@@ -114,18 +93,32 @@ describe("ServerDesktopTab", () => {
     expect(replays).toHaveLength(1);
     await userEvent.click(replays[0]!);
     expect(screen.getByTestId("replay")).toHaveTextContent("d2");
-
-    await userEvent.type(screen.getByLabelText("Account"), "Administrator");
-    await userEvent.type(screen.getByLabelText("Password"), "s3cret");
-    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
-    expect(screen.getByTestId("desktop")).toHaveTextContent(`${s.id} Administrator s3cret`);
-    // The session has the password; the tab no longer holds it.
-    expect(screen.getByTestId("desktop")).toHaveAttribute("data-again", "");
-    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Close the session" })).toBeInTheDocument();
   });
 
-  it("says what the session shares, and copies files where it may", async () => {
+  it("lists the session opened in the other tab when the person comes back", async () => {
+    const s = detail();
+    const fetchMock = stubFetch({
+      [`GET /api/servers/${s.id}/remote-sessions`]: [
+        { status: 200, body: [] },
+        { status: 200, body: [session({ id: "d3", closed_at: null, close_reason: null, duration_seconds: null })] },
+      ],
+    });
+    render(
+      <As user={siteAdmin}>
+        <ServerDesktopTab server={s} />
+      </As>,
+    );
+    expect(await screen.findByText("No remote session yet")).toBeInTheDocument();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(await screen.findByText("Still open")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
+  });
+
+  it("says what the session shares", () => {
     const s = detail({
       remote_terminal: {
         can_open: true,
@@ -142,14 +135,8 @@ describe("ServerDesktopTab", () => {
       </As>,
     );
     expect(screen.getByText(/The clipboard is not shared\. Files can be copied both ways\./)).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText("Account"), "files");
-    await userEvent.type(screen.getByLabelText("Password"), "x");
-    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Send files" }));
-    expect(sendFiles).toHaveBeenCalled();
-    expect(screen.getByText("Files copied on the server: report.pdf, notes.txt")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Download the files" }));
-    expect(downloadFiles).toHaveBeenCalled();
+    expect(screen.queryByText(/is recorded/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
   it("gives administrators the lines that allow desktops where the server does not", async () => {
@@ -162,7 +149,7 @@ describe("ServerDesktopTab", () => {
     );
     expect(screen.getByText(/does not allow remote desktops/)).toBeInTheDocument();
     expect(screen.getByLabelText("Lines that allow remote desktops")).toHaveTextContent("remote-access desktop on");
-    expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open the desktop" })).not.toBeInTheDocument();
     expect(await screen.findByText("No remote session yet")).toBeInTheDocument();
   });
 

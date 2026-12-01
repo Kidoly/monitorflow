@@ -480,7 +480,7 @@ Restart-Service MonitorFlowAgent
 
 ### Remote desktops (Windows)
 
-On a Windows server, people of the same roles can also open its desktop from the Remote desktop tab: the agent reaches the server's own Remote Desktop service on `127.0.0.1:3389`, and nothing else, and carries it through its connection and its relay, sealed as terminals are; no port opens, the firewall rule for Remote Desktop can stay closed[^0190]. The person signs in with an account of the server, as with any Remote Desktop client, network level authentication included; MonitorFlow does not keep the password. The server must allow it, apart from terminals, and Remote Desktop must be turned on in its settings ("Enable Remote Desktop"):
+On a Windows server, people of the same roles can also open its desktop from the Remote desktop tab, whose Open the desktop button shows it in a browser tab of its own[^0193]: the agent reaches the server's own Remote Desktop service on `127.0.0.1:3389`, and nothing else, and carries it through its connection and its relay, sealed as terminals are; no port opens, the firewall rule for Remote Desktop can stay closed[^0190]. The person signs in with an account of the server, as with any Remote Desktop client, network level authentication included; MonitorFlow does not keep the password. The server must allow it, apart from terminals, and Remote Desktop must be turned on in its settings ("Enable Remote Desktop"):
 
 ```powershell
 & "$env:ProgramFiles\MonitorFlow\monitorflow-agent.exe" remote-access desktop on   # or REMOTE_DESKTOP=1 with the MSI
@@ -488,6 +488,8 @@ Restart-Service MonitorFlowAgent
 ```
 
 `remote-access desktop off` takes it back. The session is the server's usual Remote Desktop session: Windows Server gives one of its own, while Windows 10 or 11 allows one session at a time, so the person at its screen is disconnected. It closes after the same idle time as terminals and after 12 hours, people logged in are told who opened it, and it is audited and, where the central server's settings record sessions, recorded: the central server keeps pictures of the screen from the RDP it carries (ADR-0192). The clipboard is shared with the browser and files are copied only as the central server's settings allow (by default the clipboard, not files), and each copy and file is audited. Windows Server 2016 or newer, or Windows 10 or newer, is needed: the central server speaks TLS 1.2 or 1.3 with the service.
+
+The desktop is the size of that browser tab and follows it when the window changes size; the Full screen button gives it the whole screen and, in Chrome and Edge, sends keys such as the Windows key and Alt+Tab to the server (hold Escape to leave full screen). The Windows password is typed in that tab only. Closing the tab ends the session. The Remote desktop tab of the server's page keeps the list of past sessions and their replays.
 
 Each command runs in Windows PowerShell 5.1 from the system directory, as `NT SERVICE\MonitorFlowAgent`, from `C:\`, with the system `PATH`, and is stopped with everything it started at the time limit. That account is not an administrator: it reads services, processes, the System and Application event logs, disks and network state, but cannot restart most services. To let AI restart one service after approval, grant the account that right on that service, for example with `sc.exe sdshow` and `sc.exe sdset`, adding `(A;;RPWPLCRC;;;S-1-5-80-546755567-1596817566-60379001-3258130523-3598288828)` (the service SID of `MonitorFlowAgent`). Without it, the command fails with "access denied" and the incident goes to a person.
 
@@ -528,6 +530,7 @@ It sets `[commands] software = true` in `agent.toml`; `software off` takes it ba
 [^0098]: [ADR-0098: AI commands turned on and off from the web interface](adr/0098-ai-commands-from-the-web-interface.md)
 [^0182]: [ADR-0182: Major distribution upgrades](adr/0182-major-distribution-upgrades.md)
 [^0190]: [ADR-0190: Remote terminals and desktops through the agent's connection](adr/0190-remote-terminals.md)
+[^0193]: [ADR-0193: The live remote desktop in a browser tab of its own](adr/0193-remote-desktop-in-its-own-tab.md)
 [^0175]: [ADR-0175: A diagnosis for every alert, commands where allowed](adr/0175-diagnosis-for-every-alert.md)
 [^0181]: [ADR-0181: AI root actions, and the diagnosis in the reader's language](adr/0181-ai-root-actions.md)
 [^0189]: [ADR-0189: Script library and automation rules](adr/0189-script-library-and-automation-rules.md)
