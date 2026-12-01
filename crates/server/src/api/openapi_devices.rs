@@ -94,7 +94,9 @@ fn create_device() {}
 #[utoipa::path(put, path = "/api/v1/devices/{id}", tag = "devices",
     summary = "Rename a device or change its address",
     description = "Changes what is given and keeps the rest. Checks without a `host` of their own \
-follow the new address within seconds.\n\n\
+follow the new address within seconds. A new address does not take the secrets stored for the old \
+one along: the SNMP and vCenter credentials, and the passwords of those checks, are removed and set \
+again, so they never go where whoever changes the address points them.\n\n\
 **Who**: operator or above on the site. **Area**: `servers`. Audited as `device.update`.",
     params(("id" = uuid::Uuid, Path, description = "The device")),
     request_body(content = devices::DeviceUpdate, example = json!({"address": "192.0.2.11"})),

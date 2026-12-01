@@ -9502,7 +9502,7 @@
           "devices"
         ],
         "summary": "Rename a device or change its address",
-        "description": "Changes what is given and keeps the rest. Checks without a `host` of their own follow the new address within seconds.\n\n**Who**: operator or above on the site. **Area**: `servers`. Audited as `device.update`.",
+        "description": "Changes what is given and keeps the rest. Checks without a `host` of their own follow the new address within seconds. A new address does not take the secrets stored for the old one along: the SNMP and vCenter credentials, and the passwords of those checks, are removed and set again, so they never go where whoever changes the address points them.\n\n**Who**: operator or above on the site. **Area**: `servers`. Audited as `device.update`.",
         "operationId": "update_device",
         "parameters": [
           {

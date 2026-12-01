@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::access::authorize;
 use super::auth::CurrentUser;
-use super::metrics::{self, backend_error, quote, Target, MAX_LOOKBACK, METRIC_PREFIX};
+use super::metrics::{self, quote, Newest, Target, MAX_LOOKBACK, METRIC_PREFIX};
 use super::sensors::{parse_id, server_effective, EffectiveSensor, Origin};
 use super::{ApiError, ApiState};
 
@@ -104,17 +104,6 @@ pub struct Certificate {
     pub subject: Option<String>,
 }
 
-/// The newest series of one metric of one check.
-#[derive(Debug, Clone, Default)]
-struct Last {
-    value: f64,
-    at: f64,
-    labels: BTreeMap<String, String>,
-}
-
-/// By `(metric, instance)`, the newest series.
-type Newest = BTreeMap<(String, String), Last>;
-
 fn selector(sensors: &[&EffectiveSensor], target: &Target) -> String {
     let mut names: Vec<&str> = sensors.iter().map(|s| s.name.as_str()).collect();
     names.sort_unstable();
@@ -126,35 +115,6 @@ fn selector(sensors: &[&EffectiveSensor], target: &Target) -> String {
         SUFFIXES.join("|")
     );
     format!("{{__name__=~{},{}}}", quote(&pattern), target.matchers())
-}
-
-/// Joins the values and times of the same series, keeping the newest per
-/// `(metric, instance)`.
-fn newest(values: Vec<metrics::SeriesView>, times: Vec<metrics::SeriesView>) -> Newest {
-    let last = |s: &metrics::SeriesView| s.points.last().and_then(|p| p.1);
-    let times: BTreeMap<BTreeMap<String, String>, f64> = times
-        .iter()
-        .filter_map(|s| Some((s.labels.clone(), last(s)?)))
-        .collect();
-    let mut newest = Newest::new();
-    for series in values {
-        let (Some(value), Some(&at)) = (last(&series), times.get(&series.labels)) else {
-            continue;
-        };
-        let key = (
-            series.labels.get("__name__").cloned().unwrap_or_default(),
-            series.labels.get("instance").cloned().unwrap_or_default(),
-        );
-        let entry = newest.entry(key).or_default();
-        if entry.labels.is_empty() || at > entry.at {
-            *entry = Last {
-                value,
-                at,
-                labels: series.labels,
-            };
-        }
-    }
-    newest
 }
 
 fn check(sensor: &EffectiveSensor, newest: &Newest, probes: &Probes) -> WebsiteCheck {
@@ -265,29 +225,8 @@ pub async fn list(
     let lookback =
         (2 * i64::try_from(slowest).unwrap_or(MAX_LOOKBACK)).clamp(MIN_LOOKBACK, MAX_LOOKBACK);
     let selector = selector(&sensors, &target);
-    let now = Utc::now().timestamp().to_string();
-    let mut results = Vec::new();
     // Sequential, like the sensor values: two small queries.
-    for function in ["last_over_time", "tlast_over_time"] {
-        let params: Vec<(&str, String)> = [
-            (
-                "query",
-                format!("{function}({selector}[{lookback}s]) keep_metric_names"),
-            ),
-            ("time", now.clone()),
-        ]
-        .into_iter()
-        .chain(target.extra_labels())
-        .collect();
-        let data = vm
-            .get("/api/v1/query", &params)
-            .await
-            .map_err(backend_error)?;
-        results.push(metrics::series(data)?);
-    }
-    let times = results.pop().unwrap_or_default();
-    let values = results.pop().unwrap_or_default();
-    let newest = newest(values, times);
+    let newest = metrics::last_values(&vm, &target, &selector, lookback).await?;
     let checks = sensors.iter().map(|s| check(s, &newest, &probes)).collect();
     Ok(Json(WebsiteChecks { checks }))
 }
@@ -295,7 +234,7 @@ pub async fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use metrics::SeriesView;
+    use metrics::{newest, SeriesView};
 
     fn series(labels: &[(&str, &str)], at: f64, value: f64) -> (SeriesView, SeriesView) {
         let labels: BTreeMap<String, String> = labels

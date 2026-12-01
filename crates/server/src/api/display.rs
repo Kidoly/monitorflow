@@ -29,7 +29,6 @@ use sqlx::PgExecutor;
 use uuid::Uuid;
 
 use super::access::Scope;
-use super::audit::{self, Event};
 use super::auth::{self, CurrentUser};
 use super::client_addr::Peer;
 use super::dashboard_data::{self, DataRequest, DataResponse, Within};
@@ -448,22 +447,18 @@ async fn record(
     link: &LinkView,
     dashboards: &[Uuid],
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("display_link", &link.id.to_string())),
-            details: json!({
-                "name": link.name,
-                "dashboards": dashboards,
-                "seconds_per_page": link.seconds_per_page,
-                "expires_at": link.expires_at,
-                "created_by": link.created_by_username,
-            }),
-        },
+        user,
+        action,
+        ("display_link", &link.id.to_string()),
+        json!({
+            "name": link.name,
+            "dashboards": dashboards,
+            "seconds_per_page": link.seconds_per_page,
+            "expires_at": link.expires_at,
+            "created_by": link.created_by_username,
+        }),
     )
     .await
 }

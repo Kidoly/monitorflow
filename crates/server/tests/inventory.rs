@@ -5,15 +5,15 @@
 //! its changes, the warranty and the fleet search with versions and CSV,
 //! within the caller's sites. Ignored without `DATABASE_URL`.
 
+use api_support::login;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use monitorflow_common::inventory::{self, Items};
 use monitorflow_common::proto::v1::{
     inventory_report, Inventory, InventoryReport, Package, PackageReport,
 };
-use monitorflow_common::redact::Secret;
 use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users;
+use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
 use monitorflow_server::commands::PackageStore;
 use monitorflow_server::grpc::Registry;
@@ -23,19 +23,9 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
-
-macro_rules! db_tests {
-    ($($item:item)*) => {
-        $(
-            #[cfg_attr(
-                not(db_tests),
-                ignore = "DATABASE_URL is not set; run `docker compose -f deploy/docker-compose.dev.yml up -d postgres` and export DATABASE_URL from .env.example"
-            )]
-            $item
-        )*
-    };
-}
+#[macro_use]
+mod shared;
+mod api_support;
 
 async fn send(pool: &PgPool, request: Request<Body>) -> (StatusCode, Vec<u8>, Option<String>) {
     let app = api::router(ApiState::new(
@@ -53,27 +43,6 @@ async fn send(pool: &PgPool, request: Request<Body>) -> (StatusCode, Vec<u8>, Op
         .await
         .unwrap();
     (status, bytes.to_vec(), cookie)
-}
-
-async fn session(pool: &PgPool, username: &str, role: Role, site: Option<Uuid>) -> String {
-    let id = users::create_user(pool, username, &Secret::new(PASSWORD), role, "test")
-        .await
-        .unwrap();
-    sqlx::query("UPDATE user_roles SET site_id = $2 WHERE user_id = $1")
-        .bind(id)
-        .bind(site)
-        .execute(pool)
-        .await
-        .unwrap();
-    let body = json!({ "username": username, "password": PASSWORD }).to_string();
-    let request = Request::post("/api/auth/login")
-        .header("content-type", "application/json")
-        .header(CSRF_HEADER, "1")
-        .body(Body::from(body))
-        .unwrap();
-    let (status, _, cookie) = send(pool, request).await;
-    assert_eq!(status, StatusCode::OK);
-    cookie.unwrap()
 }
 
 async fn call(
@@ -324,7 +293,7 @@ db_tests! {
             .await
             .unwrap();
 
-        let admin = session(&pool, "admin", Role::Administrator, None).await;
+        let admin = login(&pool, "admin", Role::Administrator, GrantScope::Global).await;
         let (status, body) = call(&pool, &admin, "GET", &format!("/api/servers/{web}/inventory"), None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["items"][0]["kind"], "system");
@@ -365,7 +334,7 @@ db_tests! {
         assert!(csv.contains("db-1,lyon,disk,sda,HXT7404Q,"), "{csv}");
 
         // A viewer of Paris sees Paris only, and may not set a warranty.
-        let viewer = session(&pool, "viewer", Role::Viewer, Some(paris)).await;
+        let viewer = login(&pool, "viewer", Role::Viewer, GrantScope::Site(paris)).await;
         let (_, body) = call(&pool, &viewer, "GET", "/api/inventory?q=openssl", None).await;
         let hosts: Vec<&str> = body["hits"].as_array().unwrap().iter().map(|h| h["hostname"].as_str().unwrap()).collect();
         assert_eq!(hosts, ["web-1"]);
@@ -376,7 +345,7 @@ db_tests! {
         assert_eq!(status, StatusCode::FORBIDDEN);
 
         // An operator sets it, audited, and removes it.
-        let operator = session(&pool, "operator", Role::Operator, Some(paris)).await;
+        let operator = login(&pool, "operator", Role::Operator, GrantScope::Site(paris)).await;
         let (status, body) = call(&pool, &operator, "PUT", &format!("/api/servers/{web}/warranty"), Some(warranty)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["ends_on"], "2028-03-31");

@@ -17,7 +17,6 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::access::authorize;
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::sensors::{body, default_probe, parse_id, RunBy};
 use super::servers::{self, ServerView};
@@ -124,7 +123,7 @@ pub struct ProbeList {
     pub probes: Vec<Probe>,
 }
 
-fn check_name(name: &str) -> Result<String, ApiError> {
+pub(super) fn check_name(name: &str) -> Result<String, ApiError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
         return Err(ApiError::Invalid(format!(
@@ -204,19 +203,7 @@ async fn record(
     id: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor_id = user.id.to_string();
-    let target = id.to_string();
-    audit::record(
-        db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor_id,
-            action,
-            target: Some(("server", &target)),
-            details,
-        },
-    )
-    .await
+    super::sensors::audit_by(db, user, action, ("server", &id.to_string()), details).await
 }
 
 /// The view of a device just written.
@@ -376,7 +363,13 @@ pub async fn update(
         .bind(&address)
         .execute(&mut *tx)
         .await?;
-    // Its checks follow the address at the probes' next read.
+    // Its checks follow the address at the probes' next read; the secrets
+    // stored for the old one do not.
+    let removed = if old_address.as_deref().unwrap_or_default() == address {
+        Vec::new()
+    } else {
+        forget_secrets(&mut tx, id).await?
+    };
     record(
         &mut tx,
         &user,
@@ -385,11 +378,51 @@ pub async fn update(
         json!({
             "before": {"name": old_name, "address": old_address},
             "after": {"name": name, "address": address},
+            "credentials_removed": removed,
         }),
     )
     .await?;
     tx.commit().await?;
     Ok(Json(view(&state, id).await?))
+}
+
+/// Removes the secrets that go to the address of the device `id`: its
+/// SNMP and vCenter credentials, and the passwords of its checks that
+/// name no host of their own. A new address does not take them along
+/// (ADR-0149): whoever may change the address could otherwise have them
+/// sent wherever they like, as a check's kept password is refused
+/// elsewhere. Returns what was removed, for the audit log.
+async fn forget_secrets(db: &mut PgConnection, id: Uuid) -> Result<Vec<&'static str>, sqlx::Error> {
+    let mut removed = Vec::new();
+    for (what, statement) in [
+        ("snmp", "DELETE FROM snmp_credentials WHERE server_id = $1"),
+        (
+            "vmware",
+            "DELETE FROM vmware_credentials WHERE server_id = $1",
+        ),
+    ] {
+        if sqlx::query(statement)
+            .bind(id)
+            .execute(&mut *db)
+            .await?
+            .rows_affected()
+            > 0
+        {
+            removed.push(what);
+        }
+    }
+    let checks = sqlx::query(
+        "UPDATE sensor_configs SET secret = NULL
+         WHERE server_id = $1 AND secret IS NOT NULL AND kind <> $2 AND NOT params ? 'host'",
+    )
+    .bind(id)
+    .bind(monitorflow_webcheck::KIND)
+    .execute(&mut *db)
+    .await?;
+    if checks.rows_affected() > 0 {
+        removed.push("check_passwords");
+    }
+    Ok(removed)
 }
 
 fn save_error(error: snmp::SaveError) -> ApiError {
@@ -532,8 +565,18 @@ pub(super) async fn probe_for(
     wanted: Option<&str>,
 ) -> Result<RunBy, ApiError> {
     let mut conn = state.pool.acquire().await?;
+    resolve_probe(&mut conn, site, wanted).await
+}
+
+/// The probe `wanted` names in `site`: `central`, the ID of one of its
+/// relays, or the site's default when `None`. 400 for anything else.
+pub(super) async fn resolve_probe(
+    db: &mut PgConnection,
+    site: Uuid,
+    wanted: Option<&str>,
+) -> Result<RunBy, ApiError> {
     Ok(match wanted {
-        None => default_probe(&mut *conn, site).await?,
+        None => default_probe(&mut *db, site).await?,
         Some(probe) if probe == monitorflow_probe::CENTRAL => RunBy {
             probe: Some("central"),
             key: probe.into(),
@@ -546,7 +589,7 @@ pub(super) async fn probe_for(
             )
             .bind(id)
             .bind(site)
-            .fetch_optional(&mut *conn)
+            .fetch_optional(&mut *db)
             .await?;
             RunBy {
                 probe: Some("relay"),

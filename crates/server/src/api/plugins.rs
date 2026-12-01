@@ -21,7 +21,6 @@ use serde_json::json;
 use sqlx::{PgExecutor, Row};
 use uuid::Uuid;
 
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
 use super::sensors::{body, parse_id};
 use super::server_update::require_global_admin;
@@ -323,26 +322,21 @@ pub async fn install(
             (id, "plugin.install", None)
         }
     };
-    let actor = user.id.to_string();
-    let target = id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("plugin", &target)),
-            details: json!({
-                "name": manifest.name,
-                "kind": manifest.kind.as_str(),
-                "version": manifest.version,
-                "from_version": from,
-                "official": verified.official,
-                "fingerprint": verified.key.fingerprint(),
-                "sha256": package::hex(&verified.sha256),
-                "capabilities": manifest.capabilities_in_words(),
-            }),
-        },
+        &user,
+        action,
+        ("plugin", &id.to_string()),
+        json!({
+            "name": manifest.name,
+            "kind": manifest.kind.as_str(),
+            "version": manifest.version,
+            "from_version": from,
+            "official": verified.official,
+            "fingerprint": verified.key.fingerprint(),
+            "sha256": package::hex(&verified.sha256),
+            "capabilities": manifest.capabilities_in_words(),
+        }),
     )
     .await?;
     tx.commit().await?;
@@ -502,17 +496,12 @@ pub async fn set_places(
         .execute(&mut *tx)
         .await?;
     }
-    let actor = user.id.to_string();
-    let target = id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "plugin.places",
-            target: Some(("plugin", &target)),
-            details: json!({ "name": name, "places": places }),
-        },
+        &user,
+        "plugin.places",
+        ("plugin", &id.to_string()),
+        json!({ "name": name, "places": places }),
     )
     .await?;
     tx.commit().await?;
@@ -536,21 +525,16 @@ pub async fn set_enabled(
         .bind(enabled)
         .execute(&mut *tx)
         .await?;
-    let actor = user.id.to_string();
-    let target = id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: if enabled {
-                "plugin.enable"
-            } else {
-                "plugin.disable"
-            },
-            target: Some(("plugin", &target)),
-            details: json!({ "name": name }),
+        &user,
+        if enabled {
+            "plugin.enable"
+        } else {
+            "plugin.disable"
         },
+        ("plugin", &id.to_string()),
+        json!({ "name": name }),
     )
     .await?;
     tx.commit().await?;
@@ -578,17 +562,12 @@ pub async fn remove(
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    let actor = user.id.to_string();
-    let target = id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "plugin.remove",
-            target: Some(("plugin", &target)),
-            details: json!({ "name": name }),
-        },
+        &user,
+        "plugin.remove",
+        ("plugin", &id.to_string()),
+        json!({ "name": name }),
     )
     .await?;
     tx.commit().await?;
@@ -798,17 +777,12 @@ pub async fn add_publisher(
     .fetch_optional(&mut *tx)
     .await?;
     let id = id.ok_or_else(|| ApiError::Conflict("This key is trusted already.".into()))?;
-    let actor = user.id.to_string();
-    let target = id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "plugin_publisher.add",
-            target: Some(("plugin_publisher", &target)),
-            details: json!({ "name": name, "fingerprint": key.fingerprint() }),
-        },
+        &user,
+        "plugin_publisher.add",
+        ("plugin_publisher", &id.to_string()),
+        json!({ "name": name, "fingerprint": key.fingerprint() }),
     )
     .await?;
     tx.commit().await?;
@@ -855,17 +829,12 @@ pub async fn remove_publisher(
     let fingerprint = PublicKey::from_bytes(&key)
         .map(|k| k.fingerprint())
         .unwrap_or_default();
-    let actor = user.id.to_string();
-    let target = id.to_string();
-    audit::record(
+    super::sensors::audit_by(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "plugin_publisher.remove",
-            target: Some(("plugin_publisher", &target)),
-            details: json!({ "name": name, "fingerprint": fingerprint }),
-        },
+        &user,
+        "plugin_publisher.remove",
+        ("plugin_publisher", &id.to_string()),
+        json!({ "name": name, "fingerprint": fingerprint }),
     )
     .await?;
     tx.commit().await?;

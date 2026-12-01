@@ -18,9 +18,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::access::authorize;
-use super::audit::{self, Event};
 use super::auth::CurrentUser;
-use super::devices;
+use super::devices::{self, check_name};
 use super::sensors::{body, parse_id, run_by, Owner, RunBy};
 use super::{ApiError, ApiState};
 use crate::netscan::proposals::{self, Known, Proposal};
@@ -28,7 +27,7 @@ use crate::netscan::{self, results::Host, targets};
 use crate::snmp;
 
 /// Longest name of a scan.
-pub const MAX_NAME: usize = 128;
+pub use super::devices::MAX_NAME;
 /// Most scans of one site.
 pub const MAX_PER_SITE: i64 = 50;
 
@@ -309,16 +308,6 @@ pub struct AddressRequest {
     pub address: String,
 }
 
-fn check_name(name: &str) -> Result<String, ApiError> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
-        return Err(ApiError::Invalid(format!(
-            "`name` must be 1 to {MAX_NAME} characters without control characters"
-        )));
-    }
-    Ok(name.to_owned())
-}
-
 fn check_every(every: Option<&str>) -> Result<Option<String>, ApiError> {
     match every {
         None => Ok(None),
@@ -329,42 +318,6 @@ fn check_every(every: Option<&str>) -> Result<Option<String>, ApiError> {
     }
 }
 
-/// The probe a scan asks for, resolved in its site.
-async fn probe_of(
-    db: &mut PgConnection,
-    site: Uuid,
-    wanted: Option<&str>,
-) -> Result<RunBy, ApiError> {
-    match wanted {
-        None => Ok(super::sensors::default_probe(&mut *db, site).await?),
-        Some(probe) if probe == monitorflow_probe::CENTRAL => Ok(RunBy {
-            probe: Some("central"),
-            key: probe.into(),
-            ..RunBy::default()
-        }),
-        Some(relay) => {
-            let id: Option<Uuid> = relay.parse().ok();
-            let peer: Option<String> = sqlx::query_scalar(
-                "SELECT peer_id FROM relays WHERE id = $1 AND site_id = $2 AND revoked_at IS NULL",
-            )
-            .bind(id)
-            .bind(site)
-            .fetch_optional(&mut *db)
-            .await?;
-            Ok(RunBy {
-                probe: Some("relay"),
-                relay: id,
-                key: peer.ok_or_else(|| {
-                    ApiError::Invalid(
-                        "`probe` must be `central` or the ID of a relay of the site".into(),
-                    )
-                })?,
-                address: None,
-            })
-        }
-    }
-}
-
 async fn record(
     db: &mut PgConnection,
     user: &CurrentUser,
@@ -372,17 +325,12 @@ async fn record(
     scan: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
-    let target = scan.to_string();
-    audit::record(
+    super::sensors::audit_by(
         db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("network_scan", &target)),
-            details,
-        },
+        user,
+        action,
+        ("network_scan", &scan.to_string()),
+        details,
     )
     .await
 }
@@ -632,7 +580,7 @@ pub async fn create(
             "a site has at most {MAX_PER_SITE} scans; remove one first"
         )));
     }
-    let by = probe_of(&mut tx, site, request.probe.as_deref()).await?;
+    let by = super::devices::resolve_probe(&mut tx, site, request.probe.as_deref()).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO network_scans (site_id, name, targets, ports, probe, probe_relay_id, every,
                                     notify, snmp_secret, created_by)
@@ -720,7 +668,7 @@ pub async fn update(
         (None, false) => stored,
         _ => credentials.as_ref().map(save_snmp).transpose()?,
     };
-    let by = probe_of(&mut tx, site, request.probe.as_deref()).await?;
+    let by = super::devices::resolve_probe(&mut tx, site, request.probe.as_deref()).await?;
     sqlx::query(
         "UPDATE network_scans SET name = $2, targets = $3, ports = $4, probe = $5,
              probe_relay_id = $6, every = $7, notify = $8, snmp_secret = $9, updated_at = now()
@@ -1138,21 +1086,16 @@ pub async fn add(
             }
             _ => add_ports(&mut tx, device, &host.ports, &by).await?,
         }
-        let actor = user.id.to_string();
-        let target = device.to_string();
-        audit::record(
+        super::sensors::audit_by(
             &mut *tx,
-            Event {
-                actor_kind: "user",
-                actor_id: &actor,
-                action: "device.create",
-                target: Some(("server", &target)),
-                details: json!({
-                    "peer_id": peer_id, "site_id": site, "name": name, "address": address,
-                    "probe": by.key, "template": template, "network_scan_id": id,
-                    "snmp": credentials.as_ref().map(snmp::audit),
-                }),
-            },
+            &user,
+            "device.create",
+            ("server", &device.to_string()),
+            json!({
+                "peer_id": peer_id, "site_id": site, "name": name, "address": address,
+                "probe": by.key, "template": template, "network_scan_id": id,
+                "snmp": credentials.as_ref().map(snmp::audit),
+            }),
         )
         .await?;
         known.push(Known {
