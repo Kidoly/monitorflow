@@ -35,7 +35,6 @@ import {
 import { usePolledData } from "@/lib/usePolledData";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
-import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Missing } from "@/components/ui/Missing";
 import { Banner } from "@/components/ui/PageState";
 import { Label } from "@/components/ui/StatusLabel";
@@ -44,6 +43,7 @@ import { TableBox } from "@/components/ui/TableBox";
 import admin from "./AdminPages.module.css";
 import { ProbeSelect } from "./AddDevice";
 import styles from "./ServerPage.module.css";
+import { RemoveButton } from "./SnmpLibrary";
 
 const INTERVALS = [30_000, 60_000, 300_000, 900_000];
 const DURATIONS = [0, 60, 300, 900, 3600];
@@ -143,15 +143,10 @@ function Check({
               <Button variant="ghost" size="small" onClick={onEdit}>
                 {t("snmp.edit")}
               </Button>
-              <InlineConfirm
-                trigger={t("snmp.remove")}
-                triggerName={`${t("snmp.remove")} ${check.name}`}
-                triggerVariant="ghost"
-                layout="row"
+              <RemoveButton
+                name={check.name}
                 title={t("snmp.removeConfirm", { name: check.name })}
-                consequence=""
-                confirmLabel={`${t("snmp.remove")} ${check.name}`}
-                describeError={(e) => t("snmp.removeFailed", { error: describeError(e) })}
+                failed={(error) => t("snmp.removeFailed", { error })}
                 onConfirm={async () => {
                   await api.deleteSnmpCheck(server.id, check.name);
                   onChanged();

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 
 import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
 import { InfoTip } from "@/components/ui/Hint";
@@ -11,7 +11,6 @@ import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Banner, EmptyState, ErrorState, NoPermission, PageHeader, StaleBanner } from "@/components/ui/PageState";
 import { CopyButton, SecretField } from "@/components/ui/SecretField";
 import { Label, StatusLabel } from "@/components/ui/StatusLabel";
-import { formatAgo } from "@/components/ui/time";
 import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { rich, t } from "@/i18n";
@@ -47,7 +46,7 @@ import { usePolledData } from "@/lib/usePolledData";
 import { AdminLayout } from "./AdminLayout";
 import { SERVER_UPDATE_PATH, SITES_PATH } from "@/lib/routes";
 import styles from "./AdminPages.module.css";
-import { CreateInstallKey, InstallKeyTable, PendingHosts } from "./InstallKeys";
+import { CreateInstallKey, InstallKeyTable, PendingHosts, createdCell, expiresCell } from "./InstallKeys";
 
 /** Validity choices; the API takes 60 s to 7 days. */
 const TTLS = [
@@ -313,6 +312,60 @@ function CreateToken({
  */
 const tomlString = (value: string) => JSON.stringify(value);
 
+/**
+ * `created` with the address chosen on its panel: changing the address
+ * rewrites the snippet and every command at once.
+ */
+function useChosenAddress<T extends { address: PublicAddress }>(created: T) {
+  const [address, setAddress] = useState(created.address);
+  const target = { ...created, upstream_url: address.upstream_url, enroll_url: address.enroll_url };
+  return [target, address, setAddress] as const;
+}
+
+/** A secret just created, shown once: its title, why, the address it connects to, then `children`. */
+function CreatedPanel({
+  title,
+  once,
+  address,
+  editable,
+  onAddress,
+  onDone,
+  children,
+}: {
+  title: string;
+  once: ReactNode;
+  address: PublicAddress;
+  editable: boolean;
+  onAddress: (address: PublicAddress) => void;
+  /** Ends the panel with Done, when it has no buttons of its own. */
+  onDone?: () => void;
+  children: ReactNode;
+}) {
+  const titleId = useId();
+  return (
+    <section className={cx(styles.panel, styles.created)} aria-labelledby={titleId} aria-live="polite">
+      <div className={styles.panelTitle}>
+        <Label tone="ok">{t("install.created")}</Label>
+        <h2 id={titleId} className={styles.sectionTitle}>
+          {title}
+        </h2>
+      </div>
+      <Banner tone="warn" role="alert">
+        {once}
+      </Banner>
+      <ServerAddress value={address} editable={editable} onChange={onAddress} />
+      {children}
+      {onDone && (
+        <div className={styles.buttons}>
+          <Button variant="k" onClick={onDone}>
+            {t("install.done")}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** The configuration a peer needs, as in `deploy/config/{agent,relay}.example.toml`. */
 export function configSnippet(token: CreatedToken): string {
   return [
@@ -333,26 +386,23 @@ export function NewToken({
   onDone: () => void;
   onAnother: () => void;
 }) {
-  const titleId = useId();
   const snippetId = useId();
-  // Changing the address rewrites the snippet and every command at once.
-  const [address, setAddress] = useState(created.address);
-  const token = { ...created, upstream_url: address.upstream_url, enroll_url: address.enroll_url };
+  const [token, address, setAddress] = useChosenAddress(created);
   const snippet = configSnippet(token);
   const file = token.role === "relay" ? "/etc/monitorflow/relay.toml" : "/etc/monitorflow/agent.toml";
   return (
-    <section className={cx(styles.panel, styles.created)} aria-labelledby={titleId} aria-live="polite">
-      <div className={styles.panelTitle}>
-        <Label tone="ok">{t("install.created")}</Label>
-        <h2 id={titleId} className={styles.sectionTitle}>
-          {t("install.newToken.title", { name: token.peer_id, when: formatWhen(new Date(token.expires_at), new Date()) })}
-        </h2>
-      </div>
-      <Banner tone="warn" role="alert">
-        <strong>{t("install.newToken.once")}</strong>{" "}
-        {token.role === "relay" ? t("install.newToken.onceRelay") : t("install.newToken.onceAgent")}
-      </Banner>
-      <ServerAddress value={address} editable={editable} onChange={setAddress} />
+    <CreatedPanel
+      title={t("install.newToken.title", { name: token.peer_id, when: formatWhen(new Date(token.expires_at), new Date()) })}
+      once={
+        <>
+          <strong>{t("install.newToken.once")}</strong>{" "}
+          {token.role === "relay" ? t("install.newToken.onceRelay") : t("install.newToken.onceAgent")}
+        </>
+      }
+      address={address}
+      editable={editable}
+      onAddress={setAddress}
+    >
       <div className={styles.createdGrid}>
         <div className={styles.stack}>
           <SecretField label={t("install.newToken.token")} value={token.token} copyName={t("install.newToken.copy")} />
@@ -384,7 +434,7 @@ export function NewToken({
         </div>
       </div>
       {token.role === "agent" ? <InstallCommands token={token} /> : <RelayInstallCommand target={token} />}
-    </section>
+    </CreatedPanel>
   );
 }
 
@@ -400,35 +450,29 @@ export function NewInstallKey({
   relay?: string;
   onDone: () => void;
 }) {
-  const titleId = useId();
-  const [address, setAddress] = useState(created.address);
-  const key = { ...created, upstream_url: address.upstream_url, enroll_url: address.enroll_url };
+  const [key, address, setAddress] = useChosenAddress(created);
   return (
-    <section className={cx(styles.panel, styles.created)} aria-labelledby={titleId} aria-live="polite">
-      <div className={styles.panelTitle}>
-        <Label tone="ok">{t("install.created")}</Label>
-        <h2 id={titleId} className={styles.sectionTitle}>
-          {t("install.newKey.title", { site: key.site_name, when: formatWhen(new Date(key.expires_at), new Date()) })}
-        </h2>
-      </div>
-      <Banner tone="warn" role="alert">
-        <strong>{t("install.newKey.once")}</strong>{" "}
-        {key.max_hosts === null
-          ? key.require_approval
-            ? t("install.newKey.anyApproval")
-            : t("install.newKey.any")
-          : key.require_approval
-            ? t("install.newKey.upToApproval", { count: key.max_hosts })
-            : t("install.newKey.upTo", { count: key.max_hosts })}
-      </Banner>
-      <ServerAddress value={address} editable={editable} onChange={setAddress} />
+    <CreatedPanel
+      title={t("install.newKey.title", { site: key.site_name, when: formatWhen(new Date(key.expires_at), new Date()) })}
+      once={
+        <>
+          <strong>{t("install.newKey.once")}</strong>{" "}
+          {key.max_hosts === null
+            ? key.require_approval
+              ? t("install.newKey.anyApproval")
+              : t("install.newKey.any")
+            : key.require_approval
+              ? t("install.newKey.upToApproval", { count: key.max_hosts })
+              : t("install.newKey.upTo", { count: key.max_hosts })}
+        </>
+      }
+      address={address}
+      editable={editable}
+      onAddress={setAddress}
+      onDone={onDone}
+    >
       <InstallCommands token={key} relay={relay} />
-      <div className={styles.buttons}>
-        <Button variant="k" onClick={onDone}>
-          {t("install.done")}
-        </Button>
-      </div>
-    </section>
+    </CreatedPanel>
   );
 }
 
@@ -442,28 +486,22 @@ export function NewRelayKey({
   editable: boolean;
   onDone: () => void;
 }) {
-  const titleId = useId();
-  const [address, setAddress] = useState(created.address);
-  const key = { ...created, upstream_url: address.upstream_url, enroll_url: address.enroll_url };
+  const [key, address, setAddress] = useChosenAddress(created);
   return (
-    <section className={cx(styles.panel, styles.created)} aria-labelledby={titleId} aria-live="polite">
-      <div className={styles.panelTitle}>
-        <Label tone="ok">{t("install.created")}</Label>
-        <h2 id={titleId} className={styles.sectionTitle}>
-          {t("install.newRelay.title", { site: key.site_name, when: formatWhen(new Date(key.expires_at), new Date()) })}
-        </h2>
-      </div>
-      <Banner tone="warn" role="alert">
-        <strong>{t("install.newRelay.once")}</strong> {t("install.newRelay.note")}
-      </Banner>
-      <ServerAddress value={address} editable={editable} onChange={setAddress} />
+    <CreatedPanel
+      title={t("install.newRelay.title", { site: key.site_name, when: formatWhen(new Date(key.expires_at), new Date()) })}
+      once={
+        <>
+          <strong>{t("install.newRelay.once")}</strong> {t("install.newRelay.note")}
+        </>
+      }
+      address={address}
+      editable={editable}
+      onAddress={setAddress}
+      onDone={onDone}
+    >
       <RelayInstallCommand target={key} />
-      <div className={styles.buttons}>
-        <Button variant="k" onClick={onDone}>
-          {t("install.done")}
-        </Button>
-      </div>
-    </section>
+    </CreatedPanel>
   );
 }
 
@@ -951,32 +989,14 @@ function TokenTable({
     { key: "role", header: t("install.tokens.column.role"), cell: (token) => roleWord(token.role) },
     { key: "site", header: t("install.tokens.column.site"), cell: (token) => token.site_name },
     { key: "state", header: t("install.tokens.column.state"), cell: (token) => <StatusLabel kind="token" value={token.state} /> },
-    {
-      key: "created",
-      header: t("install.tokens.column.created"),
-      cell: (token) => (
-        <>
-          {formatWhen(new Date(token.created_at), now)}{" "}
-          <span className={styles.dim}>
-            {t("install.tokens.by", { name: token.created_by_username ?? t("install.tokens.byUnknown") })}
-          </span>
-        </>
-      ),
-    },
+    { key: "created", header: t("install.tokens.column.created"), cell: (token) => createdCell(token, now) },
     {
       key: "expires",
       header: t("install.tokens.column.expires"),
-      cell: (token) => {
-        if (token.state === "used" && token.used_at) return t("install.tokens.used", { when: formatWhen(new Date(token.used_at), now) });
-        const expires = new Date(token.expires_at);
-        return token.state === "pending" ? (
-          <>
-            {formatWhen(expires, now)} <span className={styles.dim}>· {formatAgo(expires, now)}</span>
-          </>
-        ) : (
-          formatWhen(expires, now)
-        );
-      },
+      cell: (token) =>
+        token.state === "used" && token.used_at
+          ? t("install.tokens.used", { when: formatWhen(new Date(token.used_at), now) })
+          : expiresCell(token.expires_at, token.state === "pending", now),
     },
   ];
 
