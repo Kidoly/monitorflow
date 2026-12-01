@@ -240,36 +240,36 @@ export function LoginForm() {
 
   return (
     <AuthPage>
-    <section className={styles.box} aria-labelledby="signin-title">
-      <h2 id="signin-title" className={styles.title}>
-        {t("auth.signIn")}
-      </h2>
-      {sso && (
-        <Banner tone="bad" role="alert">
-          {t(`signIn.error.${sso}`)}
-        </Banner>
-      )}
-      {buttons.map((p) => (
-        // A link, not a form: the API redirects to the provider (ADR-0145).
-        <a key={p.id} className={buttonClass({ variant: "k", size: "large" }, styles.submit)} href={oidcStartHref(p.id)}>
-          {t("signIn.with", { name: p.name })}
-        </a>
-      ))}
-      {buttons.length > 0 && (
-        <p className={styles.or} aria-hidden="true">
-          {t("signIn.or")}
-        </p>
-      )}
-      {providers === null ? null : folded ? (
-        <Button size="large" onClick={() => setShowPassword(true)}>
-          {t("signIn.withPassword")}
-        </Button>
-      ) : (
-        passwordForm
-      )}
-      {folded && <p className={styles.hint}>{t("signIn.passwordFor")}</p>}
-    </section>
-    {host && <p className={styles.foot}>{host} · MonitorFlow</p>}
+      <section className={styles.box} aria-labelledby="signin-title">
+        <h2 id="signin-title" className={styles.title}>
+          {t("auth.signIn")}
+        </h2>
+        {sso && (
+          <Banner tone="bad" role="alert">
+            {t(`signIn.error.${sso}`)}
+          </Banner>
+        )}
+        {buttons.map((p) => (
+          // A link, not a form: the API redirects to the provider (ADR-0145).
+          <a key={p.id} className={buttonClass({ variant: "k", size: "large" }, styles.submit)} href={oidcStartHref(p.id)}>
+            {t("signIn.with", { name: p.name })}
+          </a>
+        ))}
+        {buttons.length > 0 && (
+          <p className={styles.or} aria-hidden="true">
+            {t("signIn.or")}
+          </p>
+        )}
+        {providers === null ? null : folded ? (
+          <Button size="large" onClick={() => setShowPassword(true)}>
+            {t("signIn.withPassword")}
+          </Button>
+        ) : (
+          passwordForm
+        )}
+        {folded && <p className={styles.hint}>{t("signIn.passwordFor")}</p>}
+      </section>
+      {host && <p className={styles.foot}>{host} · MonitorFlow</p>}
     </AuthPage>
   );
 }
