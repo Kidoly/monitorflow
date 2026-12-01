@@ -7,6 +7,8 @@ import type { ChatKind, NotificationChannel } from "@/lib/api";
 import { As, customerAdmin, me, single, siteAdmin, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 
+import { sentBody } from "./sentBodies";
+
 import {
   NotificationsPage,
   destination,
@@ -96,14 +98,6 @@ const page = (user = globalAdmin) =>
     </As>,
   );
 
-const posted = (fetchMock: ReturnType<typeof stubFetch>) =>
-  JSON.parse(
-    String(
-      fetchMock.mock.calls.find(
-        ([url, init]) => url === CHANNELS && init?.method === "POST",
-      )?.[1]?.body,
-    ),
-  );
 
 describe("NotificationsPage", () => {
   beforeEach(() => vi.unstubAllGlobals());
@@ -347,7 +341,7 @@ describe("NotificationsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "refused the username or password",
     );
-    expect(posted(fetchMock)).toEqual({
+    expect(sentBody(fetchMock, `POST ${CHANNELS}`)).toEqual({
       kind: "email",
       settings: {
         to: ["a@example.com"],
@@ -405,7 +399,7 @@ describe("NotificationsPage", () => {
     await user.type(screen.getByLabelText(/^Access token/), "tk_1");
     await user.click(screen.getByRole("button", { name: "Save and send test" }));
     await waitFor(() =>
-      expect(posted(fetchMock)).toEqual({
+      expect(sentBody(fetchMock, `POST ${CHANNELS}`)).toEqual({
         kind: "plugin",
         settings: { plugin: "ntfy", name: "", values: { server: "https://ntfy.sh", topic: "ops" } },
         secret: JSON.stringify({ token: "tk_1" }),
@@ -607,7 +601,7 @@ describe("Notify about", () => {
       screen.getByRole("button", { name: "Save and send test" }),
     );
     await screen.findByText("Test sent");
-    expect(posted(fetchMock)).toMatchObject({
+    expect(sentBody(fetchMock, `POST ${CHANNELS}`)).toMatchObject({
       customer_id: null,
       site_id: "site-2",
     });
@@ -653,7 +647,7 @@ describe("Notify about", () => {
       screen.getByRole("button", { name: "Save and send test" }),
     );
     await screen.findByText("Test sent");
-    expect(posted(fetchMock)).toEqual({
+    expect(sentBody(fetchMock, `POST ${CHANNELS}`)).toEqual({
       kind: "discord",
       settings: { name: "" },
       secret: "https://discord.com/api/webhooks/1/x",
@@ -692,7 +686,7 @@ describe("Notify about", () => {
       screen.getByRole("button", { name: "Save and send test" }),
     );
     await waitFor(() =>
-      expect(posted(fetchMock)).toMatchObject({
+      expect(sentBody(fetchMock, `POST ${CHANNELS}`)).toMatchObject({
         customer_id: "c1",
         site_id: null,
       }),

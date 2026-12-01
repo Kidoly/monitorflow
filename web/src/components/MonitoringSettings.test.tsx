@@ -6,6 +6,7 @@ import { setActiveLocale } from "@/i18n/locale";
 import type { EffectiveSensor, EffectiveThreshold } from "@/lib/api";
 import { stubFetch } from "@/test/fetch";
 
+import { sentBody } from "./sentBodies";
 import { MonitoringSettings, type Target } from "./MonitoringSettings";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
@@ -56,11 +57,6 @@ function serverRoutes(thresholds: EffectiveThreshold[], sensors: EffectiveSensor
     "GET /api/sites/site-1/sensors": { status: 200, body: { site_id: "site-1", ...INTERVAL, sensors: site } },
   };
 }
-
-const bodyOf = (fetchMock: ReturnType<typeof stubFetch>, key: string) => {
-  const call = fetchMock.mock.calls.find(([input, init]) => `${init?.method ?? "GET"} ${String(input)}` === key);
-  return JSON.parse(String(call?.[1]?.body)) as unknown;
-};
 
 describe("MonitoringSettings", () => {
   it("shows alerts in plain words with where they come from, read-only without a role", async () => {
@@ -116,7 +112,7 @@ describe("MonitoringSettings", () => {
     await user.type(warning, "70");
     await user.click(within(form).getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(bodyOf(fetchMock, "POST /api/servers/srv-1/thresholds")).toEqual({
+    expect(sentBody(fetchMock, "POST /api/servers/srv-1/thresholds")).toEqual({
       metric: DISK,
       instance: null,
       comparison: ">",
@@ -142,7 +138,7 @@ describe("MonitoringSettings", () => {
     expect(screen.getByText("(this server keeps its own value)")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(bodyOf(fetchMock, "PUT /api/thresholds/row-1")).toMatchObject({ warning: 0.85, critical: 0.95 });
+    expect(sentBody(fetchMock, "PUT /api/thresholds/row-1")).toMatchObject({ warning: 0.85, critical: 0.95 });
   });
 
   it("goes back to the site default by deleting the server's row", async () => {
@@ -201,13 +197,13 @@ describe("MonitoringSettings", () => {
     expect(await within(form).findByText("This check already exists here.")).toBeInTheDocument();
     await user.click(within(form).getByRole("button", { name: "Add check" }));
     expect(await screen.findByRole("button", { name: "Add a check" })).toBeInTheDocument();
-    expect(bodyOf(fetchMock, "POST /api/sites/site-1/sensor_configs")).toEqual({
+    expect(sentBody(fetchMock, "POST /api/sites/site-1/sensor_configs")).toEqual({
       kind: "port",
       name: "port_5432",
       interval_ms: 120_000,
       params: { port: "5432", host: "127.0.0.1" },
     });
-    expect(bodyOf(fetchMock, "POST /api/sites/site-1/thresholds")).toMatchObject({ metric: "monitorflow_port_5432_up", critical: 1 });
+    expect(sentBody(fetchMock, "POST /api/sites/site-1/thresholds")).toMatchObject({ metric: "monitorflow_port_5432_up", critical: 1 });
   });
 
   it("adds a website check with a password and the alerts that come with it", async () => {
@@ -242,7 +238,7 @@ describe("MonitoringSettings", () => {
     expect(within(form).getByLabelText("Password")).toHaveAttribute("type", "password");
     await user.click(within(form).getByRole("button", { name: "Add check" }));
     expect(await screen.findByRole("button", { name: "Add a check" })).toBeInTheDocument();
-    expect(bodyOf(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toEqual({
+    expect(sentBody(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toEqual({
       kind: "http",
       name: "http_shop_example_com",
       interval_ms: 60_000,
@@ -301,7 +297,7 @@ describe("MonitoringSettings", () => {
     await user.type(within(form).getByLabelText("Page address"), "https://shop.example.com/");
     await user.click(within(form).getByRole("button", { name: "Add check" }));
     expect(await screen.findByRole("button", { name: "Add a check" })).toBeInTheDocument();
-    expect(bodyOf(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toMatchObject({ kind: "http", probe: "r-1" });
+    expect(sentBody(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toMatchObject({ kind: "http", probe: "r-1" });
   });
 
   it("tests a Java check's HTTPS certificate from its relay and adds it trusted", async () => {
@@ -348,8 +344,8 @@ describe("MonitoringSettings", () => {
     expect(within(form).getByLabelText("Certificate fingerprint")).toHaveValue(print);
     await user.click(within(form).getByRole("button", { name: "Add check" }));
     expect(await screen.findByRole("button", { name: "Add a check" })).toBeInTheDocument();
-    expect(bodyOf(fetchMock, "POST /api/servers/srv-1/jmx/test")).toMatchObject({ probe: "r-1", port: 8778 });
-    expect(bodyOf(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toMatchObject({
+    expect(sentBody(fetchMock, "POST /api/servers/srv-1/jmx/test")).toMatchObject({ probe: "r-1", port: 8778 });
+    expect(sentBody(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toMatchObject({
       kind: "jmx",
       probe: "r-1",
       params: { tls: "verify", fingerprint: print },
@@ -399,7 +395,7 @@ describe("MonitoringSettings", () => {
     await user.click(screen.getByRole("button", { name: "Turn off Disk space" }));
     await user.click(screen.getByRole("button", { name: "Turn off" }));
     await screen.findByRole("button", { name: "Turn off Disk space" });
-    expect(bodyOf(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toMatchObject({ kind: "disk", name: "disk", enabled: false });
+    expect(sentBody(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toMatchObject({ kind: "disk", name: "disk", enabled: false });
   });
 
   it("sets how often the built-in checks of the site run", async () => {
@@ -414,7 +410,7 @@ describe("MonitoringSettings", () => {
     expect(builtin).toHaveDisplayValue("every 1 min (built-in)");
     expect(screen.getByRole("region", { name: "What is checked" })).toHaveTextContent(/Built-in checks run.*on every server of paris\./);
     await user.selectOptions(builtin, "every 1 h");
-    await vi.waitFor(() => expect(bodyOf(fetchMock, "PUT /api/sites/site-1/check-interval")).toEqual({ interval_ms: 3_600_000 }));
+    await vi.waitFor(() => expect(sentBody(fetchMock, "PUT /api/sites/site-1/check-interval")).toEqual({ interval_ms: 3_600_000 }));
   });
 
   it("changes how often one check runs on this server, and goes back to the site's", async () => {
@@ -432,7 +428,7 @@ describe("MonitoringSettings", () => {
     expect(often).toHaveDisplayValue("every 1 min (site default)");
     await user.selectOptions(often, "every 1 h");
     await vi.waitFor(() =>
-      expect(bodyOf(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toEqual({
+      expect(sentBody(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toEqual({
         kind: "disk",
         name: "disk",
         instance: "",
@@ -459,7 +455,7 @@ describe("MonitoringSettings", () => {
     expect(screen.getByText("Checked every 1 h, so this alert opens up to 2 h after the problem starts.")).toBeInTheDocument();
     await user.selectOptions(mine, "every 15 min");
     await vi.waitFor(() =>
-      expect(bodyOf(second, "PUT /api/sensor_configs/own-disk")).toEqual({
+      expect(sentBody(second, "PUT /api/sensor_configs/own-disk")).toEqual({
         kind: "disk",
         name: "disk",
         instance: "",

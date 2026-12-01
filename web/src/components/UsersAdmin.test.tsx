@@ -7,6 +7,7 @@ import type { UserAccount } from "@/lib/api";
 import { As, me, single, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 
+import { sentBody } from "./sentBodies";
 import { UsersAdminPage, describeGrant } from "./UsersAdmin";
 
 const names = {
@@ -49,9 +50,6 @@ function renderAsRoot() {
   );
 }
 
-const sentBody = (fetchMock: ReturnType<typeof stubFetch>, method: string, url: string) =>
-  JSON.parse(fetchMock.mock.calls.find(([u, init]) => u === url && init?.method === method)?.[1]?.body as string);
-
 describe("UsersAdminPage", () => {
   it("invites a user and shows the link to copy", async () => {
     const fetchMock = stubFetch({
@@ -72,7 +70,7 @@ describe("UsersAdminPage", () => {
     const link = await screen.findByLabelText("Invitation link for bob");
     expect(link).toHaveValue(`${window.location.origin}/welcome/#${"ab".repeat(32)}`);
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
-    expect(sentBody(fetchMock, "POST", "/api/users")).toEqual({ username: "bob", role: "operator", site_id: "s2" });
+    expect(sentBody(fetchMock, "POST /api/users")).toEqual({ username: "bob", role: "operator", site_id: "s2" });
   });
 
   it("lists users with their roles, and acts on them", async () => {
@@ -96,10 +94,10 @@ describe("UsersAdminPage", () => {
 
     await user.click(within(theirs!).getByRole("button", { name: "Revoke viewer · Acme › lyon-office from bob" }));
     await vi.waitFor(() =>
-      expect(sentBody(fetchMock, "DELETE", "/api/users/u2/roles")).toEqual({ role: "viewer", site_id: "s2" }),
+      expect(sentBody(fetchMock, "DELETE /api/users/u2/roles")).toEqual({ role: "viewer", site_id: "s2" }),
     );
     await user.click(within(theirs!).getByRole("button", { name: "Disable" }));
-    await vi.waitFor(() => expect(sentBody(fetchMock, "PUT", "/api/users/u2/disabled")).toEqual({ disabled: true }));
+    await vi.waitFor(() => expect(sentBody(fetchMock, "PUT /api/users/u2/disabled")).toEqual({ disabled: true }));
     await user.click(within(theirs!).getByRole("button", { name: "New invitation link" }));
     expect(await screen.findByLabelText("Invitation link for bob")).toHaveValue(
       `${window.location.origin}/welcome/#${"cd".repeat(32)}`,
