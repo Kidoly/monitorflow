@@ -14,6 +14,7 @@ import {
   type Site,
   api,
   describeError,
+  type MajorUpgradeSpec,
 } from "@/lib/api";
 import {
   CAMPAIGN_STATES,
@@ -24,6 +25,7 @@ import {
   isFinal,
   serverStatusWord,
   shortWindow,
+  majorConfirmText,
 } from "@/lib/campaigns";
 import { administersCustomer, multiCustomer, readsCustomers, useMe } from "@/lib/me";
 import { shortTime } from "@/lib/mirrors";
@@ -33,6 +35,7 @@ import { usePolledData } from "@/lib/usePolledData";
 
 import own from "./Campaigns.module.css";
 import { Button, ButtonLink } from "./ui/Button";
+import { InlineConfirm } from "./ui/InlineConfirm";
 import { type Column, DataTable, PrimaryCell, useUrlSort } from "./ui/DataTable";
 import { FilterBar, NoMatches } from "./ui/FilterBar";
 import { Banner, EmptyState, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
@@ -43,6 +46,37 @@ import { LoadState } from "./LoadState";
 const DAY_MS = 86_400_000;
 
 /** "Batch 2 of 3", or how many waves before the first is queued. */
+/**
+ * Start of a major upgrade campaign, only after a confirmation naming the
+ * releases and the servers (ADR-0182), from its page or its row.
+ */
+export function StartMajor({
+  campaign,
+  spec,
+  row = false,
+  onStart,
+}: {
+  campaign: Pick<Campaign, "name" | "progress">;
+  spec: MajorUpgradeSpec;
+  row?: boolean;
+  onStart: () => Promise<void>;
+}) {
+  return (
+    <InlineConfirm
+      layout={row ? "row" : "box"}
+      trigger={actionLabel("start")}
+      triggerName={row ? `${actionLabel("start")} ${campaign.name}` : undefined}
+      triggerVariant={row ? "default" : "k"}
+      title={majorConfirmText(spec, campaign.progress.total)}
+      consequence={t("campaigns.major.confirmNote")}
+      confirmLabel={actionLabel("start")}
+      confirmVariant="k"
+      onConfirm={onStart}
+      describeError={(e) => t("campaigns.failed", { action: actionLabel("start"), error: describeError(e) })}
+    />
+  );
+}
+
 export function waveText(campaign: Pick<Campaign, "current_wave" | "wave_count">): string {
   if (campaign.current_wave === null) return t("campaigns.batches", { count: campaign.wave_count });
   return t("campaigns.batchOf", { current: campaign.current_wave + 1, total: campaign.wave_count });
@@ -288,11 +322,24 @@ function CampaignList() {
           rowMuted={(c) => isFinal(c.state) && c.state !== "failed"}
           rowActions={(c) =>
             administersCustomer(me, c.customer_id) &&
-            ROW_ACTIONS.filter((a) => canAct(a, c.state)).map((a) => (
-              <Button key={a} size="small" disabled={busy} onClick={() => void act(c, a)}>
-                {actionLabel(a)} <span className="visually-hidden">{c.name}</span>
-              </Button>
-            ))
+            ROW_ACTIONS.filter((a) => canAct(a, c.state)).map((a) =>
+              a === "start" && c.major_upgrade ? (
+                <StartMajor
+                  key={a}
+                  campaign={c}
+                  spec={c.major_upgrade}
+                  row
+                  onStart={async () => {
+                    await api.campaignAction(c.id, "start");
+                    refresh();
+                  }}
+                />
+              ) : (
+                <Button key={a} size="small" disabled={busy} onClick={() => void act(c, a)}>
+                  {actionLabel(a)} <span className="visually-hidden">{c.name}</span>
+                </Button>
+              ),
+            )
           }
         />
       )}

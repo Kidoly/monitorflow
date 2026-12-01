@@ -106,6 +106,33 @@ describe("CampaignListPage", () => {
     expect(fetchMock).toHaveBeenCalledWith(`/api/campaigns/${CAMPAIGN_ID}/pause`, expect.objectContaining({ method: "POST" }));
   });
 
+  it("starts a major upgrade from its row only after confirming it", async () => {
+    const user = userEvent.setup();
+    const major = campaign({
+      id: "c-3",
+      name: "Bookworm",
+      state: "draft",
+      current_wave: null,
+      major_upgrade: { from: "debian-12", to: "debian-13", accept_limited_rollback: false, parallel: 1 },
+    });
+    const fetchMock = stubFetch({
+      ...routes([major]),
+      "POST /api/campaigns/c-3/start": { status: 200, body: { ...detail(), ...major, state: "scheduled" } },
+    });
+    render(
+      <As user={customerAdmin}>
+        <CampaignListPage />
+      </As>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Start Bookworm" }));
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/campaigns/c-3/start", expect.anything());
+    expect(screen.getByText(/Upgrade 2 servers from/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/campaigns/c-3/start", expect.objectContaining({ method: "POST" })),
+    );
+  });
+
   it("keeps to the customer of the scope", async () => {
     setUrl("/campaigns/?customer=0b8f3c4e-1a2b-4c3d-8e9f-000000000002");
     stubFetch(routes());
