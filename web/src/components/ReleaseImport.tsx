@@ -7,6 +7,7 @@ import { ApiError, type ReleaseImported, api, describeError } from "@/lib/api";
 import { importNotes, releasesPage } from "@/lib/serverUpdate";
 import { usePolledData } from "@/lib/usePolledData";
 
+import { externalHref } from "./externalHref";
 import styles from "./ServerUpdate.module.css";
 import { Button, fieldClass } from "./ui/Button";
 import { cx } from "./ui/cx";
@@ -55,7 +56,7 @@ export function ReleaseImport({ source }: { source: string }) {
     void run(() => api.importReleaseUrl(url));
   }
 
-  const page = releasesPage(source);
+  const page = externalHref(releasesPage(source));
   const versions = held.data?.versions ?? [];
   return (
     <section className={styles.box} aria-labelledby="import-title">
@@ -75,7 +76,7 @@ export function ReleaseImport({ source }: { source: string }) {
         {page
           ? rich("serverUpdate.import.howFrom", {
               link: (
-                <a href={page} target="_blank" rel="noreferrer">
+                <a href={page} target="_blank" rel="noopener noreferrer">
                   {t("serverUpdate.import.releasesPage")}
                 </a>
               ),

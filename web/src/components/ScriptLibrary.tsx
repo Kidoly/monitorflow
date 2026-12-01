@@ -471,8 +471,3 @@ export function RunsTable({ title, runs, empty }: { title: string; runs: ScriptR
     </section>
   );
 }
-
-/** A link to a script by name, for other pages. */
-export function ScriptLink({ id, name }: { id: string; name: string }) {
-  return <Link href={scriptHref(id)}>{name}</Link>;
-}

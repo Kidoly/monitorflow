@@ -43,6 +43,7 @@ import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
 import { formatClock } from "./ui/time";
 import type { Tone } from "./ui/tone";
+import { externalHref } from "./externalHref";
 import { LoadState, isForbidden } from "./LoadState";
 
 /** Polling while an update runs: the restart is short, the page follows it closely. */
@@ -217,6 +218,7 @@ function CheckResult({
   }
 
   const latest = result?.latest ?? null;
+  const notes = externalHref(latest?.release_notes_url);
   const ready = view.updater?.alive === true && !busy;
   if (!result && !failure) return null;
   return (
@@ -233,8 +235,8 @@ function CheckResult({
         <div className={styles.release}>
           <p>
             <strong>{t("serverUpdate.available", { version: latest.version })}</strong>{" "}
-            {latest.release_notes_url && (
-              <a href={latest.release_notes_url} target="_blank" rel="noreferrer">
+            {notes && (
+              <a href={notes} target="_blank" rel="noopener noreferrer">
                 {t("serverUpdate.releaseNotes")}
               </a>
             )}

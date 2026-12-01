@@ -110,14 +110,18 @@ async function loadClient(): Promise<{
 export function RemoteDesktop({
   serverId,
   hostname,
-  credentials,
+  takeAccount,
   onState,
   onControls,
   onFiles,
 }: {
   serverId: string;
   hostname: string;
-  credentials: DesktopCredentials;
+  /**
+   * Hands over the Windows account once, when the session starts: whoever
+   * asked for it keeps no copy, and the password then lives only in the client.
+   */
+  takeAccount: () => DesktopCredentials;
   /** Called as the session moves on, for the line above the desktop. */
   onState: (state: DesktopState, sessionId: string | null) => void;
   onControls: (controls: DesktopControls | null) => void;
@@ -128,13 +132,13 @@ export function RemoteDesktop({
   const report = useRef(onState);
   const controls = useRef(onControls);
   const filesReport = useRef(onFiles);
-  // Read once, when the session starts: a new sign-in is a new component.
-  const account = useRef(credentials);
+  const take = useRef(takeAccount);
   useEffect(() => {
     report.current = onState;
     controls.current = onControls;
     filesReport.current = onFiles;
-  }, [onState, onControls, onFiles]);
+    take.current = takeAccount;
+  }, [onState, onControls, onFiles, takeAccount]);
 
   useEffect(() => {
     const container = box.current;
@@ -185,7 +189,8 @@ export function RemoteDesktop({
       if (cancelled) return;
       sessionId = start.session.id;
       report.current({ step: "connecting" }, sessionId);
-      const { username, password, domain } = account.current;
+      // Taken once, when the session starts: a new sign-in is a new component.
+      const { username, password, domain } = take.current();
       const config = ui
         .configBuilder()
         .withUsername(username)
@@ -196,8 +201,7 @@ export function RemoteDesktop({
         .withAuthToken(start.token)
         .withDesktopSize(desktopSize(container.clientWidth))
         .build();
-      // Only the client holds it now, for its network level authentication.
-      account.current = { ...account.current, password: "" };
+      // Only the client holds the password now, for its network level authentication.
       // The clipboard and files as the session allows them; the central server lets nothing else through.
       ui.setEnableClipboard(start.session.clipboard);
       ui.setEnableAutoClipboard(start.session.clipboard);

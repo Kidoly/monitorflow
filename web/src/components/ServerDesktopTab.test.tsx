@@ -17,31 +17,34 @@ const downloadFiles = vi.fn(async () => {});
 // IronRDP's client needs a real browser: the live desktop, and the replay, are stand-ins here. The
 // account "files" gets a session that copies files.
 vi.mock("next/dynamic", async () => {
-  const { useEffect } = await import("react");
+  const { useEffect, useState } = await import("react");
   return {
     default: () =>
       function Stub({
         serverId,
-        credentials,
+        takeAccount,
         sessionId,
         onControls,
         onFiles,
       }: {
         serverId?: string;
-        credentials?: { username: string; password: string };
+        takeAccount?: () => { username: string; password: string };
         sessionId?: string;
         onControls?: (c: unknown) => void;
         onFiles?: (e: unknown) => void;
       }) {
+        // Taken once when the session starts, as RemoteDesktop does.
+        const [account] = useState(() => takeAccount?.());
         useEffect(() => {
-          if (credentials?.username !== "files") return;
+          if (account?.username !== "files") return;
           onControls?.({ ctrlAltDel: () => {}, sendFiles, downloadFiles });
           onFiles?.({ kind: "offered", names: ["report.pdf", "notes.txt"] });
-        }, [credentials, onControls, onFiles]);
+        }, [account, onControls, onFiles]);
         if (sessionId) return <div data-testid="replay">{sessionId}</div>;
         return (
-          <div data-testid="desktop">
-            {serverId} {credentials?.username} {credentials?.password}
+          // What the tab would hand over again: nothing, once the session took the account.
+          <div data-testid="desktop" data-again={takeAccount?.().password}>
+            {serverId} {account?.username} {account?.password}
           </div>
         );
       },
@@ -116,6 +119,8 @@ describe("ServerDesktopTab", () => {
     await userEvent.type(screen.getByLabelText("Password"), "s3cret");
     await userEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(screen.getByTestId("desktop")).toHaveTextContent(`${s.id} Administrator s3cret`);
+    // The session has the password; the tab no longer holds it.
+    expect(screen.getByTestId("desktop")).toHaveAttribute("data-again", "");
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close the session" })).toBeInTheDocument();
   });

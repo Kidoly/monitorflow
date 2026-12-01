@@ -8,6 +8,8 @@ import {
   ApiError,
   type BusinessService,
   type Customer,
+  type Me,
+  type Role,
   type ScriptDetail,
   type ScriptParameter,
   type ScriptRun,
@@ -39,6 +41,23 @@ import styles from "./Scripts.module.css";
 
 const REFRESH_MS = 15_000;
 
+const RANK: Record<Role, number> = { viewer: 0, operator: 1, approver: 2, administrator: 3 };
+
+/**
+ * Whether `me` holds `role` or above somewhere a script of `customerId` may
+ * run (everywhere for a shared one); a site grant may be on one of its
+ * sites. UX only: the API checks each server's site when the run is asked.
+ */
+export function mayRun(me: Me | null, role: Role, customerId: string | null): boolean {
+  return (
+    me?.roles.some(
+      (grant) =>
+        RANK[grant.role] >= RANK[role] &&
+        (customerId === null || grant.site_id !== null || !grant.customer_id || grant.customer_id === customerId),
+    ) ?? false
+  );
+}
+
 /** `/remediation/scripts/view/?id=…` (ADR-0020 routing). */
 export function ScriptView() {
   const id = useSearchParams().get("id");
@@ -48,6 +67,7 @@ export function ScriptView() {
 export function ScriptPage({ id }: { id: string | null }) {
   const valid = id !== null && UUID.test(id);
   const router = useRouter();
+  const me = useMe();
   /** Undefined until loaded, null when not found. */
   const [detail, setDetail] = useState<ScriptDetail | null | undefined>(undefined);
   const [runs, setRuns] = useState<ScriptRun[] | null>(null);
@@ -122,9 +142,11 @@ export function ScriptPage({ id }: { id: string | null }) {
         actions={
           !deleted && (
             <>
-              <Button variant="k" onClick={() => setMode(mode === "run" ? null : "run")} aria-expanded={mode === "run"}>
-                {t("scripts.run.open")}
-              </Button>
+              {mayRun(me, script.run_role, script.customer_id) && (
+                <Button variant="k" onClick={() => setMode(mode === "run" ? null : "run")} aria-expanded={mode === "run"}>
+                  {t("scripts.run.open")}
+                </Button>
+              )}
               {script.can_manage && (
                 <Button onClick={() => setMode(mode === "edit" ? null : "edit")} aria-expanded={mode === "edit"}>
                   {t("scripts.edit")}

@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { type FormEvent, useCallback, useState } from "react";
+import { type FormEvent, useCallback, useRef, useState } from "react";
 
 import { t } from "@/i18n";
 import { type ServerDetail, api } from "@/lib/api";
@@ -67,7 +67,14 @@ export function ServerDesktopTab({ server }: { server: ServerDetail }) {
   const admin = administersSite(me, server.customer_id, server.site_id);
   const [form, setForm] = useState<DesktopCredentials>(EMPTY);
   // A new key starts a new session; null shows the sign-in.
-  const [run, setRun] = useState<{ key: number; credentials: DesktopCredentials } | null>(null);
+  const [run, setRun] = useState<number | null>(null);
+  // The account typed for the next session, until the session takes it.
+  const account = useRef<DesktopCredentials>(EMPTY);
+  const takeAccount = useCallback(() => {
+    const taken = account.current;
+    account.current = EMPTY;
+    return taken;
+  }, []);
   const [state, setState] = useState<DesktopState | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [controls, setControls] = useState<DesktopControls | null>(null);
@@ -102,8 +109,9 @@ export function ServerDesktopTab({ server }: { server: ServerDetail }) {
     setState(null);
     setSessionId(null);
     setFiles(null);
-    setRun((previous) => ({ key: (previous?.key ?? 0) + 1, credentials: form }));
-    // The password stays with the client only, for the time it signs in.
+    account.current = form;
+    setRun((previous) => (previous ?? 0) + 1);
+    // The password goes to the client only, for the time it signs in.
     setForm({ ...form, password: "" });
   }
 
@@ -202,10 +210,10 @@ export function ServerDesktopTab({ server }: { server: ServerDetail }) {
           )}
           {run !== null && state?.step !== "closed" && (
             <RemoteDesktop
-              key={run.key}
+              key={run}
               serverId={server.id}
               hostname={server.hostname}
-              credentials={run.credentials}
+              takeAccount={takeAccount}
               onState={onState}
               onControls={setControls}
               onFiles={setFiles}
