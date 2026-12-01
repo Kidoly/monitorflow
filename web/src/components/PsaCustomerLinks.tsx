@@ -3,15 +3,14 @@
 import { useEffect, useState } from "react";
 
 import { t } from "@/i18n";
-import { type PsaConnection, type PsaCustomerLink, type PsaSuggestion, api, describeError, isAbortError } from "@/lib/api";
+import { type PsaConnection, type PsaCustomerLink, type PsaSuggestion, api, isAbortError } from "@/lib/api";
 import { multiCustomer, useMe } from "@/lib/me";
 import { usePolledData } from "@/lib/usePolledData";
 
 import styles from "./AdminPages.module.css";
-import { ClientMatchForm, psaError } from "./PsaSiteLinks";
+import { ClientMatchForm, MatchActions, psaError } from "./PsaSiteLinks";
 import { Button } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
-import { InlineConfirm } from "./ui/InlineConfirm";
 import { ErrorState } from "./ui/PageState";
 import { Label } from "./ui/StatusLabel";
 import { LoadState } from "./LoadState";
@@ -45,30 +44,17 @@ export function PsaCustomerLinks({ connection, onSaved }: { connection: PsaConne
             rows={several ? data.customers : data.customers.slice(0, 1)}
             rowKey={(c) => c.customer_id}
             rowActions={(c) => (
-              <span className={styles.buttonRow}>
-                <Button
-                  size="small"
-                  aria-label={t("psa.customers.matchName", { customer: c.customer_name })}
-                  onClick={() => setEditing(c.customer_id)}
-                >
-                  {c.client_id === null ? t("psa.sites.match") : t("psa.sites.change")}
-                </Button>
-                {c.client_id !== null && (
-                  <InlineConfirm
-                    layout="row"
-                    trigger={t("psa.sites.unmatch")}
-                    triggerName={t("psa.customers.unmatchName", { customer: c.customer_name })}
-                    title={t("psa.customers.unmatchName", { customer: c.customer_name })}
-                    consequence={t("psa.customers.unmatchConsequence")}
-                    confirmLabel={t("psa.sites.unmatch")}
-                    onConfirm={async () => {
-                      await api.unlinkPsaCustomer(c.customer_id);
-                      refresh();
-                    }}
-                    describeError={describeError}
-                  />
-                )}
-              </span>
+              <MatchActions
+                matched={c.client_id !== null}
+                matchName={t("psa.customers.matchName", { customer: c.customer_name })}
+                unmatchName={t("psa.customers.unmatchName", { customer: c.customer_name })}
+                consequence={t("psa.customers.unmatchConsequence")}
+                onMatch={() => setEditing(c.customer_id)}
+                onUnmatch={async () => {
+                  await api.unlinkPsaCustomer(c.customer_id);
+                  refresh();
+                }}
+              />
             )}
             rowDetail={(c) =>
               editing === c.customer_id ? (

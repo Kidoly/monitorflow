@@ -36,7 +36,6 @@ export function PsaSiteLinks() {
   const { data, error, refresh } = usePolledData(api.psaSiteLinks);
   const me = useMe();
   const [editing, setEditing] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   if (!data) {
     return <LoadState what={t("psa.sites.what")} error={error} onRetry={refresh} />;
   }
@@ -65,11 +64,6 @@ export function PsaSiteLinks() {
         <span className={styles.dim}>{matchedSummary(data.sites)}</span>
       </div>
       <p className={styles.sectionNote}>{several ? t("psa.sites.intro") : t("psa.sites.introCompany")}</p>
-      {actionError && (
-        <p className={styles.formError} role="alert">
-          {actionError}
-        </p>
-      )}
       <DataTable
         bare
         label={t("psa.sites.label")}
@@ -77,30 +71,17 @@ export function PsaSiteLinks() {
         rows={data.sites}
         rowKey={(s) => s.site_id}
         rowActions={(s) => (
-          <span className={styles.buttonRow}>
-            <Button
-              size="small"
-              aria-label={t(s.client_id === null ? "psa.sites.matchName" : "psa.sites.changeName", { site: s.site_name })}
-              onClick={() => setEditing(s.site_id)}
-            >
-              {s.client_id === null ? t("psa.sites.match") : t("psa.sites.change")}
-            </Button>
-            {s.client_id !== null && (
-              <InlineConfirm
-                layout="row"
-                trigger={t("psa.sites.unmatch")}
-                triggerName={t("psa.sites.unmatchName", { site: s.site_name })}
-                title={t("psa.sites.unmatchName", { site: s.site_name })}
-                consequence={several ? t("psa.sites.intro") : t("psa.sites.introCompany")}
-                confirmLabel={t("psa.sites.unmatch")}
-                onConfirm={async () => {
-                  await api.unlinkPsaSite(s.site_id);
-                  refresh();
-                }}
-                describeError={describeError}
-              />
-            )}
-          </span>
+          <MatchActions
+            matched={s.client_id !== null}
+            matchName={t(s.client_id === null ? "psa.sites.matchName" : "psa.sites.changeName", { site: s.site_name })}
+            unmatchName={t("psa.sites.unmatchName", { site: s.site_name })}
+            consequence={several ? t("psa.sites.intro") : t("psa.sites.introCompany")}
+            onMatch={() => setEditing(s.site_id)}
+            onUnmatch={async () => {
+              await api.unlinkPsaSite(s.site_id);
+              refresh();
+            }}
+          />
         )}
         rowDetail={(s) =>
           editing === s.site_id ? (
@@ -113,7 +94,6 @@ export function PsaSiteLinks() {
               onSave={async (client, psaSite) => {
                 await api.linkPsaSite(s.site_id, { client_id: client.id, psa_site_id: psaSite });
                 setEditing(null);
-                setActionError(null);
                 refresh();
               }}
             />
@@ -121,6 +101,44 @@ export function PsaSiteLinks() {
         }
       />
     </section>
+  );
+}
+
+/** Match, or Change once matched, and Unmatch, for a row of sites or customers. */
+export function MatchActions({
+  matched,
+  matchName,
+  unmatchName,
+  consequence,
+  onMatch,
+  onUnmatch,
+}: {
+  matched: boolean;
+  /** The Match or Change button's accessible name. */
+  matchName: string;
+  unmatchName: string;
+  consequence: string;
+  onMatch: () => void;
+  onUnmatch: () => Promise<void>;
+}) {
+  return (
+    <span className={styles.buttonRow}>
+      <Button size="small" aria-label={matchName} onClick={onMatch}>
+        {matched ? t("psa.sites.change") : t("psa.sites.match")}
+      </Button>
+      {matched && (
+        <InlineConfirm
+          layout="row"
+          trigger={t("psa.sites.unmatch")}
+          triggerName={unmatchName}
+          title={unmatchName}
+          consequence={consequence}
+          confirmLabel={t("psa.sites.unmatch")}
+          onConfirm={onUnmatch}
+          describeError={describeError}
+        />
+      )}
+    </span>
   );
 }
 
