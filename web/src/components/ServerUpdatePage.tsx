@@ -38,11 +38,13 @@ import { FactsBox } from "./ui/FactsBox";
 import { Hint } from "./ui/Hint";
 import { Missing } from "./ui/Missing";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader, RefreshLine } from "./ui/PageState";
+import { Banner, LoadingBlock, NoPermission, PageHeader, RefreshLine } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
 import { formatClock } from "./ui/time";
 import type { Tone } from "./ui/tone";
+import { externalHref } from "./externalHref";
+import { LoadState, isForbidden } from "./LoadState";
 
 /** Polling while an update runs: the restart is short, the page follows it closely. */
 const ACTIVE_MS = 3_000;
@@ -90,19 +92,11 @@ function ServerUpdate() {
       }
     />
   );
-  if (error instanceof ApiError && error.status === 403) {
+  if (!data || isForbidden(error)) {
     return (
       <div className={styles.page}>
         {header}
-        <NoPermission title={t("serverUpdate.noPermission")} />
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className={styles.page}>
-        {header}
-        {error ? <ErrorState what={t("serverUpdate.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
+        <LoadState what={t("serverUpdate.what")} error={error} onRetry={refresh} forbidden={t("serverUpdate.noPermission")} />
       </div>
     );
   }
@@ -224,6 +218,7 @@ function CheckResult({
   }
 
   const latest = result?.latest ?? null;
+  const notes = externalHref(latest?.release_notes_url);
   const ready = view.updater?.alive === true && !busy;
   if (!result && !failure) return null;
   return (
@@ -240,8 +235,8 @@ function CheckResult({
         <div className={styles.release}>
           <p>
             <strong>{t("serverUpdate.available", { version: latest.version })}</strong>{" "}
-            {latest.release_notes_url && (
-              <a href={latest.release_notes_url} target="_blank" rel="noreferrer">
+            {notes && (
+              <a href={notes} target="_blank" rel="noopener noreferrer">
                 {t("serverUpdate.releaseNotes")}
               </a>
             )}

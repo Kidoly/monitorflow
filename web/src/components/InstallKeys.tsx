@@ -35,6 +35,30 @@ export function hostsWords(key: Pick<InstallKey, "host_count" | "max_hosts">): s
     : t("install.hostsOf", { done: key.host_count, count: key.max_hosts });
 }
 
+/** When a token or an install command was made, and by whom. */
+export function createdCell(row: { created_at: string; created_by_username: string | null }, now: Date) {
+  return (
+    <>
+      {formatWhen(new Date(row.created_at), now)}{" "}
+      <span className={styles.dim}>
+        {t("install.tokens.by", { name: row.created_by_username ?? t("install.tokens.byUnknown") })}
+      </span>
+    </>
+  );
+}
+
+/** When it expires, with the time left while it still works. */
+export function expiresCell(expiresAt: string, live: boolean, now: Date) {
+  const expires = new Date(expiresAt);
+  return live ? (
+    <>
+      {formatWhen(expires, now)} <span className={styles.dim}>· {formatAgo(expires, now)}</span>
+    </>
+  ) : (
+    formatWhen(expires, now)
+  );
+}
+
 /** The form that creates a site's install command (ADR-0073); every field has a default. */
 export function CreateInstallKey({
   sites,
@@ -236,31 +260,11 @@ export function InstallKeyTable({
       ),
     },
     { key: "state", header: t("install.keys.column.state"), cell: (key) => <StatusLabel kind="installKey" value={key.state} /> },
-    {
-      key: "created",
-      header: t("install.keys.column.created"),
-      cell: (key) => (
-        <>
-          {formatWhen(new Date(key.created_at), now)}{" "}
-          <span className={styles.dim}>
-            {t("install.tokens.by", { name: key.created_by_username ?? t("install.tokens.byUnknown") })}
-          </span>
-        </>
-      ),
-    },
+    { key: "created", header: t("install.keys.column.created"), cell: (key) => createdCell(key, now) },
     {
       key: "expires",
       header: t("install.keys.column.expires"),
-      cell: (key) => {
-        const expires = new Date(key.expires_at);
-        return key.state === "active" ? (
-          <>
-            {formatWhen(expires, now)} <span className={styles.dim}>· {formatAgo(expires, now)}</span>
-          </>
-        ) : (
-          formatWhen(expires, now)
-        );
-      },
+      cell: (key) => expiresCell(key.expires_at, key.state === "active", now),
     },
   ];
   return (

@@ -8,6 +8,7 @@ import { As, customerAdmin, me } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 import { setUrl } from "@/test/navigation";
 
+import { sentBody } from "./sentBodies";
 import { SettingsPage, retentionDays } from "./SettingsPage";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
@@ -72,11 +73,6 @@ function open() {
   );
 }
 
-function sent(fetchMock: ReturnType<typeof stub>, method: string, path: string) {
-  const call = fetchMock.mock.calls.find(([url, init]) => String(url) === path && init?.method === method);
-  return JSON.parse(String(call?.[1]?.body));
-}
-
 describe("SettingsPage", () => {
   beforeEach(() => setUrl("/settings/general/"));
   afterEach(() => vi.unstubAllGlobals());
@@ -128,7 +124,7 @@ describe("SettingsPage", () => {
     await userEvent.type(hours, "8");
     await userEvent.click(within(screen.getByRole("region", { name: "Sign-in" })).getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
-    expect(sent(fetchMock, "PUT", "/api/settings/server")).toEqual({
+    expect(sentBody(fetchMock, "PUT /api/settings/server")).toEqual({
       session_lifetime: 28800,
       session_idle_timeout: 1800,
       mirror_public_url: "http://mf.example:7480",
@@ -148,7 +144,7 @@ describe("SettingsPage", () => {
     expect(screen.getByText("1 hour")).toBeInTheDocument();
     await userEvent.click(within(screen.getByRole("region", { name: "Sign-in" })).getByRole("button", { name: "Save" }));
     await screen.findByText("Saved.");
-    expect(sent(fetchMock, "PUT", "/api/settings/server")).toEqual({
+    expect(sentBody(fetchMock, "PUT /api/settings/server")).toEqual({
       session_lifetime: null,
       session_idle_timeout: 1800,
       mirror_public_url: null,
@@ -179,7 +175,7 @@ describe("SettingsPage", () => {
     expect(screen.getByText("Delete older data?")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save and delete older data" }));
     await waitFor(() =>
-      expect(sent(fetchMock, "PUT", "/api/settings/retention")).toEqual({ metrics_days: 60, logs_days: null }),
+      expect(sentBody(fetchMock, "PUT /api/settings/retention")).toEqual({ metrics_days: 60, logs_days: null }),
     );
   });
 
@@ -193,7 +189,7 @@ describe("SettingsPage", () => {
     await userEvent.type(logs, "45");
     await userEvent.click(within(screen.getByRole("region", { name: "Data retention" })).getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(sent(fetchMock, "PUT", "/api/settings/retention")).toEqual({ metrics_days: null, logs_days: 45 }),
+      expect(sentBody(fetchMock, "PUT /api/settings/retention")).toEqual({ metrics_days: null, logs_days: 45 }),
     );
   });
 
@@ -251,7 +247,7 @@ describe("retentionDays", () => {
     await userEvent.click(within(section).getByRole("switch", { name: /Copy files with desktops/ }));
     await userEvent.click(within(section).getByRole("button", { name: "Save" }));
     expect(await within(section).findByText("Saved.")).toBeInTheDocument();
-    expect(sent(fetchMock, "PUT", "/api/settings/remote-access")).toEqual({
+    expect(sentBody(fetchMock, "PUT /api/settings/remote-access")).toEqual({
       ...remote,
       desktop_clipboard: false,
       desktop_files: true,

@@ -25,7 +25,6 @@ import {
   describeThreshold,
   classificationName,
   describeUpdate,
-  majorConfirmText,
   upgradeStepText,
   describeWindow,
   failedServers,
@@ -37,7 +36,7 @@ import { CAMPAIGNS_PATH, copyCampaignHref, editCampaignHref, serverHref } from "
 import { usePolling } from "@/lib/usePolling";
 import { UUID } from "@/lib/uuid";
 
-import { CampaignStateLabel, ServerStatusLabel, waveText } from "./CampaignList";
+import { CampaignStateLabel, ServerStatusLabel, StartMajor, waveText } from "./CampaignList";
 import own from "./Campaigns.module.css";
 import { REFRESH_MS } from "./FleetOverview";
 import { Breadcrumb } from "./ui/Breadcrumb";
@@ -279,15 +278,10 @@ function Actions({ campaign, onChange }: { campaign: CampaignDetail; onChange: (
     <div className={own.actions}>
       {/* A major upgrade starts after a confirmation naming the releases and the servers (ADR-0182). */}
       {campaign.major_upgrade && canAct("start", campaign.state) && (
-        <InlineConfirm
-          trigger={actionLabel("start")}
-          title={majorConfirmText(campaign.major_upgrade, campaign.progress.total)}
-          consequence={t("campaigns.major.confirmNote")}
-          confirmLabel={actionLabel("start")}
-          triggerVariant="k"
-          confirmVariant="k"
-          onConfirm={async () => onChange(await api.campaignAction(campaign.id, "start"))}
-          describeError={(e) => t("campaigns.failed", { action: actionLabel("start"), error: describeError(e) })}
+        <StartMajor
+          campaign={campaign}
+          spec={campaign.major_upgrade}
+          onStart={async () => onChange(await api.campaignAction(campaign.id, "start"))}
         />
       )}
       {(["start", "pause", "resume"] as const)

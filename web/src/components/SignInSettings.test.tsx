@@ -6,6 +6,7 @@ import type { IdentityProvider, IdentityProviderList } from "@/lib/api";
 import { As, customerAdmin, me, single } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 
+import { sentBody } from "./sentBodies";
 import { SignInSettingsPage } from "./SignInSettings";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
@@ -46,11 +47,6 @@ const page = (user = globalAdmin) =>
       <SignInSettingsPage />
     </As>,
   );
-
-const sent = (fetchMock: ReturnType<typeof stubFetch>, key: string) => {
-  const call = fetchMock.mock.calls.find(([url, init]) => `${init?.method ?? "GET"} ${String(url)}` === key);
-  return JSON.parse(String(call?.[1]?.body));
-};
 
 describe("SignInSettingsPage", () => {
   beforeEach(() => vi.unstubAllGlobals());
@@ -93,7 +89,7 @@ describe("SignInSettingsPage", () => {
     expect(await within(form).findByText("https://id.example.com/realms/acme answered with 2 signing keys.")).toBeInTheDocument();
     expect(turnOn).toBeEnabled();
     await user.click(turnOn);
-    await vi.waitFor(() => expect(sent(fetchMock, "POST /api/identity-providers")).toMatchObject({
+    await vi.waitFor(() => expect(sentBody(fetchMock, "POST /api/identity-providers")).toMatchObject({
       name: "Keycloak",
       enabled: true,
       secret: "s3cret",
@@ -135,13 +131,48 @@ describe("SignInSettingsPage", () => {
     await user.type(fields[1]!, "helpdesk");
     await user.click(within(groups).getByRole("button", { name: "Save groups" }));
     await vi.waitFor(() =>
-      expect(sent(fetchMock, "PUT /api/identity-providers/p1/groups")).toEqual({
+      expect(sentBody(fetchMock, "PUT /api/identity-providers/p1/groups")).toEqual({
         mappings: [
           { group: "mf-admins", role: "administrator", customer_id: null, site_id: null },
           { group: "helpdesk", role: "viewer", customer_id: null, site_id: null },
         ],
       }),
     );
+  });
+
+  it("forgets the test person's password once a directory is saved", async () => {
+    const directory: IdentityProvider = {
+      ...keycloak,
+      id: "p2",
+      kind: "ldap",
+      name: "Directory",
+      settings: {
+        kind: "ldap",
+        url: "ldaps://ldap.example.com",
+        starttls: false,
+        ca_pem: null,
+        bind_dn: "cn=monitorflow,dc=example,dc=com",
+        user_base_dn: "ou=people,dc=example,dc=com",
+        group_base_dn: null,
+        nested_groups: true,
+        user_filter: "(uid={username})",
+        group_filter: "(member={dn})",
+        group_name_attribute: "cn",
+      },
+    };
+    const fetchMock = stubFetch({ [LIST]: list([directory]), "PUT /api/identity-providers/p2": { status: 200, body: directory } });
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const person = within(screen.getByRole("group", { name: "Try a person (optional)" }));
+    await user.type(person.getByLabelText("Username"), "alice");
+    await user.type(person.getByLabelText("Password"), "her-password");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(sentBody(fetchMock, "PUT /api/identity-providers/p2")).toMatchObject({ name: "Directory" }));
+    await vi.waitFor(() => expect(person.getByLabelText("Password")).toHaveValue(""));
+    expect(person.getByLabelText("Username")).toHaveValue("alice");
+    // The form and the groups editor below it are one each, not drawn twice.
+    expect(screen.getAllByRole("group", { name: "Try a person (optional)" })).toHaveLength(1);
   });
 
   it("sets the encryption from a directory's address and never offers plain LDAP", async () => {

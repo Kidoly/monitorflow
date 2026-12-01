@@ -21,7 +21,7 @@ import admin from "./AdminPages.module.css";
 import styles from "./DetailPages.module.css";
 
 /** "VM 101" or "container 104". */
-export function guestName(kind: GuestKind, vmid: number): string {
+function guestName(kind: GuestKind, vmid: number): string {
   return t(kind === "lxc" ? "rollback.container" : "rollback.vm", { id: String(vmid) });
 }
 
@@ -194,7 +194,8 @@ function Candidates({
   );
 }
 
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** `text` with a capital first letter. */
+export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The server's Proxmox guest, loaded for administrators of its customer. */
 export function useProxmox(serverId: string, enabled: boolean) {

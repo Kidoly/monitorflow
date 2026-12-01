@@ -8,6 +8,7 @@ import { EVENT_GROUPS } from "@/lib/integrations";
 import { As, customerAdmin, me, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 
+import { sentBody } from "./sentBodies";
 import { IntegrationsPage } from "./IntegrationsAdmin";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
@@ -87,17 +88,6 @@ describe("in French", () => {
   });
 });
 
-function sent(
-  fetchMock: ReturnType<typeof stubFetch>,
-  method: string,
-  url: string,
-) {
-  const call = fetchMock.mock.calls.find(
-    ([u, init]) => u === url && init?.method === method,
-  );
-  return JSON.parse(String(call?.[1]?.body));
-}
-
 describe("IntegrationsPage", () => {
   beforeEach(() => vi.unstubAllGlobals());
 
@@ -146,7 +136,7 @@ describe("IntegrationsPage", () => {
 
     expect(await screen.findByDisplayValue("mfwh_abc")).toBeInTheDocument();
     expect(screen.getByText(/it is not shown again/)).toBeInTheDocument();
-    expect(sent(fetchMock, "POST", ENDPOINTS)).toEqual({
+    expect(sentBody(fetchMock, `POST ${ENDPOINTS}`)).toEqual({
       name: "Ticketing",
       url: "https://psa.example/hooks/monitorflow",
       events: EVENTS.filter((e) => e !== "incident.acknowledged"),
@@ -187,7 +177,7 @@ describe("IntegrationsPage", () => {
     );
     await user.click(screen.getByRole("button", { name: "Save" }));
     // The same URL keeps a global administrator's private address choice.
-    expect(sent(fetchMock, "PUT", `${ENDPOINTS}/i1`)).toMatchObject({
+    expect(sentBody(fetchMock, `PUT ${ENDPOINTS}/i1`)).toMatchObject({
       url: "",
       allow_private: true,
     });
@@ -263,7 +253,7 @@ describe("IntegrationsPage", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/3 waiting/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Turn on" }));
-    expect(sent(fetchMock, "POST", `${ENDPOINTS}/i1/state`)).toEqual({
+    expect(sentBody(fetchMock, `POST ${ENDPOINTS}/i1/state`)).toEqual({
       state: "on",
     });
   });
@@ -312,7 +302,7 @@ describe("IntegrationsPage", () => {
     expect(
       await screen.findByText(/1 event will be sent again, with the same IDs/),
     ).toBeInTheDocument();
-    expect(sent(fetchMock, "POST", `${ENDPOINTS}/i1/replay`)).toEqual({
+    expect(sentBody(fetchMock, `POST ${ENDPOINTS}/i1/replay`)).toEqual({
       event_id: "e7",
     });
   });

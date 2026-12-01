@@ -18,7 +18,7 @@ export type MapSelection =
   | { kind: "link"; id: string };
 
 /** Radius of a node, in the map's units. */
-export const NODE_RADIUS = 22;
+const NODE_RADIUS = 22;
 const LABEL_SIZES = { small: 14, medium: 20, large: 30 } as const;
 /** Zoom limits, as a share of the map's own size. */
 const MIN_SPAN = 120;
@@ -30,7 +30,7 @@ type Drag =
   | { kind: "zone"; id: string; offset: Point; box: Box; resize: boolean; moved: boolean }
   | { kind: "label"; id: string; offset: Point; at: Point; moved: boolean };
 
-export interface MapCanvasProps {
+interface MapCanvasProps {
   live: MapLive;
   /** The background image's address: a URL or a data URL. */
   background?: string | null;

@@ -688,4 +688,10 @@ describe("TokensAdmin", () => {
       `upstream_url = "https://mf.example:7443"\nenroll_url = "https://mf.example:7445"\nenrollment_token = "${SECRET}"`,
     );
   });
+
+  it("keeps a quote or a line break of an address inside its string", () => {
+    const snippet = configSnippet({ ...created, upstream_url: 'https://mf.example:7443"\nstate_dir = "/tmp/x' });
+    expect(snippet.split("\n")).toHaveLength(3);
+    expect(snippet).toContain('upstream_url = "https://mf.example:7443\\"\\nstate_dir = \\"/tmp/x"');
+  });
 });

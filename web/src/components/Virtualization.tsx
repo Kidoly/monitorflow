@@ -117,7 +117,7 @@ function alarms(o: VirtualObject): string | null {
 }
 
 /** How a virtual machine was tied to its server, in words. */
-export function matchedBy(o: VirtualObject): string {
+function matchedBy(o: VirtualObject): string {
   return o.matched_by ? t(`virtualization.match.${o.matched_by}`) : "";
 }
 

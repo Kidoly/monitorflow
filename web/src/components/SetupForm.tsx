@@ -6,12 +6,13 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { SetupHint } from "@/components/SetupHint";
 import { Button } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/PageState";
-import { Logo } from "@/components/ui/Logo";
 import { t } from "@/i18n";
 import { ApiError, LOGIN_PATH, api, describeError, isAbortError } from "@/lib/api";
 
+import { sentence } from "./apiMessage";
 import { takeFragmentSecret } from "./fragmentSecret";
 import { NewPasswordFields } from "./NewPasswordFields";
+import { AuthPage } from "./LoginForm";
 import styles from "./LoginForm.module.css";
 
 type Failure = { kind: "link" } | { kind: "mismatch" } | { kind: "other"; message: string };
@@ -65,7 +66,7 @@ export function SetupForm() {
         e instanceof ApiError && e.status === 410
           ? { kind: "link" }
           : e instanceof ApiError && e.status === 400
-            ? { kind: "other", message: `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.` }
+            ? { kind: "other", message: sentence(e.message) }
             : { kind: "other", message: describeError(e) },
       );
       setPending(false);
@@ -75,64 +76,58 @@ export function SetupForm() {
   const noLink = token === "" || failure?.kind === "link";
 
   return (
-    <div className={styles.page}>
-      <main id="main" className={styles.main}>
-        <h1 className={styles.brand}>
-          <Logo size={32} />
-          MonitorFlow
-        </h1>
-        {!ready ? null : noLink ? (
-          <div className={styles.box}>
-            <h2 className={styles.title}>{t("auth.setup.linkNeeded")}</h2>
-            <Banner tone="warn">
-              {token === "" ? (
-                <strong>{t("auth.setup.noLink")}</strong>
-              ) : (
-                <>
-                  <strong>{t("auth.setup.linkInvalid")}</strong> {t("auth.setup.linkInvalidText")}
-                </>
-              )}
-            </Banner>
-            <SetupHint />
-          </div>
-        ) : (
-          <form className={styles.box} onSubmit={onSubmit} aria-labelledby="setup-title">
-            <h2 id="setup-title" className={styles.title}>
-              {t("auth.setup.title")}
-            </h2>
-            <p className={styles.text}>{t("auth.setup.text")}</p>
-            {failure?.kind === "mismatch" && (
-              <Banner tone="bad">
-                <strong>{t("auth.mismatch.title")}</strong> {t("auth.mismatch.text")}
-              </Banner>
+    <AuthPage>
+      {!ready ? null : noLink ? (
+        <div className={styles.box}>
+          <h2 className={styles.title}>{t("auth.setup.linkNeeded")}</h2>
+          <Banner tone="warn">
+            {token === "" ? (
+              <strong>{t("auth.setup.noLink")}</strong>
+            ) : (
+              <>
+                <strong>{t("auth.setup.linkInvalid")}</strong> {t("auth.setup.linkInvalidText")}
+              </>
             )}
-            {failure?.kind === "other" && <Banner tone="bad">{failure.message}</Banner>}
-            <label className={styles.label}>
-              {t("auth.username")}
-              <input
-                className={styles.input}
-                name="username"
-                autoComplete="username"
-                autoCapitalize="none"
-                spellCheck={false}
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-            </label>
-            <NewPasswordFields
-              password={password}
-              confirm={confirm}
-              mismatch={failure?.kind === "mismatch"}
-              onPassword={setPassword}
-              onConfirm={setConfirm}
+          </Banner>
+          <SetupHint />
+        </div>
+      ) : (
+        <form className={styles.box} onSubmit={onSubmit} aria-labelledby="setup-title">
+          <h2 id="setup-title" className={styles.title}>
+            {t("auth.setup.title")}
+          </h2>
+          <p className={styles.text}>{t("auth.setup.text")}</p>
+          {failure?.kind === "mismatch" && (
+            <Banner tone="bad">
+              <strong>{t("auth.mismatch.title")}</strong> {t("auth.mismatch.text")}
+            </Banner>
+          )}
+          {failure?.kind === "other" && <Banner tone="bad">{failure.message}</Banner>}
+          <label className={styles.label}>
+            {t("auth.username")}
+            <input
+              className={styles.input}
+              name="username"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
             />
-            <Button className={styles.submit} variant="k" size="large" type="submit" disabled={pending}>
-              {pending ? t("auth.setup.creating") : t("auth.setup.create")}
-            </Button>
-          </form>
-        )}
-      </main>
-    </div>
+          </label>
+          <NewPasswordFields
+            password={password}
+            confirm={confirm}
+            mismatch={failure?.kind === "mismatch"}
+            onPassword={setPassword}
+            onConfirm={setConfirm}
+          />
+          <Button className={styles.submit} variant="k" size="large" type="submit" disabled={pending}>
+            {pending ? t("auth.setup.creating") : t("auth.setup.create")}
+          </Button>
+        </form>
+      )}
+    </AuthPage>
   );
 }

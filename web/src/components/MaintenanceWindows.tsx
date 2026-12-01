@@ -33,7 +33,7 @@ import admin from "./AdminPages.module.css";
 import styles from "./Silences.module.css";
 
 /** Where a form starts: a site, and the servers of a server page. */
-export interface WindowPlace {
+interface WindowPlace {
   siteId: string;
   serverIds: string[];
 }

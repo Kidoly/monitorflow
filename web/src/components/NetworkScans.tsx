@@ -49,7 +49,7 @@ export function useScannableSites(): Site[] | null {
 }
 
 /** What the form checks before sending; `null` when nothing is wrong. */
-export function formProblems(name: string, targets: string, ports: string): Record<string, string> {
+function formProblems(name: string, targets: string, ports: string): Record<string, string> {
   const problems: Record<string, string> = {};
   if (name.trim() === "") problems.name = t("discovery.error.name");
   const entries = splitTargets(targets);

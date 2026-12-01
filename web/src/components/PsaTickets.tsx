@@ -20,10 +20,11 @@ import styles from "./AdminPages.module.css";
 import { psaError } from "./PsaSiteLinks";
 import { Button, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
-import { EmptyState, ErrorState, LoadingBlock } from "./ui/PageState";
+import { EmptyState } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
 import type { Tone } from "./ui/tone";
+import { LoadState } from "./LoadState";
 
 const TICKET_TONES: Record<PsaTicket["state"], Tone> = {
   creating: "info",
@@ -294,11 +295,7 @@ function RecentTickets() {
   const fetcher = useCallback((signal: AbortSignal) => api.psaTickets(signal), []);
   const { data, error, refresh } = usePolledData(fetcher);
   if (!data) {
-    return error ? (
-      <ErrorState what={t("psa.tickets.what")} error={psaError(error)} onRetry={refresh} />
-    ) : (
-      <LoadingBlock />
-    );
+    return <LoadState what={t("psa.tickets.what")} error={error} onRetry={refresh} describe={psaError} />;
   }
   if (data.tickets.length === 0) return <EmptyState>{t("psa.tickets.none")}</EmptyState>;
   const now = new Date();

@@ -10,6 +10,7 @@ import { As, customerAdmin, me } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 import { router, setUrl } from "@/test/navigation";
 
+import { sentBodies } from "./sentBodies";
 import { DashboardPanel, emptyReason, seriesLabel } from "./DashboardPanel";
 import { DashboardView, DashboardsPage } from "./Dashboards";
 import { PanelForm } from "./PanelForm";
@@ -76,11 +77,7 @@ function server(id: string, hostname: string, siteId = "site-1"): Server {
   };
 }
 
-const bodyOf = (fetchMock: ReturnType<typeof stubFetch>, key: string) => {
-  const [method, path] = key.split(" ");
-  const call = fetchMock.mock.calls.filter((c) => String(c[0]) === path && (c[1]?.method ?? "GET") === method).pop();
-  return JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
-};
+const bodyOf = (fetchMock: ReturnType<typeof stubFetch>, key: string) => sentBodies(fetchMock, key).at(-1);
 
 beforeEach(() => router.push.mockClear());
 afterEach(() => vi.unstubAllGlobals());

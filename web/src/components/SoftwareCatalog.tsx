@@ -45,7 +45,7 @@ const PROPERTY_VALUE = /^[ -!#-:<-~]{0,256}$/;
 const MAX_PROPERTIES = 32;
 
 /** `NAME=value; NAME2=value` as properties; null when a part is not `NAME=value`. */
-export function parseProperties(text: string): MsiProperty[] | null {
+function parseProperties(text: string): MsiProperty[] | null {
   const properties: MsiProperty[] = [];
   for (const part of text.split(";")) {
     if (!part.trim()) continue;
@@ -57,7 +57,7 @@ export function parseProperties(text: string): MsiProperty[] | null {
 }
 
 /** Properties as the field shows them. */
-export const formatProperties = (properties: MsiProperty[]) => properties.map((p) => `${p.name}=${p.value}`).join("; ");
+const formatProperties = (properties: MsiProperty[]) => properties.map((p) => `${p.name}=${p.value}`).join("; ");
 
 /** The value of the customer select for an entry shared by every customer. */
 const SHARED = "";
@@ -92,7 +92,7 @@ const emptyDraft = (customerId: string): Draft => ({
 });
 
 /** The request for `draft`, trimmed. */
-export function softwareRequest(draft: Draft): SoftwareRequest {
+function softwareRequest(draft: Draft): SoftwareRequest {
   const common = {
     customer_id: draft.customerId || null,
     name: draft.name.trim(),
@@ -114,7 +114,7 @@ export function softwareRequest(draft: Draft): SoftwareRequest {
 }
 
 /** The errors the API would answer for `request`; empty when it looks valid. */
-export function checkSoftware(request: SoftwareRequest): string[] {
+function checkSoftware(request: SoftwareRequest): string[] {
   const errors: string[] = [];
   const name = [...request.name].length;
   if (name < 1 || name > MAX_NAME) errors.push(t("campaigns.software.check.name"));

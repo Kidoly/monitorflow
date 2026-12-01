@@ -42,6 +42,7 @@ import { Switch } from "@/components/ui/Switch";
 
 import { MapCanvas, type MapSelection, useBackground } from "./MapCanvas";
 import styles from "./Maps.module.css";
+import { LoadState } from "./LoadState";
 
 const SOURCES: (keyof MapSources)[] = ["relays", "dependencies", "neighbors", "discovered"];
 
@@ -595,11 +596,7 @@ export function NetworkMapView() {
         <div className={styles.stage} ref={stage}>
           <div className={styles.main}>
             {!shown ? (
-              error ? (
-                <ErrorState what={t("maps.title")} error={describeError(error)} onRetry={refresh} />
-              ) : (
-                <LoadingBlock />
-              )
+              <LoadState what={t("maps.title")} error={error} onRetry={refresh} />
             ) : (
               <MapCanvas
                 live={shown}

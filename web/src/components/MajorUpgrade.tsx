@@ -63,7 +63,7 @@ function CheckLine({ check }: { check: MajorUpgradeCheck }) {
 }
 
 /** Every check of a server, failed ones first. */
-export function CheckList({ checks }: { checks: MajorUpgradeCheck[] }) {
+function CheckList({ checks }: { checks: MajorUpgradeCheck[] }) {
   const order = { failed: 0, warning: 1, ok: 2 };
   const sorted = [...checks].sort((a, b) => order[a.state] - order[b.state]);
   return (

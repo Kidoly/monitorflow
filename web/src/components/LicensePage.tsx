@@ -24,9 +24,10 @@ import own from "./License.module.css";
 import { Button } from "./ui/Button";
 import { FactsBox } from "./ui/FactsBox";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader } from "./ui/PageState";
+import { Banner, NoPermission, PageHeader } from "./ui/PageState";
 import { missingText } from "./ui/Missing";
 import { Label } from "./ui/StatusLabel";
+import { LoadState } from "./LoadState";
 
 /** `/settings/license/`: global administrators only, like the API (ADR-0100, ADR-0147). */
 export function LicensePage() {
@@ -48,7 +49,7 @@ function LicenseAdmin() {
     return (
       <div className={styles.page}>
         {header}
-        {error ? <ErrorState what={t("license.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
+        <LoadState what={t("license.what")} error={error} onRetry={refresh} />
       </div>
     );
   }

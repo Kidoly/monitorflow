@@ -6,7 +6,6 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/PageState";
-import { Logo } from "@/components/ui/Logo";
 import { rich, t } from "@/i18n";
 import {
   ApiError,
@@ -16,8 +15,10 @@ import {
   describeError,
 } from "@/lib/api";
 
+import { sentence } from "./apiMessage";
 import { takeFragmentSecret } from "./fragmentSecret";
 import { NewPasswordFields } from "./NewPasswordFields";
+import { AuthPage } from "./LoginForm";
 import styles from "./LoginForm.module.css";
 
 type Failure = { kind: "mismatch" } | { kind: "other"; message: string };
@@ -78,7 +79,7 @@ export function WelcomeForm() {
           kind: "other",
           message:
             e instanceof ApiError && e.status === 400
-              ? `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.`
+              ? sentence(e.message)
               : describeError(e),
         });
       }
@@ -87,57 +88,51 @@ export function WelcomeForm() {
   }
 
   return (
-    <div className={styles.page}>
-      <main id="main" className={styles.main}>
-        <h1 className={styles.brand}>
-          <Logo size={32} />
-          MonitorFlow
-        </h1>
-        {owner === null ? (
-          <div className={styles.box}>
-            <h2 className={styles.title}>{t("auth.welcome.invalidTitle")}</h2>
-            <Banner tone="warn">
-              <strong>{t("auth.welcome.invalid")}</strong> {t("auth.welcome.invalidText")}
-            </Banner>
+    <AuthPage>
+      {owner === null ? (
+        <div className={styles.box}>
+          <h2 className={styles.title}>{t("auth.welcome.invalidTitle")}</h2>
+          <Banner tone="warn">
+            <strong>{t("auth.welcome.invalid")}</strong> {t("auth.welcome.invalidText")}
+          </Banner>
+          <p className={styles.text}>
+            {rich("auth.welcome.askNew", {
+              signIn: <Link href={LOGIN_PATH}>{t("auth.welcome.signIn")}</Link>,
+            })}
+          </p>
+        </div>
+      ) : owner === undefined && !failure ? null : (
+        <form className={styles.box} onSubmit={onSubmit} aria-labelledby="welcome-title">
+          <h2 id="welcome-title" className={styles.title}>
+            {owner?.invited === false ? t("auth.welcome.newPassword") : t("auth.welcome.title")}
+          </h2>
+          {owner && (
             <p className={styles.text}>
-              {rich("auth.welcome.askNew", {
-                signIn: <Link href={LOGIN_PATH}>{t("auth.welcome.signIn")}</Link>,
+              {rich(owner.invited ? "auth.welcome.invited" : "auth.welcome.reset", {
+                username: <strong>{owner.username}</strong>,
               })}
             </p>
-          </div>
-        ) : owner === undefined && !failure ? null : (
-          <form className={styles.box} onSubmit={onSubmit} aria-labelledby="welcome-title">
-            <h2 id="welcome-title" className={styles.title}>
-              {owner?.invited === false ? t("auth.welcome.newPassword") : t("auth.welcome.title")}
-            </h2>
-            {owner && (
-              <p className={styles.text}>
-                {rich(owner.invited ? "auth.welcome.invited" : "auth.welcome.reset", {
-                  username: <strong>{owner.username}</strong>,
-                })}
-              </p>
-            )}
-            {failure?.kind === "mismatch" && (
-              <Banner tone="bad">
-                <strong>{t("auth.mismatch.title")}</strong> {t("auth.mismatch.text")}
-              </Banner>
-            )}
-            {failure?.kind === "other" && <Banner tone="bad">{failure.message}</Banner>}
-            {/* Lets password managers save the username with the password. */}
-            <input type="hidden" name="username" autoComplete="username" value={owner?.username ?? ""} />
-            <NewPasswordFields
-              password={password}
-              confirm={confirm}
-              mismatch={failure?.kind === "mismatch"}
-              onPassword={setPassword}
-              onConfirm={setConfirm}
-            />
-            <Button className={styles.submit} variant="k" size="large" type="submit" disabled={pending}>
-              {pending ? t("auth.welcome.saving") : t("auth.welcome.save")}
-            </Button>
-          </form>
-        )}
-      </main>
-    </div>
+          )}
+          {failure?.kind === "mismatch" && (
+            <Banner tone="bad">
+              <strong>{t("auth.mismatch.title")}</strong> {t("auth.mismatch.text")}
+            </Banner>
+          )}
+          {failure?.kind === "other" && <Banner tone="bad">{failure.message}</Banner>}
+          {/* Lets password managers save the username with the password. */}
+          <input type="hidden" name="username" autoComplete="username" value={owner?.username ?? ""} />
+          <NewPasswordFields
+            password={password}
+            confirm={confirm}
+            mismatch={failure?.kind === "mismatch"}
+            onPassword={setPassword}
+            onConfirm={setConfirm}
+          />
+          <Button className={styles.submit} variant="k" size="large" type="submit" disabled={pending}>
+            {pending ? t("auth.welcome.saving") : t("auth.welcome.save")}
+          </Button>
+        </form>
+      )}
+    </AuthPage>
   );
 }

@@ -49,6 +49,7 @@ import { Banner, EmptyState, ErrorState, PageHeader, RefreshLine, StaleBanner } 
 import { Label } from "@/components/ui/StatusLabel";
 
 import admin from "./AdminPages.module.css";
+import { loadPlaces, urlHost } from "./adminParts";
 import { FollowUpSection } from "./FollowUp";
 import { CHAT, chatHelp } from "./NotificationsAdmin";
 import styles from "./OnCall.module.css";
@@ -78,7 +79,7 @@ function ContactSection() {
     ? [
         data.email,
         data.kind &&
-          (data.kind === "webhook" ? t("onCall.contact.webhookTo", { host: hostOf(data.settings?.url) }) : CHAT[data.kind].name),
+          (data.kind === "webhook" ? t("onCall.contact.webhookTo", { host: urlHost(data.settings?.url) }) : CHAT[data.kind].name),
       ].filter((way): way is string => Boolean(way))
     : [];
   const described = ways.length === 2 ? t("onCall.contact.both", { first: ways[0]!, second: ways[1]! }) : (ways[0] ?? "");
@@ -173,7 +174,7 @@ function ContactSection() {
                 <input
                   className={fieldClass}
                   type={also === "webhook" ? "url" : "password"}
-                  autoComplete="off"
+                  autoComplete={also === "webhook" ? "off" : "new-password"}
                   value={url}
                   placeholder={savedChat ? t("onCall.contact.savedUrl") : also === "webhook" ? "https://…" : CHAT[also].placeholder}
                   onChange={(e) => setUrl(e.target.value)}
@@ -218,14 +219,6 @@ function ContactSection() {
       </div>
     </section>
   );
-}
-
-function hostOf(url: string | undefined): string {
-  try {
-    return new URL(url ?? "").host;
-  } catch {
-    return url ?? "";
-  }
 }
 
 /** "Someone else covers": a person and a period, prefilled with a turn. */
@@ -329,11 +322,6 @@ function CoverForm({
       </div>
     </form>
   );
-}
-
-async function loadPlaces(signal: AbortSignal) {
-  const [{ customers }, { sites }] = await Promise.all([api.customers(signal), api.sites(signal)]);
-  return { customers, sites };
 }
 
 /** Creating or editing a schedule: what it covers, who, in which order, and when hand-offs happen. */

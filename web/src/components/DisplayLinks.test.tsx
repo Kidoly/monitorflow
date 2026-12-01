@@ -97,5 +97,8 @@ describe("DisplayLinks", () => {
     });
     expect(await screen.findByDisplayValue("https://mf.example/display/#abc")).toBeInTheDocument();
     expect(screen.getByText(/It is shown only now/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(document.body.textContent).not.toContain("#abc");
+    expect(screen.queryByDisplayValue("https://mf.example/display/#abc")).not.toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 
 import { t } from "@/i18n";
 import {
@@ -15,6 +15,7 @@ import {
 import { Button, fieldClass } from "@/components/ui/Button";
 
 import styles from "./AdminPages.module.css";
+import { CredentialsForm } from "./CredentialsForm";
 
 /** What the form holds; regions as typed. */
 export interface CloudForm {
@@ -267,42 +268,21 @@ export function EditCloud({
   onSaved: () => void;
 }) {
   const [value, setValue] = useState<CloudForm>(stored ? cloudForm(stored) : NEW_CLOUD);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const keep = stored !== null;
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const found = cloudProblem(value, keep);
-    if (found) return setProblem(found);
-    setBusy(true);
-    setProblem(null);
-    try {
-      await api.setDeviceCloud(server.id, cloudRequest(value));
-      onSaved();
-    } catch (e) {
-      setProblem(t("cloud.failed", { error: describeError(e) }));
-      setBusy(false);
-    }
-  }
-
   return (
-    <form className={styles.panel} onSubmit={(e) => void submit(e)} aria-label={t("cloud.title")} noValidate>
+    <CredentialsForm
+      label={t("cloud.title")}
+      problem={() => cloudProblem(value, keep)}
+      save={() => api.setDeviceCloud(server.id, cloudRequest(value))}
+      failed={(error) => t("cloud.failed", { error })}
+      saveLabel={t("cloud.save")}
+      savingLabel={t("cloud.saving")}
+      cancelLabel={t("cloud.cancel")}
+      onClose={onClose}
+      onSaved={onSaved}
+    >
       <CloudFields value={value} onChange={setValue} keep={keep} />
       {value.secret && <CloudTest siteId={server.site_id} value={value} />}
-      {problem && (
-        <p className={styles.formError} role="alert">
-          {problem}
-        </p>
-      )}
-      <div className={styles.formFoot}>
-        <Button variant="k" type="submit" disabled={busy}>
-          {busy ? t("cloud.saving") : t("cloud.save")}
-        </Button>
-        <Button onClick={onClose} disabled={busy}>
-          {t("cloud.cancel")}
-        </Button>
-      </div>
-    </form>
+    </CredentialsForm>
   );
 }

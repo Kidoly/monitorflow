@@ -21,8 +21,9 @@ import styles from "./AdminPages.module.css";
 import { Button, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, EmptyState, ErrorState, LoadingBlock, NoPermission, PageHeader } from "./ui/PageState";
+import { Banner, EmptyState, ErrorState, NoPermission, PageHeader } from "./ui/PageState";
 import { Label } from "./ui/StatusLabel";
+import { LoadState, isForbidden } from "./LoadState";
 
 const GUIDE = "https://github.com/Kidoly/monitorflow/blob/main/docs/plugins.md";
 
@@ -97,19 +98,11 @@ function Plugins() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const header = <PageHeader title={t("plugins.title")} meta={t("plugins.meta")} />;
-  if (error instanceof ApiError && error.status === 403) {
+  if (!data || isForbidden(error)) {
     return (
       <div className={styles.page}>
         {header}
-        <NoPermission title={t("plugins.needAdmin")} />
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className={styles.page}>
-        {header}
-        {error ? <ErrorState what={t("plugins.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
+        <LoadState what={t("plugins.what")} error={error} onRetry={refresh} forbidden={t("plugins.needAdmin")} />
       </div>
     );
   }
