@@ -123,10 +123,16 @@ async fn pass(shared: &Shared, incident: &Incident) -> Result<Pass, DriveError> 
         Next::Run {
             command,
             by_system,
+            approved,
             snapshot_done,
         } => {
             let step = progress.commands_queued + 1;
-            run(shared, incident, &command, by_system, snapshot_done, step).await
+            let approval = Approval {
+                by_system,
+                approved,
+                snapshot_done,
+            };
+            run(shared, incident, &command, approval, step).await
         }
         Next::Wait {
             command_id,
@@ -399,16 +405,28 @@ async fn route(
     Ok(pass)
 }
 
+/// Who approved a command about to run, and how far its run went.
+struct Approval {
+    by_system: bool,
+    /// The highest tier a user's approval covers, when it says.
+    approved: Option<Tier>,
+    snapshot_done: bool,
+}
+
 /// Runs the snapshot hook for a change, then queues the exact approved
 /// command with its event.
 async fn run(
     shared: &Shared,
     incident: &Incident,
     command: &str,
-    by_system: bool,
-    snapshot_done: bool,
+    approval: Approval,
     step: u32,
 ) -> Result<Pass, DriveError> {
+    let Approval {
+        by_system,
+        approved,
+        snapshot_done,
+    } = approval;
     // The rules again, on exactly what is about to run: an edited command
     // is still refused when forbidden, and a system approval needs a tier
     // that runs without one.
@@ -430,7 +448,10 @@ async fn run(
         let reason = CloseReason::ApprovedForbidden(decision.reason);
         return finish(shared, incident, IncidentState::Escalated, reason).await;
     }
-    if by_system && !automatic(shared, incident, &decision).await? {
+    // A person approved it at most at `approved`: rules changed since
+    // may rate it above what their role lets them approve.
+    let above = approved.is_some_and(|approved| decision.tier > approved);
+    if above || (by_system && !automatic(shared, incident, &decision).await?) {
         let reason = CloseReason::NeedsApproval(decision.reason);
         return finish(shared, incident, IncidentState::Escalated, reason).await;
     }

@@ -30,7 +30,7 @@ use super::commands::{parameters, CommandDetail};
 use super::package_sources::{SiteChange, Skipped};
 use super::sensors::{body, parse_id};
 use super::{ApiError, ApiState, Role};
-use crate::commands::{CommandStore, NewCommand, State as CommandState};
+use crate::commands::{CommandRow, CommandStore, NewCommand, State as CommandState};
 
 /// How long an "on" may still start: a server back days later must not
 /// turn on by surprise.
@@ -125,7 +125,10 @@ pub fn not_allowed(os_family: &str) -> &'static str {
 /// The site `site` once `user` administers it: its own administrators,
 /// its customer's, or everything's, who approve high-impact commands there
 /// (ADR-0043). 404 for a site the user cannot see, 403 for one it reads.
-fn authorize_site_admin(user: &CurrentUser, site: Option<Uuid>) -> Result<Uuid, ApiError> {
+pub(super) fn authorize_site_admin(
+    user: &CurrentUser,
+    site: Option<Uuid>,
+) -> Result<Uuid, ApiError> {
     let site = authorize(user, site, false)?;
     if !user.sites_with(Role::Administrator).contains(site) {
         return Err(ApiError::Forbidden);
@@ -257,15 +260,6 @@ async fn queue(
     host: &Host,
     on: bool,
 ) -> Result<CommandDetail, ApiError> {
-    sqlx::query(
-        "UPDATE commands SET state = 'cancelled', finished_at = now(),
-                error = 'replaced by a newer request'
-         WHERE server_id = $1 AND kind = $2 AND state = 'queued'",
-    )
-    .bind(host.id)
-    .bind(command::AI_COMMANDS)
-    .execute(&mut *tx)
-    .await?;
     let new = NewCommand {
         server_id: host.id,
         kind: command::AI_COMMANDS.to_owned(),
@@ -274,23 +268,13 @@ async fn queue(
         requested_by: Some(user.id),
         campaign_id: None,
     };
-    let row = CommandStore::enqueue_in(&mut *tx, &new).await?;
-    let actor = user.id.to_string();
-    audit::record(
-        &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "server.ai_commands",
-            target: Some(("server", &host.id.to_string())),
-            details: json!({
-                "hostname": host.hostname,
-                "peer_id": host.peer_id,
-                "on": on,
-                "command_id": row.id,
-                "parameters": parameters(&row.kind, &row.payload),
-            }),
-        },
+    let row = replace_queued(
+        tx,
+        user,
+        &new,
+        (&host.hostname, &host.peer_id),
+        "server.ai_commands",
+        json!({ "on": on }),
     )
     .await?;
     sqlx::query(
@@ -315,24 +299,69 @@ async fn queue(
     Ok(row.into())
 }
 
-/// A row of `commands` for [`last_change`].
-#[derive(sqlx::FromRow)]
-struct ChangeRow {
-    id: Uuid,
-    payload: Vec<u8>,
-    state: CommandState,
-    username: Option<String>,
-    issued_at: DateTime<Utc>,
-    finished_at: Option<DateTime<Utc>>,
-    error: Option<String>,
+/// Queues `new` for its server in `tx`, cancelling the commands of its
+/// kind still queued there, so only the newest request counts, and audits
+/// it as `action` by `user`: `extra` with the server's `(hostname,
+/// peer_id)`, the command and its parameters.
+pub(super) async fn replace_queued(
+    tx: &mut PgConnection,
+    user: &CurrentUser,
+    new: &NewCommand,
+    (hostname, peer_id): (&str, &str),
+    action: &str,
+    mut extra: serde_json::Value,
+) -> Result<CommandRow, ApiError> {
+    sqlx::query(
+        "UPDATE commands SET state = 'cancelled', finished_at = now(),
+                error = 'replaced by a newer request'
+         WHERE server_id = $1 AND kind = $2 AND state = 'queued'",
+    )
+    .bind(new.server_id)
+    .bind(&new.kind)
+    .execute(&mut *tx)
+    .await?;
+    let row = CommandStore::enqueue_in(&mut *tx, new).await?;
+    if let Some(details) = extra.as_object_mut() {
+        details.insert("hostname".into(), json!(hostname));
+        details.insert("peer_id".into(), json!(peer_id));
+        details.insert("command_id".into(), json!(row.id));
+        details.insert("parameters".into(), parameters(&row.kind, &row.payload));
+    }
+    let actor = user.id.to_string();
+    audit::record(
+        &mut *tx,
+        Event {
+            actor_kind: "user",
+            actor_id: &actor,
+            action,
+            target: Some(("server", &new.server_id.to_string())),
+            details: extra,
+        },
+    )
+    .await?;
+    Ok(row)
 }
 
-/// The last `ai_commands` command of `server_id`, if any.
-pub(super) async fn last_change(
+/// The last command of `kind` of a server, for its page.
+#[derive(sqlx::FromRow)]
+pub(super) struct ChangeRow {
+    pub id: Uuid,
+    pub payload: Vec<u8>,
+    pub state: CommandState,
+    /// Who asked, `null` once the account is gone.
+    pub username: Option<String>,
+    pub issued_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub error: Option<String>,
+}
+
+/// The last command of `kind` of `server_id`, if any.
+pub(super) async fn last_of_kind(
     pool: &sqlx::PgPool,
     server_id: Uuid,
-) -> Result<Option<AiCommandsChange>, sqlx::Error> {
-    let row: Option<ChangeRow> = sqlx::query_as(
+    kind: &str,
+) -> Result<Option<ChangeRow>, sqlx::Error> {
+    sqlx::query_as(
         "SELECT c.id, c.payload, c.state, u.username, c.issued_at, c.finished_at, c.error
          FROM commands c LEFT JOIN users u ON u.id = c.requested_by
          WHERE c.server_id = $1 AND c.kind = $2
@@ -340,9 +369,17 @@ pub(super) async fn last_change(
          LIMIT 1",
     )
     .bind(server_id)
-    .bind(command::AI_COMMANDS)
+    .bind(kind)
     .fetch_optional(pool)
-    .await?;
+    .await
+}
+
+/// The last `ai_commands` command of `server_id`, if any.
+pub(super) async fn last_change(
+    pool: &sqlx::PgPool,
+    server_id: Uuid,
+) -> Result<Option<AiCommandsChange>, sqlx::Error> {
+    let row = last_of_kind(pool, server_id, command::AI_COMMANDS).await?;
     Ok(row.map(|row| AiCommandsChange {
         command_id: row.id,
         on: AiCommandsSwitch::decode(row.payload.as_slice()).is_ok_and(|p| p.on),

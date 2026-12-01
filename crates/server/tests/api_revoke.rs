@@ -2,16 +2,17 @@
 //! the CA's CRL, live streams and the audit log. Ignored without
 //! `DATABASE_URL`.
 
+mod api_support;
+
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::Utc;
 use monitorflow_common::config::TlsPaths;
-use monitorflow_common::redact::Secret;
 use monitorflow_common::tls::{Identity, PeerRole};
 use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users::{self, GrantScope};
+use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
 use monitorflow_server::ca::{CaOptions, CertificateAuthority, Serial};
 use monitorflow_server::crl::CrlPublisher;
@@ -24,8 +25,6 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use x509_parser::prelude::FromDer;
 use x509_parser::revocation_list::CertificateRevocationList;
-
-const PASSWORD: &str = "correct horse battery";
 
 macro_rules! db_tests {
     ($($item:item)*) => {
@@ -174,36 +173,7 @@ impl Harness {
     }
 
     async fn login(&self, name: &str, role: Role, scope: GrantScope) -> String {
-        users::create_user_with(
-            &self.pool,
-            name,
-            &Secret::new(PASSWORD),
-            role,
-            scope,
-            "test",
-        )
-        .await
-        .unwrap();
-        let state = ApiState::new(
-            self.pool.clone(),
-            self.registry.clone(),
-            ApiSettings::default(),
-        );
-        let body = json!({ "username": name, "password": PASSWORD }).to_string();
-        let request = Request::post("/api/auth/login")
-            .header(CSRF_HEADER, "1")
-            .header("content-type", "application/json")
-            .body(Body::from(body))
-            .unwrap();
-        let response = api::router(state).oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        response.headers()["set-cookie"]
-            .to_str()
-            .unwrap()
-            .split(';')
-            .next()
-            .unwrap()
-            .to_owned()
+        api_support::login(&self.pool, name, role, scope).await
     }
 
     fn revoked_in_crl(&self) -> Vec<Vec<u8>> {

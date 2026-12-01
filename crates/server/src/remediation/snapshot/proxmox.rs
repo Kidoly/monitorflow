@@ -36,6 +36,9 @@ use crate::api::audit::{self, Event};
 
 /// Longest UPID accepted from the API.
 const MAX_UPID: usize = 256;
+/// Largest answer read from Proxmox: the guests of a large cluster stay
+/// far below, and a bigger one is not waited for in memory.
+const MAX_RESPONSE: usize = 32 << 20;
 
 /// Timeouts of one cluster's client.
 #[derive(Debug, Clone)]
@@ -359,7 +362,7 @@ impl ProxmoxClient {
         let transport = |e: reqwest::Error| SnapshotError::Transport(e.without_url().to_string());
         let response = request.send().await.map_err(transport)?;
         let status = response.status();
-        let bytes = response.bytes().await.map_err(transport)?;
+        let bytes = bounded_body(response, MAX_RESPONSE).await?;
         let body: Option<Value> = serde_json::from_slice(&bytes).ok();
         if status == 401 || status == 403 {
             return Err(SnapshotError::Auth {
@@ -793,5 +796,39 @@ impl Snapshotter for ProxmoxSnapshotter {
         .await?;
         tracing::warn!(cluster = %vm.cluster, vmid = vm.vmid, %name, "rolled a server back to a snapshot");
         Ok(())
+    }
+}
+
+/// The body of `response`, refused once longer than `max` bytes.
+async fn bounded_body(
+    mut response: reqwest::Response,
+    max: usize,
+) -> Result<Vec<u8>, SnapshotError> {
+    let transport = |e: reqwest::Error| SnapshotError::Transport(e.without_url().to_string());
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(transport)? {
+        if bytes.len() + chunk.len() > max {
+            return Err(SnapshotError::Transport(format!(
+                "the answer is longer than {} MiB",
+                max >> 20
+            )));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod body_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn answers_longer_than_the_bound_are_refused() {
+        let answer = |n: usize| reqwest::Response::from(axum::http::Response::new(vec![b'x'; n]));
+        assert_eq!(bounded_body(answer(10), 10).await.unwrap().len(), 10);
+        assert!(matches!(
+            bounded_body(answer(11), 10).await,
+            Err(SnapshotError::Transport(_))
+        ));
     }
 }

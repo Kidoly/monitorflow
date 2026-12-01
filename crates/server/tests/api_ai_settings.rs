@@ -4,6 +4,8 @@
 //! audit, and the configuration's precedence. Ignored without
 //! `DATABASE_URL`.
 
+mod api_support;
+
 use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
@@ -11,9 +13,8 @@ use axum::extract::State;
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::{get, post};
 use axum::Router;
-use monitorflow_common::redact::Secret;
 use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users::{self, GrantScope};
+use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
 use monitorflow_server::grpc::Registry;
 use monitorflow_server::remediation::switch;
@@ -21,7 +22,6 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-const PASSWORD: &str = "correct horse battery";
 const AI: &str = "/api/settings/ai";
 const TEST: &str = "/api/settings/ai/test";
 const KEY: &str = "sk-ant-good-key-0123456789";
@@ -155,21 +155,7 @@ async fn call(
 }
 
 async fn login(pool: &PgPool, name: &str, role: Role, scope: GrantScope) -> String {
-    users::create_user_with(pool, name, &Secret::new(PASSWORD), role, scope, "test")
-        .await
-        .unwrap();
-    let body = json!({ "username": name, "password": PASSWORD });
-    let (status, _, cookie) = call(
-        pool,
-        ApiSettings::default(),
-        "POST",
-        "/api/auth/login",
-        None,
-        Some(body),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    cookie.unwrap()
+    api_support::login(pool, name, role, scope).await
 }
 
 async fn admin(pool: &PgPool) -> String {

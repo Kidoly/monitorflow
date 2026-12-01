@@ -4,23 +4,18 @@
 //! fired by events with their limits, and scripts the AI proposes.
 //! Ignored without `DATABASE_URL`.
 
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
+mod api_support;
+
+use axum::http::StatusCode;
 use monitorflow_common::proto::v1::RunScript;
-use monitorflow_common::redact::Secret;
-use monitorflow_server::api::auth::CSRF_HEADER;
-use monitorflow_server::api::users::{self, GrantScope};
-use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
-use monitorflow_server::grpc::Registry;
+use monitorflow_server::api::users::GrantScope;
+use monitorflow_server::api::Role;
 use monitorflow_server::remediation::risk::{RuleSet, Shell, Tier};
 use monitorflow_server::scripts::{ai, automation};
 use prost::Message;
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use tower::ServiceExt;
 use uuid::Uuid;
-
-const PASSWORD: &str = "correct horse battery";
 
 macro_rules! db_tests {
     ($($item:item)*) => {
@@ -89,61 +84,11 @@ impl Harness {
         cookie: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
-        let state = ApiState::new(
-            self.pool.clone(),
-            Registry::default(),
-            ApiSettings::default(),
-        );
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(CSRF_HEADER, "1")
-            .header("content-type", "application/json")
-            .header("cookie", cookie)
-            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-            .unwrap();
-        let response = api::router(state).oneshot(request).await.unwrap();
-        let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), 1 << 22)
-            .await
-            .unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        api_support::send(&self.pool, method, uri, cookie, body).await
     }
 
     async fn login(&self, name: &str, role: Role, scope: GrantScope) -> String {
-        users::create_user_with(
-            &self.pool,
-            name,
-            &Secret::new(PASSWORD),
-            role,
-            scope,
-            "test",
-        )
-        .await
-        .unwrap();
-        let state = ApiState::new(
-            self.pool.clone(),
-            Registry::default(),
-            ApiSettings::default(),
-        );
-        let body = json!({ "username": name, "password": PASSWORD }).to_string();
-        let request = Request::post("/api/auth/login")
-            .header(CSRF_HEADER, "1")
-            .header("content-type", "application/json")
-            .body(Body::from(body))
-            .unwrap();
-        let response = api::router(state).oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        response.headers()["set-cookie"]
-            .to_str()
-            .unwrap()
-            .split(';')
-            .next()
-            .unwrap()
-            .to_owned()
+        api_support::login(&self.pool, name, role, scope).await
     }
 
     fn script(&self, name: &str, body: &str, run_role: &str) -> Value {
@@ -333,6 +278,40 @@ db_tests! {
         assert_eq!(of["runs"][0]["can_cancel"], false);
         assert_eq!(h.audited("script.run").await, 4);
         assert_eq!(h.audited("script_run.approve").await, 1);
+    }
+
+    #[sqlx::test]
+    async fn a_run_rated_higher_since_its_approval_is_not_sent(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let admin = h.login("alice", Role::Administrator, GrantScope::Customer(h.customer)).await;
+        let approver = h.login("carol", Role::Approver, GrantScope::Site(h.site)).await;
+        // `nginx -t` is unknown, so high impact, until an allow rule makes
+        // it read-only.
+        let (status, rule) = h.send("POST", "/api/remediation/rules", &admin, Some(json!({
+            "customer_id": h.customer, "kind": "allow", "pattern": "nginx -t", "tier": "read_only",
+        }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{rule}");
+        let (_, script) = h.send("POST", "/api/remediation/scripts", &admin,
+            Some(h.script("check", "nginx -t\n", "approver"))).await;
+        let id = script["script"]["id"].as_str().unwrap();
+        let later = (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc3339();
+        let (status, run) = h.send("POST", &format!("/api/remediation/scripts/{id}/runs"), &approver,
+            Some(json!({"target": {"kind": "servers", "server_ids": [h.web1]},
+                        "parameters": {"days": "1"}, "scheduled_at": later}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{run}");
+        assert_eq!((run["run"]["state"].as_str(), run["run"]["tier"].as_str()), (Some("scheduled"), Some("read_only")));
+        let run_id: Uuid = run["run"]["id"].as_str().unwrap().parse().unwrap();
+
+        // The rule goes before the run is due: an approver may not run it now.
+        let rule_id = rule["id"].as_str().unwrap();
+        assert_eq!(h.send("DELETE", &format!("/api/remediation/rules/{rule_id}"), &admin, None).await.0, StatusCode::NO_CONTENT);
+        sqlx::query("UPDATE script_runs SET scheduled_at = now() - interval '1 minute' WHERE id = $1")
+            .bind(run_id).execute(&pool).await.unwrap();
+        assert!(monitorflow_server::scripts::run::dispatch(&pool, None, run_id).await.unwrap());
+        assert!(h.commands(h.web1).await.is_empty(), "nothing is sent at a tier nobody approved");
+        let (_, detail) = h.send("GET", &format!("/api/remediation/script-runs/{run_id}"), &admin, None).await;
+        assert_eq!(detail["servers"][0]["status"], "skipped");
+        assert!(detail["servers"][0]["error"].as_str().unwrap().contains("now rate it high_impact"), "{detail}");
     }
 
     #[sqlx::test]

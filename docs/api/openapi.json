@@ -36013,7 +36013,8 @@
                       "kind": "approval",
                       "metric": "monitorflow_service_active",
                       "payload": {
-                        "command": "systemctl restart nginx"
+                        "command": "systemctl restart nginx",
+                        "tier": "low_impact"
                       },
                       "seq": 2,
                       "server_id": "1e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b",

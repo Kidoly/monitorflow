@@ -2,6 +2,8 @@
 //! the spec built from the mirrors table and the signing key, what is
 //! refused, audited and stored. Ignored without `DATABASE_URL`.
 
+mod api_support;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -154,23 +156,7 @@ impl Harness {
         cookie: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(CSRF_HEADER, "1")
-            .header("content-type", "application/json")
-            .header("cookie", cookie)
-            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
-            .unwrap();
-        let response = api::router(state).oneshot(request).await.unwrap();
-        let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), 1 << 22)
-            .await
-            .unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        api_support::send_to(state, method, uri, cookie, body).await
     }
 
     async fn send(
