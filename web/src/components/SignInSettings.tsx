@@ -26,9 +26,10 @@ import styles from "./AdminPages.module.css";
 import { describeGrant } from "./UsersAdmin";
 import { Button, fieldClass } from "./ui/Button";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader } from "./ui/PageState";
+import { Banner, NoPermission, PageHeader } from "./ui/PageState";
 import { CopyButton } from "./ui/SecretField";
 import { Label } from "./ui/StatusLabel";
+import { LoadState } from "./LoadState";
 
 /** `/settings/sign-in/`: global administrators only, like the API (ADR-0145). */
 export function SignInSettingsPage() {
@@ -90,7 +91,7 @@ function SignIn() {
     return (
       <div className={styles.page}>
         {header}
-        {error ? <ErrorState what={t("signIn.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
+        <LoadState what={t("signIn.what")} error={error} onRetry={refresh} />
       </div>
     );
   }

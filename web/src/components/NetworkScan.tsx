@@ -14,12 +14,13 @@ import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Page } from "@/components/ui/Page";
-import { Banner, ErrorState, LoadingBlock, NotFound, PageHeader, RefreshLine } from "@/components/ui/PageState";
+import { Banner, NotFound, PageHeader, RefreshLine } from "@/components/ui/PageState";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Label } from "@/components/ui/StatusLabel";
 
 import styles from "./AdminPages.module.css";
 import { ScanForm, useScannableSites } from "./NetworkScans";
+import { LoadState } from "./LoadState";
 
 const TEMPLATES = ["switch", "router", "firewall", "printer", "ups", "nas", "generic"] as const;
 
@@ -95,11 +96,7 @@ export function NetworkScanView() {
     }
     return (
       <Page>
-        {error ? (
-          <ErrorState what={t("discovery.title")} error={describeError(error)} onRetry={refresh} />
-        ) : (
-          <LoadingBlock />
-        )}
+        <LoadState what={t("discovery.title")} error={error} onRetry={refresh} />
       </Page>
     );
   }

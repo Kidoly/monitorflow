@@ -12,8 +12,8 @@ import own from "./IntegrationsCatalogue.module.css";
 import { Button, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { ErrorState, LoadingBlock } from "./ui/PageState";
 import { Label } from "./ui/StatusLabel";
+import { LoadState } from "./LoadState";
 
 /** Clients a search lists at most, as the server says. */
 const CLIENT_PAGE = 50;
@@ -38,11 +38,7 @@ export function PsaSiteLinks() {
   const [editing, setEditing] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   if (!data) {
-    return error ? (
-      <ErrorState what={t("psa.sites.what")} error={describeError(error)} onRetry={refresh} />
-    ) : (
-      <LoadingBlock />
-    );
+    return <LoadState what={t("psa.sites.what")} error={error} onRetry={refresh} />;
   }
   const several = multiCustomer(me);
   const columns: Column<PsaSiteLink>[] = [

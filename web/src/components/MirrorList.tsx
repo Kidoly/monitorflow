@@ -16,10 +16,11 @@ import styles from "./Mirrors.module.css";
 import { Button } from "./ui/Button";
 import { type Column, DataTable, PrimaryCell, useUrlSort } from "./ui/DataTable";
 import { FilterBar, NoMatches } from "./ui/FilterBar";
-import { Banner, EmptyState, ErrorState, LoadingBlock, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
+import { Banner, EmptyState, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { StatTiles } from "./ui/StatTiles";
 import { Label, StatusLabel } from "./ui/StatusLabel";
+import { LoadState } from "./LoadState";
 
 type RunFilter = MirrorRunSummary["state"] | "never";
 
@@ -152,7 +153,7 @@ function MirrorList() {
     return (
       <div className={styles.page}>
         {header}
-        {error ? <ErrorState what={t("mirrors.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
+        <LoadState what={t("mirrors.what")} error={error} onRetry={refresh} />
       </div>
     );
   }

@@ -38,11 +38,12 @@ import { FactsBox } from "./ui/FactsBox";
 import { Hint } from "./ui/Hint";
 import { Missing } from "./ui/Missing";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader, RefreshLine } from "./ui/PageState";
+import { Banner, LoadingBlock, NoPermission, PageHeader, RefreshLine } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
 import { formatClock } from "./ui/time";
 import type { Tone } from "./ui/tone";
+import { LoadState } from "./LoadState";
 
 /** Polling while an update runs: the restart is short, the page follows it closely. */
 const ACTIVE_MS = 3_000;
@@ -102,7 +103,7 @@ function ServerUpdate() {
     return (
       <div className={styles.page}>
         {header}
-        {error ? <ErrorState what={t("serverUpdate.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
+        <LoadState what={t("serverUpdate.what")} error={error} onRetry={refresh} />
       </div>
     );
   }

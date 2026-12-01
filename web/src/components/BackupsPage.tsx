@@ -14,10 +14,11 @@ import styles from "./ServerUpdate.module.css";
 import { Button, buttonClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { FactsBox } from "./ui/FactsBox";
-import { Banner, EmptyState, ErrorState, LoadingBlock, NoPermission, PageHeader, RefreshLine } from "./ui/PageState";
+import { Banner, EmptyState, NoPermission, PageHeader, RefreshLine } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
 import type { Tone } from "./ui/tone";
+import { LoadState } from "./LoadState";
 
 /** Polling while a backup runs or waits. */
 const ACTIVE_MS = 3_000;
@@ -98,7 +99,7 @@ function Backups() {
     return (
       <div className={styles.page}>
         {header}
-        {error ? <ErrorState what={t("backups.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
+        <LoadState what={t("backups.what")} error={error} onRetry={refresh} />
       </div>
     );
   }

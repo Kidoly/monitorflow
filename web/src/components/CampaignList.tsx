@@ -35,9 +35,10 @@ import own from "./Campaigns.module.css";
 import { Button, ButtonLink } from "./ui/Button";
 import { type Column, DataTable, PrimaryCell, useUrlSort } from "./ui/DataTable";
 import { FilterBar, NoMatches } from "./ui/FilterBar";
-import { Banner, EmptyState, ErrorState, LoadingBlock, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
+import { Banner, EmptyState, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
 import { StatTiles } from "./ui/StatTiles";
 import { Label } from "./ui/StatusLabel";
+import { LoadState } from "./LoadState";
 
 const DAY_MS = 86_400_000;
 
@@ -170,7 +171,7 @@ function CampaignList() {
     return (
       <div className={own.page}>
         {header}
-        {error ? <ErrorState what={t("campaigns.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
+        <LoadState what={t("campaigns.what")} error={error} onRetry={refresh} />
       </div>
     );
   }

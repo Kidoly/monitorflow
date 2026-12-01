@@ -3,7 +3,7 @@
 import { useCallback } from "react";
 
 import { t } from "@/i18n";
-import { type Rollback, type ServerDetail, api, describeError } from "@/lib/api";
+import { type Rollback, type ServerDetail, api } from "@/lib/api";
 import { localReasonText, snapshotReason } from "@/lib/remediation";
 import { type SnapshotSet, covers, listWords, rollbackSteps, snapshotSpace } from "@/lib/rollback";
 import { usePolledData } from "@/lib/usePolledData";
@@ -13,10 +13,10 @@ import styles from "./ServerRollback.module.css";
 import { ProxmoxRollback, useProxmox } from "./ProxmoxRollback";
 import { type Column, DataTable } from "./ui/DataTable";
 import { Hint } from "./ui/Hint";
-import { ErrorState, LoadingBlock } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
 import { formatExact } from "./ui/time";
+import { LoadState } from "./LoadState";
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -129,11 +129,7 @@ export function ServerRollback({ server }: { server: ServerDetail }) {
   const { data, error, refresh, updatedAt } = useRollback(server.id);
 
   if (!data) {
-    return error ? (
-      <ErrorState what={t("serverUpdate.snapshots.what")} error={describeError(error)} onRetry={refresh} />
-    ) : (
-      <LoadingBlock label={t("serverUpdate.snapshots.loading")} />
-    );
+    return <LoadState what={t("serverUpdate.snapshots.what")} error={error} onRetry={refresh} label={t("serverUpdate.snapshots.loading")} />;
   }
   if (data.local_snapshots.length === 0) return null;
   const now = updatedAt ?? new Date();

@@ -23,12 +23,13 @@ import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { type Fact, FactsBox } from "@/components/ui/FactsBox";
 import { missingText } from "@/components/ui/Missing";
 import { Page } from "@/components/ui/Page";
-import { Banner, EmptyState, ErrorState, LoadingBlock } from "@/components/ui/PageState";
+import { Banner, EmptyState, LoadingBlock } from "@/components/ui/PageState";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Label } from "@/components/ui/StatusLabel";
 import { TableBox } from "@/components/ui/TableBox";
 
 import styles from "./InventoryTab.module.css";
+import { LoadState } from "./LoadState";
 
 /** The inventory changes slowly: a look every 5 minutes is plenty. */
 const REFRESH_MS = 5 * 60_000;
@@ -470,11 +471,7 @@ export function InventoryTab({ server }: { server: ServerDetail }) {
   const polled = usePolledData(fetcher, { intervalMs: REFRESH_MS });
   const inventory = polled.data;
   if (!inventory) {
-    return polled.error ? (
-      <ErrorState what={t("inventory.what")} error={describeError(polled.error)} onRetry={polled.refresh} />
-    ) : (
-      <LoadingBlock label={t("inventory.loading")} />
-    );
+    return <LoadState what={t("inventory.what")} error={polled.error} onRetry={polled.refresh} label={t("inventory.loading")} />;
   }
   const now = polled.updatedAt ?? new Date();
   const [services, rest] = [tables().filter((x) => x.kind === "service"), tables().filter((x) => x.kind !== "service")];

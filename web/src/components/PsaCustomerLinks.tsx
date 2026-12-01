@@ -12,8 +12,9 @@ import { ClientMatchForm, psaError } from "./PsaSiteLinks";
 import { Button } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { ErrorState, LoadingBlock } from "./ui/PageState";
+import { ErrorState } from "./ui/PageState";
 import { Label } from "./ui/StatusLabel";
+import { LoadState } from "./LoadState";
 
 /**
  * The customers step of the HaloPSA page (ADR-0164, ADR-0191): each customer's HaloPSA
@@ -33,11 +34,7 @@ export function PsaCustomerLinks({ connection, onSaved }: { connection: PsaConne
       </div>
       <p className={styles.sectionNote}>{several ? t("psa.customers.intro") : t("psa.customers.introCompany")}</p>
       {!data ? (
-        error ? (
-          <ErrorState what={t("psa.customers.what")} error={describeError(error)} onRetry={refresh} />
-        ) : (
-          <LoadingBlock />
-        )
+        <LoadState what={t("psa.customers.what")} error={error} onRetry={refresh} />
       ) : (
         <div className={styles.sectionBody}>
           {several && <Suggestions customers={data.customers} onSaved={refresh} />}
