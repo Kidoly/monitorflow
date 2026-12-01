@@ -15,7 +15,9 @@ export function safeHref(href: string): string | null {
   const target = href.trim();
   if (target.startsWith("/") && !target.startsWith("//")) {
     const url = new URL(target, "https://site.invalid");
-    return `${url.pathname}${url.search}${url.hash}`;
+    // Dot segments can leave "//host" at the start of the path ("/.//host"),
+    // which a browser reads as another site: keep a single slash.
+    return `/${url.pathname.replace(/^\/+/, "")}${url.search}${url.hash}`;
   }
   let url: URL;
   try {

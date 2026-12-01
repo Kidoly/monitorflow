@@ -816,14 +816,10 @@ export const DEVICE_CHECK_TYPES: CheckType[] = [
   ...appTypes(true),
 ];
 
-/** Which checks a server can run; every check for a site, which can mix systems. */
-export function checkTypesFor(osFamily: string | null): CheckType[] {
-  if (osFamily === null) return CHECK_TYPES;
-  const os = osFamily === "windows" ? "windows" : "linux";
-  return CHECK_TYPES.filter((t) => t.os === null || t.os === os).map((t) => {
-    const texts = t.on?.[os];
-    return texts ? { ...t, fields: t.fields.map((f) => ({ ...f, ...texts[f.key] })) } : t;
-  });
+/** `type` with its fields' texts for a server running `os`; the same object when they do not change. */
+export function onSystem(type: CheckType, os: "linux" | "windows"): CheckType {
+  const texts = type.on?.[os];
+  return texts ? { ...type, fields: type.fields.map((f) => ({ ...f, ...texts[f.key] })) } : type;
 }
 
 /** Longest sensor name the agent accepts (ADR-0012). */

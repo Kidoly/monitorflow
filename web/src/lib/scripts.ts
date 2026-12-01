@@ -7,7 +7,6 @@ import type {
   ScriptParameter,
   ScriptParameterType,
   ScriptRun,
-  ScriptRunState,
   ScriptTarget,
 } from "./api";
 
@@ -17,15 +16,6 @@ export const INTERPRETERS: ScriptInterpreter[] = ["sh", "powershell"];
 export const RUN_ROLES: Role[] = ["operator", "approver", "administrator"];
 export const PARAMETER_TYPES: ScriptParameterType[] = ["string", "integer", "boolean", "choice"];
 export const EVENTS: AutomationEvent[] = ["incident_opened", "check_failed", "server_joined"];
-export const RUN_STATES: ScriptRunState[] = [
-  "awaiting_approval",
-  "scheduled",
-  "dispatched",
-  "rejected",
-  "expired",
-  "cancelled",
-  "refused",
-];
 
 /** A parameter as the editor holds it: choices one per line, the default as text. */
 export interface ParameterDraft {

@@ -72,7 +72,7 @@ import {
   summary,
 } from "./fleet";
 import { baseKind } from "../dashboards";
-import { ALL_METRICS, instancesOf, metricsOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
+import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
 import { DAY, HOUR, ago, later } from "./time";
 
 /** Writes that only read, answered like a GET. */
@@ -192,7 +192,6 @@ const ROUTES: [RegExp, Handler][] = [
         }]
       : [],
   })],
-  [/^\/api\/servers\/([^/]+)\/metrics$/, ([id]) => ({ metrics: metricsOf(server(id!)), truncated: false })],
   [/^\/api\/servers\/([^/]+)\/rollback$/, ([id]) => ({
     server_id: server(id!).id,
     snapshots: isWindows(server(id!))
@@ -380,14 +379,6 @@ const ROUTES: [RegExp, Handler][] = [
     const metric = q.get("metric");
     const instances = metric ? [...new Set(SERVERS.flatMap((s) => instancesOf(s, metric)).filter(Boolean))].sort() : [];
     return { metrics: ALL_METRICS, instances };
-  }],
-  [/^\/api\/metrics\/query$/, (_, q) => {
-    const s = server(q.get("server_id") ?? "");
-    const metric = q.get("metric") ?? "";
-    const instance = q.get("instance") ?? undefined;
-    const now = Math.floor(Date.now() / 60_000) * 60;
-    const series = rangeSeries(s, metric, instance, now, now, 60);
-    return { query: `${metric}{server_id="${s.id}"}`, series };
   }],
   [/^\/api\/metrics\/query_range$/, (_, q) => {
     const s = server(q.get("server_id") ?? "");

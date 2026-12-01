@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useId, useState } from "react";
+import { type ReactNode, useCallback, useId, useState } from "react";
 
 import { t } from "@/i18n";
 import {
@@ -419,11 +419,56 @@ function Peers({
     (signal: AbortSignal) => api.autoUpdatePeers(kind, state, siteId, signal),
     [kind, state, siteId],
   );
-  const { data, error, updatedAt, refresh } = usePolledData(fetcher);
-  const multiCustomer = useMultiCustomer();
   const title = t(LIST_TITLES[kind][state]);
   const label = site ? t("autoUpdate.list.inSite", { list: title, site: site.name }) : title;
+  return (
+    <PeerList
+      id={id}
+      relays={relays}
+      label={label}
+      fetcher={fetcher}
+      columns={(now) => [
+        {
+          key: "version",
+          header: t("autoUpdate.column.version"),
+          cell: (p) => p.version ?? <span className={styles.dim}>{t("autoUpdate.list.noVersion")}</span>,
+        },
+        {
+          key: "details",
+          header: t("autoUpdate.column.details"),
+          className: styles.wrap,
+          cell: (p) => <PeerDetails peer={p} now={now} />,
+        },
+      ]}
+      action={
+        site && (
+          <Button size="small" onClick={onAllSites}>
+            {t("autoUpdate.list.allSites")}
+          </Button>
+        )
+      }
+    />
+  );
+}
 
+/** Agents or relays from `fetcher`, by name and site, then `columns`, under the heading `label`. */
+function PeerList<P extends { id: string; name: string; site_name: string; customer_name: string }>({
+  id,
+  relays,
+  label,
+  fetcher,
+  columns,
+  action,
+}: {
+  id: string;
+  relays: boolean;
+  label: string;
+  fetcher: (signal: AbortSignal) => Promise<{ peers: P[]; total: number }>;
+  columns: (now: Date) => Column<P>[];
+  action?: ReactNode;
+}) {
+  const { data, error, updatedAt, refresh } = usePolledData(fetcher);
+  const multiCustomer = useMultiCustomer();
   let body;
   if (!data || !updatedAt) {
     body = error ? (
@@ -437,8 +482,7 @@ function Peers({
       <LoadingBlock />
     );
   } else {
-    const now = updatedAt;
-    const columns: Column<AutoUpdatePeer>[] = [
+    const all: Column<P>[] = [
       {
         key: "name",
         header: relays ? t("autoUpdate.column.relay") : t("autoUpdate.column.server"),
@@ -453,21 +497,11 @@ function Peers({
           </>
         ),
       },
-      {
-        key: "version",
-        header: t("autoUpdate.column.version"),
-        cell: (p) => p.version ?? <span className={styles.dim}>{t("autoUpdate.list.noVersion")}</span>,
-      },
-      {
-        key: "details",
-        header: t("autoUpdate.column.details"),
-        className: styles.wrap,
-        cell: (p) => <PeerDetails peer={p} now={now} />,
-      },
+      ...columns(updatedAt),
     ];
     body = (
       <>
-        <DataTable bare label={label} columns={columns} rows={data.peers} rowKey={(p) => p.id} />
+        <DataTable bare label={label} columns={all} rows={data.peers} rowKey={(p) => p.id} />
         {data.total > data.peers.length && (
           <p className={styles.sectionNote}>
             {t("autoUpdate.list.more", { shown: data.peers.length, total: data.total })}
@@ -480,11 +514,7 @@ function Peers({
     <div id={id} role="region" aria-label={label}>
       <div className={styles.sectionHead}>
         <h3 className={styles.sectionTitle}>{label}</h3>
-        {site && (
-          <Button size="small" onClick={onAllSites}>
-            {t("autoUpdate.list.allSites")}
-          </Button>
-        )}
+        {action}
       </div>
       {body}
     </div>
@@ -660,67 +690,26 @@ function VersionPeers({ id, relays, version }: { id: string; relays: boolean; ve
     (signal: AbortSignal) => api.autoUpdateVersionPeers(kind, version, signal),
     [kind, version],
   );
-  const { data, error, refresh } = usePolledData(fetcher);
-  const multiCustomer = useMultiCustomer();
   const label =
     version === null
       ? t(relays ? "autoUpdate.versions.relaysNone" : "autoUpdate.versions.agentsNone")
       : relays
         ? t("autoUpdate.versions.relaysOn", { version })
         : t("autoUpdate.versions.agentsOn", { version });
-
-  let body;
-  if (!data) {
-    body = error ? (
-      <Banner tone="bad">
-        <strong>{t("ui.page.loadFailed", { what: t("autoUpdate.list.what") })}</strong> {describeError(error)}{" "}
-        <Button size="small" onClick={refresh}>
-          {t("ui.page.retry")}
-        </Button>
-      </Banner>
-    ) : (
-      <LoadingBlock />
-    );
-  } else {
-    const columns: Column<AutoUpdateVersionPeer>[] = [
-      {
-        key: "name",
-        header: relays ? t("autoUpdate.column.relay") : t("autoUpdate.column.server"),
-        cell: (p) => <Link href={relays ? relayHref(p.id) : serverHref(p.id)}>{p.name}</Link>,
-      },
-      {
-        key: "site",
-        header: t("autoUpdate.column.site"),
-        cell: (p) => (
-          <>
-            {p.site_name} {multiCustomer && <span className={styles.dim}>· {p.customer_name}</span>}
-          </>
-        ),
-      },
-      {
-        key: "state",
-        header: t("autoUpdate.column.state"),
-        cell: (p) => (p.state ? <Label tone={STATE_TONES[p.state]}>{t(STATE_WORDS[p.state])}</Label> : null),
-      },
-    ];
-    body = (
-      <>
-        <DataTable bare label={label} columns={columns} rows={data.peers} rowKey={(p) => p.id} />
-        {data.total > data.peers.length && (
-          <p className={styles.sectionNote}>
-            {t("autoUpdate.list.more", { shown: data.peers.length, total: data.total })}
-          </p>
-        )}
-      </>
-    );
-  }
   return (
-    <div id={id} role="region" aria-label={label}>
-      <div className={styles.sectionHead}>
-        <h3 className={styles.sectionTitle}>{label}</h3>
-      </div>
-      {body}
-    </div>
+    <PeerList<AutoUpdateVersionPeer>
+      id={id}
+      relays={relays}
+      label={label}
+      fetcher={fetcher}
+      columns={() => [
+        {
+          key: "state",
+          header: t("autoUpdate.column.state"),
+          cell: (p) => (p.state ? <Label tone={STATE_TONES[p.state]}>{t(STATE_WORDS[p.state])}</Label> : null),
+        },
+      ]}
+    />
   );
 }
 

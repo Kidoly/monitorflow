@@ -2,7 +2,7 @@
 // alone so every chart, list and panel agrees, and so a reload draws the same
 // curve. A few servers drift into the trouble their incidents describe.
 
-import type { EffectiveSensor, MetricInfo, MetricSeries, SensorValue } from "../api";
+import type { EffectiveSensor, MetricSeries, SensorValue } from "../api";
 import { primaryMetric } from "../sensors";
 
 import { type DemoServer, isWindows } from "./fleet";
@@ -248,13 +248,6 @@ const BUILTIN = [
   "diskio_reads_per_second", "diskio_writes_per_second", "diskio_queue_depth",
   "services_active", "port_up",
 ];
-
-/** Metrics `server` wrote in the last day. */
-export function metricsOf(server: DemoServer): MetricInfo[] {
-  return BUILTIN.map((short) => `${PREFIX}${short}`)
-    .filter((metric) => instancesOf(server, metric).length > 0 && valueAt(server, metric, instancesOf(server, metric)[0]!, NOW_S - 3600) !== null)
-    .map((metric) => ({ name: metric, instances: instancesOf(server, metric).filter(Boolean) }));
-}
 
 /** Every metric the demo writes, for the dashboard editor. */
 export const ALL_METRICS = BUILTIN.map((short) => `${PREFIX}${short}`);
