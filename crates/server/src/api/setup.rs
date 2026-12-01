@@ -248,18 +248,7 @@ pub async fn complete(
     })?;
     let site = ensure_default_site(&mut tx, ACTOR).await?;
     let token = session::create(&mut *tx, id, &state.settings).await?;
-    let actor_id = id.to_string();
-    audit::record(
-        &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor_id,
-            action: "auth.login",
-            target: None,
-            details: json!({ "via": "setup" }),
-        },
-    )
-    .await?;
+    audit::by_user(&mut *tx, id, "auth.login", None, json!({ "via": "setup" })).await?;
     tx.commit().await?;
     tracing::info!(user = %id, default_site = ?site, "first administrator created from the setup link");
 

@@ -16,7 +16,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::access::authorize;
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::sensors::{body, parse_id, site_of_server};
 use super::{ApiError, ApiState};
@@ -194,21 +194,17 @@ async fn change(
             .rows_affected()
     };
     if changed > 0 {
-        let actor = user.id.to_string();
         let action = if dismiss {
             "check_recommendation.dismiss"
         } else {
             "check_recommendation.restore"
         };
-        audit::record(
+        audit::by_user(
             &mut *tx,
-            Event {
-                actor_kind: "user",
-                actor_id: &actor,
-                action,
-                target: Some(("server", &server.to_string())),
-                details: json!({ "key": key }),
-            },
+            user.id,
+            action,
+            Some(("server", &server.to_string())),
+            json!({ "key": key }),
         )
         .await?;
     } else if !dismiss {

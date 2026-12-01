@@ -15,8 +15,8 @@ use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::access::Scope;
-use super::audit::{self, Event};
+use super::access::require_global_admin;
+use super::audit;
 use super::auth::CurrentUser;
 use super::sensors::{body, parse_id};
 use super::users::GrantScope;
@@ -156,14 +156,6 @@ pub struct TestResult {
 #[serde(deny_unknown_fields)]
 pub struct Mappings {
     pub mappings: Vec<MappingView>,
-}
-
-fn require_global_admin(user: &CurrentUser) -> Result<(), ApiError> {
-    if user.administered_customers() == Scope::All {
-        Ok(())
-    } else {
-        Err(ApiError::Forbidden)
-    }
 }
 
 fn invalid(error: config::Invalid) -> ApiError {
@@ -381,17 +373,13 @@ async fn record(
     target: Uuid,
     details: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
-    let actor = user.id.to_string();
     let target = target.to_string();
-    audit::record(
+    audit::by_user(
         db,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action,
-            target: Some(("identity_provider", &target)),
-            details,
-        },
+        user.id,
+        action,
+        Some(("identity_provider", &target)),
+        details,
     )
     .await
 }
@@ -600,22 +588,7 @@ async fn checked_mapping(db: &mut PgConnection, view: MappingView) -> Result<Map
     let scope = GrantScope::from_columns(view.customer_id, view.site_id).ok_or_else(|| {
         ApiError::Invalid("A role applies to a customer or a site, not both.".into())
     })?;
-    let exists: bool = match scope {
-        GrantScope::Global => true,
-        GrantScope::Customer(id) => {
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)")
-                .bind(id)
-                .fetch_one(&mut *db)
-                .await?
-        }
-        GrantScope::Site(id) => {
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sites WHERE id = $1)")
-                .bind(id)
-                .fetch_one(&mut *db)
-                .await?
-        }
-    };
-    if !exists {
+    if !scope.exists(&mut *db).await? {
         return Err(ApiError::Invalid(
             "This customer or site does not exist.".into(),
         ));

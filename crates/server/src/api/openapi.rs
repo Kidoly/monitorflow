@@ -850,7 +850,7 @@ metrics database refused: `invalid`", body = ErrorBody),
 fn query_range() {}
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 
@@ -860,7 +860,7 @@ mod tests {
     const ROUTER: &str = include_str!("mod.rs");
 
     /// `(METHOD, /api/… path)` of the router's `.route(...)` calls.
-    pub(super) fn routes() -> BTreeSet<(String, String)> {
+    pub(in crate::api) fn routes() -> BTreeSet<(String, String)> {
         let mut routes = BTreeSet::new();
         for (start, _) in ROUTER.match_indices(".route(") {
             let call = &ROUTER[start + ".route(".len()..];

@@ -12,7 +12,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::access::authorize_admin;
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::sensors::{body, parse_id};
 use super::{ApiError, ApiState};
@@ -147,16 +147,12 @@ pub async fn set_agent_auto_update(
         .bind(request.enabled)
         .execute(&mut *tx)
         .await?;
-    let actor = user.id.to_string();
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "site.agent_auto_update",
-            target: Some(("site", &id.to_string())),
-            details: json!({ "enabled": request.enabled }),
-        },
+        user.id,
+        "site.agent_auto_update",
+        Some(("site", &id.to_string())),
+        json!({ "enabled": request.enabled }),
     )
     .await?;
     tx.commit().await?;

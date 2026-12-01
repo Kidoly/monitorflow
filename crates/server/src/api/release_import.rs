@@ -23,7 +23,7 @@ use tokio::fs;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::sensors::body;
 use super::server_update::require_global_admin;
@@ -140,15 +140,12 @@ async fn finish(
     let _ = fs::remove_dir_all(&staging.dir).await;
     let Imported { version, missing } = imported?;
     let version = version.to_string();
-    audit::record(
+    audit::by_user(
         &state.pool,
-        Event {
-            actor_kind: "user",
-            actor_id: &user.id.to_string(),
-            action: "agent_release.import",
-            target: Some(("agent_release", &version)),
-            details: json!({ "from": from, "missing": missing }),
-        },
+        user.id,
+        "agent_release.import",
+        Some(("agent_release", &version)),
+        json!({ "from": from, "missing": missing }),
     )
     .await?;
     tracing::info!(%version, from, by = %user.username, "release imported");

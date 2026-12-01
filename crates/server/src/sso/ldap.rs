@@ -402,10 +402,10 @@ mod tests {
         assert_eq!(typed("a\0b"), Err(LdapError::NotFound));
     }
 
-    #[tokio::test]
-    async fn plain_ldap_is_never_opened() {
-        let settings = LdapSettings {
-            url: "ldap://127.0.0.1:1".into(),
+    /// A directory at `url` that nothing answers.
+    fn settings(url: &str) -> LdapSettings {
+        LdapSettings {
+            url: url.into(),
             starttls: false,
             ca_pem: None,
             bind_dn: "cn=svc".into(),
@@ -415,7 +415,12 @@ mod tests {
             group_filter: "(member={dn})".into(),
             group_name_attribute: "cn".into(),
             nested_groups: false,
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn plain_ldap_is_never_opened() {
+        let settings = settings("ldap://127.0.0.1:1");
         let error = test(&settings, &Secret::new("p"), None).await.unwrap_err();
         assert_eq!(error, LdapError::Plain);
         let error = authenticate(&settings, &Secret::new("p"), "alice", &Secret::new("pw"))
@@ -426,18 +431,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_empty_password_never_binds() {
-        let settings = LdapSettings {
-            url: "ldaps://127.0.0.1:1".into(),
-            starttls: false,
-            ca_pem: None,
-            bind_dn: "cn=svc".into(),
-            user_base_dn: "dc=x".into(),
-            user_filter: "(uid={username})".into(),
-            group_base_dn: None,
-            group_filter: "(member={dn})".into(),
-            group_name_attribute: "cn".into(),
-            nested_groups: false,
-        };
+        let settings = settings("ldaps://127.0.0.1:1");
         let error = authenticate(&settings, &Secret::new("p"), "alice", &Secret::new(""))
             .await
             .unwrap_err();

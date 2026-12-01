@@ -113,10 +113,7 @@ pub async fn check(
     verifier: &Verifier,
     today: NaiveDate,
 ) -> Result<Result<License, Refusal>, sqlx::Error> {
-    let installed = sqlx::query_as("SELECT text, installed_at, installed_by FROM license")
-        .fetch_optional(&mut *db)
-        .await?;
-    let status = Status::of(installed, verifier, today);
+    let status = Status::of(store::read(&mut *db).await?, verifier, today);
     let license = match (status.state, status.license) {
         (State::Valid | State::ExpiresSoon, Some(license)) => license,
         (State::Expired, Some(license)) => return Ok(Err(Refusal::Expired(license.expires))),

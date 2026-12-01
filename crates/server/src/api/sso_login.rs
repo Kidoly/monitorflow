@@ -3,7 +3,7 @@
 //! LDAP directories behind the password form. Never in `/api/v1`.
 
 use axum::extract::{Path, Query, State};
-use axum::http::header::{COOKIE, LOCATION, SET_COOKIE};
+use axum::http::header::{LOCATION, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -15,7 +15,8 @@ use uuid::Uuid;
 
 use super::audit::{self, Event};
 use super::client_addr::Peer;
-use super::{session, ApiError, ApiSettings, ApiState};
+use super::session::{self, Cookie};
+use super::{ApiError, ApiSettings, ApiState};
 use crate::secrets::Column;
 use crate::sso::accounts::{self, Identity, Outcome, Provider, Refusal};
 use crate::sso::config::{Kind, Settings};
@@ -23,8 +24,13 @@ use crate::sso::{ldap, oidc};
 
 /// How long a sign-in may take at the provider.
 const PENDING_S: i64 = 600;
-const COOKIE_SECURE: &str = "__Host-mf_sso";
-const COOKIE_PLAIN: &str = "mf_sso";
+/// The sign-in in progress. Lax: the browser sends it back when the
+/// provider redirects to us.
+const PENDING: Cookie = Cookie {
+    secure: "__Host-mf_sso",
+    plain: "mf_sso",
+    same_site: "Lax",
+};
 
 /// A provider on the login page.
 #[derive(Debug, Serialize)]
@@ -72,38 +78,8 @@ struct Pending {
     e: i64,
 }
 
-fn cookie_name(settings: &ApiSettings) -> &'static str {
-    if settings.cookie_secure {
-        COOKIE_SECURE
-    } else {
-        COOKIE_PLAIN
-    }
-}
-
-fn pending_cookie(settings: &ApiSettings, value: &str, max_age: i64) -> HeaderValue {
-    let secure = if settings.cookie_secure {
-        "; Secure"
-    } else {
-        ""
-    };
-    // Lax: the browser sends it back when the provider redirects to us.
-    let cookie = format!(
-        "{}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}",
-        cookie_name(settings)
-    );
-    HeaderValue::from_str(&cookie).expect("cookie is ASCII")
-}
-
 fn read_pending(headers: &HeaderMap, settings: &ApiSettings) -> Option<Pending> {
-    let name = cookie_name(settings);
-    let sealed = headers
-        .get_all(COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(k, _)| *k == name)?
-        .1;
+    let sealed = PENDING.read(headers, settings)?;
     let opened = crate::secrets::open(Column::SignInCookie, sealed).ok()?;
     let pending: Pending = serde_json::from_str(opened.expose()).ok()?;
     (pending.e > Utc::now().timestamp()).then_some(pending)
@@ -127,7 +103,7 @@ fn redirect(location: &str, cookies: Vec<HeaderValue>) -> Response {
 fn to_login(settings: &ApiSettings, reason: &str) -> Response {
     redirect(
         &format!("/login/?sso={reason}"),
-        vec![pending_cookie(settings, "", 0)],
+        vec![PENDING.set(settings, "", 0)],
     )
 }
 
@@ -186,7 +162,7 @@ pub async fn start(State(state): State<ApiState>, Path(id): Path<String>) -> Res
     };
     redirect(
         &url,
-        vec![pending_cookie(&state.settings, &sealed, PENDING_S)],
+        vec![PENDING.set(&state.settings, &sealed, PENDING_S.unsigned_abs())],
     )
 }
 
@@ -242,16 +218,12 @@ pub(super) async fn open_session(
     let mut tx = state.pool.begin().await?;
     session::prune(&mut *tx, &state.settings).await?;
     let token = session::create(&mut *tx, user, &state.settings).await?;
-    let actor = user.to_string();
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "auth.login",
-            target: None,
-            details: json!({ "via": provider.settings.kind().as_str(), "provider": provider.id }),
-        },
+        user,
+        "auth.login",
+        None,
+        json!({ "via": provider.settings.kind().as_str(), "provider": provider.id }),
     )
     .await?;
     tx.commit().await?;
@@ -394,7 +366,7 @@ async fn finish(state: &ApiState, provider: &Provider, identity: &Identity) -> R
             Ok(token) => redirect(
                 "/",
                 vec![
-                    pending_cookie(settings, "", 0),
+                    PENDING.set(settings, "", 0),
                     session::set_cookie(settings, &token),
                 ],
             ),

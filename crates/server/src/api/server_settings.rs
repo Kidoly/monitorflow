@@ -14,15 +14,15 @@ use monitorflow_common::server_update::retention::{
     valid_days, Kept, RetentionRequest, DEFAULT_LOGS, DEFAULT_METRICS, MAX_DAYS,
     RETENTION_REQUEST_FILE,
 };
-use monitorflow_common::server_update::{write_atomic, Status};
+use monitorflow_common::server_update::Status;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
+use super::audit;
 use super::auth::CurrentUser;
 use super::sensors::body;
-use super::server_update::{alive, read_state, require_global_admin, INBOX};
+use super::server_update::{alive, read_state, require_global_admin, send_to_updater, INBOX};
 use super::{ApiError, ApiState};
 use crate::live_settings::{stored, Locks};
 
@@ -328,27 +328,23 @@ pub async fn set(
     .bind(new_lifetime as f64)
     .execute(&mut *tx)
     .await?;
-    let actor = user.id.to_string();
-    audit::record(
+    audit::by_user(
         &mut *tx,
-        Event {
-            actor_kind: "user",
-            actor_id: &actor,
-            action: "settings.server",
-            target: Some(("settings", "server")),
-            details: json!({
-                "old": {
-                    "session_lifetime": old.session_lifetime,
-                    "session_idle_timeout": old.session_idle_timeout,
-                    "mirror_public_url": old.mirror_public_url,
-                },
-                "new": {
-                    "session_lifetime": lifetime,
-                    "session_idle_timeout": idle,
-                    "mirror_public_url": url,
-                },
-            }),
-        },
+        user.id,
+        "settings.server",
+        Some(("settings", "server")),
+        json!({
+            "old": {
+                "session_lifetime": old.session_lifetime,
+                "session_idle_timeout": old.session_idle_timeout,
+                "mirror_public_url": old.mirror_public_url,
+            },
+            "new": {
+                "session_lifetime": lifetime,
+                "session_idle_timeout": idle,
+                "mirror_public_url": url,
+            },
+        }),
     )
     .await?;
     tx.commit().await?;
@@ -413,33 +409,23 @@ pub async fn set_retention(
         requested_by: user.username.clone(),
         requested_at: Utc::now(),
     };
-    let bytes = serde_json::to_vec(&file).expect("a request serializes");
     let dir = state
         .settings
         .server_update
         .dir
-        .clone()
+        .as_deref()
         .ok_or_else(|| ApiError::Internal("no update directory".into()))?;
-    let inbox = dir.join(INBOX);
-    tokio::task::spawn_blocking(move || {
-        write_atomic(&inbox, RETENTION_REQUEST_FILE, &bytes, 0o600)
-    })
-    .await
-    .map_err(|e| ApiError::Internal(e.to_string()))?
-    .map_err(|e| ApiError::Internal(format!("writing the retention request: {e}")))?;
-    audit::record(
+    send_to_updater(dir, RETENTION_REQUEST_FILE, &file, "retention request").await?;
+    audit::by_user(
         &state.pool,
-        Event {
-            actor_kind: "user",
-            actor_id: &user.id.to_string(),
-            action: "settings.retention",
-            target: Some(("settings", "retention")),
-            details: json!({
-                "request_id": id,
-                "old": { "metrics": stores.metrics.value, "logs": stores.logs.value },
-                "new": { "metrics_days": request.metrics_days, "logs_days": request.logs_days },
-            }),
-        },
+        user.id,
+        "settings.retention",
+        Some(("settings", "retention")),
+        json!({
+            "request_id": id,
+            "old": { "metrics": stores.metrics.value, "logs": stores.logs.value },
+            "new": { "metrics_days": request.metrics_days, "logs_days": request.logs_days },
+        }),
     )
     .await?;
     tracing::info!(%id, by = %user.username, "retention change requested");

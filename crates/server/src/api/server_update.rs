@@ -22,9 +22,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::audit::{self, Event};
+pub(super) use super::access::require_global_admin;
+use super::audit;
 use super::auth::CurrentUser;
-use super::notifications::is_global_admin;
 use super::sensors::body;
 use super::servers::page_limit;
 use super::{ApiError, ApiState};
@@ -160,13 +160,6 @@ pub struct StartRequest {
 pub struct Started {
     /// The `update.id` of the update once the updater takes it.
     pub id: String,
-}
-
-pub(super) fn require_global_admin(user: &CurrentUser) -> Result<(), ApiError> {
-    if !is_global_admin(user) {
-        return Err(ApiError::Forbidden);
-    }
-    Ok(())
 }
 
 /// `status.json` and whether a request waits, read off the runtime.
@@ -354,12 +347,7 @@ pub async fn start(
         requested_by: user.username.clone(),
         requested_at: Utc::now(),
     };
-    let bytes = serde_json::to_vec(&file).expect("a request serializes");
-    let inbox = dir.join(INBOX);
-    tokio::task::spawn_blocking(move || write_request(&inbox, &bytes))
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?
-        .map_err(|e| ApiError::Internal(format!("writing the update request: {e}")))?;
+    send_to_updater(&dir, REQUEST_FILE, &file, "update request").await?;
     // The request is out: a failure here only leaves the history to the
     // updater's run.
     if let Err(error) = server_history::requested(
@@ -373,15 +361,12 @@ pub async fn start(
     {
         tracing::warn!(%error, %id, "could not record the update request in the history");
     }
-    audit::record(
+    audit::by_user(
         &state.pool,
-        Event {
-            actor_kind: "user",
-            actor_id: &user.id.to_string(),
-            action: "server.update",
-            target: None,
-            details: json!({ "request_id": id, "from": current.to_string(), "to": target.to_string() }),
-        },
+        user.id,
+        "server.update",
+        None,
+        json!({ "request_id": id, "from": current.to_string(), "to": target.to_string() }),
     )
     .await?;
     tracing::info!(%id, from = %current, to = %target, by = %user.username, "server update requested");
@@ -442,8 +427,20 @@ pub async fn history(
     Ok(Json(History { updates }))
 }
 
-fn write_request(inbox: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    write_atomic(inbox, REQUEST_FILE, bytes, 0o600)
+/// Leaves `request` as `file` in the inbox of the updater whose directory
+/// is `dir`; `what` names it in the error.
+pub(super) async fn send_to_updater<T: Serialize>(
+    dir: &Path,
+    file: &'static str,
+    request: &T,
+    what: &'static str,
+) -> Result<(), ApiError> {
+    let bytes = serde_json::to_vec(request).expect("a request serializes");
+    let inbox = dir.join(INBOX);
+    tokio::task::spawn_blocking(move || write_atomic(&inbox, file, &bytes, 0o600))
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .map_err(|e| ApiError::Internal(format!("writing the {what}: {e}")))
 }
 
 #[cfg(test)]
