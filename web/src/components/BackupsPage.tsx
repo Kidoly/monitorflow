@@ -18,7 +18,7 @@ import { Banner, EmptyState, NoPermission, PageHeader, RefreshLine } from "./ui/
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
 import type { Tone } from "./ui/tone";
-import { LoadState } from "./LoadState";
+import { LoadState, isForbidden } from "./LoadState";
 
 /** Polling while a backup runs or waits. */
 const ACTIVE_MS = 3_000;
@@ -87,19 +87,11 @@ function Backups() {
       meta={updatedAt !== null || error !== null ? <RefreshLine updatedAt={updatedAt} stale={stale} intervalMs={intervalMs} /> : undefined}
     />
   );
-  if (error instanceof ApiError && error.status === 403) {
+  if (!data || isForbidden(error)) {
     return (
       <div className={styles.page}>
         {header}
-        <NoPermission title={t("backups.noPermission")} />
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className={styles.page}>
-        {header}
-        <LoadState what={t("backups.what")} error={error} onRetry={refresh} />
+        <LoadState what={t("backups.what")} error={error} onRetry={refresh} forbidden={t("backups.noPermission")} />
       </div>
     );
   }

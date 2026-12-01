@@ -29,6 +29,8 @@ import { usePolledData } from "@/lib/usePolledData";
 
 import { AdminLayout } from "./AdminLayout";
 import styles from "./AdminPages.module.css";
+import { loadPlaces } from "./adminParts";
+import { apiMessage, sentence } from "./apiMessage";
 
 /**
  * `/settings/users/` (ADR-0059). Administrators of everything invite users by
@@ -46,17 +48,12 @@ interface Names {
   sites: Site[];
 }
 
-async function loadNames(signal: AbortSignal): Promise<Names> {
-  const [{ customers }, { sites }] = await Promise.all([api.customers(signal), api.sites(signal)]);
-  return { customers, sites };
-}
-
 interface Data extends Names {
   users: UserAccount[];
 }
 
 async function load(signal: AbortSignal): Promise<Data> {
-  const [names, { users }] = await Promise.all([loadNames(signal), api.users(signal)]);
+  const [names, { users }] = await Promise.all([loadPlaces(signal), api.users(signal)]);
   return { ...names, users };
 }
 
@@ -196,7 +193,7 @@ function InviteForm({ names, onInvited }: { names: Names; onInvited: () => void 
     } catch (e) {
       setError(
         e instanceof ApiError && (e.status === 409 || e.status === 400)
-          ? `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.`
+          ? sentence(e.message)
           : t("users.inviteFailed", { error: describeError(e) }),
       );
     } finally {
@@ -293,7 +290,7 @@ export function UsersAdmin({ me }: { me: Me }) {
     } catch (e) {
       setRowError({
         id: user.id,
-        text: e instanceof ApiError && e.status === 409 ? `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.` : describeError(e),
+        text: e instanceof ApiError && e.status === 409 ? sentence(e.message) : describeError(e),
       });
     }
   }
@@ -447,7 +444,7 @@ export function UsersAdmin({ me }: { me: Me }) {
                     consequence={t("users.removeConsequence")}
                     confirmLabel={t("users.removeConfirm")}
                     pendingLabel={t("users.removing")}
-                    describeError={(e) => (e instanceof ApiError && e.status === 409 ? e.message : describeError(e))}
+                    describeError={(e) => apiMessage(e, 409)}
                     onConfirm={async () => {
                       await api.removeUser(user.id);
                       refresh();
@@ -465,7 +462,7 @@ export function UsersAdmin({ me }: { me: Me }) {
 
 /** What an administrator of a customer or site sees: their own account. */
 function OwnAccount({ me }: { me: Me }) {
-  const { data } = usePolledData(loadNames);
+  const { data } = usePolledData(loadPlaces);
   const columns: Column<Me>[] = [
     {
       key: "user",

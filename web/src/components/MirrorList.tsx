@@ -20,7 +20,7 @@ import { Banner, EmptyState, NoPermission, PageHeader, RefreshLine, StaleBanner 
 import { RelativeTime } from "./ui/RelativeTime";
 import { StatTiles } from "./ui/StatTiles";
 import { Label, StatusLabel } from "./ui/StatusLabel";
-import { LoadState } from "./LoadState";
+import { LoadState, isForbidden } from "./LoadState";
 
 type RunFilter = MirrorRunSummary["state"] | "never";
 
@@ -141,19 +141,11 @@ function MirrorList() {
     </Button>
   );
   const header = <PageHeader title={t("mirrors.title")} meta={meta} actions={!adding && addButton} />;
-  if (error instanceof ApiError && error.status === 403) {
+  if (!data || !updatedAt || isForbidden(error)) {
     return (
       <div className={styles.page}>
         {header}
-        <NoPermission title={t("mirrors.role.title")} />
-      </div>
-    );
-  }
-  if (!data || !updatedAt) {
-    return (
-      <div className={styles.page}>
-        {header}
-        <LoadState what={t("mirrors.what")} error={error} onRetry={refresh} />
+        <LoadState what={t("mirrors.what")} error={error} onRetry={refresh} forbidden={t("mirrors.role.title")} />
       </div>
     );
   }

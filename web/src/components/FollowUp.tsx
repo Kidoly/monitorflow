@@ -23,14 +23,12 @@ import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Switch } from "@/components/ui/Switch";
 
 import admin from "./AdminPages.module.css";
+import { loadPlaces } from "./adminParts";
+import { apiMessage } from "./apiMessage";
 import styles from "./OnCall.module.css";
 
 const loadPolicies = (signal: AbortSignal) => api.followUpPolicies(signal);
 
-async function loadPlaces(signal: AbortSignal) {
-  const [{ customers }, { sites }] = await Promise.all([api.customers(signal), api.sites(signal)]);
-  return { customers, sites };
-}
 
 const NEW_STEP: FollowUpStep = { after_minutes: 15, on_call: [], users: [], channels: [], administrators: true };
 
@@ -113,7 +111,7 @@ function FollowUpForm({
       await api.saveFollowUpPolicy({ customer_id: chosen.customer_id, site_id: chosen.site_id, steps });
       onSaved();
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 400 ? e.message : describeError(e));
+      setError(apiMessage(e, 400));
       setBusy(false);
     }
   }

@@ -16,6 +16,7 @@ import {
   describeError,
 } from "@/lib/api";
 
+import { sentence } from "./apiMessage";
 import { takeFragmentSecret } from "./fragmentSecret";
 import { NewPasswordFields } from "./NewPasswordFields";
 import styles from "./LoginForm.module.css";
@@ -78,7 +79,7 @@ export function WelcomeForm() {
           kind: "other",
           message:
             e instanceof ApiError && e.status === 400
-              ? `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.`
+              ? sentence(e.message)
               : describeError(e),
         });
       }

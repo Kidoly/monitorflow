@@ -4,7 +4,6 @@ import { type FormEvent, useCallback, useId, useState } from "react";
 
 import { t } from "@/i18n";
 import {
-  ApiError,
   type GroupMapping,
   type IdentityProvider,
   type IdentityProviderKind,
@@ -23,6 +22,8 @@ import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
 import styles from "./AdminPages.module.css";
+import { loadPlaces } from "./adminParts";
+import { apiMessage } from "./apiMessage";
 import { describeGrant } from "./UsersAdmin";
 import { Button, fieldClass } from "./ui/Button";
 import { InlineConfirm } from "./ui/InlineConfirm";
@@ -236,7 +237,7 @@ function ProviderForm({
     } catch (e) {
       setTest({
         ok: false,
-        error: e instanceof ApiError && e.status === 400 ? e.message : describeError(e),
+        error: apiMessage(e, 400),
         oidc: null,
         ldap: null,
         roles: [],
@@ -258,7 +259,7 @@ function ProviderForm({
       setSaved(true);
       onSaved(result);
     } catch (e) {
-      setError(e instanceof ApiError && (e.status === 400 || e.status === 409) ? e.message : describeError(e));
+      setError(apiMessage(e, 400, 409));
     }
     setBusy(false);
   }
@@ -640,11 +641,7 @@ function GroupsEditor({ provider, onSaved }: { provider: IdentityProvider; onSav
   const titleId = useId();
   const multiCustomer = useMultiCustomer();
   const namesFetcher = useCallback(
-    async (signal: AbortSignal) => {
-      if (!multiCustomer) return null;
-      const [{ customers }, { sites }] = await Promise.all([api.customers(signal), api.sites(signal)]);
-      return { customers, sites };
-    },
+    async (signal: AbortSignal) => (multiCustomer ? loadPlaces(signal) : null),
     [multiCustomer],
   );
   const { data: names } = usePolledData(namesFetcher);
@@ -672,7 +669,7 @@ function GroupsEditor({ provider, onSaved }: { provider: IdentityProvider; onSav
       setSaved(true);
       onSaved();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 400 ? err.message : describeError(err));
+      setError(apiMessage(err, 400));
     }
     setBusy(false);
   }

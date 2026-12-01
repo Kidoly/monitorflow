@@ -43,7 +43,7 @@ import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
 import { formatClock } from "./ui/time";
 import type { Tone } from "./ui/tone";
-import { LoadState } from "./LoadState";
+import { LoadState, isForbidden } from "./LoadState";
 
 /** Polling while an update runs: the restart is short, the page follows it closely. */
 const ACTIVE_MS = 3_000;
@@ -91,19 +91,11 @@ function ServerUpdate() {
       }
     />
   );
-  if (error instanceof ApiError && error.status === 403) {
+  if (!data || isForbidden(error)) {
     return (
       <div className={styles.page}>
         {header}
-        <NoPermission title={t("serverUpdate.noPermission")} />
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className={styles.page}>
-        {header}
-        <LoadState what={t("serverUpdate.what")} error={error} onRetry={refresh} />
+        <LoadState what={t("serverUpdate.what")} error={error} onRetry={refresh} forbidden={t("serverUpdate.noPermission")} />
       </div>
     );
   }

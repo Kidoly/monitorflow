@@ -10,6 +10,7 @@ import { Logo } from "@/components/ui/Logo";
 import { t } from "@/i18n";
 import { ApiError, LOGIN_PATH, api, describeError, isAbortError } from "@/lib/api";
 
+import { sentence } from "./apiMessage";
 import { takeFragmentSecret } from "./fragmentSecret";
 import { NewPasswordFields } from "./NewPasswordFields";
 import styles from "./LoginForm.module.css";
@@ -65,7 +66,7 @@ export function SetupForm() {
         e instanceof ApiError && e.status === 410
           ? { kind: "link" }
           : e instanceof ApiError && e.status === 400
-            ? { kind: "other", message: `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.` }
+            ? { kind: "other", message: sentence(e.message) }
             : { kind: "other", message: describeError(e) },
       );
       setPending(false);
