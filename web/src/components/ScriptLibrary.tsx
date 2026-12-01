@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { type FormEvent, useCallback, useState } from "react";
 
 import { t } from "@/i18n";
