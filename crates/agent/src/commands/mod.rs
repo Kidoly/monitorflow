@@ -381,7 +381,11 @@ impl Dispatcher {
                 let mut result =
                     not_run(id, CommandStatus::Failed, "interrupted by an agent restart");
                 result.finished_at_unix_ms = unix_ms();
-                self.record(id, entry.expires_at_unix_ms, &result).await;
+                // Kept until the command itself expires: an unreadable entry
+                // reads as expired long ago, and pruning it early would let a
+                // copy delivered again run.
+                let expires = entry.expires_at_unix_ms.max(command.expires_at_unix_ms);
+                self.record(id, expires, &result).await;
                 return Answer(result);
             }
             Ok(None) => {}

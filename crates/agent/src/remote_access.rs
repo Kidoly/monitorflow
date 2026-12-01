@@ -14,53 +14,24 @@
 
 use std::path::Path;
 
-use monitorflow_common::config::{self, AgentConfig, Env};
+use monitorflow_common::config::AgentConfig;
 
+use crate::ai_commands::{edit_key, write_key};
 pub use crate::ai_commands::{AiCommandsError as RemoteAccessError, Outcome};
 
 /// `text` with `remote.terminal` set to `on`.
 pub fn edit(text: &str, on: bool, path: &Path) -> Result<String, RemoteAccessError> {
-    edit_key(text, "terminal", Some(toml_edit::value(on)), path)
-}
-
-/// `text` with `remote.<key>` set to `value`, or removed with `None`.
-fn edit_key(
-    text: &str,
-    key: &str,
-    value: Option<toml_edit::Item>,
-    path: &Path,
-) -> Result<String, RemoteAccessError> {
-    let mut document: toml_edit::DocumentMut =
-        text.parse().map_err(|error| RemoteAccessError::Toml {
-            path: path.to_owned(),
-            error: Box::new(error),
-        })?;
-    let remote = document
-        .entry("remote")
-        .or_insert_with(toml_edit::table)
-        .as_table_like_mut()
-        .ok_or_else(|| RemoteAccessError::NotATable {
-            path: path.to_owned(),
-        })?;
-    match value {
-        Some(value) => {
-            remote.insert(key, value);
-        }
-        None => {
-            remote.remove(key);
-        }
-    }
-    Ok(document.to_string())
+    edit_key(text, "remote", "terminal", Some(toml_edit::value(on)), path)
 }
 
 /// Sets `remote.terminal` to `on` in the configuration file at `path`.
 pub fn set(path: &Path, on: bool) -> Result<(Outcome, AgentConfig), RemoteAccessError> {
-    write_key(path, "terminal", Some(toml_edit::value(on)))
+    write_key(path, "remote", "terminal", Some(toml_edit::value(on)))
 }
 
 /// Sets `remote.desktop` to `on` in the configuration file at `path`.
 pub fn set_desktop(path: &Path, on: bool) -> Result<(Outcome, AgentConfig), RemoteAccessError> {
-    write_key(path, "desktop", Some(toml_edit::value(on)))
+    write_key(path, "remote", "desktop", Some(toml_edit::value(on)))
 }
 
 /// Sets `remote.terminal_user` to `user` in the configuration file at
@@ -71,32 +42,13 @@ pub fn set_user(
     path: &Path,
     user: Option<&str>,
 ) -> Result<(Outcome, AgentConfig), RemoteAccessError> {
-    write_key(path, "terminal_user", user.map(toml_edit::value))
-}
-
-fn write_key(
-    path: &Path,
-    key: &str,
-    value: Option<toml_edit::Item>,
-) -> Result<(Outcome, AgentConfig), RemoteAccessError> {
-    let text = std::fs::read_to_string(path).map_err(|error| RemoteAccessError::Read {
-        path: path.to_owned(),
-        error,
-    })?;
-    let edited = edit_key(&text, key, value, path)?;
-    let config: AgentConfig = config::parse_with_env(&edited, path, &Env::new())?;
-    if edited == text {
-        return Ok((Outcome::Unchanged, config));
-    }
-    std::fs::write(path, edited).map_err(|error| RemoteAccessError::Write {
-        path: path.to_owned(),
-        error,
-    })?;
-    Ok((Outcome::Changed, config))
+    write_key(path, "remote", "terminal_user", user.map(toml_edit::value))
 }
 
 #[cfg(test)]
 mod tests {
+    use monitorflow_common::config::{self, Env};
+
     use super::*;
 
     const WRITTEN: &str = "# Written by the installer.\nupstream_url = \"https://relay:7443\"\n";

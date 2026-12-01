@@ -84,64 +84,56 @@ pub const SCAN_SCRIPT: &str = "try {
 }
 ";
 
-/// Updates the one app named by the environment, silently, from its
-/// source, as one JSON object: the module's result or `{"error"}`.
-pub const UPGRADE_SCRIPT: &str = "try {
+/// A script that runs `$cmdlet` for the one app the environment names,
+/// from its source, silently, then `$extra` options, and writes one JSON
+/// object: the module's result, its installer's error code read from
+/// `$code`, or `{"error"}`.
+macro_rules! app_script {
+    ($cmdlet:literal, $extra:literal, $code:literal) => {
+        concat!(
+            "try {
   if (-not $module) { throw 'the Microsoft.WinGet.Client module is not installed' }
   Import-Module $module
-  $r = Update-WinGetPackage -Id $env:MONITORFLOW_WINGET_ID -Source $env:MONITORFLOW_WINGET_SOURCE `
-    -MatchOption Equals -Mode Silent
+  $r = ",
+            $cmdlet,
+            " -Id $env:MONITORFLOW_WINGET_ID -Source $env:MONITORFLOW_WINGET_SOURCE `
+    -MatchOption Equals -Mode Silent",
+            $extra,
+            "
   $extended = 0
   if ($r.ExtendedErrorCode) { $extended = $r.ExtendedErrorCode.HResult }
   $message = ''
   try { $message = [string]$r.ErrorMessage() } catch { }
   [ordered]@{ status = [string]$r.Status; reboot_required = [bool]$r.RebootRequired;
-    installer_error = [int64]$r.InstallerErrorCode; extended_error = [int64]$extended;
+    installer_error = [int64]$r.",
+            $code,
+            "; extended_error = [int64]$extended;
     message = $message } | ConvertTo-Json -Compress
 } catch {
   @{ error = $_.Exception.Message } | ConvertTo-Json -Compress
 }
-";
+"
+        )
+    };
+}
+
+/// Updates the one app named by the environment, silently, from its
+/// source, as one JSON object: the module's result or `{"error"}`.
+pub const UPGRADE_SCRIPT: &str = app_script!("Update-WinGetPackage", "", "InstallerErrorCode");
 
 /// Installs the one package named by the environment from its source,
 /// silently and machine-wide when the package says, as one JSON object:
 /// the module's result or `{"error"}` (ADR-0188).
-pub const INSTALL_SCRIPT: &str = "try {
-  if (-not $module) { throw 'the Microsoft.WinGet.Client module is not installed' }
-  Import-Module $module
-  $r = Install-WinGetPackage -Id $env:MONITORFLOW_WINGET_ID -Source $env:MONITORFLOW_WINGET_SOURCE `
-    -MatchOption Equals -Mode Silent -Scope SystemOrUnknown
-  $extended = 0
-  if ($r.ExtendedErrorCode) { $extended = $r.ExtendedErrorCode.HResult }
-  $message = ''
-  try { $message = [string]$r.ErrorMessage() } catch { }
-  [ordered]@{ status = [string]$r.Status; reboot_required = [bool]$r.RebootRequired;
-    installer_error = [int64]$r.InstallerErrorCode; extended_error = [int64]$extended;
-    message = $message } | ConvertTo-Json -Compress
-} catch {
-  @{ error = $_.Exception.Message } | ConvertTo-Json -Compress
-}
-";
+pub const INSTALL_SCRIPT: &str = app_script!(
+    "Install-WinGetPackage",
+    " -Scope SystemOrUnknown",
+    "InstallerErrorCode"
+);
 
 /// Removes the one app named by the environment, as installed from its
 /// source, silently, as one JSON object: the module's result or
 /// `{"error"}` (ADR-0188).
-pub const REMOVE_SCRIPT: &str = "try {
-  if (-not $module) { throw 'the Microsoft.WinGet.Client module is not installed' }
-  Import-Module $module
-  $r = Uninstall-WinGetPackage -Id $env:MONITORFLOW_WINGET_ID -Source $env:MONITORFLOW_WINGET_SOURCE `
-    -MatchOption Equals -Mode Silent
-  $extended = 0
-  if ($r.ExtendedErrorCode) { $extended = $r.ExtendedErrorCode.HResult }
-  $message = ''
-  try { $message = [string]$r.ErrorMessage() } catch { }
-  [ordered]@{ status = [string]$r.Status; reboot_required = [bool]$r.RebootRequired;
-    installer_error = [int64]$r.UninstallerErrorCode; extended_error = [int64]$extended;
-    message = $message } | ConvertTo-Json -Compress
-} catch {
-  @{ error = $_.Exception.Message } | ConvertTo-Json -Compress
-}
-";
+pub const REMOVE_SCRIPT: &str = app_script!("Uninstall-WinGetPackage", "", "UninstallerErrorCode");
 
 /// The script `body` with the prelude.
 pub fn script(body: &str) -> String {

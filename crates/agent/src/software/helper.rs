@@ -91,24 +91,12 @@ pub struct Outcome {
 
 impl Outcome {
     fn step(&mut self, run: Result<Run, PackageError>) -> bool {
-        match run {
-            Ok(run) => {
-                let failed = (!run.success()).then(|| PackageError::failed(&run));
-                self.runs.push(run);
-                self.error = failed;
-            }
-            Err(error) => self.error = Some(error),
-        }
-        self.error.is_none()
+        crate::packages::update::record(&mut self.runs, &mut self.error, run)
     }
 
     /// The exit code for the helper: the failing tool's, or 1.
     pub fn exit_code(&self) -> i32 {
-        match &self.error {
-            None => 0,
-            Some(PackageError::Failed { code, .. }) if *code > 0 => *code,
-            Some(_) => 1,
-        }
+        crate::packages::update::exit_code(self.error.as_ref())
     }
 }
 

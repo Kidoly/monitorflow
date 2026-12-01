@@ -351,12 +351,20 @@ impl Updater<'_> {
         self.reporter.begin(request);
         let fail = |e: &dyn std::fmt::Display| Some(e.to_string());
 
-        let current = match self.host.server_version().await {
+        let running = match self.host.server_version().await {
             Ok(version) => version,
             Err(e) => {
                 let error = format!("cannot ask the running server its version: {e}");
                 return self.reporter.finish(UpdateState::Failed, Some(error));
             }
+        };
+        // The running server answers for itself, and the request comes
+        // from it: the image `.env` pins, which it cannot change, has the
+        // last word, so a server that says it is older cannot have an
+        // older release installed.
+        let current = match self.host.image_version().await {
+            Ok(pinned) if pinned > running => pinned,
+            _ => running,
         };
         self.reporter.run().from = Some(current.to_string());
         match release::check_upgrade(&current, target, false) {

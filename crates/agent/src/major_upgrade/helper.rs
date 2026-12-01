@@ -764,26 +764,13 @@ fn write_atomic(target: &Path, content: &[u8], like: Option<&fs::Metadata>) -> i
 /// configuration file at `path`, keeping every other line. Returns whether
 /// the file changed.
 pub fn set_consent(path: &Path, on: bool) -> Result<bool, String> {
-    let text =
-        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let mut document: toml_edit::DocumentMut = text
-        .parse()
-        .map_err(|e| format!("{} is not valid TOML: {e}", path.display()))?;
-    document
-        .entry("packages")
-        .or_insert_with(toml_edit::table)
-        .as_table_like_mut()
-        .ok_or_else(|| format!("{}: `packages` is not a table", path.display()))?
-        .insert("major_upgrades", toml_edit::value(on));
-    let edited = document.to_string();
-    let config: AgentConfig =
-        config::parse_with_env(&edited, path, &Env::new()).map_err(|e| e.to_string())?;
-    if config.packages.major_upgrades != on {
-        return Err(format!("{}: the setting did not apply", path.display()));
-    }
-    if edited == text {
-        return Ok(false);
-    }
-    fs::write(path, edited).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    Ok(true)
+    use crate::ai_commands::{write_key, Outcome};
+    write_key(
+        path,
+        "packages",
+        "major_upgrades",
+        Some(toml_edit::value(on)),
+    )
+    .map(|(outcome, _)| outcome == Outcome::Changed)
+    .map_err(|e| e.to_string())
 }

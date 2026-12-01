@@ -14,7 +14,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use monitorflow_common::release::{
     self, check_executable, check_upgrade, Platform, PublicKey, ReleaseError, Version, SIGNATURE,
@@ -22,7 +22,8 @@ use monitorflow_common::release::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{open_untrusted, unix_ms, Connected, Phase, Status, AGENT_DIR, STATUS_FILE};
+pub use super::Watched;
+use super::{open_untrusted, unix_ms, Phase, Status, AGENT_DIR, STATUS_FILE};
 
 /// Where the agent stages a release, under its data directory.
 pub const STAGED_DIR: &str = "staged";
@@ -163,6 +164,8 @@ pub struct Scm;
 #[cfg(windows)]
 impl AgentService for Scm {
     fn restart(&self) -> io::Result<()> {
+        use std::time::Instant;
+
         use windows_service::service::{ServiceAccess, ServiceState};
         use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
@@ -266,10 +269,8 @@ pub fn install(
     check_executable(platform, &binary)?;
 
     fs::create_dir_all(&paths.state_dir).map_err(io_error(&paths.state_dir))?;
-    if let Some(status) = Status::read(&paths.status()).map_err(io_error(paths.status()))? {
-        if status.phase == Phase::Watching && unix_ms() <= status.deadline_unix_ms() {
-            return Err(SwapError::InProgress(status.to));
-        }
+    if let Some(to) = Status::in_progress(&paths.status()).map_err(io_error(paths.status()))? {
+        return Err(SwapError::InProgress(to));
     }
     let incoming = paths.incoming();
     write_synced(&incoming, &binary)?;
@@ -322,14 +323,6 @@ fn remove_if_present(path: &Path) -> Result<(), SwapError> {
     }
 }
 
-/// What [`watch`] decided.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Watched {
-    Succeeded,
-    RolledBack,
-    Nothing,
-}
-
 /// Restarts the agent and waits for the new version to connect; puts the
 /// previous executable back when it does not within the health timeout.
 pub fn watch(
@@ -337,58 +330,19 @@ pub fn watch(
     agent: &dyn AgentService,
     poll: Duration,
 ) -> Result<Watched, SwapError> {
-    let Some(mut status) = Status::read(&paths.status()).map_err(io_error(paths.status()))? else {
-        return Ok(Watched::Nothing);
+    let roll_back = || {
+        // The failed executable may still be running; renaming it works.
+        remove_if_present(&paths.failed())?;
+        fs::rename(&paths.exe, paths.failed()).map_err(io_error(&paths.exe))?;
+        fs::rename(paths.previous(), &paths.exe).map_err(io_error(paths.previous()))
     };
-    if status.phase != Phase::Watching {
-        return Ok(Watched::Nothing);
-    }
-    let restarted_at = unix_ms();
-    let started = Instant::now();
-    let restart = agent.restart();
-    let timeout = Duration::from_millis(status.health_timeout_ms);
-    let healthy = restart.is_ok()
-        && loop {
-            let connected = Connected::read(&status.data_dir).ok().flatten();
-            if connected.is_some_and(|c| c.version == status.to && c.at_unix_ms >= restarted_at) {
-                break true;
-            }
-            if started.elapsed() >= timeout {
-                break false;
-            }
-            std::thread::sleep(poll);
-        };
-    if healthy {
-        status.phase = Phase::Succeeded;
-        status
-            .write(&paths.status())
-            .map_err(io_error(paths.status()))?;
-        return Ok(Watched::Succeeded);
-    }
-    // The failed executable may still be running; renaming it works.
-    remove_if_present(&paths.failed())?;
-    fs::rename(&paths.exe, paths.failed()).map_err(io_error(&paths.exe))?;
-    fs::rename(paths.previous(), &paths.exe).map_err(io_error(paths.previous()))?;
-    let restored = agent.restart();
-    let mut reason = match restart {
-        Err(error) => format!("cannot restart the agent: {error}"),
-        Ok(()) => format!(
-            "{} did not connect within {} s",
-            status.to,
-            timeout.as_secs()
-        ),
-    };
-    if let Err(error) = restored {
-        reason.push_str(&format!(
-            "; restarting the previous agent failed too: {error}"
-        ));
-    }
-    status.phase = Phase::RolledBack;
-    status.reason = Some(reason);
-    status
-        .write(&paths.status())
-        .map_err(io_error(paths.status()))?;
-    Ok(Watched::RolledBack)
+    super::watch_status(
+        &paths.status(),
+        &|| agent.restart(),
+        roll_back,
+        poll,
+        |path, error| io_error(path)(error),
+    )
 }
 
 #[cfg(test)]

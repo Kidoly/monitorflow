@@ -14,7 +14,6 @@ use prost::Message;
 
 use super::SoftwareSwitch;
 use crate::commands::{Handler, Output};
-use crate::helper_trust::HelperRequest;
 use crate::os::OsFamily;
 use crate::packages::{PackageError, PackageManager, Reports, Tools};
 
@@ -59,16 +58,7 @@ impl LinuxSoftwareHandler {
 /// Whether sudo lets this user run the helper without a password: `sudo
 /// -n -l <agent> packages software` answers without running it.
 pub async fn sudo_rule(tools: &Tools) -> bool {
-    let agent = tools.agent.display().to_string();
-    let mut args = vec!["-n", "-l", agent.as_str()];
-    args.extend(HELPER_ARGS);
-    match tools.read(&tools.sudo, &args).await {
-        Ok(run) => run.success(),
-        Err(error) => {
-            tracing::debug!(%error, "cannot ask sudo about the software helper");
-            false
-        }
-    }
+    tools.sudo_allows(&HELPER_ARGS).await
 }
 
 #[async_trait::async_trait]
@@ -109,33 +99,12 @@ impl Handler for LinuxSoftwareHandler {
             packages = change.packages.len(),
             "changing software"
         );
-        let run = self
+        let mut output = self
             .tools
-            .privileged_with_input(
-                &[],
-                &self.tools.agent,
-                &HELPER_ARGS,
-                Some(&HelperRequest::of(command).framed()),
-            )
+            .run_helper(&HELPER_ARGS, command, Some(OLD_SUDO_RULES))
             .await;
         // Whatever happened, the server gets the state of the host.
         self.reports.collect().await;
-        let mut output = Output::default();
-        match run {
-            Ok(run) => {
-                tracing::info!(exit_code = run.code, "software helper finished");
-                if !run.success() {
-                    output.exit_code = if run.code == 0 { 1 } else { run.code };
-                    output.error = Some(error_of(&run));
-                }
-                output.stdout = run.stdout;
-                output.stderr = run.stderr;
-            }
-            Err(error) => {
-                output.exit_code = 1;
-                output.error = Some(error.to_string());
-            }
-        }
         if output.error.is_none()
             && change.allow_reboot
             && self.manager.reboot_required().await.unwrap_or(false)
@@ -166,13 +135,4 @@ impl Handler for LinuxSoftwareHandler {
         }
         output
     }
-}
-
-/// The helper's last error line, or what sudo's own refusal means.
-fn error_of(run: &crate::packages::Run) -> String {
-    let stderr = String::from_utf8_lossy(&run.stderr);
-    if stderr.contains("a password is required") || stderr.contains("a terminal is required") {
-        return OLD_SUDO_RULES.into();
-    }
-    PackageError::helper(run).to_string()
 }
