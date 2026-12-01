@@ -66,9 +66,6 @@ pub fn verify_set(
     agent_id: &str,
     ca_certs: &[CertificateDer<'_>],
 ) -> Result<(), SignatureError> {
-    if set.signature.is_empty() {
-        return Err(SignatureError::Missing);
-    }
     let message = set_signed_bytes(
         agent_id,
         set.issued_at_unix_ms,
@@ -89,9 +86,6 @@ pub fn verify(
     agent_id: &str,
     ca_certs: &[CertificateDer<'_>],
 ) -> Result<(), SignatureError> {
-    if grant.signature.is_empty() {
-        return Err(SignatureError::Missing);
-    }
     let message = signed_bytes(agent_id, &grant.name, &sha256(&grant.package));
     verify_signed(&message, &grant.signature, ca_certs)
 }

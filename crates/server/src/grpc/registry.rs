@@ -302,42 +302,35 @@ impl Registry {
     /// stream that passes through it, however many relays further down
     /// (ADR-0029), and removes them at once. Returns how many were closed.
     pub fn close(&self, role: PeerRole, id: &str, reason: CloseReason) -> usize {
-        let closed: Vec<Entry> = {
-            let mut inner = self.lock();
-            let carried = |info: &PeerInfo| {
-                role == PeerRole::Relay
-                    && (info.via_relay.as_deref() == Some(id)
-                        || info.relay_path.iter().any(|relay| relay == id))
-            };
-            let keys: Vec<Key> = inner
-                .peers
-                .iter()
-                .filter(|(key, e)| (key.0 == role && key.1 == id) || carried(&e.info))
-                .map(|(key, _)| key.clone())
-                .collect();
-            keys.iter().filter_map(|k| inner.peers.remove(k)).collect()
+        let carried = |info: &PeerInfo| {
+            role == PeerRole::Relay
+                && (info.via_relay.as_deref() == Some(id)
+                    || info.relay_path.iter().any(|relay| relay == id))
         };
-        let count = closed.len();
-        for entry in closed {
-            entry.close(reason);
-        }
-        count
+        self.close_where(reason, |key, info| {
+            (key.0 == role && key.1 == id) || carried(info)
+        })
     }
 
     /// Closes with `reason` every stream whose connection presented one of
     /// `serials`, and removes them at once. Returns how many were closed.
     pub fn close_serials(&self, serials: &[Serial], reason: CloseReason) -> usize {
+        self.close_where(reason, |_, info| {
+            info.cert_serial
+                .as_ref()
+                .is_some_and(|s| serials.contains(s))
+        })
+    }
+
+    /// Removes the streams `which` picks, then closes them with `reason`,
+    /// outside the lock. Returns how many there were.
+    fn close_where(&self, reason: CloseReason, which: impl Fn(&Key, &PeerInfo) -> bool) -> usize {
         let closed: Vec<Entry> = {
             let mut inner = self.lock();
             let keys: Vec<Key> = inner
                 .peers
                 .iter()
-                .filter(|(_, e)| {
-                    e.info
-                        .cert_serial
-                        .as_ref()
-                        .is_some_and(|s| serials.contains(s))
-                })
+                .filter(|(key, e)| which(key, &e.info))
                 .map(|(key, _)| key.clone())
                 .collect();
             keys.iter().filter_map(|k| inner.peers.remove(k)).collect()

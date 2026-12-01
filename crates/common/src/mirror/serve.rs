@@ -27,6 +27,7 @@
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -35,13 +36,30 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::server::conn::auto::Builder;
+use hyper_util::service::TowerToHyperService;
 use tokio::net::TcpListener;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
 use tower_http::services::ServeFile;
 
 use super::demand::{DemandError, OnDemand};
 use super::{
     is_mirror_name, is_snapshot_name, read_current, Family, Index, CURRENT, INDEX_PATH, PUBLIC_KEY,
 };
+use crate::limit::{Limits, Slots};
+
+/// What the listener allows, being plain HTTP that anyone on the network
+/// reaches: enough connections for a site's hosts updating at once, each
+/// closed after two minutes without traffic, as apt's own timeout.
+pub const LIMITS: Limits = Limits {
+    max_connections: 4096,
+    idle_timeout: Some(Duration::from_secs(120)),
+};
+
+/// Time a client gets to send the headers of a request.
+pub const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Directory and URL path of the agent releases.
 pub const AGENT_DIR: &str = "agent";
@@ -391,21 +409,129 @@ pub async fn serve(
     serve_with(listener, served, None, shutdown).await
 }
 
-/// Serves [`router_with`] on `listener` until `shutdown` resolves.
+/// Serves [`router_with`] on `listener` until `shutdown` resolves, within
+/// [`LIMITS`] and [`HEADER_TIMEOUT`], then waits for the connections to
+/// finish their requests.
 pub async fn serve_with(
     listener: TcpListener,
     served: Served,
     ondemand: Option<OnDemand>,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    axum::serve(listener, router_with(&served, ondemand))
-        .with_graceful_shutdown(shutdown)
-        .await
+    serve_limited(listener, router_with(&served, ondemand), LIMITS, shutdown).await
+}
+
+/// `router` on `listener`: at most `limits.max_connections` at once, each
+/// closed after `limits.idle_timeout` without traffic or
+/// [`HEADER_TIMEOUT`] without a whole request head.
+async fn serve_limited(
+    listener: TcpListener,
+    router: Router,
+    limits: Limits,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
+    let slots = Slots::new(limits);
+    let (stop, stopping) = watch::channel(false);
+    let mut connections = JoinSet::new();
+    tokio::pin!(shutdown);
+    loop {
+        // A slot first: past the limit, connections wait in the backlog.
+        let slot = tokio::select! {
+            () = &mut shutdown => break,
+            slot = slots.acquire() => slot,
+        };
+        let tcp = tokio::select! {
+            () = &mut shutdown => break,
+            accepted = listener.accept() => match accepted {
+                Ok((tcp, _)) => tcp,
+                Err(error) => {
+                    // Usually out of file descriptors; back off.
+                    tracing::warn!(%error, "mirror listener: accept failed");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+            },
+        };
+        let io = TokioIo::new(slot.hold(tcp));
+        let service = TowerToHyperService::new(router.clone());
+        let mut stopping = stopping.clone();
+        let stopped = async move {
+            // The guard of the value must not live across an await.
+            if stopping.wait_for(|stop| *stop).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        };
+        connections.spawn(async move {
+            let mut builder = Builder::new(TokioExecutor::new());
+            builder
+                .http1()
+                .timer(TokioTimer::new())
+                .header_read_timeout(HEADER_TIMEOUT);
+            let connection = builder.serve_connection(io, service);
+            tokio::pin!(connection);
+            tokio::select! {
+                _ = connection.as_mut() => {}
+                () = stopped => {
+                    connection.as_mut().graceful_shutdown();
+                    let _ = connection.await;
+                }
+            }
+        });
+        while connections.try_join_next().is_some() {}
+    }
+    stop.send_replace(true);
+    while connections.join_next().await.is_some() {}
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The listener closes a connection that sends nothing, and serves
+    /// the next one only once a slot is free.
+    #[tokio::test]
+    async fn silent_connections_are_closed_and_bounded() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpStream;
+
+        let dir = tempfile::tempdir().unwrap();
+        let served = Served::under(dir.path());
+        std::fs::create_dir_all(served.public_key.parent().unwrap()).unwrap();
+        std::fs::write(&served.public_key, "key").unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let limits = Limits {
+            max_connections: 1,
+            idle_timeout: Some(Duration::from_millis(300)),
+        };
+        tokio::spawn(serve_limited(
+            listener,
+            router(&served),
+            limits,
+            std::future::pending(),
+        ));
+
+        let started = std::time::Instant::now();
+        let mut silent = TcpStream::connect(addr).await.unwrap();
+        // Takes the only slot: a request on another connection waits.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let mut next = TcpStream::connect(addr).await.unwrap();
+        next.write_all(
+            b"GET /keys/monitorflow-archive.asc HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
+        let mut answer = String::new();
+        let read = tokio::time::timeout(Duration::from_secs(5), next.read_to_string(&mut answer));
+        read.await.unwrap().unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        assert!(answer.ends_with("key"), "{answer}");
+        // The silent one was closed for it.
+        let mut byte = [0u8; 1];
+        assert_eq!(silent.read(&mut byte).await.unwrap_or(0), 0);
+        assert!(started.elapsed() >= Duration::from_millis(300));
+    }
 
     #[test]
     fn only_plain_names_make_a_path() {

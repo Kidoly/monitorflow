@@ -805,6 +805,22 @@ fn debug_output_redacts_secrets() {
     let out = format!("{server:?}");
     assert!(!out.contains("hunter2"), "{out}");
     assert!(out.contains("postgres://mf:[redacted]@db:5432/mf"), "{out}");
+
+    // The stores may take a password in their URLs, as may a release
+    // source or a mirror behind a proxy.
+    let server = ServerConfig {
+        victoriametrics_url: "https://mf:vm-s3cret@vm:8428".into(),
+        victorialogs_url: "https://mf:vl-s3cret@vl:9428".into(),
+        release_url: Some("https://u:rel-s3cret@releases.example".into()),
+        mirror_default_url: Some("http://u:mir-s3cret@mirror.example".into()),
+        ..server
+    };
+    let out = format!("{server:?}");
+    for secret in ["vm-s3cret", "vl-s3cret", "rel-s3cret", "mir-s3cret"] {
+        assert!(!out.contains(secret), "{out}");
+    }
+    assert!(out.contains("https://mf:[redacted]@vm:8428"), "{out}");
+    assert!(out.contains("heartbeat_timeout"), "{out}");
 }
 
 #[test]
