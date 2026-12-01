@@ -204,6 +204,9 @@ describe("NotificationsPage", () => {
       );
       const input = screen.getByLabelText(/^Webhook URL/);
       expect(input).toBeRequired();
+      // The URL is the channel's secret: masked, and never filled with a saved sign-in.
+      expect(input).toHaveAttribute("type", "password");
+      expect(input).toHaveAttribute("autocomplete", "new-password");
       expect(input).toHaveAccessibleName(expect.stringContaining(help));
       await user.type(input, url);
       await user.click(

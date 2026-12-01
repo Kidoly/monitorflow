@@ -306,12 +306,19 @@ function CreateToken({
   );
 }
 
+/**
+ * A TOML basic string holding `value`: JSON's escapes are TOML's, so a quote,
+ * a backslash or a line break in an address stays inside the string instead
+ * of ending it and adding keys to the pasted file.
+ */
+const tomlString = (value: string) => JSON.stringify(value);
+
 /** The configuration a peer needs, as in `deploy/config/{agent,relay}.example.toml`. */
 export function configSnippet(token: CreatedToken): string {
   return [
-    `upstream_url = "${token.upstream_url}"`,
-    `enroll_url = "${token.enroll_url}"`,
-    `enrollment_token = "${token.token}"`,
+    `upstream_url = ${tomlString(token.upstream_url)}`,
+    `enroll_url = ${tomlString(token.enroll_url)}`,
+    `enrollment_token = ${tomlString(token.token)}`,
   ].join("\n");
 }
 

@@ -173,7 +173,7 @@ function ContactSection() {
                 <input
                   className={fieldClass}
                   type={also === "webhook" ? "url" : "password"}
-                  autoComplete="off"
+                  autoComplete={also === "webhook" ? "off" : "new-password"}
                   value={url}
                   placeholder={savedChat ? t("onCall.contact.savedUrl") : also === "webhook" ? "https://…" : CHAT[also].placeholder}
                   onChange={(e) => setUrl(e.target.value)}

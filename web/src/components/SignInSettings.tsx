@@ -128,7 +128,7 @@ function SignIn() {
           onCancel={() => setEditing(null)}
         />
       )}
-      {editing?.provider && current && <GroupsEditor key={current.id} provider={current} onSaved={refresh} />}
+      {editing?.provider && current && <GroupsEditor key={`groups-${current.id}`} provider={current} onSaved={refresh} />}
       {!editing && (
         <div className={styles.buttons}>
           <Button variant="k" onClick={() => setEditing({ kind: "oidc", provider: null })}>
@@ -253,6 +253,8 @@ function ProviderForm({
         ? await api.updateIdentityProvider(provider.id, body)
         : await api.createIdentityProvider(body);
       setSecret("");
+      // The person tried was only for the test: their password is not kept once the directory is saved.
+      setPerson((p) => ({ ...p, password: "" }));
       setSaved(true);
       onSaved(result);
     } catch (e) {

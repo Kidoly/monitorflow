@@ -26,7 +26,6 @@ import { Button, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import {
-  Banner,
   EmptyState,
   ErrorState,
   LoadingBlock,
@@ -128,7 +127,6 @@ function Notifications() {
   const [tests, setTests] = useState<
     Record<string, ChannelTestResult | "sending">
   >({});
-  const [actionError, setActionError] = useState<string | null>(null);
 
   async function test(id: string) {
     setTests((t) => ({ ...t, [id]: "sending" }));
@@ -142,7 +140,6 @@ function Notifications() {
   }
 
   async function remove(id: string) {
-    setActionError(null);
     await api.deleteNotificationChannel(id);
     refresh();
   }
@@ -199,7 +196,6 @@ function Notifications() {
   return (
     <div className={styles.page}>
       {header}
-      {actionError && <Banner tone="bad">{actionError}</Banner>}
       <p className={styles.footnote}>
         {global
           ? t("notifications.intro.global")
@@ -636,10 +632,12 @@ function ChannelForm({
         <>
           {field(
             t("notifications.webhookUrl"),
+            // The whole URL is the secret (ADR-0077): masked like a password.
             <input
               className={fieldClass}
+              type="password"
               required={!channel}
-              autoComplete="off"
+              autoComplete="new-password"
               spellCheck={false}
               value={secret}
               onChange={(e) => setSecret(e.target.value)}

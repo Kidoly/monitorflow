@@ -144,6 +144,41 @@ describe("SignInSettingsPage", () => {
     );
   });
 
+  it("forgets the test person's password once a directory is saved", async () => {
+    const directory: IdentityProvider = {
+      ...keycloak,
+      id: "p2",
+      kind: "ldap",
+      name: "Directory",
+      settings: {
+        kind: "ldap",
+        url: "ldaps://ldap.example.com",
+        starttls: false,
+        ca_pem: null,
+        bind_dn: "cn=monitorflow,dc=example,dc=com",
+        user_base_dn: "ou=people,dc=example,dc=com",
+        group_base_dn: null,
+        nested_groups: true,
+        user_filter: "(uid={username})",
+        group_filter: "(member={dn})",
+        group_name_attribute: "cn",
+      },
+    };
+    const fetchMock = stubFetch({ [LIST]: list([directory]), "PUT /api/identity-providers/p2": { status: 200, body: directory } });
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const person = within(screen.getByRole("group", { name: "Try a person (optional)" }));
+    await user.type(person.getByLabelText("Username"), "alice");
+    await user.type(person.getByLabelText("Password"), "her-password");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(sent(fetchMock, "PUT /api/identity-providers/p2")).toMatchObject({ name: "Directory" }));
+    await vi.waitFor(() => expect(person.getByLabelText("Password")).toHaveValue(""));
+    expect(person.getByLabelText("Username")).toHaveValue("alice");
+    // The form and the groups editor below it are one each, not drawn twice.
+    expect(screen.getAllByRole("group", { name: "Try a person (optional)" })).toHaveLength(1);
+  });
+
   it("sets the encryption from a directory's address and never offers plain LDAP", async () => {
     stubFetch({ [LIST]: list([]) });
     const user = userEvent.setup();
