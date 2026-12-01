@@ -1,29 +1,20 @@
-/* A remote desktop: IronRDP's client scales the screen to fit, without scrollbars. */
+/*
+ * A remote desktop fills its box (ADR-0193): the desktop is the box's size, and IronRDP's client
+ * scales the picture to fit it while Windows catches up, without scrollbars.
+ */
 .screen {
-  min-height: 360px;
-  border-radius: var(--radius-panel);
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
   background: #0c0c0e;
   overflow: hidden;
 }
 
-/* The sign-in: account, password, domain and the button on one line, of one height. */
-.signIn {
+/* The client's element fills the box, so it can center a picture smaller than the box. */
+.screen > :global(iron-remote-desktop) {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 10px 12px;
-}
-
-.signIn label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  font-weight: 500;
-  flex: 1 1 180px;
+  flex: 1 1 auto;
   min-width: 0;
-}
-
-.signIn input {
-  width: 100%;
+  min-height: 0;
 }

@@ -6574,9 +6574,9 @@ export const api = {
   remoteSessions: (serverId: string, signal?: AbortSignal) =>
     request<RemoteSession[]>(`/api/servers/${encodeURIComponent(serverId)}/remote-sessions`, { signal }),
 
-  /** Ends a remote session, wherever it runs. */
-  closeRemoteSession: (sessionId: string) =>
-    request<void>(`/api/remote-sessions/${encodeURIComponent(sessionId)}/close`, { method: "POST" }),
+  /** Ends a remote session, wherever it runs; `keepalive` lets the request outlive a closing page. */
+  closeRemoteSession: (sessionId: string, options: { keepalive?: boolean } = {}) =>
+    request<void>(`/api/remote-sessions/${encodeURIComponent(sessionId)}/close`, { method: "POST", ...options }),
 
   /** What a recorded session printed; site administrators. */
   remoteRecording: (sessionId: string, signal?: AbortSignal) =>

@@ -1,7 +1,7 @@
 # ADR-0190: Remote terminals and desktops through the agent's connection
 
 Date: 2026-11-24
-Status: accepted; terminals and Windows remote desktops are implemented (desktops on 2026-11-25)
+Status: accepted; terminals and Windows remote desktops are implemented (desktops on 2026-11-25); where the live desktop is shown, and its size, amended by ADR-0193
 
 ## Context
 

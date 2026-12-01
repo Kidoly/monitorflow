@@ -41,11 +41,15 @@ export type FilesEvent =
   | { kind: "received"; count: number }
   | { kind: "error"; message: string };
 
-/** IronRDP's error kinds (`IronErrorKind`), as numbers so the client loads only with the tab. */
+/** IronRDP's error kinds (`IronErrorKind`), as numbers so the client loads only with the desktop. */
 const WRONG_PASSWORD = 1;
 const LOGON_FAILURE = 2;
 const ACCESS_DENIED = 3;
 const RDCLEANPATH = 4;
+/** IronRDP's `ScreenScale.Fit`: the picture scaled to fit its box. */
+const FIT = 1;
+/** How long the box keeps a size before Windows is asked for a desktop of it: one request per resize, not one per frame of it. */
+export const RESIZE_DELAY_MS = 500;
 
 function isIronError(value: unknown): value is IronError {
   return typeof value === "object" && value !== null && typeof (value as IronError).kind === "function";
@@ -97,6 +101,10 @@ async function loadClient(): Promise<{
  * A live remote desktop of `serverId` (ADR-0190): starts a desktop session, then lets IronRDP's
  * web client speak RDP over the session's WebSocket, the central server doing the TLS with the
  * server's own Remote Desktop service through the agent. The password goes to Windows only.
+ *
+ * The desktop is the size of its box, and follows it when the box changes size, through Windows'
+ * Display Control channel; where Windows does not offer it, the picture is scaled to fit instead.
+ * Leaving the page ends the session (ADR-0193).
  */
 export function RemoteDesktop({
   serverId,
@@ -140,6 +148,13 @@ export function RemoteDesktop({
     let element: HTMLElement | null = null;
     let provider: RdpFileTransferProvider | null = null;
     let sessionId: string | null = null;
+    let observer: ResizeObserver | null = null;
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+    // A closing tab never unmounts: the request outlives the page, the idle time being the backstop.
+    const onPageHide = () => {
+      if (sessionId && !closed) void api.closeRemoteSession(sessionId, { keepalive: true }).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", onPageHide);
     const close = async (fallback: string) => {
       if (closed) return;
       closed = true;
@@ -182,6 +197,7 @@ export function RemoteDesktop({
       report.current({ step: "connecting" }, sessionId);
       // Taken once, when the session starts: a new sign-in is a new component.
       const { username, password, domain } = take.current();
+      let size = desktopSize(container.clientWidth, container.clientHeight);
       const config = ui
         .configBuilder()
         .withUsername(username)
@@ -190,7 +206,9 @@ export function RemoteDesktop({
         .withDestination(hostname)
         .withProxyAddress(socketUrl(window.location, sessionId))
         .withAuthToken(start.token)
-        .withDesktopSize(desktopSize(container.clientWidth))
+        .withDesktopSize(size)
+        // Lets the desktop follow the box's size while it runs.
+        .withExtension(rdp.displayControl(true))
         .build();
       // Only the client holds the password now, for its network level authentication.
       // The clipboard and files as the session allows them; the central server lets nothing else through.
@@ -235,6 +253,23 @@ export function RemoteDesktop({
           }),
         });
         report.current({ step: "open" }, sessionId);
+        if (typeof ResizeObserver !== "undefined") {
+          observer = new ResizeObserver(() => {
+            if (closed) return;
+            // The picture fits the box at once; Windows gets the new size once the box keeps it.
+            live.setScale(FIT);
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+              const next = desktopSize(container.clientWidth, container.clientHeight);
+              if (cancelled || closed || (next.width === size.width && next.height === size.height)) return;
+              size = next;
+              live.resize(next.width, next.height);
+              // Without Display Control nothing changes size: the picture still fits the box.
+              live.setScale(FIT);
+            }, RESIZE_DELAY_MS);
+          });
+          observer.observe(container);
+        }
         const ended = await session.run();
         await close(ended.reason() || t("remote.desktop.ended"));
       } catch (e) {
@@ -243,6 +278,9 @@ export function RemoteDesktop({
     })();
     return () => {
       cancelled = true;
+      window.removeEventListener("pagehide", onPageHide);
+      observer?.disconnect();
+      clearTimeout(resizeTimer);
       closed = true;
       controls.current(null);
       provider?.dispose();

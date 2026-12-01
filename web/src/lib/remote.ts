@@ -16,10 +16,50 @@ export const hasDesktopTab = (server: Pick<ServerDetail, "os_family" | "remote_t
   !!server.remote_terminal &&
   (server.remote_terminal.can_open || server.remote_terminal.can_review);
 
-/** A size for a new desktop in a box `width` pixels wide: 16:9, from 1024×576 to 2560×1440, even numbers. */
-export function desktopSize(width: number): { width: number; height: number } {
-  const w = Math.min(2560, Math.max(1024, Math.round(width / 2) * 2));
-  return { width: w, height: Math.round((w * 9) / 16 / 2) * 2 };
+/** The smallest desktop: Windows' dialogs and taskbar stay usable. */
+export const DESKTOP_MIN = { width: 1024, height: 576 } as const;
+/** The largest desktop: a 4K screen, for the agent's link and the recordings (ADR-0192). */
+export const DESKTOP_MAX = { width: 3840, height: 2160 } as const;
+
+/**
+ * A size for a desktop in a box of `width` by `height` CSS pixels, so its picture fills the box: one
+ * desktop pixel per CSS pixel, from 1024×576 to 3840×2160, even numbers (Display Control asks for an
+ * even width), never more than the box within those bounds. The device pixel ratio is left out on
+ * purpose: a desktop of device pixels would make Windows' text tiny unless Windows scaled itself, and
+ * would send up to four times the pixels through the agent's link and the recorder (ADR-0193).
+ */
+export function desktopSize(width: number, height: number): { width: number; height: number } {
+  const side = (n: number, min: number, max: number) =>
+    Math.min(max, Math.max(min, Number.isFinite(n) ? Math.floor(n / 2) * 2 : 0));
+  return {
+    width: side(width, DESKTOP_MIN.width, DESKTOP_MAX.width),
+    height: side(height, DESKTOP_MIN.height, DESKTOP_MAX.height),
+  };
+}
+
+/** Why no desktop can open on a server, or null when one can. */
+export type DesktopRefusal = "forbidden" | "removed" | "unsupported" | "notYet" | "notAllowed";
+
+/**
+ * Whether the person may open a desktop on `server` (ADR-0190): their role, the server still
+ * connecting, and what its agent last reported.
+ */
+export function desktopRefusal(
+  server: Pick<ServerDetail, "kind" | "remote_terminal" | "revoked_at" | "command_kinds">,
+): DesktopRefusal | null {
+  if (!server.remote_terminal?.can_open) return "forbidden";
+  if (server.revoked_at) return "removed";
+  if (server.kind === "device") return "unsupported";
+  switch (desktopAcceptance(server)) {
+    case "accepted":
+      return null;
+    case "unsupported":
+      return "unsupported";
+    case "unknown":
+      return "notYet";
+    case "off":
+      return "notAllowed";
+  }
 }
 
 /** The session's WebSocket on this page's host: `wss://` behind HTTPS. */
