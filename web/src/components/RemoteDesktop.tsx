@@ -9,6 +9,7 @@ import { api, describeError } from "@/lib/api";
 import { desktopSize, socketUrl } from "@/lib/remote";
 
 import styles from "./RemoteDesktop.module.css";
+import { saveFile } from "./saveFile";
 
 /** Where a live desktop stands. */
 export type DesktopState =
@@ -39,16 +40,6 @@ export type FilesEvent =
   | { kind: "sent"; count: number }
   | { kind: "received"; count: number }
   | { kind: "error"; message: string };
-
-/** Saves `blob` as a download named `name`. */
-function save(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 
 /** IronRDP's error kinds (`IronErrorKind`), as numbers so the client loads only with the tab. */
 const WRONG_PASSWORD = 1;
@@ -236,7 +227,7 @@ export function RemoteDesktop({
               let count = 0;
               for (const [index, file] of offered.entries()) {
                 if (file.isDirectory) continue;
-                save(await files.downloadFile(file, index).completion, file.name);
+                saveFile(await files.downloadFile(file, index).completion, file.name);
                 count++;
               }
               filesReport.current?.({ kind: "received", count });
