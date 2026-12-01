@@ -24,7 +24,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import styles from "./AdminPages.module.css";
 import { loadPlaces } from "./adminParts";
 import { apiMessage } from "./apiMessage";
-import { describeGrant } from "./UsersAdmin";
+import { ScopeSelect, describeGrant, scopeOption } from "./UsersAdmin";
 import { Button, fieldClass } from "./ui/Button";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import { Banner, NoPermission, PageHeader } from "./ui/PageState";
@@ -674,8 +674,6 @@ function GroupsEditor({ provider, onSaved }: { provider: IdentityProvider; onSav
     setBusy(false);
   }
 
-  const scopeValue = (row: GroupMapping) =>
-    row.site_id ? `s:${row.site_id}` : row.customer_id ? `c:${row.customer_id}` : "";
   const scopeOf = (value: string): Pick<GroupMapping, "customer_id" | "site_id"> =>
     value.startsWith("c:")
       ? { customer_id: value.slice(2), site_id: null }
@@ -714,28 +712,13 @@ function GroupsEditor({ provider, onSaved }: { provider: IdentityProvider; onSav
           </label>
           {/* A single company has one place: no customer or site to pick (ADR-0104). */}
           {multiCustomer && (
-            <label className={styles.field}>
-              {t("signIn.where")}
-              <select
-                className={fieldClass}
-                value={scopeValue(row)}
-                onChange={(e) => edit(index, scopeOf(e.target.value))}
-              >
-                <option value="">{t("signIn.everything")}</option>
-                {names?.customers.map((customer) => (
-                  <optgroup key={customer.id} label={customer.name}>
-                    <option value={`c:${customer.id}`}>{t("users.allOf", { name: customer.name })}</option>
-                    {names.sites
-                      .filter((site) => site.customer_id === customer.id)
-                      .map((site) => (
-                        <option key={site.id} value={`s:${site.id}`}>
-                          {t("users.siteOption", { name: site.name })}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
+            <ScopeSelect
+              label={t("signIn.where")}
+              names={names ?? { customers: [], sites: [] }}
+              value={scopeOption(row)}
+              onChange={(value) => edit(index, scopeOf(value))}
+              everything={t("signIn.everything")}
+            />
           )}
           <div className={styles.field}>
             <span aria-hidden="true">&nbsp;</span>

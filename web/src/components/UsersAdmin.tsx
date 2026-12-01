@@ -101,8 +101,52 @@ function grantOf(role: Role, scope: string): GrantRequest {
   return { role };
 }
 
+/** The scope select's value for what `grant` covers. */
+export function scopeOption(grant: { customer_id?: string | null; site_id?: string | null }): string {
+  return grant.site_id ? `s:${grant.site_id}` : grant.customer_id ? `c:${grant.customer_id}` : "";
+}
+
 function toRequest(grant: RoleGrant): GrantRequest {
-  return grantOf(grant.role, grant.site_id ? `s:${grant.site_id}` : grant.customer_id ? `c:${grant.customer_id}` : "");
+  return grantOf(grant.role, scopeOption(grant));
+}
+
+/** Where a role applies: everything, a customer or a site (only sites for a single company, ADR-0104). */
+export function ScopeSelect({
+  label,
+  names,
+  value,
+  onChange,
+  everything = t("users.everythingOption"),
+}: {
+  label: string;
+  names: Names;
+  value: string;
+  onChange: (scope: string) => void;
+  /** The first choice's words. */
+  everything?: string;
+}) {
+  const multiCustomer = useMultiCustomer();
+  const siteOption = (site: Site) => (
+    <option key={site.id} value={`s:${site.id}`}>
+      {t("users.siteOption", { name: site.name })}
+    </option>
+  );
+  return (
+    <label className={styles.field}>
+      {label}
+      <select className={fieldClass} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{everything}</option>
+        {!multiCustomer && names.sites.map(siteOption)}
+        {multiCustomer &&
+          names.customers.map((customer) => (
+            <optgroup key={customer.id} label={customer.name}>
+              <option value={`c:${customer.id}`}>{t("users.allOf", { name: customer.name })}</option>
+              {names.sites.filter((site) => site.customer_id === customer.id).map(siteOption)}
+            </optgroup>
+          ))}
+      </select>
+    </label>
+  );
 }
 
 /** Role and scope selects, shared by the invitation and "Add role". */
@@ -119,12 +163,6 @@ function GrantFields({
   onRole: (role: Role) => void;
   onScope: (scope: string) => void;
 }) {
-  const multiCustomer = useMultiCustomer();
-  const siteOption = (site: Site) => (
-    <option key={site.id} value={`s:${site.id}`}>
-      {t("users.siteOption", { name: site.name })}
-    </option>
-  );
   return (
     <>
       <label className={styles.field}>
@@ -137,21 +175,7 @@ function GrantFields({
           ))}
         </select>
       </label>
-      <label className={styles.field}>
-        {t("users.onField")}
-        <select className={fieldClass} value={scope} onChange={(e) => onScope(e.target.value)}>
-          <option value="">{t("users.everythingOption")}</option>
-          {/* A single company has everything and its sites (ADR-0104). */}
-          {!multiCustomer && names.sites.map(siteOption)}
-          {multiCustomer &&
-            names.customers.map((customer) => (
-              <optgroup key={customer.id} label={customer.name}>
-                <option value={`c:${customer.id}`}>{t("users.allOf", { name: customer.name })}</option>
-                {names.sites.filter((site) => site.customer_id === customer.id).map(siteOption)}
-              </optgroup>
-            ))}
-        </select>
-      </label>
+      <ScopeSelect label={t("users.onField")} names={names} value={scope} onChange={onScope} />
     </>
   );
 }
