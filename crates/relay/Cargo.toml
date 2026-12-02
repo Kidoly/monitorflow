@@ -51,7 +51,7 @@ monitorflow-server = { path = "../server" }
 async-trait.workspace = true
 rcgen.workspace = true
 tempfile.workspace = true
-sqlx.workspace = true
+sqlx = { workspace = true, features = ["postgres", "uuid", "macros", "migrate"] }
 pem.workspace = true
 uuid.workspace = true
 # The test upstream's compressed metadata; the xz encoder for fixtures only.

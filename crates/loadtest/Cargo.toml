@@ -23,7 +23,7 @@ async-trait.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 reqwest = { workspace = true, features = ["json", "cookies"] }
-sqlx.workspace = true
+sqlx = { workspace = true, features = ["postgres", "uuid", "chrono"] }
 axum.workspace = true
 rustix = { workspace = true, features = ["process", "param"] }
 

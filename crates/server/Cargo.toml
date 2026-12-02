@@ -81,7 +81,8 @@ utoipa.workspace = true
 utoipa-swagger-ui.workspace = true
 argon2.workspace = true
 rpassword.workspace = true
-sqlx.workspace = true
+# Its database: row types, `FromRow`, `sqlx::test` and `migrate!`.
+sqlx = { workspace = true, features = ["postgres", "uuid", "chrono", "json", "derive", "macros", "migrate"] }
 percent-encoding.workspace = true
 uuid.workspace = true
 chrono.workspace = true

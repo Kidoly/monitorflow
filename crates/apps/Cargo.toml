@@ -25,7 +25,7 @@ reqwest = { workspace = true, features = ["rustls-tls-native-roots"] }
 serde.workspace = true
 serde_json.workspace = true
 # PostgreSQL and MySQL clients, over rustls like the rest of the workspace.
-sqlx = { workspace = true, features = ["mysql"] }
+sqlx = { workspace = true, features = ["mysql", "postgres"] }
 # SQL Server's TDS encryption, on ring like the rest of the workspace.
 rustls = { workspace = true, features = ["tls12"] }
 tokio-rustls.workspace = true
