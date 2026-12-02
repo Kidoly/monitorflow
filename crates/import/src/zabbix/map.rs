@@ -9,7 +9,8 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, NaiveTime, TimeZone, Utc};
+use jiff::{civil, SignedDuration};
+use monitorflow_common::time::Timestamp;
 
 use crate::args;
 use crate::model::{
@@ -35,7 +36,7 @@ const SHORT_DESCRIPTION: usize = 120;
 
 /// The inventory `config` describes; `now` places recurring maintenance
 /// windows.
-pub fn inventory(config: &Config, now: DateTime<Utc>) -> Inventory {
+pub fn inventory(config: &Config, now: Timestamp) -> Inventory {
     let mut out = Inventory::default();
     let mut tagged = Tagged::new();
     let mut triggers = Triggers::default();
@@ -1032,10 +1033,8 @@ fn group(groups: &mut Groups, watch: Watch, owner: &Owner, key: &str) {
         .push(key.to_owned());
 }
 
-fn at(seconds: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(seconds, 0)
-        .single()
-        .unwrap_or(DateTime::<Utc>::MIN_UTC)
+fn at(seconds: i64) -> Timestamp {
+    Timestamp::from_second(seconds).unwrap_or(Timestamp::MIN)
 }
 
 /// Whether a problem with `tags` is in `maintenance`: one of its tag
@@ -1071,12 +1070,15 @@ fn rules(period: &config::Period, since: i64, till: i64) -> Option<(Vec<Rule>, b
         month_day: None,
         month_week: None,
         months: EVERY_MONTH,
-        start_time: NaiveTime::from_num_seconds_from_midnight_opt(period.start_time % 86_400, 0)
+        start_time: civil::Time::MIN
+            .checked_add(SignedDuration::from_secs(i64::from(
+                period.start_time % 86_400,
+            )))
             .unwrap_or_default(),
         duration_minutes: minutes.min(MAX_WINDOW_MINUTES),
         time_zone: None,
-        starts_on: Some(at(since).date_naive()),
-        ends_on: Some(at(till.saturating_sub(1)).date_naive()),
+        starts_on: Some(at(since).utc_date()),
+        ends_on: Some(at(till.saturating_sub(1)).utc_date()),
     };
     let every = |max: u32| u16::try_from(period.every.clamp(1, max)).unwrap_or(1);
     let weekdays = u8::try_from(period.weekdays & 0x7f).unwrap_or(0);
@@ -1125,7 +1127,7 @@ fn rules(period: &config::Period, since: i64, till: i64) -> Option<(Vec<Rule>, b
 /// Maintenances as silences, one-time periods, and maintenance windows,
 /// recurring ones, of the hosts they cover; limited to tags, of the
 /// checks made from triggers with those tags.
-fn silences(config: &Config, now: DateTime<Utc>, tagged: &Tagged, out: &mut Inventory) {
+fn silences(config: &Config, now: Timestamp, tagged: &Tagged, out: &mut Inventory) {
     let known: HashSet<&str> = out.hosts.iter().map(|h| h.key.as_str()).collect();
     for maintenance in &config.maintenances {
         let mut hosts: Vec<String> = maintenance

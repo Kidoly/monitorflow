@@ -9,8 +9,8 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgExecutor;
@@ -44,16 +44,16 @@ pub struct ConnectionView {
     /// `null` before the first.
     pub agent_name: Option<String>,
     /// The last request that worked; `null` before the first.
-    pub last_success_at: Option<DateTime<Utc>>,
+    pub last_success_at: Option<Timestamp>,
     /// The last failure, in the PSA's words when it gave some; `null`
     /// once a request works again.
     pub last_error: Option<String>,
     /// When `last_error` happened.
-    pub last_error_at: Option<DateTime<Utc>>,
+    pub last_error_at: Option<Timestamp>,
     /// When it was set up.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// When it was last changed.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
     /// What tickets it opens and how it closes them.
     pub tickets: psa::TicketSettings,
     /// Where incidents of sites matched to nothing open tickets.
@@ -400,7 +400,7 @@ pub struct SiteLink {
     pub psa_site_id: Option<i64>,
     pub psa_site_name: Option<String>,
     /// When it was matched; `null` when not.
-    pub linked_at: Option<DateTime<Utc>>,
+    pub linked_at: Option<Timestamp>,
 }
 
 /// Body of `GET /api/psa/site-links`.
@@ -898,7 +898,7 @@ pub struct TicketView {
     /// The PSA status the ticket had when last read back; `null` before.
     pub psa_status_id: Option<i64>,
     /// When it was last read back from the PSA; `null` before.
-    pub checked_at: Option<DateTime<Utc>>,
+    pub checked_at: Option<Timestamp>,
     /// Why it was skipped or failed, or the last failure while retrying,
     /// in the PSA's words; `null` otherwise.
     pub error: Option<String>,
@@ -907,9 +907,9 @@ pub struct TicketView {
     pub severity: String,
     pub server_name: Option<String>,
     pub site_name: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub closed_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub closed_at: Option<Timestamp>,
 }
 
 /// Body of `GET /api/psa/tickets`.

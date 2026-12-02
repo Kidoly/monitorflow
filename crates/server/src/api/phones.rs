@@ -12,7 +12,7 @@ use axum::http::header::SET_COOKIE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{PgExecutor, Row};
@@ -35,15 +35,15 @@ pub const MAX_NAME: usize = 80;
 pub struct PhoneView {
     pub id: Uuid,
     pub name: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// When the app was last used on it.
-    pub last_seen_at: DateTime<Utc>,
+    pub last_seen_at: Timestamp,
     /// Whether notifications are on.
     pub push: bool,
     /// The push service its browser uses, like `web.push.apple.com`.
     pub push_host: Option<String>,
     /// When the last notification was taken by the push service.
-    pub push_sent_at: Option<DateTime<Utc>>,
+    pub push_sent_at: Option<Timestamp>,
     /// Why the last one was not, in a sentence.
     pub push_error: Option<String>,
     /// Whether it is the phone of the request's own session.

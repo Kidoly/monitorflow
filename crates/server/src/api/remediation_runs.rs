@@ -14,7 +14,8 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -76,8 +77,8 @@ enum NoAttempt {
 }
 
 impl NoAttempt {
-    fn of(ai_on: bool, opened_at: DateTime<Utc>, now: DateTime<Utc>) -> Self {
-        let max_age = chrono::Duration::from_std(ALERT_MAX_AGE).unwrap_or_default();
+    fn of(ai_on: bool, opened_at: Timestamp, now: Timestamp) -> Self {
+        let max_age = SignedDuration::try_from(ALERT_MAX_AGE).unwrap_or_default();
         if !ai_on {
             Self::AiOff
         } else if now - opened_at > max_age {
@@ -220,7 +221,7 @@ pub async fn status(
     };
     let no_attempt = if open && found.attempts == 0 {
         let ai_on = ai_on(&state).await?;
-        Some(NoAttempt::of(ai_on, found.opened_at, Utc::now()))
+        Some(NoAttempt::of(ai_on, found.opened_at, Timestamp::now()))
     } else {
         None
     };
@@ -327,9 +328,9 @@ mod tests {
 
     #[test]
     fn an_alert_without_attempt_says_why() {
-        let now = Utc::now();
-        let recent = now - chrono::Duration::minutes(5);
-        let old = now - chrono::Duration::minutes(61);
+        let now = Timestamp::now();
+        let recent = now - SignedDuration::from_mins(5);
+        let old = now - SignedDuration::from_mins(61);
         assert_eq!(NoAttempt::of(false, recent, now), NoAttempt::AiOff);
         assert_eq!(NoAttempt::of(true, recent, now), NoAttempt::Soon);
         assert_eq!(NoAttempt::of(true, old, now), NoAttempt::TooOld);

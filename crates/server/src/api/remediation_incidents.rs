@@ -8,7 +8,7 @@
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -58,8 +58,8 @@ pub struct IncidentView {
     /// `""` for a series without an instance.
     pub instance: String,
     pub state: IncidentState,
-    pub opened_at: DateTime<Utc>,
-    pub closed_at: Option<DateTime<Utc>>,
+    pub opened_at: Timestamp,
+    pub closed_at: Option<Timestamp>,
     /// Limits as they were when it opened: commands it may run, and
     /// seconds from `opened_at` before it escalates.
     pub max_commands: i32,
@@ -75,7 +75,7 @@ pub struct IncidentView {
     /// latest `ai_proposal` event; `null` before it answered.
     pub diagnosis: Option<String>,
     /// When it gave that diagnosis.
-    pub diagnosed_at: Option<DateTime<Utc>>,
+    pub diagnosed_at: Option<Timestamp>,
     /// What the AI said to do next with that diagnosis (untrusted text):
     /// the `reason` it stopped with, or the `reasoning` of the command it
     /// proposed.
@@ -176,7 +176,7 @@ pub async fn list(
     }
     let (all_sites, sites) = user.readable_sites().bind();
     let limit = page_limit(params.limit, DEFAULT_LIMIT, MAX_LIMIT)?;
-    let before: Option<(DateTime<Utc>, Uuid)> =
+    let before: Option<(Timestamp, Uuid)> =
         params.cursor.as_deref().map(decode_cursor).transpose()?;
     let (before_at, before_id) = before.unzip();
     // Filters outside the user's scope match nothing, as if they had no

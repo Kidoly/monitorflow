@@ -1,20 +1,21 @@
 //! The installed license key (ADR-0100): one row of `license`, the text as
 //! given, checked again each time it is read.
 
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use jiff::{civil, ToSpan};
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use sqlx::PgExecutor;
 
 use crate::license::{License, LicenseError, Verifier};
 
 /// From this many days before expiry, administrators are told.
-pub const EXPIRES_SOON_DAYS: u64 = 30;
+pub const EXPIRES_SOON_DAYS: i32 = 30;
 
 /// The row of `license`.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Installed {
     pub text: String,
-    pub installed_at: DateTime<Utc>,
+    pub installed_at: Timestamp,
     pub installed_by: Option<String>,
 }
 
@@ -38,13 +39,13 @@ pub struct Status {
     pub license: Option<License>,
     /// Why an installed key is [`State::Invalid`].
     pub problem: Option<String>,
-    pub installed_at: Option<DateTime<Utc>>,
+    pub installed_at: Option<Timestamp>,
     pub installed_by: Option<String>,
 }
 
 impl Status {
     /// What `installed` amounts to on `today`.
-    pub fn of(installed: Option<Installed>, verifier: &Verifier, today: NaiveDate) -> Self {
+    pub fn of(installed: Option<Installed>, verifier: &Verifier, today: civil::Date) -> Self {
         let Some(installed) = installed else {
             return Self {
                 state: State::None,
@@ -76,10 +77,10 @@ impl Status {
     }
 }
 
-fn state_on(license: &License, today: NaiveDate) -> State {
+fn state_on(license: &License, today: civil::Date) -> State {
     if !license.is_current(today) {
         State::Expired
-    } else if today.checked_add_days(Days::new(EXPIRES_SOON_DAYS)) > Some(license.expires) {
+    } else if today.checked_add(EXPIRES_SOON_DAYS.days()).ok() > Some(license.expires) {
         State::ExpiresSoon
     } else {
         State::Valid
@@ -87,8 +88,8 @@ fn state_on(license: &License, today: NaiveDate) -> State {
 }
 
 /// Today in UTC, the day licenses count in.
-pub fn today() -> NaiveDate {
-    Utc::now().date_naive()
+pub fn today() -> civil::Date {
+    Timestamp::now().utc_date()
 }
 
 pub async fn read(db: impl PgExecutor<'_>) -> Result<Option<Installed>, sqlx::Error> {
@@ -136,7 +137,7 @@ pub enum InstallError {
     #[error(transparent)]
     Invalid(LicenseError),
     #[error("this license expired on {0}")]
-    Expired(NaiveDate),
+    Expired(civil::Date),
 }
 
 #[cfg(test)]
@@ -147,7 +148,7 @@ mod tests {
     fn installed(text: String) -> Option<Installed> {
         Some(Installed {
             text,
-            installed_at: Utc::now(),
+            installed_at: Timestamp::now(),
             installed_by: Some("admin".into()),
         })
     }
@@ -156,7 +157,7 @@ mod tests {
     fn states() {
         let (pair, pem) = key_pair();
         let verifier = Verifier::from_pem(&pem);
-        let day = |d: &str| d.parse::<NaiveDate>().unwrap();
+        let day = |d: &str| d.parse::<civil::Date>().unwrap();
         let text = sign(&pair, &payload(2, "2027-03-12"));
         let at = |d| Status::of(installed(text.clone()), &verifier, day(d));
         assert_eq!(

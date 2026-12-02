@@ -8,8 +8,9 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::http::{Request, StatusCode};
-use chrono::{TimeDelta, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::alerting::offline::{self, Action, Peer};
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
@@ -89,7 +90,7 @@ async fn relay(pool: &PgPool, site: Uuid, name: &str) -> Uuid {
 
 /// Opens or resolves an offline incident the way the offline rule does.
 async fn down(pool: &PgPool, peer: Peer) -> Uuid {
-    let since = Utc::now() - TimeDelta::minutes(6);
+    let since = Timestamp::now() - SignedDuration::from_mins(6);
     offline::apply(pool, peer, &Action::Open { since }, AFTER)
         .await
         .unwrap()
@@ -99,7 +100,7 @@ async fn down(pool: &PgPool, peer: Peer) -> Uuid {
 async fn back(pool: &PgPool, peer: Peer, incident: Uuid) {
     let action = Action::Resolve {
         id: incident,
-        at: Utc::now(),
+        at: Timestamp::now(),
         reason: "back_online",
     };
     offline::apply(pool, peer, &action, AFTER).await.unwrap();
@@ -335,7 +336,7 @@ db_tests! {
             .await
             .unwrap();
         // The offline rule opens only the relay's incident (ADR-0072).
-        let changes = offline::check(&pool, &Default::default(), Utc::now() - TimeDelta::days(1), &Default::default())
+        let changes = offline::check(&pool, &Default::default(), Timestamp::now() - SignedDuration::from_hours(24), &Default::default())
             .await
             .unwrap();
         assert_eq!(changes.len(), 1, "{changes:?}");

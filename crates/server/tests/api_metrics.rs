@@ -12,6 +12,7 @@ use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::Router;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users;
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
@@ -482,7 +483,7 @@ async fn real_victoriametrics_answers_scoped_queries(pool: PgPool) {
     .unwrap();
     // Older than VictoriaMetrics' latency offset (30 s), which hides
     // newer points from instant queries.
-    let now = chrono::Utc::now().timestamp_millis() - 60_000;
+    let now = Timestamp::now().as_millisecond() - 60_000;
     let batch: Vec<Series> = ["agent-real", "agent-other"]
         .iter()
         .map(|peer| Series {
@@ -562,7 +563,7 @@ db_tests! {
         let vm = FakeVm::start().await;
         let [(paris, paris_server), (_, lyon_server)] = fleet(&pool).await;
         let viewer = session(&pool, &vm, "paris-viewer", Some(paris)).await;
-        let now = chrono::Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         let series = |name: &str, instance: &str, key: &str, value: Value| {
             json!({ "metric": { "__name__": name, "instance": instance, "peer": "agent-paris", "site": "paris" }, key: value })
         };

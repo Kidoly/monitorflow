@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::Json;
-use chrono::Utc;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -217,7 +217,7 @@ pub async fn server(
     let (peer, _, site) = row.ok_or(ApiError::NotFound)?;
     let (rule, days) = checked(body(request)?)?;
     let vm = metrics(&state)?;
-    let now = Utc::now().timestamp_millis();
+    let now = Timestamp::now().as_millisecond();
     let target = Target { peer, site };
     let (from, series, truncated) = preview_server(&vm, &target, &rule, days, now).await?;
     Ok(Json(ServerPreview {
@@ -257,7 +257,7 @@ pub async fn site(
     .fetch_all(&state.pool)
     .await?;
     let more_servers = servers.len() > MAX_SERVERS;
-    let now = Utc::now().timestamp_millis();
+    let now = Timestamp::now().as_millisecond();
     let mut from = now;
     let mut out = Vec::new();
     for (server_id, hostname, peer) in servers.into_iter().take(MAX_SERVERS) {

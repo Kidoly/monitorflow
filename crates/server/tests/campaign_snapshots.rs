@@ -9,12 +9,12 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::Utc;
 use monitorflow_common::command::{APPLY_UPDATES, CONFIGURE_SOURCES, REVERT_SOURCES};
 use monitorflow_common::mirror::read_pinned;
 use monitorflow_common::proto::v1::configure_sources::Mode;
 use monitorflow_common::proto::v1::{CommandResult, CommandStatus, ConfigureSources};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
@@ -414,7 +414,7 @@ db_tests! {
         f.report(1, manual.id, CommandStatus::Succeeded).await;
 
         let runner = f.runner();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut new = f.campaign(Vec::new());
         new.failure_threshold.value = 1;
         let id = f.start(&new).await;
@@ -486,7 +486,7 @@ db_tests! {
 
         // The debian mirror is enough: the windows server needs none.
         let runner = f.runner();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let id = f.start(&f.campaign(Vec::new())).await;
         assert_eq!(queued(runner.advance(id, now).await.unwrap()), ["agent-1", "agent-2"]);
         assert_eq!(f.last(id, 0).await.1, CONFIGURE_SOURCES);
@@ -507,7 +507,7 @@ db_tests! {
     async fn pauses_and_failed_configurations_restore_too(pool: PgPool) {
         let f = Fleet::new(&pool).await;
         let runner = f.runner();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let id = f.start(&f.campaign(vec![WaveSpec::Size(1)])).await;
         queued(runner.advance(id, now).await.unwrap());
         f.finish_last(id, 0, CommandStatus::Succeeded).await;
@@ -551,7 +551,7 @@ db_tests! {
     async fn a_stopped_campaign_with_nothing_to_restore_is_left_alone(pool: PgPool) {
         let f = Fleet::new(&pool).await;
         let runner = f.runner();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let id = f.start(&f.campaign(vec![WaveSpec::Size(1)])).await;
         queued(runner.advance(id, now).await.unwrap());
         assert_eq!(runner.due().await.unwrap(), [id]);
@@ -577,7 +577,7 @@ db_tests! {
         let f = Fleet::new(&pool).await;
         let runner = f.runner();
         let dir = f.mirrors.layout().served(Family::Apt).join("debian-12");
-        runner.tick(Utc::now()).await;
+        runner.tick(Timestamp::now()).await;
         assert!(read_pinned(&dir).is_empty());
 
         // A draft already pins: relays copy ahead of the window.
@@ -588,7 +588,7 @@ db_tests! {
         assert!(!f.mirrors.layout().served(Family::Dnf).join("rocky-9").exists());
 
         f.store.act(id, Action::Stop, USER).await.unwrap();
-        runner.tick(Utc::now()).await;
+        runner.tick(Timestamp::now()).await;
         assert!(read_pinned(&dir).is_empty());
     }
 }

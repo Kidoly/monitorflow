@@ -14,9 +14,9 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::command;
 use monitorflow_common::proto::v1::AiCommandsSwitch;
+use monitorflow_common::time::Timestamp;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -58,9 +58,9 @@ pub struct AiCommandsChange {
     /// The username, `null` when the account is gone.
     pub requested_by: Option<String>,
     /// When it was queued.
-    pub issued_at: DateTime<Utc>,
+    pub issued_at: Timestamp,
     /// `null` until it ends.
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
     /// Why it failed, in plain words; `null` otherwise.
     pub error: Option<String>,
 }
@@ -350,8 +350,8 @@ pub(super) struct ChangeRow {
     pub state: CommandState,
     /// Who asked, `null` once the account is gone.
     pub username: Option<String>,
-    pub issued_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub issued_at: Timestamp,
+    pub finished_at: Option<Timestamp>,
     pub error: Option<String>,
 }
 

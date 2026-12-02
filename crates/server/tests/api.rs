@@ -5,8 +5,8 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
-use chrono::{TimeZone, Utc};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::session;
@@ -455,7 +455,7 @@ db_tests! {
             .fetch_one(&pool)
             .await
             .unwrap();
-        let seen = Utc.with_ymd_and_hms(2026, 10, 1, 8, 0, 0).unwrap();
+        let seen = "2026-10-01T08:00:00Z".parse::<Timestamp>().unwrap();
         for (peer, host) in [("agent-b", "web-2"), ("agent-a", "web-1")] {
             sqlx::query(
                 "INSERT INTO servers (peer_id, site_id, hostname, os_family, agent_version, last_seen_at)
@@ -471,8 +471,8 @@ db_tests! {
         }
 
         let registry = Registry::default();
-        let connected = Utc.with_ymd_and_hms(2026, 10, 18, 12, 0, 0).unwrap();
-        let heartbeat = Utc.with_ymd_and_hms(2026, 10, 18, 12, 5, 0).unwrap();
+        let connected = "2026-10-18T12:00:00Z".parse::<Timestamp>().unwrap();
+        let heartbeat = "2026-10-18T12:05:00Z".parse::<Timestamp>().unwrap();
         let (tx, _rx) = tokio::sync::mpsc::channel(1);
         let _registration = registry
             .register(
@@ -720,7 +720,9 @@ db_tests! {
         .unwrap();
         // An older active certificate, then a newer one that was revoked:
         // the detail shows the newest, the expiry the latest unrevoked one.
-        let at = |month, day| Utc.with_ymd_and_hms(2026, month, day, 12, 0, 0).unwrap();
+        let at = |month, day| {
+            Timestamp::from_utc(jiff::civil::date(2026, month, day).at(12, 0, 0, 0)).unwrap()
+        };
         for (serial, issued, not_after, revoked) in [
             (vec![0x0a_u8, 0x01], at(9, 1), at(11, 30), None),
             (vec![0x0b, 0x02], at(10, 1), at(12, 30), Some(at(10, 2))),

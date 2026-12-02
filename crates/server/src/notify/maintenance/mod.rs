@@ -6,8 +6,8 @@
 //! that happens twice is the first, one that is skipped is read with the
 //! offset before the change.
 
-use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveTime, TimeDelta, Utc};
-use chrono_tz::Tz;
+use jiff::{civil, tz::TimeZone, SignedDuration, ToSpan};
+use monitorflow_common::time::Timestamp;
 
 use super::on_call::local_instant;
 
@@ -56,7 +56,7 @@ impl Repeat {
 }
 
 /// One window, from its start, included, to its end, excluded.
-pub type Window = (DateTime<Utc>, DateTime<Utc>);
+pub type Window = (Timestamp, Timestamp);
 
 /// The rule of a maintenance window.
 #[derive(Debug, Clone, PartialEq)]
@@ -76,13 +76,13 @@ pub struct Schedule {
     /// A bit per month, January first.
     pub months: u16,
     /// Local time each window starts.
-    pub start_time: NaiveTime,
+    pub start_time: civil::Time,
     pub duration_minutes: u32,
-    pub time_zone: Tz,
+    pub time_zone: TimeZone,
     /// The first local date a window may start on.
-    pub starts_on: NaiveDate,
+    pub starts_on: civil::Date,
     /// The last one, if any.
-    pub ends_on: Option<NaiveDate>,
+    pub ends_on: Option<civil::Date>,
 }
 
 impl Schedule {
@@ -102,7 +102,7 @@ impl Schedule {
         if [Some(self.starts_on), self.ends_on]
             .into_iter()
             .flatten()
-            .any(|day| !YEARS.contains(&day.year()))
+            .any(|day| !YEARS.contains(&i32::from(day.year())))
         {
             return Err("Choose days between the years 2000 and 9999.".into());
         }
@@ -133,34 +133,35 @@ impl Schedule {
     }
 
     /// Whether a window starts on the local date `day`.
-    pub fn starts_on_day(&self, day: NaiveDate) -> bool {
+    pub fn starts_on_day(&self, day: civil::Date) -> bool {
         if day < self.starts_on || self.ends_on.is_some_and(|end| day > end) {
             return false;
         }
-        let weekday = 1u8 << day.weekday().num_days_from_monday();
+        let weekday = 1u8 << day.weekday().to_monday_zero_offset();
         let every = i64::from(self.every.max(1));
         match self.repeat {
-            Repeat::Daily => (day - self.starts_on).num_days().rem_euclid(every) == 0,
+            Repeat::Daily => i64::from((day - self.starts_on).get_days()).rem_euclid(every) == 0,
             Repeat::Weekly => {
-                let monday = |d: NaiveDate| {
-                    d - TimeDelta::days(i64::from(d.weekday().num_days_from_monday()))
-                };
-                let weeks = (monday(day) - monday(self.starts_on)).num_days() / 7;
+                let monday = |d: civil::Date| d - d.weekday().to_monday_zero_offset().days();
+                let weeks = i64::from((monday(day) - monday(self.starts_on)).get_days()) / 7;
                 self.weekdays & weekday != 0 && weeks.rem_euclid(every) == 0
             }
             Repeat::Monthly => {
-                if self.months & (1 << day.month0()) == 0 {
+                if self.months & (1 << (day.month() - 1)) == 0 {
                     return false;
                 }
                 match (self.month_day, self.month_week) {
-                    (Some(d), _) => day.day() == u32::from(d),
+                    (Some(d), _) => i16::from(day.day()) == i16::from(d),
                     (None, Some(week)) => {
-                        let last = (day + Days::new(7)).month() != day.month();
+                        // The calendar's last week is the last of its month.
+                        let last = !day
+                            .checked_add(7.days())
+                            .is_ok_and(|next| next.month() == day.month());
                         self.weekdays & weekday != 0
                             && if week >= LAST_WEEK {
                                 last
                             } else {
-                                (day.day() - 1) / 7 + 1 == u32::from(week)
+                                i16::from((day.day() - 1) / 7 + 1) == i16::from(week)
                             }
                     }
                     (None, None) => false,
@@ -174,24 +175,31 @@ impl Schedule {
     /// clocks change; when the start falls in the hour clocks skip, and
     /// that end is not after it, the window lasts its duration from the
     /// start instead.
-    pub fn window_on(&self, day: NaiveDate) -> Window {
-        let local = day.and_time(self.start_time);
-        let duration = TimeDelta::minutes(i64::from(self.duration_minutes));
-        let start = local_instant(self.time_zone, local);
-        let end = local_instant(self.time_zone, local + duration);
-        (start, if end > start { end } else { start + duration })
+    pub fn window_on(&self, day: civil::Date) -> Window {
+        let local = day.to_datetime(self.start_time);
+        let duration = SignedDuration::from_mins(i64::from(self.duration_minutes));
+        let start = local_instant(&self.time_zone, local);
+        let end = local_instant(&self.time_zone, local.saturating_add(duration));
+        (
+            start,
+            if end > start {
+                end
+            } else {
+                start.saturating_add(duration)
+            },
+        )
     }
 
     /// The windows that end after `from` and start before `until`, first
     /// first.
-    pub fn windows(&self, from: DateTime<Utc>, until: DateTime<Utc>) -> Vec<Window> {
-        let tz = self.time_zone;
+    pub fn windows(&self, from: Timestamp, until: Timestamp) -> Vec<Window> {
+        let tz = &self.time_zone;
         // A window lasts at most a week, and local dates are within a day
         // of UTC ones.
-        let first = from.with_timezone(&tz).date_naive() - Days::new(8);
-        let last = until.with_timezone(&tz).date_naive() + Days::new(1);
+        let first = from.in_zone(tz).date().saturating_sub(8.days());
+        let last = until.in_zone(tz).date().saturating_add(1.days());
         first
-            .iter_days()
+            .series(1.days())
             .take_while(|day| *day <= last)
             .filter(|day| self.starts_on_day(*day))
             .map(|day| self.window_on(day))
@@ -201,10 +209,10 @@ impl Schedule {
 
     /// The next `count` windows that end after `now`: the one running now,
     /// if any, then those to come.
-    pub fn next(&self, now: DateTime<Utc>, count: usize) -> Vec<Window> {
-        let first = now.with_timezone(&self.time_zone).date_naive() - Days::new(8);
+    pub fn next(&self, now: Timestamp, count: usize) -> Vec<Window> {
+        let first = now.in_zone(&self.time_zone).date().saturating_sub(8.days());
         first
-            .iter_days()
+            .series(1.days())
             .take(usize::try_from(HORIZON_DAYS).unwrap_or(usize::MAX))
             .take_while(|day| self.ends_on.is_none_or(|end| *day <= end))
             .filter(|day| self.starts_on_day(*day))
@@ -219,18 +227,16 @@ impl Schedule {
 mod tests {
     use super::*;
 
-    fn utc(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text)
-            .unwrap()
-            .with_timezone(&Utc)
-    }
-
-    fn date(text: &str) -> NaiveDate {
+    fn utc(text: &str) -> Timestamp {
         text.parse().unwrap()
     }
 
-    fn time(text: &str) -> NaiveTime {
-        NaiveTime::parse_from_str(text, "%H:%M").unwrap()
+    fn date(text: &str) -> civil::Date {
+        text.parse().unwrap()
+    }
+
+    fn time(text: &str) -> civil::Time {
+        civil::Time::strptime("%H:%M", text).unwrap()
     }
 
     const SUNDAY: u8 = 1 << 6;
@@ -247,7 +253,7 @@ mod tests {
             months: EVERY_MONTH,
             start_time: time(at),
             duration_minutes: minutes,
-            time_zone: zone.parse().unwrap(),
+            time_zone: monitorflow_common::time::time_zone(zone).unwrap(),
             starts_on: date("2026-01-01"),
             ends_on: None,
         }
@@ -271,10 +277,11 @@ mod tests {
         };
         assert!(rule("2026-01-01", Some("9999-12-31")).validate().is_ok());
         assert!(rule("1999-12-31", None).validate().is_err());
-        assert!(rule("2026-01-01", Some("+10000-01-01")).validate().is_err());
+        // Nor can a later one be read.
+        assert!("+10000-01-01".parse::<civil::Date>().is_err());
         // A first day the calendar barely holds would overflow counting
         // its weeks once the rule is read.
-        let first = NaiveDate::MIN;
+        let first = civil::Date::MIN;
         assert!(rule(&first.to_string(), None).validate().is_err());
     }
 

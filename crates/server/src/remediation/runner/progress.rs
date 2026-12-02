@@ -6,8 +6,8 @@
 //! runs the same code as one that never stopped, and the AI gets back
 //! exactly what the audit trail shows it was sent.
 
-use chrono::{DateTime, Utc};
 use monitorflow_ai::{CommandOutcome, Exchange, ProposedCommand, StopOutcome};
+use monitorflow_common::time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -49,7 +49,7 @@ pub enum Next {
     Stopped {
         outcome: StopOutcome,
         reason: String,
-        at: DateTime<Utc>,
+        at: Timestamp,
     },
 }
 
@@ -228,7 +228,7 @@ mod tests {
                     actor_kind: actor_kind.into(),
                     actor_id,
                     payload: e.payload,
-                    created_at: Utc::now(),
+                    created_at: Timestamp::now(),
                     prev_hash: Vec::new(),
                     hash: Vec::new(),
                 }

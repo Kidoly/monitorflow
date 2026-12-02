@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use monitorflow_sensors::virt::Vm;
 use ring::rand::SystemRandom;
 use ring::signature::{RsaKeyPair, RSA_PKCS1_SHA256};
@@ -259,7 +259,10 @@ impl Client {
         }
         let body = form(&[
             ("grant_type".into(), GRANT.into()),
-            ("assertion".into(), self.assertion(Utc::now().timestamp())?),
+            (
+                "assertion".into(),
+                self.assertion(Timestamp::now().as_second())?,
+            ),
         ]);
         let request = self
             .http
@@ -373,7 +376,7 @@ impl Client {
     /// by instance ID. The first failure is returned with what came.
     pub async fn metrics(
         &self,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> (HashMap<String, Vec<(&'static str, f64)>>, Option<Failure>) {
         let mut out: HashMap<String, Vec<(&'static str, f64)>> = HashMap::new();
         let url = format!(
@@ -381,8 +384,8 @@ impl Client {
             self.endpoints().2,
             self.project
         );
-        let start = (now - chrono::Duration::seconds(WINDOW)).format("%Y-%m-%dT%H:%M:%SZ");
-        let end = now.format("%Y-%m-%dT%H:%M:%SZ");
+        let start = (now - SignedDuration::from_secs(WINDOW)).strftime("%Y-%m-%dT%H:%M:%SZ");
+        let end = now.strftime("%Y-%m-%dT%H:%M:%SZ");
         for (metric, aligner, reducer, measure) in METRICS {
             let params = [
                 (

@@ -25,6 +25,8 @@ x509-parser.workspace = true
 rustls-native-certs.workspace = true
 webpki-roots.workspace = true
 serde.workspace = true
+# Dates, times and time zones of the whole workspace (`time`, ADR-0195).
+jiff.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 tracing.workspace = true
@@ -45,10 +47,12 @@ bzip2 = { workspace = true, optional = true }
 quick-xml = { workspace = true, optional = true }
 # Server updates (feature `server-update`), for the server and the updater.
 reqwest = { workspace = true, optional = true }
-chrono = { workspace = true, optional = true }
 rustix = { workspace = true, optional = true }
 # Schemas of the public API's document (feature `openapi`), for the server.
 utoipa = { workspace = true, optional = true }
+# Timestamps, dates and times in PostgreSQL (feature `sqlx`).
+sqlx = { workspace = true, optional = true }
+jiff-sqlx = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # The private-file ACLs that replace Unix modes (ADR-0047).
@@ -58,11 +62,16 @@ windows-sys = { workspace = true }
 # Serving mirror content (ADR-0030, ADR-0034), for the server and relays.
 mirror = ["dep:axum", "dep:tower-http", "dep:percent-encoding", "dep:mime_guess", "dep:serde_json", "dep:reqwest", "dep:flate2", "dep:ruzstd", "dep:lzma-rust2", "dep:bzip2", "dep:quick-xml", "hyper-util/server-auto", "hyper-util/service"]
 # Server updates (ADR-0056): release images, sources, the updater's files.
-server-update = ["dep:reqwest", "dep:chrono", "dep:rustix", "dep:serde_json"]
+server-update = ["dep:reqwest", "dep:rustix", "dep:serde_json"]
 # OpenAPI schemas of the types the server's API answers with (ADR-0101).
 openapi = ["dep:utoipa"]
+# `time` types read from and written to PostgreSQL (ADR-0195).
+sqlx = ["dep:sqlx", "dep:jiff-sqlx"]
 
 [dev-dependencies]
+serde_json.workspace = true
+# The `time` types against a real PostgreSQL (`tests/time_sql.rs`).
+sqlx.workspace = true
 # The test upstream of `tests/renew_bundle.rs` signs CSRs.
 rcgen = { workspace = true, features = ["x509-parser"] }
 pem.workspace = true
@@ -88,3 +97,7 @@ required-features = ["mirror"]
 [[test]]
 name = "mirror_on_demand"
 required-features = ["mirror"]
+
+[[test]]
+name = "time_sql"
+required-features = ["sqlx"]

@@ -6,11 +6,12 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::proto::v1::{
     software_change, ApplyUpdates, CommandResult, CommandStatus, PackageManager, SelfUpdate,
     SoftwareChange,
 };
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::campaign::{
     Action, CampaignState, CampaignStore, FailureThreshold, FailureUnit, NewCampaign, PinnedMirror,
     Runner, SoftwareItem, SoftwareSpec, SourcesMode, SourcesPin, Step, ThirdPartySpec, UpdateSpec,
@@ -184,7 +185,7 @@ impl Fleet {
 /// A target's hostname, command kind and payload, and error.
 type Outcome = (String, Option<String>, Option<Vec<u8>>, Option<String>);
 
-fn at(s: &str) -> DateTime<Utc> {
+fn at(s: &str) -> Timestamp {
     s.parse().unwrap()
 }
 
@@ -250,7 +251,7 @@ db_tests! {
             }],
         });
         let id = f.start(&install).await;
-        runner.advance(id, Utc::now()).await.unwrap();
+        runner.advance(id, Timestamp::now()).await.unwrap();
         let rows = outcome(id).await;
         assert_eq!(
             rows.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
@@ -280,7 +281,7 @@ db_tests! {
             ..UpdateSpec::default()
         };
         let id = f.start(&approved).await;
-        runner.advance(id, Utc::now()).await.unwrap();
+        runner.advance(id, Timestamp::now()).await.unwrap();
         let rows = outcome(id).await;
         let apply = |i: usize| ApplyUpdates::decode(rows[i].2.as_deref().unwrap()).unwrap();
         assert!(apply(0).hold.is_empty() && apply(0).classifications.is_empty());
@@ -332,7 +333,7 @@ db_tests! {
         });
         let id = f.start(&install).await;
         let runner = Runner::new(pool.clone());
-        runner.advance(id, Utc::now()).await.unwrap();
+        runner.advance(id, Timestamp::now()).await.unwrap();
         let rows: Vec<(String, Option<Vec<u8>>, Option<String>)> = sqlx::query_as(
             "SELECT s.hostname, c.payload, t.error FROM campaign_targets t
              JOIN servers s ON s.id = t.server_id LEFT JOIN commands c ON c.id = t.command_id
@@ -401,16 +402,16 @@ db_tests! {
         new.windows = vec![every_day];
         let id = f.start(&new).await;
         let runner = Runner::new(pool.clone());
-        let now = Utc::now();
+        let now = Timestamp::now();
         runner.advance(id, now).await.unwrap();
         f.report(id, 0, CommandStatus::Succeeded).await;
         runner.advance(id, now).await.unwrap();
         assert_eq!(f.state(id).await.0, CampaignState::Completed);
         // Not again in the window it completed in.
-        runner.recur(Utc::now()).await;
+        runner.recur(Timestamp::now()).await;
         assert_eq!(f.state(id).await.0, CampaignState::Completed);
         // The next day's window: run again, by the runner.
-        let tomorrow = Utc::now() + TimeDelta::days(1);
+        let tomorrow = Timestamp::now() + SignedDuration::from_hours(24);
         runner.recur(tomorrow).await;
         assert_eq!(f.state(id).await.0, CampaignState::Scheduled);
         assert_eq!(f.audit(id).await.last().map(String::as_str), Some("campaign.relaunch"));
@@ -435,7 +436,7 @@ db_tests! {
         f.report(id, 0, CommandStatus::Failed).await;
         runner.advance(id, tomorrow).await.unwrap();
         assert_eq!(f.state(id).await.0, CampaignState::Failed);
-        runner.recur(tomorrow + TimeDelta::days(1)).await;
+        runner.recur(tomorrow + SignedDuration::from_hours(24)).await;
         assert_eq!(f.state(id).await.0, CampaignState::Failed);
     }
 
@@ -495,7 +496,7 @@ db_tests! {
         let mut flatpak = f.campaign(Vec::new());
         flatpak.spec = UpdateSpec { include_os: false, third_party: vec![select("flatpak")], ..UpdateSpec::default() };
         let id = f.start(&flatpak).await;
-        runner.advance(id, Utc::now()).await.unwrap();
+        runner.advance(id, Timestamp::now()).await.unwrap();
         assert_eq!(
             payloads(id).await,
             vec![
@@ -513,7 +514,7 @@ db_tests! {
         all.spec.packages.clear();
         all.spec.third_party = vec![select("winget"), select("snap")];
         let id = f.start(&all).await;
-        runner.advance(id, Utc::now()).await.unwrap();
+        runner.advance(id, Timestamp::now()).await.unwrap();
         assert_eq!(
             payloads(id).await,
             vec![
@@ -545,7 +546,7 @@ db_tests! {
     async fn waves_advance_on_results_and_complete(pool: PgPool) {
         let f = Fleet::new(&pool, 3).await;
         let runner = Runner::new(pool.clone());
-        let now = Utc::now();
+        let now = Timestamp::now();
         let id = f.start(&f.campaign(vec![WaveSpec::Size(1)])).await;
         assert_eq!(f.state(id).await, (CampaignState::Scheduled, None));
 
@@ -612,7 +613,7 @@ db_tests! {
         queued(runner.advance(id, at("2026-11-01T01:30:00Z")).await.unwrap());
         let first = f.commands.get(f.command_of(id, 0).await).await.unwrap().unwrap();
         let ttl = first.expires_at - first.issued_at;
-        assert!((ttl - TimeDelta::minutes(30)).abs() < TimeDelta::seconds(2), "{ttl}");
+        assert!((ttl - SignedDuration::from_mins(30)).abs() < SignedDuration::from_secs(2), "{ttl}");
 
         // The next wave waits for the next window, here the one-off one,
         // which caps the TTL below `command_ttl`.
@@ -623,14 +624,14 @@ db_tests! {
         assert_eq!(f.state(id).await, (CampaignState::Running, Some(1)));
         let second = f.commands.get(f.command_of(id, 1).await).await.unwrap().unwrap();
         let ttl = second.expires_at - second.issued_at;
-        assert!((ttl - TimeDelta::minutes(45)).abs() < TimeDelta::seconds(2), "{ttl}");
+        assert!((ttl - SignedDuration::from_mins(45)).abs() < SignedDuration::from_secs(2), "{ttl}");
     }
 
     #[sqlx::test]
     async fn a_failure_stops_the_campaign_and_in_flight_commands_finish(pool: PgPool) {
         let f = Fleet::new(&pool, 4).await;
         let runner = Runner::new(pool.clone());
-        let now = Utc::now();
+        let now = Timestamp::now();
         let id = f.start(&f.campaign(vec![WaveSpec::Size(3)])).await;
         queued(runner.advance(id, now).await.unwrap());
         // web-1 fails, web-2 is still running, web-3 not sent yet.
@@ -668,7 +669,7 @@ db_tests! {
     async fn a_percentage_threshold_tolerates_some_failures(pool: PgPool) {
         let f = Fleet::new(&pool, 3).await;
         let runner = Runner::new(pool.clone());
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut new = f.campaign(vec![WaveSpec::Size(2)]);
         new.failure_threshold = FailureThreshold { value: 50, unit: FailureUnit::Percent };
         let id = f.start(&new).await;
@@ -685,7 +686,7 @@ db_tests! {
     #[sqlx::test]
     async fn steps_are_idempotent_across_restarts_and_pauses(pool: PgPool) {
         let f = Fleet::new(&pool, 2).await;
-        let now = Utc::now();
+        let now = Timestamp::now();
         let id = f.start(&f.campaign(Vec::new())).await;
         // Two runners, as after a restart or with two server processes.
         let (first, second) = (Runner::new(pool.clone()), Runner::new(pool.clone()));
@@ -730,7 +731,7 @@ db_tests! {
             .unwrap();
         assert!(f.commands.mark_sent(manual.id).await.unwrap());
         let id = f.start(&f.campaign(Vec::new())).await;
-        queued(runner.advance(id, Utc::now()).await.unwrap());
+        queued(runner.advance(id, Timestamp::now()).await.unwrap());
         // Queued behind it: the dispatcher cannot send it yet.
         let command = f.command_of(id, 0).await;
         assert!(!f.commands.mark_sent(command).await.unwrap());
@@ -741,7 +742,7 @@ db_tests! {
     async fn servers_revoked_since_creation_count_as_failed(pool: PgPool) {
         let f = Fleet::new(&pool, 2).await;
         let runner = Runner::new(pool.clone());
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut new = f.campaign(Vec::new());
         new.failure_threshold = FailureThreshold { value: 1, unit: FailureUnit::Count };
         let id = f.start(&new).await;
@@ -768,7 +769,7 @@ db_tests! {
     async fn a_host_that_lost_its_package_manager_leaves_without_failing(pool: PgPool) {
         let f = Fleet::new(&pool, 3).await;
         let runner = Runner::new(pool.clone());
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut new = f.campaign(vec![WaveSpec::Size(2), WaveSpec::Size(1)]);
         new.failure_threshold = FailureThreshold { value: 0, unit: FailureUnit::Count };
         let id = f.start(&new).await;
@@ -790,7 +791,7 @@ db_tests! {
     async fn agent_campaigns_send_self_updates_to_linux_and_windows(pool: PgPool) {
         let f = Fleet::new(&pool, 2).await;
         let runner = Runner::new(pool.clone());
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut new = f.campaign(vec![WaveSpec::Size(2)]);
         new.spec = UpdateSpec::default();
         new.agent_version = Some("0.3.0".parse().unwrap());
@@ -901,7 +902,7 @@ mod snapshots {
                 .await
                 .unwrap();
             let runner = Runner::new(pool.clone()).with_proxmox(true);
-            let now = Utc::now();
+            let now = Timestamp::now();
             let id = f.start(&f.campaign(vec![WaveSpec::Size(3)])).await;
 
             assert_eq!(queued(runner.advance(id, now).await.unwrap()).len(), 3);
@@ -920,7 +921,7 @@ mod snapshots {
             let name = TakeSnapshot::decode(row.payload.as_slice()).unwrap().name;
             assert_eq!(name, local::campaign_name(id));
             // The snapshot's TTL is capped.
-            assert!(row.expires_at - row.issued_at <= TimeDelta::minutes(10));
+            assert!(row.expires_at - row.issued_at <= SignedDuration::from_mins(10));
 
             // Nothing more while the snapshot runs; the update once it is taken.
             assert_eq!(runner.advance(id, now).await.unwrap(), Step::Idle);
@@ -943,7 +944,7 @@ mod snapshots {
                 .unwrap();
             let runner = Runner::new(pool.clone()).with_proxmox(false);
             let id = f.start(&f.campaign(vec![WaveSpec::Size(1)])).await;
-            assert_eq!(queued(runner.advance(id, Utc::now()).await.unwrap()), ["agent-1"]);
+            assert_eq!(queued(runner.advance(id, Timestamp::now()).await.unwrap()), ["agent-1"]);
             assert_eq!(kinds(&f, id, 0).await, [("take_snapshot".to_owned(), State::Queued)]);
         }
 
@@ -952,7 +953,7 @@ mod snapshots {
             let f = Fleet::new(&pool, 1).await;
             local::store(&pool, f.servers[0].0, Some(&storage(VolumeKind::Lvm))).await.unwrap();
             let runner = Runner::new(pool.clone());
-            let now = Utc::now();
+            let now = Timestamp::now();
             let id = f.start(&f.campaign(vec![WaveSpec::Size(1)])).await;
 
             assert_eq!(queued(runner.advance(id, now).await.unwrap()), ["agent-1"]);

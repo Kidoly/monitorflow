@@ -14,10 +14,10 @@ use std::time::Duration;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::command::{LEAPP_PREUPGRADE, MAJOR_UPGRADE};
 use monitorflow_common::major_upgrade::{self, Method, FAILED, OK, WARNING};
 use monitorflow_common::proto::v1::MajorUpgrade;
+use monitorflow_common::time::Timestamp;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -69,7 +69,7 @@ pub struct ServerUpgrade {
     /// The last major upgrade of the server.
     pub progress: Option<Progress>,
     /// When the agent last reported its checks.
-    pub reported_at: Option<DateTime<Utc>>,
+    pub reported_at: Option<Timestamp>,
     /// The user may start it: an administrator of its customer.
     pub can_upgrade: bool,
     /// The user may run `leapp preupgrade` alone on it now (`POST
@@ -93,7 +93,7 @@ struct Row {
     os_version: Option<String>,
     command_kinds: Option<sqlx::types::Json<BTreeMap<String, String>>>,
     report: Option<sqlx::types::Json<Stored>>,
-    reported_at: Option<DateTime<Utc>>,
+    reported_at: Option<Timestamp>,
 }
 
 /// The central server's checks of a server whose agent reports

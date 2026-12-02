@@ -2,16 +2,17 @@
 //! schedule's time zone, a calendar month or a week from Monday, sent at
 //! 06:00 local time the day it ends.
 
-use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, NaiveTime, TimeZone, Utc};
-use chrono_tz::Tz;
+use jiff::{
+    civil,
+    tz::{AmbiguousOffset, TimeZone},
+    SignedDuration, ToSpan,
+};
+use monitorflow_common::time::Timestamp;
 
 use super::Span;
 
 /// Local time reports are sent at, the day their period ends.
-pub const SEND_AT: NaiveTime = match NaiveTime::from_hms_opt(6, 0, 0) {
-    Some(t) => t,
-    None => NaiveTime::MIN,
-};
+pub const SEND_AT: civil::Time = civil::time(6, 0, 0, 0);
 
 /// How often a schedule sends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,42 +39,45 @@ impl Frequency {
 }
 
 /// `date` at `time` in `zone`: the first of two when clocks go back, and
-/// the time after the gap when they go forward.
-fn local(date: NaiveDate, time: NaiveTime, zone: Tz) -> DateTime<Utc> {
-    let naive = date.and_time(time);
-    match zone.from_local_datetime(&naive) {
-        LocalResult::Single(t) | LocalResult::Ambiguous(t, _) => t.to_utc(),
-        LocalResult::None => zone
-            .from_local_datetime(&(naive + Duration::hours(1)))
-            .earliest()
-            .map_or_else(|| naive.and_utc(), |t| t.to_utc()),
-    }
+/// the time after the gap when they go forward, read an hour later.
+fn local(date: civil::Date, time: civil::Time, zone: &TimeZone) -> Timestamp {
+    let naive = date.to_datetime(time);
+    let at = match zone.to_ambiguous_timestamp(naive) {
+        gap if matches!(gap.offset(), AmbiguousOffset::Gap { .. }) => zone
+            .to_ambiguous_timestamp(naive.saturating_add(SignedDuration::from_hours(1)))
+            .earlier(),
+        found => found.earlier(),
+    };
+    at.map_or_else(
+        |_| Timestamp::from_utc(naive).unwrap_or(Timestamp::MAX),
+        Timestamp::from,
+    )
 }
 
 /// The start of the period of `frequency` that holds the local date `day`.
-fn start_of(frequency: Frequency, day: NaiveDate) -> NaiveDate {
+fn start_of(frequency: Frequency, day: civil::Date) -> civil::Date {
     match frequency {
-        Frequency::Monthly => day.with_day(1).unwrap_or(day),
-        Frequency::Weekly => day - Duration::days(i64::from(day.weekday().num_days_from_monday())),
+        Frequency::Monthly => day.first_of_month(),
+        Frequency::Weekly => day.saturating_sub(day.weekday().to_monday_zero_offset().days()),
     }
 }
 
-fn previous(frequency: Frequency, start: NaiveDate) -> NaiveDate {
+fn previous(frequency: Frequency, start: civil::Date) -> civil::Date {
     match frequency {
-        Frequency::Monthly => start_of(frequency, start - Duration::days(1)),
-        Frequency::Weekly => start - Duration::days(7),
+        Frequency::Monthly => start_of(frequency, start.saturating_sub(1.days())),
+        Frequency::Weekly => start.saturating_sub(7.days()),
     }
 }
 
 /// The latest period that ended by `now`, from local midnight to local
 /// midnight.
-pub fn latest(frequency: Frequency, zone: Tz, now: DateTime<Utc>) -> Span {
-    let today = now.with_timezone(&zone).date_naive();
+pub fn latest(frequency: Frequency, zone: &TimeZone, now: Timestamp) -> Span {
+    let today = now.in_zone(zone).date();
     let end = start_of(frequency, today);
     let start = previous(frequency, end);
     (
-        local(start, NaiveTime::MIN, zone),
-        local(end, NaiveTime::MIN, zone),
+        local(start, civil::Time::MIN, zone),
+        local(end, civil::Time::MIN, zone),
     )
 }
 
@@ -81,9 +85,9 @@ pub fn latest(frequency: Frequency, zone: Tz, now: DateTime<Utc>) -> Span {
 /// send, else the one after it.
 pub fn next(
     frequency: Frequency,
-    zone: Tz,
-    last_sent_end: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
+    zone: &TimeZone,
+    last_sent_end: Option<Timestamp>,
+    now: Timestamp,
 ) -> Span {
     let period = latest(frequency, zone, now);
     if !last_sent_end.is_some_and(|end| end >= period.1) {
@@ -91,25 +95,25 @@ pub fn next(
     }
     // A day into the period after the following one ends it.
     let ahead = match frequency {
-        Frequency::Monthly => Duration::days(32),
-        Frequency::Weekly => Duration::days(8),
+        Frequency::Monthly => SignedDuration::from_hours(32 * 24),
+        Frequency::Weekly => SignedDuration::from_hours(8 * 24),
     };
     latest(frequency, zone, period.1 + ahead)
 }
 
 /// When the report of a period ending at `end` is sent: 06:00 local time
 /// that day.
-pub fn send_time(end: DateTime<Utc>, zone: Tz) -> DateTime<Utc> {
-    local(end.with_timezone(&zone).date_naive(), SEND_AT, zone)
+pub fn send_time(end: Timestamp, zone: &TimeZone) -> Timestamp {
+    local(end.in_zone(zone).date(), SEND_AT, zone)
 }
 
 /// The period to send at `now`, if any: the latest one, once its sending
 /// time has come, unless it was sent already.
 pub fn due(
     frequency: Frequency,
-    zone: Tz,
-    last_sent_end: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
+    zone: &TimeZone,
+    last_sent_end: Option<Timestamp>,
+    now: Timestamp,
 ) -> Option<Span> {
     let period = latest(frequency, zone, now);
     let sent = last_sent_end.is_some_and(|end| end >= period.1);
@@ -120,19 +124,25 @@ pub fn due(
 mod tests {
     use super::*;
 
-    fn at(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+    fn at(text: &str) -> Timestamp {
+        text.parse().unwrap()
     }
 
-    const PARIS: Tz = chrono_tz::Europe::Paris;
+    fn paris() -> TimeZone {
+        monitorflow_common::time::time_zone("Europe/Paris").unwrap()
+    }
 
     #[test]
     fn the_latest_month_in_the_zone() {
         // 23:30 UTC on 31 October is already November in Paris.
-        let (from, to) = latest(Frequency::Monthly, PARIS, at("2026-10-31T23:30:00Z"));
+        let (from, to) = latest(Frequency::Monthly, &paris(), at("2026-10-31T23:30:00Z"));
         assert_eq!(from, at("2026-09-30T22:00:00Z"));
         assert_eq!(to, at("2026-10-31T23:00:00Z"));
-        let (from, to) = latest(Frequency::Monthly, Tz::UTC, at("2026-01-15T10:00:00Z"));
+        let (from, to) = latest(
+            Frequency::Monthly,
+            &TimeZone::UTC,
+            at("2026-01-15T10:00:00Z"),
+        );
         assert_eq!(
             (from, to),
             (at("2025-12-01T00:00:00Z"), at("2026-01-01T00:00:00Z"))
@@ -142,7 +152,11 @@ mod tests {
     #[test]
     fn the_latest_week_from_monday() {
         // Wednesday 18 November: the week of 9 November.
-        let (from, to) = latest(Frequency::Weekly, Tz::UTC, at("2026-11-18T10:00:00Z"));
+        let (from, to) = latest(
+            Frequency::Weekly,
+            &TimeZone::UTC,
+            at("2026-11-18T10:00:00Z"),
+        );
         assert_eq!(
             (from, to),
             (at("2026-11-09T00:00:00Z"), at("2026-11-16T00:00:00Z"))
@@ -152,18 +166,26 @@ mod tests {
     #[test]
     fn sent_at_six_once() {
         let monthly = Frequency::Monthly;
-        assert_eq!(due(monthly, PARIS, None, at("2026-11-01T04:59:00Z")), None);
-        let october = due(monthly, PARIS, None, at("2026-11-01T05:00:00Z")).unwrap();
+        assert_eq!(
+            due(monthly, &paris(), None, at("2026-11-01T04:59:00Z")),
+            None
+        );
+        let october = due(monthly, &paris(), None, at("2026-11-01T05:00:00Z")).unwrap();
         assert_eq!(october.1, at("2026-10-31T23:00:00Z"));
         // Sent: nothing until December.
         assert_eq!(
-            due(monthly, PARIS, Some(october.1), at("2026-11-20T10:00:00Z")),
+            due(
+                monthly,
+                &paris(),
+                Some(october.1),
+                at("2026-11-20T10:00:00Z")
+            ),
             None
         );
         // A server down on the first sends it when it is back, once.
         let late = due(
             monthly,
-            PARIS,
+            &paris(),
             Some(at("2026-09-30T22:00:00Z")),
             at("2026-11-03T10:00:00Z"),
         );
@@ -174,7 +196,7 @@ mod tests {
 
     #[test]
     fn the_next_period() {
-        let utc = Tz::UTC;
+        let utc = &TimeZone::UTC;
         let now = at("2026-02-10T10:00:00Z");
         let january = latest(Frequency::Monthly, utc, now);
         assert_eq!(next(Frequency::Monthly, utc, None, now), january);
@@ -209,8 +231,14 @@ mod tests {
     #[test]
     fn a_skipped_hour_is_read_after_the_gap() {
         // No 02:30 in Paris on 29 March 2026.
-        let naive = NaiveDate::from_ymd_opt(2026, 3, 29).unwrap();
-        let t = local(naive, NaiveTime::from_hms_opt(2, 30, 0).unwrap(), PARIS);
+        let t = local(civil::date(2026, 3, 29), civil::time(2, 30, 0, 0), &paris());
         assert_eq!(t, at("2026-03-29T01:30:00Z"));
+        // And one that happens twice is the first.
+        let t = local(
+            civil::date(2026, 10, 25),
+            civil::time(2, 30, 0, 0),
+            &paris(),
+        );
+        assert_eq!(t, at("2026-10-25T00:30:00Z"));
     }
 }

@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use monitorflow_common::time::Timestamp;
 use monitorflow_sensors::{virt, Sample, Sensor, SensorError};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
@@ -101,7 +102,7 @@ impl VmwareSensor {
         )
         .await
         .unwrap_or_else(|_| Err(Failure::Connect("no answer in time".into())));
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = Timestamp::now().as_millisecond();
         match outcome {
             Ok((content, inventory)) => {
                 let mut samples = virt::samples(
@@ -142,7 +143,7 @@ impl VmwareSensor {
             Ok(content) => content,
             Err(failure) => return vec![failed("answers", &failure)],
         };
-        let mut answers = up(chrono::Utc::now().timestamp_millis(), &content);
+        let mut answers = up(Timestamp::now().as_millisecond(), &content);
         answers.sensor = "answers".into();
         out.push(answers);
         let Some(seen) = look.seen() else {

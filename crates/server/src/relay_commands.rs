@@ -13,10 +13,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::command::{self, SELF_UPDATE};
 use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::{Command, CommandResult};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use serde::Serialize;
 use sqlx::{PgConnection, PgPool};
@@ -52,11 +52,11 @@ pub struct RelayCommand {
     /// The user who asked; `null` for automatic updates, or when that user
     /// was deleted.
     pub requested_by: Option<Uuid>,
-    pub issued_at: DateTime<Utc>,
+    pub issued_at: Timestamp,
     /// When it expires if the relay has not taken it.
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
     /// `null` while in flight.
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
     /// What the updater printed, when it reported.
     pub stdout: Option<String>,
     /// Why it failed; `null` otherwise.
@@ -267,8 +267,8 @@ struct Row {
     kind: String,
     payload: Vec<u8>,
     state: String,
-    issued_at: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
+    issued_at: Timestamp,
+    expires_at: Timestamp,
 }
 
 struct Sender {
@@ -377,8 +377,8 @@ impl Sender {
             kind: row.kind.clone(),
             payload: row.payload.clone(),
             signature: Vec::new(),
-            issued_at_unix_ms: row.issued_at.timestamp_millis(),
-            expires_at_unix_ms: row.expires_at.timestamp_millis(),
+            issued_at_unix_ms: row.issued_at.as_millisecond(),
+            expires_at_unix_ms: row.expires_at.as_millisecond(),
             agent_id: peer_id.to_owned(),
         };
         command.signature = match self.ca.sign_command(&command::signed_bytes(&command)) {

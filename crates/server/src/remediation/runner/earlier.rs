@@ -6,7 +6,7 @@
 
 use std::fmt::Write;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -26,14 +26,14 @@ pub const BLOCK: &str = "earlier_attempts";
 /// One earlier remediation of the alert.
 #[derive(Debug, Clone)]
 pub struct Earlier {
-    pub opened_at: DateTime<Utc>,
-    pub closed_at: Option<DateTime<Utc>>,
+    pub opened_at: Timestamp,
+    pub closed_at: Option<Timestamp>,
     pub state: IncidentState,
     pub events: Vec<StoredEvent>,
 }
 
 /// An earlier remediation's ID, times and state.
-type Row = (Uuid, DateTime<Utc>, Option<DateTime<Utc>>, IncidentState);
+type Row = (Uuid, Timestamp, Option<Timestamp>, IncidentState);
 
 /// The remediations of `alert` opened before `incident`, newest first.
 pub async fn of(pool: &PgPool, alert: Uuid, incident: Uuid) -> Result<Vec<Earlier>, AuditError> {
@@ -85,10 +85,14 @@ pub fn render(earlier: &[Earlier]) -> String {
          open. Do not repeat what failed unless something changed since.\n",
     );
     for attempt in earlier {
-        let _ = write!(out, "\nattempt opened {}", attempt.opened_at.to_rfc3339());
+        let _ = write!(
+            out,
+            "\nattempt opened {}",
+            attempt.opened_at.rfc3339_offset()
+        );
         match attempt.closed_at {
             Some(at) => {
-                let _ = writeln!(out, ", {} {}", attempt.state.as_str(), at.to_rfc3339());
+                let _ = writeln!(out, ", {} {}", attempt.state.as_str(), at.rfc3339_offset());
             }
             None => {
                 let _ = writeln!(out, ", {}", attempt.state.as_str());
@@ -142,6 +146,7 @@ mod tests {
 
     use super::*;
     use crate::remediation::audit::{Actor, NewEvent};
+    use jiff::SignedDuration;
 
     fn stored(events: Vec<NewEvent>) -> Vec<StoredEvent> {
         events
@@ -153,7 +158,7 @@ mod tests {
                 actor_kind: "system".into(),
                 actor_id: "server".into(),
                 payload: e.payload,
-                created_at: Utc::now(),
+                created_at: Timestamp::now(),
                 prev_hash: Vec::new(),
                 hash: Vec::new(),
             })
@@ -163,9 +168,7 @@ mod tests {
     #[test]
     fn tells_the_commands_their_outcome_and_the_end() {
         let refusal = "shell commands are disabled on this agent (commands.shell)";
-        let at = DateTime::parse_from_rfc3339("2026-11-04T10:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
+        let at = "2026-11-04T10:00:00Z".parse::<Timestamp>().unwrap();
         let events = stored(vec![
             NewEvent::context_sent("m", json!({ "rendered": "SECRET CONTEXT" })),
             NewEvent::ai_proposal("m", "disk / is 90% full", "see usage", Some("df -h /")),
@@ -191,7 +194,7 @@ mod tests {
         ]);
         let text = render(&[Earlier {
             opened_at: at,
-            closed_at: Some(at + chrono::Duration::seconds(10)),
+            closed_at: Some(at + SignedDuration::from_secs(10)),
             state: IncidentState::Escalated,
             events,
         }]);
@@ -230,7 +233,7 @@ mod tests {
             ),
         ]);
         let text = render(&[Earlier {
-            opened_at: Utc::now(),
+            opened_at: Timestamp::now(),
             closed_at: None,
             state: IncidentState::Running,
             events,

@@ -4,10 +4,11 @@
 
 use std::time::Duration;
 
-use chrono::Utc;
+use jiff::SignedDuration;
 use monitorflow_ai::{Action, StepRequest, StopOutcome};
 use monitorflow_common::command::{ROOT_ACTION, RUN_SCRIPT, SHELL};
 use monitorflow_common::proto::v1::ShellCommand;
+use monitorflow_common::time::Timestamp;
 use prost::Message;
 use serde_json::json;
 use sqlx::{Postgres, Transaction};
@@ -78,7 +79,7 @@ async fn pass(shared: &Shared, incident: &Incident) -> Result<Pass, DriveError> 
             )
             .await;
         }
-        if Utc::now() >= incident.deadline() {
+        if Timestamp::now() >= incident.deadline() {
             return duration_limit(shared, incident).await;
         }
     }
@@ -192,7 +193,7 @@ async fn send_context(shared: &Shared, incident: &Incident) -> Result<Pass, Driv
         &shared.backends,
         &trigger,
         &shared.settings.context_limits,
-        Utc::now(),
+        Timestamp::now(),
     )
     .await
     .and_then(|context| Ok((context.render()?, context.redactions)));
@@ -570,18 +571,16 @@ async fn wait(
         .await;
     };
     let limit = (row.issued_at
-        + chrono::Duration::from_std(
-            shared.settings.command_timeout + shared.settings.result_grace,
-        )
-        .unwrap_or_default())
+        + SignedDuration::try_from(shared.settings.command_timeout + shared.settings.result_grace)
+            .unwrap_or_default())
     .min(incident.deadline());
     let mut row = row;
-    while !row.state.is_final() && Utc::now() < limit {
+    while !row.state.is_final() && Timestamp::now() < limit {
         tokio::time::sleep(shared.settings.result_poll).await;
         row = store.get(command_id).await?.unwrap_or(row);
     }
     if !row.state.is_final() {
-        let waited = (limit - row.issued_at).num_seconds();
+        let waited = (limit - row.issued_at).as_secs();
         let reason = format!("no result within {waited} s");
         if store::cancel_queued(&shared.pool, command_id, &reason).await? {
             tracing::info!(incident = %incident.id, command_id = %command_id, "cancelled an undelivered remediation command");
@@ -637,18 +636,18 @@ async fn wait(
 
 fn elapsed(row: &CommandRow) -> Duration {
     let start = row.started_at.unwrap_or(row.issued_at);
-    let end = row.finished_at.unwrap_or_else(Utc::now);
-    (end - start).to_std().unwrap_or_default()
+    let end = row.finished_at.unwrap_or_else(Timestamp::now);
+    Duration::try_from(end - start).unwrap_or_default()
 }
 
 /// The AI says the problem is fixed: waits for the sensor to agree.
 async fn confirm(
     shared: &Shared,
     incident: &Incident,
-    said_at: chrono::DateTime<Utc>,
+    said_at: Timestamp,
 ) -> Result<Pass, DriveError> {
     let limit = (said_at
-        + chrono::Duration::from_std(shared.settings.resolve_wait).unwrap_or_default())
+        + SignedDuration::try_from(shared.settings.resolve_wait).unwrap_or_default())
     .min(incident.deadline());
     loop {
         if alert_resolved(shared, incident).await? {
@@ -660,7 +659,7 @@ async fn confirm(
             )
             .await;
         }
-        if Utc::now() >= limit {
+        if Timestamp::now() >= limit {
             return finish(
                 shared,
                 incident,
@@ -791,7 +790,7 @@ async fn close_in(
 }
 
 /// `at` as a Tokio instant, now when past.
-fn instant(at: chrono::DateTime<Utc>) -> tokio::time::Instant {
-    let left = (at - Utc::now()).to_std().unwrap_or_default();
+fn instant(at: Timestamp) -> tokio::time::Instant {
+    let left = Duration::try_from(at - Timestamp::now()).unwrap_or_default();
     tokio::time::Instant::now() + left
 }

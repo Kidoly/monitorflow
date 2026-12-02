@@ -300,8 +300,8 @@ impl Dispatcher {
             kind: row.kind.clone(),
             payload: row.payload.clone(),
             signature: Vec::new(),
-            issued_at_unix_ms: row.issued_at.timestamp_millis(),
-            expires_at_unix_ms: row.expires_at.timestamp_millis(),
+            issued_at_unix_ms: row.issued_at.as_millisecond(),
+            expires_at_unix_ms: row.expires_at.as_millisecond(),
             agent_id: peer_id.to_owned(),
         };
         command.signature = match self.ca.sign_command(&command::signed_bytes(&command)) {

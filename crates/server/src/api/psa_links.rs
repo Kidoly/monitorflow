@@ -6,7 +6,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgExecutor;
@@ -29,7 +29,7 @@ pub struct CustomerLink {
     pub client_id: Option<i64>,
     pub client_name: Option<String>,
     /// When it was matched; `null` when not.
-    pub linked_at: Option<DateTime<Utc>>,
+    pub linked_at: Option<Timestamp>,
     /// Sites of the customer, and how many have a match of their own.
     pub site_count: i64,
     pub matched_sites: i64,

@@ -5,7 +5,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -154,8 +154,8 @@ pub fn validate_snapshot_name(name: &str) -> Result<(), Invalid> {
 }
 
 /// Default snapshot name: the UTC time, like `20261023T090000Z`.
-pub fn snapshot_name_at(at: DateTime<Utc>) -> String {
-    at.format("%Y%m%dT%H%M%SZ").to_string()
+pub fn snapshot_name_at(at: Timestamp) -> String {
+    at.strftime("%Y%m%dT%H%M%SZ").to_string()
 }
 
 /// Suites, components and architectures end up in tool arguments and
@@ -261,9 +261,9 @@ pub struct Mirror {
     pub auto_snapshot: bool,
     /// What its next sync downloads (ADR-0142).
     pub mode: Mode,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Being deleted since then (ADR-0075).
-    pub deleting_at: Option<DateTime<Utc>>,
+    pub deleting_at: Option<Timestamp>,
     /// Why deleting it has not finished yet.
     pub delete_error: Option<String>,
 }
@@ -294,9 +294,9 @@ pub struct Snapshot {
     pub size_bytes: Option<i64>,
     /// Why it failed; `null` otherwise.
     pub error: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// `null` until published.
-    pub published_at: Option<DateTime<Utc>>,
+    pub published_at: Option<Timestamp>,
     /// The mode it was built in: an on-demand snapshot holds indexes only.
     pub mode: Mode,
 }
@@ -349,9 +349,9 @@ pub struct Run {
     pub output: String,
     /// Why it failed; `null` otherwise.
     pub error: Option<String>,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// `null` while running.
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
 }
 
 #[cfg(test)]
@@ -443,9 +443,7 @@ mod tests {
         ] {
             assert!(validate_snapshot_name(bad).is_err(), "{bad:?}");
         }
-        let at = DateTime::parse_from_rfc3339("2026-10-23T09:00:05Z")
-            .unwrap()
-            .with_timezone(&Utc);
+        let at = "2026-10-23T09:00:05Z".parse::<Timestamp>().unwrap();
         assert_eq!(snapshot_name_at(at), "20261023T090005Z");
         validate_snapshot_name(&snapshot_name_at(at)).unwrap();
     }

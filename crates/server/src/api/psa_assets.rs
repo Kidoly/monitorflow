@@ -6,7 +6,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgExecutor;
@@ -91,8 +91,8 @@ pub struct AssetLinkView {
     /// Why the PSA refused, in its words; `null` otherwise.
     pub error: Option<String>,
     /// The last push; `null` before the first.
-    pub pushed_at: Option<DateTime<Utc>>,
-    pub updated_at: DateTime<Utc>,
+    pub pushed_at: Option<Timestamp>,
+    pub updated_at: Timestamp,
 }
 
 /// Body of `GET /api/psa/asset-links`.

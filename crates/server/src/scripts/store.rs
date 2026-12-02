@@ -1,6 +1,6 @@
 //! The tables of the script library (ADR-0189).
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use sqlx::types::Json;
 use sqlx::PgExecutor;
 use uuid::Uuid;
@@ -21,9 +21,9 @@ pub struct Script {
     pub timeout_s: i32,
     pub version: i32,
     pub created_by: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub deleted_at: Option<Timestamp>,
     /// The current version's text and parameters.
     pub body: String,
     pub parameters: Vec<Parameter>,
@@ -41,9 +41,9 @@ struct ScriptRow {
     timeout_s: i32,
     version: i32,
     created_by: Option<Uuid>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
-    deleted_at: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    updated_at: Timestamp,
+    deleted_at: Option<Timestamp>,
     body: String,
     parameters: Json<Vec<Parameter>>,
 }
@@ -116,7 +116,7 @@ pub struct Version {
     pub note: String,
     pub created_by: Option<Uuid>,
     pub created_by_name: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// Every version of `script`, newest first.

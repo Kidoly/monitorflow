@@ -8,8 +8,8 @@
 
 pub mod deliver;
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{json, Map, Value};
 use sqlx::PgExecutor;
@@ -195,7 +195,7 @@ pub struct StoredEvent {
     pub id: Uuid,
     pub event: String,
     pub details: Value,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// The page that shows what `event` is about.
@@ -250,7 +250,7 @@ pub fn test_event() -> StoredEvent {
         id: Uuid::new_v4(),
         event: "test".into(),
         details: json!({}),
-        created_at: Utc::now(),
+        created_at: Timestamp::now(),
     }
 }
 
@@ -359,8 +359,8 @@ pub async fn replay_event(
 pub async fn replay_range(
     db: impl PgExecutor<'_>,
     endpoint: Uuid,
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
 ) -> Result<u64, sqlx::Error> {
     // SQL-safe: interpolates only the constant WANTS.
     let queued = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -387,7 +387,7 @@ mod tests {
             id: Uuid::nil(),
             event: name.into(),
             details,
-            created_at: DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+            created_at: Timestamp::from_second(1_800_000_000).unwrap(),
         }
     }
 

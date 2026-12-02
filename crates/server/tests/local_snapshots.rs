@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::Utc;
+use jiff::SignedDuration;
 use monitorflow_common::command::{DELETE_SNAPSHOT, TAKE_SNAPSHOT};
 use monitorflow_common::proto::v1::{
     DeleteSnapshot, LocalSnapshot, PackageReport, StorageReport, TakeSnapshot, Volume, VolumeKind,
 };
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
@@ -247,7 +248,7 @@ db_tests! {
         assert_eq!(rollback(&body)["available"], false);
         assert_eq!(rollback(&body)["detail"], "the agent has not reported its storage");
 
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         h.report(1_000, Some(thin_host(vec![snapshot("monitorflow-incident-1a2b3c4d5e6f-1", VolumeKind::LvmThin, now)]))).await;
         let (_, body) = h.call(&uri, &viewer).await;
         assert_eq!(rollback(&body)["available"], true, "{body}");
@@ -381,8 +382,8 @@ db_tests! {
     async fn retention_deletes_once_what_is_past_its_time(pool: PgPool) {
         let h = Harness::new(&pool).await;
         // Commands are issued at the database's time.
-        let now = Utc::now();
-        let hours_ago = |h: i64| (now - chrono::Duration::hours(h)).timestamp();
+        let now = Timestamp::now();
+        let hours_ago = |h: i64| (now - SignedDuration::from_hours(h)).as_second();
         let report = thin_host(vec![
             // Classic, older than a day.
             snapshot("monitorflow-classic", VolumeKind::Lvm, hours_ago(25)),
@@ -397,7 +398,7 @@ db_tests! {
         assert_eq!(DeleteSnapshot::decode(deletes[0].1.as_slice()).unwrap().name, "monitorflow-classic");
         // Asked once; again only hours later if the snapshot is still there.
         assert_eq!(local::prune(&h.commands, now).await.unwrap(), 0);
-        let later = now + chrono::Duration::hours(7);
+        let later = now + SignedDuration::from_hours(7);
         assert_eq!(local::prune(&h.commands, later).await.unwrap(), 1);
 
         // Revoked servers are left alone.
@@ -406,7 +407,7 @@ db_tests! {
             .execute(&pool)
             .await
             .unwrap();
-        let much_later = now + chrono::Duration::days(30);
+        let much_later = now + SignedDuration::from_hours(30 * 24);
         assert_eq!(local::prune(&h.commands, much_later).await.unwrap(), 0);
     }
 }

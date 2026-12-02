@@ -4,8 +4,9 @@
 
 use api_support::{login, send};
 use axum::http::StatusCode;
-use chrono::{Duration, DurationRound, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::proto::v1::{FlowConversation, FlowReport, FlowTop};
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::Role;
 use monitorflow_server::flows::store;
@@ -122,9 +123,9 @@ db_tests! {
 
         // Reports are written, out-of-time ones and other devices dropped.
         let peer = router["peer_id"].as_str().unwrap().to_owned();
-        let now = Utc::now();
-        let minute = now.duration_trunc(Duration::minutes(1)).unwrap() - Duration::minutes(2);
-        let ms = minute.timestamp_millis();
+        let now = Timestamp::now();
+        let minute = now.floor(SignedDuration::from_mins(1)) - SignedDuration::from_mins(2);
+        let ms = minute.as_millisecond();
         store::insert(&pool, &[report(&peer, ms), report(&peer, ms), report("unknown", ms),
                                report(&peer, ms - 3 * 3_600_000)], now).await.unwrap();
         let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM flow_tops").fetch_one(&pool).await.unwrap();
@@ -174,15 +175,15 @@ db_tests! {
         sqlx::query("INSERT INTO flow_exporters (server_id, probe) VALUES ($1, 'central')")
             .bind(id).execute(&pool).await.unwrap();
         // Three minutes of one hour, 50 hours ago; written as if then.
-        let now = Utc::now();
-        let hour = (now - Duration::hours(50)).duration_trunc(Duration::hours(1)).unwrap();
+        let now = Timestamp::now();
+        let hour = (now - SignedDuration::from_hours(50)).floor(SignedDuration::from_hours(1));
         for m in 0..3 {
-            let at = hour + Duration::minutes(m);
-            store::insert(&pool, &[report("router", at.timestamp_millis())], at + Duration::seconds(70)).await.unwrap();
+            let at = hour + SignedDuration::from_mins(m);
+            store::insert(&pool, &[report("router", at.as_millisecond())], at + SignedDuration::from_secs(70)).await.unwrap();
         }
         // And a recent minute, which stays.
-        let recent = (now - Duration::minutes(5)).duration_trunc(Duration::minutes(1)).unwrap();
-        store::insert(&pool, &[report("router", recent.timestamp_millis())], now).await.unwrap();
+        let recent = (now - SignedDuration::from_mins(5)).floor(SignedDuration::from_mins(1));
+        store::insert(&pool, &[report("router", recent.as_millisecond())], now).await.unwrap();
         let done = store::maintain(&pool, now).await.unwrap();
         assert_eq!(done.minutes_summed, 3 * 8 + 3, "tops and conversations of the 3 old minutes");
         let (seconds, bytes): (i32, i64) = sqlx::query_as(
@@ -198,7 +199,7 @@ db_tests! {
         // Again: nothing more to sum.
         assert!(!store::maintain(&pool, now).await.unwrap().any());
         // A month later the hour is gone.
-        let later = store::maintain(&pool, now + Duration::days(31)).await.unwrap();
+        let later = store::maintain(&pool, now + SignedDuration::from_hours(31 * 24)).await.unwrap();
         assert!(later.dropped >= 8, "{later:?}");
         let left: i64 = sqlx::query_scalar("SELECT count(*) FROM flow_tops WHERE seconds = 3600")
             .fetch_one(&pool).await.unwrap();

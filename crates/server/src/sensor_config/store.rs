@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use monitorflow_common::plugin_grant;
 use monitorflow_common::proto::v1::{PluginGrant, PluginGrantSet};
+use monitorflow_common::time::Timestamp;
 use monitorflow_plugin::manifest::{CHECK_KIND, PLUGIN_PARAM};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -84,7 +85,7 @@ impl SensorConfigStore {
     /// its last plugin was turned off (ADR-0103).
     fn grant_set(&self, peer_id: &str, grants: &[PluginGrant]) -> Option<PluginGrantSet> {
         let ca = self.grants.as_ref()?;
-        let issued_at_unix_ms = chrono::Utc::now().timestamp_millis();
+        let issued_at_unix_ms = Timestamp::now().as_millisecond();
         let expires_at_unix_ms = issued_at_unix_ms + plugin_grant::SET_LIFETIME_MS;
         let message =
             plugin_grant::set_signed_bytes(peer_id, issued_at_unix_ms, expires_at_unix_ms, grants);

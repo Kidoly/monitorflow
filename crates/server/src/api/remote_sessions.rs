@@ -20,9 +20,10 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use base64::Engine;
-use chrono::{DateTime, Utc};
 use futures_util::{SinkExt, StreamExt};
+use jiff::SignedDuration;
 use monitorflow_common::command::{REMOTE_DESKTOP, REMOTE_SESSION};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -241,12 +242,12 @@ pub struct RemoteSession {
     pub kind: String,
     /// The username of who opened it, kept when the account goes.
     pub requested_by: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// When the agent opened the terminal or reached the host's RDP
     /// service; `null` if it never did.
-    pub opened_at: Option<DateTime<Utc>>,
+    pub opened_at: Option<Timestamp>,
     /// `null` while it is open.
-    pub closed_at: Option<DateTime<Utc>>,
+    pub closed_at: Option<Timestamp>,
     /// Why it ended, in plain words; `null` while it is open.
     pub close_reason: Option<String>,
     /// From opening to closing, or to now while open; `null` if it never
@@ -290,7 +291,7 @@ pub struct RemoteSessionStart {
     /// desktop's: the `proxy_auth` of the RDCleanPath request that starts
     /// the WebSocket. It works once.
     pub token: String,
-    pub token_expires_at: DateTime<Utc>,
+    pub token_expires_at: Timestamp,
     /// The WebSocket's path, `/api/v1/remote-sessions/{id}/socket` through
     /// the public API.
     pub socket: String,
@@ -413,7 +414,7 @@ pub async fn start(
     }
     let token = random_hex();
     let session = Uuid::new_v4();
-    let expires = Utc::now() + chrono::Duration::from_std(TOKEN_TTL).expect("a minute");
+    let expires = Timestamp::now() + SignedDuration::try_from(TOKEN_TTL).expect("a minute");
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO remote_sessions (id, server_id, kind, requested_by, username, token_sha256,

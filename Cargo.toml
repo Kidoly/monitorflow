@@ -67,7 +67,7 @@ url = "2"
 # The roots the machine running a website check trusts (ADR-0150).
 rustls-native-certs = "0.8"
 # OpenAPI document of the public API, generated from the code (ADR-0101).
-utoipa = { version = "=6.0.0", features = ["uuid", "chrono"] }
+utoipa = { version = "=6.0.0", features = ["uuid", "jiff_0_2"] }
 # Swagger UI for the public API, its files built into the binary (ADR-0135).
 utoipa-swagger-ui = { version = "10", default-features = false, features = ["axum", "vendored"] }
 tower = { version = "0.5", features = ["util"] }
@@ -105,7 +105,7 @@ tempfile = "3"
 axum = "0.8"
 argon2 = { version = "0.5", features = ["std"] }
 rpassword = "7"
-sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "migrate", "macros"] }
+sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "migrate", "macros"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1.2"
@@ -116,10 +116,13 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 clap = { version = "4", features = ["derive", "env"] }
 uuid = { version = "1", features = ["v4", "serde"] }
-chrono = { version = "0.4", features = ["serde"] }
-# On-call hand-offs in the schedule's time zone (ADR-0081): the IANA
-# database compiled in, so the answer does not depend on the host.
-chrono-tz = "0.10"
+# Dates, times and time zones (ADR-0195). Only the IANA database compiled
+# into the binary, never the host's: on-call hand-offs and report schedules
+# then do not depend on the machine, and the names Debian moved to
+# `tzdata-legacy` (`US/Pacific`, `Zulu`) still exist.
+jiff = { version = "1.0.3", default-features = false, features = ["std", "serde", "tz-fat", "tzdb-bundle-always", "perf-inline"] }
+# Timestamps in PostgreSQL, behind `monitorflow_common::timestamp`.
+jiff-sqlx = { version = "1.0.0", features = ["postgres"] }
 async-trait = "0.1"
 # rustls on ring, like the rest of the workspace; no OpenSSL.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }

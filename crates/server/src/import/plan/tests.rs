@@ -1,5 +1,6 @@
-use chrono::TimeZone;
+use jiff::{civil, SignedDuration};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_import::model::{
     Alert, Channel, Condition, Host, Judged, Origin, Repeat, Rule, Silence, Smtp, Threshold,
     Unmovable, Website, Window, WindowFunction, EVERY_MONTH,
@@ -7,8 +8,8 @@ use monitorflow_import::model::{
 
 use super::*;
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 11, 17, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2026-11-17T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 fn host(key: &str, name: &str, os: Os) -> Host {
@@ -748,8 +749,8 @@ fn silences_are_cut_skipped_or_per_server() {
     let silence = |scope, starts: i64, ends: i64, name: &str| Silence {
         scope,
         checks: vec![],
-        starts_at: now() + TimeDelta::hours(starts),
-        ends_at: now() + TimeDelta::hours(ends),
+        starts_at: now() + SignedDuration::from_hours(starts),
+        ends_at: now() + SignedDuration::from_hours(ends),
         reason: format!("{name} window"),
         origin: Origin::new("maintenance", name),
         fidelity: Fidelity::Exact,
@@ -793,7 +794,7 @@ fn silences_are_cut_skipped_or_per_server() {
     };
     assert_eq!(*server, None);
     assert_eq!(*starts_at, now());
-    assert_eq!(*ends_at - *starts_at, TimeDelta::days(30));
+    assert_eq!(*ends_at - *starts_at, SignedDuration::from_hours(30 * 24));
     let old = planned
         .items
         .iter()
@@ -932,7 +933,7 @@ fn repeated_names_are_planned_in_linear_time() {
         scope: SilenceScope::Everything,
         checks: vec![],
         starts_at: now(),
-        ends_at: now() + TimeDelta::hours(1),
+        ends_at: now() + SignedDuration::from_hours(1),
         reason: String::new(),
         origin: Origin::new("maintenance", "Backup"),
         fidelity: Fidelity::Exact,
@@ -1229,8 +1230,8 @@ fn a_silence_of_checks_names_the_checks_planned() {
                 // The offline alert is no check: left out.
                 Watch::Agent,
             ],
-            starts_at: now() + TimeDelta::hours(1),
-            ends_at: now() + TimeDelta::hours(2),
+            starts_at: now() + SignedDuration::from_hours(1),
+            ends_at: now() + SignedDuration::from_hours(2),
             reason: "Rebuild".into(),
             origin: Origin::new("silence", "Rebuild"),
             fidelity: Fidelity::Exact,
@@ -1263,8 +1264,8 @@ fn a_silence_names_website_checks_planned_or_not() {
                 // Not imported here: named as the plan would name it.
                 Watch::web(Website::new("http://intranet:8080/")),
             ],
-            starts_at: now() + TimeDelta::hours(1),
-            ends_at: now() + TimeDelta::hours(2),
+            starts_at: now() + SignedDuration::from_hours(1),
+            ends_at: now() + SignedDuration::from_hours(2),
             reason: "Shop release".into(),
             origin: Origin::new("silence", "Shop release"),
             fidelity: Fidelity::Exact,
@@ -1288,7 +1289,7 @@ fn weekly(zone: Option<&str>) -> Rule {
         month_day: None,
         month_week: None,
         months: EVERY_MONTH,
-        start_time: chrono::NaiveTime::from_hms_opt(2, 0, 0).unwrap(),
+        start_time: civil::time(2, 0, 0, 0),
         duration_minutes: 120,
         time_zone: zone.map(str::to_owned),
         starts_on: None,
@@ -1307,7 +1308,7 @@ fn windows_go_to_the_site_in_the_zone_chosen() {
         fidelity: Fidelity::Exact,
     };
     let mut over = weekly(Some("UTC"));
-    over.ends_on = Some(chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
+    over.ends_on = Some(civil::date(2026, 1, 1));
     let inventory = Inventory {
         hosts: vec![host("1", "a", Os::Linux), host("2", "b", Os::Linux)],
         windows: vec![
@@ -1330,14 +1331,14 @@ fn windows_go_to_the_site_in_the_zone_chosen() {
         ],
         ..Inventory::default()
     };
-    let paris: Tz = "Europe/Paris".parse().unwrap();
+    let paris = monitorflow_common::time::time_zone("Europe/Paris").unwrap();
     let planned = plan_in(
         &inventory,
         site(),
         false,
         &Existing::default(),
         now(),
-        paris,
+        paris.clone(),
     );
     let patch = planned
         .items

@@ -13,7 +13,7 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_snmp::custom::{
     oid_text, parse_oid, Lookup, LookupEntry, State as LookupState, ValueKind,
 };
@@ -59,7 +59,7 @@ pub struct LookupView {
     pub otherwise: LookupState,
     /// How many checks name it.
     pub used_by: i64,
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
     /// Whether this user may change or remove it.
     pub can_change: bool,
 }
@@ -189,7 +189,7 @@ fn builtin_views(used: &BTreeMap<String, i64>) -> Vec<LookupView> {
         .collect()
 }
 
-type LookupRow = (Uuid, Uuid, String, serde_json::Value, DateTime<Utc>);
+type LookupRow = (Uuid, Uuid, String, serde_json::Value, Timestamp);
 
 fn own_view(user: &CurrentUser, used: &BTreeMap<String, i64>, row: LookupRow) -> LookupView {
     let (id, customer, name, definition, updated_at) = row;
@@ -449,7 +449,7 @@ pub struct MibView {
     pub module: String,
     pub file_name: String,
     pub objects: i64,
-    pub uploaded_at: DateTime<Utc>,
+    pub uploaded_at: Timestamp,
     pub can_change: bool,
 }
 
@@ -504,7 +504,7 @@ pub struct OfferedLookup {
     pub entries: Vec<LookupEntry>,
 }
 
-type MibRow = (Uuid, Uuid, String, String, i64, DateTime<Utc>);
+type MibRow = (Uuid, Uuid, String, String, i64, Timestamp);
 
 const MIB_SELECT: &str = "SELECT m.id, m.customer_id, m.module, m.file_name,
         (SELECT count(*) FROM snmp_mib_objects o WHERE o.mib_id = m.id), m.uploaded_at

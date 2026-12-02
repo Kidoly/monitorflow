@@ -9,6 +9,7 @@ use clap::{Parser, Subcommand};
 use monitorflow_common::config::LogConfig;
 use monitorflow_common::release::trusted_keys;
 use monitorflow_common::server_update::Request;
+use monitorflow_common::time::Timestamp;
 use monitorflow_updater::backup;
 use monitorflow_updater::env_file::EnvFile;
 use monitorflow_updater::host::{self, Compose};
@@ -143,10 +144,10 @@ async fn main() -> anyhow::Result<()> {
             .read()?;
             let version = candidate.release.version;
             let request = Request {
-                id: format!("cli-{}", chrono::Utc::now().format("%Y%m%d%H%M%S")),
+                id: format!("cli-{}", Timestamp::now().strftime("%Y%m%d%H%M%S")),
                 version: version.to_string(),
                 requested_by: update::COMMAND_LINE.into(),
-                requested_at: chrono::Utc::now(),
+                requested_at: Timestamp::now(),
             };
             let _lock = Lock::acquire(&settings.state_dir)?;
             let state = updater.update(&request, &version).await;
@@ -157,7 +158,7 @@ async fn main() -> anyhow::Result<()> {
                 .clone()
                 .expect("an update ran");
             for step in &run.steps {
-                println!("{}  {}", step.at.format("%H:%M:%S"), step.message);
+                println!("{}  {}", step.at.strftime("%H:%M:%S"), step.message);
             }
             println!(
                 "{state:?}{}",

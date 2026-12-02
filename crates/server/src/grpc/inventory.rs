@@ -2,8 +2,8 @@
 //! or refreshes its `servers` row, relays must have their `relays` row, and
 //! a revoked row refuses the stream even with a valid certificate.
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::proto::v1::{DiscoveryReport, Hello, InventoryReport, RelayMirrors};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{PeerIdentity, PeerRole};
 use sqlx::{PgPool, Postgres, Transaction};
 use tonic::async_trait;
@@ -60,7 +60,7 @@ pub trait Inventory: Send + Sync + 'static {
     async fn relay_mirrors(
         &self,
         _id: &str,
-        _received_at: DateTime<Utc>,
+        _received_at: Timestamp,
         _report: RelayMirrors,
     ) -> Result<(), InventoryError> {
         Ok(())
@@ -70,7 +70,7 @@ pub trait Inventory: Send + Sync + 'static {
     async fn discovery(
         &self,
         _id: &str,
-        _received_at: DateTime<Utc>,
+        _received_at: Timestamp,
         _report: DiscoveryReport,
     ) -> Result<(), InventoryError> {
         Ok(())
@@ -146,7 +146,7 @@ impl Inventory for DbInventory {
     async fn relay_mirrors(
         &self,
         id: &str,
-        received_at: DateTime<Utc>,
+        received_at: Timestamp,
         report: RelayMirrors,
     ) -> Result<(), InventoryError> {
         let served = relays::check(&report).unwrap_or_else(|error| {
@@ -167,7 +167,7 @@ impl Inventory for DbInventory {
     async fn discovery(
         &self,
         id: &str,
-        received_at: DateTime<Utc>,
+        received_at: Timestamp,
         report: DiscoveryReport,
     ) -> Result<(), InventoryError> {
         let (discovered, dropped) = crate::discovery::bound(&report);

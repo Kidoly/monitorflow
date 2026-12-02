@@ -7,10 +7,10 @@ use axum::extract::{Path, Request, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use chrono::Utc;
 use monitorflow_common::server_update::backup::{
     parse_file_name, BackupRequest, BackupState, Backups, BACKUP_REQUEST_FILE, KEEP,
 };
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use serde_json::json;
 use tower_http::services::ServeFile;
@@ -122,7 +122,7 @@ pub async fn start(
     let file = BackupRequest {
         id: id.clone(),
         requested_by: user.username.clone(),
-        requested_at: Utc::now(),
+        requested_at: Timestamp::now(),
     };
     send_to_updater(&dir, BACKUP_REQUEST_FILE, &file, "backup request").await?;
     audit::by_user(

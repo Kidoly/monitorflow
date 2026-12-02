@@ -8,7 +8,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, NaiveDateTime, Utc};
+use jiff::{civil, SignedDuration};
+use monitorflow_common::time::Timestamp;
 use serde_json::Value;
 use tokio::task::JoinSet;
 
@@ -183,13 +184,13 @@ pub fn unit(display: &str) -> String {
 }
 
 /// A date of PRTG's settings, `2026-11-20-22-00-00`, in PRTG's local time.
-pub fn setting_date(text: &str) -> Option<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(text.trim(), "%Y-%m-%d-%H-%M-%S").ok()
+pub fn setting_date(text: &str) -> Option<civil::DateTime> {
+    civil::DateTime::strptime("%Y-%m-%d-%H-%M-%S", text.trim()).ok()
 }
 
 /// PRTG's clock as shown by `status.json`, in its local time, in the
 /// formats its languages use.
-pub fn clock(text: &str) -> Option<NaiveDateTime> {
+pub fn clock(text: &str) -> Option<civil::DateTime> {
     const FORMATS: &[&str] = &[
         "%m/%d/%Y %I:%M:%S %p",
         "%d.%m.%Y %H:%M:%S",
@@ -199,14 +200,14 @@ pub fn clock(text: &str) -> Option<NaiveDateTime> {
     ];
     FORMATS
         .iter()
-        .find_map(|f| NaiveDateTime::parse_from_str(text.trim(), f).ok())
+        .find_map(|f| civil::DateTime::strptime(f, text.trim()).ok())
 }
 
 /// How far PRTG's local time is ahead of UTC, rounded to the quarter
 /// hour, from its clock and ours.
-pub fn utc_offset(prtg_clock: NaiveDateTime, now: DateTime<Utc>) -> Duration {
-    let ahead = (prtg_clock - now.naive_utc()).num_minutes();
-    Duration::minutes((ahead as f64 / 15.0).round() as i64 * 15)
+pub fn utc_offset(prtg_clock: civil::DateTime, now: Timestamp) -> SignedDuration {
+    let ahead = prtg_clock.duration_since(now.utc()).as_mins();
+    SignedDuration::from_mins((ahead as f64 / 15.0).round() as i64 * 15)
 }
 
 async fn get_property(fetch: &dyn Fetch, id: i64, name: &str) -> Result<Option<String>, ReadError> {
@@ -350,7 +351,7 @@ async fn sensor_details(fetch: &dyn Fetch, mut sensor: Object) -> Result<Object,
 async fn maintenance(
     fetch: &dyn Fetch,
     mut object: Object,
-    offset: Duration,
+    offset: SignedDuration,
 ) -> Result<Object, ReadError> {
     if get_property(fetch, object.id, "maintenable")
         .await?
@@ -362,7 +363,7 @@ async fn maintenance(
         let utc = |t: Option<String>| {
             t.as_deref()
                 .and_then(setting_date)
-                .map(|d| (d - offset).and_utc())
+                .and_then(|d| Timestamp::from_utc(d - offset).ok())
         };
         if let (Some(start), Some(end)) = (utc(start), utc(end)) {
             object.maintenance = Some(Maintenance { start, end });
@@ -527,7 +528,7 @@ where
 /// How far PRTG's local time is ahead of UTC, from a `status.json`
 /// answer: its local `Clock` against `jsClock`, the same instant in Unix
 /// seconds, or against `now` when it has no `jsClock`.
-pub fn status_offset(status: &str, now: DateTime<Utc>) -> Option<Duration> {
+pub fn status_offset(status: &str, now: Timestamp) -> Option<SignedDuration> {
     let status: Value = serde_json::from_str(status).ok()?;
     let local = status
         .get("Clock")
@@ -536,14 +537,14 @@ pub fn status_offset(status: &str, now: DateTime<Utc>) -> Option<Duration> {
     let at = status
         .get("jsClock")
         .and_then(Value::as_i64)
-        .and_then(|s| DateTime::from_timestamp(s, 0))
+        .and_then(|s| Timestamp::from_second(s).ok())
         .unwrap_or(now);
     Some(utc_offset(local, at))
 }
 
 /// Reads the whole installation. `now` is used to learn PRTG's time
 /// zone from its clock, for maintenance windows.
-pub async fn read(fetch: Arc<dyn Fetch>, now: DateTime<Utc>) -> Result<Tree, ReadError> {
+pub async fn read(fetch: Arc<dyn Fetch>, now: Timestamp) -> Result<Tree, ReadError> {
     // `status.json` is PRTG's status; `getstatus.json` does not exist and
     // answers 404. Only the time zone comes from it: when it cannot be
     // read, windows are read as UTC, but refused credentials stop here.
@@ -555,7 +556,7 @@ pub async fn read(fetch: Arc<dyn Fetch>, now: DateTime<Utc>) -> Result<Tree, Rea
             None
         }
     }
-    .unwrap_or_else(Duration::zero);
+    .unwrap_or(SignedDuration::ZERO);
     let table = |content: &'static str,
                  columns: &'static str,
                  filter: Option<(&'static str, &'static str)>| {

@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::Utc;
 use monitorflow_common::config::TlsPaths;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{Identity, PeerRole};
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::GrantScope;
@@ -207,7 +207,7 @@ type CertRow = (
 );
 
 fn live(id: &str, role: PeerRole, via_relay: Option<&str>) -> PeerInfo {
-    let now = Utc::now();
+    let now = Timestamp::now();
     PeerInfo {
         id: id.into(),
         role,

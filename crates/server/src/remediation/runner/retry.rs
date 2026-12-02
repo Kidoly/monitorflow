@@ -10,6 +10,7 @@
 
 use std::time::Duration;
 
+use monitorflow_common::time::Timestamp;
 use serde_json::{json, Value};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -134,7 +135,7 @@ pub struct AlertAttempts {
     pub instance: String,
     /// `open` or `resolved`.
     pub state: String,
-    pub opened_at: chrono::DateTime<chrono::Utc>,
+    pub opened_at: Timestamp,
     pub device: bool,
     /// Remediation incidents of the alert so far.
     pub attempts: i64,

@@ -9,11 +9,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::proto::v1::agent_service_client::AgentServiceClient;
 use monitorflow_common::proto::v1::enroll_service_client::EnrollServiceClient;
 use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::{EnrollRequest, EnrollResponse, Envelope, Hello};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{self, EnrollmentToken, Identity, PeerIdentity, PeerRole};
 use monitorflow_common::PROTOCOL_VERSION;
 use monitorflow_server::api::{self, auth::CSRF_HEADER, users, ApiSettings, ApiState, Role};
@@ -710,7 +711,7 @@ db_tests! {
         .unwrap();
         let key = install_key(&pki, &pool, None, false).await;
         assert_eq!(enroll_host(&pki, &pool, &key, "WEB-07").await.unwrap(), "agent-7");
-        let (back, seen): (Uuid, DateTime<Utc>) = sqlx::query_as(
+        let (back, seen): (Uuid, Timestamp) = sqlx::query_as(
             "SELECT id, last_seen_at FROM servers WHERE peer_id = 'agent-7' AND revoked_at IS NULL",
         )
         .fetch_one(&pool)
@@ -718,7 +719,7 @@ db_tests! {
         .unwrap();
         assert_eq!(back, id);
         // Just back: no offline incident before its first Hello.
-        assert!(Utc::now() - seen < chrono::Duration::minutes(1));
+        assert!(Timestamp::now() - seen < SignedDuration::from_mins(1));
         assert_eq!(count(&pool, "SELECT count(*) FROM servers").await, 2);
         first_hello(&pool, "agent-7").await.unwrap();
         // A server in use still gets a new ID.

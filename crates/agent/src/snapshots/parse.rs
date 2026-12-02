@@ -2,7 +2,6 @@
 //! `vgs` in their JSON report format, and `zfs list -H -p`. Pure, so each
 //! is tested on fixtures taken from real hosts.
 
-use chrono::DateTime;
 use serde::Deserialize;
 
 /// One line of mountinfo, for a mount point.
@@ -200,10 +199,12 @@ pub fn lvs(json: &str) -> Result<Vec<Lv>, ParseError> {
                     .filter(|t| !t.is_empty())
                     .map(str::to_owned)
                     .collect(),
-                // LVM's default `report/time_format`.
-                created_unix: DateTime::parse_from_str(&row.lv_time, "%Y-%m-%d %H:%M:%S %z")
-                    .ok()
-                    .map(|t| t.timestamp()),
+                // LVM's default `report/time_format`, its offset with or
+                // without a colon.
+                created_unix: ["%Y-%m-%d %H:%M:%S %z", "%Y-%m-%d %H:%M:%S %:z"]
+                    .iter()
+                    .find_map(|format| jiff::Timestamp::strptime(format, &row.lv_time).ok())
+                    .map(|t| t.as_second()),
                 major: number(&row.lv_kernel_major),
                 minor: number(&row.lv_kernel_minor),
             })

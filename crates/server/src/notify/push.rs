@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine as _;
+use monitorflow_common::time::Timestamp;
 use ring::rand::SystemRandom;
 use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
 use ring::{aead, agreement, hkdf};
@@ -449,7 +450,7 @@ pub async fn send(
         Ok(body) => body,
         Err(error) => return Outcome::Failed(SendError::new(error.to_string())),
     };
-    let now = chrono::Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let authorization = match vapid.authorization(&subscription.endpoint, subject, now) {
         Ok(header) => header,
         Err(error) => return Outcome::Failed(SendError::new(error.to_string())),

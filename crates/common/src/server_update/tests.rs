@@ -1,3 +1,6 @@
+use crate::time::Timestamp;
+use jiff::SignedDuration;
+
 use ring::rand::SystemRandom;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use tempfile::TempDir;
@@ -235,7 +238,7 @@ fn states_and_status_round_trip() {
     assert!(!UpdateState::RollingBack.is_final());
     let status = Status {
         updater_version: "0.2.0".into(),
-        heartbeat_at: Utc::now(),
+        heartbeat_at: Timestamp::now(),
         running: None,
         update: Some(UpdateRun {
             id: "x".into(),
@@ -247,7 +250,7 @@ fn states_and_status_round_trip() {
             error: None,
             backup: None,
             migrated: false,
-            started_at: Utc::now(),
+            started_at: Timestamp::now(),
             finished_at: None,
         }),
         backups: backup::Backups::default(),
@@ -314,8 +317,7 @@ fn small_reads_do_not_wait_on_a_fifo() {
 /// updater wrote them.
 fn run_with(messages: &[&str]) -> UpdateRun {
     let at = |i: usize| {
-        "2026-11-21T21:05:57Z".parse::<DateTime<Utc>>().unwrap()
-            + chrono::Duration::seconds(i as i64)
+        "2026-11-21T21:05:57Z".parse::<Timestamp>().unwrap() + SignedDuration::from_secs(i as i64)
     };
     UpdateRun {
         id: "id".into(),
@@ -355,7 +357,7 @@ fn every_milestone_of_a_successful_update_is_found_in_its_steps() {
     let done: Vec<(MilestoneKind, i64)> = run
         .milestones()
         .into_iter()
-        .map(|m| (m.kind, (m.done_at.unwrap() - run.started_at).num_seconds()))
+        .map(|m| (m.kind, (m.done_at.unwrap() - run.started_at).as_secs()))
         .collect();
     use MilestoneKind::*;
     assert_eq!(

@@ -11,8 +11,9 @@ use std::sync::{Arc, Mutex};
 use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::StatusCode;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::alerting::offline::{self, Action, Peer};
 use monitorflow_server::api::users::{self, GrantScope};
 use monitorflow_server::api::Role;
@@ -181,7 +182,7 @@ async fn offline_server(pool: &PgPool, site: Uuid, name: &str) -> (Peer, Uuid) {
     .await
     .unwrap();
     let peer = Peer::Server(server);
-    let since = Utc::now() - TimeDelta::minutes(6);
+    let since = Timestamp::now() - SignedDuration::from_mins(6);
     let incident = offline::apply(pool, peer, &Action::Open { since }, AFTER)
         .await
         .unwrap()
@@ -192,7 +193,7 @@ async fn offline_server(pool: &PgPool, site: Uuid, name: &str) -> (Peer, Uuid) {
 async fn back_online(pool: &PgPool, peer: Peer, incident: Uuid) {
     let action = Action::Resolve {
         id: incident,
-        at: Utc::now(),
+        at: Timestamp::now(),
         reason: "back_online",
     };
     offline::apply(pool, peer, &action, AFTER).await.unwrap();
@@ -269,7 +270,7 @@ async fn resolve(pool: &PgPool, incident: Uuid) {
 async fn follow_up(
     pool: &PgPool,
     incident: Uuid,
-) -> Option<(i32, Option<DateTime<Utc>>, Option<String>)> {
+) -> Option<(i32, Option<Timestamp>, Option<String>)> {
     sqlx::query_as(
         "SELECT step, next_at, stop_reason FROM incident_follow_ups WHERE incident_id = $1",
     )
@@ -296,7 +297,13 @@ async fn due(pool: &PgPool) {
 /// hours ago: no hand-off falls within the minutes a test looks ahead,
 /// whatever the time of day.
 async fn schedule(pool: &PgPool, coverage: Coverage, members: &[Uuid]) -> Uuid {
-    schedule_since(pool, coverage, members, Utc::now() - TimeDelta::hours(12)).await
+    schedule_since(
+        pool,
+        coverage,
+        members,
+        Timestamp::now() - SignedDuration::from_hours(12),
+    )
+    .await
 }
 
 /// A daily schedule for `coverage` handing off at the time of day of
@@ -305,7 +312,7 @@ async fn schedule_since(
     pool: &PgPool,
     coverage: Coverage,
     members: &[Uuid],
-    since: DateTime<Utc>,
+    since: Timestamp,
 ) -> Uuid {
     let (customer, site) = coverage.columns();
     let id = sqlx::query_scalar(
@@ -315,8 +322,8 @@ async fn schedule_since(
     )
     .bind(customer)
     .bind(site)
-    .bind(since.time())
-    .bind(since.date_naive())
+    .bind(monitorflow_common::time::Time::from(since.utc().time()))
+    .bind(monitorflow_common::time::Date::from(since.utc_date()))
     .fetch_one(pool)
     .await
     .unwrap();
@@ -374,8 +381,8 @@ db_tests! {
         // database.
         let (step, next_at, stopped) = follow_up(&pool, incident).await.unwrap();
         assert_eq!((step, stopped), (0, None));
-        let wait = next_at.unwrap() - Utc::now();
-        assert!(wait > TimeDelta::minutes(14) && wait <= TimeDelta::minutes(15), "{wait}");
+        let wait = next_at.unwrap() - Timestamp::now();
+        assert!(wait > SignedDuration::from_mins(14) && wait <= SignedDuration::from_mins(15), "{wait}");
         dispatcher.pass().await.unwrap();
         assert!(inbox.who().is_empty());
 
@@ -432,7 +439,7 @@ db_tests! {
         dispatcher.pass().await.unwrap();
         let (step, next_at, stopped) = follow_up(&pool, incident).await.unwrap();
         assert_eq!((step, stopped), (0, None));
-        assert!(next_at.unwrap() > Utc::now() + TimeDelta::minutes(14));
+        assert!(next_at.unwrap() > Timestamp::now() + SignedDuration::from_mins(14));
     }
 
     #[sqlx::test]
@@ -520,7 +527,7 @@ db_tests! {
         let incident = disk(&pool, a.site, "db-1", "critical").await;
         let dispatcher = dispatcher(&pool);
         dispatcher.pass().await.unwrap();
-        let end: DateTime<Utc> = sqlx::query_scalar(
+        let end: Timestamp = sqlx::query_scalar(
             "INSERT INTO silences (customer_id, starts_at, ends_at, reason)
              VALUES ($1, now(), now() + interval '1 hour', 'x') RETURNING ends_at",
         )
@@ -534,13 +541,13 @@ db_tests! {
         // Due again once the silence is over and its own wait has passed.
         let (step, next_at, _) = follow_up(&pool, incident).await.unwrap();
         assert_eq!(step, 0);
-        assert_eq!(next_at.unwrap(), end + TimeDelta::minutes(15));
+        assert_eq!(next_at.unwrap(), end + SignedDuration::from_mins(15));
 
         let cookie = login(&pool, "alice").await;
         let (_, detail) = call(&pool, "GET", &format!("/api/incidents/{incident}"), Some(&cookie), None).await;
         assert_eq!(detail["follow_up"]["state"], "silenced");
-        let shown: DateTime<Utc> = detail["follow_up"]["next_at"].as_str().unwrap().parse().unwrap();
-        assert_eq!(shown, end + TimeDelta::minutes(15));
+        let shown: Timestamp = detail["follow_up"]["next_at"].as_str().unwrap().parse().unwrap();
+        assert_eq!(shown, end + SignedDuration::from_mins(15));
         let _ = alice;
 
         sqlx::query("UPDATE silences SET ended_at = now()").execute(&pool).await.unwrap();
@@ -580,8 +587,8 @@ db_tests! {
         let dispatcher = dispatcher(&pool);
         dispatcher.pass().await.unwrap();
         assert_eq!(inbox.who(), ["alice", "team"]);
-        let wait = follow_up(&pool, incident).await.unwrap().1.unwrap() - Utc::now();
-        assert!(wait > TimeDelta::minutes(4) && wait <= TimeDelta::minutes(5), "{wait}");
+        let wait = follow_up(&pool, incident).await.unwrap().1.unwrap() - Timestamp::now();
+        assert!(wait > SignedDuration::from_mins(4) && wait <= SignedDuration::from_mins(5), "{wait}");
 
         // Bob takes over before the first step: he is the one told.
         sqlx::query("UPDATE on_call_schedules SET anchor_position = 1 WHERE id = $1")
@@ -597,7 +604,7 @@ db_tests! {
         assert_eq!(inbox.who(), ["bob"]);
         let (step, next_at, _) = follow_up(&pool, incident).await.unwrap();
         assert_eq!(step, 1);
-        assert!(next_at.unwrap() - Utc::now() > TimeDelta::minutes(9));
+        assert!(next_at.unwrap() - Timestamp::now() > SignedDuration::from_mins(9));
         due(&pool).await;
         dispatcher.pass().await.unwrap();
         assert_eq!(inbox.who(), ["managers"]);
@@ -659,8 +666,8 @@ db_tests! {
         inbox.contact(&pool, alice, "alice").await;
         inbox.contact(&pool, bob, "bob").await;
         // Alice hands off to Bob in 3 minutes, before the step's 5.
-        let handoff = Utc::now() + TimeDelta::minutes(3);
-        let ops = schedule_since(&pool, Coverage::Customer(a.customer), &[alice, bob], handoff - TimeDelta::days(1)).await;
+        let handoff = Timestamp::now() + SignedDuration::from_mins(3);
+        let ops = schedule_since(&pool, Coverage::Customer(a.customer), &[alice, bob], handoff - SignedDuration::from_hours(24)).await;
         let cookie = login(&pool, "boss").await;
         let policy = json!({
             "customer_id": a.customer,

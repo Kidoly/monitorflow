@@ -226,7 +226,7 @@ pub fn payload(resolved: &Resolved, limit: std::time::Duration) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use monitorflow_common::time::Timestamp;
 
     use super::*;
     use crate::api::Role;
@@ -244,8 +244,8 @@ mod tests {
             timeout_s: 60,
             version: 1,
             created_by: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
             deleted_at: None,
             body: "df -h".into(),
             parameters,

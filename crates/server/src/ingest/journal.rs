@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use chrono::DateTime;
 use monitorflow_common::proto::v1::{LogBatch, LogEntry};
 use monitorflow_common::rate::TokenBucket;
+use monitorflow_common::time::Timestamp;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::logs::LogRecord;
@@ -172,7 +172,7 @@ fn record(identity: &Identity, mut entry: LogEntry) -> LogRecord {
     entry
         .message
         .truncate(cut_at(&entry.message, MAX_UNREDACTED_MESSAGE));
-    let time = DateTime::from_timestamp_millis(entry.timestamp_unix_ms).unwrap_or_default();
+    let time = Timestamp::from_millisecond(entry.timestamp_unix_ms).unwrap_or_default();
     let boot_id =
         if entry.boot_id.len() == 32 && entry.boot_id.bytes().all(|b| b.is_ascii_hexdigit()) {
             entry.boot_id
@@ -202,7 +202,7 @@ fn record(identity: &Identity, mut entry: LogEntry) -> LogRecord {
 /// A warning line of MonitorFlow's own about this agent's logs.
 fn notice(identity: &Identity, at_ms: i64, msg: String) -> LogRecord {
     LogRecord {
-        time: DateTime::from_timestamp_millis(at_ms).unwrap_or_default(),
+        time: Timestamp::from_millisecond(at_ms).unwrap_or_default(),
         msg,
         fields: Vec::new(),
     }

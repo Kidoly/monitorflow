@@ -6,8 +6,8 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::proto::v1::DiscoveryReport;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -148,7 +148,7 @@ pub fn bound(report: &DiscoveryReport) -> (Discovered, usize) {
 pub async fn record(
     pool: &PgPool,
     peer_id: &str,
-    received_at: DateTime<Utc>,
+    received_at: Timestamp,
     discovered: &Discovered,
     dropped: usize,
 ) -> Result<bool, sqlx::Error> {
@@ -170,11 +170,8 @@ pub async fn record(
 }
 
 /// The latest report of server `id` and when it came.
-pub async fn load(
-    pool: &PgPool,
-    id: Uuid,
-) -> Result<Option<(Discovered, DateTime<Utc>)>, sqlx::Error> {
-    let row: Option<(serde_json::Value, DateTime<Utc>)> =
+pub async fn load(pool: &PgPool, id: Uuid) -> Result<Option<(Discovered, Timestamp)>, sqlx::Error> {
+    let row: Option<(serde_json::Value, Timestamp)> =
         sqlx::query_as("SELECT report, reported_at FROM server_discovery WHERE server_id = $1")
             .bind(id)
             .fetch_optional(pool)

@@ -7,8 +7,9 @@ use std::collections::HashMap;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::{DateTime, Duration, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use monitorflow_server::alerting::offline::{self, Action, OfflineSettings, Peer};
 use monitorflow_server::alerting::AlertStore;
@@ -72,16 +73,16 @@ async fn fleet(pool: &PgPool) -> Fleet {
     }
 }
 
-fn online(peers: &[(PeerRole, &str)]) -> HashMap<(PeerRole, String), DateTime<Utc>> {
+fn online(peers: &[(PeerRole, &str)]) -> HashMap<(PeerRole, String), Timestamp> {
     peers
         .iter()
-        .map(|&(role, id)| ((role, id.to_owned()), Utc::now()))
+        .map(|&(role, id)| ((role, id.to_owned()), Timestamp::now()))
         .collect()
 }
 
 /// A start long ago, so the server's own downtime does not hold anything.
-fn started() -> DateTime<Utc> {
-    Utc::now() - Duration::days(1)
+fn started() -> Timestamp {
+    Timestamp::now() - SignedDuration::from_hours(24)
 }
 
 async fn check(pool: &PgPool, up: &[(PeerRole, &str)]) -> Vec<(Peer, Action)> {
@@ -166,7 +167,7 @@ db_tests! {
     async fn opens_once_and_resolves_on_reconnect(pool: PgPool) {
         let fleet = fleet(&pool).await;
         // A start a minute ago holds everything: the server's own downtime.
-        let held = offline::check(&pool, &online(&[]), Utc::now(), &OfflineSettings::default())
+        let held = offline::check(&pool, &online(&[]), Timestamp::now(), &OfflineSettings::default())
             .await
             .unwrap();
         assert!(held.is_empty());
@@ -196,7 +197,7 @@ db_tests! {
             .unwrap();
         let long_ago: HashMap<_, _> = online(&up)
             .into_iter()
-            .map(|(peer, at)| (peer, at - Duration::minutes(6)))
+            .map(|(peer, at)| (peer, at - SignedDuration::from_mins(6)))
             .collect();
         let changes = offline::check(&pool, &long_ago, started(), &OfflineSettings::default())
             .await

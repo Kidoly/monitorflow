@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -370,7 +370,7 @@ pub struct StoredEvent {
     /// The kind's fields, as recorded. Secrets were redacted before the
     /// event was written; texts from the AI are untrusted.
     pub payload: Value,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// SHA-256 of the previous event, hex; zeros for the first one.
     #[serde(serialize_with = "hex_bytes")]
     #[schema(value_type = String)]

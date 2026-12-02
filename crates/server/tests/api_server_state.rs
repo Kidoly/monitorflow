@@ -4,8 +4,9 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::{TimeDelta, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
@@ -72,7 +73,7 @@ async fn login(state: &ApiState, name: &str, role: Role, scope: GrantScope) -> S
 }
 
 fn live(id: &str) -> PeerInfo {
-    let now = Utc::now();
+    let now = Timestamp::now();
     PeerInfo {
         id: id.into(),
         role: PeerRole::Agent,
@@ -176,8 +177,8 @@ db_tests! {
              VALUES ($1, $2, $3, 'migration')",
         )
         .bind(silenced)
-        .bind(Utc::now() - TimeDelta::minutes(1))
-        .bind(Utc::now() + TimeDelta::hours(1))
+        .bind(Timestamp::now() - SignedDuration::from_mins(1))
+        .bind(Timestamp::now() + SignedDuration::from_hours(1))
         .execute(&pool)
         .await
         .unwrap();

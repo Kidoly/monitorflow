@@ -14,7 +14,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{PgConnection, PgExecutor, PgPool, Row};
@@ -52,9 +52,9 @@ pub struct FollowUpView {
     pub step: u32,
     pub steps: u32,
     /// When the first message went out.
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// When the next step is told if nobody acknowledges.
-    pub next_at: Option<DateTime<Utc>>,
+    pub next_at: Option<Timestamp>,
     /// Who it would tell then, people first; empty when nobody can be.
     pub next: Vec<String>,
     /// Whose follow-up applies: `default`, `everything`, `customer` or
@@ -72,7 +72,7 @@ fn policy_kind(policy: Option<&Policy>) -> &'static str {
 }
 
 /// `(started_at, step, next_at, stop_reason)` of `incident_follow_ups`.
-type StoredFollowUp = (DateTime<Utc>, i32, Option<DateTime<Utc>>, Option<String>);
+type StoredFollowUp = (Timestamp, i32, Option<Timestamp>, Option<String>);
 
 /// The follow-up of `incident`, `None` when none started.
 pub async fn follow_up_view(
@@ -169,7 +169,7 @@ pub struct PolicyView {
     /// In order; empty tells nobody after the first message.
     pub steps: Vec<StepView>,
     /// When it was last saved.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
 }
 
 /// A schedule or channel a step may name.
@@ -318,7 +318,7 @@ pub async fn list(
     let mut conn = state.pool.acquire().await?;
     let policies = views(&mut conn, &user, None).await?;
     let names = names(&mut conn).await?;
-    let schedules = on_call::schedules(&mut conn, Utc::now(), None)
+    let schedules = on_call::schedules(&mut conn, Timestamp::now(), None)
         .await?
         .into_iter()
         .filter(|s| manages(&user, s.coverage))
@@ -379,7 +379,7 @@ async fn validate(
         }
         _ => {}
     }
-    let schedules: Vec<Schedule> = on_call::schedules(&mut *conn, Utc::now(), None).await?;
+    let schedules: Vec<Schedule> = on_call::schedules(&mut *conn, Timestamp::now(), None).await?;
     let channels: Vec<Channel> = notify::channels(&mut *conn).await?;
     let people = candidates(&mut *conn, user, coverage).await?;
     for (index, step) in steps.iter().enumerate() {
@@ -598,27 +598,21 @@ pub struct LinkIncident {
     /// `open` or `resolved`.
     pub state: String,
     pub acknowledged_by: Option<String>,
-    pub acknowledged_at: Option<DateTime<Utc>>,
+    pub acknowledged_at: Option<Timestamp>,
 }
 
 /// What a link acknowledges, and as whom.
 #[derive(Debug, Serialize)]
 pub struct LinkView {
     pub username: String,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
     /// When it was used; `null` before.
-    pub used_at: Option<DateTime<Utc>>,
+    pub used_at: Option<Timestamp>,
     pub incidents: Vec<LinkIncident>,
 }
 
 /// A live link: `(user, username, incidents, expires_at, used_at)`.
-type Live = (
-    Uuid,
-    String,
-    Vec<Uuid>,
-    DateTime<Utc>,
-    Option<DateTime<Utc>>,
-);
+type Live = (Uuid, String, Vec<Uuid>, Timestamp, Option<Timestamp>);
 
 async fn live(db: impl PgExecutor<'_>, token: &str, lock: bool) -> Result<Live, ApiError> {
     let token = OneTimeToken::parse(token).ok_or(ApiError::Gone(LINK_GONE.into()))?;
@@ -705,7 +699,7 @@ async fn link_view(
             customer_id: None,
             site_id: None,
             details: row.try_get("details")?,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         };
         incidents.push(LinkIncident {
             id: row.try_get("id")?,
@@ -755,7 +749,7 @@ pub async fn use_link(
     if allowed.is_empty() {
         return Err(ApiError::Forbidden);
     }
-    let now = Utc::now();
+    let now = Timestamp::now();
     let done = follow_up::acknowledge(
         &mut tx,
         &allowed,

@@ -1,9 +1,9 @@
 //! Storage of automatic updates (ADR-0055): the server-wide settings, the
 //! rollouts of each version and the servers they apply to.
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::command::SELF_UPDATE;
 use monitorflow_common::release::Version;
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::{PgConnection, PgExecutor, PgPool};
@@ -87,7 +87,7 @@ pub(crate) async fn peers(
     pool: &PgPool,
     kind: Kind,
     version: &Version,
-    counted_from: Option<DateTime<Utc>>,
+    counted_from: Option<Timestamp>,
 ) -> Result<Vec<Peer>, sqlx::Error> {
     let sql = match kind {
         Kind::Agent => {
@@ -192,13 +192,13 @@ pub struct Rollout {
     pub version: String,
     pub state: RolloutState,
     /// When its first update was queued.
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// When it halted; `null` while rolling.
-    pub halted_at: Option<DateTime<Utc>>,
+    pub halted_at: Option<Timestamp>,
     /// Why it halted; `null` while rolling.
     pub reason: Option<String>,
     /// Failures count from then: its start, or when it was last resumed.
-    pub counted_from: DateTime<Utc>,
+    pub counted_from: Timestamp,
 }
 
 const COLUMNS: &str = "kind, version, state, started_at, halted_at, reason, counted_from";

@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use monitorflow_common::proto::v1::{FlowReport, Sample as ProtoSample};
+use monitorflow_common::time::Timestamp;
 use sqlx::PgPool;
 use tokio::sync::mpsc;
 use tokio::time::{interval, MissedTickBehavior};
@@ -45,7 +46,7 @@ impl FlowWriter {
         let (tx, mut rx) = mpsc::channel::<Vec<FlowReport>>(WRITE_QUEUE);
         tokio::spawn(async move {
             while let Some(reports) = rx.recv().await {
-                if let Err(error) = store::insert(&pool, &reports, chrono::Utc::now()).await {
+                if let Err(error) = store::insert(&pool, &reports, Timestamp::now()).await {
                     tracing::warn!(%error, reports = reports.len(), "could not write traffic flows");
                 }
             }
@@ -129,7 +130,7 @@ pub async fn maintain(pool: PgPool, until: impl std::future::Future<Output = ()>
             () = &mut until => return,
             _ = tick.tick() => {}
         }
-        match store::maintain(&pool, chrono::Utc::now()).await {
+        match store::maintain(&pool, Timestamp::now()).await {
             Ok(done) if done.any() => tracing::info!(?done, "traffic flows summed into hours"),
             Ok(_) => {}
             Err(error) => {

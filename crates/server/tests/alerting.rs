@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use monitorflow_common::proto::v1::{Sample, SampleBatch};
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::alerting::{
     AlertStore, Alerts, EngineSettings, Notification, Notifier, Severity, Transition,
 };
@@ -60,7 +61,7 @@ async fn feed(alerts: &Alerts, peer: &str, t0: i64, samples: &[(&str, i64, f64)]
                 labels: Default::default(),
             }],
         };
-        let checked = check_batch(&identity, batch, chrono::Utc::now().timestamp_millis());
+        let checked = check_batch(&identity, batch, Timestamp::now().as_millisecond());
         assert_eq!(checked.invalid, 0);
         assert!(alerts.submit(&checked.series));
     }
@@ -90,7 +91,7 @@ fn submit_one(alerts: &Alerts, peer: &str, at: i64) -> bool {
             labels: Default::default(),
         }],
     };
-    let checked = check_batch(&identity, batch, chrono::Utc::now().timestamp_millis());
+    let checked = check_batch(&identity, batch, Timestamp::now().as_millisecond());
     alerts.submit(&checked.series)
 }
 
@@ -224,7 +225,7 @@ db_tests! {
         sqlx::query("UPDATE sites SET check_interval_ms = 3600000 WHERE id = $1").bind(paris).execute(&pool).await.unwrap();
         let (alerts, recorder) = engine(&pool).await;
         let hour = 3_600;
-        let t0 = chrono::Utc::now().timestamp_millis() - 5 * hour * S;
+        let t0 = Timestamp::now().as_millisecond() - 5 * hour * S;
         let hourly = [("/", 0, 0.9), ("/", hour, 0.9)];
         feed(&alerts, "web-01", t0, &hourly).await;
         feed(&alerts, "app-01", t0, &hourly).await;

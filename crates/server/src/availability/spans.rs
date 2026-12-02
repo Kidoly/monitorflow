@@ -1,9 +1,9 @@
 //! Sets of time spans: what availability is computed with (ADR-0155).
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 
 /// A stretch of time from `0`, included, to `1`, excluded.
-pub type Span = (DateTime<Utc>, DateTime<Utc>);
+pub type Span = (Timestamp, Timestamp);
 
 /// Spans sorted by start, none empty, none touching or overlapping.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -30,7 +30,7 @@ impl Spans {
     }
 
     /// One span, or nothing when it is empty.
-    pub fn one(start: DateTime<Utc>, end: DateTime<Utc>) -> Self {
+    pub fn one(start: Timestamp, end: Timestamp) -> Self {
         Self::from_spans([(start, end)])
     }
 
@@ -47,7 +47,7 @@ impl Spans {
         // A sum of floats starts at -0.0, which a CSV would write "-0".
         self.0
             .iter()
-            .map(|(a, b)| (*b - *a).num_milliseconds() as f64 / 1000.0)
+            .map(|(a, b)| (*b - *a).as_millis() as f64 / 1000.0)
             .fold(0.0, |all, s| all + s)
     }
 
@@ -114,8 +114,8 @@ mod tests {
     use super::*;
 
     /// Minute `m` of a fixed day.
-    fn t(m: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_790_000_000 + m * 60, 0).unwrap()
+    fn t(m: i64) -> Timestamp {
+        Timestamp::from_second(1_790_000_000 + m * 60).unwrap()
     }
 
     fn s(list: &[(i64, i64)]) -> Spans {

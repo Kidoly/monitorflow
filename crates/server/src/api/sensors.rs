@@ -12,7 +12,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_plugin::manifest::{CHECK_KIND, PLUGIN_PARAM};
 use monitorflow_sensors::{registry, validate, SensorConfig};
 use serde::{Deserialize, Serialize};
@@ -499,8 +499,8 @@ pub struct Entry {
     pub probe_relay_id: Option<Uuid>,
     /// Whether a website check holds a password, which is never returned.
     pub secret_set: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 /// Body of the list endpoints, sorted by name and instance.
@@ -580,7 +580,7 @@ pub struct Effective {
     /// Revision the agent last acknowledged, `null` if it never did.
     pub applied_revision: Option<i64>,
     /// When it acknowledged it; `null` if it never did.
-    pub applied_at: Option<DateTime<Utc>>,
+    pub applied_at: Option<Timestamp>,
     /// Whether the agent acknowledged the current revision.
     pub in_sync: bool,
     /// By name and instance.
@@ -1213,14 +1213,7 @@ pub async fn effective(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
         .await?;
-    type Revisions = (
-        Uuid,
-        i64,
-        Option<i64>,
-        Option<DateTime<Utc>>,
-        Option<i32>,
-        bool,
-    );
+    type Revisions = (Uuid, i64, Option<i64>, Option<Timestamp>, Option<i32>, bool);
     let server: Option<Revisions> = sqlx::query_as(
         "SELECT s.site_id, si.sensor_revision + s.sensor_revision,
                 s.sensor_revision_applied, s.sensor_applied_at, si.check_interval_ms,
@@ -1544,8 +1537,8 @@ mod tests {
             probe: None,
             probe_relay_id: None,
             secret_set: false,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
         }
     }
 

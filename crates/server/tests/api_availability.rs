@@ -4,7 +4,8 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
@@ -20,11 +21,8 @@ mod alert_common;
 use alert_common::{call, login};
 
 /// Minute `m` of October 2026.
-fn t(m: i64) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-10-01T00:00:00Z")
-        .unwrap()
-        .to_utc()
-        + TimeDelta::minutes(m)
+fn t(m: i64) -> Timestamp {
+    "2026-10-01T00:00:00Z".parse::<Timestamp>().unwrap() + SignedDuration::from_mins(m)
 }
 
 /// A customer with a site and a server `<name>-web` that was offline from

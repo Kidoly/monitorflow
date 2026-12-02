@@ -17,7 +17,7 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use base64::Engine;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -73,11 +73,11 @@ pub struct MapSummary {
     pub id: Uuid,
     pub name: String,
     pub place: PlaceView,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
     /// `null` once the user is deleted.
     pub updated_by_username: Option<String>,
     /// When its background image was set; `null` without one.
-    pub background_updated_at: Option<DateTime<Utc>>,
+    pub background_updated_at: Option<Timestamp>,
     /// Whether the caller may change and delete it.
     pub can_edit: bool,
 }
@@ -215,7 +215,7 @@ pub struct LiveLink {
 #[schema(as = MapLiveBackground)]
 pub struct LiveBackground {
     /// Changes when the image does; read the image again then.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
     /// Where it lies; `null` from the origin at the image's own size.
     pub placement: Option<BackgroundPlacement>,
 }
@@ -236,7 +236,7 @@ pub struct MapLive {
     pub labels: Vec<Label>,
     pub background: Option<LiveBackground>,
     /// When a device's neighbours were last read; `null` when never.
-    pub neighbors_read_at: Option<DateTime<Utc>>,
+    pub neighbors_read_at: Option<Timestamp>,
     /// More than 2,000 nodes: the rest are left out.
     pub truncated: bool,
     /// The server's clock, unix seconds (ADR-0099).
@@ -286,9 +286,9 @@ pub(super) struct Row {
     place_name: String,
     document: Value,
     revision: i64,
-    updated_at: DateTime<Utc>,
+    updated_at: Timestamp,
     updated_by_username: Option<String>,
-    background_updated_at: Option<DateTime<Utc>>,
+    background_updated_at: Option<Timestamp>,
 }
 
 impl Row {
@@ -1256,7 +1256,7 @@ pub(super) async fn compute(
         }),
         neighbors_read_at,
         truncated,
-        now: Utc::now().timestamp(),
+        now: Timestamp::now().as_second(),
     })
 }
 
@@ -1360,7 +1360,7 @@ async fn traffic(
     if query.len() + filter.len() > super::dashboard_data::MAX_QUERY_BYTES {
         return HashMap::new();
     }
-    let at = Utc::now().timestamp() / 30 * 30;
+    let at = Timestamp::now().as_second() / 30 * 30;
     let answer = super::dashboard_data::cached(
         &vm,
         &state.dashboard_cache,

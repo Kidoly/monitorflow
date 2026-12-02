@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -208,8 +208,8 @@ impl RuleLine {
     }
 }
 
-fn time(ms: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp_millis(ms).unwrap_or_default()
+fn time(ms: i64) -> Timestamp {
+    Timestamp::from_millisecond(ms).unwrap_or_default()
 }
 
 fn non_negative(value: i64) -> u64 {
@@ -348,13 +348,13 @@ impl AlertStore {
             String,
             String,
             String,
-            Option<DateTime<Utc>>,
-            Option<DateTime<Utc>>,
-            Option<DateTime<Utc>>,
+            Option<Timestamp>,
+            Option<Timestamp>,
+            Option<Timestamp>,
             Option<Uuid>,
             Option<String>,
             Option<f64>,
-            Option<DateTime<Utc>>,
+            Option<Timestamp>,
         );
         let lines: Vec<Line> = sqlx::query_as(
             "SELECT server_id, metric, instance, kind, a.warning_since, a.critical_since,
@@ -384,7 +384,7 @@ impl AlertStore {
                     peak,
                     valued,
                 ) = line;
-                let last_at = sampled.max(valued).map(|t| t.timestamp_millis());
+                let last_at = sampled.max(valued).map(|t| t.as_millisecond());
                 Stored {
                     key: SeriesKey {
                         server_id,
@@ -394,8 +394,8 @@ impl AlertStore {
                     },
                     state: SeriesState {
                         firing: severity.and_then(|s| s.parse().ok()),
-                        warning_since: warning.map(|t| t.timestamp_millis()),
-                        critical_since: critical.map(|t| t.timestamp_millis()),
+                        warning_since: warning.map(|t| t.as_millisecond()),
+                        critical_since: critical.map(|t| t.as_millisecond()),
                         last_at,
                     },
                     incident: id.zip(peak),
@@ -603,10 +603,7 @@ mod tests {
 
     #[test]
     fn times_round_trip() {
-        assert_eq!(
-            time(1_800_000_000_123).timestamp_millis(),
-            1_800_000_000_123
-        );
+        assert_eq!(time(1_800_000_000_123).as_millisecond(), 1_800_000_000_123);
         assert_eq!(non_negative(-1), 0);
     }
 }

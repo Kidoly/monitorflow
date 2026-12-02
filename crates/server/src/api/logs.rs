@@ -11,7 +11,7 @@
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use chrono::{DateTime, SecondsFormat, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -48,9 +48,9 @@ pub enum Level {
 #[serde(deny_unknown_fields)]
 pub struct LogParams {
     /// Defaults to `end` minus one hour.
-    pub start: Option<DateTime<Utc>>,
+    pub start: Option<Timestamp>,
     /// Defaults to now.
-    pub end: Option<DateTime<Utc>>,
+    pub end: Option<Timestamp>,
     /// `warning` (the default: everything forwarded) or `error`.
     pub level: Option<Level>,
     /// Exact systemd unit, like `nginx.service`; at most 256 bytes.
@@ -66,7 +66,7 @@ pub struct LogParams {
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct LogLine {
     /// When the machine logged it.
-    pub time: DateTime<Utc>,
+    pub time: Timestamp,
     pub message: String,
     /// Syslog priority: 0 (emergency) to 3 (error) and 4 (warning);
     /// `null` when the journal had none.
@@ -93,8 +93,8 @@ pub struct LogList {
 /// A checked request.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
+    pub start: Timestamp,
+    pub end: Timestamp,
     pub level: Level,
     pub unit: Option<String>,
     pub q: Option<String>,
@@ -102,7 +102,7 @@ pub struct Request {
 }
 
 impl Request {
-    pub fn check(params: LogParams, now: DateTime<Utc>) -> Result<Self, ApiError> {
+    pub fn check(params: LogParams, now: Timestamp) -> Result<Self, ApiError> {
         let (start, end) = super::metrics::window(params.start, params.end, now)?;
         let limit = params.limit.unwrap_or(DEFAULT_LIMIT);
         if !(1..=MAX_LIMIT).contains(&limit) {
@@ -193,9 +193,7 @@ fn text(object: &serde_json::Map<String, Value>, name: &str) -> Option<String> {
 
 /// A line of the lines query; `None` without a time.
 pub fn line(object: &serde_json::Map<String, Value>) -> Option<LogLine> {
-    let time = DateTime::parse_from_rfc3339(&text(object, "_time")?)
-        .ok()?
-        .to_utc();
+    let time = text(object, "_time")?.parse::<Timestamp>().ok()?;
     Some(LogLine {
         time,
         message: text(object, "_msg").unwrap_or_default(),
@@ -230,13 +228,13 @@ pub async fn list(
     let params = params
         .map(|Query(p)| p)
         .map_err(|rejection| ApiError::Invalid(rejection.body_text()))?;
-    let request = Request::check(params, Utc::now())?;
+    let request = Request::check(params, Timestamp::now())?;
     let target = super::metrics::server_target(&state, &user, server).await?;
     let vl = state
         .logs
         .clone()
         .ok_or_else(|| ApiError::LogsUnavailable("no VictoriaLogs configured".into()))?;
-    let time = |t: DateTime<Utc>| t.to_rfc3339_opts(SecondsFormat::Millis, true);
+    let time = |t: Timestamp| t.rfc3339_millis();
     let params = |query: String| {
         vec![
             ("query", query),
@@ -269,7 +267,7 @@ pub async fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Duration;
+    use jiff::SignedDuration;
 
     fn target() -> Target {
         Target {
@@ -278,16 +276,14 @@ mod tests {
         }
     }
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-10-22T14:00:00Z")
-            .unwrap()
-            .to_utc()
+    fn now() -> Timestamp {
+        "2026-10-22T14:00:00Z".parse::<Timestamp>().unwrap()
     }
 
     #[test]
     fn defaults_are_the_last_hour_of_warnings() {
         let request = Request::check(LogParams::default(), now()).unwrap();
-        assert_eq!(request.end - request.start, Duration::hours(1));
+        assert_eq!(request.end - request.start, SignedDuration::from_hours(1));
         assert_eq!(
             (request.level, request.limit),
             (Level::Warning, DEFAULT_LIMIT)
@@ -316,9 +312,9 @@ mod tests {
     #[test]
     fn bad_requests_are_refused() {
         let at = |h: u32| {
-            DateTime::parse_from_rfc3339(&format!("2026-10-22T{h:02}:00:00Z"))
+            format!("2026-10-22T{h:02}:00:00Z")
+                .parse::<Timestamp>()
                 .unwrap()
-                .to_utc()
         };
         let refused = |params: LogParams| Request::check(params, now()).is_err();
         assert!(refused(LogParams {
@@ -327,12 +323,12 @@ mod tests {
             ..LogParams::default()
         }));
         assert!(refused(LogParams {
-            start: Some(now() - Duration::days(32)),
+            start: Some(now() - SignedDuration::from_hours(32 * 24)),
             ..LogParams::default()
         }));
         // The earliest date there is, without `start`: refused, no panic.
         assert!(refused(LogParams {
-            end: Some(DateTime::<Utc>::MIN_UTC),
+            end: Some(Timestamp::MIN),
             ..LogParams::default()
         }));
         assert!(refused(LogParams {
@@ -375,9 +371,7 @@ mod tests {
         assert_eq!(
             lines[0],
             LogLine {
-                time: DateTime::parse_from_rfc3339("2026-10-22T13:59:00.5Z")
-                    .unwrap()
-                    .to_utc(),
+                time: "2026-10-22T13:59:00.5Z".parse::<Timestamp>().unwrap(),
                 message: "disk full".into(),
                 priority: Some(3),
                 unit: Some("nginx.service".into()),

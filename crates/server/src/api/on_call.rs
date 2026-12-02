@@ -15,9 +15,9 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Datelike, NaiveTime, TimeDelta, Utc, Weekday};
-use chrono_tz::Tz;
+use jiff::{civil, tz::TimeZone, SignedDuration};
 use lettre::message::Mailbox;
+use monitorflow_common::time::{time_zone, zone_name, Date, Time, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{PgConnection, PgExecutor, Row};
@@ -52,9 +52,9 @@ pub struct TurnView {
     /// person per turn (ADR-0170).
     pub seat: u32,
     /// Start of the period; in the past for the turn running now.
-    pub starts_at: DateTime<Utc>,
+    pub starts_at: Timestamp,
     /// End of the period, at a hand-off or an end of a cover.
-    pub ends_at: DateTime<Utc>,
+    pub ends_at: Timestamp,
     /// `null` for a removed user's turn or a schedule without members.
     pub user_id: Option<Uuid>,
     /// Name of `user_id`; `null` with it.
@@ -91,9 +91,9 @@ pub struct OverrideView {
     /// Name of `user_id`; `null` once the user is removed.
     pub username: Option<String>,
     /// Start of the cover.
-    pub starts_at: DateTime<Utc>,
+    pub starts_at: Timestamp,
     /// End of the cover.
-    pub ends_at: DateTime<Utc>,
+    pub ends_at: Timestamp,
 }
 
 /// A schedule as the screen shows it.
@@ -212,10 +212,10 @@ pub struct OverrideRequest {
     pub seat: Option<u32>,
     /// Now when absent or past.
     #[serde(default)]
-    pub starts_at: Option<DateTime<Utc>>,
+    pub starts_at: Option<Timestamp>,
     /// After the start, at most 90 days after it; the start within a
     /// year.
-    pub ends_at: DateTime<Utc>,
+    pub ends_at: Timestamp,
 }
 
 /// Query of `GET /api/on-call/people`: the coverage of a schedule.
@@ -258,9 +258,9 @@ pub struct ContactView {
     pub settings: Option<Value>,
     /// Whether a chat URL or signing secret is stored.
     pub has_secret: bool,
-    pub last_sent_at: Option<DateTime<Utc>>,
+    pub last_sent_at: Option<Timestamp>,
     pub last_error: Option<String>,
-    pub last_error_at: Option<DateTime<Utc>>,
+    pub last_error_at: Option<Timestamp>,
     /// The person's phones with notifications on (ADR-0186), which reach
     /// them too.
     pub phones: i64,
@@ -339,7 +339,7 @@ fn view(
     names: &Names,
     directory: &Directory,
     channels: &[Channel],
-    now: DateTime<Utc>,
+    now: Timestamp,
     can_manage: bool,
 ) -> ScheduleView {
     let coverage = schedule.coverage;
@@ -362,8 +362,8 @@ fn view(
     };
     // From far enough back that the turn running now shows its start, to
     // the end of the turn running at the horizon.
-    let back = now - TimeDelta::days(MAX_OVERRIDE_DAYS + 7);
-    let horizon = now + TimeDelta::days(HORIZON_DAYS);
+    let back = now - SignedDuration::from_hours((MAX_OVERRIDE_DAYS + 7) * 24);
+    let horizon = now + SignedDuration::from_hours(HORIZON_DAYS * 24);
     let rota = &schedule.rota;
     let to = if rota.members.is_empty() {
         horizon
@@ -415,11 +415,11 @@ fn view(
         customer_name: names.customer_name.clone(),
         site_id,
         site_name: names.site_name.clone(),
-        time_zone: rota.time_zone.name().to_owned(),
+        time_zone: zone_name(&rota.time_zone).to_owned(),
         rotation: rota.rotation,
-        handoff_time: rota.handoff.format("%H:%M").to_string(),
+        handoff_time: rota.handoff.strftime("%H:%M").to_string(),
         handoff_day: (rota.rotation == Rotation::Weekly)
-            .then(|| rota.anchor.weekday().number_from_monday()),
+            .then(|| u32::from(rota.anchor.weekday().to_monday_one_offset().unsigned_abs())),
         members: rota
             .members
             .iter()
@@ -462,7 +462,7 @@ async fn views(
     user: &CurrentUser,
     only: Option<Uuid>,
 ) -> Result<Vec<ScheduleView>, ApiError> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let schedules = on_call::schedules(conn, now, only).await?;
     let directory = Directory::load(conn).await?;
     let channels = notify::channels(&mut *conn).await?;
@@ -540,10 +540,10 @@ pub(super) fn coverage_of(
 struct Valid {
     name: String,
     coverage: Coverage,
-    time_zone: Tz,
+    time_zone: TimeZone,
     rotation: Rotation,
-    handoff: NaiveTime,
-    weekday: Weekday,
+    handoff: civil::Time,
+    weekday: civil::Weekday,
     members: Vec<Uuid>,
     per_turn: usize,
     follow_up_only: bool,
@@ -564,7 +564,7 @@ async fn validate(
             "Give the schedule a name of at most {MAX_NAME} characters."
         )));
     }
-    let time_zone: Tz = request.time_zone.parse().map_err(|_| {
+    let time_zone = time_zone(&request.time_zone).ok_or_else(|| {
         ApiError::Invalid(format!(
             "`{}` is not a time zone; choose one like Europe/Paris.",
             request.time_zone
@@ -572,12 +572,13 @@ async fn validate(
     })?;
     let rotation = Rotation::parse(&request.rotation)
         .ok_or_else(|| ApiError::Invalid("Hand off daily or weekly.".into()))?;
-    let handoff = NaiveTime::parse_from_str(request.handoff_time.trim(), "%H:%M")
+    let handoff = civil::Time::strptime("%H:%M", request.handoff_time.trim())
         .map_err(|_| ApiError::Invalid("Give the hand-off time as HH:MM, like 09:00.".into()))?;
     let weekday = match (rotation, request.handoff_day) {
-        (Rotation::Daily, _) => Weekday::Mon,
+        (Rotation::Daily, _) => civil::Weekday::Monday,
         (Rotation::Weekly, Some(day @ 1..=7)) => {
-            Weekday::try_from(u8::try_from(day - 1).unwrap_or(0)).unwrap_or(Weekday::Mon)
+            civil::Weekday::from_monday_one_offset(i8::try_from(day).unwrap_or(1))
+                .unwrap_or(civil::Weekday::Monday)
         }
         (Rotation::Weekly, _) => {
             return Err(ApiError::Invalid(
@@ -681,9 +682,9 @@ fn audited(valid: &Valid) -> Value {
         "name": valid.name,
         "customer_id": customer_id,
         "site_id": site_id,
-        "time_zone": valid.time_zone.name(),
+        "time_zone": zone_name(&valid.time_zone),
         "rotation": valid.rotation.as_str(),
-        "handoff_time": valid.handoff.format("%H:%M").to_string(),
+        "handoff_time": valid.handoff.strftime("%H:%M").to_string(),
         "members": valid.members,
         "people_per_turn": valid.per_turn,
         "follow_up_only": valid.follow_up_only,
@@ -710,7 +711,7 @@ async fn lock(conn: &mut PgConnection, user: &CurrentUser, id: Uuid) -> Result<S
             .fetch_optional(&mut *conn)
             .await?;
     found.ok_or(ApiError::NotFound)?;
-    on_call::schedules(conn, Utc::now(), Some(id))
+    on_call::schedules(conn, Timestamp::now(), Some(id))
         .await?
         .into_iter()
         .next()
@@ -745,11 +746,11 @@ pub async fn create(
     let mut tx = state.pool.begin().await?;
     let valid = validate(&mut tx, &user, request, &[]).await?;
     let anchor = Rota::last_handoff_date(
-        valid.time_zone,
+        &valid.time_zone,
         valid.rotation,
         valid.handoff,
         valid.weekday,
-        Utc::now(),
+        Timestamp::now(),
     );
     let (customer_id, site_id) = valid.coverage.columns();
     let id: Uuid = sqlx::query_scalar(
@@ -761,10 +762,10 @@ pub async fn create(
     .bind(&valid.name)
     .bind(customer_id)
     .bind(site_id)
-    .bind(valid.time_zone.name())
+    .bind(zone_name(&valid.time_zone))
     .bind(valid.rotation.as_str())
-    .bind(valid.handoff)
-    .bind(anchor)
+    .bind(Time::from(valid.handoff))
+    .bind(Date::from(anchor))
     .bind(user.id)
     .bind(i16::try_from(valid.per_turn).unwrap_or(1))
     .bind(valid.follow_up_only)
@@ -800,7 +801,7 @@ pub async fn update(
     let mut tx = state.pool.begin().await?;
     let current = lock(&mut tx, &user, id).await?;
     let valid = validate(&mut tx, &user, request, &current.rota.members).await?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let turn = current.rota.turn_at(now);
     let position = current.rota.position(turn).unwrap_or(0);
     let on_call = current.rota.members.get(position).copied().flatten();
@@ -808,7 +809,7 @@ pub async fn update(
         .and_then(|user| valid.members.iter().position(|m| *m == user))
         .unwrap_or(position % valid.members.len());
     let anchor = Rota::last_handoff_date(
-        valid.time_zone,
+        &valid.time_zone,
         valid.rotation,
         valid.handoff,
         valid.weekday,
@@ -826,10 +827,10 @@ pub async fn update(
     .bind(&valid.name)
     .bind(customer_id)
     .bind(site_id)
-    .bind(valid.time_zone.name())
+    .bind(zone_name(&valid.time_zone))
     .bind(valid.rotation.as_str())
-    .bind(valid.handoff)
-    .bind(anchor)
+    .bind(Time::from(valid.handoff))
+    .bind(Date::from(anchor))
     .bind(i32::try_from(anchor_position).unwrap_or(0))
     .bind(i16::try_from(valid.per_turn).unwrap_or(1))
     .bind(valid.follow_up_only)
@@ -890,18 +891,18 @@ pub async fn add_override(
     let request = body(request)?;
     let mut tx = state.pool.begin().await?;
     let schedule = lock(&mut tx, &user, id).await?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let starts_at = request.starts_at.filter(|s| *s > now).unwrap_or(now);
     let ends_at = request.ends_at;
     if ends_at <= starts_at {
         return Err(ApiError::Invalid("The end comes after the start.".into()));
     }
-    if ends_at - starts_at > TimeDelta::days(MAX_OVERRIDE_DAYS) {
+    if ends_at - starts_at > SignedDuration::from_hours(MAX_OVERRIDE_DAYS * 24) {
         return Err(ApiError::Invalid(format!(
             "An override lasts at most {MAX_OVERRIDE_DAYS} days."
         )));
     }
-    if starts_at > now + TimeDelta::days(MAX_OVERRIDE_START_DAYS) {
+    if starts_at > now + SignedDuration::from_hours(MAX_OVERRIDE_START_DAYS * 24) {
         return Err(ApiError::Invalid("Start within a year.".into()));
     }
     let seat = usize::try_from(request.seat.unwrap_or(0)).unwrap_or(usize::MAX);
@@ -1299,7 +1300,7 @@ mod tests {
     use super::*;
     use crate::notify::on_call::{Override, Person};
 
-    fn utc(text: &str) -> DateTime<Utc> {
+    fn utc(text: &str) -> Timestamp {
         text.parse().unwrap()
     }
 
@@ -1342,9 +1343,9 @@ mod tests {
             id: Uuid::from_u128(9),
             coverage: Coverage::Customer(customer),
             rota: Rota {
-                time_zone: chrono_tz::Europe::Paris,
+                time_zone: monitorflow_common::time::time_zone("Europe/Paris").unwrap(),
                 rotation: Rotation::Weekly,
-                handoff: NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
+                handoff: civil::time(9, 0, 0, 0),
                 anchor: "2026-11-02".parse().unwrap(),
                 anchor_position: 0,
                 members: vec![Some(alice), Some(bob), None],
