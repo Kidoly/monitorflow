@@ -34,7 +34,6 @@ thiserror.workspace = true
 rustls.workspace = true
 x509-parser.workspace = true
 prost.workspace = true
-crc.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 ring.workspace = true

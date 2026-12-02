@@ -140,8 +140,8 @@ lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "x
 # bzip2 on libbz2-rs-sys, its default pure-Rust port of libbzip2.
 bzip2 = "0.6"
 quick-xml = "0.42"
-# CRC-32C of the relay buffer's records; already used by sqlx.
-crc = "3"
+# CRC-32 of xz test fixtures; flate2 already uses it.
+crc32fast = "1"
 # Linear-time matching for the log sensor's patterns, set by the server.
 regex = "1"
 # ICMP echo of the probes' ping checks (ADR-0148).

@@ -74,7 +74,8 @@ tempfile.workspace = true
 reqwest.workspace = true
 # The xz encoder writes the tests' fixtures only.
 lzma-rust2 = { workspace = true, features = ["encoder"] }
-crc.workspace = true
+# The CRC-32 of the xz test fixtures.
+crc32fast.workspace = true
 # Paused time for the idle timeouts of `limit`.
 tokio = { workspace = true, features = ["test-util"] }
 

@@ -17,7 +17,6 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crc::{Crc, CRC_32_ISCSI};
 use monitorflow_common::tls;
 
 /// Length, checksum and time written.
@@ -26,7 +25,6 @@ pub const HEADER_LEN: u64 = 16;
 pub const MAX_RECORD: u64 = 16 * 1024 * 1024;
 /// Upper bound of one segment's size.
 pub const MAX_SEGMENT: u64 = 16 * 1024 * 1024;
-const CRC: Crc<u32> = Crc::<u32>::new(&CRC_32_ISCSI);
 const AGENT_PREFIX: &str = "agent-";
 /// Keys, and directory names, of lanes other than direct agents: the
 /// prefix and 64 lowercase hex digits.
@@ -574,11 +572,41 @@ fn segment_id(path: &Path) -> Option<u64> {
 }
 
 fn checksum(written_ms: i64, payload: &[u8]) -> u32 {
-    let mut digest = CRC.digest();
-    digest.update(&written_ms.to_le_bytes());
-    digest.update(payload);
-    digest.finalize()
+    crc32c(&[&written_ms.to_le_bytes(), payload])
 }
+
+/// CRC-32C (Castagnoli, as iSCSI defines it) of `parts` one after the
+/// other: reflected, initial value and final XOR all ones.
+fn crc32c(parts: &[&[u8]]) -> u32 {
+    let mut crc = !0u32;
+    for byte in parts.iter().flat_map(|part| part.iter()) {
+        crc = CRC32C_TABLE[usize::from(crc as u8 ^ byte)] ^ (crc >> 8);
+    }
+    !crc
+}
+
+/// The CRC-32C of each byte value, for [`crc32c`].
+const CRC32C_TABLE: [u32; 256] = {
+    // The Castagnoli polynomial, reflected.
+    const POLYNOMIAL: u32 = 0x82F6_3B78;
+    let mut table = [0u32; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut crc = i as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ POLYNOMIAL
+            } else {
+                crc >> 1
+            };
+            bit += 1;
+        }
+        table[i] = crc;
+        i += 1;
+    }
+    table
+};
 
 fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
     match fs::read(path) {
