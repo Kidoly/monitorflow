@@ -2552,7 +2552,6 @@ dependencies = [
  "regex",
  "reqwest",
  "rustls",
- "serde",
  "serde_json",
  "sqlx",
  "thiserror",
@@ -2646,7 +2645,6 @@ name = "monitorflow-flow"
 version = "0.13.1"
 dependencies = [
  "monitorflow-common",
- "thiserror",
  "tokio",
  "tracing",
 ]
@@ -2695,7 +2693,6 @@ name = "monitorflow-plugin"
 version = "0.13.1"
 dependencies = [
  "anyhow",
- "axum",
  "base64 0.23.1",
  "clap",
  "pem",
@@ -2703,7 +2700,6 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
- "tempfile",
  "thiserror",
  "tokio",
  "tracing",
@@ -2877,7 +2873,6 @@ dependencies = [
  "sqlx",
  "tempfile",
  "thiserror",
- "tokio",
  "uuid",
 ]
 

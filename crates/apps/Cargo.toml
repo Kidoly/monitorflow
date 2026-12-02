@@ -22,7 +22,6 @@ regex.workspace = true
 # Jolokia's HTTP bridge to JMX, over rustls on ring, the machine's roots
 # for `tls` `verify`.
 reqwest = { workspace = true, features = ["rustls-tls-native-roots"] }
-serde.workspace = true
 serde_json.workspace = true
 # PostgreSQL and MySQL clients, over rustls like the rest of the workspace.
 sqlx = { workspace = true, features = ["mysql", "postgres"] }
