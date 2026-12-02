@@ -104,7 +104,6 @@ base64 = "0.23"
 tempfile = "3"
 axum = "0.8"
 argon2 = { version = "0.5", features = ["std"] }
-rpassword = "7"
 # The runtime and TLS only; each crate adds its databases, types, macros
 # and migrations, so the agent's database checks build no macros.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls"] }

@@ -82,7 +82,6 @@ tower.workspace = true
 utoipa.workspace = true
 utoipa-swagger-ui.workspace = true
 argon2.workspace = true
-rpassword.workspace = true
 # Its database: row types, `FromRow`, `sqlx::test` and `migrate!`.
 sqlx = { workspace = true, features = ["postgres", "uuid", "chrono", "json", "derive", "macros", "migrate"] }
 percent-encoding.workspace = true
@@ -108,12 +107,15 @@ regex.workspace = true
 # certificate authorities they and OpenID Connect providers are checked with.
 ldap3.workspace = true
 webpki-roots.workspace = true
-# Kills a timed-out mirror tool with the programs it started.
-rustix = { workspace = true, features = ["process"] }
+# Kills a timed-out mirror tool with the programs it started; reads
+# passwords at the terminal without echo.
+rustix = { workspace = true, features = ["process", "termios"] }
 
 [dev-dependencies]
 # Decodes the desktop recordings' pictures in their tests.
 png.workspace = true
+# Pseudo-terminals for the password prompt's tests.
+rustix = { workspace = true, features = ["pty"] }
 tower.workspace = true
 tempfile.workspace = true
 monitorflow-sensors = { workspace = true, features = ["testing"] }
