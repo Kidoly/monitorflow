@@ -163,7 +163,7 @@ mod tests {
     use super::*;
 
     fn modules(yaml: &str) -> BlackboxConfig {
-        serde_norway::from_str(yaml).unwrap()
+        crate::yaml::from_str(yaml).unwrap()
     }
 
     #[test]

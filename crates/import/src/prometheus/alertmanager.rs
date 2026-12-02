@@ -682,7 +682,7 @@ mod tests {
     use crate::model::Measure;
 
     fn config(text: &str) -> AmConfig {
-        serde_norway::from_str(text).unwrap()
+        crate::yaml::from_str(text).unwrap()
     }
 
     #[test]
@@ -924,7 +924,7 @@ receivers:
 
     #[test]
     fn time_intervals_become_rules() {
-        let spec = |yaml: &str| -> IntervalSpec { serde_norway::from_str(yaml).unwrap() };
+        let spec = |yaml: &str| -> IntervalSpec { crate::yaml::from_str(yaml).unwrap() };
         // Weeknights in Paris.
         let (rules, notes) = interval_rules(&spec(
             "times: [{start_time: '22:00', end_time: '24:00'}]\nweekdays: ['monday:friday']\nlocation: Europe/Paris",
@@ -983,7 +983,7 @@ receivers:
     #[test]
     fn muted_routes_become_maintenance_windows() {
         let mut fleet = fleet();
-        let config: AmConfig = serde_norway::from_str(
+        let config: AmConfig = crate::yaml::from_str(
             r#"
 route:
   receiver: ops
