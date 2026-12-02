@@ -23,7 +23,7 @@ enterprise = ["dep:monitorflow-server-ee"]
 [dependencies]
 monitorflow-server-ee = { workspace = true, optional = true }
 # server-update: checks and requests of server updates (ADR-0056).
-monitorflow-common = { workspace = true, features = ["mirror", "server-update", "openapi"] }
+monitorflow-common = { workspace = true, features = ["mirror", "server-update", "openapi", "grpc-server"] }
 monitorflow-probe.workspace = true
 # Traffic flows (ADR-0184): the central server's own listeners, and
 # application names.
@@ -46,7 +46,8 @@ monitorflow-plugin = { workspace = true, features = ["openapi"] }
 base64.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
-tonic.workspace = true
+# Serves gRPC: tonic's server and router.
+tonic = { workspace = true, features = ["server", "router"] }
 rustls.workspace = true
 # Remote desktops (ADR-0190): TLS with the host's RDP service inside the
 # tunnel, behind IronRDP's RDCleanPath handshake.
@@ -58,7 +59,9 @@ ironrdp-bulk.workspace = true
 ironrdp-graphics.workspace = true
 ironrdp-session.workspace = true
 ironrdp-cliprdr.workspace = true
-png.workspace = true
+# Desktop recordings' pictures as PNG (ADR-0192): zlib and the chunks' CRC.
+flate2.workspace = true
+crc32fast.workspace = true
 futures-util.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
@@ -79,8 +82,8 @@ tower.workspace = true
 utoipa.workspace = true
 utoipa-swagger-ui.workspace = true
 argon2.workspace = true
-rpassword.workspace = true
-sqlx.workspace = true
+# Its database: row types, `FromRow`, `sqlx::test` and `migrate!`.
+sqlx = { workspace = true, features = ["postgres", "uuid", "chrono", "json", "derive", "macros", "migrate"] }
 percent-encoding.workspace = true
 uuid.workspace = true
 chrono.workspace = true
@@ -104,10 +107,15 @@ regex.workspace = true
 # certificate authorities they and OpenID Connect providers are checked with.
 ldap3.workspace = true
 webpki-roots.workspace = true
-# Kills a timed-out mirror tool with the programs it started.
-rustix = { workspace = true, features = ["process"] }
+# Kills a timed-out mirror tool with the programs it started; reads
+# passwords at the terminal without echo.
+rustix = { workspace = true, features = ["process", "termios"] }
 
 [dev-dependencies]
+# Decodes the desktop recordings' pictures in their tests.
+png.workspace = true
+# Pseudo-terminals for the password prompt's tests.
+rustix = { workspace = true, features = ["pty"] }
 tower.workspace = true
 tempfile.workspace = true
 monitorflow-sensors = { workspace = true, features = ["testing"] }

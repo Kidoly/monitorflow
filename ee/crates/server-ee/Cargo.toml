@@ -14,11 +14,10 @@ base64.workspace = true
 chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx.workspace = true
+sqlx = { workspace = true, features = ["postgres", "uuid", "chrono", "derive"] }
 thiserror.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 ring.workspace = true
-tokio.workspace = true

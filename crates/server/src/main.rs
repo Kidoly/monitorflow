@@ -48,6 +48,7 @@ use monitorflow_server::remediation::switch;
 use monitorflow_server::renew::Renewer;
 use monitorflow_server::sensor_config::{SensorConfigStore, SensorConfigs, WatcherSettings};
 use monitorflow_server::storage_tls::{self, StorageAuth};
+use monitorflow_server::tty;
 use monitorflow_server::vm_query::{VmQuery, QUERY_TIMEOUT};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
@@ -1290,8 +1291,8 @@ async fn mirror_command(
 fn read_password() -> anyhow::Result<Secret> {
     use std::io::{BufRead, IsTerminal};
     if std::io::stdin().is_terminal() {
-        let first = rpassword::prompt_password("Password: ")?;
-        let second = rpassword::prompt_password("Repeat password: ")?;
+        let first = tty::prompt_password("Password: ")?;
+        let second = tty::prompt_password("Repeat password: ")?;
         anyhow::ensure!(first == second, "passwords do not match");
         Ok(Secret::new(first))
     } else {

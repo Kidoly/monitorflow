@@ -2,13 +2,14 @@
 //! need to build their own trust anchor (ADR-0108).
 
 use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_ASN1};
+use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
 use x509_parser::prelude::{FromDer, X509Certificate};
 
 /// Every `CERTIFICATE` block of `pem`, in order; `None` when one does not
 /// parse as PEM.
 pub fn certs_from_pem(pem: &[u8]) -> Option<Vec<CertificateDer<'static>>> {
-    rustls_pemfile::certs(&mut &*pem)
+    CertificateDer::pem_slice_iter(pem)
         .collect::<Result<Vec<_>, _>>()
         .ok()
 }

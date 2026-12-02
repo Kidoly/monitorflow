@@ -1,0 +1,20 @@
+# `cargo deny check advisories`, run by .github/workflows/dependencies.yml
+# (ADR-0194): no dependency of what we ship with a security advisory, and
+# none unmaintained or unsound.
+
+[graph]
+# What the binaries and plugins are built from. Dev-dependencies stay out:
+# IronRDP's client, which only the tests against a real RDP service use,
+# brings crates with advisories none of them ships with.
+exclude-dev = true
+
+[advisories]
+# Unmaintained crates count, wherever they are in the tree.
+unmaintained = "all"
+unsound = "all"
+ignore = [
+    # chrono and chrono-tz are unmaintained; they go with the move to
+    # jiff, in its own pull request.
+    { id = "RUSTSEC-2026-0543", reason = "chrono, replaced by jiff in its own pull request" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz, replaced by jiff in its own pull request" },
+]

@@ -1,0 +1,33 @@
+name: Dependencies
+# Advisories of the crates we ship, by deny.toml (ADR-0194): on pull
+# requests that change dependencies, and weekly on main, so a new advisory
+# shows here instead of failing unrelated pull requests.
+on:
+  pull_request:
+    paths:
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - deny.toml
+      - .github/workflows/dependencies.yml
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Security advisories, unmaintained and unsound crates, from the
+      # RustSec database as it is today.
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories
+      # The example plugins, in their own workspace.
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: plugins/Cargo.toml
+          command: check advisories

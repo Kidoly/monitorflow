@@ -13,7 +13,7 @@ name = "monitorflow-relay"
 path = "src/main.rs"
 
 [dependencies]
-monitorflow-common = { workspace = true, features = ["mirror"] }
+monitorflow-common = { workspace = true, features = ["mirror", "grpc-server"] }
 # Self-update (ADR-0055): the agent's command dispatcher, download, root
 # helper and watchdog, run for the relay's own binary and unit.
 monitorflow-agent = { path = "../agent" }
@@ -25,7 +25,8 @@ monitorflow-flow.workspace = true
 monitorflow-webcheck.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
-tonic.workspace = true
+# Serves gRPC: tonic's server and router.
+tonic = { workspace = true, features = ["server", "router"] }
 anyhow.workspace = true
 clap.workspace = true
 tracing.workspace = true
@@ -33,7 +34,6 @@ thiserror.workspace = true
 rustls.workspace = true
 x509-parser.workspace = true
 prost.workspace = true
-crc.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 ring.workspace = true
@@ -50,7 +50,7 @@ monitorflow-server = { path = "../server" }
 async-trait.workspace = true
 rcgen.workspace = true
 tempfile.workspace = true
-sqlx.workspace = true
+sqlx = { workspace = true, features = ["postgres", "uuid", "macros", "migrate"] }
 pem.workspace = true
 uuid.workspace = true
 # The test upstream's compressed metadata; the xz encoder for fixtures only.

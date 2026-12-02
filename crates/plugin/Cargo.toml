@@ -40,5 +40,3 @@ openapi = ["dep:utoipa"]
 
 [dev-dependencies]
 wat = "1"
-tempfile.workspace = true
-axum.workspace = true

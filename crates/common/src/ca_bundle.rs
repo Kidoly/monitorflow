@@ -4,6 +4,7 @@
 //! a CA it already trusts, so a relay, which answers the renewals of the
 //! peers below it, cannot give them a CA of its own.
 
+use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
 
 use crate::command::{verify_signed, SignatureError};
@@ -36,7 +37,7 @@ pub fn signed_bytes(leaf: &Fingerprint, bundle: &[Fingerprint]) -> Vec<u8> {
 /// The SHA-256 of the first certificate of `cert_pem`, which
 /// [`signed_bytes`] takes.
 pub fn leaf_fingerprint(cert_pem: &str) -> Option<Fingerprint> {
-    let leaf = rustls_pemfile::certs(&mut cert_pem.as_bytes())
+    let leaf = CertificateDer::pem_slice_iter(cert_pem.as_bytes())
         .next()?
         .ok()?;
     Some(tls::fingerprint(&leaf))

@@ -210,7 +210,7 @@ mod tests {
     use super::*;
 
     fn blackbox_job() -> ScrapeConfig {
-        serde_norway::from_str(
+        crate::yaml::from_str(
             r#"
 job_name: blackbox-http
 metrics_path: /probe
@@ -306,7 +306,7 @@ relabel_configs:
 
     #[test]
     fn group_labels_and_default_instance() {
-        let job: ScrapeConfig = serde_norway::from_str(
+        let job: ScrapeConfig = crate::yaml::from_str(
             "job_name: node\nstatic_configs:\n- targets: [web-01:9100]\n  labels: {env: production}",
         )
         .unwrap();

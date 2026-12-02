@@ -11,6 +11,6 @@ publish = false
 # Only for `os::hostname` and the os-release override variable.
 monitorflow-agent = { path = "../agent" }
 serde_json.workspace = true
-sqlx.workspace = true
+sqlx = { workspace = true, features = ["postgres"] }
 tempfile.workspace = true
 tokio.workspace = true
