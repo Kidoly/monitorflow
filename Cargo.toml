@@ -90,6 +90,7 @@ ironrdp-bulk = "0.2"
 ironrdp-graphics = "0.11"
 ironrdp-session = "0.13"
 ironrdp-cliprdr = "0.9"
+# Decodes those pictures in tests; the server writes them itself.
 png = "0.18"
 # The tests against a real RDP service: IronRDP's client.
 ironrdp-connector = "0.12"
@@ -140,7 +141,8 @@ lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "x
 # bzip2 on libbz2-rs-sys, its default pure-Rust port of libbzip2.
 bzip2 = "0.6"
 quick-xml = "0.42"
-# CRC-32 of xz test fixtures; flate2 already uses it.
+# CRC-32 of PNG chunks (desktop recordings) and of xz test fixtures;
+# flate2 already uses it.
 crc32fast = "1"
 # Linear-time matching for the log sensor's patterns, set by the server.
 regex = "1"

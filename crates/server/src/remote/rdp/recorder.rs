@@ -13,8 +13,11 @@
 //! Nothing the person types is kept: the screen shows what it showed,
 //! and a password typed in a field shows as Windows draws it.
 
+use std::io::Write;
 use std::time::Duration;
 
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
 use ironrdp_bulk::{BulkCompressor, CompressionType};
 use ironrdp_core::{ReadCursor, WriteBuf};
 use ironrdp_graphics::image_processing::PixelFormat;
@@ -375,15 +378,43 @@ fn encode(image: &DecodedImage, rect: &InclusiveRectangle) -> Result<Vec<u8>, Re
             rgb.extend_from_slice(&pixel[..3]);
         }
     }
-    let mut png = Vec::new();
-    let mut encoder = png::Encoder::new(&mut png, width as u32, height as u32);
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
-    let mut writer = encoder.write_header().map_err(decode_error)?;
-    writer.write_image_data(&rgb).map_err(decode_error)?;
-    writer.finish().map_err(decode_error)?;
+    png_rgb(width as u32, height as u32, &rgb).map_err(decode_error)
+}
+
+/// `rgb`, rows of `width` pixels of 8-bit red, green and blue, as a PNG
+/// the replay shows: 8-bit RGB, not interlaced, one IDAT chunk. Rows go
+/// unfiltered and compressed fast, which on screens gives smaller
+/// pictures than adaptive filters.
+fn png_rgb(width: u32, height: u32, rgb: &[u8]) -> std::io::Result<Vec<u8>> {
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = [0u8; 13];
+    header[..4].copy_from_slice(&width.to_be_bytes());
+    header[4..8].copy_from_slice(&height.to_be_bytes());
+    // 8 bits a sample, colour type 2 (RGB), then compression, filter and
+    // interlace methods 0: deflate, the five filters, none.
+    header[8..].copy_from_slice(&[8, 2, 0, 0, 0]);
+    chunk(&mut png, b"IHDR", &header);
+    let mut zlib = ZlibEncoder::new(Vec::new(), Compression::fast());
+    let row = (width as usize * 3).max(1);
+    for line in rgb.chunks_exact(row) {
+        // Filter type 0: none.
+        zlib.write_all(&[0])?;
+        zlib.write_all(line)?;
+    }
+    chunk(&mut png, b"IDAT", &zlib.finish()?);
+    chunk(&mut png, b"IEND", &[]);
     Ok(png)
+}
+
+/// Appends a PNG chunk: its length, type and data, and the CRC-32 of its
+/// type and data.
+fn chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    png.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    let start = png.len();
+    png.extend_from_slice(kind);
+    png.extend_from_slice(data);
+    let crc = crc32fast::hash(&png[start..]);
+    png.extend_from_slice(&crc.to_be_bytes());
 }
 
 /// Where the pictures go.
