@@ -9,8 +9,9 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use jiff::{civil, SignedDuration};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use serde_json::Value;
 
 use crate::args;
@@ -35,8 +36,8 @@ const SMTP_PORT: u16 = 25;
 pub struct SilenceIn {
     pub id: String,
     pub matchers: Vec<Matcher>,
-    pub starts_at: DateTime<Utc>,
-    pub ends_at: DateTime<Utc>,
+    pub starts_at: Timestamp,
+    pub ends_at: Timestamp,
     pub comment: String,
 }
 
@@ -501,8 +502,12 @@ pub fn interval_rules(spec: &IntervalSpec) -> Result<(Vec<Rule>, Vec<Note>), Not
         if usize::try_from(last - first + 1).ok() != Some(years.len()) {
             notes.push(Note::plain("am_years"));
         }
-        starts_on = NaiveDate::from_ymd_opt(first, 1, 1);
-        ends_on = NaiveDate::from_ymd_opt(last, 12, 31);
+        let day = |year: i32, month, day| {
+            let year = i16::try_from(year).ok()?;
+            civil::Date::new(year, month, day).ok()
+        };
+        starts_on = day(first, 1, 1);
+        ends_on = day(last, 12, 31);
     }
     // Alertmanager reads times in UTC unless told; `Local` is its host's
     // zone, the one chosen for the import.
@@ -518,7 +523,7 @@ pub fn interval_rules(spec: &IntervalSpec) -> Result<(Vec<Rule>, Vec<Note>), Not
         month_day: None,
         month_week: None,
         months: EVERY_MONTH,
-        start_time: NaiveTime::MIN,
+        start_time: civil::Time::MIN,
         duration_minutes: 0,
         time_zone,
         starts_on,
@@ -557,7 +562,8 @@ pub fn interval_rules(spec: &IntervalSpec) -> Result<(Vec<Rule>, Vec<Note>), Not
     for shape in shapes {
         for (start, length) in &times {
             rules.push(Rule {
-                start_time: NaiveTime::from_num_seconds_from_midnight_opt(start * 60 % 86_400, 0)
+                start_time: civil::Time::MIN
+                    .checked_add(SignedDuration::from_secs(i64::from(start * 60 % 86_400)))
                     .unwrap_or_default(),
                 duration_minutes: *length,
                 ..shape.clone()
@@ -804,7 +810,7 @@ receivers:
             });
         }
         let mut fleet = Fleet::new(&collected);
-        let at = |h| DateTime::parse_from_rfc3339(h).unwrap().with_timezone(&Utc);
+        let at = |h: &str| h.parse::<Timestamp>().unwrap();
         let silence = |matchers, comment: &str| SilenceIn {
             id: "1".into(),
             matchers,
@@ -885,7 +891,7 @@ receivers:
     #[test]
     fn a_silence_of_an_alert_rule_silences_its_check() {
         let mut fleet = fleet();
-        let at = |h| DateTime::parse_from_rfc3339(h).unwrap().with_timezone(&Utc);
+        let at = |h: &str| h.parse::<Timestamp>().unwrap();
         silences(
             &mut fleet,
             &[SilenceIn {
@@ -963,8 +969,8 @@ receivers:
             "weekdays: [saturday]\nmonths: [december]\nyears: ['2026:2027']",
         ))
         .unwrap();
-        assert_eq!(rules[0].starts_on, NaiveDate::from_ymd_opt(2026, 1, 1));
-        assert_eq!(rules[0].ends_on, NaiveDate::from_ymd_opt(2027, 12, 31));
+        assert_eq!(rules[0].starts_on, Some(civil::date(2026, 1, 1)));
+        assert_eq!(rules[0].ends_on, Some(civil::date(2027, 12, 31)));
         assert_eq!(notes, vec![Note::plain("am_months_weekly")]);
         // `Local` is the zone chosen for the import.
         assert_eq!(

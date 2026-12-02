@@ -10,8 +10,8 @@ use axum::extract::{Query, State};
 use axum::http::{header, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use chrono::{DateTime, Datelike, TimeDelta, TimeZone, Utc};
-use chrono_tz::Tz;
+use jiff::{civil, tz::TimeZone, SignedDuration};
+use monitorflow_common::time::{time_zone, Timestamp};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -25,13 +25,13 @@ use crate::availability::words::Language;
 use crate::availability::{csv, pdf, uptime_at_end, Span};
 
 /// The shortest period a report covers.
-pub const SHORTEST: TimeDelta = TimeDelta::hours(1);
+pub const SHORTEST: SignedDuration = SignedDuration::from_hours(1);
 /// The longest: 13 months and a little.
-pub const LONGEST: TimeDelta = TimeDelta::days(400);
+pub const LONGEST: SignedDuration = SignedDuration::from_hours(400 * 24);
 /// The earliest instant a report or uptime may look at: far enough back
 /// for any history, and far from the calendar's ends, where date arithmetic
 /// would overflow.
-pub const EARLIEST: DateTime<Utc> = DateTime::from_timestamp_nanos(946_684_800_000_000_000);
+pub const EARLIEST: Timestamp = Timestamp::constant(946_684_800, 0);
 
 /// Query string of `GET /api/availability`.
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
@@ -40,10 +40,10 @@ pub const EARLIEST: DateTime<Utc> = DateTime::from_timestamp_nanos(946_684_800_0
 pub struct Params {
     /// Start of the period, RFC 3339; the start of this month (UTC) when
     /// absent.
-    pub from: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
     /// End of the period, excluded; now when absent. A period still going
     /// on counts until now.
-    pub to: Option<DateTime<Utc>>,
+    pub to: Option<Timestamp>,
     /// Only this customer's sites and services.
     pub customer_id: Option<Uuid>,
 }
@@ -53,8 +53,8 @@ pub struct Params {
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub struct FileParams {
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
+    pub to: Option<Timestamp>,
     pub customer_id: Option<Uuid>,
     /// `csv` or `pdf`.
     pub format: String,
@@ -74,7 +74,7 @@ pub struct UptimeParams {
     pub customer_id: Option<Uuid>,
     /// The instant the windows end at, RFC 3339; now when absent or in
     /// the future.
-    pub at: Option<DateTime<Utc>>,
+    pub at: Option<Timestamp>,
     /// IANA time zone days are cut in, like `Europe/Paris`; UTC when
     /// absent.
     pub time_zone: Option<String>,
@@ -82,14 +82,13 @@ pub struct UptimeParams {
 
 /// The period of `from` and `to` at `now`, or why not.
 pub fn period(
-    from: Option<DateTime<Utc>>,
-    to: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
+    from: Option<Timestamp>,
+    to: Option<Timestamp>,
+    now: Timestamp,
 ) -> Result<Span, String> {
     let from = from.unwrap_or_else(|| {
-        Utc.with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
-            .single()
-            .unwrap_or(now)
+        let first = now.utc_date().first_of_month();
+        Timestamp::from_utc(first.to_datetime(civil::Time::midnight())).unwrap_or(now)
     });
     let to = to.unwrap_or(now);
     if from < EARLIEST {
@@ -174,17 +173,17 @@ async fn report(
     user: &CurrentUser,
     period: Span,
     customer: Option<Uuid>,
-    zone: Option<Tz>,
+    zone: Option<TimeZone>,
 ) -> Result<(Report, Option<Uptime>), ApiError> {
     let mut conn = state.pool.acquire().await?;
     let (reach, name) = reach(&mut conn, user, customer).await?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let data = load(&mut conn, &reach, period, now).await?;
     let mut report = build(&data, period, now);
     report.customer_id = customer;
     report.customer_name = name;
     let uptime = match zone {
-        Some(zone) => Some(uptime_at_end(&mut conn, &reach, period, zone, now).await?),
+        Some(zone) => Some(uptime_at_end(&mut conn, &reach, period, &zone, now).await?),
         None => None,
     };
     Ok((report, uptime))
@@ -197,7 +196,7 @@ pub async fn get(
     params: Result<Query<Params>, QueryRejection>,
 ) -> Result<Json<Report>, ApiError> {
     let Query(params) = params.map_err(|r| ApiError::Invalid(r.body_text()))?;
-    let period = period(params.from, params.to, Utc::now()).map_err(ApiError::Invalid)?;
+    let period = period(params.from, params.to, Timestamp::now()).map_err(ApiError::Invalid)?;
     Ok(Json(
         report(&state, &user, period, params.customer_id, None)
             .await?
@@ -214,7 +213,7 @@ pub async fn uptime(
 ) -> Result<Json<Uptime>, ApiError> {
     let Query(params) = params.map_err(|r| ApiError::Invalid(r.body_text()))?;
     let (_, zone) = language_and_zone(None, params.time_zone.as_deref())?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let at = params.at.map_or(now, |at| at.min(now));
     if at < EARLIEST {
         return Err(ApiError::Invalid("`at` is in 2000 or later.".into()));
@@ -222,7 +221,7 @@ pub async fn uptime(
     let mut conn = state.pool.acquire().await?;
     let (reach, _) = reach(&mut conn, &user, params.customer_id).await?;
     let data = load(&mut conn, &reach, uptime::period(at), now).await?;
-    Ok(Json(uptime::build(&data, at, zone, now)))
+    Ok(Json(uptime::build(&data, at, &zone, now)))
 }
 
 /// `report` as a `csv` or `pdf` file; the PDF is made off the runtime.
@@ -230,14 +229,14 @@ pub async fn render(
     report: &Report,
     uptime: Option<Uptime>,
     extension: &str,
-    zone: Tz,
+    zone: TimeZone,
     language: Language,
 ) -> Result<Vec<u8>, ApiError> {
     if extension == "csv" {
-        return Ok(csv::render(report, zone, language).into_bytes());
+        return Ok(csv::render(report, &zone, language).into_bytes());
     }
     let report = report.clone();
-    tokio::task::spawn_blocking(move || pdf::render(&report, uptime.as_ref(), zone, language))
+    tokio::task::spawn_blocking(move || pdf::render(&report, uptime.as_ref(), &zone, language))
         .await
         .map_err(|e| ApiError::Internal(format!("making the PDF: {e}")))
 }
@@ -246,12 +245,12 @@ pub async fn render(
 pub fn language_and_zone(
     language: Option<&str>,
     zone: Option<&str>,
-) -> Result<(Language, Tz), ApiError> {
+) -> Result<(Language, TimeZone), ApiError> {
     let language = Language::parse(language.unwrap_or("en"))
         .ok_or_else(|| ApiError::Invalid("The language is `en` or `fr`.".into()))?;
     let zone = match zone {
-        None => Tz::UTC,
-        Some(name) => name.parse().map_err(|_| {
+        None => TimeZone::UTC,
+        Some(name) => time_zone(name).ok_or_else(|| {
             ApiError::Invalid(format!("{name} is not a time zone, like Europe/Paris."))
         })?,
     };
@@ -267,16 +266,16 @@ pub async fn file(
     let Query(params) = params.map_err(|r| ApiError::Invalid(r.body_text()))?;
     let (language, zone) =
         language_and_zone(params.language.as_deref(), params.time_zone.as_deref())?;
-    let period = period(params.from, params.to, Utc::now()).map_err(ApiError::Invalid)?;
+    let period = period(params.from, params.to, Timestamp::now()).map_err(ApiError::Invalid)?;
     let (content_type, extension) = match params.format.as_str() {
         "csv" => ("text/csv; charset=utf-8", "csv"),
         "pdf" => ("application/pdf", "pdf"),
         _ => return Err(ApiError::Invalid("The format is `csv` or `pdf`.".into())),
     };
-    let wants_uptime = (extension == "pdf").then_some(zone);
+    let wants_uptime = (extension == "pdf").then(|| zone.clone());
     let (report, uptime) = report(&state, &user, period, params.customer_id, wants_uptime).await?;
+    let name = file_name(&report, &zone, extension);
     let body = render(&report, uptime, extension, zone, language).await?;
-    let name = file_name(&report, zone, extension);
     let mut response = body.into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
@@ -293,8 +292,8 @@ pub async fn file(
 mod tests {
     use super::*;
 
-    fn at(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+    fn at(text: &str) -> Timestamp {
+        text.parse::<Timestamp>().unwrap()
     }
 
     #[test]
@@ -309,24 +308,39 @@ mod tests {
             Some(at("2026-11-01T00:00:00Z")),
         );
         assert!(period(october.0, october.1, now).is_ok());
-        assert!(period(Some(now), Some(now + TimeDelta::minutes(30)), now).is_err());
-        assert!(period(Some(now - TimeDelta::days(500)), Some(now), now).is_err());
+        assert!(period(Some(now), Some(now + SignedDuration::from_mins(30)), now).is_err());
         assert!(period(
-            Some(now + TimeDelta::hours(1)),
-            Some(now + TimeDelta::hours(3)),
+            Some(now - SignedDuration::from_hours(500 * 24)),
+            Some(now),
             now
         )
         .is_err());
-        // The far past that a signed year in RFC 3339 can name.
-        let ancient: DateTime<Utc> = "-262143-01-01T00:00:00Z".parse().unwrap();
-        assert!(period(Some(ancient), Some(ancient + TimeDelta::days(1)), now).is_err());
-        assert!(period(Some(EARLIEST - TimeDelta::seconds(1)), None, now).is_err());
-        assert!(period(Some(EARLIEST), Some(EARLIEST + TimeDelta::days(31)), now).is_ok());
+        assert!(period(
+            Some(now + SignedDuration::from_hours(1)),
+            Some(now + SignedDuration::from_hours(3)),
+            now
+        )
+        .is_err());
+        // The far past that a signed year in RFC 3339 can name; earlier
+        // ones are not read at all.
+        let ancient = Timestamp::MIN;
+        assert!("-262143-01-01T00:00:00Z".parse::<Timestamp>().is_err());
+        assert!(period(
+            Some(ancient),
+            Some(ancient + SignedDuration::from_hours(24)),
+            now
+        )
+        .is_err());
+        assert!(period(Some(EARLIEST - SignedDuration::from_secs(1)), None, now).is_err());
+        assert!(period(
+            Some(EARLIEST),
+            Some(EARLIEST + SignedDuration::from_hours(31 * 24)),
+            now
+        )
+        .is_ok());
         assert_eq!(
             EARLIEST,
-            DateTime::parse_from_rfc3339("2000-01-01T00:00:00Z")
-                .unwrap()
-                .to_utc()
+            "2000-01-01T00:00:00Z".parse::<Timestamp>().unwrap()
         );
     }
 
@@ -336,6 +350,12 @@ mod tests {
         assert!(language_and_zone(Some("de"), None).is_err());
         assert!(language_and_zone(Some("fr"), Some("Paris")).is_err());
         let (language, zone) = language_and_zone(Some("fr"), Some("Europe/Paris")).unwrap();
-        assert_eq!((language, zone), (Language::Fr, chrono_tz::Europe::Paris));
+        assert_eq!(
+            (language, zone),
+            (
+                Language::Fr,
+                monitorflow_common::time::time_zone("Europe/Paris").unwrap()
+            )
+        );
     }
 }

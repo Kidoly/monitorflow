@@ -15,6 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::remediation::risk::Tier;
 use monitorflow_server::remediation::runner::hook::{Change, ChangeHook};
 use monitorflow_server::remediation::snapshot::{
@@ -1100,7 +1101,7 @@ db_tests! {
             }
             other => panic!("{other:?}"),
         }
-        let checked: Option<chrono::DateTime<chrono::Utc>> =
+        let checked: Option<Timestamp> =
             sqlx::query_scalar("SELECT checked_at FROM server_proxmox_vms").fetch_one(&pool).await.unwrap();
         assert_eq!(checked, None);
     }

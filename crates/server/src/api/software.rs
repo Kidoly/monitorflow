@@ -8,10 +8,10 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::proto::v1::PackageManager;
 use monitorflow_common::software::{self, parse_action, MAX_PACKAGES};
 use monitorflow_common::third_party;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgExecutor;
@@ -56,8 +56,8 @@ pub struct Entry {
     pub description: String,
     /// The user who added it; `null` once that user is deleted.
     pub created_by: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 /// An entry as stored.
@@ -74,8 +74,8 @@ struct Row {
     properties: sqlx::types::Json<Vec<MsiPropertyItem>>,
     description: String,
     created_by: Option<Uuid>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    created_at: Timestamp,
+    updated_at: Timestamp,
 }
 
 impl From<Row> for Entry {

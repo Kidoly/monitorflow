@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use chrono::TimeDelta;
+use jiff::{tz::TimeZone, SignedDuration};
+use monitorflow_common::time::Timestamp;
 use uuid::Uuid;
 
 use super::*;
@@ -8,8 +9,8 @@ use crate::availability::data::{Data, Incident, Machine, Member, Service};
 use crate::availability::report::build;
 use crate::availability::{Rule, Spans};
 
-fn at(text: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+fn at(text: &str) -> Timestamp {
+    text.parse::<Timestamp>().unwrap()
 }
 
 /// October 2026 with `outages` offline incidents of 10 minutes on web-1.
@@ -37,14 +38,14 @@ fn data(outages: usize) -> Data {
         relays: HashMap::new(),
         incidents: (0..outages)
             .map(|i| {
-                let from = start + TimeDelta::hours(i64::try_from(i).unwrap() + 1);
+                let from = start + SignedDuration::from_hours(i64::try_from(i).unwrap() + 1);
                 Incident {
                     id: Uuid::new_v4(),
                     server_id: Some(web),
                     relay_id: None,
                     metric: "offline".into(),
                     instance: String::new(),
-                    critical: Spans::one(from, from + TimeDelta::minutes(10)),
+                    critical: Spans::one(from, from + SignedDuration::from_mins(10)),
                     hidden: false,
                 }
             })
@@ -139,31 +140,31 @@ fn a_cut_is_the_longest_start_that_fits_however_long_the_text() {
 
 #[test]
 fn periods_in_words() {
-    let paris = chrono_tz::Europe::Paris;
+    let paris = monitorflow_common::time::time_zone("Europe/Paris").unwrap();
     let october = (at("2026-09-30T22:00:00Z"), at("2026-10-31T23:00:00Z"));
     assert_eq!(
-        period_words(october.0, october.1, paris, Language::En),
+        period_words(october.0, october.1, &paris, Language::En),
         "October 2026"
     );
     assert_eq!(
-        period_words(october.0, october.1, paris, Language::Fr),
+        period_words(october.0, october.1, &paris, Language::Fr),
         "octobre 2026"
     );
     let week = (at("2026-11-09T00:00:00Z"), at("2026-11-16T00:00:00Z"));
     assert_eq!(
-        period_words(week.0, week.1, Tz::UTC, Language::En),
+        period_words(week.0, week.1, &TimeZone::UTC, Language::En),
         "9 November 2026 to 15 November 2026"
     );
     let hours = (at("2026-11-09T08:00:00Z"), at("2026-11-09T12:30:00Z"));
     assert_eq!(
-        period_words(hours.0, hours.1, Tz::UTC, Language::Fr),
+        period_words(hours.0, hours.1, &TimeZone::UTC, Language::Fr),
         "9 novembre 2026 08:00 au 9 novembre 2026 12:30"
     );
 }
 
 #[test]
 fn a_report_reads_summary_first() {
-    let pdf = render(&report(3), None, Tz::UTC, Language::En);
+    let pdf = render(&report(3), None, &TimeZone::UTC, Language::En);
     assert!(pdf.starts_with(b"%PDF-"));
     for text in [
         "Availability report",
@@ -189,7 +190,12 @@ fn a_report_reads_summary_first() {
 
 #[test]
 fn a_french_report_in_many_pages() {
-    let pdf = render(&report(120), None, chrono_tz::Europe::Paris, Language::Fr);
+    let pdf = render(
+        &report(120),
+        None,
+        &monitorflow_common::time::time_zone("Europe/Paris").unwrap(),
+        Language::Fr,
+    );
     for text in ["Rapport de disponibilité", "Résumé", "Équipe web", "Manqué"] {
         assert!(shows(&pdf, text), "{text}");
     }
@@ -207,9 +213,13 @@ fn a_french_report_in_many_pages() {
 #[test]
 fn every_page_has_the_logo_and_the_uptime_follows_the_summary() {
     let end = at("2026-11-01T00:00:00Z");
-    let uptime =
-        crate::availability::uptime::build(&data(3), end, Tz::UTC, at("2026-11-01T06:00:00Z"));
-    let pdf = render(&report(3), Some(&uptime), Tz::UTC, Language::En);
+    let uptime = crate::availability::uptime::build(
+        &data(3),
+        end,
+        &TimeZone::UTC,
+        at("2026-11-01T06:00:00Z"),
+    );
+    let pdf = render(&report(3), Some(&uptime), &TimeZone::UTC, Language::En);
     for text in [
         "MonitorFlow",
         "Availability report, October 2026",
@@ -233,7 +243,7 @@ fn every_page_has_the_logo_and_the_uptime_follows_the_summary() {
     let many = render(
         &report(120),
         Some(&uptime),
-        chrono_tz::Europe::Paris,
+        &monitorflow_common::time::time_zone("Europe/Paris").unwrap(),
         Language::Fr,
     );
     let pages = (1..20)

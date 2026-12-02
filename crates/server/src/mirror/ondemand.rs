@@ -22,7 +22,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::civil;
 use monitorflow_common::mirror::origin::{Origin, ORIGIN};
 use monitorflow_common::mirror::packages::{ListError, PackageList, PACKAGES};
 use monitorflow_common::mirror::repo::compress::{self, Compression};
@@ -30,6 +30,7 @@ use monitorflow_common::mirror::repo::fetch::{Expect, FetchError, Fetcher};
 use monitorflow_common::mirror::repo::meta::{Algorithm, Entry, MetaError, Package};
 use monitorflow_common::mirror::repo::{apt, dnf};
 use monitorflow_common::mirror::store::{self as content, Store};
+use monitorflow_common::time::Timestamp;
 
 use super::layout::{self, Layout};
 use super::model::{Family, Mirror};
@@ -143,7 +144,7 @@ pub struct Staging {
     dir: PathBuf,
     /// Where it goes once complete.
     work: PathBuf,
-    now: DateTime<Utc>,
+    now: Timestamp,
     /// dnf: the minor release the upstream's tree says it is.
     minor: Option<u32>,
     stats: Stats,
@@ -169,7 +170,7 @@ impl Staging {
             store,
             dir,
             work: layout.ondemand_work(mirror),
-            now: Utc::now(),
+            now: Timestamp::now(),
             minor: None,
             stats: Stats::default(),
         })
@@ -453,7 +454,7 @@ fn field<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 /// for: another suite of the same archive (`-proposed` for `-updates`), or
 /// one past its `Valid-Until`, which an old copy replayed would be. Ours
 /// drops that field, so the check cannot be left to apt on the hosts.
-fn upstream_release_fits(text: &str, suite: &str, now: DateTime<Utc>) -> Result<(), MetaError> {
+fn upstream_release_fits(text: &str, suite: &str, now: Timestamp) -> Result<(), MetaError> {
     let file = format!("{}/Release", apt::suite_dir(suite));
     let mut names: Vec<&str> = ["Suite", "Codename"]
         .into_iter()
@@ -470,11 +471,12 @@ fn upstream_release_fits(text: &str, suite: &str, now: DateTime<Utc>) -> Result<
         ));
     }
     if let Some(value) = field(text, "Valid-Until") {
-        let until = DateTime::parse_from_rfc2822(value)
-            .map(|d| d.to_utc())
+        let until = jiff::fmt::rfc2822::DateTimeParser::new()
+            .parse_timestamp(value)
+            .map(Timestamp::from)
             .or_else(|_| {
-                chrono::NaiveDateTime::parse_from_str(value, "%a, %d %b %Y %H:%M:%S UTC")
-                    .map(|d| d.and_utc())
+                civil::DateTime::strptime("%a, %d %b %Y %H:%M:%S UTC", value)
+                    .and_then(Timestamp::from_utc)
             })
             .map_err(|_| MetaError::invalid(&file, format!("bad Valid-Until `{value}`")))?;
         if until < now {
@@ -497,7 +499,7 @@ pub fn release_file(
     components: &[String],
     architectures: &[String],
     files: &[Entry],
-    date: DateTime<Utc>,
+    date: Timestamp,
 ) -> String {
     let mut text = String::new();
     for name in KEPT_FIELDS {
@@ -507,7 +509,7 @@ pub fn release_file(
     }
     text.push_str(&format!(
         "Date: {}\nArchitectures: {}\nComponents: {}\nSHA256:\n",
-        date.format("%a, %d %b %Y %H:%M:%S UTC"),
+        date.strftime("%a, %d %b %Y %H:%M:%S UTC"),
         architectures.join(" "),
         components.join(" "),
     ));
@@ -577,9 +579,7 @@ mod tests {
             size: 42,
             checksum: Checksum::new(Algorithm::Sha256, &c.to_string().repeat(64)).unwrap(),
         };
-        let date = DateTime::parse_from_rfc3339("2026-11-16T10:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
+        let date = "2026-11-16T10:00:00Z".parse::<Timestamp>().unwrap();
         let text = release_file(
             upstream,
             "trixie-security",
@@ -614,9 +614,7 @@ mod tests {
 
     #[test]
     fn only_the_upstream_release_of_the_suite_asked_for_and_not_expired_is_taken() {
-        let now = DateTime::parse_from_rfc3339("2026-11-19T10:00:00Z")
-            .unwrap()
-            .to_utc();
+        let now = "2026-11-19T10:00:00Z".parse::<Timestamp>().unwrap();
         let release = |suite: &str, codename: &str, until: &str| {
             format!("Origin: Ubuntu\nSuite: {suite}\nCodename: {codename}\n{until}SHA256:\n")
         };

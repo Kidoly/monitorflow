@@ -14,13 +14,13 @@ use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use chrono::Utc;
 use monitorflow_common::proto::v1::agent_service_server::AgentService;
 use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::{
     Envelope, Hello, InventoryReport, InventoryRequest, LogBatch, SampleBatch, SensorConfigAck,
 };
 use monitorflow_common::release::Version;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{self, PeerIdentity, PeerRole};
 use monitorflow_common::via::Via;
 use monitorflow_common::{MIN_PEER_VERSION, PROTOCOL_VERSION};
@@ -450,7 +450,7 @@ impl AgentService for AgentStreamService {
             site,
             sensor_config,
         } = accepted;
-        let now = Utc::now();
+        let now = Timestamp::now();
         let info = PeerInfo {
             id: hello.agent_id,
             role,
@@ -731,7 +731,7 @@ impl Connection {
     }
 
     async fn receive(&mut self, envelope: Envelope) {
-        let now = Utc::now();
+        let now = Timestamp::now();
         if envelope.sequence <= self.last_sequence {
             self.counters.stale_sequences += 1;
             tracing::debug!(
@@ -772,7 +772,7 @@ impl Connection {
     fn samples(&mut self, batch: SampleBatch) {
         self.counters.sample_batches += 1;
         self.counters.samples += batch.samples.len() as u64;
-        let checked = ingest::check_batch(&self.identity, batch, Utc::now().timestamp_millis());
+        let checked = ingest::check_batch(&self.identity, batch, Timestamp::now().as_millisecond());
         let (invalid, first_error) = (checked.invalid, checked.first_error);
         self.counters.invalid_samples += invalid;
         // Never waits: a full engine queue drops the batch and counts it.
@@ -812,7 +812,7 @@ impl Connection {
         let checked = ingest::journal::check_logs(
             &self.identity,
             batch,
-            Utc::now().timestamp_millis(),
+            Timestamp::now().as_millisecond(),
             &mut self.log_limit,
         );
         self.counters.dropped_log_lines += checked.invalid + checked.rate_limited;
@@ -832,7 +832,7 @@ impl Connection {
         }
         // Redaction is the costly part and nothing awaits it: a stream
         // holds a bounded number of batches there, and loses the rest.
-        let now_ms = Utc::now().timestamp_millis();
+        let now_ms = Timestamp::now().as_millisecond();
         let permit = match self
             .pending_logs
             .admit(&self.identity, &mut records, now_ms)
@@ -1043,7 +1043,7 @@ impl Connection {
                 }
                 self.last_discovery = Some(Instant::now());
                 let (inventory, id) = (self.inventory.clone(), id.clone());
-                let received_at = Utc::now();
+                let received_at = Timestamp::now();
                 tokio::spawn(async move {
                     if let Err(error) = inventory.discovery(&id, received_at, report).await {
                         tracing::warn!(agent_id = %id, %error, "could not record the discovery report");
@@ -1059,7 +1059,7 @@ impl Connection {
                 // Only a relay speaks for its own mirrors.
                 if self.role == PeerRole::Relay {
                     let (inventory, id) = (self.inventory.clone(), id.clone());
-                    let received_at = Utc::now();
+                    let received_at = Timestamp::now();
                     let turn = self.write_turn().await;
                     tokio::spawn(async move {
                         if let Err(error) = inventory.relay_mirrors(&id, received_at, report).await

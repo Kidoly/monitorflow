@@ -1,6 +1,6 @@
-use chrono::{NaiveDate, NaiveTime};
-use chrono_tz::Tz;
+use jiff::{civil, tz::TimeZone};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use serde_json::json;
 
 use super::*;
@@ -20,7 +20,7 @@ const PARIS: Uuid = Uuid::from_u128(20);
 const LYON: Uuid = Uuid::from_u128(21);
 const WEB: &str = "https://mf.example";
 
-fn utc(text: &str) -> DateTime<Utc> {
+fn utc(text: &str) -> Timestamp {
     text.parse().unwrap()
 }
 
@@ -95,10 +95,10 @@ fn schedule(id: u128, coverage: Coverage) -> Schedule {
         id: Uuid::from_u128(id),
         coverage,
         rota: Rota {
-            time_zone: Tz::UTC,
+            time_zone: TimeZone::UTC,
             rotation: Rotation::Daily,
-            handoff: NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
-            anchor: NaiveDate::from_ymd_opt(2026, 11, 2).unwrap(),
+            handoff: civil::time(9, 0, 0, 0),
+            anchor: civil::date(2026, 11, 2),
             anchor_position: 0,
             members: vec![Some(ALICE), Some(BOB)],
             per_turn: 1,

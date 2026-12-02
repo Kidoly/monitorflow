@@ -6,7 +6,6 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::Utc;
 use monitorflow_common::config::{
     valid_mirror_url, DEFAULT_SESSION_IDLE_TIMEOUT, DEFAULT_SESSION_LIFETIME,
 };
@@ -15,6 +14,7 @@ use monitorflow_common::server_update::retention::{
     RETENTION_REQUEST_FILE,
 };
 use monitorflow_common::server_update::Status;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -407,7 +407,7 @@ pub async fn set_retention(
         metrics_days: request.metrics_days,
         logs_days: request.logs_days,
         requested_by: user.username.clone(),
-        requested_at: Utc::now(),
+        requested_at: Timestamp::now(),
     };
     let dir = state
         .settings

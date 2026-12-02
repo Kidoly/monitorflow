@@ -13,13 +13,13 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::command;
 use monitorflow_common::proto::v1::{
     AiCommandsSwitch, ApplyUpdates, ConfigureSources, MajorUpgrade, SelfUpdate, ShellCommand,
     SoftwareChange,
 };
 use monitorflow_common::release::Version;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::{software, third_party};
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -118,15 +118,15 @@ pub struct CommandView {
     pub parameters: Value,
     pub state: CommandState,
     /// When it was queued.
-    pub issued_at: DateTime<Utc>,
+    pub issued_at: Timestamp,
     /// The agent does not start it after this; it is then `expired`.
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
     /// `null` until sent to the agent.
-    pub sent_at: Option<DateTime<Utc>>,
+    pub sent_at: Option<Timestamp>,
     /// `null` until the agent starts it.
-    pub started_at: Option<DateTime<Utc>>,
+    pub started_at: Option<Timestamp>,
     /// `null` until it ends.
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
     /// The process's exit code; `null` until it ends, or when it never ran.
     pub exit_code: Option<i32>,
     /// Why it failed or expired, in plain words; `null` otherwise.
@@ -662,7 +662,7 @@ pub async fn list(
     authorize(&user, site, false)?;
     let Query(params) = params.map_err(|e| ApiError::Invalid(e.body_text()))?;
     let limit = page_limit(params.limit, DEFAULT_LIMIT, MAX_LIMIT)?;
-    let before: Option<(DateTime<Utc>, Uuid)> =
+    let before: Option<(Timestamp, Uuid)> =
         params.cursor.as_deref().map(decode_cursor).transpose()?;
     let (before_at, before_id) = before.unzip();
     let mut rows = CommandStore::new(state.pool.clone())

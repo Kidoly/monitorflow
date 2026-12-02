@@ -123,7 +123,7 @@ impl CloudSensor {
     }
 
     async fn read(&self, max: usize) -> Read {
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         match (&self.client, &self.target.account) {
             (Client::Aws(client), Account::Aws { regions, .. }) => {
                 let mut read = Read {
@@ -267,7 +267,7 @@ impl CloudSensor {
         )
         .await
         .unwrap_or_else(|_| Read::failed(Failure::Connect("no answer in time".into())));
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = jiff::Timestamp::now().as_millisecond();
         if let Some(failure) = &read.failure {
             tracing::debug!(kind = self.check_name(), reason = failure.reason(), error = %failure.message(), "cloud collection failed");
         }

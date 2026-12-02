@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use monitorflow_common::proto::v1::{Sample, SampleBatch};
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::alerting::history::{Backend, Fetch};
 use monitorflow_server::alerting::{AlertStore, Alerts, EngineSettings, LogNotifier};
 use monitorflow_server::ingest::{check_batch, Identity};
@@ -21,7 +22,7 @@ const S: i64 = 1000;
 const MIN: i64 = 60 * S;
 
 fn now() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+    Timestamp::now().as_millisecond()
 }
 
 async fn server(pool: &PgPool, peer: &str) -> Uuid {
@@ -358,12 +359,12 @@ db_tests! {
         // 100 s, whatever the other summary's buckets.
         let held: Vec<_> = (60..80).map(|i| ("disk_used_ratio", "/spike", t0 + i * 10 * S, 0.9)).collect();
         feed(&alerts, &held).await;
-        let opened: chrono::DateTime<chrono::Utc> =
+        let opened: Timestamp =
             sqlx::query_scalar("SELECT opened_at FROM incidents WHERE kind = 'window'")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        let after = opened.timestamp_millis() - (t0 + 60 * 10 * S);
+        let after = opened.as_millisecond() - (t0 + 60 * 10 * S);
         assert!((90 * S..=120 * S).contains(&after), "opened {after} ms after the load");
     }
 }

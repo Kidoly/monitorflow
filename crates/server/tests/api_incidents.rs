@@ -3,6 +3,8 @@
 //! through the engine's store, as in production. Ignored without
 //! `DATABASE_URL`.
 
+use monitorflow_common::time::Timestamp;
+
 use axum::http::StatusCode;
 use monitorflow_server::alerting::store::{IncidentStep, Step};
 use monitorflow_server::alerting::{builtin_defaults, AlertStore, SeriesKey, Severity, Transition};
@@ -22,9 +24,7 @@ use alert_common::{call_as as call, fleet, session};
 const T0: i64 = 1_790_000_000_000;
 
 fn rfc3339(ms: i64) -> String {
-    chrono::DateTime::from_timestamp_millis(ms)
-        .unwrap()
-        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    Timestamp::from_millisecond(ms).unwrap().rfc3339_seconds()
 }
 
 /// Writes incidents the way the engine does.

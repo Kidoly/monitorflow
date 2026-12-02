@@ -23,7 +23,8 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde_json::Value;
 use sqlx::PgPool;
 use tokio::time::{interval, MissedTickBehavior};
@@ -42,7 +43,7 @@ const LEASE: Duration = Duration::from_secs(120);
 /// Deliveries claimed per pass, handled one after another.
 const BATCH: i64 = 20;
 /// A delivery this old gives up after its next failure.
-const MAX_AGE: TimeDelta = TimeDelta::hours(24);
+const MAX_AGE: SignedDuration = SignedDuration::from_hours(24);
 /// Longest ticket summary sent.
 const MAX_SUMMARY: usize = 200;
 
@@ -50,12 +51,12 @@ const MAX_SUMMARY: usize = 200;
 struct Claimed {
     id: i64,
     attempts: i32,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
     event: String,
     details: Value,
     customer_id: Option<Uuid>,
     site_id: Option<Uuid>,
-    event_at: DateTime<Utc>,
+    event_at: Timestamp,
 }
 
 /// What became of one delivery.
@@ -65,11 +66,11 @@ enum Outcome {
     /// Try again later: no answer, a rate limit or a server error.
     Retry(String),
     /// A silence holds it until then; not an attempt.
-    Hold(DateTime<Utc>),
+    Hold(Timestamp),
 }
 
 /// A held delivery is looked at again this long after its silence ends.
-const AFTER_SILENCE: TimeDelta = TimeDelta::seconds(5);
+const AFTER_SILENCE: SignedDuration = SignedDuration::from_secs(5);
 
 /// The text of an incident for the PSA: built from MonitorFlow's own
 /// fields only, never the AI's text.
@@ -285,7 +286,7 @@ impl Syncer {
                 .await?;
             }
             Outcome::Retry(error) => {
-                let give_up = Utc::now() - delivery.created_at > MAX_AGE;
+                let give_up = Timestamp::now() - delivery.created_at > MAX_AGE;
                 sqlx::query(
                     "UPDATE psa_deliveries
                      SET state = CASE WHEN $3 THEN 'failed' ELSE 'pending' END,
@@ -401,11 +402,8 @@ impl Syncer {
     }
 
     /// The end of the latest active silence covering the delivery's event.
-    async fn silenced_until(
-        &self,
-        delivery: &Claimed,
-    ) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
-        let now = Utc::now();
+    async fn silenced_until(&self, delivery: &Claimed) -> Result<Option<Timestamp>, sqlx::Error> {
+        let now = Timestamp::now();
         let mut db = self.pool.acquire().await?;
         let silences = silence::load(&mut db, now, now).await?;
         let event = Event {
@@ -465,7 +463,7 @@ impl Syncer {
                 .bind(connection.id)
                 .bind(format!(
                     "Held by a silence until {}.",
-                    until.format("%Y-%m-%d %H:%M UTC")
+                    until.strftime("%Y-%m-%d %H:%M UTC")
                 ))
                 .execute(&self.pool)
                 .await?;

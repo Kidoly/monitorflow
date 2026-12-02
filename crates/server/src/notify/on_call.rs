@@ -10,11 +10,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{
-    DateTime, Datelike, Days, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, Offset, TimeDelta,
-    TimeZone, Utc, Weekday,
-};
-use chrono_tz::Tz;
+use jiff::{civil, tz::TimeZone, ToSpan};
+use monitorflow_common::time::{time_zone, Date, Time, Timestamp};
 use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
@@ -58,30 +55,26 @@ impl Rotation {
 /// The instant of a local date and time in `tz`. A time that happens twice
 /// when clocks go back is the first; one skipped when they go forward is
 /// read with the offset before the change, so 02:30 on a night that jumps
-/// from 02:00 to 03:00 is 03:30 (RFC 5545, 3.3.5).
-pub fn local_instant(tz: Tz, local: NaiveDateTime) -> DateTime<Utc> {
-    match tz.from_local_datetime(&local) {
-        LocalResult::Single(at) | LocalResult::Ambiguous(at, _) => at.with_timezone(&Utc),
-        LocalResult::None => {
-            // Changes are months apart, so a day earlier has the offset
-            // that was in force before this one.
-            let before = tz
-                .offset_from_utc_datetime(&(local - TimeDelta::days(1)))
-                .fix();
-            (local - TimeDelta::seconds(before.local_minus_utc().into())).and_utc()
-        }
+/// from 02:00 to 03:00 is 03:30 (RFC 5545, 3.3.5). That is jiff's
+/// "compatible" choice. Past the instants jiff knows (the year 9999), the
+/// last or first of them.
+pub fn local_instant(tz: &TimeZone, local: civil::DateTime) -> Timestamp {
+    match tz.to_ambiguous_timestamp(local).compatible() {
+        Ok(at) => at.into(),
+        Err(_) if local.year() > 0 => Timestamp::MAX,
+        Err(_) => Timestamp::MIN,
     }
 }
 
 /// The turns of a schedule: who takes over at each hand-off.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rota {
-    pub time_zone: Tz,
+    pub time_zone: TimeZone,
     pub rotation: Rotation,
     /// Local time of each hand-off.
-    pub handoff: NaiveTime,
+    pub handoff: civil::Time,
     /// The local date of one hand-off; weekly ones fall on its weekday.
-    pub anchor: NaiveDate,
+    pub anchor: civil::Date,
     /// The member who took over at the anchor's hand-off.
     pub anchor_position: usize,
     /// In order; `None` is the turn of a removed user.
@@ -93,22 +86,20 @@ pub struct Rota {
 
 impl Rota {
     /// When turn `turn` starts, the anchor's being turn 0.
-    pub fn handoff(&self, turn: i64) -> DateTime<Utc> {
-        let days = turn * self.rotation.days();
-        let date = if days >= 0 {
-            self.anchor.checked_add_days(Days::new(days.unsigned_abs()))
-        } else {
-            self.anchor.checked_sub_days(Days::new(days.unsigned_abs()))
-        };
-        let date = date.unwrap_or(self.anchor);
-        local_instant(self.time_zone, date.and_time(self.handoff))
+    pub fn handoff(&self, turn: i64) -> Timestamp {
+        let date = turn
+            .checked_mul(self.rotation.days())
+            .and_then(|days| jiff::Span::new().try_days(days).ok())
+            .and_then(|span| self.anchor.checked_add(span).ok())
+            .unwrap_or(self.anchor);
+        local_instant(&self.time_zone, date.to_datetime(self.handoff))
     }
 
     /// The turn running at `at`: it started at or before `at`, and the next
     /// starts after it.
-    pub fn turn_at(&self, at: DateTime<Utc>) -> i64 {
-        let local = at.with_timezone(&self.time_zone).date_naive();
-        let days = (local - self.anchor).num_days();
+    pub fn turn_at(&self, at: Timestamp) -> i64 {
+        let local = at.in_zone(&self.time_zone).date();
+        let days = i64::from((local - self.anchor).get_days());
         let mut turn = days.div_euclid(self.rotation.days());
         while self.handoff(turn) > at {
             turn -= 1;
@@ -143,20 +134,18 @@ impl Rota {
     /// The anchor of the latest hand-off at or before `now`, with these
     /// settings: weekly ones on `weekday`.
     pub fn last_handoff_date(
-        time_zone: Tz,
+        time_zone: &TimeZone,
         rotation: Rotation,
-        handoff: NaiveTime,
-        weekday: Weekday,
-        now: DateTime<Utc>,
-    ) -> NaiveDate {
-        let mut date = now.with_timezone(&time_zone).date_naive();
+        handoff: civil::Time,
+        weekday: civil::Weekday,
+        now: Timestamp,
+    ) -> civil::Date {
+        let mut date = now.in_zone(time_zone).date();
         if rotation == Rotation::Weekly {
-            let back =
-                (7 + date.weekday().num_days_from_monday() - weekday.num_days_from_monday()) % 7;
-            date -= TimeDelta::days(back.into());
+            date -= date.weekday().since(weekday).days();
         }
-        if local_instant(time_zone, date.and_time(handoff)) > now {
-            date -= TimeDelta::days(rotation.days());
+        if local_instant(time_zone, date.to_datetime(handoff)) > now {
+            date -= rotation.days().days();
         }
         date
     }
@@ -169,13 +158,13 @@ pub struct Override {
     pub user: Uuid,
     /// The place in the turn it covers, 0 for the first person.
     pub seat: usize,
-    pub starts_at: DateTime<Utc>,
-    pub ends_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
+    pub starts_at: Timestamp,
+    pub ends_at: Timestamp,
+    pub created_at: Timestamp,
 }
 
 impl Override {
-    fn covers(&self, at: DateTime<Utc>) -> bool {
+    fn covers(&self, at: Timestamp) -> bool {
         self.starts_at <= at && at < self.ends_at
     }
 }
@@ -195,8 +184,8 @@ pub enum Source {
 pub struct Span {
     /// The place in the turn, 0 for the first person.
     pub seat: usize,
-    pub starts_at: DateTime<Utc>,
-    pub ends_at: DateTime<Utc>,
+    pub starts_at: Timestamp,
+    pub ends_at: Timestamp,
     /// `None` for a removed user or a schedule without members.
     pub user: Option<Uuid>,
     pub source: Source,
@@ -217,12 +206,12 @@ pub struct Schedule {
 
 impl Schedule {
     /// Who holds the first place of the turn at `at`, and why.
-    pub fn on_call(&self, at: DateTime<Utc>) -> (Option<Uuid>, Source) {
+    pub fn on_call(&self, at: Timestamp) -> (Option<Uuid>, Source) {
         self.on_call_seat(at, 0)
     }
 
     /// Everyone on call at `at`, one per place of the turn.
-    pub fn on_call_all(&self, at: DateTime<Utc>) -> Vec<(Option<Uuid>, Source)> {
+    pub fn on_call_all(&self, at: Timestamp) -> Vec<(Option<Uuid>, Source)> {
         (0..self.rota.seats())
             .map(|seat| self.on_call_seat(at, seat))
             .collect()
@@ -230,7 +219,7 @@ impl Schedule {
 
     /// Who holds place `seat` at `at`, and why. The newest override of
     /// that place covering `at` wins; the rotation otherwise.
-    pub fn on_call_seat(&self, at: DateTime<Utc>, seat: usize) -> (Option<Uuid>, Source) {
+    pub fn on_call_seat(&self, at: Timestamp, seat: usize) -> (Option<Uuid>, Source) {
         let newest = self
             .overrides
             .iter()
@@ -246,13 +235,13 @@ impl Schedule {
     }
 
     /// Who holds the first place from `from` to `to`.
-    pub fn spans(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<Span> {
+    pub fn spans(&self, from: Timestamp, to: Timestamp) -> Vec<Span> {
         self.seat_spans(from, to, 0)
     }
 
     /// Who holds place `seat` from `from` to `to`, in order, without two
     /// neighbours alike.
-    pub fn seat_spans(&self, from: DateTime<Utc>, to: DateTime<Utc>, seat: usize) -> Vec<Span> {
+    pub fn seat_spans(&self, from: Timestamp, to: Timestamp, seat: usize) -> Vec<Span> {
         let mut cuts = vec![from, to];
         if !self.rota.members.is_empty() {
             let mut turn = self.rota.turn_at(from) + 1;
@@ -536,21 +525,13 @@ pub fn mail_channel<'a>(
 }
 
 /// `(schedule, id, user, starts_at, ends_at, created_at)`.
-type OverrideRow = (
-    Uuid,
-    Uuid,
-    Uuid,
-    DateTime<Utc>,
-    DateTime<Utc>,
-    DateTime<Utc>,
-    i16,
-);
+type OverrideRow = (Uuid, Uuid, Uuid, Timestamp, Timestamp, Timestamp, i16);
 
 /// Every schedule, or only `only`, with the overrides that end after
 /// `from`.
 pub async fn schedules(
     db: &mut sqlx::PgConnection,
-    from: DateTime<Utc>,
+    from: Timestamp,
     only: Option<Uuid>,
 ) -> Result<Vec<Schedule>, sqlx::Error> {
     let rows = sqlx::query(
@@ -597,9 +578,9 @@ pub async fn schedules(
             continue;
         };
         let zone: String = row.try_get("time_zone")?;
-        let time_zone = zone.parse::<Tz>().unwrap_or_else(|_| {
+        let time_zone = time_zone(&zone).unwrap_or_else(|| {
             tracing::warn!(schedule = %id, zone, "unknown time zone; using UTC");
-            Tz::UTC
+            TimeZone::UTC
         });
         let rotation: String = row.try_get("rotation")?;
         let position: i32 = row.try_get("anchor_position")?;
@@ -610,8 +591,8 @@ pub async fn schedules(
             rota: Rota {
                 time_zone,
                 rotation: Rotation::parse(&rotation).unwrap_or(Rotation::Weekly),
-                handoff: row.try_get("handoff_time")?,
-                anchor: row.try_get("anchor_date")?,
+                handoff: row.try_get::<Time, _>("handoff_time")?.to_jiff(),
+                anchor: row.try_get::<Date, _>("anchor_date")?.to_jiff(),
                 anchor_position: usize::try_from(position).unwrap_or(0),
                 members: members.remove(&id).unwrap_or_default(),
                 per_turn: usize::try_from(per_turn).unwrap_or(1),
@@ -629,7 +610,7 @@ pub fn recipients(
     schedule: &Schedule,
     directory: &Directory,
     mail: bool,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<Uuid> {
     let mut out: Vec<Uuid> = Vec::new();
     for (user, _) in schedule.on_call_all(now) {
@@ -710,7 +691,7 @@ pub fn deliveries(
     events: &[Event],
     targets: &HashMap<i64, Uuid>,
     extra: &Extra,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<(Channel, Vec<i64>)> {
     let (out, _) = routes(schedules, directory, channels, events, targets, extra, now);
     out.into_iter()
@@ -738,7 +719,7 @@ pub fn push_deliveries(
     events: &[Event],
     targets: &HashMap<i64, Uuid>,
     extra: &Extra,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<(Uuid, Vec<i64>)> {
     let (_, push) = routes(schedules, directory, channels, events, targets, extra, now);
     push.into_iter().collect()
@@ -754,7 +735,7 @@ fn routes(
     events: &[Event],
     targets: &HashMap<i64, Uuid>,
     extra: &Extra,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> (
     BTreeMap<(Uuid, Option<Uuid>), Vec<i64>>,
     BTreeMap<Uuid, Vec<i64>>,
@@ -834,7 +815,7 @@ fn routes(
 mod tests {
     use super::*;
     use crate::notify::Webhook;
-    use chrono_tz::{America::New_York, Europe::Paris};
+    use jiff::SignedDuration;
     use serde_json::json;
 
     const ALICE: Uuid = Uuid::from_u128(1);
@@ -845,19 +826,27 @@ mod tests {
     const SITE: Uuid = Uuid::from_u128(20);
     const SIBLING: Uuid = Uuid::from_u128(21);
 
-    fn utc(text: &str) -> DateTime<Utc> {
+    fn utc(text: &str) -> Timestamp {
         text.parse().unwrap()
     }
 
-    fn date(text: &str) -> NaiveDate {
+    fn date(text: &str) -> civil::Date {
         text.parse().unwrap()
     }
 
-    fn time(h: u32, m: u32) -> NaiveTime {
-        NaiveTime::from_hms_opt(h, m, 0).unwrap()
+    fn time(h: i8, m: i8) -> civil::Time {
+        civil::time(h, m, 0, 0)
     }
 
-    fn rota(tz: Tz, rotation: Rotation, handoff: NaiveTime, anchor: &str) -> Rota {
+    fn paris() -> TimeZone {
+        time_zone("Europe/Paris").unwrap()
+    }
+
+    fn new_york() -> TimeZone {
+        time_zone("America/New_York").unwrap()
+    }
+
+    fn rota(tz: TimeZone, rotation: Rotation, handoff: civil::Time, anchor: &str) -> Rota {
         Rota {
             time_zone: tz,
             rotation,
@@ -893,7 +882,7 @@ mod tests {
     #[test]
     fn a_weekly_rotation_hands_off_at_the_local_time() {
         // 2026-11-02 is a Monday; Paris is UTC+1 in winter.
-        let s = schedule(rota(Paris, Rotation::Weekly, time(9, 0), "2026-11-02"));
+        let s = schedule(rota(paris(), Rotation::Weekly, time(9, 0), "2026-11-02"));
         assert_eq!(s.on_call(utc("2026-11-02T08:00:00Z")).0, Some(ALICE));
         assert_eq!(s.on_call(utc("2026-11-09T07:59:59Z")).0, Some(ALICE));
         assert_eq!(s.on_call(utc("2026-11-09T08:00:00Z")).0, Some(BOB));
@@ -908,7 +897,7 @@ mod tests {
     fn hand_offs_keep_the_local_time_across_daylight_saving() {
         // Paris goes from +2 to +1 on 2026-10-25 and from +1 to +2 on
         // 2027-03-28.
-        let s = schedule(rota(Paris, Rotation::Weekly, time(9, 0), "2026-10-19"));
+        let s = schedule(rota(paris(), Rotation::Weekly, time(9, 0), "2026-10-19"));
         assert_eq!(s.rota.handoff(0), utc("2026-10-19T07:00:00Z"));
         assert_eq!(s.rota.handoff(1), utc("2026-10-26T08:00:00Z"));
         let spring = s.rota.turn_at(utc("2027-03-29T07:00:00Z"));
@@ -920,7 +909,7 @@ mod tests {
         assert_eq!(span.len(), 2);
         assert_eq!(
             span[0].ends_at - utc("2026-10-19T07:00:00Z"),
-            TimeDelta::hours(169)
+            SignedDuration::from_hours(169)
         );
     }
 
@@ -928,24 +917,24 @@ mod tests {
     fn a_skipped_or_repeated_hand_off_time_has_one_answer() {
         // 02:30 does not exist in Paris on 2027-03-28, and happens twice on
         // 2026-10-25.
-        let s = schedule(rota(Paris, Rotation::Daily, time(2, 30), "2027-03-27"));
+        let s = schedule(rota(paris(), Rotation::Daily, time(2, 30), "2027-03-27"));
         assert_eq!(s.rota.handoff(0), utc("2027-03-27T01:30:00Z"));
         assert_eq!(s.rota.handoff(1), utc("2027-03-28T01:30:00Z")); // 03:30 summer time
         assert_eq!(s.rota.handoff(2), utc("2027-03-29T00:30:00Z"));
         assert_eq!(s.on_call(utc("2027-03-28T01:29:59Z")).0, Some(ALICE));
         assert_eq!(s.on_call(utc("2027-03-28T01:30:00Z")).0, Some(BOB));
-        let s = schedule(rota(Paris, Rotation::Daily, time(2, 30), "2026-10-24"));
+        let s = schedule(rota(paris(), Rotation::Daily, time(2, 30), "2026-10-24"));
         assert_eq!(s.rota.handoff(1), utc("2026-10-25T00:30:00Z")); // the first 02:30
         assert_eq!(s.on_call(utc("2026-10-25T01:30:00Z")).0, Some(BOB));
         // New York changes on other dates, at 02:00 local.
-        let s = schedule(rota(New_York, Rotation::Daily, time(2, 0), "2027-03-13"));
+        let s = schedule(rota(new_york(), Rotation::Daily, time(2, 0), "2027-03-13"));
         assert_eq!(s.rota.handoff(1), utc("2027-03-14T07:00:00Z"));
         assert_eq!(s.rota.handoff(2), utc("2027-03-15T06:00:00Z"));
     }
 
     #[test]
     fn every_instant_has_exactly_one_turn() {
-        let s = schedule(rota(Paris, Rotation::Daily, time(2, 30), "2026-10-01"));
+        let s = schedule(rota(paris(), Rotation::Daily, time(2, 30), "2026-10-01"));
         let mut at = utc("2026-10-20T00:00:00Z");
         while at < utc("2027-04-10T00:00:00Z") {
             let turn = s.rota.turn_at(at);
@@ -953,16 +942,21 @@ mod tests {
                 s.rota.handoff(turn) <= at && at < s.rota.handoff(turn + 1),
                 "{at}"
             );
-            at += TimeDelta::minutes(37);
+            at += SignedDuration::from_mins(37);
         }
     }
 
     #[test]
     fn the_hand_off_instant_belongs_to_the_next_person() {
-        let s = schedule(rota(Tz::UTC, Rotation::Daily, time(9, 0), "2026-11-02"));
+        let s = schedule(rota(
+            TimeZone::UTC,
+            Rotation::Daily,
+            time(9, 0),
+            "2026-11-02",
+        ));
         let handoff = utc("2026-11-03T09:00:00Z");
         assert_eq!(
-            s.on_call(handoff - TimeDelta::milliseconds(1)).0,
+            s.on_call(handoff - SignedDuration::from_millis(1)).0,
             Some(ALICE)
         );
         assert_eq!(s.on_call(handoff).0, Some(BOB));
@@ -970,7 +964,12 @@ mod tests {
 
     #[test]
     fn the_newest_override_wins_where_they_overlap() {
-        let mut s = schedule(rota(Tz::UTC, Rotation::Weekly, time(9, 0), "2026-11-02"));
+        let mut s = schedule(rota(
+            TimeZone::UTC,
+            Rotation::Weekly,
+            time(9, 0),
+            "2026-11-02",
+        ));
         // Bob covers Alice from Friday to Monday; later, Carol takes the
         // Saturday of it.
         s.overrides = vec![
@@ -1036,7 +1035,7 @@ mod tests {
 
     #[test]
     fn empty_turns_and_empty_schedules_are_spans_of_nobody() {
-        let mut r = rota(Tz::UTC, Rotation::Daily, time(9, 0), "2026-11-02");
+        let mut r = rota(TimeZone::UTC, Rotation::Daily, time(9, 0), "2026-11-02");
         r.members[1] = None;
         let s = schedule(r.clone());
         assert_eq!(
@@ -1057,7 +1056,7 @@ mod tests {
 
     #[test]
     fn several_people_take_each_turn_together_in_order() {
-        let mut r = rota(Paris, Rotation::Weekly, time(9, 0), "2026-11-02");
+        let mut r = rota(paris(), Rotation::Weekly, time(9, 0), "2026-11-02");
         r.members.push(Some(DAN));
         r.per_turn = 2;
         let s = schedule(r);
@@ -1073,7 +1072,7 @@ mod tests {
 
     #[test]
     fn an_odd_number_of_people_wraps_around_and_nobody_holds_two_places() {
-        let mut r = rota(Paris, Rotation::Weekly, time(9, 0), "2026-11-02");
+        let mut r = rota(paris(), Rotation::Weekly, time(9, 0), "2026-11-02");
         r.per_turn = 2;
         let s = schedule(r.clone());
         let who = |at| -> Vec<Option<Uuid>> {
@@ -1089,7 +1088,7 @@ mod tests {
 
     #[test]
     fn a_cover_replaces_one_place_only() {
-        let mut r = rota(Paris, Rotation::Weekly, time(9, 0), "2026-11-02");
+        let mut r = rota(paris(), Rotation::Weekly, time(9, 0), "2026-11-02");
         r.members.push(Some(DAN));
         r.per_turn = 2;
         let mut s = schedule(r);
@@ -1123,7 +1122,7 @@ mod tests {
             person(BOB, vec![(false, Some(CUSTOMER), None)], false),
             person(admin, vec![(true, Some(CUSTOMER), None)], true),
         ]);
-        let mut r = rota(Paris, Rotation::Weekly, time(9, 0), "2026-11-02");
+        let mut r = rota(paris(), Rotation::Weekly, time(9, 0), "2026-11-02");
         r.members = vec![Some(ALICE), Some(BOB)];
         r.per_turn = 2;
         let s = schedule(r);
@@ -1135,13 +1134,21 @@ mod tests {
     fn the_last_hand_off_is_the_anchor_of_a_new_rotation() {
         // Monday 2026-11-02 at 10:00 in Paris.
         let now = utc("2026-11-02T09:00:00Z");
-        let weekly =
-            |weekday, h| Rota::last_handoff_date(Paris, Rotation::Weekly, time(h, 0), weekday, now);
-        assert_eq!(weekly(Weekday::Mon, 9), date("2026-11-02"));
-        assert_eq!(weekly(Weekday::Mon, 11), date("2026-10-26"));
-        assert_eq!(weekly(Weekday::Fri, 9), date("2026-10-30"));
-        let daily =
-            |h| Rota::last_handoff_date(Paris, Rotation::Daily, time(h, 0), Weekday::Mon, now);
+        let weekly = |weekday, h| {
+            Rota::last_handoff_date(&paris(), Rotation::Weekly, time(h, 0), weekday, now)
+        };
+        assert_eq!(weekly(civil::Weekday::Monday, 9), date("2026-11-02"));
+        assert_eq!(weekly(civil::Weekday::Monday, 11), date("2026-10-26"));
+        assert_eq!(weekly(civil::Weekday::Friday, 9), date("2026-10-30"));
+        let daily = |h| {
+            Rota::last_handoff_date(
+                &paris(),
+                Rotation::Daily,
+                time(h, 0),
+                civil::Weekday::Monday,
+                now,
+            )
+        };
         assert_eq!(daily(9), date("2026-11-02"));
         assert_eq!(daily(11), date("2026-11-01"));
     }
@@ -1252,12 +1259,17 @@ mod tests {
         assert_eq!(d.fallback(Coverage::Site(SITE), true), vec![global_admin]);
         assert_eq!(d.fallback(Coverage::Site(SITE), false), Vec::<Uuid>::new());
         // The schedule's recipients: the person on call, else the fallback.
-        let mut s = schedule(rota(Tz::UTC, Rotation::Daily, time(9, 0), "2026-11-02"));
+        let mut s = schedule(rota(
+            TimeZone::UTC,
+            Rotation::Daily,
+            time(9, 0),
+            "2026-11-02",
+        ));
         s.rota.members = vec![Some(ALICE), Some(BOB)];
         let now = utc("2026-11-02T10:00:00Z");
         assert_eq!(recipients(&s, &d, true, now), vec![ALICE]);
         assert_eq!(
-            recipients(&s, &d, true, now + TimeDelta::days(1)),
+            recipients(&s, &d, true, now + SignedDuration::from_hours(24)),
             vec![global_admin]
         );
     }
@@ -1321,7 +1333,12 @@ mod tests {
             person(BOB, vec![(false, Some(CUSTOMER), None)], true),
         ]);
         let channels = vec![email_channel(2, Coverage::Customer(CUSTOMER), "acme")];
-        let mut first = schedule(rota(Tz::UTC, Rotation::Daily, time(9, 0), "2026-11-02"));
+        let mut first = schedule(rota(
+            TimeZone::UTC,
+            Rotation::Daily,
+            time(9, 0),
+            "2026-11-02",
+        ));
         first.rota.members = vec![Some(ALICE)];
         let mut second = first.clone();
         second.id = Uuid::from_u128(98);
@@ -1372,7 +1389,12 @@ mod tests {
             email_channel(1, Coverage::Everything, "msp"),
             email_channel(2, Coverage::Customer(CUSTOMER), "acme"),
         ];
-        let mut acme = schedule(rota(Tz::UTC, Rotation::Daily, time(9, 0), "2026-11-02"));
+        let mut acme = schedule(rota(
+            TimeZone::UTC,
+            Rotation::Daily,
+            time(9, 0),
+            "2026-11-02",
+        ));
         acme.rota.members = vec![Some(ALICE)];
         let mut everything = acme.clone();
         everything.coverage = Coverage::Everything;
@@ -1434,7 +1456,12 @@ mod tests {
         let carol = person(CAROL, vec![(false, Some(CUSTOMER), None)], true);
         let d = directory(vec![alice, bob, carol]);
         let channels = vec![email_channel(1, Coverage::Everything, "msp")];
-        let mut acme = schedule(rota(Tz::UTC, Rotation::Daily, time(9, 0), "2026-11-02"));
+        let mut acme = schedule(rota(
+            TimeZone::UTC,
+            Rotation::Daily,
+            time(9, 0),
+            "2026-11-02",
+        ));
         acme.rota.members = vec![Some(ALICE)];
         let mut everything = acme.clone();
         everything.coverage = Coverage::Everything;

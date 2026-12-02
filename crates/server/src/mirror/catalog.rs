@@ -10,7 +10,8 @@
 
 use std::path::Path;
 
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 
 use super::model::{Family, MirrorSpec, Mode};
@@ -303,7 +304,7 @@ pub const CATALOG: &[Distribution] = &[
 /// later, or the vault of the minor release `minor` and older ones, all of
 /// them when the tree does not say. Empty for a mirror outside the
 /// catalog.
-pub fn archives(name: &str, synced: DateTime<Utc>, minor: Option<u32>) -> Vec<String> {
+pub fn archives(name: &str, synced: Timestamp, minor: Option<u32>) -> Vec<String> {
     let Some(repository) = CATALOG
         .iter()
         .flat_map(|d| d.repositories.iter())
@@ -312,9 +313,9 @@ pub fn archives(name: &str, synced: DateTime<Utc>, minor: Option<u32>) -> Vec<St
         return Vec::new();
     };
     match repository.archive {
-        Archive::Dated(base) => [synced, synced + chrono::Days::new(1)]
+        Archive::Dated(base) => [synced, synced + SignedDuration::from_hours(24)]
             .iter()
-            .map(|at| format!("{base}/{}/", at.format("%Y%m%dT%H%M%SZ")))
+            .map(|at| format!("{base}/{}/", at.strftime("%Y%m%dT%H%M%SZ")))
             .collect(),
         Archive::Vault { prefix, suffix } => (0..=minor.unwrap_or(MAX_MINOR).min(MAX_MINOR))
             .rev()
@@ -494,9 +495,7 @@ mod tests {
 
     #[test]
     fn every_repository_has_its_distributions_archive() {
-        let at = DateTime::parse_from_rfc3339("2026-11-16T10:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
+        let at = "2026-11-16T10:00:00Z".parse::<Timestamp>().unwrap();
         assert_eq!(
             archives("debian-13-security", at, None),
             [

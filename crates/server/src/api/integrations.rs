@@ -11,7 +11,8 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgExecutor;
@@ -59,11 +60,11 @@ pub struct EndpointView {
     /// `on`, `paused` or `disabled` (turned off after a day of failures).
     pub state: String,
     /// When it was added.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// The first failure since the last success; `null` while it works.
-    pub failing_since: Option<DateTime<Utc>>,
+    pub failing_since: Option<Timestamp>,
     /// The last delivery it accepted; `null` before the first.
-    pub last_success_at: Option<DateTime<Utc>>,
+    pub last_success_at: Option<Timestamp>,
     /// Deliveries waiting to be sent or retried.
     pub pending: i64,
     /// The most recent failure of a delivery, in plain words; `null`
@@ -166,11 +167,11 @@ pub struct ReplayRequest {
     pub event_id: Option<Uuid>,
     /// Start of the range, included.
     #[serde(default)]
-    pub from: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
     /// End of the range, excluded; now when absent. At most 30 days
     /// after `from`.
     #[serde(default)]
-    pub to: Option<DateTime<Utc>>,
+    pub to: Option<Timestamp>,
 }
 
 /// Body of `POST /api/integrations/{id}/replay`.
@@ -201,7 +202,7 @@ pub struct DeliveryView {
     /// The event, like `incident.opened`.
     pub event: String,
     /// When the event happened.
-    pub occurred_at: DateTime<Utc>,
+    pub occurred_at: Timestamp,
     /// `pending`, `delivered` or `failed` (given up: a try failed more
     /// than 24 hours after the event).
     pub state: String,
@@ -215,11 +216,11 @@ pub struct DeliveryView {
     /// Why the last try failed, in plain words; `null` when it worked.
     pub last_error: Option<String>,
     /// When the last try was made; `null` before the first.
-    pub last_attempt_at: Option<DateTime<Utc>>,
+    pub last_attempt_at: Option<Timestamp>,
     /// When the next try is due, while pending.
-    pub next_at: Option<DateTime<Utc>>,
+    pub next_at: Option<Timestamp>,
     /// When it was delivered or given up; `null` while pending.
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
 }
 
 /// Body of `GET /api/integrations/{id}/deliveries`.
@@ -641,7 +642,7 @@ pub async fn deliveries(
 #[derive(Debug, PartialEq)]
 enum Replay {
     One(Uuid),
-    Range(DateTime<Utc>, DateTime<Utc>),
+    Range(Timestamp, Timestamp),
 }
 
 fn replay_of(request: ReplayRequest) -> Result<Replay, ApiError> {
@@ -656,11 +657,11 @@ fn replay_of(request: ReplayRequest) -> Result<Replay, ApiError> {
             from: Some(from),
             to,
         } => {
-            let to = to.unwrap_or_else(Utc::now);
+            let to = to.unwrap_or_else(Timestamp::now);
             if from >= to {
                 return Err(ApiError::Invalid("`from` must be before `to`".into()));
             }
-            if to - from > TimeDelta::days(i64::from(deliver::KEEP_DAYS)) {
+            if to - from > SignedDuration::from_hours(i64::from(deliver::KEEP_DAYS) * 24) {
                 return Err(ApiError::Invalid(format!(
                     "Events are kept {} days: choose a shorter range.",
                     deliver::KEEP_DAYS
@@ -733,18 +734,18 @@ mod tests {
             to: None,
         };
         assert_eq!(replay_of(one).unwrap(), Replay::One(id));
-        let now = Utc::now();
-        let range = |from: DateTime<Utc>, to| ReplayRequest {
+        let now = Timestamp::now();
+        let range = |from: Timestamp, to| ReplayRequest {
             event_id: None,
             from: Some(from),
             to: Some(to),
         };
         assert!(matches!(
-            replay_of(range(now - TimeDelta::hours(1), now)),
+            replay_of(range(now - SignedDuration::from_hours(1), now)),
             Ok(Replay::Range(..))
         ));
         assert!(replay_of(range(now, now)).is_err());
-        assert!(replay_of(range(now - TimeDelta::days(31), now)).is_err());
+        assert!(replay_of(range(now - SignedDuration::from_hours(31 * 24), now)).is_err());
         let both = ReplayRequest {
             event_id: Some(id),
             from: Some(now),

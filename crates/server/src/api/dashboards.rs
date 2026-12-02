@@ -15,7 +15,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_sensors::validate;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -610,7 +610,7 @@ pub struct DashboardSummary {
     pub shared_with: SharingView,
     /// How many panels it has.
     pub panels: usize,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
     /// `null` once the user is deleted.
     pub updated_by_username: Option<String>,
     /// Whether the caller may change and delete it.
@@ -659,7 +659,7 @@ pub(super) struct Row {
     place_name: Option<String>,
     pub(super) spec: Value,
     revision: i64,
-    updated_at: DateTime<Utc>,
+    updated_at: Timestamp,
     updated_by_username: Option<String>,
 }
 

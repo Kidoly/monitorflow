@@ -16,7 +16,9 @@ use axum::body::Body;
 use axum::extract::{OriginalUri, State};
 use axum::http::{Request, StatusCode};
 use axum::Router;
+use jiff::SignedDuration;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
 use monitorflow_server::api::{v1, ApiSettings, ApiState, EnrollmentSettings, Role};
@@ -1194,7 +1196,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 .replace("{id}", &session.to_string())
                 .replace("{seq}", "0");
             assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
-            let closed: Option<chrono::DateTime<chrono::Utc>> =
+            let closed: Option<Timestamp> =
                 sqlx::query_scalar("SELECT closed_at FROM remote_sessions WHERE id = $1")
                     .bind(session)
                     .fetch_one(&ctx.pool)
@@ -1987,7 +1989,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 let range = json!({ "from": "2020-01-01T00:00:00Z" });
                 let (status, body) = ctx.call(method, &uri, Some(range)).await;
                 assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-                let range = json!({ "from": chrono::Utc::now() - chrono::TimeDelta::hours(1) });
+                let range = json!({ "from": Timestamp::now() - SignedDuration::from_hours(1) });
                 let (status, body) = ctx.call(method, &uri, Some(range)).await;
                 assert_eq!(status, StatusCode::OK, "{body}");
                 let leaked: i64 = sqlx::query_scalar(
@@ -2187,7 +2189,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     );
                 }
             }
-            let deleted: Option<chrono::DateTime<chrono::Utc>> =
+            let deleted: Option<Timestamp> =
                 sqlx::query_scalar("SELECT deleted_at FROM scripts WHERE id = $1")
                     .bind(b.script)
                     .fetch_one(&ctx.pool)
@@ -2352,7 +2354,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             }
         }
         ("POST", "/api/silences") => {
-            let ends_at = chrono::Utc::now() + chrono::TimeDelta::hours(1);
+            let ends_at = Timestamp::now() + SignedDuration::from_hours(1);
             for (scope, id) in [
                 ("server", b.server),
                 ("relay", b.relay),
@@ -2419,7 +2421,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     "rotation": "daily", "handoff_time": "09:00", "members": [b.member],
                 })),
                 (_, true) => Some(json!({
-                    "user_id": b.member, "ends_at": chrono::Utc::now() + chrono::TimeDelta::hours(1),
+                    "user_id": b.member, "ends_at": Timestamp::now() + SignedDuration::from_hours(1),
                 })),
                 _ => None,
             };

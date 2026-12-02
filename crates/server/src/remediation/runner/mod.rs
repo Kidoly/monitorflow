@@ -40,6 +40,7 @@ use std::time::Duration;
 
 use monitorflow_ai::AiProvider;
 use monitorflow_common::config::RemediationConfig;
+use monitorflow_common::time::Timestamp;
 use sqlx::PgPool;
 use tokio::task::JoinSet;
 use tokio::time::{interval, MissedTickBehavior};
@@ -294,7 +295,7 @@ impl Remediation {
                     drive::Pending::Cancel,
                 )
                 .await?;
-            } else if chrono::Utc::now() >= incident.deadline() {
+            } else if Timestamp::now() >= incident.deadline() {
                 drive::close(
                     pool,
                     id,

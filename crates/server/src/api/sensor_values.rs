@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Path, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -67,7 +67,7 @@ pub struct SeriesValue {
     #[schema(value_type = Vec<Vec<Option<f64>>>)]
     pub points: Vec<(f64, Option<f64>)>,
     pub last_value: Option<f64>,
-    pub last_at: Option<DateTime<Utc>>,
+    pub last_at: Option<Timestamp>,
     /// Set when the last sample is late: "No data for 5 minutes".
     pub reason: Option<String>,
 }
@@ -201,7 +201,7 @@ pub async fn sensor_values(
     Path(id): Path<String>,
 ) -> Result<Json<SensorValues>, ApiError> {
     let server_id = parse_id(&id)?;
-    type Server = (String, Uuid, String, Option<i32>, DateTime<Utc>);
+    type Server = (String, Uuid, String, Option<i32>, Timestamp);
     let row: Option<Server> = sqlx::query_as(
         "SELECT s.peer_id, s.site_id, si.name, si.check_interval_ms, s.created_at
          FROM servers s JOIN sites si ON si.id = s.site_id WHERE s.id = $1",
@@ -218,9 +218,9 @@ pub async fn sensor_values(
         .ok_or_else(|| ApiError::MetricsUnavailable("no VictoriaMetrics configured".into()))?;
     let target = Target { peer, site };
 
-    let now = Utc::now();
+    let now = Timestamp::now();
     let step = SPARKLINE_S / SPARKLINE_POINTS;
-    let end = now.timestamp();
+    let end = now.as_second();
     let start = end - SPARKLINE_S;
     // The last value of the slowest check is within two of its intervals.
     let slowest = sensors
@@ -285,8 +285,8 @@ pub async fn sensor_values(
                 .map(|instance| {
                     let key = (metric.clone(), instance);
                     let last_at =
-                        last(times.get(&key)).and_then(|t| DateTime::from_timestamp(t as i64, 0));
-                    let age = last_at.map(|t| (now - t).num_seconds());
+                        last(times.get(&key)).and_then(|t| Timestamp::from_second(t as i64).ok());
+                    let age = last_at.map(|t| (now - t).as_secs());
                     SeriesValue {
                         points: sparklines.remove(&key).unwrap_or_default(),
                         last_value: last(values.get(&key)),
@@ -299,7 +299,7 @@ pub async fn sensor_values(
                 })
                 .collect();
             let reason = series.is_empty().then(|| {
-                if (now - created_at).num_seconds() > lookback {
+                if (now - created_at).as_secs() > lookback {
                     reason::no_data_within(lookback)
                 } else {
                     reason::no_data(None)

@@ -12,7 +12,7 @@
 use std::sync::{Arc, OnceLock};
 
 use base64::Engine;
-use chrono::NaiveDate;
+use jiff::civil;
 use monitorflow_common::release::{parse_keys, PublicKey};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -94,14 +94,14 @@ pub struct License {
     pub server_instances: u32,
     /// Where to ask for support: an email address or an `https://` URL.
     pub support: Option<String>,
-    pub issued: NaiveDate,
+    pub issued: civil::Date,
     /// Valid through this whole day, UTC.
-    pub expires: NaiveDate,
+    pub expires: civil::Date,
 }
 
 impl License {
     /// Whether it is valid on `today` (UTC).
-    pub fn is_current(&self, today: NaiveDate) -> bool {
+    pub fn is_current(&self, today: civil::Date) -> bool {
         today <= self.expires
     }
 }
@@ -113,8 +113,8 @@ struct V1 {
     customer: String,
     edition: String,
     server_instances: u32,
-    issued: NaiveDate,
-    expires: NaiveDate,
+    issued: civil::Date,
+    expires: civil::Date,
 }
 
 /// Format 2 (ADR-0147): every tier.
@@ -127,8 +127,8 @@ struct V2 {
     server_instances: u32,
     #[serde(default)]
     support: Option<String>,
-    issued: NaiveDate,
-    expires: NaiveDate,
+    issued: civil::Date,
+    expires: civil::Date,
 }
 
 fn content<'a, T: Deserialize<'a>>(payload: &'a [u8]) -> Result<T, LicenseError> {

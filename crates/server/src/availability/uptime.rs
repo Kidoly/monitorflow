@@ -3,8 +3,8 @@
 //! 7, 30 and 90 days, and one bar per day for 90 days, from the same
 //! measures as reports (ADR-0155), so the numbers never differ.
 
-use chrono::{DateTime, Days, NaiveDate, TimeDelta, Utc};
-use chrono_tz::Tz;
+use jiff::{civil, tz::TimeZone, SignedDuration, ToSpan};
+use monitorflow_common::time::{zone_name, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -14,7 +14,7 @@ use super::{Span, Spans, Timeline};
 use crate::notify::on_call::local_instant;
 
 /// Days of bars, and the longest window.
-pub const DAYS: u64 = 90;
+pub const DAYS: i64 = 90;
 
 /// Availability over the windows that end at the view's instant, in
 /// percent; `null` when nothing was counted ("Not measured").
@@ -36,7 +36,7 @@ pub struct Windows {
 #[schema(as = UptimeDay)]
 pub struct Bar {
     /// The local date, in the view's time zone.
-    pub date: NaiveDate,
+    pub date: civil::Date,
     /// In percent; `null` when nothing was counted: before it existed, all
     /// of it under planned maintenance, or the central server not running.
     pub availability: Option<f64>,
@@ -72,7 +72,7 @@ pub struct Row {
 #[schema(as = Uptime)]
 pub struct Uptime {
     /// The instant the windows end at.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// The IANA zone days are cut in.
     pub time_zone: String,
     /// Services first, then each server or device followed by its checks
@@ -82,21 +82,21 @@ pub struct Uptime {
 
 /// The local dates of the bars ending with the one of `at`, and the
 /// instant the first one starts.
-pub fn days(at: DateTime<Utc>, zone: Tz) -> (Vec<NaiveDate>, DateTime<Utc>) {
-    let last = at.with_timezone(&zone).date_naive();
-    let first = last.checked_sub_days(Days::new(DAYS - 1)).unwrap_or(last);
-    let dates: Vec<NaiveDate> = first.iter_days().take_while(|d| *d <= last).collect();
+pub fn days(at: Timestamp, zone: &TimeZone) -> (Vec<civil::Date>, Timestamp) {
+    let last = at.in_zone(zone).date();
+    let first = last.checked_sub((DAYS - 1).days()).unwrap_or(last);
+    let dates: Vec<civil::Date> = first.series(1.days()).take_while(|d| *d <= last).collect();
     (dates, midnight(first, zone))
 }
 
-fn midnight(date: NaiveDate, zone: Tz) -> DateTime<Utc> {
-    local_instant(zone, date.and_hms_opt(0, 0, 0).unwrap_or_default())
+fn midnight(date: civil::Date, zone: &TimeZone) -> Timestamp {
+    local_instant(zone, date.to_datetime(civil::Time::midnight()))
 }
 
 /// What a view over `at` must load: the 90 days before it, which start
 /// before the first bar's day (that day is 89 days before today's).
-pub fn period(at: DateTime<Utc>) -> Span {
-    (at - TimeDelta::days(i64::try_from(DAYS).unwrap_or(90)), at)
+pub fn period(at: Timestamp) -> Span {
+    (at - SignedDuration::from_hours(DAYS * 24), at)
 }
 
 /// Counted, down and maintenance seconds of `timeline` over `window`,
@@ -118,14 +118,17 @@ fn percent((counted, down, _): (f64, f64, f64)) -> Option<f64> {
     (counted > 0.0).then(|| ((counted - down) / counted * 100.0).clamp(0.0, 100.0))
 }
 
-fn row(m: Measure, at: DateTime<Utc>, zone: Tz, dates: &[NaiveDate]) -> Row {
-    let back = |days: i64| percent(slice(m.life, &m.timeline, (at - TimeDelta::days(days), at)));
+fn row(m: Measure, at: Timestamp, zone: &TimeZone, dates: &[civil::Date]) -> Row {
+    let back = |days: i64| {
+        let window = (at - SignedDuration::from_hours(days * 24), at);
+        percent(slice(m.life, &m.timeline, window))
+    };
     let days = dates
         .iter()
         .map(|date| {
             let start = midnight(*date, zone);
             let end = date
-                .succ_opt()
+                .tomorrow()
                 .map_or(at, |next| midnight(next, zone))
                 .min(at);
             let measured = slice(m.life, &m.timeline, (start, end));
@@ -156,7 +159,7 @@ fn row(m: Measure, at: DateTime<Utc>, zone: Tz, dates: &[NaiveDate]) -> Row {
 
 /// The uptime of everything in `data` at `at`, days cut in `zone`;
 /// `data` is loaded over [`period`] and `now` is when it was read.
-pub fn build(data: &Data, at: DateTime<Utc>, zone: Tz, now: DateTime<Utc>) -> Uptime {
+pub fn build(data: &Data, at: Timestamp, zone: &TimeZone, now: Timestamp) -> Uptime {
     let (dates, _) = days(at, zone);
     let at = at.min(now);
     let rows = measures(data, period(at), now)
@@ -165,7 +168,7 @@ pub fn build(data: &Data, at: DateTime<Utc>, zone: Tz, now: DateTime<Utc>) -> Up
         .collect();
     Uptime {
         at,
-        time_zone: zone.name().to_owned(),
+        time_zone: zone_name(zone).to_owned(),
         rows,
     }
 }

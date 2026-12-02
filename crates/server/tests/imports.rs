@@ -7,8 +7,9 @@ use std::collections::HashSet;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::{TimeDelta, Utc};
+use jiff::{civil, SignedDuration};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_import::model::{
     Alert, Channel, Check, Direction, Every, Fidelity, Host, Inventory, Measure, Origin, Os,
     Repeat, Rule, Scan, ScanSnmp, Severity, Silence, SilenceScope, Smtp, Target, Threshold, Watch,
@@ -117,8 +118,8 @@ fn inventory() -> Inventory {
         agentless: false,
     };
     // One time for every call, so two imports read the same windows.
-    static NOW: std::sync::OnceLock<chrono::DateTime<Utc>> = std::sync::OnceLock::new();
-    let now = *NOW.get_or_init(Utc::now);
+    static NOW: std::sync::OnceLock<Timestamp> = std::sync::OnceLock::new();
+    let now = *NOW.get_or_init(Timestamp::now);
     Inventory {
         hosts: vec![host("1", "web-01"), host("2", "db-01")],
         checks: vec![
@@ -168,8 +169,8 @@ fn inventory() -> Inventory {
         silences: vec![Silence {
             scope: SilenceScope::Hosts(vec!["2".into()]),
             checks: vec![],
-            starts_at: now + TimeDelta::hours(1),
-            ends_at: now + TimeDelta::hours(3),
+            starts_at: now + SignedDuration::from_hours(1),
+            ends_at: now + SignedDuration::from_hours(3),
             reason: "Database upgrade".into(),
             origin: origin("maintenance", "Database upgrade"),
             fidelity: Fidelity::Exact,
@@ -213,7 +214,7 @@ async fn preview(pool: &PgPool, site: Uuid, user: Uuid, inventory: &Inventory) -
     let existing = store::existing(pool, inventory, site, |_| true)
         .await
         .unwrap();
-    let planned = import::plan(inventory, site, true, &existing, Utc::now());
+    let planned = import::plan(inventory, site, true, &existing, Timestamp::now());
     store::create(
         pool,
         "test",
@@ -467,7 +468,7 @@ db_tests! {
             content: include_bytes!("../../import/tests/fixtures/zabbix/7.0/dependencies.yaml").to_vec(),
         };
         let inventory = Zabbix
-            .read(Input::Files(vec![export]), &Context::new(Utc::now()))
+            .read(Input::Files(vec![export]), &Context::new(Timestamp::now()))
             .await
             .unwrap();
         let id = preview(&pool, paris, admin, &inventory).await;
@@ -591,7 +592,7 @@ db_tests! {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(count(&pool, "SELECT count(*) FROM servers").await, 0);
         let skip: HashSet<String> = HashSet::new();
-        assert!(store::confirm(&pool, id, &skip, admin, false, Utc::now(), |_| true).await.is_err());
+        assert!(store::confirm(&pool, id, &skip, admin, false, Timestamp::now(), |_| true).await.is_err());
     }
 
     #[sqlx::test]
@@ -711,12 +712,12 @@ db_tests! {
         let paris = site(&pool, "paris").await;
         let (cookie, admin) = login(&pool, "alice", Role::Administrator, GrantScope::Global).await;
         let mut inventory = inventory();
-        let now = Utc::now();
+        let now = Timestamp::now();
         inventory.silences.push(Silence {
             scope: SilenceScope::Hosts(vec!["2".into()]),
             checks: vec![Watch::Port { address: None, port: 5432 }],
-            starts_at: now + TimeDelta::hours(1),
-            ends_at: now + TimeDelta::hours(2),
+            starts_at: now + SignedDuration::from_hours(1),
+            ends_at: now + SignedDuration::from_hours(2),
             reason: "Database port work".into(),
             origin: origin("silence", "port work"),
             fidelity: Fidelity::Exact,
@@ -731,7 +732,7 @@ db_tests! {
                 month_day: None,
                 month_week: None,
                 months: EVERY_MONTH,
-                start_time: chrono::NaiveTime::from_hms_opt(3, 0, 0).unwrap(),
+                start_time: civil::time(3, 0, 0, 0),
                 duration_minutes: 60,
                 time_zone: Some("Europe/Paris".into()),
                 starts_on: None,
@@ -919,7 +920,7 @@ db_tests! {
             file("raid.ovl", include_str!("../../import/tests/fixtures/prtg/raid.ovl")),
             file("ha.ovl", include_str!("../../import/tests/fixtures/prtg/ha.ovl")),
         ]);
-        let inventory = monitorflow_import::prtg::Prtg.read(input, &Context::new(Utc::now())).await.unwrap();
+        let inventory = monitorflow_import::prtg::Prtg.read(input, &Context::new(Timestamp::now())).await.unwrap();
         let id = preview(&pool, paris, admin, &inventory).await;
         let (status, run) = call(&pool, "POST", &format!("/api/imports/{id}/confirm"), &cookie, None).await;
         assert_eq!(status, StatusCode::OK, "{run}");
@@ -1045,7 +1046,7 @@ db_tests! {
             fidelity: Fidelity::Exact,
         }];
         let existing = store::existing(&pool, &inventory, paris, |s| s == paris).await.unwrap();
-        let planned = import::plan(&inventory, paris, false, &existing, Utc::now());
+        let planned = import::plan(&inventory, paris, false, &existing, Timestamp::now());
         let channel = planned.items.iter().find(|i| i.kind == "channel").unwrap();
         assert!(!channel.present, "another customer's channel is not this site's");
         let id = store::create(&pool, "test", paris, "export.yaml", &planned.items, &planned.secrets, user)

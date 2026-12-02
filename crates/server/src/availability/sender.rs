@@ -7,8 +7,8 @@
 use std::future::Future;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
-use chrono_tz::Tz;
+use jiff::{tz::TimeZone, SignedDuration};
+use monitorflow_common::time::{time_zone, Timestamp};
 use serde_json::json;
 use sqlx::PgPool;
 use tokio::time::{interval, MissedTickBehavior};
@@ -26,9 +26,9 @@ use crate::notify::send::{email_with_attachments, Attachment};
 /// How often the schedules are looked at.
 pub const POLL: Duration = Duration::from_secs(60);
 /// How long a server holds a schedule while it sends.
-pub const CLAIM: TimeDelta = TimeDelta::minutes(10);
+pub const CLAIM: SignedDuration = SignedDuration::from_mins(10);
 /// How long after a failure it is tried again.
-pub const RETRY: TimeDelta = TimeDelta::minutes(15);
+pub const RETRY: SignedDuration = SignedDuration::from_mins(15);
 
 /// A schedule as the sender reads it.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -42,15 +42,15 @@ pub struct Stored {
     pub csv: bool,
     pub channel_id: Uuid,
     pub recipients: Vec<String>,
-    pub last_period_end: Option<DateTime<Utc>>,
+    pub last_period_end: Option<Timestamp>,
 }
 
 pub const SELECT: &str = "SELECT id, customer_id, frequency, time_zone, language, pdf, csv,
         channel_id, recipients, last_period_end FROM report_schedules";
 
 impl Stored {
-    pub fn zone(&self) -> Tz {
-        self.time_zone.parse().unwrap_or(Tz::UTC)
+    pub fn zone(&self) -> TimeZone {
+        time_zone(&self.time_zone).unwrap_or(TimeZone::UTC)
     }
 
     pub fn language(&self) -> Language {
@@ -64,7 +64,7 @@ impl Stored {
 
 /// A file's name: `availability-<customer>-<from>-<to>.<extension>`, with
 /// only letters, digits and dashes.
-pub fn file_name(report: &Report, zone: Tz, extension: &str) -> String {
+pub fn file_name(report: &Report, zone: &TimeZone, extension: &str) -> String {
     let mut name = String::from("availability");
     if let Some(customer) = &report.customer_name {
         name.push('-');
@@ -76,12 +76,12 @@ pub fn file_name(report: &Report, zone: Tz, extension: &str) -> String {
             }
         }));
     }
-    let day = |at: DateTime<Utc>| at.with_timezone(&zone).format("%Y-%m-%d").to_string();
+    let day = |at: Timestamp| at.in_zone(zone).strftime("%Y-%m-%d").to_string();
     format!("{name}-{}-{}.{extension}", day(report.from), day(report.to))
 }
 
 /// The subject and text of the email of `report`.
-pub fn message(report: &Report, zone: Tz, language: Language) -> (String, String) {
+pub fn message(report: &Report, zone: &TimeZone, language: Language) -> (String, String) {
     let title = language.pick("Availability report", "Rapport de disponibilité");
     let period = period_words(report.from, report.to, zone, language);
     let subject = match &report.customer_name {
@@ -117,7 +117,7 @@ pub async fn send(
     actor: (&str, &str),
 ) -> Result<Sent, String> {
     let outcome = make_and_send(pool, schedule, period).await;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let stored = match &outcome {
         Ok(sent) => {
             let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
@@ -200,12 +200,12 @@ async fn make_and_send(pool: &PgPool, schedule: &Stored, period: Span) -> Result
                 .into(),
         );
     }
-    let uptime_zone = schedule.pdf.then_some(zone);
+    let uptime_zone = schedule.pdf.then(|| zone.clone());
     let (report, uptime) = for_customer(
         &mut conn,
         schedule.customer_id,
         period,
-        Utc::now(),
+        Timestamp::now(),
         uptime_zone,
     )
     .await
@@ -214,25 +214,26 @@ async fn make_and_send(pool: &PgPool, schedule: &Stored, period: Span) -> Result
     let mut attachments = Vec::new();
     if schedule.pdf {
         let copy = report.clone();
+        let pdf_zone = zone.clone();
         let body = tokio::task::spawn_blocking(move || {
-            pdf::render(&copy, uptime.as_ref(), zone, language)
+            pdf::render(&copy, uptime.as_ref(), &pdf_zone, language)
         })
         .await
         .map_err(|e| format!("The PDF could not be made: {e}"))?;
         attachments.push(Attachment {
-            name: file_name(&report, zone, "pdf"),
+            name: file_name(&report, &zone, "pdf"),
             content_type: "application/pdf",
             body,
         });
     }
     if schedule.csv {
         attachments.push(Attachment {
-            name: file_name(&report, zone, "csv"),
+            name: file_name(&report, &zone, "csv"),
             content_type: "text/csv; charset=utf-8",
-            body: csv::render(&report, zone, language).into_bytes(),
+            body: csv::render(&report, &zone, language).into_bytes(),
         });
     }
-    let (subject, body) = message(&report, zone, language);
+    let (subject, body) = message(&report, &zone, language);
     email_with_attachments(&channel, &schedule.recipients, &subject, &body, attachments)
         .await
         .map_err(|e| e.message)?;
@@ -246,11 +247,7 @@ async fn make_and_send(pool: &PgPool, schedule: &Stored, period: Span) -> Result
 /// Takes `schedule`, as read, for one sending: not when another server
 /// holds it, nor when its last period moved since it was read, as another
 /// server has sent that period meanwhile.
-pub async fn claim(
-    pool: &PgPool,
-    schedule: &Stored,
-    now: DateTime<Utc>,
-) -> Result<bool, sqlx::Error> {
+pub async fn claim(pool: &PgPool, schedule: &Stored, now: Timestamp) -> Result<bool, sqlx::Error> {
     let claimed = sqlx::query(
         "UPDATE report_schedules SET claimed_until = $2
          WHERE id = $1 AND (claimed_until IS NULL OR claimed_until < $3)
@@ -267,7 +264,7 @@ pub async fn claim(
 }
 
 /// One look: sends what is due and not held by another server.
-pub async fn pass(pool: &PgPool, now: DateTime<Utc>) -> Result<usize, sqlx::Error> {
+pub async fn pass(pool: &PgPool, now: Timestamp) -> Result<usize, sqlx::Error> {
     // SQL-safe: interpolates only the constant SELECT.
     let schedules: Vec<Stored> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT} WHERE enabled AND (claimed_until IS NULL OR claimed_until < $1)
@@ -281,7 +278,7 @@ pub async fn pass(pool: &PgPool, now: DateTime<Utc>) -> Result<usize, sqlx::Erro
     for schedule in schedules {
         let Some(period) = due(
             schedule.frequency(),
-            schedule.zone(),
+            &schedule.zone(),
             schedule.last_period_end,
             now,
         ) else {
@@ -318,7 +315,7 @@ pub async fn run(pool: PgPool, poll: Duration, stop: impl Future<Output = ()>) {
             _ = &mut stop => return,
             _ = tick.tick() => {}
         }
-        if let Err(error) = pass(&pool, Utc::now()).await {
+        if let Err(error) = pass(&pool, Timestamp::now()).await {
             tracing::warn!(%error, "could not read the report schedules; will retry");
         }
     }
@@ -330,8 +327,8 @@ mod tests {
     use crate::availability::data::Data;
     use crate::availability::report::build;
 
-    fn at(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+    fn at(text: &str) -> Timestamp {
+        text.parse().unwrap()
     }
 
     #[test]
@@ -339,12 +336,12 @@ mod tests {
         let period = (at("2026-09-30T22:00:00Z"), at("2026-10-31T23:00:00Z"));
         let mut report = build(&Data::default(), period, at("2026-11-01T05:00:00Z"));
         report.customer_name = Some("Acme & Co".into());
-        let paris = chrono_tz::Europe::Paris;
+        let paris = monitorflow_common::time::time_zone("Europe/Paris").unwrap();
         assert_eq!(
-            file_name(&report, paris, "pdf"),
+            file_name(&report, &paris, "pdf"),
             "availability-acme---co-2026-10-01-2026-11-01.pdf"
         );
-        let (subject, body) = message(&report, paris, Language::Fr);
+        let (subject, body) = message(&report, &paris, Language::Fr);
         assert_eq!(subject, "Rapport de disponibilité, Acme & Co, octobre 2026");
         assert!(body.contains("Il n’y a eu aucune panne."), "{body}");
         assert!(body.ends_with("Le rapport complet est en pièce jointe.\n"));

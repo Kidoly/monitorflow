@@ -4,7 +4,7 @@
 //! the owner promotes a release, signed by the release key like
 //! `SHA256SUMS` and published next to it.
 
-use chrono::NaiveDate;
+use jiff::civil;
 use serde::{Deserialize, Serialize};
 
 use super::{download, fetch, release_base, Candidate, UpdateError};
@@ -34,14 +34,14 @@ pub enum Channel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Promotion {
     pub version: Version,
-    pub promoted: NaiveDate,
+    pub promoted: civil::Date,
 }
 
 #[derive(Deserialize)]
 struct PromotionFile {
     channel: String,
     version: String,
-    promoted: NaiveDate,
+    promoted: civil::Date,
 }
 
 /// Checks `bytes` against `signature` with any of `keys`, then reads it.

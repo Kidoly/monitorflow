@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
+use monitorflow_common::time::Timestamp;
 use monitorflow_import::prtg::api::{self, Fetch};
 use monitorflow_import::prtg::mapping::inventory;
 use monitorflow_import::prtg::tree::Kind;
@@ -241,9 +241,9 @@ async fn a_real_prtg_read_gently() {
         }
     }
     let fetch = Arc::new(Open(live.clone(), sensor_ids, all_devices, devices));
-    let tree = api::read(fetch, Utc::now()).await.unwrap();
+    let tree = api::read(fetch, Timestamp::now()).await.unwrap();
     let elapsed = started.elapsed();
-    let inventory = inventory(&tree, Utc::now());
+    let inventory = inventory(&tree, Timestamp::now());
     let sample = live.sample.lock().unwrap().clone().unwrap();
 
     let objects: Vec<Value> = tree

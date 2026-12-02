@@ -212,7 +212,7 @@ pub async fn archive_key(
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use monitorflow_common::time::Timestamp;
     use uuid::Uuid;
 
     use super::*;
@@ -237,7 +237,7 @@ mod tests {
             sync_interval_s: None,
             auto_snapshot: true,
             mode: Default::default(),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             deleting_at: None,
             delete_error: None,
         }

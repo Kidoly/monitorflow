@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use monitorflow_common::time::Timestamp;
 use monitorflow_sensors::virt::{Alarms, Cluster, Datastore, Host, Status, Vm};
 
 use crate::xml::Element;
@@ -96,9 +97,9 @@ fn snapshots(trees: &Element, out: &mut Vec<i64>) {
     {
         if let Some(time) = tree
             .text_of("createTime")
-            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+            .and_then(|t| t.parse::<Timestamp>().ok())
         {
-            out.push(time.timestamp_millis());
+            out.push(time.as_millisecond());
         }
         snapshots(tree, out);
     }

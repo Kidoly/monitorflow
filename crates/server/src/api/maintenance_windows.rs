@@ -10,8 +10,8 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
-use chrono_tz::Tz;
+use jiff::civil;
+use monitorflow_common::time::{time_zone, zone_name, Date, Time, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -100,10 +100,10 @@ pub struct WindowRequest {
     /// The first local date a window may start on; today in the zone when
     /// absent.
     #[serde(default)]
-    pub starts_on: Option<NaiveDate>,
+    pub starts_on: Option<civil::Date>,
     /// The last one; absent or `null` for no end.
     #[serde(default)]
-    pub ends_on: Option<NaiveDate>,
+    pub ends_on: Option<civil::Date>,
     /// Why, for others: 1 to 200 characters, trimmed.
     pub reason: String,
 }
@@ -124,8 +124,8 @@ pub struct ServerRef {
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = MaintenanceOccurrence)]
 pub struct Occurrence {
-    pub starts_at: DateTime<Utc>,
-    pub ends_at: DateTime<Utc>,
+    pub starts_at: Timestamp,
+    pub ends_at: Timestamp,
 }
 
 /// One maintenance window.
@@ -157,18 +157,18 @@ pub struct WindowView {
     pub start_time: String,
     pub duration_minutes: u32,
     pub time_zone: String,
-    pub starts_on: NaiveDate,
-    pub ends_on: Option<NaiveDate>,
+    pub starts_on: civil::Date,
+    pub ends_on: Option<civil::Date>,
     pub reason: String,
     /// When the one running now ends; `null` when none runs.
-    pub active_until: Option<DateTime<Utc>>,
+    pub active_until: Option<Timestamp>,
     /// The running window, if any, then the next ones: three in all, fewer
     /// when the rule ends.
     pub next: Vec<Occurrence>,
     /// `null` once the user is deleted.
     pub created_by_username: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
     /// Whether this user may change or remove it.
     pub can_change: bool,
 }
@@ -191,16 +191,16 @@ struct Valid {
 }
 
 /// The rule of `request`, or why not, as a sentence for the form.
-fn rule(request: &WindowRequest, now: DateTime<Utc>) -> Result<Schedule, String> {
+fn rule(request: &WindowRequest, now: Timestamp) -> Result<Schedule, String> {
     let repeat = Repeat::parse(&request.repeat)
         .ok_or_else(|| "Repeat daily, weekly or monthly.".to_owned())?;
-    let time_zone: Tz = request.time_zone.parse().map_err(|_| {
+    let time_zone = time_zone(&request.time_zone).ok_or_else(|| {
         format!(
             "{} is not a time zone, like Europe/Paris.",
             request.time_zone
         )
     })?;
-    let start_time = NaiveTime::parse_from_str(&request.start_time, "%H:%M")
+    let start_time = civil::Time::strptime("%H:%M", &request.start_time)
         .map_err(|_| "Give the start as a time such as 02:00.".to_owned())?;
     let mut weekdays = 0u8;
     for day in &request.weekdays {
@@ -217,6 +217,9 @@ fn rule(request: &WindowRequest, now: DateTime<Utc>) -> Result<Schedule, String>
         }
         months |= 1 << (month - 1);
     }
+    let starts_on = request
+        .starts_on
+        .unwrap_or_else(|| now.in_zone(&time_zone).date());
     let schedule = Schedule {
         repeat,
         every: request.every,
@@ -227,9 +230,7 @@ fn rule(request: &WindowRequest, now: DateTime<Utc>) -> Result<Schedule, String>
         start_time,
         duration_minutes: request.duration_minutes,
         time_zone,
-        starts_on: request
-            .starts_on
-            .unwrap_or_else(|| now.with_timezone(&time_zone).date_naive()),
+        starts_on,
         ends_on: request.ends_on,
     };
     schedule.validate()?;
@@ -248,7 +249,7 @@ async fn validate(
         .fetch_optional(&state.pool)
         .await?;
     authorize(user, site, true)?;
-    let schedule = rule(request, Utc::now()).map_err(ApiError::Invalid)?;
+    let schedule = rule(request, Timestamp::now()).map_err(ApiError::Invalid)?;
     let reason = request.reason.trim();
     if reason.is_empty() || reason.chars().count() > MAX_REASON {
         return Err(ApiError::Invalid(format!(
@@ -299,15 +300,9 @@ async fn view(
     db: &mut PgConnection,
     user: &CurrentUser,
     window: Stored,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<WindowView, ApiError> {
-    type Extra = (
-        String,
-        Uuid,
-        Option<String>,
-        DateTime<Utc>,
-        Option<DateTime<Utc>>,
-    );
+    type Extra = (String, Uuid, Option<String>, Timestamp, Option<Timestamp>);
     let (site_name, customer_id, created_by, created_at, active_until): Extra = sqlx::query_as(
         "SELECT si.name, si.customer_id, u.username, w.created_at,
                 (SELECT max(coalesce(x.ended_at, x.ends_at)) FROM silences x
@@ -357,11 +352,11 @@ async fn view(
         months: bits(window.months, 12)
             .filter_map(|i| u8::try_from(i + 1).ok())
             .collect(),
-        start_time: window.start_time.format("%H:%M").to_string(),
+        start_time: window.start_time.strftime("%H:%M").to_string(),
         duration_minutes: u32::try_from(window.duration_minutes).unwrap_or(0),
         time_zone: window.time_zone.clone(),
-        starts_on: window.starts_on,
-        ends_on: window.ends_on,
+        starts_on: window.starts_on.to_jiff(),
+        ends_on: window.ends_on.map(Date::to_jiff),
         reason: window.reason.clone(),
         active_until,
         next: next
@@ -427,7 +422,7 @@ pub async fn list(
     .bind(server)
     .fetch_all(&mut *conn)
     .await?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut windows = Vec::with_capacity(stored.len());
     for window in stored {
         windows.push(view(&mut conn, &user, window, now).await?);
@@ -454,11 +449,11 @@ async fn store(db: &mut PgConnection, id: Uuid, valid: &Valid) -> Result<(), sql
     .bind(s.month_day.map(i16::from))
     .bind(s.month_week.map(i16::from))
     .bind(i16::try_from(s.months).unwrap_or(0xfff))
-    .bind(s.start_time)
+    .bind(Time::from(s.start_time))
     .bind(i32::try_from(s.duration_minutes).unwrap_or(1))
-    .bind(s.time_zone.name())
-    .bind(s.starts_on)
-    .bind(s.ends_on)
+    .bind(zone_name(&s.time_zone))
+    .bind(Date::from(s.starts_on))
+    .bind(s.ends_on.map(Date::from))
     .bind(&valid.reason)
     .bind(valid.servers.is_empty())
     .execute(&mut *db)
@@ -491,9 +486,9 @@ fn audited(valid: &Valid, site: Uuid) -> serde_json::Value {
         "month_day": s.month_day,
         "month_week": s.month_week,
         "months": s.months,
-        "start_time": s.start_time.format("%H:%M").to_string(),
+        "start_time": s.start_time.strftime("%H:%M").to_string(),
         "duration_minutes": s.duration_minutes,
-        "time_zone": s.time_zone.name(),
+        "time_zone": zone_name(&s.time_zone),
         "starts_on": s.starts_on,
         "ends_on": s.ends_on,
         "reason": valid.reason,
@@ -533,7 +528,7 @@ pub async fn create(
          VALUES ($1, 'weekly', '00:00', 1, 'UTC', $2, $3, $4, 1, NULL, NULL) RETURNING id",
     )
     .bind(request.site_id)
-    .bind(valid.schedule.starts_on)
+    .bind(Date::from(valid.schedule.starts_on))
     .bind(&valid.reason)
     .bind(user.id)
     .fetch_one(&mut *tx)
@@ -547,7 +542,7 @@ pub async fn create(
         audited(&valid, request.site_id),
     )
     .await?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let stored = write::load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
     write::write(&mut tx, &stored, now).await?;
     let view = view(&mut tx, &user, stored, now).await?;
@@ -580,7 +575,7 @@ pub async fn update(
     drop(conn);
     authorize(&user, Some(before.site_id), true)?;
     let valid = validate(&state, &user, &request).await?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut tx = state.pool.begin().await?;
     write::stop(&mut tx, before.id, now).await?;
     sqlx::query("UPDATE maintenance_windows SET site_id = $2 WHERE id = $1")
@@ -616,7 +611,7 @@ pub async fn remove(
     let mut tx = state.pool.begin().await?;
     let window = visible(&mut tx, &user, &id).await?;
     authorize(&user, Some(window.site_id), true)?;
-    write::stop(&mut tx, window.id, Utc::now()).await?;
+    write::stop(&mut tx, window.id, Timestamp::now()).await?;
     sqlx::query(
         "UPDATE maintenance_windows SET removed_at = now(), removed_by = $2
          WHERE id = $1 AND removed_at IS NULL",
@@ -661,10 +656,8 @@ mod tests {
         }
     }
 
-    fn at(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text)
-            .unwrap()
-            .with_timezone(&Utc)
+    fn at(text: &str) -> Timestamp {
+        text.parse::<Timestamp>().unwrap()
     }
 
     #[test]
@@ -673,7 +666,7 @@ mod tests {
         let rule = rule(&request(), at("2026-11-18T23:30:00Z")).unwrap();
         assert_eq!(rule.weekdays, 0b100_0001);
         assert_eq!(rule.months, EVERY_MONTH);
-        assert_eq!(rule.starts_on, "2026-11-19".parse::<NaiveDate>().unwrap());
+        assert_eq!(rule.starts_on, "2026-11-19".parse::<civil::Date>().unwrap());
         let monthly = WindowRequest {
             repeat: "monthly".into(),
             weekdays: vec!["tuesday".into()],

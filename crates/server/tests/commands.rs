@@ -7,7 +7,6 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Utc;
 use monitorflow_common::command;
 use monitorflow_common::config::TlsPaths;
 use monitorflow_common::proto::v1::agent_service_client::AgentServiceClient;
@@ -15,6 +14,7 @@ use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::{
     Command, CommandResult, CommandStatus, Envelope, Hello, Package, PackageReport,
 };
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{self, Identity, PeerRole};
 use monitorflow_common::PROTOCOL_VERSION;
 use monitorflow_server::ca::{CaOptions, CertificateAuthority};
@@ -456,7 +456,7 @@ db_tests! {
         // sees when the agent leaves between the registry check and the send.
         let registry = Registry::default();
         let (outbound, _) = mpsc::channel(1);
-        let now = Utc::now();
+        let now = Timestamp::now();
         let _registration = registry
             .register(
                 PeerInfo {
@@ -520,7 +520,7 @@ db_tests! {
         assert_eq!(cmd.command_id, first.id.to_string());
         assert_eq!((cmd.agent_id.as_str(), cmd.kind.as_str()), ("web-01", command::APPLY_UPDATES));
         assert_eq!(cmd.payload, b"first");
-        assert_eq!(cmd.expires_at_unix_ms, first.expires_at.timestamp_millis());
+        assert_eq!(cmd.expires_at_unix_ms, first.expires_at.as_millisecond());
         assert_eq!(command::verify(&cmd, &[h.signer_cert()]), Ok(()));
         assert_eq!(state(&store, first.id).await, State::Sent);
 

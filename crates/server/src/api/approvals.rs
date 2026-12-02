@@ -10,7 +10,7 @@
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -73,9 +73,9 @@ struct Row {
     reason: String,
     commands_run: i64,
     max_commands: i32,
-    opened_at: DateTime<Utc>,
-    proposed_at: DateTime<Utc>,
-    deadline: DateTime<Utc>,
+    opened_at: Timestamp,
+    proposed_at: Timestamp,
+    deadline: Timestamp,
     cluster: Option<String>,
     node: Option<String>,
     vmid: Option<i32>,
@@ -123,12 +123,12 @@ pub struct PendingView {
     pub commands_run: i64,
     pub max_commands: i32,
     /// When the remediation incident opened.
-    pub opened_at: DateTime<Utc>,
+    pub opened_at: Timestamp,
     /// When the AI proposed this command.
-    pub proposed_at: DateTime<Utc>,
+    pub proposed_at: Timestamp,
     /// `opened_at + max_duration_s`: the incident escalates then, and a
     /// decision after it is 409.
-    pub deadline: DateTime<Utc>,
+    pub deadline: Timestamp,
     /// Whether the user may approve this command as proposed, and reject
     /// it. UX hints: the decision routes check again.
     pub can_approve: bool,

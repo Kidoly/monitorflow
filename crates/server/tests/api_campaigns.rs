@@ -5,7 +5,7 @@
 mod api_support;
 
 use axum::http::StatusCode;
-use chrono::Utc;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::{ApiSettings, ApiState, Role};
 use monitorflow_server::campaign::{Runner, Step};
@@ -171,7 +171,7 @@ db_tests! {
             .execute(&pool)
             .await
             .unwrap();
-        Runner::new(pool.clone()).advance(id, Utc::now()).await.unwrap();
+        Runner::new(pool.clone()).advance(id, Timestamp::now()).await.unwrap();
         let (status, detail) = h.send("GET", &format!("/api/campaigns/{id}"), &admin, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(detail["state"], "running");
@@ -336,7 +336,7 @@ db_tests! {
         // The refused DELETE's rollback may still hold the row a moment:
         // the runner skips it then, as it would until its next tick.
         for _ in 0..50 {
-            let step = Runner::new(pool.clone()).advance(uuid, Utc::now()).await.unwrap();
+            let step = Runner::new(pool.clone()).advance(uuid, Timestamp::now()).await.unwrap();
             if step != Step::Idle {
                 break;
             }
@@ -459,9 +459,9 @@ db_tests! {
         let (status, refused) = h.send("POST", &relaunch, &admin, Some(json!({}))).await;
         assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("cannot relaunch a campaign that is draft")));
         h.send("POST", &format!("{detail}/start"), &admin, None).await;
-        runner.advance(uuid, Utc::now()).await.unwrap();
+        runner.advance(uuid, Timestamp::now()).await.unwrap();
         end_commands().await;
-        runner.advance(uuid, Utc::now()).await.unwrap();
+        runner.advance(uuid, Timestamp::now()).await.unwrap();
         let (_, failed) = h.send("GET", &detail, &admin, None).await;
         assert_eq!(failed["state"], "failed");
         assert_eq!(failed["previous_runs"], 0);
@@ -513,14 +513,14 @@ db_tests! {
 
         // Completed: no server failed; all of them run again.
         h.send("POST", &format!("{detail}/start"), &admin, None).await;
-        runner.advance(uuid, Utc::now()).await.unwrap();
+        runner.advance(uuid, Timestamp::now()).await.unwrap();
         sqlx::query("UPDATE commands SET state = 'succeeded', sent_at = now(), finished_at = now()
                      WHERE campaign_id = $1 AND state = 'queued'")
             .bind(uuid)
             .execute(&pool)
             .await
             .unwrap();
-        runner.advance(uuid, Utc::now()).await.unwrap();
+        runner.advance(uuid, Timestamp::now()).await.unwrap();
         let (status, refused) = h.send("POST", &relaunch, &admin, Some(json!({"servers": "failed"}))).await;
         assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("no server of the campaign failed in its last run")));
         let (status, view) = h.send("POST", &relaunch, &admin, Some(json!({}))).await;

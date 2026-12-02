@@ -16,6 +16,7 @@ use monitorflow_common::proto::v1::{
     Envelope, Heartbeat, Hello, LogBatch, LogEntry, ProbeConfigAck, ProbeResults, ProbeTestResult,
     RelayMirrors, Sample, SampleBatch, SensorConfigAck, ServedMirror,
 };
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{self, Identity, PeerIdentity, PeerRole};
 use monitorflow_common::via::Via;
 use monitorflow_common::PROTOCOL_VERSION;
@@ -683,7 +684,7 @@ impl Storage {
 }
 
 fn samples(entries: &[(&str, &[(&str, &str)])]) -> Payload {
-    let now = chrono::Utc::now().timestamp_millis();
+    let now = Timestamp::now().as_millisecond();
     Payload::Samples(SampleBatch {
         samples: entries
             .iter()
@@ -797,7 +798,7 @@ async fn log_lines_are_written_with_the_identity_of_the_stream() {
         .open(&h.ca.client("agent-1", 10), hello("agent-1"))
         .await
         .unwrap();
-    let now = chrono::Utc::now().timestamp_millis();
+    let now = Timestamp::now().as_millisecond();
     let line = |message: &str, source: &str| LogEntry {
         timestamp_unix_ms: now,
         message: message.into(),
@@ -893,7 +894,7 @@ struct ServerRow {
     os_family: String,
     os_version: Option<String>,
     agent_version: Option<String>,
-    last_seen_at: Option<chrono::DateTime<chrono::Utc>>,
+    last_seen_at: Option<Timestamp>,
 }
 
 async fn server_row(pool: &PgPool, peer_id: &str) -> Option<ServerRow> {
@@ -1164,7 +1165,7 @@ db_tests! {
                 .await
                 .unwrap();
         };
-        let old = chrono::DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z").unwrap();
+        let old = "2020-01-01T00:00:00Z".parse::<Timestamp>().unwrap();
 
         // An hour between writes: heartbeats do not touch the row.
         let h = db_harness(&pool, settings()).await;
@@ -1175,7 +1176,7 @@ db_tests! {
         }
         h.wait_until("heartbeats", |r| r.get(PeerRole::Agent, "agent-1").unwrap().last_sequence == 11).await;
         tokio::time::sleep(Duration::from_millis(200)).await;
-        assert_eq!(server_row(&pool, "agent-1").await.unwrap().last_seen_at, Some(old.into()));
+        assert_eq!(server_row(&pool, "agent-1").await.unwrap().last_seen_at, Some(old));
 
         // No minimum interval: the next heartbeat writes it.
         let h = db_harness(&pool, StreamSettings { last_seen_interval: Duration::ZERO, ..settings() }).await;
@@ -1183,7 +1184,7 @@ db_tests! {
         set_old().await;
         peer.send(2, heartbeat()).await;
         let deadline = tokio::time::Instant::now() + TIMEOUT;
-        while server_row(&pool, "agent-2").await.unwrap().last_seen_at == Some(old.into()) {
+        while server_row(&pool, "agent-2").await.unwrap().last_seen_at == Some(old) {
             assert!(tokio::time::Instant::now() < deadline, "last_seen_at never updated");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -1474,7 +1475,7 @@ db_tests! {
         })
         .await;
         let agent = h.open(&h.ca.client("agent-1", 10), hello("agent-1")).await.unwrap();
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = Timestamp::now().as_millisecond();
         let disk = |ts: i64, value: f64| {
             Payload::Samples(SampleBatch {
                 samples: vec![Sample {
@@ -1543,7 +1544,7 @@ db_tests! {
         .await;
         let agent = h.open(&h.ca.client("web-01", 10), hello("web-01")).await.unwrap();
         let relay = h.open(&h.ca.relay("web-01", 11), hello("web-01")).await.unwrap();
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = Timestamp::now().as_millisecond();
         let disk = |ts: i64, value: f64| {
             Payload::Samples(SampleBatch {
                 samples: vec![Sample {
@@ -1674,7 +1675,7 @@ db_tests! {
         relay_peer
             .send(2, Payload::ProbeConfigAck(ProbeConfigAck { revision: config.revision, errors: vec![] }))
             .await;
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = Timestamp::now().as_millisecond();
         let down = |device: &str| DeviceSamples {
             device: device.into(),
             samples: vec![Sample {

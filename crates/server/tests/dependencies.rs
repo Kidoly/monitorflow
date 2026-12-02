@@ -5,7 +5,8 @@
 
 use std::collections::HashSet;
 
-use chrono::Utc;
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use monitorflow_server::dependencies::holds::Hold;
 use monitorflow_server::dependencies::store::{self, Streams};
@@ -187,7 +188,7 @@ db_tests! {
         let Some(Hold::Settling { until }) = now.of(&Node::Server(web)) else {
             panic!("{:?}", now.of(&Node::Server(web)));
         };
-        assert!(*until > Utc::now() && *until < Utc::now() + chrono::TimeDelta::seconds(70));
+        assert!(*until > Timestamp::now() && *until < Timestamp::now() + SignedDuration::from_secs(70));
         assert!(now.heard(&Node::Server(web)).is_some());
     }
 

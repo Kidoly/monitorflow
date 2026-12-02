@@ -15,7 +15,8 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Duration, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -29,7 +30,7 @@ use super::{ApiError, ApiState};
 use crate::flows::query::{self, FlowView, DIMENSIONS};
 
 /// Longest period one request reads: what is kept.
-const MAX_PERIOD: Duration = Duration::days(31);
+const MAX_PERIOD: SignedDuration = SignedDuration::from_hours(31 * 24);
 /// Keys per dimension, by default and at most.
 const DEFAULT_LIMIT: usize = 10;
 const MAX_LIMIT: usize = 50;
@@ -46,10 +47,10 @@ pub struct ExporterView {
     /// The address flows are taken from: `source_address`, else the
     /// device's.
     pub address: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
     /// The start of the newest window received; absent before the first.
-    pub last_flow_at: Option<DateTime<Utc>>,
+    pub last_flow_at: Option<Timestamp>,
 }
 
 /// Receive a device's flows.
@@ -72,9 +73,9 @@ pub struct ExporterRequest {
 #[into_params(parameter_in = Query)]
 pub struct FlowParams {
     /// Start, RFC 3339; default an hour before `to`.
-    pub from: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
     /// End, RFC 3339; default now. At most 31 days after `from`.
-    pub to: Option<DateTime<Utc>>,
+    pub to: Option<Timestamp>,
     /// Only the traffic this IP address sent or received.
     pub address: Option<String>,
     /// The dimension of the chart: `src` (default), `dst`, `app`,
@@ -101,8 +102,8 @@ async fn load_view(db: &mut PgConnection, id: Uuid) -> Result<Option<ExporterVie
         Option<String>,
         Option<String>,
         Option<String>,
-        DateTime<Utc>,
-        DateTime<Utc>,
+        Timestamp,
+        Timestamp,
     )> = sqlx::query_as(
         "SELECT f.probe, f.probe_relay_id, r.name, f.source_address,
                 coalesce(f.source_address, s.address), f.created_at, f.updated_at
@@ -117,7 +118,7 @@ async fn load_view(db: &mut PgConnection, id: Uuid) -> Result<Option<ExporterVie
     else {
         return Ok(None);
     };
-    let last_flow_at: Option<DateTime<Utc>> = sqlx::query_scalar(
+    let last_flow_at: Option<Timestamp> = sqlx::query_scalar(
         "SELECT max(at) FROM flow_tops WHERE server_id = $1 AND dimension = 'total'
            AND at > now() - interval '31 days'",
     )
@@ -252,10 +253,13 @@ pub async fn delete_exporter(
 pub fn request(
     device: Uuid,
     params: FlowParams,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<query::Request, ApiError> {
-    let to = params.to.unwrap_or(now).min(now + Duration::minutes(5));
-    let from = params.from.unwrap_or(to - Duration::hours(1));
+    let to = params
+        .to
+        .unwrap_or(now)
+        .min(now + SignedDuration::from_mins(5));
+    let from = params.from.unwrap_or(to - SignedDuration::from_hours(1));
     if from >= to {
         return Err(ApiError::Invalid("`from` must be before `to`".into()));
     }
@@ -307,7 +311,7 @@ pub async fn flows(
     let params = params
         .map(|Query(p)| p)
         .map_err(|rejection| ApiError::Invalid(rejection.body_text()))?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let request = request(id, params, now)?;
     let (peer, site): (String, String) = {
         let mut conn = state.pool.acquire().await?;
@@ -338,7 +342,7 @@ async fn interface_names(state: &ApiState, peer: String, site: String) -> HashMa
     );
     let params: Vec<(&str, String)> = [
         ("query", format!("last_over_time({selector}[1d])")),
-        ("time", Utc::now().timestamp().to_string()),
+        ("time", Timestamp::now().as_second().to_string()),
     ]
     .into_iter()
     .chain(target.extra_labels())
@@ -375,10 +379,10 @@ mod tests {
 
     #[test]
     fn requests_are_checked() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let id = Uuid::nil();
         let r = request(id, FlowParams::default(), now).unwrap();
-        assert_eq!((r.to - r.from).num_hours(), 1);
+        assert_eq!((r.to - r.from).as_hours(), 1);
         assert_eq!((r.by.as_str(), r.limit, r.address), ("src", 10, None));
         let r = request(
             id,
@@ -405,12 +409,12 @@ mod tests {
             ..Default::default()
         }));
         assert!(bad(FlowParams {
-            from: Some(now - Duration::days(40)),
+            from: Some(now - SignedDuration::from_hours(40 * 24)),
             ..Default::default()
         }));
         assert!(bad(FlowParams {
             from: Some(now),
-            to: Some(now - Duration::hours(1)),
+            to: Some(now - SignedDuration::from_hours(1)),
             ..Default::default()
         }));
         assert!(valid_source("router-1.example.net"));

@@ -10,7 +10,7 @@
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use std::time::SystemTime;
 
@@ -51,7 +51,7 @@ pub struct RevokeRequest {
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Revoked {
     /// When it was removed.
-    pub revoked_at: DateTime<Utc>,
+    pub revoked_at: Timestamp,
     /// Recorded in the revocation list.
     pub reason: RevocationReason,
     /// Certificates put in the CRL, lowercase hexadecimal.
@@ -117,7 +117,7 @@ async fn revoke(
 
     let mut tx = state.pool.begin().await?;
     // SQL-safe: `table` is one of two constants, never input.
-    let revoked_at: DateTime<Utc> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+    let revoked_at: Timestamp = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "UPDATE {table} SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL
          RETURNING revoked_at"
     )))
@@ -210,7 +210,7 @@ pub(super) async fn revoke_certificates(
     peer_id: &str,
     reason: RevocationReason,
 ) -> Result<Vec<(Serial, SystemTime)>, sqlx::Error> {
-    let rows: Vec<(Vec<u8>, DateTime<Utc>)> = sqlx::query_as(
+    let rows: Vec<(Vec<u8>, Timestamp)> = sqlx::query_as(
         "UPDATE certificates SET revoked_at = now(), revocation_reason = $3
          WHERE peer_role = $1 AND peer_id = $2 AND revoked_at IS NULL AND not_after > now()
          RETURNING serial, not_after",
@@ -237,7 +237,7 @@ async fn revoke_issued_through(
     peer_id: &str,
     reason: RevocationReason,
 ) -> Result<Vec<(Serial, String, String, SystemTime)>, sqlx::Error> {
-    let rows: Vec<(Vec<u8>, String, String, DateTime<Utc>)> = sqlx::query_as(
+    let rows: Vec<(Vec<u8>, String, String, Timestamp)> = sqlx::query_as(
         "WITH RECURSIVE tainted (serial) AS (
              SELECT serial FROM certificates
              WHERE relay_path @> ARRAY[$1::text]

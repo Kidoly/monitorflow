@@ -1,9 +1,9 @@
 //! The `major_upgrade` part of package reports (ADR-0182): the latest one
 //! per server in `server_major_upgrades`, bounded, as the API returns it.
 
-use chrono::{DateTime, TimeZone, Utc};
 use monitorflow_common::major_upgrade::Phase;
 use monitorflow_common::proto::v1::{MajorUpgradeProgress, MajorUpgradeReport, UpgradeCheck};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use sqlx::PgExecutor;
 use uuid::Uuid;
@@ -92,15 +92,15 @@ pub struct Progress {
     /// `done` means leapp found no inhibitor; the release did not change.
     #[serde(default)]
     pub preupgrade_only: bool,
-    pub started_at: Option<DateTime<Utc>>,
-    pub updated_at: Option<DateTime<Utc>>,
+    pub started_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
 }
 
 impl Progress {
     fn from_proto(p: &MajorUpgradeProgress) -> Self {
         let at = |ms: i64| {
             (ms > 0)
-                .then(|| Utc.timestamp_millis_opt(ms).single())
+                .then(|| Timestamp::from_millisecond(ms).ok())
                 .flatten()
         };
         Self {

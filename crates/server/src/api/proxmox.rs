@@ -8,7 +8,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgPool;
@@ -96,10 +96,10 @@ pub struct Mapping {
     /// Who mapped it by hand; `null` when discovery did, or the account is
     /// gone.
     pub updated_by: Option<Uuid>,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
     /// When Proxmox last answered whether it can snapshot the guest;
     /// null until it did.
-    pub checked_at: Option<DateTime<Utc>>,
+    pub checked_at: Option<Timestamp>,
     /// Why Proxmox refuses snapshots of the guest, if it does.
     pub cannot_snapshot: Option<String>,
     /// What a snapshot of the guest does not hold, like a bind mount.

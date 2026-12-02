@@ -3,7 +3,7 @@
 //! updater applies it: the server asks with [`RetentionRequest`], and the
 //! updater reports what `.env` says in `status.json`.
 
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::backup::check_request;
@@ -23,7 +23,7 @@ pub struct RetentionRequest {
     pub metrics_days: Option<u32>,
     pub logs_days: Option<u32>,
     pub requested_by: String,
-    pub requested_at: DateTime<Utc>,
+    pub requested_at: Timestamp,
 }
 
 impl RetentionRequest {
@@ -79,7 +79,7 @@ mod tests {
             metrics_days: days,
             logs_days: None,
             requested_by: "alice".into(),
-            requested_at: Utc::now(),
+            requested_at: Timestamp::now(),
         })
         .unwrap()
     }

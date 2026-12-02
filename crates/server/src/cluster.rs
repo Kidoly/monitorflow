@@ -23,7 +23,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use sqlx::postgres::PgListener;
 use sqlx::PgPool;
@@ -92,7 +92,7 @@ pub struct Links {
 /// A stream as written to `peer_streams`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Stream {
-    connected_at: DateTime<Utc>,
+    connected_at: Timestamp,
     via_relay: Option<String>,
     agent_version: String,
     hostname: String,
@@ -100,7 +100,7 @@ struct Stream {
 
 type StreamKey = (PeerRole, String);
 /// serial, peer_role, peer_id, revocation_reason, not_after of `certificates`.
-type RevokedRow = (Vec<u8>, String, String, Option<String>, DateTime<Utc>);
+type RevokedRow = (Vec<u8>, String, String, Option<String>, Timestamp);
 
 /// Handle to this instance; clones share it.
 #[derive(Clone)]
@@ -209,7 +209,7 @@ impl Cluster {
             self.insert().await?;
             lock(&self.inner.written).clear();
         }
-        let gap: Option<DateTime<Utc>> = sqlx::query_scalar(GAP)
+        let gap: Option<Timestamp> = sqlx::query_scalar(GAP)
             .bind(self.inner.settings.dead_after.as_secs_f64())
             .fetch_optional(pool)
             .await?;
@@ -372,11 +372,11 @@ impl Cluster {
         type Line = (
             String,
             String,
-            DateTime<Utc>,
+            Timestamp,
             Option<String>,
             String,
             String,
-            Option<DateTime<Utc>>,
+            Option<Timestamp>,
         );
         let lines: Vec<Line> = sqlx::query_as(
             "SELECT p.peer_role, p.peer_id, p.connected_at, p.via_relay, p.agent_version,

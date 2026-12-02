@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_probe::ProbeFactory;
 use monitorflow_sensors::Sensor;
 use serde::{Deserialize, Serialize};
@@ -267,10 +267,10 @@ pub struct View {
     /// Google Cloud: the project; `null` otherwise.
     pub project: Option<String>,
     pub secret_set: bool,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
 }
 
-type Stored = (String, Value, String, DateTime<Utc>);
+type Stored = (String, Value, String, Timestamp);
 
 const SELECT: &str = "SELECT provider, settings, secret, updated_at
                       FROM cloud_credentials WHERE server_id = $1";

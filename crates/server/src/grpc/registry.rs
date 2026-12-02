@@ -11,9 +11,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::Envelope;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use tokio::sync::{mpsc, oneshot};
 
@@ -78,8 +78,8 @@ pub struct PeerInfo {
     pub cert_serial: Option<Serial>,
     pub agent_version: String,
     pub hostname: String,
-    pub connected_at: DateTime<Utc>,
-    pub last_seen: DateTime<Utc>,
+    pub connected_at: Timestamp,
+    pub last_seen: Timestamp,
     pub last_sequence: u64,
     pub counters: Counters,
     /// Revision of the last sensor configuration sent on this connection;
@@ -360,7 +360,7 @@ mod tests {
     use super::*;
 
     fn info(id: &str) -> PeerInfo {
-        let now = Utc::now();
+        let now = Timestamp::now();
         PeerInfo {
             id: id.into(),
             role: PeerRole::Agent,

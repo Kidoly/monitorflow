@@ -20,8 +20,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::config::TlsPaths;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{Fingerprint, Identity};
 use serde::Serialize;
 use serde_json::json;
@@ -68,9 +68,9 @@ pub struct PeerState {
     /// The host name of a server, the name of a relay.
     pub name: String,
     /// `null` when never seen.
-    pub last_seen_at: Option<DateTime<Utc>>,
+    pub last_seen_at: Option<Timestamp>,
     /// When its certificate expires: it stops counting then.
-    pub not_after: DateTime<Utc>,
+    pub not_after: Timestamp,
     /// Its certificate comes from the CA that issues now.
     pub moved: bool,
     /// It trusts every CA the server trusts.
@@ -141,8 +141,8 @@ type FleetRow = (
     String,
     String,
     String,
-    Option<DateTime<Utc>>,
-    DateTime<Utc>,
+    Option<Timestamp>,
+    Timestamp,
     Option<String>,
     Option<Vec<String>>,
 );
@@ -374,7 +374,7 @@ impl Rotator {
         };
         let waiting = self.waiting().await?;
         let left = self.ca.not_after().duration_since(now).unwrap_or_default();
-        let due = step_due(&rotation, DateTime::<Utc>::from(now).timestamp(), left);
+        let due = step_due(&rotation, Timestamp::from(now).as_second(), left);
         if waiting == 0 || due {
             tracing::info!(stage = ?rotation.stage, waiting, "taking the next step of the change of certificate authority");
             self.check_single_instance().await?;
@@ -455,7 +455,7 @@ mod tests {
             peer_id: "web-01".into(),
             name: "web-01".into(),
             last_seen_at: None,
-            not_after: Utc::now(),
+            not_after: Timestamp::now(),
             moved,
             trusts_all,
             too_old: false,

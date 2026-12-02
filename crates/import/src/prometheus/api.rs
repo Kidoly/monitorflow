@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use reqwest::{Method, Url};
 use serde::de::DeserializeOwned;
@@ -116,8 +116,8 @@ struct ApiSilence {
     id: String,
     status: ApiSilenceStatus,
     matchers: Vec<ApiMatcher>,
-    starts_at: DateTime<Utc>,
-    ends_at: DateTime<Utc>,
+    starts_at: Timestamp,
+    ends_at: Timestamp,
     #[serde(default)]
     comment: String,
 }

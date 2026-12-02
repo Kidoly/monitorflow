@@ -15,8 +15,8 @@ use axum::http::header::SET_COOKIE;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -46,11 +46,11 @@ pub struct UserView {
     pub username: String,
     /// `active`, `invited` (no password yet) or `disabled`.
     pub state: &'static str,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Every grant, highest role first.
     pub roles: Vec<RoleGrant>,
     /// Expiry of the user's unused password link, if any.
-    pub link_expires_at: Option<DateTime<Utc>>,
+    pub link_expires_at: Option<Timestamp>,
     /// The sign-in provider the account signs in through, whose groups
     /// give its roles; `null` for an account with a password kept by
     /// MonitorFlow (ADR-0145).
@@ -76,7 +76,7 @@ pub struct UserList {
 pub struct LinkView {
     /// Goes in the fragment of `/welcome/#<token>`.
     pub token: String,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 /// Body of `POST /api/users`.
@@ -123,8 +123,8 @@ type Row = (
     String,
     bool,
     bool,
-    DateTime<Utc>,
-    Option<DateTime<Utc>>,
+    Timestamp,
+    Option<Timestamp>,
     Option<Uuid>,
     Option<String>,
     Option<String>,
@@ -306,7 +306,7 @@ async fn issue_link(
     user: Uuid,
 ) -> Result<LinkView, ApiError> {
     let token = OneTimeToken::generate();
-    let expires_at: DateTime<Utc> = sqlx::query_scalar(
+    let expires_at: Timestamp = sqlx::query_scalar(
         "INSERT INTO password_links (user_id, token_hash, expires_at)
          VALUES ($1, $2, now() + make_interval(secs => $3))
          ON CONFLICT (user_id) DO UPDATE

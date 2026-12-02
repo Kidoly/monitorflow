@@ -6,7 +6,8 @@
 //! API does not give: windows are read in UTC, the zone of the official
 //! container images.
 
-use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
+use jiff::{civil, SignedDuration, ToSpan};
+use monitorflow_common::time::Timestamp;
 
 use super::config::{Period, PeriodKind};
 
@@ -14,19 +15,19 @@ use super::config::{Period, PeriodKind};
 const HORIZON_DAYS: i64 = 800;
 
 /// A window, start and end.
-pub type Window = (DateTime<Utc>, DateTime<Utc>);
+pub type Window = (Timestamp, Timestamp);
 
-fn at(seconds: i64) -> Option<DateTime<Utc>> {
-    Utc.timestamp_opt(seconds, 0).single()
+fn at(seconds: i64) -> Option<Timestamp> {
+    Timestamp::from_second(seconds).ok()
 }
 
 /// The window of `period` that ends after `now`, within the active dates
 /// `since` and `till` (Unix time): the current one if it is on, the next
 /// one otherwise. `None` when none is left.
-pub fn next_window(period: &Period, since: i64, till: i64, now: DateTime<Utc>) -> Option<Window> {
+pub fn next_window(period: &Period, since: i64, till: i64, now: Timestamp) -> Option<Window> {
     let since = at(since)?;
     let till = at(till)?;
-    let length = Duration::seconds(i64::from(period.length));
+    let length = SignedDuration::from_secs(i64::from(period.length));
     let clip = |(start, end): Window| -> Option<Window> {
         let start = start.max(since);
         let end = end.min(till);
@@ -38,18 +39,20 @@ pub fn next_window(period: &Period, since: i64, till: i64, now: DateTime<Utc>) -
     }
     // Days from the one a window started on before `now` could still be
     // on, to the horizon or the end of the maintenance.
-    let first = (now - length).max(since).date_naive();
-    let last = till.date_naive().min(first + Duration::days(HORIZON_DAYS));
+    let first = (now - length).max(since).utc_date();
+    let last = till
+        .utc_date()
+        .min(first.saturating_add(HORIZON_DAYS.days()));
     let mut day = first;
     while day <= last {
-        if matches(period, day, since.date_naive()) {
-            let start = Utc.from_utc_datetime(&day.and_hms_opt(0, 0, 0)?)
-                + Duration::seconds(i64::from(period.start_time));
+        if matches(period, day, since.utc_date()) {
+            let start = Timestamp::from_utc(day.to_datetime(civil::Time::midnight())).ok()?
+                + SignedDuration::from_secs(i64::from(period.start_time));
             if let Some(window) = clip((start, start + length)) {
                 return Some(window);
             }
         }
-        day = day.succ_opt()?;
+        day = day.tomorrow().ok()?;
     }
     None
 }
@@ -57,30 +60,29 @@ pub fn next_window(period: &Period, since: i64, till: i64, now: DateTime<Utc>) -
 /// Whether a window of a recurring `period` starts on `day`; `origin` is
 /// the first day of the maintenance, which "every N days or weeks" counts
 /// from.
-fn matches(period: &Period, day: NaiveDate, origin: NaiveDate) -> bool {
+fn matches(period: &Period, day: civil::Date, origin: civil::Date) -> bool {
     let every = i64::from(period.every.max(1));
-    let weekday_bit = 1u32 << day.weekday().num_days_from_monday();
+    let weekday_bit = 1u32 << day.weekday().to_monday_zero_offset();
     match period.kind {
         PeriodKind::Once => false,
-        PeriodKind::Daily => (day - origin).num_days().rem_euclid(every) == 0,
+        PeriodKind::Daily => i64::from((day - origin).get_days()).rem_euclid(every) == 0,
         PeriodKind::Weekly => {
-            let monday =
-                |d: NaiveDate| d - Duration::days(i64::from(d.weekday().num_days_from_monday()));
-            let weeks = (monday(day) - monday(origin)).num_days() / 7;
+            let monday = |d: civil::Date| d - d.weekday().to_monday_zero_offset().days();
+            let weeks = i64::from((monday(day) - monday(origin)).get_days()) / 7;
             period.weekdays & weekday_bit != 0 && weeks.rem_euclid(every) == 0
         }
         PeriodKind::Monthly => {
-            if period.months & (1 << day.month0()) == 0 {
+            if period.months & (1 << (day.month() - 1)) == 0 {
                 return false;
             }
             if period.day > 0 {
-                return day.day() == period.day;
+                return u32::try_from(day.day()) == Ok(period.day);
             }
             if period.weekdays & weekday_bit == 0 {
                 return false;
             }
-            let week = (day.day() - 1) / 7 + 1;
-            let last = (day + Duration::days(7)).month() != day.month();
+            let week = u32::try_from((day.day() - 1) / 7 + 1).unwrap_or(0);
+            let last = (day + 7.days()).month() != day.month();
             if period.every >= 5 {
                 last
             } else {
@@ -94,10 +96,8 @@ fn matches(period: &Period, day: NaiveDate, origin: NaiveDate) -> bool {
 mod tests {
     use super::*;
 
-    fn utc(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text)
-            .unwrap()
-            .with_timezone(&Utc)
+    fn utc(text: &str) -> Timestamp {
+        text.parse::<Timestamp>().unwrap()
     }
 
     fn period(kind: PeriodKind) -> Period {
@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn one_time_windows() {
         let mut once = period(PeriodKind::Once);
-        once.start_date = utc("2026-11-24T22:00:00Z").timestamp();
+        once.start_date = utc("2026-11-24T22:00:00Z").as_second();
         once.length = 4 * 3600;
         let now = utc("2026-11-17T10:00:00Z");
         assert_eq!(
@@ -127,7 +127,7 @@ mod tests {
             Some((utc("2026-11-24T22:00:00Z"), utc("2026-11-25T02:00:00Z")))
         );
         // Cut by the end of the maintenance.
-        let till = utc("2026-11-25T00:00:00Z").timestamp();
+        let till = utc("2026-11-25T00:00:00Z").as_second();
         assert_eq!(
             next_window(&once, SINCE, till, now),
             Some((utc("2026-11-24T22:00:00Z"), utc("2026-11-25T00:00:00Z")))

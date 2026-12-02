@@ -9,7 +9,8 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, NaiveDate, NaiveTime, TimeDelta, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::{time_zone, Date, Time, Timestamp};
 use serde_json::Value;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -17,7 +18,7 @@ use uuid::Uuid;
 use super::{Repeat, Schedule};
 
 /// How far ahead occurrences are written.
-pub const AHEAD: TimeDelta = TimeDelta::days(2);
+pub const AHEAD: SignedDuration = SignedDuration::from_hours(2 * 24);
 /// How often every window is written again, which moves `AHEAD` along.
 pub const POLL: Duration = Duration::from_secs(600);
 
@@ -35,15 +36,15 @@ pub struct Stored {
     pub month_day: Option<i16>,
     pub month_week: Option<i16>,
     pub months: i16,
-    pub start_time: NaiveTime,
+    pub start_time: Time,
     pub duration_minutes: i32,
     pub time_zone: String,
-    pub starts_on: NaiveDate,
-    pub ends_on: Option<NaiveDate>,
+    pub starts_on: Date,
+    pub ends_on: Option<Date>,
     pub reason: String,
     pub created_by: Option<Uuid>,
-    pub updated_at: DateTime<Utc>,
-    pub removed_at: Option<DateTime<Utc>>,
+    pub updated_at: Timestamp,
+    pub removed_at: Option<Timestamp>,
     /// Chosen servers of the site, when not the whole site.
     pub servers: Vec<Uuid>,
 }
@@ -69,11 +70,11 @@ impl Stored {
             month_day: self.month_day.and_then(small),
             month_week: self.month_week.and_then(small),
             months: u16::try_from(self.months).ok()?,
-            start_time: self.start_time,
+            start_time: self.start_time.to_jiff(),
             duration_minutes: u32::try_from(self.duration_minutes).ok()?,
-            time_zone: self.time_zone.parse().ok()?,
-            starts_on: self.starts_on,
-            ends_on: self.ends_on,
+            time_zone: time_zone(&self.time_zone)?,
+            starts_on: self.starts_on.to_jiff(),
+            ends_on: self.ends_on.map(Date::to_jiff),
         })
     }
 }
@@ -93,7 +94,7 @@ pub async fn load(db: &mut PgConnection, id: Uuid) -> Result<Option<Stored>, sql
 pub async fn write(
     db: &mut PgConnection,
     window: &Stored,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<u64, sqlx::Error> {
     if window.removed_at.is_some() {
         return Ok(0);
@@ -141,7 +142,7 @@ pub async fn write(
 /// which held nothing, are deleted, and the running ones end now. What
 /// they hold is released at the dispatcher's next look only if no
 /// silence covers it then, such as the occurrence the new rule writes.
-pub async fn stop(db: &mut PgConnection, id: Uuid, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
+pub async fn stop(db: &mut PgConnection, id: Uuid, now: Timestamp) -> Result<(), sqlx::Error> {
     lock(db, id).await?;
     sqlx::query("DELETE FROM silences WHERE window_id = $1 AND starts_at > $2")
         .bind(id)
@@ -169,7 +170,7 @@ pub async fn lock(db: &mut PgConnection, id: Uuid) -> Result<(), sqlx::Error> {
 
 /// Writes every window's next occurrences, one transaction per window.
 /// Returns how many rows were written.
-pub async fn refresh(pool: &PgPool, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+pub async fn refresh(pool: &PgPool, now: Timestamp) -> Result<u64, sqlx::Error> {
     let ids: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM maintenance_windows WHERE removed_at IS NULL")
             .fetch_all(pool)
@@ -196,7 +197,7 @@ pub async fn run(pool: PgPool, every: Duration, until: impl std::future::Future<
     loop {
         tokio::select! {
             () = &mut until => return,
-            _ = ticks.tick() => match refresh(&pool, Utc::now()).await {
+            _ = ticks.tick() => match refresh(&pool, Timestamp::now()).await {
                 Ok(0) => {}
                 Ok(written) => tracing::info!(written, "maintenance windows written as silences"),
                 Err(error) => tracing::warn!(%error, "could not write maintenance windows"),

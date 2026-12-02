@@ -3,10 +3,10 @@
 //! snapshots it holds; source configuration for a server attached to that
 //! relay uses the relay's URL when it holds every mirror named.
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::config::valid_mirror_url;
 use monitorflow_common::mirror::{is_mirror_name, is_snapshot_name};
 use monitorflow_common::proto::v1::RelayMirrors;
+use monitorflow_common::time::Timestamp;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -114,7 +114,7 @@ pub fn check(report: &RelayMirrors) -> Result<Option<Served>, String> {
 pub async fn record(
     pool: &PgPool,
     peer_id: &str,
-    received_at: DateTime<Utc>,
+    received_at: Timestamp,
     served: Option<&Served>,
 ) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;

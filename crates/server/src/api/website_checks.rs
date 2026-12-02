@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use axum::extract::{Path, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -72,7 +72,7 @@ pub struct WebsiteCheck {
     pub relay: Option<String>,
     pub interval_ms: u64,
     /// When it last ran; `null` before its first run.
-    pub last_at: Option<DateTime<Utc>>,
+    pub last_at: Option<Timestamp>,
     /// Whether the answer was as expected.
     pub up: Option<bool>,
     /// Why not: `dns`, `connect`, `timeout`, `tls`, `certificate`,
@@ -99,7 +99,7 @@ pub struct Certificate {
     pub reason: Option<String>,
     pub name_ok: Option<bool>,
     pub days_left: Option<f64>,
-    pub not_after: Option<DateTime<Utc>>,
+    pub not_after: Option<Timestamp>,
     pub issuer: Option<String>,
     pub subject: Option<String>,
 }
@@ -131,7 +131,7 @@ fn check(sensor: &EffectiveSensor, newest: &Newest, probes: &Probes) -> WebsiteC
         reason: ok.labels.get("reason").cloned(),
         name_ok: flag("cert_name_ok"),
         days_left: value("cert_days_left"),
-        not_after: value("cert_not_after").and_then(|t| DateTime::from_timestamp(t as i64, 0)),
+        not_after: value("cert_not_after").and_then(|t| Timestamp::from_second(t as i64).ok()),
         issuer: label("cert_days_left", "issuer"),
         subject: label("cert_days_left", "subject"),
     });
@@ -148,7 +148,7 @@ fn check(sensor: &EffectiveSensor, newest: &Newest, probes: &Probes) -> WebsiteC
         run_by,
         relay,
         interval_ms: sensor.interval_ms,
-        last_at: up.and_then(|l| DateTime::from_timestamp(l.at as i64, 0)),
+        last_at: up.and_then(|l| Timestamp::from_second(l.at as i64).ok()),
         up: up.map(|l| l.value >= 1.0),
         reason: up.and_then(|l| l.labels.get("reason").cloned()),
         status_code: value("status_code").map(|v| v as u16),
@@ -378,7 +378,7 @@ mod tests {
         assert_eq!(check.relay.as_deref(), Some("relay-paris"));
         assert_eq!(check.up, Some(true));
         assert_eq!(check.reason, None);
-        assert_eq!(check.last_at.unwrap().timestamp(), 160);
+        assert_eq!(check.last_at.unwrap().as_second(), 160);
         assert_eq!(check.status_code, Some(200));
         assert_eq!(check.response_seconds, Some(0.5));
         assert_eq!(check.redirects, Some(1));
@@ -389,7 +389,7 @@ mod tests {
         assert_eq!(cert.reason.as_deref(), Some("expired"));
         assert_eq!(cert.name_ok, Some(true));
         assert_eq!(cert.days_left, Some(-2.5));
-        assert_eq!(cert.not_after.unwrap().timestamp(), 1_763_000_000);
+        assert_eq!(cert.not_after.unwrap().as_second(), 1_763_000_000);
         assert_eq!(cert.issuer.as_deref(), Some("Test CA"));
         assert_eq!(cert.subject.as_deref(), Some("shop.test"));
     }

@@ -16,7 +16,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{PgConnection, PgExecutor, PgPool, Row};
@@ -34,7 +35,7 @@ pub const MAX_STEPS: usize = 10;
 /// Longest wait before a step: a day.
 pub const MAX_AFTER_MINUTES: u32 = 1440;
 /// How long the link in a personal message acknowledges: a night.
-pub const LINK_LIFETIME: TimeDelta = TimeDelta::hours(12);
+pub const LINK_LIFETIME: SignedDuration = SignedDuration::from_hours(12);
 
 /// One step: after `after_minutes` without acknowledgement, counted from
 /// the step before or from the first message, tell these.
@@ -154,7 +155,7 @@ pub fn recipients(
     directory: &Directory,
     channels: &[Channel],
     (customer, site): (Option<Uuid>, Option<Uuid>),
-    at: DateTime<Utc>,
+    at: Timestamp,
 ) -> Told {
     let place = place(customer, site);
     let mail = mail_channel(channels, directory, place).is_some();
@@ -231,7 +232,7 @@ fn incident_of(event: &Event) -> Option<Uuid> {
 pub async fn start(
     db: &mut PgConnection,
     events: &[Event],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), sqlx::Error> {
     let resolved: Vec<Uuid> = events
         .iter()
@@ -278,7 +279,7 @@ pub async fn stop(
     db: impl PgExecutor<'_>,
     incidents: &[Uuid],
     reason: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE incident_follow_ups SET next_at = NULL, stopped_at = $3, stop_reason = $2
@@ -321,7 +322,7 @@ pub const DETAILS: &str = "jsonb_build_object(
 /// What is taken is told at most once, as the outbox is.
 pub async fn take_due(
     pool: &PgPool,
-    now: DateTime<Utc>,
+    now: Timestamp,
     window: std::time::Duration,
     claimed: &HashSet<Uuid>,
 ) -> Result<Vec<Due>, sqlx::Error> {
@@ -386,7 +387,7 @@ pub async fn take_due(
             stop(&mut *tx, &[incident], "finished", now).await?;
             continue;
         };
-        let started_at: DateTime<Utc> = row.try_get("started_at")?;
+        let started_at: Timestamp = row.try_get("started_at")?;
         let mut event = Event {
             id: 0,
             event: "incident.opened".into(),
@@ -412,7 +413,7 @@ pub async fn take_due(
         event.details["follow_up"] = json!({
             "step": step + 1,
             "steps": steps.len(),
-            "minutes": (now - started_at).num_minutes().max(0),
+            "minutes": (now - started_at).as_mins().max(0),
         });
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO notification_outbox (event, customer_id, details, created_at, sent_at)
@@ -457,8 +458,8 @@ pub async fn take_due(
     Ok(due)
 }
 
-pub fn minutes(n: u32) -> TimeDelta {
-    TimeDelta::minutes(i64::from(n))
+pub fn minutes(n: u32) -> SignedDuration {
+    SignedDuration::from_mins(i64::from(n))
 }
 
 /// Who was told of each of `incidents` before: people in person, and
@@ -488,7 +489,7 @@ pub async fn record_told(
     db: &mut PgConnection,
     incident: Uuid,
     told: &Told,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO incident_told (incident_id, user_id, told_at)
@@ -552,7 +553,7 @@ pub async fn acknowledge(
     (user, username): (Option<Uuid>, &str),
     via: &str,
     note: Option<&str>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
     let done: Vec<Uuid> = sqlx::query_scalar(
         "INSERT INTO incident_acknowledgements (incident_id, user_id, username, acknowledged_at, via, note)

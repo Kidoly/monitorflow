@@ -16,9 +16,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use monitorflow_common::config::{valid_proxmox_token_id, ProxmoxClusterConfig, ProxmoxConfig};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use reqwest::header::{HeaderValue, AUTHORIZATION};
 use reqwest::{Method, Url};
 use serde::Deserialize;
@@ -757,9 +757,7 @@ impl Snapshotter for ProxmoxSnapshotter {
             .into_iter()
             .map(|s| Snapshot {
                 managed: managed.contains(&s.name),
-                created_at: s
-                    .snaptime
-                    .and_then(|t| DateTime::<Utc>::from_timestamp(t, 0)),
+                created_at: s.snaptime.and_then(|t| Timestamp::from_second(t).ok()),
                 description: s.description.trim().to_owned(),
                 name: s.name,
             })

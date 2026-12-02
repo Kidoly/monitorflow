@@ -9,10 +9,11 @@ use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode};
-use chrono::{TimeDelta, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::redact::Secret;
 use monitorflow_common::server_update::backup::{BackupKind, BackupRun, BackupState, Backups};
 use monitorflow_common::server_update::{Status, STATUS_FILE};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use monitorflow_server::alerting::offline::{self, OfflineSettings};
 use monitorflow_server::api::users::GrantScope;
@@ -193,19 +194,19 @@ fn texts(hooks: &Mutex<Vec<(HeaderMap, Bytes)>>) -> Vec<String> {
 async fn offline_check(pool: &PgPool, up: &[(PeerRole, &str)]) {
     let online = up
         .iter()
-        .map(|&(role, id)| ((role, id.to_owned()), Utc::now()))
+        .map(|&(role, id)| ((role, id.to_owned()), Timestamp::now()))
         .collect();
-    let started = Utc::now() - TimeDelta::days(1);
+    let started = Timestamp::now() - SignedDuration::from_hours(24);
     offline::check(pool, &online, started, &OfflineSettings::default())
         .await
         .unwrap();
 }
 
 /// Writes the `status.json` of an updater whose last backup failed.
-fn failed_backup(dir: &std::path::Path, last_success: Option<chrono::DateTime<Utc>>) {
+fn failed_backup(dir: &std::path::Path, last_success: Option<Timestamp>) {
     let status = Status {
         updater_version: "0.1.0".into(),
-        heartbeat_at: Utc::now(),
+        heartbeat_at: Timestamp::now(),
         running: None,
         update: None,
         retention: None,
@@ -218,8 +219,8 @@ fn failed_backup(dir: &std::path::Path, last_success: Option<chrono::DateTime<Ut
                 error: Some("pg_dump: no space left on device".into()),
                 warning: None,
                 file: None,
-                started_at: Utc::now(),
-                finished_at: Some(Utc::now()),
+                started_at: Timestamp::now(),
+                finished_at: Some(Timestamp::now()),
             }),
             last_success_at: last_success,
             ..Backups::default()
@@ -488,7 +489,7 @@ db_tests! {
         assert_eq!(mails.len(), 1);
         assert!(mails[0].contains("Subject: [MonitorFlow] Critical: cpu_usage_percent"), "{}", mails[0]);
         assert!(mails[0].contains("Server: acme-web"), "{}", mails[0]);
-        let (sent, error): (Option<chrono::DateTime<chrono::Utc>>, Option<String>) = sqlx::query_as(
+        let (sent, error): (Option<Timestamp>, Option<String>) = sqlx::query_as(
             "SELECT last_sent_at, last_error FROM notification_channels WHERE id = $1",
         )
         .bind(mail_channel)
@@ -660,7 +661,7 @@ db_tests! {
         // Without a status, or an updater that has not reported, nothing.
         assert!(!backup::check(&pool, dir.path()).await.unwrap());
 
-        let since = Utc::now() - TimeDelta::days(2);
+        let since = Timestamp::now() - SignedDuration::from_hours(2 * 24);
         failed_backup(dir.path(), Some(since));
         assert!(backup::check(&pool, dir.path()).await.unwrap());
         dispatcher.pass().await.unwrap();
@@ -672,7 +673,7 @@ db_tests! {
         assert!(!backup::check(&pool, dir.path()).await.unwrap());
 
         // A success in between makes the next failure a new outage.
-        failed_backup(dir.path(), Some(Utc::now()));
+        failed_backup(dir.path(), Some(Timestamp::now()));
         assert!(backup::check(&pool, dir.path()).await.unwrap());
         // A server that never had a backup has one outage too.
         failed_backup(dir.path(), None);

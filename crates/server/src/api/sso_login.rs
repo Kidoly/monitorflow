@@ -7,8 +7,8 @@ use axum::http::header::{LOCATION, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use chrono::Utc;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -82,7 +82,7 @@ fn read_pending(headers: &HeaderMap, settings: &ApiSettings) -> Option<Pending> 
     let sealed = PENDING.read(headers, settings)?;
     let opened = crate::secrets::open(Column::SignInCookie, sealed).ok()?;
     let pending: Pending = serde_json::from_str(opened.expose()).ok()?;
-    (pending.e > Utc::now().timestamp()).then_some(pending)
+    (pending.e > Timestamp::now().as_second()).then_some(pending)
 }
 
 /// A 303 to `location` with `cookies`.
@@ -139,7 +139,7 @@ pub async fn start(State(state): State<ApiState>, Path(id): Path<String>) -> Res
         s: oidc::random(),
         n: oidc::random(),
         v: oidc::random(),
-        e: Utc::now().timestamp() + PENDING_S,
+        e: Timestamp::now().as_second() + PENDING_S,
     };
     let url = oidc::authorize_url(
         &entry.discovery,
@@ -334,7 +334,7 @@ async fn oidc_identity(
             issuer: &entry.discovery.issuer,
             client_id: &settings.client_id,
             nonce: &pending.n,
-            now: Utc::now().timestamp(),
+            now: Timestamp::now().as_second(),
         },
     )?;
     let found = oidc::identity(

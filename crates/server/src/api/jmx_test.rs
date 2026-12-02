@@ -207,7 +207,7 @@ mod tests {
         let certificate = tested.certificate.unwrap();
         assert_eq!(certificate.fingerprint, "AB:CD");
         assert!(!certificate.trusted && !certificate.by_roots);
-        assert_eq!(certificate.not_after.unwrap().timestamp(), 1_900_000_000);
+        assert_eq!(certificate.not_after.unwrap().as_second(), 1_900_000_000);
     }
 
     #[test]

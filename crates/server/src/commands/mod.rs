@@ -16,8 +16,8 @@ mod store;
 pub(crate) mod third_party;
 pub mod update_source;
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::proto::v1::{CommandResult, CommandStatus};
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -74,11 +74,11 @@ pub struct CommandRow {
     #[serde(skip)]
     pub payload: Vec<u8>,
     pub state: State,
-    pub issued_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
-    pub sent_at: Option<DateTime<Utc>>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub issued_at: Timestamp,
+    pub expires_at: Timestamp,
+    pub sent_at: Option<Timestamp>,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
     pub exit_code: Option<i32>,
     pub stdout: Option<String>,
     pub stderr: Option<String>,

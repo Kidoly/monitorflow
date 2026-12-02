@@ -3,7 +3,8 @@
 //! `status.json`; the server asks for one with [`BackupRequest`] and
 //! serves the files from a read-only mount of the backups volume.
 
-use chrono::{DateTime, NaiveDateTime, Utc};
+use crate::time::Timestamp;
+use jiff::civil;
 use serde::{Deserialize, Serialize};
 
 /// The server's request for a backup, in the inbox next to `request.json`.
@@ -39,19 +40,19 @@ impl BackupKind {
 }
 
 /// `monitorflow-backup-20261029T030000Z-daily.tar.gz`.
-pub fn file_name(at: DateTime<Utc>, kind: BackupKind) -> String {
-    format!("{PREFIX}{}-{}{SUFFIX}", at.format(STAMP), kind.as_str())
+pub fn file_name(at: Timestamp, kind: BackupKind) -> String {
+    format!("{PREFIX}{}-{}{SUFFIX}", at.strftime(STAMP), kind.as_str())
 }
 
 /// The time and kind in a name [`file_name`] made; `None` for any other
 /// name, so a name from a request never reaches a path unchecked.
-pub fn parse_file_name(name: &str) -> Option<(DateTime<Utc>, BackupKind)> {
+pub fn parse_file_name(name: &str) -> Option<(Timestamp, BackupKind)> {
     let rest = name.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
     let (stamp, kind) = rest.split_once('-')?;
     let kind = [BackupKind::Daily, BackupKind::Manual, BackupKind::Update]
         .into_iter()
         .find(|k| k.as_str() == kind)?;
-    let at = NaiveDateTime::parse_from_str(stamp, STAMP).ok()?.and_utc();
+    let at = Timestamp::from_utc(civil::DateTime::strptime(STAMP, stamp).ok()?).ok()?;
     (file_name(at, kind) == name).then_some((at, kind))
 }
 
@@ -62,7 +63,7 @@ pub struct BackupRequest {
     /// 1 to 64 of a-z, A-Z, 0-9 and `-`.
     pub id: String,
     pub requested_by: String,
-    pub requested_at: DateTime<Utc>,
+    pub requested_at: Timestamp,
 }
 
 impl BackupRequest {
@@ -95,9 +96,9 @@ pub struct Backups {
     /// The last backup, running or finished, of any kind.
     pub last: Option<BackupRun>,
     /// When the last one that succeeded finished.
-    pub last_success_at: Option<DateTime<Utc>>,
+    pub last_success_at: Option<Timestamp>,
     /// When the next automatic one is due.
-    pub next_at: Option<DateTime<Utc>>,
+    pub next_at: Option<Timestamp>,
     /// The files kept, newest first.
     pub files: Vec<BackupFile>,
 }
@@ -119,9 +120,9 @@ pub struct BackupRun {
     pub warning: Option<String>,
     /// The file it wrote.
     pub file: Option<String>,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// `null` while running.
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
 }
 
 /// Where a backup stands.
@@ -142,7 +143,7 @@ pub struct BackupFile {
     pub name: String,
     /// Bytes.
     pub size: u64,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     pub kind: BackupKind,
 }
 
@@ -151,7 +152,7 @@ pub struct BackupFile {
 pub struct Manifest {
     /// [`FORMAT`].
     pub format: u32,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     pub kind: BackupKind,
     /// The server that wrote the database, when the updater knew it: a
     /// restore refuses a server older than that.
@@ -181,7 +182,7 @@ mod tests {
 
     #[test]
     fn names_round_trip_and_nothing_else_parses() {
-        let at = "2026-10-29T03:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        let at = "2026-10-29T03:00:00Z".parse::<Timestamp>().unwrap();
         let name = file_name(at, BackupKind::Update);
         assert_eq!(name, "monitorflow-backup-20261029T030000Z-update.tar.gz");
         assert_eq!(parse_file_name(&name), Some((at, BackupKind::Update)));

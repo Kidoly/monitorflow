@@ -138,6 +138,14 @@ fn lvs_and_vgs_parse() {
     assert_eq!(snapshot.origin, "root");
     assert_eq!(snapshot.created_unix, Some(1_793_697_300));
     assert_eq!(snapshot.major, -1);
+    // An offset other than UTC, with or without a colon.
+    for time in ["2026-11-03 10:15:00 +0100", "2026-11-03 10:15:00 +01:00"] {
+        let one = LVS_THIN.replacen("2026-01-10 09:00:00 +0000", time, 1);
+        assert_eq!(
+            parse::lvs(&one).unwrap()[0].created_unix,
+            Some(1_793_697_300)
+        );
+    }
     let vgs = parse::vgs(VGS).unwrap();
     assert_eq!(vgs[0].free, 20 * GIB);
     assert!(parse::lvs("{\"report\": [{\"lv\": [{\"vg_name\": 1}]}]}").is_err());

@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::http::StatusCode;
-use chrono::{TimeDelta, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::proto::v1::{Sample, SampleBatch};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use monitorflow_server::alerting::offline;
 use monitorflow_server::alerting::{AlertStore, Alerts, EngineSettings, LogNotifier};
@@ -169,7 +170,7 @@ db_tests! {
             behind.push(web);
         }
         // Everyone silent for ten minutes: only the host opens.
-        let long_ago = Utc::now() - TimeDelta::days(1);
+        let long_ago = Timestamp::now() - SignedDuration::from_hours(24);
         let none = Default::default();
         let changes = offline::check(&pool, &none, long_ago, &Default::default()).await.unwrap();
         assert_eq!(changes.len(), 1, "{changes:?}");
@@ -184,7 +185,7 @@ db_tests! {
         assert_eq!(open_offline(&pool).await, [host]);
 
         // The host is back: its servers get five minutes to reconnect.
-        let online = [((PeerRole::Agent, "gw-host".to_owned()), Utc::now())].into();
+        let online = [((PeerRole::Agent, "gw-host".to_owned()), Timestamp::now())].into();
         let changes = offline::check(&pool, &online, long_ago, &Default::default()).await.unwrap();
         assert_eq!(changes.len(), 1, "{changes:?}");
         assert!(open_offline(&pool).await.is_empty());
@@ -196,7 +197,7 @@ db_tests! {
             .await
             .unwrap();
         let mut online = online;
-        online.insert((PeerRole::Agent, "web-0".to_owned()), Utc::now());
+        online.insert((PeerRole::Agent, "web-0".to_owned()), Timestamp::now());
         offline::check(&pool, &online, long_ago, &Default::default()).await.unwrap();
         let mut still = behind[1..].to_vec();
         still.sort();
@@ -353,7 +354,7 @@ db_tests! {
         let alerts = Alerts::start(AlertStore::new(pool.clone()), settings, Arc::new(LogNotifier))
             .await
             .unwrap();
-        let t0 = Utc::now().timestamp_millis() - 600_000;
+        let t0 = Timestamp::now().as_millisecond() - 600_000;
         let feed = |at: i64, value: f64| {
             let identity = Identity { peer: "web-1".into(), site: "paris".into() };
             let batch = SampleBatch {
@@ -365,7 +366,7 @@ db_tests! {
                     labels: Default::default(),
                 }],
             };
-            check_batch(&identity, batch, Utc::now().timestamp_millis()).series
+            check_batch(&identity, batch, Timestamp::now().as_millisecond()).series
         };
         let incidents = || async {
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM incidents WHERE server_id = $1")

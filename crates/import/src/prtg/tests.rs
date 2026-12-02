@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde_json::Value;
 
 use super::api::{self, Fetch};
@@ -40,8 +41,8 @@ impl Fetch for Recorded {
     }
 }
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 11, 17, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2026-11-17T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 async fn from_api() -> Inventory {
@@ -178,11 +179,11 @@ async fn silences_follow_pauses_and_maintenance() {
     // 22:00 in PRTG's time, an hour ahead of UTC.
     assert_eq!(
         window.starts_at,
-        Utc.with_ymd_and_hms(2026, 11, 20, 21, 0, 0).unwrap()
+        "2026-11-20T21:00:00Z".parse::<Timestamp>().unwrap()
     );
     assert_eq!(
         window.ends_at,
-        Utc.with_ymd_and_hms(2026, 11, 21, 1, 0, 0).unwrap()
+        "2026-11-21T01:00:00Z".parse::<Timestamp>().unwrap()
     );
     assert_eq!(window.fidelity, Fidelity::Exact);
     let paused = inv
@@ -192,7 +193,7 @@ async fn silences_follow_pauses_and_maintenance() {
         .unwrap();
     assert_eq!(
         paused.ends_at - paused.starts_at,
-        chrono::Duration::days(30)
+        SignedDuration::from_hours(30 * 24)
     );
     // The network group holds only the switch, now a device.
     let network = inv
@@ -278,7 +279,7 @@ async fn the_configuration_file() {
 
 #[test]
 fn a_file_that_is_not_prtg_is_refused() {
-    let read = |xml: &str| export::read("x.dat", xml, chrono::Duration::zero());
+    let read = |xml: &str| export::read("x.dat", xml, SignedDuration::ZERO);
     assert!(read("<html><body/></html>").is_err());
     assert!(read("<prtg><nodes>").is_err());
     assert!(read("<a></a></b>").is_err());
@@ -286,7 +287,7 @@ fn a_file_that_is_not_prtg_is_refused() {
 
 #[test]
 fn the_file_keeps_only_what_is_read() {
-    let tree = export::read("x.dat", FILE, chrono::Duration::hours(1)).unwrap();
+    let tree = export::read("x.dat", FILE, SignedDuration::from_hours(1)).unwrap();
     let group = tree.get(50).unwrap();
     assert_eq!(group.name, "Servers & storage");
     assert_eq!(group.parent, Some(1));
@@ -354,8 +355,8 @@ fn values_as_prtg_writes_them() {
     assert_eq!(api::unescape("&#233;t&#xE9; &bogus; &"), "été &bogus; &");
     let clock = api::clock("17.11.2026 13:00:00").unwrap();
     assert_eq!(
-        api::utc_offset(clock, now() + chrono::Duration::seconds(20)),
-        chrono::Duration::hours(1)
+        api::utc_offset(clock, now() + SignedDuration::from_secs(20)),
+        SignedDuration::from_hours(1)
     );
     assert!(api::setting_date("2026-11-20-22-00-00").is_some());
 }
@@ -483,16 +484,16 @@ fn the_probe_table_keeps_children_of_the_root_only() {
 fn the_time_zone_comes_from_the_status() {
     // 18:46:21 local when it is 17:46:21 UTC: one hour ahead.
     let status = r#"{"Clock":"21/11/2026 18:46:21","jsClock":1795283181}"#;
-    let far = Utc.with_ymd_and_hms(2030, 1, 1, 0, 0, 0).unwrap();
+    let far = "2030-01-01T00:00:00Z".parse::<Timestamp>().unwrap();
     assert_eq!(
         api::status_offset(status, far),
-        Some(chrono::Duration::hours(1))
+        Some(SignedDuration::from_hours(1))
     );
     // Without `jsClock`, against our clock.
     let status = r#"{"Clock":"11/17/2026 1:00:00 PM"}"#;
     assert_eq!(
         api::status_offset(status, now()),
-        Some(chrono::Duration::hours(1))
+        Some(SignedDuration::from_hours(1))
     );
     assert_eq!(api::status_offset("<html>", now()), None);
 }

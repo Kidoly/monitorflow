@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{PgConnection, PgExecutor, PgPool};
@@ -68,9 +68,9 @@ pub struct Silence {
     pub relay_id: Option<Uuid>,
     pub site_id: Option<Uuid>,
     pub customer_id: Option<Uuid>,
-    pub starts_at: DateTime<Utc>,
+    pub starts_at: Timestamp,
     /// When it is over: as planned, or earlier when ended by hand.
-    pub ends_at: DateTime<Utc>,
+    pub ends_at: Timestamp,
     /// Chosen checks of its server or site; `None` is all of it.
     pub checks: Option<sqlx::types::Json<Vec<CheckRef>>>,
     /// The maintenance window it is an occurrence of.
@@ -126,7 +126,7 @@ impl Silence {
     }
 
     /// From its start, included, to its end, excluded.
-    pub fn active(&self, now: DateTime<Utc>) -> bool {
+    pub fn active(&self, now: Timestamp) -> bool {
         self.starts_at <= now && now < self.ends_at
     }
 
@@ -136,7 +136,7 @@ impl Silence {
     /// through [`release`] like the others. An offline incident is dated
     /// from the last message, so the event's time is when it was written,
     /// not when it says it happened.
-    pub fn holds(&self, event: &Event, now: DateTime<Utc>) -> bool {
+    pub fn holds(&self, event: &Event, now: Timestamp) -> bool {
         self.starts_at <= now && event.created_at < self.ends_at && self.concerns(event)
     }
 }
@@ -145,8 +145,8 @@ impl Silence {
 /// off before they started.
 pub async fn load(
     db: &mut PgConnection,
-    now: DateTime<Utc>,
-    after: DateTime<Utc>,
+    now: Timestamp,
+    after: Timestamp,
 ) -> Result<Vec<Silence>, sqlx::Error> {
     let mut silences: Vec<Silence> = sqlx::query_as(
         "SELECT id, server_id, relay_id, site_id, customer_id, starts_at,
@@ -231,7 +231,7 @@ pub async fn hold(
     db: &mut PgConnection,
     event: &Event,
     silence: Option<Uuid>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), sqlx::Error> {
     if let (Some(incident), Some(silence)) = (incident_of(event), silence) {
         sqlx::query(
@@ -308,7 +308,7 @@ impl Unit<'_> {
 /// Returns how many rows will be sent.
 pub async fn release(
     pool: &PgPool,
-    now: DateTime<Utc>,
+    now: Timestamp,
     budget: Option<Budget>,
 ) -> Result<usize, sqlx::Error> {
     let mut tx = pool.begin().await?;
@@ -502,8 +502,8 @@ mod tests {
     const SITE: Uuid = Uuid::from_u128(3);
     const CUSTOMER: Uuid = Uuid::from_u128(4);
 
-    fn at(minute: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_800_000_000 + minute * 60, 0).unwrap()
+    fn at(minute: i64) -> Timestamp {
+        Timestamp::from_second(1_800_000_000 + minute * 60).unwrap()
     }
 
     fn silence() -> Silence {

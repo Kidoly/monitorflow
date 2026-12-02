@@ -9,8 +9,8 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
-use chrono_tz::Tz;
+use jiff::tz::TimeZone;
+use monitorflow_common::time::{time_zone, zone_name, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -96,16 +96,16 @@ pub struct ScheduleView {
     pub channel_recipients: Vec<String>,
     pub enabled: bool,
     /// The last period sent, and when.
-    pub last_period_end: Option<DateTime<Utc>>,
-    pub last_sent_at: Option<DateTime<Utc>>,
+    pub last_period_end: Option<Timestamp>,
+    pub last_sent_at: Option<Timestamp>,
     /// Why the last sending failed, in plain words; `null` once one works.
     pub last_error: Option<String>,
-    pub last_error_at: Option<DateTime<Utc>>,
+    pub last_error_at: Option<Timestamp>,
     /// The next report's period and when it goes out.
-    pub next_from: DateTime<Utc>,
-    pub next_to: DateTime<Utc>,
-    pub next_send_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
+    pub next_from: Timestamp,
+    pub next_to: Timestamp,
+    pub next_send_at: Timestamp,
+    pub created_at: Timestamp,
 }
 
 /// Body of `GET /api/report-schedules`.
@@ -124,8 +124,8 @@ pub struct SentView {
     /// Why not, in plain words; `null` when it went through.
     pub error: Option<String>,
     /// The period of the report.
-    pub from: DateTime<Utc>,
-    pub to: DateTime<Utc>,
+    pub from: Timestamp,
+    pub to: Timestamp,
     /// Who it was sent to; empty when it failed.
     pub recipients: Vec<String>,
 }
@@ -140,7 +140,7 @@ fn administers(user: &CurrentUser, customer: Option<Uuid>) -> bool {
 
 struct Valid {
     frequency: Frequency,
-    zone: Tz,
+    zone: TimeZone,
     language: Language,
     recipients: Vec<String>,
 }
@@ -148,7 +148,7 @@ struct Valid {
 /// What `request` says, before looking at the database.
 fn shape(request: &ScheduleRequest) -> Result<Valid, String> {
     let frequency = Frequency::parse(&request.frequency).ok_or("Send it `monthly` or `weekly`.")?;
-    let zone: Tz = request.time_zone.parse().map_err(|_| {
+    let zone = time_zone(&request.time_zone).ok_or_else(|| {
         format!(
             "{} is not a time zone, like Europe/Paris.",
             request.time_zone
@@ -227,11 +227,11 @@ type Row = (
     Uuid,
     Vec<String>,
     bool,
-    Option<DateTime<Utc>>,
-    Option<DateTime<Utc>>,
+    Option<Timestamp>,
+    Option<Timestamp>,
     Option<String>,
-    Option<DateTime<Utc>>,
-    DateTime<Utc>,
+    Option<Timestamp>,
+    Timestamp,
 );
 
 const SELECT: &str = "SELECT r.id, r.customer_id, c.name, r.frequency, r.time_zone, r.language,
@@ -245,9 +245,9 @@ async fn view(db: &mut PgConnection, row: Row) -> Result<ScheduleView, ApiError>
         Some(Destination::Email(email)) => (email.host, email.to),
         _ => (String::new(), Vec::new()),
     };
-    let zone: Tz = row.4.parse().unwrap_or(Tz::UTC);
+    let zone = time_zone(&row.4).unwrap_or(TimeZone::UTC);
     let frequency = Frequency::parse(&row.3).unwrap_or(Frequency::Monthly);
-    let next = next(frequency, zone, row.11, Utc::now());
+    let next = next(frequency, &zone, row.11, Timestamp::now());
     Ok(ScheduleView {
         id: row.0,
         customer_id: row.1,
@@ -268,7 +268,7 @@ async fn view(db: &mut PgConnection, row: Row) -> Result<ScheduleView, ApiError>
         last_error_at: row.14,
         next_from: next.0,
         next_to: next.1,
-        next_send_at: send_time(next.1, zone),
+        next_send_at: send_time(next.1, &zone),
         created_at: row.15,
     })
 }
@@ -323,7 +323,7 @@ async fn store(
     .bind(id)
     .bind(request.customer_id)
     .bind(valid.frequency.as_str())
-    .bind(valid.zone.name())
+    .bind(zone_name(&valid.zone))
     .bind(valid.language.code())
     .bind(request.pdf)
     .bind(request.csv)
@@ -339,7 +339,7 @@ fn audited(request: &ScheduleRequest, valid: &Valid) -> serde_json::Value {
     json!({
         "customer_id": request.customer_id,
         "frequency": valid.frequency.as_str(),
-        "time_zone": valid.zone.name(),
+        "time_zone": zone_name(&valid.zone),
         "language": valid.language.code(),
         "pdf": request.pdf,
         "csv": request.csv,
@@ -376,7 +376,7 @@ pub async fn create(
     let request = body(request)?;
     let mut tx = state.pool.begin().await?;
     let valid = validate(&mut tx, &user, &request).await?;
-    let ended = latest(valid.frequency, valid.zone, Utc::now()).1;
+    let ended = latest(valid.frequency, &valid.zone, Timestamp::now()).1;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO report_schedules (time_zone, channel_id, created_by, last_period_end)
          VALUES ('UTC', $1, $2, $3) RETURNING id",
@@ -478,7 +478,7 @@ pub async fn send_now(
     let mut conn = state.pool.acquire().await?;
     let schedule = managed(&mut conn, &user, &id).await?;
     drop(conn);
-    let period = latest(schedule.frequency(), schedule.zone(), Utc::now());
+    let period = latest(schedule.frequency(), &schedule.zone(), Timestamp::now());
     let actor = user.id.to_string();
     let sent = sender::send(&state.pool, &schedule, period, true, ("user", &actor)).await;
     let (error, recipients) = match sent {

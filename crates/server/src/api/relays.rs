@@ -13,8 +13,8 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::release::Version;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -55,18 +55,18 @@ pub struct RelayView {
     pub customer_id: Uuid,
     pub customer_name: String,
     /// When it enrolled.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// When it was removed; `null` while enrolled. Lists show only
     /// enrolled relays.
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<Timestamp>,
     /// `online` while the relay's own stream is open.
     pub status: Status,
     /// Start of the relay's own stream, when online.
-    pub connected_at: Option<DateTime<Utc>>,
+    pub connected_at: Option<Timestamp>,
     /// Last message on its own stream, live or as last stored.
-    pub last_heartbeat: Option<DateTime<Utc>>,
+    pub last_heartbeat: Option<Timestamp>,
     /// Latest expiry among the relay's unrevoked certificates.
-    pub cert_not_after: Option<DateTime<Utc>>,
+    pub cert_not_after: Option<Timestamp>,
     /// Names its certificate carries for agents, from its enrollment
     /// token (ADR-0025) or confirmed by an administrator (ADR-0066);
     /// renewal keeps them.
@@ -86,7 +86,7 @@ pub struct RelayView {
     /// `null` when it serves no mirrors (ADR-0037).
     pub mirror_url: Option<String>,
     /// When the relay last reported its mirrors.
-    pub mirror_reported_at: Option<DateTime<Utc>>,
+    pub mirror_reported_at: Option<Timestamp>,
     /// The version of its last Hello; `null` before it connected with a
     /// server that records it (ADR-0055).
     pub relay_version: Option<String>,
@@ -98,7 +98,7 @@ pub struct RelayView {
     /// The same setting of its site.
     pub site_offline_alerts: bool,
     /// While a silence covers it, when the last one ends (ADR-0079).
-    pub silenced_until: Option<DateTime<Utc>>,
+    pub silenced_until: Option<Timestamp>,
 }
 
 /// Body of `GET /api/relays/{id}`.
@@ -156,18 +156,18 @@ struct Row {
     site_name: String,
     customer_id: Uuid,
     customer_name: String,
-    created_at: DateTime<Utc>,
-    last_seen_at: Option<DateTime<Utc>>,
-    revoked_at: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    last_seen_at: Option<Timestamp>,
+    revoked_at: Option<Timestamp>,
     mirror_url: Option<String>,
-    mirror_reported_at: Option<DateTime<Utc>>,
+    mirror_reported_at: Option<Timestamp>,
     relay_version: Option<String>,
     offline_alerts: bool,
     site_offline_alerts: bool,
-    silenced_until: Option<DateTime<Utc>>,
+    silenced_until: Option<Timestamp>,
     pending_names: Option<Vec<String>>,
     pending_source: Option<String>,
-    cert_not_after: Option<DateTime<Utc>>,
+    cert_not_after: Option<Timestamp>,
     server_names: Vec<String>,
     server_count: i64,
 }

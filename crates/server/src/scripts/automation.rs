@@ -16,7 +16,8 @@
 
 use std::collections::BTreeMap;
 
-use chrono::Utc;
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::types::Json;
@@ -30,7 +31,7 @@ use crate::commands::Commands;
 use crate::remediation::risk::Tier;
 
 /// How far back events are taken.
-pub const LOOKBACK: chrono::Duration = chrono::Duration::hours(1);
+pub const LOOKBACK: SignedDuration = SignedDuration::from_hours(1);
 /// Most runs one rule makes in an hour; more events are skipped.
 pub const MAX_RUNS_PER_HOUR: i64 = 50;
 /// Most events taken by one pass.
@@ -120,7 +121,7 @@ pub async fn fire(pool: &PgPool, commands: Option<&Commands>) -> Result<usize, s
                            WHERE f.rule_id = r.id AND f.event_id = e.id)
          ORDER BY e.seq LIMIT $2",
     )
-    .bind(format!("{} minutes", LOOKBACK.num_minutes()))
+    .bind(format!("{} minutes", LOOKBACK.as_mins()))
     .bind(BATCH)
     .fetch_all(pool)
     .await?;
@@ -235,7 +236,7 @@ async fn take(
             trigger: Some(trigger.clone()),
             decision: &decision,
             state,
-            scheduled_at: Utc::now(),
+            scheduled_at: Timestamp::now(),
         },
     )
     .await?;
@@ -305,7 +306,7 @@ pub struct Firing {
     pub run_id: Option<Uuid>,
     /// Why it made none.
     pub skipped: Option<String>,
-    pub created_at: chrono::DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// The last `limit` firings of `rule`, newest first.

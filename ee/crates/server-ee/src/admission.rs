@@ -10,7 +10,8 @@
 //! The count is honour-based (ADR-0100, "Not DRM"): it trusts the flag,
 //! and several servers under one host name take one place.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::civil;
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use sqlx::PgConnection;
 
@@ -34,7 +35,7 @@ pub enum Refusal {
         "the license expired on {0}: central servers already added keep running, but no other \
          can be added. Install a new license key under Administration > License. {HOW_TO_GET_ONE}"
     )]
-    Expired(NaiveDate),
+    Expired(civil::Date),
     #[error(
         "the license key no longer verifies ({0}). Install it again under Administration > \
          License. {HOW_TO_GET_ONE}"
@@ -67,7 +68,7 @@ pub enum Admission {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]
 pub struct Added {
     pub name: String,
-    pub admitted_at: DateTime<Utc>,
+    pub admitted_at: Timestamp,
     /// Whether an instance of that name has a recent heartbeat.
     pub running: bool,
 }
@@ -80,7 +81,7 @@ pub async fn admit(
     db: &mut PgConnection,
     verifier: &Verifier,
     name: &str,
-    today: NaiveDate,
+    today: civil::Date,
 ) -> Result<Result<Admission, Refusal>, sqlx::Error> {
     sqlx::query("LOCK TABLE server_instance_admissions IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut *db)
@@ -111,7 +112,7 @@ pub async fn admit(
 pub async fn check(
     db: &mut PgConnection,
     verifier: &Verifier,
-    today: NaiveDate,
+    today: civil::Date,
 ) -> Result<Result<License, Refusal>, sqlx::Error> {
     let status = Status::of(store::read(&mut *db).await?, verifier, today);
     let license = match (status.state, status.license) {
@@ -163,6 +164,6 @@ pub async fn remove(db: &mut PgConnection, name: &str) -> Result<bool, sqlx::Err
     Ok(done.rows_affected() > 0)
 }
 
-pub fn today() -> NaiveDate {
+pub fn today() -> civil::Date {
     store::today()
 }

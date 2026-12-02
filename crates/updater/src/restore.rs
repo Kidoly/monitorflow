@@ -26,7 +26,7 @@ pub async fn restore(
     let manifest = extract_database(archive, work).await?;
     say(&format!(
         "backup of {} ({} backup), server {}",
-        manifest.created_at.format("%Y-%m-%d %H:%M UTC"),
+        manifest.created_at.strftime("%Y-%m-%d %H:%M UTC"),
         manifest.kind.as_str(),
         manifest.server_version.as_deref().unwrap_or("unknown")
     ));

@@ -12,6 +12,8 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use sqlx::PgPool;
 use tokio::task::JoinSet;
@@ -44,7 +46,7 @@ const BATCH: i64 = 100;
 const PASSES_IN_A_ROW: usize = 50;
 /// Events older than this when claimed are dropped: after a long outage a
 /// flood of stale alerts helps no one.
-const MAX_AGE: chrono::TimeDelta = chrono::TimeDelta::hours(24);
+const MAX_AGE: SignedDuration = SignedDuration::from_hours(24);
 /// Passes between two looks at the updater's status: a minute at the
 /// default poll.
 const BACKUP_CHECK_PASSES: u64 = 12;
@@ -221,7 +223,7 @@ impl Dispatcher {
     /// parent that is down by now is never told ([`behind_parents`]), and
     /// what it opened behind a parent in doubt waits.
     async fn claim(&self) -> Result<(Vec<Event>, Targets, Holds), sqlx::Error> {
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         let mut tx = self.pool.begin().await?;
         let live: Option<HashSet<(PeerRole, String)>> = self.registry.as_ref().map(|registry| {
             registry
@@ -352,17 +354,17 @@ impl Dispatcher {
                 messages: a.messages.min(b.messages),
                 lines: a.lines.min(b.lines),
             });
-        silence::release(&self.pool, chrono::Utc::now(), budget).await?;
+        silence::release(&self.pool, Timestamp::now(), budget).await?;
         // Follow-up steps due now (ADR-0082), with a customer's other
         // events when it has some, or once its window is over.
         let customers: HashSet<Uuid> = events.iter().filter_map(|e| e.customer_id).collect();
         let due =
-            follow_up::take_due(&self.pool, chrono::Utc::now(), self.window, &customers).await?;
+            follow_up::take_due(&self.pool, Timestamp::now(), self.window, &customers).await?;
         if events.is_empty() && due.is_empty() {
             return Ok(0);
         }
         let claimed = events.len() + due.len();
-        let oldest = chrono::Utc::now() - MAX_AGE;
+        let oldest = Timestamp::now() - MAX_AGE;
         let (mut fresh, stale): (Vec<_>, Vec<_>) =
             events.into_iter().partition(|e| e.created_at >= oldest);
         if !stale.is_empty() {
@@ -379,7 +381,7 @@ impl Dispatcher {
         let several = crate::api::customers::several(&self.pool).await?;
         // The person on call is whoever it is now, as this pass sends:
         // every event of the pass goes to the same people.
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         let mut conn = self.pool.acquire().await?;
         let directory = on_call::Directory::load(&mut conn).await?;
         let schedules = on_call::schedules(&mut conn, now, None).await?;
@@ -811,11 +813,7 @@ impl Links {
         token.url(web_url, ACKNOWLEDGE_PATH)
     }
 
-    async fn save(
-        &self,
-        pool: &PgPool,
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> Result<(), sqlx::Error> {
+    async fn save(&self, pool: &PgPool, now: Timestamp) -> Result<(), sqlx::Error> {
         if self.rows.is_empty() {
             return Ok(());
         }

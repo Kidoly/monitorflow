@@ -5,7 +5,7 @@
 //! server with [`rule_set_for_server`] and whether it may run low-impact
 //! commands without approval with [`low_impact_auto`].
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use sqlx::PgExecutor;
 use uuid::Uuid;
@@ -58,7 +58,7 @@ pub struct StoredRule {
     pub description: String,
     /// The user who made it; `null` once that user is deleted.
     pub created_by: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// A rule to insert, checked by [`validate`].
@@ -314,7 +314,7 @@ pub struct Policy {
     pub low_impact_auto: bool,
     /// The user who last set it; `null` once that user is deleted.
     pub updated_by: Option<Uuid>,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
 }
 
 /// Whether low-impact commands run without approval on servers of

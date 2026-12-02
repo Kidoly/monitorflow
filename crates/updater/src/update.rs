@@ -3,12 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::Utc;
 use monitorflow_common::release::{self, Version};
 use monitorflow_common::server_update::{
     read_small, write_atomic, Candidate, Request, Running, Status, Step, UpdateRun, UpdateState,
     MAX_STATE_FILE, STATUS_FILE,
 };
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use monitorflow_common::server_update::backup::BackupKind;
@@ -79,7 +79,7 @@ impl Reporter {
             dir: dir.to_owned(),
             status: Status {
                 updater_version: monitorflow_common::VERSION.to_owned(),
-                heartbeat_at: Utc::now(),
+                heartbeat_at: Timestamp::now(),
                 running: None,
                 update,
                 backups,
@@ -89,7 +89,7 @@ impl Reporter {
     }
 
     pub fn write(&mut self) {
-        self.status.heartbeat_at = Utc::now();
+        self.status.heartbeat_at = Timestamp::now();
         let bytes = serde_json::to_vec_pretty(&self.status).expect("status serializes");
         if let Err(e) = write_atomic(&self.dir, STATUS_FILE, &bytes, 0o644) {
             tracing::error!(error = %e, "cannot write the status file");
@@ -117,7 +117,7 @@ impl Reporter {
             error: None,
             backup: None,
             migrated: false,
-            started_at: Utc::now(),
+            started_at: Timestamp::now(),
             finished_at: None,
         });
         self.write();
@@ -132,7 +132,7 @@ impl Reporter {
         let message = message.into();
         tracing::info!("{message}");
         self.run().steps.push(Step {
-            at: Utc::now(),
+            at: Timestamp::now(),
             message,
         });
         self.write();
@@ -155,7 +155,7 @@ impl Reporter {
         let run = self.run();
         run.state = state;
         run.error = error;
-        run.finished_at = Some(Utc::now());
+        run.finished_at = Some(Timestamp::now());
         self.write();
         state
     }
@@ -612,7 +612,7 @@ impl Updater<'_> {
                 id: "recovered".into(),
                 version: pending.to.clone(),
                 requested_by: String::new(),
-                requested_at: Utc::now(),
+                requested_at: Timestamp::now(),
             });
         }
         Some(match pending.phase {
