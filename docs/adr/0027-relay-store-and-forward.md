@@ -1,7 +1,7 @@
 # ADR-0027: Relay store-and-forward buffer
 
 Date: 2026-10-19
-Status: accepted; amended by ADR-0119
+Status: accepted; amended by ADR-0119; the CRC-32C computed by our own function since ADR-0194
 
 ## Context
 
@@ -54,7 +54,7 @@ A segment is closed once it reaches an eighth of `max_bytes`, at most 16 MiB, an
 
 One directory per agent was chosen over one global log with the agent ID in records. Replaying one agent then reads only its own files, and a segment can be deleted as soon as its agent sent it, without waiting for the slowest agent in a shared file.
 
-The checksum is CRC-32C from the `crc` crate, already in the dependency tree through sqlx. A database (sled, RocksDB, SQLite) was rejected: a log only appended, read in order and deleted whole needs none of what they bring, and they add a large dependency and their own recovery rules.
+The checksum is CRC-32C (Castagnoli, as iSCSI defines it), computed by a short function of the relay (ADR-0194). A database (sled, RocksDB, SQLite) was rejected: a log only appended, read in order and deleted whole needs none of what they bring, and they add a large dependency and their own recovery rules.
 
 **Crash safety and fsync.** Appends go to the open segment of each agent; a background tick fsyncs the segments written since the last tick every `fsync_interval_ms` (default 1,000 ms; 0 syncs after every record). A crash loses at most that interval of buffered batches, the same order of loss as the agent's own memory queue. Closing a segment also syncs it. At start the relay reads every segment: the first record with a short header, a length above 16 MiB, a short payload or a wrong checksum ends the segment, which is truncated there, logged and synced. Only the last segment of an agent should ever be torn; the check runs on all of them anyway. Empty segments are deleted.
 
