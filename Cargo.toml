@@ -49,7 +49,9 @@ monitorflow-apps = { path = "crates/apps" }
 monitorflow-cloud = { path = "crates/cloud" }
 
 tokio = { version = "1", features = ["full"] }
-tonic = { version = "0.14", features = ["tls-ring"] }
+# Clients only (dialing out over our own TLS); the crates that serve gRPC,
+# the server and relays, add `server` and `router`.
+tonic = { version = "0.14", default-features = false, features = ["tls-ring", "channel", "codegen"] }
 tonic-prost = "0.14"
 prost = "0.14"
 prost-types = "0.14"

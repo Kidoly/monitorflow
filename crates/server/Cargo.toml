@@ -23,7 +23,7 @@ enterprise = ["dep:monitorflow-server-ee"]
 [dependencies]
 monitorflow-server-ee = { workspace = true, optional = true }
 # server-update: checks and requests of server updates (ADR-0056).
-monitorflow-common = { workspace = true, features = ["mirror", "server-update", "openapi"] }
+monitorflow-common = { workspace = true, features = ["mirror", "server-update", "openapi", "grpc-server"] }
 monitorflow-probe.workspace = true
 # Traffic flows (ADR-0184): the central server's own listeners, and
 # application names.
@@ -46,7 +46,8 @@ monitorflow-plugin = { workspace = true, features = ["openapi"] }
 base64.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
-tonic.workspace = true
+# Serves gRPC: tonic's server and router.
+tonic = { workspace = true, features = ["server", "router"] }
 rustls.workspace = true
 # Remote desktops (ADR-0190): TLS with the host's RDP service inside the
 # tunnel, behind IronRDP's RDCleanPath handshake.
