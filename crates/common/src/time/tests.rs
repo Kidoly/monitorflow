@@ -108,7 +108,8 @@ fn arithmetic_is_in_signed_durations() {
 
 #[test]
 fn system_times_convert_both_ways() {
-    let time = at(123_456_789);
+    // Windows keeps 100 nanoseconds.
+    let time = at(123_456_700);
     assert_eq!(Timestamp::from(std::time::SystemTime::from(time)), time);
     let before: Timestamp = "1969-07-20T20:17:40Z".parse().unwrap();
     assert_eq!(Timestamp::from(std::time::SystemTime::from(before)), before);
