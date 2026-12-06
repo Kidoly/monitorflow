@@ -8,7 +8,7 @@
 # before they start.
 services:
   postgres:
-    image: postgres:17
+    image: postgres:19
     # pg_stat_statements: the load test reports the slowest statements;
     # the log, kept by scripts/load-test.sh, has checkpoints, lock waits
     # and statements over a second.

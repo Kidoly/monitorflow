@@ -2,7 +2,7 @@
 # only: the password is public and the stores have no authentication.
 services:
   postgres:
-    image: postgres:17
+    image: postgres:19
     environment:
       POSTGRES_USER: monitorflow
       POSTGRES_PASSWORD: monitorflow
