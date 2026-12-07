@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest an idea or an improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Not sure it is a feature yet? You can also start a [discussion](https://github.com/Kidoly/monitorflow/discussions).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The need or the problem, before the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like MonitorFlow to do?
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: A workaround, a script, or another tool.
