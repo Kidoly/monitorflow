@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or idea
+    url: https://github.com/Kidoly/monitorflow/discussions
+    about: Ask a question or share an idea in Discussions.
+  - name: Security vulnerability
+    url: https://github.com/Kidoly/monitorflow/security/policy
+    about: Please do not open a public issue. Read the security policy first.
