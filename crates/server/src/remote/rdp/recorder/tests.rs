@@ -134,3 +134,30 @@ fn a_picture_of_the_whole_screen_counts_as_its_new_size() {
     let part = screen.picture(false).unwrap().unwrap();
     assert_eq!((part.x, part.y, part.width, part.height), (4, 8, 2, 2));
 }
+
+#[test]
+fn pictures_are_8_bit_rgb_pngs() {
+    let rgb = [
+        255, 0, 0, 0, 255, 0, 0, 0, 255, //
+        1, 2, 3, 4, 5, 6, 7, 8, 9,
+    ];
+    let encoded = png_rgb(3, 2, &rgb).unwrap();
+    assert!(
+        encoded.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x03\0\0\0\x02\x08\x02\0\0\0")
+    );
+    // IEND and its CRC, the same in every PNG.
+    assert!(encoded.ends_with(b"\0\0\0\0IEND\xae\x42\x60\x82"));
+
+    // A strict decoder checks the CRCs and the zlib checksum.
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(encoded.as_slice()));
+    decoder.ignore_checksums(false);
+    let mut reader = decoder.read_info().unwrap();
+    let mut buffer = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buffer).unwrap();
+    assert_eq!((info.width, info.height), (3, 2));
+    assert_eq!(
+        (info.color_type, info.bit_depth),
+        (png::ColorType::Rgb, png::BitDepth::Eight)
+    );
+    assert_eq!(&buffer[..info.buffer_size()], &rgb);
+}

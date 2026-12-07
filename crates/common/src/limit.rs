@@ -195,6 +195,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Limited<S> {
 
 /// tonic reads the peer's certificates and address through the stream it
 /// is given.
+#[cfg(feature = "grpc-server")]
 impl<S: tonic::transport::server::Connected> tonic::transport::server::Connected for Limited<S> {
     type ConnectInfo = S::ConnectInfo;
 

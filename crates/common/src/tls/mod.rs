@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use rustls::crypto::CryptoProvider;
+use rustls::pki_types::pem::{self, PemObject};
 use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
@@ -37,8 +38,12 @@ use rustls::{ClientConfig, RootCertStore, ServerConfig};
 use crate::config::TlsPaths;
 
 pub use cert::{certs_from_pem, not_before_unix, signed_by};
-pub use crl::{answer_get_crl, crl_response, MAX_CRL_RESPONSE_BYTES};
-pub use peer::{peer_identity, validate_id, PeerIdentity, PeerRole, URI_SCHEME};
+#[cfg(feature = "grpc-server")]
+pub use crl::answer_get_crl;
+pub use crl::{crl_response, MAX_CRL_RESPONSE_BYTES};
+#[cfg(feature = "grpc-server")]
+pub use peer::peer_identity;
+pub use peer::{validate_id, PeerIdentity, PeerRole, URI_SCHEME};
 pub use pinned::pinned_client_config;
 pub use token::{
     fingerprint, fingerprint_hex, EnrollmentToken, Fingerprint, SECRET_LEN, TOKEN_PREFIX,
@@ -128,7 +133,7 @@ fn read(path: &Path) -> Result<Vec<u8>, TlsError> {
 /// Reads every `CERTIFICATE` block of a PEM file, in order.
 pub fn load_certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, TlsError> {
     let pem = read(path)?;
-    let certs = rustls_pemfile::certs(&mut pem.as_slice())
+    let certs = CertificateDer::pem_slice_iter(&pem)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| TlsError::Pem {
             path: path.to_owned(),
@@ -145,15 +150,16 @@ pub fn load_certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, TlsError>
 /// Reads the first PKCS#8, PKCS#1 or SEC1 private key of a PEM file.
 pub fn load_key(path: &Path) -> Result<PrivateKeyDer<'static>, TlsError> {
     let pem = read(path)?;
-    rustls_pemfile::private_key(&mut pem.as_slice())
+    PrivateKeyDer::from_pem_slice(&pem).map_err(|error| match error {
+        pem::Error::NoItemsFound => TlsError::NoKey {
+            path: path.to_owned(),
+        },
         // The parser's message could quote file content; keep it out.
-        .map_err(|_| TlsError::Pem {
+        _ => TlsError::Pem {
             path: path.to_owned(),
             message: "cannot decode private key file".into(),
-        })?
-        .ok_or_else(|| TlsError::NoKey {
-            path: path.to_owned(),
-        })
+        },
+    })
 }
 
 /// A loaded mTLS identity: the trusted CA and our own certificate and key.

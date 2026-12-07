@@ -122,9 +122,7 @@ fn loads_sec1_key() {
 #[test]
 fn loads_pkcs1_key() {
     let PrivateKeyDer::Pkcs1(pkcs1) =
-        rustls_pemfile::private_key(&mut TEST_ONLY_RSA_PKCS1.as_bytes())
-            .unwrap()
-            .unwrap()
+        PrivateKeyDer::from_pem_slice(TEST_ONLY_RSA_PKCS1.as_bytes()).unwrap()
     else {
         panic!("not PKCS#1");
     };

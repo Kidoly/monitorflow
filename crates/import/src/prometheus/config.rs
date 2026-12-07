@@ -467,12 +467,12 @@ mod tests {
 
     #[test]
     fn routes_by_labels() {
-        let route: Route = serde_norway::from_str(
+        let route: Route = crate::yaml::from_str(
             "receiver: a\nroutes:\n- receiver: b\n  matchers: ['severity=\"critical\"']",
         )
         .unwrap();
         assert!(route.routes_by_labels());
-        let route: Route = serde_norway::from_str("receiver: a").unwrap();
+        let route: Route = crate::yaml::from_str("receiver: a").unwrap();
         assert!(!route.routes_by_labels());
     }
 }

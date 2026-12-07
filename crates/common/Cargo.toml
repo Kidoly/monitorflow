@@ -11,7 +11,6 @@ tonic-prost.workspace = true
 prost.workspace = true
 prost-types.workspace = true
 rustls.workspace = true
-rustls-pemfile.workspace = true
 ring.workspace = true
 base64.workspace = true
 tokio.workspace = true
@@ -34,7 +33,6 @@ rcgen.workspace = true
 axum = { workspace = true, optional = true }
 tower-http = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
-mime_guess = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 # Reading and fetching repositories (feature `mirror`): checksums, the
 # compressions of their metadata and dnf's XML, all pure Rust.
@@ -55,14 +53,19 @@ utoipa = { workspace = true, optional = true }
 windows-sys = { workspace = true }
 
 [features]
+# Serving gRPC over our own TLS streams, for the server and relays: tonic's
+# server, the peer's identity from its certificate, the CRL answer.
+grpc-server = ["tonic/server"]
 # Serving mirror content (ADR-0030, ADR-0034), for the server and relays.
-mirror = ["dep:axum", "dep:tower-http", "dep:percent-encoding", "dep:mime_guess", "dep:serde_json", "dep:reqwest", "dep:flate2", "dep:ruzstd", "dep:lzma-rust2", "dep:bzip2", "dep:quick-xml", "hyper-util/server-auto", "hyper-util/service"]
+mirror = ["dep:axum", "dep:tower-http", "dep:percent-encoding", "dep:serde_json", "dep:reqwest", "dep:flate2", "dep:ruzstd", "dep:lzma-rust2", "dep:bzip2", "dep:quick-xml", "hyper-util/server-auto", "hyper-util/service"]
 # Server updates (ADR-0056): release images, sources, the updater's files.
 server-update = ["dep:reqwest", "dep:chrono", "dep:rustix", "dep:serde_json"]
 # OpenAPI schemas of the types the server's API answers with (ADR-0101).
 openapi = ["dep:utoipa"]
 
 [dev-dependencies]
+# The tests' gRPC servers.
+tonic = { workspace = true, features = ["server", "router"] }
 # The test upstream of `tests/renew_bundle.rs` signs CSRs.
 rcgen = { workspace = true, features = ["x509-parser"] }
 pem.workspace = true
@@ -70,12 +73,21 @@ tempfile.workspace = true
 reqwest.workspace = true
 # The xz encoder writes the tests' fixtures only.
 lzma-rust2 = { workspace = true, features = ["encoder"] }
-crc.workspace = true
+# The CRC-32 of the xz test fixtures.
+crc32fast.workspace = true
 # Paused time for the idle timeouts of `limit`.
 tokio = { workspace = true, features = ["test-util"] }
 
 [build-dependencies]
 tonic-prost-build.workspace = true
+
+[[test]]
+name = "tls"
+required-features = ["grpc-server"]
+
+[[test]]
+name = "renew_bundle"
+required-features = ["grpc-server"]
 
 [[test]]
 name = "channel_file"

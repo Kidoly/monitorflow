@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{header, Method, StatusCode};
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -242,7 +242,7 @@ async fn file(State(tree): State<Tree>, request: Request) -> Response {
     let Some(named) = named else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let mime = mime_guess::from_path(&named).first_or_octet_stream();
+    let content_type = content_type(&named);
     let (checked, wanted) = (tree.clone(), named.clone());
     let found = tokio::task::spawn_blocking(move || checked.contained(&wanted)).await;
     let found = match found {
@@ -261,15 +261,50 @@ async fn file(State(tree): State<Tree>, request: Request) -> Response {
         },
     };
     // `found` stays open until the file is opened again through it.
-    match ServeFile::new_with_mime(&found.path, &mime)
-        .try_call(request)
-        .await
-    {
-        Ok(response) => response.map(Body::new),
+    match serve_file(&found.path, content_type, request).await {
+        Ok(response) => response,
         Err(error) => {
             tracing::warn!(%error, "cannot serve a mirror file");
             StatusCode::NOT_FOUND.into_response()
         }
+    }
+}
+
+/// `path` as `content_type`, ranges and conditional requests included:
+/// the type goes by the name asked for, as a file of the content store
+/// has another name.
+async fn serve_file(
+    path: &Path,
+    content_type: &'static str,
+    request: Request,
+) -> std::io::Result<Response> {
+    let mut response = ServeFile::new(path).try_call(request).await?.map(Body::new);
+    // Only the answers carrying the file have one to replace.
+    if let Some(value) = response.headers_mut().get_mut(header::CONTENT_TYPE) {
+        *value = HeaderValue::from_static(content_type);
+    }
+    Ok(response)
+}
+
+/// The `Content-Type` of a served file by its extension: the packages,
+/// metadata, compressions and signatures of apt and dnf repositories.
+/// Anything else is `application/octet-stream`: `InRelease`, `Packages`,
+/// the agent releases' files (ADR-0053) and the MSI files (ADR-0188).
+fn content_type(name: &Path) -> &'static str {
+    let extension = name.extension().and_then(|e| e.to_str()).unwrap_or("");
+    match extension.to_ascii_lowercase().as_str() {
+        "deb" | "udeb" => "application/vnd.debian.binary-package",
+        "rpm" => "application/x-rpm",
+        "xml" => "text/xml",
+        "gz" => "application/gzip",
+        "xz" => "application/x-xz",
+        "bz2" => "application/x-bzip2",
+        "zst" => "application/zstd",
+        // `Release.gpg` and `repomd.xml.asc`; the archive key too.
+        "gpg" | "asc" => "application/pgp-signature",
+        // `repomd.xml.key`.
+        "key" => "application/pgp-keys",
+        _ => "application/octet-stream",
     }
 }
 
@@ -357,12 +392,8 @@ async fn software(
             }
         }
     };
-    let mime = mime_guess::from_path(&name).first_or_octet_stream();
-    match ServeFile::new_with_mime(&found.path, &mime)
-        .try_call(request)
-        .await
-    {
-        Ok(response) => response.map(Body::new),
+    match serve_file(&found.path, content_type(Path::new(&name)), request).await {
+        Ok(response) => response,
         Err(error) => {
             tracing::warn!(%error, "cannot serve an MSI file");
             StatusCode::NOT_FOUND.into_response()
@@ -487,6 +518,50 @@ async fn serve_limited(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn content_types_go_by_the_extension() {
+        for (name, expected) in [
+            (
+                "pool/main/a/a_1.0_amd64.deb",
+                "application/vnd.debian.binary-package",
+            ),
+            ("Packages/a-1.0-1.x86_64.rpm", "application/x-rpm"),
+            ("repodata/repomd.xml", "text/xml"),
+            ("repodata/abc-primary.xml.gz", "application/gzip"),
+            (
+                "dists/stable/main/binary-amd64/Packages.xz",
+                "application/x-xz",
+            ),
+            ("Packages.bz2", "application/x-bzip2"),
+            ("repodata/abc-primary.xml.zst", "application/zstd"),
+            ("dists/stable/Release.gpg", "application/pgp-signature"),
+            ("repodata/repomd.xml.asc", "application/pgp-signature"),
+            ("monitorflow-archive.asc", "application/pgp-signature"),
+            ("repodata/repomd.xml.key", "application/pgp-keys"),
+            ("POOL/A.DEB", "application/vnd.debian.binary-package"),
+        ] {
+            assert_eq!(content_type(Path::new(name)), expected, "{name}");
+        }
+        for name in [
+            "dists/stable/InRelease",
+            "dists/stable/main/binary-amd64/Packages",
+            "SHA256SUMS",
+            "SHA256SUMS.sig",
+            "VERSION",
+            "monitorflow-agent-linux-x86_64",
+            "monitorflow-agent-windows-x86_64.exe",
+            "0123abcd.msi",
+            "by-hash/SHA256/0123abcd",
+            "",
+        ] {
+            assert_eq!(
+                content_type(Path::new(name)),
+                "application/octet-stream",
+                "{name}"
+            );
+        }
+    }
 
     /// The listener closes a connection that sends nothing, and serves
     /// the next one only once a slot is free.

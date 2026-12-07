@@ -363,3 +363,14 @@ fn path_lanes_have_their_own_directory_and_survive_a_restart() {
     assert!(!dir.path().join(&path).join("hello.pb").exists());
     assert_eq!(read_all(&mut store, "web-01"), [record(1)]);
 }
+
+/// Records written before an upgrade stay readable: CRC-32C as the
+/// iSCSI standard defines it, the check value of "123456789" included.
+#[test]
+fn checksums_are_crc32c() {
+    assert_eq!(crc32c(&[b"123456789"]), 0xE306_9283);
+    assert_eq!(crc32c(&[b"1234", b"", b"56789"]), 0xE306_9283);
+    assert_eq!(crc32c(&[]), 0);
+    // A record of `record(1)` written at `NOW` by an earlier release.
+    assert_eq!(checksum(NOW, &record(1)), 0x2A3F_FFD1);
+}

@@ -244,8 +244,7 @@ pub(crate) mod tests {
         }
         assert_eq!(raw[at..at + 2], [0x21, 1], "LZMA2 filter");
         raw[at + 2] = 40;
-        let crc =
-            crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC).checksum(&raw[header..header + size - 4]);
+        let crc = crc32fast::hash(&raw[header..header + size - 4]);
         raw[header + size - 4..header + size].copy_from_slice(&crc.to_le_bytes());
         let error = read(Compression::Xz, &raw).unwrap_err();
         assert!(error.contains("mem"), "{error}");

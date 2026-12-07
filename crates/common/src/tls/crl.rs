@@ -1,11 +1,16 @@
 //! The `GetCrl` answer shared by the server and relays (ADR-0025,
 //! ADR-0088, ADR-0113).
 
+#[cfg(feature = "grpc-server")]
 use rustls::pki_types::CertificateRevocationListDer;
+#[cfg(feature = "grpc-server")]
 use tonic::{Request, Response, Status};
 
+#[cfg(feature = "grpc-server")]
 use super::{peer_identity, PeerRole};
-use crate::proto::v1::{GetCrlRequest, GetCrlResponse};
+#[cfg(feature = "grpc-server")]
+use crate::proto::v1::GetCrlRequest;
+use crate::proto::v1::GetCrlResponse;
 
 /// Largest `GetCrlResponse` a relay decodes, well above tonic's 4 MiB
 /// default: a CRL takes about 35 bytes per revoked certificate, and two
@@ -15,6 +20,7 @@ pub const MAX_CRL_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 /// `RevocationService.GetCrl` of the server and of relays: `crls`, the
 /// active CA's first, to relays only, which enforce them on their own
 /// listener and pass them down a chain (ADR-0025, ADR-0028).
+#[cfg(feature = "grpc-server")]
 pub fn answer_get_crl(
     request: &Request<GetCrlRequest>,
     crls: &[CertificateRevocationListDer<'_>],

@@ -9,6 +9,7 @@
 use std::fmt;
 
 use rustls::pki_types::CertificateDer;
+#[cfg(feature = "grpc-server")]
 use tonic::{Request, Status};
 use x509_parser::extensions::GeneralName;
 use x509_parser::prelude::{FromDer, X509Certificate};
@@ -149,6 +150,7 @@ impl fmt::Display for PeerIdentity {
 ///
 /// Works only for servers fed by [`super::incoming`]; any failure maps to
 /// `UNAUTHENTICATED`.
+#[cfg(feature = "grpc-server")]
 pub fn peer_identity<T>(request: &Request<T>) -> Result<PeerIdentity, Status> {
     let certs = request
         .peer_certs()
