@@ -15,14 +15,12 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
-const NEW: &str = "a brand new long password";
 const URI: &str = "/api/me/password";
 
 #[macro_use]
 mod shared;
 
-use shared::app;
+use shared::{another_password, app, password};
 
 #[derive(Default)]
 struct Call<'a> {
@@ -81,10 +79,10 @@ async fn login(app: &Router, name: &str, password: &str) -> (StatusCode, Option<
 
 /// A user `name` with `role`, signed in: `(id, cookie)`.
 async fn person(app: &Router, pool: &PgPool, name: &str, role: Role) -> (Uuid, String) {
-    let id = users::create_user(pool, name, &Secret::new(PASSWORD), role, "test")
+    let id = users::create_user(pool, name, &Secret::new(password()), role, "test")
         .await
         .unwrap();
-    let (status, cookie) = login(app, name, PASSWORD).await;
+    let (status, cookie) = login(app, name, password()).await;
     assert_eq!(status, StatusCode::OK);
     (id, cookie.unwrap())
 }
@@ -122,20 +120,21 @@ db_tests! {
     #[sqlx::test]
     async fn changing_ends_the_other_sessions_and_keeps_this_one(pool: PgPool) {
         let app = app(&pool);
+        let new = another_password();
         let (id, here) = person(&app, &pool, "ana", Role::Viewer).await;
-        let (_, elsewhere) = login(&app, "ana", PASSWORD).await;
+        let (_, elsewhere) = login(&app, "ana", password()).await;
         let elsewhere = elsewhere.unwrap();
         let (_, bob) = person(&app, &pool, "bob", Role::Viewer).await;
 
-        let (status, body) = change(&app, &here, PASSWORD, NEW).await;
+        let (status, body) = change(&app, &here, password(), &new).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
         assert!(signed_in(&app, &here).await);
         assert!(!signed_in(&app, &elsewhere).await);
         // Someone else's session is not touched.
         assert!(signed_in(&app, &bob).await);
 
-        assert_eq!(login(&app, "ana", PASSWORD).await.0, StatusCode::UNAUTHORIZED);
-        assert_eq!(login(&app, "ana", NEW).await.0, StatusCode::OK);
+        assert_eq!(login(&app, "ana", password()).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(login(&app, "ana", &new).await.0, StatusCode::OK);
         assert_eq!(
             audited(&pool, id, "user.password_set").await,
             vec![json!({ "via": "self", "sessions_ended": 1 })]
@@ -145,6 +144,7 @@ db_tests! {
     #[sqlx::test]
     async fn changing_ends_a_reset_link_made_before(pool: PgPool) {
         let app = app(&pool);
+        let new = another_password();
         let (id, here) = person(&app, &pool, "ana", Role::Viewer).await;
         let (bob, _) = person(&app, &pool, "bob", Role::Viewer).await;
         for (user, hash) in [(id, 1u8), (bob, 2u8)] {
@@ -152,7 +152,7 @@ db_tests! {
                          VALUES ($1, $2, now() + interval '7 days')")
                 .bind(user).bind(vec![hash; 32]).execute(&pool).await.unwrap();
         }
-        let (status, body) = change(&app, &here, PASSWORD, NEW).await;
+        let (status, body) = change(&app, &here, password(), &new).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
         let links: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM password_links")
             .fetch_all(&pool).await.unwrap();
@@ -162,14 +162,15 @@ db_tests! {
     #[sqlx::test]
     async fn a_wrong_current_password_changes_nothing_and_is_audited(pool: PgPool) {
         let app = app(&pool);
+        let new = another_password();
         let (id, here) = person(&app, &pool, "ana", Role::Administrator).await;
-        let (_, elsewhere) = login(&app, "ana", PASSWORD).await;
+        let (_, elsewhere) = login(&app, "ana", password()).await;
 
-        let (status, body) = change(&app, &here, "not the password", NEW).await;
+        let (status, body) = change(&app, &here, "not the password", &new).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"], WRONG_CURRENT);
         assert!(signed_in(&app, &elsewhere.unwrap()).await);
-        assert_eq!(login(&app, "ana", PASSWORD).await.0, StatusCode::OK);
+        assert_eq!(login(&app, "ana", password()).await.0, StatusCode::OK);
         assert_eq!(
             audited(&pool, id, "user.password_change_failed").await,
             vec![json!({ "reason": "bad_password" })]
@@ -180,16 +181,17 @@ db_tests! {
     #[sqlx::test]
     async fn a_weak_or_unchanged_password_is_refused_before_any_check(pool: PgPool) {
         let app = app(&pool);
+        let new = another_password();
         let (id, here) = person(&app, &pool, "ana", Role::Viewer).await;
-        let (status, body) = change(&app, &here, PASSWORD, "short").await;
+        let (status, body) = change(&app, &here, password(), "short").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(body["error"].as_str().unwrap().contains("at least 12"), "{body}");
-        let (status, body) = change(&app, &here, PASSWORD, PASSWORD).await;
+        let (status, body) = change(&app, &here, password(), password()).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"], UNCHANGED);
         // Neither counted as a wrong password.
         assert!(audited(&pool, id, "user.password_change_failed").await.is_empty());
-        let (status, body) = change(&app, &here, "", NEW).await;
+        let (status, body) = change(&app, &here, "", &new).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"], WRONG_CURRENT);
     }
@@ -197,17 +199,18 @@ db_tests! {
     #[sqlx::test]
     async fn wrong_current_passwords_share_the_sign_in_limits(pool: PgPool) {
         let app = app(&pool);
+        let new = another_password();
         let (id, here) = person(&app, &pool, "ana", Role::Viewer).await;
         // Ten wrong attempts from one source, as for the login page (ADR-0106).
         for _ in 0..10 {
-            let (status, _) = change(&app, &here, "not the password", NEW).await;
+            let (status, _) = change(&app, &here, "not the password", &new).await;
             assert_eq!(status, StatusCode::BAD_REQUEST);
         }
-        let (status, body) = change(&app, &here, PASSWORD, NEW).await;
+        let (status, body) = change(&app, &here, password(), &new).await;
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
         assert_eq!(body["code"], "rate_limited");
         // The login page is held to the same limit.
-        assert_eq!(login(&app, "ana", PASSWORD).await.0, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(login(&app, "ana", password()).await.0, StatusCode::TOO_MANY_REQUESTS);
         let failed = audited(&pool, id, "user.password_change_failed").await;
         assert_eq!(failed.len(), 10);
         assert_eq!(failed[9]["limit_reached"], "source");
@@ -216,8 +219,9 @@ db_tests! {
     #[sqlx::test]
     async fn the_session_csrf_and_api_key_rules_apply(pool: PgPool) {
         let app = app(&pool);
+        let new = another_password();
         let (_, cookie) = person(&app, &pool, "ana", Role::Administrator).await;
-        let body = json!({ "current_password": PASSWORD, "new_password": NEW });
+        let body = json!({ "current_password": password(), "new_password": &new });
 
         let (status, _, _) = send(&app, "POST", URI, Some(body.clone()), Call::default()).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -237,6 +241,6 @@ db_tests! {
         let call = Call { key: Some(secret), ..Call::default() };
         let (status, _, _) = send(&app, "POST", URI, Some(body), call).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-        assert_eq!(login(&app, "ana", PASSWORD).await.0, StatusCode::OK);
+        assert_eq!(login(&app, "ana", password()).await.0, StatusCode::OK);
     }
 }

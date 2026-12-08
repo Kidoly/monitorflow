@@ -12,12 +12,10 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
-
 #[macro_use]
 mod shared;
 
-use shared::router as app;
+use shared::{another_password, password, router as app};
 
 /// `(status, set-cookie, body)` of one request, with `cookie` if any.
 async fn send(
@@ -69,13 +67,13 @@ async fn root(pool: &PgPool) -> (Uuid, String) {
     let id = users::create_user(
         pool,
         "root",
-        &Secret::new(PASSWORD),
+        &Secret::new(password()),
         Role::Administrator,
         "test",
     )
     .await
     .unwrap();
-    (id, login(pool, "root", PASSWORD).await.unwrap())
+    (id, login(pool, "root", password()).await.unwrap())
 }
 
 async fn audit_actions(pool: &PgPool) -> Vec<String> {
@@ -115,14 +113,14 @@ db_tests! {
         let short = json!({ "token": token, "password": "short" });
         let (status, _, _) = send(&pool, "POST", "/api/password-link/use", None, Some(short)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        let set = json!({ "token": token, "password": PASSWORD });
+        let set = json!({ "token": token, "password": password() });
         let (status, cookie, me) =
             send(&pool, "POST", "/api/password-link/use", None, Some(set.clone())).await;
         assert_eq!(status, StatusCode::OK, "{me}");
         assert_eq!(me["username"], "bob");
         let (status, _, _) = send(&pool, "GET", "/api/auth/me", cookie.as_deref(), None).await;
         assert_eq!(status, StatusCode::OK);
-        assert!(login(&pool, "bob", PASSWORD).await.is_some());
+        assert!(login(&pool, "bob", password()).await.is_some());
 
         // Single use.
         let (status, _, _) = send(&pool, "POST", "/api/password-link/use", None, Some(set)).await;
@@ -144,18 +142,19 @@ db_tests! {
     #[sqlx::test]
     async fn a_reset_link_replaces_the_password_and_ends_sessions(pool: PgPool) {
         let (_, admin) = root(&pool).await;
-        let bob = users::create_user(&pool, "bob", &Secret::new(PASSWORD), Role::Viewer, "test")
+        let bob = users::create_user(&pool, "bob", &Secret::new(password()), Role::Viewer, "test")
             .await
             .unwrap();
-        let session = login(&pool, "bob", PASSWORD).await.unwrap();
+        let session = login(&pool, "bob", password()).await.unwrap();
         let uri = format!("/api/users/{bob}/link");
         let (status, _, first) = send(&pool, "POST", &uri, Some(&admin), None).await;
         assert_eq!(status, StatusCode::CREATED);
         let (_, _, second) = send(&pool, "POST", &uri, Some(&admin), None).await;
         // The old password works until the link is used; the first link
         // was replaced.
-        assert!(login(&pool, "bob", PASSWORD).await.is_some());
-        let set = |token: &Value| json!({ "token": token, "password": "a new long password" });
+        assert!(login(&pool, "bob", password()).await.is_some());
+        let new = another_password();
+        let set = |token: &Value| json!({ "token": token, "password": new });
         let (status, _, _) =
             send(&pool, "POST", "/api/password-link/use", None, Some(set(&first["token"]))).await;
         assert_eq!(status, StatusCode::GONE);
@@ -166,8 +165,8 @@ db_tests! {
         let (status, _, _) =
             send(&pool, "POST", "/api/password-link/use", None, Some(set(&second["token"]))).await;
         assert_eq!(status, StatusCode::OK);
-        assert!(login(&pool, "bob", PASSWORD).await.is_none());
-        assert!(login(&pool, "bob", "a new long password").await.is_some());
+        assert!(login(&pool, "bob", password()).await.is_none());
+        assert!(login(&pool, "bob", &new).await.is_some());
         let (status, _, _) = send(&pool, "GET", "/api/auth/me", Some(&session), None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
 
@@ -189,7 +188,7 @@ db_tests! {
             .fetch_one(&pool)
             .await
             .unwrap();
-        let bob = users::create_user(&pool, "bob", &Secret::new(PASSWORD), Role::Viewer, "test")
+        let bob = users::create_user(&pool, "bob", &Secret::new(password()), Role::Viewer, "test")
             .await
             .unwrap();
         let uri = format!("/api/users/{bob}/roles");
@@ -219,7 +218,7 @@ db_tests! {
         assert_eq!(view["name"], "Acme Corp");
         let (status, _, _) = send(&pool, "PUT", &uri, Some(&admin), Some(json!({ "name": "default" }))).await;
         assert_eq!(status, StatusCode::CONFLICT);
-        let bob_session = login(&pool, "bob", PASSWORD).await.unwrap();
+        let bob_session = login(&pool, "bob", password()).await.unwrap();
         let (status, _, _) = send(&pool, "PUT", &uri, Some(&bob_session), Some(json!({ "name": "x" }))).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         let (status, _, _) = send(&pool, "GET", "/api/users", Some(&bob_session), None).await;
@@ -241,7 +240,7 @@ db_tests! {
         let (_, _, invited) = send(&pool, "POST", "/api/users", Some(&admin), Some(json!({ "username": "ann", "role": "administrator" }))).await;
         let (status, _, _) = send(&pool, "DELETE", &format!("/api/users/{me}/roles"), Some(&admin), Some(global.clone())).await;
         assert_eq!(status, StatusCode::CONFLICT);
-        let set = json!({ "token": invited["link"]["token"], "password": PASSWORD });
+        let set = json!({ "token": invited["link"]["token"], "password": password() });
         let (status, _, _) = send(&pool, "POST", "/api/password-link/use", None, Some(set)).await;
         assert_eq!(status, StatusCode::OK);
         let (status, _, view) = send(&pool, "DELETE", &format!("/api/users/{me}/roles"), Some(&admin), Some(global)).await;
@@ -252,10 +251,10 @@ db_tests! {
     #[sqlx::test]
     async fn disabled_and_removed_users_lose_access(pool: PgPool) {
         let (_, admin) = root(&pool).await;
-        let bob = users::create_user(&pool, "bob", &Secret::new(PASSWORD), Role::Operator, "test")
+        let bob = users::create_user(&pool, "bob", &Secret::new(password()), Role::Operator, "test")
             .await
             .unwrap();
-        let session = login(&pool, "bob", PASSWORD).await.unwrap();
+        let session = login(&pool, "bob", password()).await.unwrap();
         // History that must survive the removal.
         sqlx::query("INSERT INTO sites (name) VALUES ('paris')").execute(&pool).await.unwrap();
         sqlx::query(
@@ -281,12 +280,12 @@ db_tests! {
         assert_eq!(view["state"], "disabled");
         let (status, _, _) = send(&pool, "GET", "/api/auth/me", Some(&session), None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-        assert!(login(&pool, "bob", PASSWORD).await.is_none());
+        assert!(login(&pool, "bob", password()).await.is_none());
         let (status, _, _) = send(&pool, "POST", &format!("/api/users/{bob}/link"), Some(&admin), None).await;
         assert_eq!(status, StatusCode::CONFLICT);
         let (_, _, view) = send(&pool, "PUT", &uri, Some(&admin), Some(json!({ "disabled": false }))).await;
         assert_eq!(view["state"], "active");
-        assert!(login(&pool, "bob", PASSWORD).await.is_some());
+        assert!(login(&pool, "bob", password()).await.is_some());
 
         let (status, _, _) = send(&pool, "DELETE", &format!("/api/users/{bob}"), Some(&admin), None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);

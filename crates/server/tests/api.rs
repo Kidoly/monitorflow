@@ -19,10 +19,10 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
-
 #[macro_use]
 mod shared;
+
+use shared::{another_password, password};
 
 fn app(pool: PgPool) -> Router {
     app_with(pool, Registry::default())
@@ -60,7 +60,7 @@ async fn call_with_cookie(
 }
 
 async fn add_user(pool: &PgPool, username: &str, role: Role) -> Uuid {
-    users::create_user(pool, username, &Secret::new(PASSWORD), role, "test")
+    users::create_user(pool, username, &Secret::new(password()), role, "test")
         .await
         .unwrap()
 }
@@ -77,7 +77,7 @@ fn login_request(username: &str, password: &str) -> Request<Body> {
 /// Logs in and returns the `name=value` part of the session cookie.
 async fn login(pool: &PgPool, username: &str) -> String {
     let (status, cookie, _) =
-        call_with_cookie(app(pool.clone()), login_request(username, PASSWORD)).await;
+        call_with_cookie(app(pool.clone()), login_request(username, password())).await;
     assert_eq!(status, StatusCode::OK);
     cookie.unwrap().split(';').next().unwrap().to_owned()
 }
@@ -113,7 +113,7 @@ db_tests! {
         let id = add_user(&pool, "Admin", Role::Administrator).await;
         // Usernames match regardless of case.
         let (status, cookie, body) =
-            call_with_cookie(app(pool.clone()), login_request("admin", PASSWORD)).await;
+            call_with_cookie(app(pool.clone()), login_request("admin", password())).await;
         assert_eq!(status, StatusCode::OK);
         let expected = json!({
             "id": id,
@@ -153,7 +153,7 @@ db_tests! {
         let grant = |name: &'static str, scope: GrantScope| {
             let pool = pool.clone();
             async move {
-                users::create_user_with(&pool, name, &Secret::new(PASSWORD), Role::Viewer, scope, "test")
+                users::create_user_with(&pool, name, &Secret::new(password()), Role::Viewer, scope, "test")
                     .await
                     .unwrap();
                 login(&pool, name).await
@@ -181,7 +181,7 @@ db_tests! {
             .fetch_one(&pool)
             .await
             .unwrap();
-        let (status, cookie, body) = call_with_cookie(app(pool.clone()), login_request("admin", PASSWORD)).await;
+        let (status, cookie, body) = call_with_cookie(app(pool.clone()), login_request("admin", password())).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(cookie.is_some() && body["multi_customer"] == true, "the login answer says it too");
         assert!(multi(admin).await, "the second customer shows at once");
@@ -202,7 +202,7 @@ db_tests! {
         let grant = |name: &'static str, scope: GrantScope| {
             let pool = pool.clone();
             async move {
-                users::create_user_with(&pool, name, &Secret::new(PASSWORD), Role::Viewer, scope, "test")
+                users::create_user_with(&pool, name, &Secret::new(password()), Role::Viewer, scope, "test")
                     .await
                     .unwrap();
                 login(&pool, name).await
@@ -246,7 +246,8 @@ db_tests! {
             .await
             .unwrap();
 
-        for (username, password) in [("alice", "wrong password"), ("nobody", PASSWORD), ("bob", PASSWORD)] {
+        let wrong = another_password();
+        for (username, password) in [("alice", wrong.as_str()), ("nobody", password()), ("bob", password())] {
             let (status, cookie, body) =
                 call_with_cookie(app(pool.clone()), login_request(username, password)).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{username}");
@@ -273,7 +274,7 @@ db_tests! {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert!(!all.contains("wrong password") && !all.contains("nobody"), "{all}");
+        assert!(!all.contains(&wrong) && !all.contains(password()) && !all.contains("nobody"), "{all}");
     }
 
     #[sqlx::test]
@@ -417,7 +418,7 @@ db_tests! {
             .unwrap();
         assert!(hash.starts_with("$argon2id$"), "{hash}");
 
-        let err = users::create_user(&pool, "ALICE", &Secret::new(PASSWORD), Role::Viewer, "test")
+        let err = users::create_user(&pool, "ALICE", &Secret::new(password()), Role::Viewer, "test")
             .await
             .unwrap_err();
         assert!(matches!(err, CreateUserError::AlreadyExists), "{err}");
