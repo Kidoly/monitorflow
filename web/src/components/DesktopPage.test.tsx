@@ -121,7 +121,8 @@ describe("DesktopPage", () => {
   it("signs in in the middle of the page, then gives the desktop the window under one bar", async () => {
     const fetchMock = open();
     expect(await screen.findByRole("heading", { name: "web-1" })).toBeInTheDocument();
-    expect(document.title).toBe("web-1 · Remote desktop");
+    // The title follows the server once its effect has run, after the heading.
+    await waitFor(() => expect(document.title).toBe("web-1 · Remote desktop"));
     expect(screen.getByText(/closes after 15 minutes without input\. What it shows is recorded\. The clipboard is shared/)).toBeInTheDocument();
 
     await signIn("Administrator");
