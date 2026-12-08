@@ -667,7 +667,7 @@ const SERVER_UPDATE: ServerUpdateView = {
   source: "registry.example.com/monitorflow",
   updater: {
     version: SERVER_VERSION, heartbeat_at: ago(0), alive: true,
-    running: { version: SERVER_VERSION, server_image: null, web_image: null, updater_image: null },
+    running: { version: SERVER_VERSION, server_image: null, web_image: null, updater_image: null, database: "19.0" },
   },
   update: {
     id: "00000000-0000-4000-801a-000000000001", from: "0.5.2", to: SERVER_VERSION, requested_by: "alex", state: "succeeded",
@@ -691,6 +691,7 @@ const SERVER_UPDATE: ServerUpdateView = {
     { kind: "agents_ready", done_at: ago(10 * DAY + 3) },
   ],
   requested: false,
+  database: null,
   available: null,
 };
 

@@ -1,6 +1,7 @@
 // Server update display helpers without React (ADR-0056).
 
 import type {
+  DatabaseUpgradeState,
   ReleaseImported,
   ServerUpdateCheck,
   ServerUpdateMilestone,
@@ -20,6 +21,14 @@ export const STATE_TONES: Record<ServerUpdateState, Tone> = {
   checking: "info",
   caching_agents: "info",
   rolling_back: "warn",
+  succeeded: "ok",
+  failed: "bad",
+  rolled_back: "bad",
+};
+
+/** How each state of a database move shows (ADR-0196). */
+export const DATABASE_TONES: Record<DatabaseUpgradeState, Tone> = {
+  running: "info",
   succeeded: "ok",
   failed: "bad",
   rolled_back: "bad",

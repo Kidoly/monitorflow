@@ -2430,6 +2430,29 @@ export interface ServerUpdateHistoryEntry {
   inferred: boolean;
 }
 
+/** Where a move of the database to another PostgreSQL major version stands (ADR-0196); the last three are final. */
+export type DatabaseUpgradeState = "running" | "succeeded" | "failed" | "rolled_back";
+
+/** The last move of the database to another PostgreSQL major version, as the updater reports it. */
+export interface DatabaseUpgrade {
+  /** PostgreSQL's major version before and after, like 17 and 19. */
+  from: number;
+  to: number;
+  state: DatabaseUpgradeState;
+  /** Why it was refused or undone, in the updater's words. */
+  error: string | null;
+  /** The backup loaded into the new version. */
+  backup: string | null;
+  /** Tables counted row by row on both versions, all equal. */
+  tables_checked: number;
+  rows_checked: number;
+  /** The volume holding the previous version's data, until `previous_kept_until`; null once removed. */
+  previous_volume: string | null;
+  previous_kept_until: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
 export interface ServerUpdateView {
   running_version: string;
   /** The server is set up for updates from the web interface. */
@@ -2446,6 +2469,8 @@ export interface ServerUpdateView {
       server_image: string | null;
       web_image: string | null;
       updater_image: string | null;
+      /** PostgreSQL's version, like "19.0"; null when the updater could not ask it. */
+      database: string | null;
     } | null;
   } | null;
   update: ServerUpdateRun | null;
@@ -2453,6 +2478,8 @@ export interface ServerUpdateView {
   milestones: ServerUpdateMilestone[];
   /** A request waits for the updater. */
   requested: boolean;
+  /** The last move of the database to another PostgreSQL major version; null when none ever ran. */
+  database: DatabaseUpgrade | null;
   /** A newer release the daily check saw (ADR-0061). */
   available: {
     version: string;

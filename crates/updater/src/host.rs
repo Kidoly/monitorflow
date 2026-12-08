@@ -3,6 +3,7 @@
 //! fixed arguments: image references are checked digests and paths are
 //! the updater's own.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -13,11 +14,28 @@ use monitorflow_common::server_update::ImageRef;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
+use crate::database::{self, Current, Location, Planned};
 use crate::project::Project;
 
 /// The PostgreSQL role and database of the compose file (ADR-0051): the
 /// role that owns the schema, through the container's local socket.
 const DB: &str = "monitorflow";
+/// The server's own role (ADR-0109), which other central servers use too
+/// (ADR-0100).
+const APP_ROLE: &str = "monitorflow_app";
+/// The PostgreSQL service of the compose file.
+const POSTGRES: &str = "postgres";
+/// Where the official image keeps its data when `PGDATA` says nothing.
+const DEFAULT_PGDATA: &str = "/var/lib/postgresql/data";
+/// The rows of every table, one `schema.table|count` line each: what a
+/// database move compares on both versions (ADR-0196). `FROM ONLY` counts
+/// a partition's rows once, in the partition.
+const TABLE_ROWS: &str = "SELECT format('%I.%I', n.nspname, c.relname) || '|' || \
+     (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM ONLY %I.%I', \
+     n.nspname, c.relname), false, true, '')))[1]::text \
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+     WHERE c.relkind = 'r' AND n.nspname <> 'information_schema' \
+     AND n.nspname NOT LIKE 'pg\\_%' ORDER BY 1";
 /// The one-shot service that migrates the database as that role and gives
 /// the server's own role its rights (ADR-0109).
 pub const MIGRATE_SERVICE: &str = "db-migrate";
@@ -79,6 +97,29 @@ pub trait Host: Send + Sync {
     /// `monitorflow-server storage-check` in the server: it reaches the
     /// metrics and log stores as it is configured to.
     async fn check_stores(&self) -> Result<(), HostError>;
+    /// The PostgreSQL that runs, `None` when none does: its major version,
+    /// from `PG_VERSION` in its data, and where that data is (ADR-0196).
+    async fn postgres_current(&self) -> Result<Option<Current>, HostError>;
+    /// The PostgreSQL the compose files in place would run, its image
+    /// pulled; `None` without a `postgres` service.
+    async fn postgres_planned(&self) -> Result<Option<Planned>, HostError>;
+    async fn volume_exists(&self, name: &str) -> Result<bool, HostError>;
+    async fn remove_volume(&self, name: &str) -> Result<(), HostError>;
+    /// Bytes free where PostgreSQL keeps its data, and the size of its
+    /// databases.
+    async fn database_space(&self) -> Result<(u64, u64), HostError>;
+    /// The rows of each table of the database, by `schema.table`.
+    async fn table_rows(&self) -> Result<BTreeMap<String, u64>, HostError>;
+    /// Lets the server's role log in, or keeps it out and ends its
+    /// sessions; nothing when the role does not exist.
+    async fn server_role_login(&self, allowed: bool) -> Result<(), HostError>;
+    /// Stops PostgreSQL, giving it time to shut down cleanly, and removes
+    /// its container; the data stays.
+    async fn remove_postgres(&self) -> Result<(), HostError>;
+    /// Starts PostgreSQL and waits until it is healthy.
+    async fn start_postgres(&self) -> Result<(), HostError>;
+    /// PostgreSQL's version, like `19.0`.
+    async fn database_version(&self) -> Result<String, HostError>;
 }
 
 /// The Docker CLI and its compose plugin, on the project of [`Project`].
@@ -125,6 +166,15 @@ impl Compose {
         let mut all = vec!["exec", "-T", service];
         all.extend_from_slice(args);
         self.output(true, &all).await
+    }
+
+    /// `psql -tAc` of `statements` in the database, as its owner.
+    async fn psql(&self, statements: &[&str]) -> Result<String, HostError> {
+        let mut args = vec!["psql", "-U", DB, "-d", DB, "-v", "ON_ERROR_STOP=1", "-tA"];
+        for statement in statements {
+            args.extend(["-c", statement]);
+        }
+        self.exec(POSTGRES, &args).await
     }
 
     /// `compose exec -T postgres` of `args`, with `stdin` from a file.
@@ -347,19 +397,7 @@ impl Host for Compose {
     }
 
     async fn restore_database(&self, dump: &Path) -> Result<(), HostError> {
-        self.output(
-            true,
-            &[
-                "up",
-                "--detach",
-                "--no-build",
-                "--pull",
-                "never",
-                "--wait",
-                "postgres",
-            ],
-        )
-        .await?;
+        self.start_postgres().await?;
         let recreate = [
             "psql",
             "-U",
@@ -446,6 +484,277 @@ impl Host for Compose {
             .await
             .map(drop)
     }
+
+    async fn postgres_current(&self) -> Result<Option<Current>, HostError> {
+        let ids = self
+            .output(true, &["ps", "--quiet", "--status", "running", POSTGRES])
+            .await?;
+        let Some(id) = ids.lines().map(str::trim).find(|l| !l.is_empty()) else {
+            return Ok(None);
+        };
+        let inspected = self.output(false, &["container", "inspect", id]).await?;
+        let (pgdata, mounts) = container_data(&inspected)?;
+        let location = database::data_location(&mounts, &pgdata).ok_or_else(|| {
+            HostError(format!(
+                "no volume holds {pgdata} in PostgreSQL's container"
+            ))
+        })?;
+        let file = format!("{}/PG_VERSION", pgdata.trim_end_matches('/'));
+        let text = self.output(false, &["exec", id, "cat", &file]).await?;
+        let major = database::parse_pg_version(&text)
+            .ok_or_else(|| HostError(format!("unexpected PG_VERSION `{}`", text.trim())))?;
+        Ok(Some(Current { major, location }))
+    }
+
+    async fn postgres_planned(&self) -> Result<Option<Planned>, HostError> {
+        let config = self.output(true, &["config", "--format", "json"]).await?;
+        let Some(service) = planned_service(&config)? else {
+            return Ok(None);
+        };
+        let image = ImageRef::parse(&service.image).map_err(|_| {
+            HostError(format!(
+                "the PostgreSQL image `{}` is not pinned by digest",
+                service.image
+            ))
+        })?;
+        self.pull(&image).await?;
+        let pgdata = match service.pgdata {
+            Some(pgdata) => pgdata,
+            None => {
+                let env = self
+                    .output(
+                        false,
+                        &[
+                            "image",
+                            "inspect",
+                            "--format",
+                            "{{json .Config.Env}}",
+                            image.as_str(),
+                        ],
+                    )
+                    .await?;
+                let env: Vec<String> = serde_json::from_str(env.trim())
+                    .map_err(|e| HostError(format!("unexpected image environment: {e}")))?;
+                pgdata_of(&env)
+            }
+        };
+        let version = self
+            .output(
+                false,
+                &[
+                    "run",
+                    "--rm",
+                    "--pull",
+                    "never",
+                    "--network",
+                    "none",
+                    "--entrypoint",
+                    "postgres",
+                    image.as_str(),
+                    "--version",
+                ],
+            )
+            .await?;
+        let major = database::parse_version_output(&version).ok_or_else(|| {
+            HostError(format!(
+                "unexpected `postgres --version`: {}",
+                version.trim()
+            ))
+        })?;
+        let location = database::data_location(&service.mounts, &pgdata).ok_or_else(|| {
+            HostError(format!(
+                "the compose file mounts no volume at {pgdata}: PostgreSQL would keep its data \
+                 in its container"
+            ))
+        })?;
+        Ok(Some(Planned { major, location }))
+    }
+
+    async fn volume_exists(&self, name: &str) -> Result<bool, HostError> {
+        let filter = format!("name={name}");
+        let names = self
+            .output(false, &["volume", "ls", "--quiet", "--filter", &filter])
+            .await?;
+        Ok(names.lines().any(|line| line.trim() == name))
+    }
+
+    async fn remove_volume(&self, name: &str) -> Result<(), HostError> {
+        self.output(false, &["volume", "rm", name]).await.map(drop)
+    }
+
+    async fn database_space(&self) -> Result<(u64, u64), HostError> {
+        let df = self
+            .exec(POSTGRES, &["sh", "-c", "df -Pk \"$PGDATA\""])
+            .await?;
+        let free = database::parse_df(&df)
+            .ok_or_else(|| HostError(format!("unexpected df output `{}`", df.trim())))?;
+        let size = self
+            .psql(&["SELECT sum(pg_database_size(oid)) FROM pg_database"])
+            .await?;
+        let size = size
+            .trim()
+            .parse()
+            .map_err(|_| HostError(format!("unexpected database size `{}`", size.trim())))?;
+        Ok((free, size))
+    }
+
+    async fn table_rows(&self) -> Result<BTreeMap<String, u64>, HostError> {
+        let output = self.psql(&[TABLE_ROWS]).await?;
+        database::parse_rows(&output).map_err(HostError)
+    }
+
+    async fn server_role_login(&self, allowed: bool) -> Result<(), HostError> {
+        let login = if allowed { "LOGIN" } else { "NOLOGIN" };
+        let alter = format!(
+            "DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = '{APP_ROLE}') THEN \
+             ALTER ROLE {APP_ROLE} {login}; END IF; END $$"
+        );
+        let end = format!(
+            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = '{APP_ROLE}'"
+        );
+        let mut statements = vec![alter.as_str()];
+        if !allowed {
+            statements.push(&end);
+        }
+        self.psql(&statements).await.map(drop)
+    }
+
+    async fn remove_postgres(&self) -> Result<(), HostError> {
+        // The image stops PostgreSQL with SIGINT, a fast shutdown, which
+        // still writes a checkpoint: time for that before compose kills it.
+        self.output(true, &["stop", "--timeout", "300", POSTGRES])
+            .await?;
+        self.output(true, &["rm", "--force", POSTGRES])
+            .await
+            .map(drop)
+    }
+
+    async fn start_postgres(&self) -> Result<(), HostError> {
+        let timeout = self.timeout.as_secs().to_string();
+        self.output(
+            true,
+            &[
+                "up",
+                "--detach",
+                "--no-build",
+                "--pull",
+                "never",
+                "--wait",
+                "--wait-timeout",
+                &timeout,
+                POSTGRES,
+            ],
+        )
+        .await
+        .map(drop)
+    }
+
+    async fn database_version(&self) -> Result<String, HostError> {
+        let output = self.psql(&["SHOW server_version"]).await?;
+        output
+            .split_whitespace()
+            .next()
+            .map(str::to_owned)
+            .ok_or_else(|| HostError("PostgreSQL gave no version".into()))
+    }
+}
+
+/// `PGDATA` in an environment, or the image's default.
+fn pgdata_of(env: &[String]) -> String {
+    env.iter()
+        .find_map(|v| v.strip_prefix("PGDATA="))
+        .filter(|v| !v.is_empty())
+        .unwrap_or(DEFAULT_PGDATA)
+        .to_owned()
+}
+
+/// `PGDATA` and the mounts of the container `docker container inspect`
+/// describes.
+fn container_data(json: &str) -> Result<(String, Vec<(String, Location)>), HostError> {
+    let bad =
+        |e: &dyn std::fmt::Display| HostError(format!("unexpected docker inspect output: {e}"));
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| bad(&e))?;
+    let container = value.get(0).ok_or_else(|| bad(&"no container"))?;
+    let env: Vec<String> = container["Config"]["Env"]
+        .as_array()
+        .map(|vars| {
+            vars.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mounts = container["Mounts"]
+        .as_array()
+        .map(|mounts| {
+            mounts
+                .iter()
+                .filter_map(|m| {
+                    let target = m["Destination"].as_str()?.to_owned();
+                    let location = match m["Type"].as_str()? {
+                        "volume" => Location::Volume(m["Name"].as_str()?.to_owned()),
+                        "bind" => Location::Directory(m["Source"].as_str()?.to_owned()),
+                        _ => return None,
+                    };
+                    Some((target, location))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok((pgdata_of(&env), mounts))
+}
+
+/// The `postgres` service of `docker compose config --format json`.
+#[derive(Debug, PartialEq, Eq)]
+struct PlannedService {
+    image: String,
+    /// Set by the compose file.
+    pgdata: Option<String>,
+    mounts: Vec<(String, Location)>,
+}
+
+fn planned_service(json: &str) -> Result<Option<PlannedService>, HostError> {
+    let bad = |e: &dyn std::fmt::Display| HostError(format!("unexpected compose config: {e}"));
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| bad(&e))?;
+    let Some(service) = value["services"].get(POSTGRES) else {
+        return Ok(None);
+    };
+    let image = service["image"]
+        .as_str()
+        .ok_or_else(|| bad(&"the postgres service has no image"))?
+        .to_owned();
+    let pgdata = service["environment"]["PGDATA"]
+        .as_str()
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned);
+    let mounts = service["volumes"]
+        .as_array()
+        .map(|volumes| {
+            volumes
+                .iter()
+                .filter_map(|v| {
+                    let target = v["target"].as_str()?.to_owned();
+                    let source = v["source"].as_str()?;
+                    let location = match v["type"].as_str()? {
+                        // The full name, as compose gives the volume.
+                        "volume" => Location::Volume(
+                            value["volumes"][source]["name"]
+                                .as_str()
+                                .unwrap_or(source)
+                                .to_owned(),
+                        ),
+                        "bind" => Location::Directory(source.to_owned()),
+                        _ => return None,
+                    };
+                    Some((target, location))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Some(PlannedService {
+        image,
+        pgdata,
+        mounts,
+    }))
 }
 
 fn stores_up_args(timeout: &str) -> Vec<&str> {
@@ -498,6 +807,62 @@ mod tests {
         assert!(parse_version("bash: not found").is_err());
         let message = failure(&["up", "--detach", "--no-deps", "x"], b"a\n\nb\nc\n");
         assert_eq!(message, "docker up --detach --no-deps failed: a / b / c");
+    }
+
+    /// What `docker container inspect` says of PostgreSQL 17 as the
+    /// compose files before ADR-0196 ran it.
+    #[test]
+    fn the_running_data_is_read_from_the_container() {
+        let json = r#"[{"Config": {"Env": ["PATH=/usr/bin", "PG_MAJOR=17", "PGDATA=/var/lib/postgresql/data"]},
+            "Mounts": [
+                {"Type": "volume", "Name": "monitorflow_dbcerts", "Source": "/var/lib/docker/volumes/monitorflow_dbcerts/_data", "Destination": "/certs"},
+                {"Type": "bind", "Source": "/opt/monitorflow/deploy/docker/pg_hba.conf", "Destination": "/etc/postgresql/pg_hba.conf"},
+                {"Type": "volume", "Name": "monitorflow_pgdata", "Source": "/var/lib/docker/volumes/monitorflow_pgdata/_data", "Destination": "/var/lib/postgresql/data"},
+                {"Type": "tmpfs", "Destination": "/tmp"}
+            ]}]"#;
+        let (pgdata, mounts) = container_data(json).unwrap();
+        assert_eq!(pgdata, "/var/lib/postgresql/data");
+        assert_eq!(mounts.len(), 3);
+        assert_eq!(
+            database::data_location(&mounts, &pgdata),
+            Some(Location::Volume("monitorflow_pgdata".into()))
+        );
+        let (pgdata, _) = container_data(r#"[{"Config": {"Env": null}, "Mounts": []}]"#).unwrap();
+        assert_eq!(pgdata, DEFAULT_PGDATA);
+        assert!(container_data("[]").is_err());
+    }
+
+    /// What `docker compose config --format json` says of the compose file
+    /// of ADR-0196.
+    #[test]
+    fn the_planned_data_is_read_from_the_compose_config() {
+        let json = r#"{"name": "monitorflow", "services": {
+            "postgres": {"image": "postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
+                "environment": {"POSTGRES_USER": "monitorflow"},
+                "volumes": [
+                    {"type": "volume", "source": "pgdata-19", "target": "/var/lib/postgresql", "volume": {}},
+                    {"type": "volume", "source": "dbcerts", "target": "/certs", "read_only": true},
+                    {"type": "bind", "source": "/opt/monitorflow/deploy/docker/pg_hba.conf", "target": "/etc/postgresql/pg_hba.conf"}
+                ]},
+            "server": {"image": "monitorflow-server:local"}},
+            "volumes": {"pgdata-19": {"name": "monitorflow_pgdata-19"}, "dbcerts": {"name": "monitorflow_dbcerts"}}}"#;
+        let service = planned_service(json).unwrap().unwrap();
+        assert!(service.image.starts_with("postgres:19@sha256:"));
+        assert_eq!(service.pgdata, None);
+        assert_eq!(
+            database::data_location(&service.mounts, "/var/lib/postgresql/19/docker"),
+            Some(Location::Volume("monitorflow_pgdata-19".into()))
+        );
+        let env = [
+            "PG_MAJOR=19".to_owned(),
+            "PGDATA=/var/lib/postgresql/19/docker".to_owned(),
+        ];
+        assert_eq!(pgdata_of(&env), "/var/lib/postgresql/19/docker");
+        // An added central server runs no PostgreSQL.
+        assert_eq!(
+            planned_service(r#"{"services": {"server": {}}}"#).unwrap(),
+            None
+        );
     }
 
     #[test]

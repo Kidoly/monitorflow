@@ -22,13 +22,13 @@ services:
       - "127.0.0.1:18447:8447"
   # Only when DATABASE_URL is not given, as in CI.
   postgres:
-    image: postgres:17
+    image: postgres:19
     profiles: [db]
     environment:
       POSTGRES_USER: monitorflow
       POSTGRES_PASSWORD: monitorflow
       POSTGRES_DB: monitorflow
-    tmpfs: [/var/lib/postgresql/data]
+    tmpfs: [/var/lib/postgresql]
     ports: ["127.0.0.1:18432:5432"]
   victoriametrics:
     image: victoriametrics/victoria-metrics:latest

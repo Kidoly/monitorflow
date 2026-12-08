@@ -37,7 +37,7 @@ chmod 0755 "$work"
 agent="-javaagent:/opt/jolokia.jar=host=0.0.0.0,port=8778,user=monitorflow,password=$password"
 
 docker run -d --name mf-apps-pg -e POSTGRES_PASSWORD=admin-pw \
-    -p 127.0.0.1:30432:5432 postgres:17 >/dev/null
+    -p 127.0.0.1:30432:5432 postgres:19 >/dev/null
 docker run -d --name mf-apps-mysql -e MYSQL_ROOT_PASSWORD=admin-pw \
     -p 127.0.0.1:30306:3306 mysql:8.4 >/dev/null
 docker run -d --name mf-apps-mariadb -e MARIADB_ROOT_PASSWORD=admin-pw \

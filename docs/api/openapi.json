@@ -40899,7 +40899,7 @@
           "server-update"
         ],
         "summary": "Read the server's update status",
-        "description": "The running version, what the updater service last reported, the last\nupdate with its steps (the updater's own words), its `milestones` in\norder (`verified`, `images_pulled`, `backed_up`, `database_migrated`,\n`server_restarted`, `agents_ready`) each with when it was reached, and\na newer release the daily check saw.\n`enabled` is false when the deployment has no updater (a package\ninstall, for one): updates are then done by hand. Changes nothing.",
+        "description": "The running version, what the updater service last reported, the last\nupdate with its steps (the updater's own words), its `milestones` in\norder (`verified`, `images_pulled`, `backed_up`, `database_migrated`,\n`server_restarted`, `agents_ready`) each with when it was reached, and\na newer release the daily check saw.\n`updater.running.database` is PostgreSQL's version. `database` is the\nlast move of the database to another PostgreSQL major version, which an\nupdate makes when the release's compose file changes that version: the\nserver stops, a backup is taken and loaded into the new version on a\nvolume of its own, and every table is counted on both sides. `state` is\n`running`, `succeeded`, `failed` (refused before anything stopped,\nnothing changed) or `rolled_back` (undone: the previous version runs\nagain on its data, which was never written). After a success the\nprevious version's volume, `previous_volume`, is kept until\n`previous_kept_until` and until a backup of the new database succeeds,\nthen removed. `null` when no move ever ran.\n`enabled` is false when the deployment has no updater (a package\ninstall, for one): updates are then done by hand. Changes nothing.",
         "operationId": "update_status",
         "responses": {
           "200": {
@@ -40912,6 +40912,19 @@
                 "example": {
                   "available": null,
                   "channel": "regular",
+                  "database": {
+                    "backup": "monitorflow-backup-20261112T200401Z-update.tar.gz",
+                    "error": null,
+                    "finished_at": "2026-11-12T20:06:12Z",
+                    "from": 17,
+                    "previous_kept_until": "2026-11-19T20:06:12Z",
+                    "previous_volume": "monitorflow_pgdata",
+                    "rows_checked": 1843920,
+                    "started_at": "2026-11-12T20:03:58Z",
+                    "state": "succeeded",
+                    "tables_checked": 214,
+                    "to": 19
+                  },
                   "enabled": true,
                   "milestones": [
                     {
@@ -40988,6 +41001,7 @@
                     "alive": true,
                     "heartbeat_at": "2026-11-14T09:30:12Z",
                     "running": {
+                      "database": "19.0",
                       "server_image": "registry.example.com/monitorflow-server@sha256:5d41402abc4b2a76b9719d911017c592ae2fb4fa6bdd6a8e3f9d22c2f2e6e3a1",
                       "updater_image": "registry.example.com/monitorflow-updater@sha256:e4da3b7fbbce2345d7772b0674a318d5c0a2b3f0e4b8a7d6c5e4f3a2b1c0d9e8",
                       "version": "0.4.0",
@@ -63217,6 +63231,98 @@
         ],
         "description": "The servers a dashboard can show at most: everything the viewer reads,\nor one site or customer of it."
       },
+      "DatabaseUpgrade": {
+        "type": "object",
+        "description": "The last move of the database to another PostgreSQL major version,\nrunning or finished.",
+        "required": [
+          "from",
+          "to",
+          "state",
+          "tables_checked",
+          "rows_checked",
+          "started_at"
+        ],
+        "properties": {
+          "backup": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "File name of the backup whose dump was loaded into the new version."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it did not happen or was undone, in plain words."
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "`null` while running."
+          },
+          "from": {
+            "type": "integer",
+            "format": "int32",
+            "description": "PostgreSQL's major version before, read from its data.",
+            "minimum": 0
+          },
+          "previous_kept_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the updater removes `previous_volume`, once a backup of the new\ndatabase succeeded too."
+          },
+          "previous_volume": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Docker volume that holds the previous version's data, untouched;\n`null` once removed, and while none is kept."
+          },
+          "rows_checked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The rows of those tables.",
+            "minimum": 0
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DatabaseUpgradeState"
+          },
+          "tables_checked": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tables counted row by row on both versions, all equal; 0 until then.",
+            "minimum": 0
+          },
+          "to": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The major version of the release's PostgreSQL image.",
+            "minimum": 0
+          }
+        }
+      },
+      "DatabaseUpgradeState": {
+        "type": "string",
+        "description": "Where a move stands; the last three are final.",
+        "enum": [
+          "running",
+          "succeeded",
+          "failed",
+          "rolled_back"
+        ]
+      },
       "DecisionView": {
         "type": "object",
         "description": "Answer of both decision routes.",
@@ -76663,6 +76769,13 @@
           "version"
         ],
         "properties": {
+          "database": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "PostgreSQL's version, like `19.0`; `null` when the updater could\nnot ask it, or is older than this field (ADR-0196)."
+          },
           "server_image": {
             "type": [
               "string",
@@ -82073,6 +82186,17 @@
           "channel": {
             "$ref": "#/components/schemas/UpdateChannel",
             "description": "The releases this server is offered: `tested` while a license key\nis valid, `regular` otherwise (ADR-0147)."
+          },
+          "database": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseUpgrade",
+                "description": "The last move of the database to another PostgreSQL major version,\nwhich an update makes when its compose file changes that version\n(ADR-0196); `null` when none ever ran."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "enabled": {
             "type": "boolean",

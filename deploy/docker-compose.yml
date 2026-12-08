@@ -59,8 +59,10 @@ services:
 
   postgres:
     # By digest (ADR-0126): the release signature covers this file, so it
-    # covers the image too. Dependabot updates both parts together.
-    image: postgres:17@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
+    # covers the image too. Dependabot updates both parts together. A new
+    # major version needs a volume of its own, named after it (below): the
+    # updater moves the data there (ADR-0196).
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     <<: *hardening
     # The entrypoint starts as root, gives the data and socket directories
     # to the postgres user, then switches to it with gosu.
@@ -80,8 +82,9 @@ services:
       POSTGRES_USER: monitorflow
       POSTGRES_DB: monitorflow
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    # The image keeps its data in /var/lib/postgresql/<major>/docker.
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata-19:/var/lib/postgresql
       - dbcerts:/certs:ro
       - ./docker/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     # PostgreSQL reads pg_hba.conf from the file it mounted at creation:
@@ -358,7 +361,10 @@ volumes:
   dbcerts:
   # The stores' certificate, key and password; issued again if lost.
   storagetls:
-  pgdata:
+  # PostgreSQL's data, one volume per major version (ADR-0196). The
+  # updater removes the previous one, `pgdata` before PostgreSQL 19, 7
+  # days after moving the data out of it.
+  pgdata-19:
   vmdata:
   vldata:
   # Holds the CA: losing it means enrolling every agent again. In backups.

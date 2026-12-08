@@ -193,7 +193,9 @@ ensure_docker() {
         || die "Docker's compose plugin is missing: install docker-compose-plugin (docker-compose-v2 on Ubuntu's own packages), then run this again"
 }
 
-data_exists() { docker volume inspect "${PROJECT}_pgdata" >/dev/null 2>&1; }
+# PostgreSQL's data, in a volume named after its major version since
+# PostgreSQL 19 (ADR-0196), `pgdata` before.
+data_exists() { docker volume ls -q | grep -q "^${PROJECT}_pgdata"; }
 
 primary_ip() {
     ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1) || true
@@ -507,21 +509,60 @@ refill_agent_cache() {
     fi
 }
 
+# The release's compose files over an installed server, put in place by
+# the updater: when they change PostgreSQL's major version, it moves the
+# database to the new version's volume first, and if anything fails it
+# puts the previous files back (ADR-0087, ADR-0196). Its service stops
+# meanwhile, so that one updater at a time writes its status.
+install_compose() {
+    # This release's updater knows how, also when an update that failed
+    # left an older one pinned.
+    updater=$(image_lines | sed -n 's/^updater //p')
+    if [ -n "$updater" ] && [ "$(env_get UPDATER_IMAGE '')" != "$updater" ]; then
+        docker pull -q "$updater" >/dev/null 2>"$tmp/pull.log" || {
+            cat "$tmp/pull.log" >&2
+            die "cannot pull $updater: check that this machine reaches its registry"
+        }
+        env_set UPDATER_IMAGE "$updater"
+    fi
+    compose stop updater >/dev/null 2>&1 || true
+    if ! compose run --rm --no-deps -T updater install-compose; then
+        compose start updater >/dev/null 2>&1 || true
+        die "the compose files of $version are not in use: the updater says why above. Settings and data are kept"
+    fi
+}
+
+# Compose files put in place of lost ones must not start PostgreSQL on an
+# empty volume of its own while an older version's data waits in another
+# (ADR-0196): an uninstall that kept the data, then a release with a newer
+# PostgreSQL.
+check_database_volume() {
+    wanted=$(compose config --volumes | grep -m 1 '^pgdata') || return 0
+    docker volume inspect "${PROJECT}_$wanted" >/dev/null 2>&1 && return 0
+    data_exists || return 0
+    die "this machine has MonitorFlow's database from an older PostgreSQL, which $version cannot read. Install the release that wrote it again (MF_VERSION=<version>), then run this installer: it moves the data. Or restore a backup with --restore. Nothing was changed, and the data is kept"
+}
+
 # Brings an installed server up, then to this release if it is newer. The
 # compose files follow the release, as the updater changes images only.
 repair_or_upgrade() {
-    [ -f "$DEPLOY/docker-compose.yml" ] || install_bundle
+    fresh_files=0
+    if [ ! -f "$DEPLOY/docker-compose.yml" ]; then
+        install_bundle
+        fresh_files=1
+    fi
     ensure_app_password
+    [ "$fresh_files" = 0 ] || check_database_volume
     had_mirrors=$(grep -cF 'monitorflow-mirror:local' "$DEPLOY/docker-compose.yml") || true
     pin_new_images
     check_ports
     start
     running=$(running_version)
     if [ "$running" = "$version" ]; then
-        install_bundle
+        install_compose
     elif [ "$(printf '%s\n%s\n' "$running" "$version" | sort -V | tail -n 1)" = "$version" ]; then
         update_server "$running"
-        install_bundle
+        install_compose
     else
         say "$running runs, newer than release $version: nothing to update"
         return

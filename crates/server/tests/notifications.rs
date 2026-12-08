@@ -210,6 +210,7 @@ fn failed_backup(dir: &std::path::Path, last_success: Option<Timestamp>) {
         running: None,
         update: None,
         retention: None,
+        database: None,
         backups: Backups {
             last: Some(BackupRun {
                 id: Uuid::new_v4().to_string(),

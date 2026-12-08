@@ -95,6 +95,17 @@ fn ready() {}
 /// order (`verified`, `images_pulled`, `backed_up`, `database_migrated`,
 /// `server_restarted`, `agents_ready`) each with when it was reached, and
 /// a newer release the daily check saw.
+/// `updater.running.database` is PostgreSQL's version. `database` is the
+/// last move of the database to another PostgreSQL major version, which an
+/// update makes when the release's compose file changes that version: the
+/// server stops, a backup is taken and loaded into the new version on a
+/// volume of its own, and every table is counted on both sides. `state` is
+/// `running`, `succeeded`, `failed` (refused before anything stopped,
+/// nothing changed) or `rolled_back` (undone: the previous version runs
+/// again on its data, which was never written). After a success the
+/// previous version's volume, `previous_volume`, is kept until
+/// `previous_kept_until` and until a backup of the new database succeeds,
+/// then removed. `null` when no move ever ran.
 /// `enabled` is false when the deployment has no updater (a package
 /// install, for one): updates are then done by hand. Changes nothing.
 #[utoipa::path(get, path = "/api/v1/server-update", tag = "server-update",
@@ -110,7 +121,8 @@ fn ready() {}
                 "version": "0.4.0",
                 "server_image": "registry.example.com/monitorflow-server@sha256:5d41402abc4b2a76b9719d911017c592ae2fb4fa6bdd6a8e3f9d22c2f2e6e3a1",
                 "web_image": "registry.example.com/monitorflow-web@sha256:7b52009b64fd0a2a49e6d8a939753077792b0554aa1b6c4d13e2c9ab0f5c1e8d",
-                "updater_image": "registry.example.com/monitorflow-updater@sha256:e4da3b7fbbce2345d7772b0674a318d5c0a2b3f0e4b8a7d6c5e4f3a2b1c0d9e8"
+                "updater_image": "registry.example.com/monitorflow-updater@sha256:e4da3b7fbbce2345d7772b0674a318d5c0a2b3f0e4b8a7d6c5e4f3a2b1c0d9e8",
+                "database": "19.0"
             }
         },
         "update": {
@@ -143,6 +155,19 @@ fn ready() {}
             { "kind": "agents_ready", "done_at": "2026-11-12T20:03:05Z" }
         ],
         "requested": false,
+        "database": {
+            "from": 17,
+            "to": 19,
+            "state": "succeeded",
+            "error": null,
+            "backup": "monitorflow-backup-20261112T200401Z-update.tar.gz",
+            "tables_checked": 214,
+            "rows_checked": 1843920,
+            "previous_volume": "monitorflow_pgdata",
+            "previous_kept_until": "2026-11-19T20:06:12Z",
+            "started_at": "2026-11-12T20:03:58Z",
+            "finished_at": "2026-11-12T20:06:12Z"
+        },
         "available": null,
         "channel": "regular"
     }))))]

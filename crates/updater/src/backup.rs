@@ -107,11 +107,17 @@ impl Updater<'_> {
                 .await
                 .map_err(|e| format!("database dump failed: {e}"))?;
             let serverdata = self.serverdata_dir.is_dir();
+            // A stopped server, as before a database move (ADR-0196), still
+            // has its image.
+            let server_version = match self.host.server_version().await {
+                Ok(version) => Some(version),
+                Err(_) => self.host.image_version().await.ok(),
+            };
             let manifest = Manifest {
                 format: FORMAT,
                 created_at,
                 kind,
-                server_version: self.host.server_version().await.ok().map(|v| v.to_string()),
+                server_version: server_version.map(|v| v.to_string()),
                 migration,
                 serverdata,
             };

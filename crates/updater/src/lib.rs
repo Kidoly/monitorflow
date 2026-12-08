@@ -9,6 +9,7 @@
 
 pub mod backup;
 pub mod compose_file;
+pub mod database;
 pub mod env_file;
 pub mod host;
 pub mod project;
@@ -248,11 +249,12 @@ pub async fn serve(
             tracing::info!(?state, "interrupted update finished");
         }
         updater.recover_backup();
-        updater
+        let _ = updater
             .refresh_compose(
                 Path::new(compose_file::BUNDLE_DIR),
                 &settings.deploy_dir,
                 compose_files,
+                false,
             )
             .await;
     }
@@ -310,6 +312,9 @@ pub async fn serve(
             }
         }
         if last_running.elapsed() >= RUNNING_REFRESH {
+            if let Ok(_lock) = Lock::acquire(&settings.state_dir) {
+                updater.remove_previous_database().await;
+            }
             updater.read_retention();
             let running = updater.running().await;
             updater.reporter.set_running(running);

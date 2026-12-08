@@ -15,6 +15,7 @@ use monitorflow_common::server_update::backup::BackupKind;
 use monitorflow_common::server_update::retention::{Retention, RetentionRequest};
 
 use crate::compose_file::{self, Plan};
+use crate::database::{self, Record};
 use crate::env_file::{self, EnvFile, Pins};
 use crate::host::Host;
 use crate::host::HostError;
@@ -74,7 +75,9 @@ impl Reporter {
             .ok()
             .flatten()
             .and_then(|bytes| serde_json::from_slice::<Status>(&bytes).ok());
-        let (update, backups) = previous.map(|s| (s.update, s.backups)).unwrap_or_default();
+        let (update, backups, database) = previous
+            .map(|s| (s.update, s.backups, s.database))
+            .unwrap_or_default();
         Self {
             dir: dir.to_owned(),
             status: Status {
@@ -84,6 +87,7 @@ impl Reporter {
                 update,
                 backups,
                 retention: None,
+                database,
             },
         }
     }
@@ -140,7 +144,7 @@ impl Reporter {
 
     /// A step of the last update, which an administrator sees with it;
     /// only logged when no update ran yet.
-    fn note(&mut self, message: impl Into<String>) {
+    pub(crate) fn note(&mut self, message: impl Into<String>) {
         if self.status.update.is_some() {
             self.step(message);
         } else {
@@ -181,41 +185,56 @@ pub struct Updater<'a> {
 
 impl Updater<'_> {
     /// After an update to this release requested from the web interface,
-    /// puts the release's compose files in `deploy` when they differ,
-    /// applies them and checks that the server reaches its stores; puts the
-    /// previous files back and applies them again when that fails
-    /// (ADR-0087). Once per update: runs at start, before any request, so
-    /// in the updater that update put in place. A change a restart
-    /// interrupted is finished the same way. `compose_files` are those the
-    /// project runs, in this container.
+    /// puts the release's compose files in `deploy` when they differ, moves
+    /// the database to the PostgreSQL they run when that changes
+    /// (ADR-0196), applies them and checks that the server reaches its
+    /// stores; puts the previous files back and applies them again when
+    /// that fails (ADR-0087). Once per update: runs at start, before any
+    /// request, so in the updater that update put in place. A change a
+    /// restart interrupted is finished the same way, and a database move it
+    /// interrupted is undone. `forced`: whatever the last update, for
+    /// `monitorflow-updater install-compose`. `compose_files` are those the
+    /// project runs, in this container. `Err` says why the release's files
+    /// are not the ones running.
     pub async fn refresh_compose(
         &mut self,
         bundle: &Path,
         deploy: &Path,
         compose_files: &[PathBuf],
-    ) {
+        forced: bool,
+    ) -> Result<(), String> {
+        if let Some(record) = database::read_record(&self.state_dir) {
+            return self.recover_move(record, deploy).await;
+        }
         if !compose_file::pending(&self.state_dir) {
-            let Some(id) = self.compose_due() else {
-                return;
-            };
-            if let Err(e) = std::fs::write(self.state_dir.join(COMPOSE_CHECKED_FILE), &id) {
-                tracing::warn!(error = %e, "compose file left as is: cannot write the updater's state");
-                return;
+            if !forced {
+                let Some(id) = self.compose_due() else {
+                    return Ok(());
+                };
+                if let Err(e) = std::fs::write(self.state_dir.join(COMPOSE_CHECKED_FILE), &id) {
+                    tracing::warn!(error = %e, "compose file left as is: cannot write the updater's state");
+                    return Ok(());
+                }
             }
             match compose_file::plan(bundle, deploy, compose_files) {
                 Ok(Plan::Install) => {}
+                // Nothing to install, but the files in place must run the
+                // PostgreSQL that runs, on its data.
+                Ok(Plan::Same) if forced => return self.database_matches().await,
                 Ok(plan) => {
                     tracing::debug!(?plan, "compose file left as is");
-                    return;
+                    return Ok(());
                 }
                 Err(e) => {
-                    tracing::warn!(error = %e, "cannot compare the compose file with this release's");
-                    return;
+                    let error = format!("cannot compare the compose file with this release's: {e}");
+                    tracing::warn!(%error);
+                    return Err(error);
                 }
             }
             if let Err(e) = compose_file::save_previous(deploy, &self.state_dir) {
-                tracing::warn!(error = %e, "compose file left as is: cannot save the current one");
-                return;
+                let error = format!("compose file left as is: cannot save the current one: {e}");
+                tracing::warn!(%error);
+                return Err(error);
             }
         }
         self.reporter
@@ -226,35 +245,97 @@ impl Updater<'_> {
             .env
             .ensure_secret(env_file::POSTGRES_APP_PASSWORD)
             .and_then(|_| compose_file::install(bundle, deploy));
+        let mut moved = None;
         let applied = match installed {
-            Ok(()) => match self.host.apply_compose().await {
-                Ok(()) => self.host.check_stores().await,
+            Err(e) => Err(format!("cannot write the compose file: {e}")),
+            Ok(()) => match self.move_database().await {
                 Err(e) => Err(e),
+                Ok(record) => {
+                    moved = record;
+                    match self.host.apply_compose().await {
+                        Ok(()) => self.host.check_stores().await,
+                        Err(e) => Err(e),
+                    }
+                    .map_err(|e| e.to_string())
+                }
             },
-            Err(e) => Err(HostError(format!("cannot write the compose file: {e}"))),
         };
-        match applied {
-            Ok(()) => self
-                .reporter
-                .note("compose file of this release in place; the server reaches its stores"),
+        let result = match applied {
+            Ok(()) => {
+                if let Some(record) = &mut moved {
+                    self.confirm_move(record);
+                }
+                self.reporter
+                    .note("compose file of this release in place; the server reaches its stores");
+                if let Some(record) = &moved {
+                    self.finish_move(record, None);
+                }
+                Ok(())
+            }
             Err(e) => {
                 self.reporter.note(format!(
                     "warning: the compose file of this release did not work ({e}); the previous one is back"
                 ));
-                let back = match compose_file::put_back(deploy, &self.state_dir) {
-                    Ok(()) => self.host.apply_compose().await,
-                    Err(e) => Err(HostError(e.to_string())),
-                };
-                if let Err(e) = back {
-                    self.reporter.note(format!(
-                        "warning: the previous compose file did not start either: {e}"
-                    ));
+                let record = database::read_record(&self.state_dir);
+                self.put_back_previous(deploy, record.as_ref()).await;
+                if let Some(record) = &record {
+                    self.finish_move(record, Some(e.clone()));
                 }
+                Err(e)
             }
-        }
+        };
         if let Err(e) = compose_file::finish(&self.state_dir) {
             tracing::warn!(error = %e, "cannot remove the saved compose file");
         }
+        result
+    }
+
+    /// Puts the saved compose files back and applies them; after a
+    /// database move, its new version goes first and the previous one
+    /// starts on its data before the rest.
+    async fn put_back_previous(&mut self, deploy: &Path, record: Option<&Record>) {
+        if let Some(record) = record {
+            self.undo_move(record).await;
+        }
+        let back = match compose_file::put_back(deploy, &self.state_dir) {
+            Ok(()) => {
+                if let Some(record) = record {
+                    self.restart_previous(record).await;
+                }
+                self.host.apply_compose().await
+            }
+            Err(e) => Err(HostError(e.to_string())),
+        };
+        if let Err(e) = back {
+            self.reporter.note(format!(
+                "warning: the previous compose file did not start either: {e}"
+            ));
+        }
+    }
+
+    /// A database move a restart of the updater interrupted: finished when
+    /// the stack ran on the new version already, undone otherwise.
+    async fn recover_move(&mut self, record: Record, deploy: &Path) -> Result<(), String> {
+        if !record.confirmed && !compose_file::pending(&self.state_dir) {
+            database::drop_record(&self.state_dir);
+            return Ok(());
+        }
+        let result = if record.confirmed {
+            self.finish_move(&record, None);
+            Ok(())
+        } else {
+            let reason = "the updater restarted while it moved the database".to_owned();
+            self.reporter.note(format!(
+                "warning: {reason}; the previous compose file is back"
+            ));
+            self.put_back_previous(deploy, Some(&record)).await;
+            self.finish_move(&record, Some(reason.clone()));
+            Err(reason)
+        };
+        if let Err(e) = compose_file::finish(&self.state_dir) {
+            tracing::warn!(error = %e, "cannot remove the saved compose file");
+        }
+        result
     }
 
     /// The ID of the last update when it put this release in place at the
@@ -343,6 +424,7 @@ impl Updater<'_> {
             server_image: pins.server,
             web_image: pins.web,
             updater_image: pins.updater,
+            database: self.host.database_version().await.ok(),
         })
     }
 

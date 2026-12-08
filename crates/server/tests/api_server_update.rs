@@ -13,6 +13,7 @@ use monitorflow_common::server_update::backup::{
     file_name, BackupFile, BackupKind, BackupRun, BackupState, Backups,
 };
 use monitorflow_common::server_update::channel::Channel;
+use monitorflow_common::server_update::database::{DatabaseUpgrade, DatabaseUpgradeState};
 use monitorflow_common::server_update::{Running, Status, Step, UpdateRun, UpdateState};
 use monitorflow_common::time::Timestamp;
 use monitorflow_server::agent_releases::ReleaseCache;
@@ -128,6 +129,16 @@ impl Harness {
     }
 
     fn write_full_status(&self, age_s: i64, update: Option<UpdateRun>, backups: Backups) {
+        self.write_status_with(age_s, update, backups, None);
+    }
+
+    fn write_status_with(
+        &self,
+        age_s: i64,
+        update: Option<UpdateRun>,
+        backups: Backups,
+        database: Option<DatabaseUpgrade>,
+    ) {
         let status = Status {
             updater_version: "0.1.0".into(),
             heartbeat_at: Timestamp::now() - SignedDuration::from_secs(age_s),
@@ -136,10 +147,12 @@ impl Harness {
                 server_image: None,
                 web_image: Some(image("web")),
                 updater_image: None,
+                database: Some("19.0".into()),
             }),
             update,
             backups,
             retention: None,
+            database,
         };
         std::fs::write(
             self.dir().join("status.json"),
@@ -355,8 +368,32 @@ db_tests! {
         ]);
         assert_eq!(body["updater"]["alive"], true);
         assert_eq!(body["updater"]["running"]["web_image"], image("web"));
+        assert_eq!(body["updater"]["running"]["database"], "19.0");
         assert_eq!(body["update"]["state"], "rolled_back");
         assert_eq!(body["update"]["migrated"], true);
+        assert_eq!(body["database"], Value::Null);
+
+        // A move of the database to PostgreSQL 19 (ADR-0196), as the
+        // updater reports it.
+        let finished = Timestamp::now();
+        h.write_status_with(10, None, Backups::default(), Some(DatabaseUpgrade {
+            from: 17,
+            to: 19,
+            state: DatabaseUpgradeState::Succeeded,
+            error: None,
+            backup: Some("monitorflow-backup-20261208T200000Z-update.tar.gz".into()),
+            tables_checked: 120,
+            rows_checked: 48_000,
+            previous_volume: Some("monitorflow_pgdata".into()),
+            previous_kept_until: Some(finished + SignedDuration::from_hours(7 * 24)),
+            started_at: finished - SignedDuration::from_mins(3),
+            finished_at: Some(finished),
+        }));
+        let (_, body) = h.call("GET", "/api/server-update", &admin, None).await;
+        assert_eq!(body["database"]["state"], "succeeded");
+        assert_eq!((body["database"]["from"].as_u64(), body["database"]["to"].as_u64()), (Some(17), Some(19)));
+        assert_eq!(body["database"]["previous_volume"], "monitorflow_pgdata");
+        assert_eq!(body["database"]["rows_checked"], 48_000);
 
         h.write_status(3600, None);
         let (_, body) = h.call("GET", "/api/server-update", &admin, None).await;

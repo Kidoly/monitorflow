@@ -3,7 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
-import type { ServerUpdateCheck, ServerUpdateHistoryEntry, ServerUpdateRun, ServerUpdateView } from "@/lib/api";
+import type {
+  DatabaseUpgrade,
+  ServerUpdateCheck,
+  ServerUpdateHistoryEntry,
+  ServerUpdateRun,
+  ServerUpdateView,
+} from "@/lib/api";
 import { As, customerAdmin, me } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 import { setUrl } from "@/test/navigation";
@@ -24,11 +30,12 @@ function view(overrides: Partial<ServerUpdateView> = {}): ServerUpdateView {
       version: "0.1.0",
       heartbeat_at: new Date().toISOString(),
       alive: true,
-      running: { version: "0.1.0", server_image: null, web_image: WEB, updater_image: null },
+      running: { version: "0.1.0", server_image: null, web_image: WEB, updater_image: null, database: "19.0" },
     },
     update: null,
     milestones: [],
     requested: false,
+    database: null,
     available: null,
     ...overrides,
   };
@@ -81,6 +88,24 @@ const available: ServerUpdateCheck = {
     agent_release_cached: false,
   },
 };
+
+/** A move from PostgreSQL 17 to 19 (ADR-0196). */
+function move(overrides: Partial<DatabaseUpgrade> = {}): DatabaseUpgrade {
+  return {
+    from: 17,
+    to: 19,
+    state: "succeeded",
+    error: null,
+    backup: "monitorflow-backup-20261208T200000Z-update.tar.gz",
+    tables_checked: 120,
+    rows_checked: 48000,
+    previous_volume: "monitorflow_pgdata",
+    previous_kept_until: "2026-12-15T20:03:00Z",
+    started_at: "2026-12-08T20:00:00Z",
+    finished_at: "2026-12-08T20:03:00Z",
+    ...overrides,
+  };
+}
 
 function renderPage(user = globalAdmin) {
   return render(
@@ -416,5 +441,70 @@ describe("ServerUpdatePage", () => {
     renderPage();
     expect(await screen.findByText(/0.1.0 runs again with the same data/)).toBeInTheDocument();
     expect(screen.queryByText(/restore\.sh/)).not.toBeInTheDocument();
+  });
+  it("tells how a move to a new PostgreSQL version went, and how long the old data stays", async () => {
+    stubFetch({
+      ...HISTORY,
+      "GET /api/server-update": { status: 200, body: view({ update: run(), database: move() }) },
+    });
+    renderPage();
+    const box = await screen.findByRole("region", { name: "Database: PostgreSQL 17 → 19" });
+    expect(within(box).getByText("Done")).toBeInTheDocument();
+    expect(within(box).getByText(/48,000 rows in 120 tables, counted on both versions and equal/)).toBeInTheDocument();
+    expect(within(box).getByText("monitorflow_pgdata")).toBeInTheDocument();
+    expect(within(box).getByText(/until 15 Dec, and until a backup of the new database succeeds/)).toBeInTheDocument();
+    expect(screen.getByText("PostgreSQL 19.0")).toBeInTheDocument();
+  });
+
+  it("says the old data is gone once removed", async () => {
+    stubFetch({
+      ...HISTORY,
+      "GET /api/server-update": {
+        status: 200,
+        body: view({ database: move({ previous_volume: null, previous_kept_until: null }) }),
+      },
+    });
+    renderPage();
+    expect(await screen.findByText("The data of PostgreSQL 17 has been removed.")).toBeInTheDocument();
+  });
+
+  it("reports a refused or undone move with the version that runs", async () => {
+    stubFetch({
+      ...HISTORY,
+      "GET /api/server-update": {
+        status: 200,
+        body: view({ database: move({ state: "rolled_back", error: "PostgreSQL 19 did not load the backup", previous_volume: null }) }),
+      },
+    });
+    const { unmount } = renderPage();
+    expect(await screen.findByText("Undone")).toBeInTheDocument();
+    expect(
+      screen.getByText(/move to PostgreSQL 19 failed and was undone: PostgreSQL 19 did not load the backup\. MonitorFlow runs on PostgreSQL 17 again/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("docs/deploy-server.md")).toBeInTheDocument();
+    unmount();
+
+    stubFetch({
+      ...HISTORY,
+      "GET /api/server-update": {
+        status: 200,
+        body: view({ database: move({ state: "failed", error: "not enough free disk space", backup: null }) }),
+      },
+    });
+    renderPage();
+    expect(await screen.findByText("Not started")).toBeInTheDocument();
+    expect(screen.getByText(/Nothing was changed: not enough free disk space\. MonitorFlow runs on PostgreSQL 17 as before/)).toBeInTheDocument();
+  });
+
+  it("speaks French about the database", async () => {
+    setActiveLocale("fr");
+    stubFetch({
+      ...HISTORY,
+      "GET /api/server-update": { status: 200, body: view({ database: move() }) },
+    });
+    renderPage();
+    const box = await screen.findByRole("region", { name: "Base de données\u00a0: PostgreSQL 17 → 19" });
+    expect(within(box).getByText("Terminée")).toBeInTheDocument();
+    expect(screen.getByText(/comptées sur les deux versions et identiques/)).toBeInTheDocument();
   });
 });
