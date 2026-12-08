@@ -1,10 +1,13 @@
 use std::collections::HashMap;
 
+use jiff::civil;
+use monitorflow_common::time::Timestamp;
+
 use super::*;
 use crate::availability::data::{Incident, Machine, Member, Service, Silence};
 use crate::availability::Rule;
 
-fn at(text: &str) -> DateTime<Utc> {
+fn at(text: &str) -> Timestamp {
     text.parse().unwrap()
 }
 
@@ -91,16 +94,19 @@ fn data() -> Data {
 }
 
 /// Sunday 22 November 2026, 18:00 in Paris.
-fn now() -> DateTime<Utc> {
+fn now() -> Timestamp {
     at("2026-11-22T17:00:00Z")
 }
 
 #[test]
 fn ninety_days_end_with_today_cut_at_local_midnight() {
-    let (dates, start) = days(now(), chrono_tz::Europe::Paris);
+    let (dates, start) = days(
+        now(),
+        &monitorflow_common::time::time_zone("Europe/Paris").unwrap(),
+    );
     assert_eq!(dates.len(), 90);
     assert_eq!(dates.last(), Some(&"2026-11-22".parse().unwrap()));
-    assert_eq!(dates[0], "2026-08-25".parse::<NaiveDate>().unwrap());
+    assert_eq!(dates[0], "2026-08-25".parse::<civil::Date>().unwrap());
     // Paris is UTC+2 on 25 August.
     assert_eq!(start, at("2026-08-24T22:00:00Z"));
     // The 90-day window always starts before the first day's midnight.
@@ -109,8 +115,8 @@ fn ninety_days_end_with_today_cut_at_local_midnight() {
 
 #[test]
 fn windows_and_days_come_from_the_same_down_time() {
-    let zone = chrono_tz::Europe::Paris;
-    let uptime = build(&data(), now(), zone, now());
+    let zone = monitorflow_common::time::time_zone("Europe/Paris").unwrap();
+    let uptime = build(&data(), now(), &zone, now());
     let kinds: Vec<(Kind, Option<&str>)> = uptime
         .rows
         .iter()
@@ -147,7 +153,7 @@ fn windows_and_days_come_from_the_same_down_time() {
 
     // Today counts from Paris midnight (23:00 UTC) until now: 18 hours.
     let today = &web.days[89];
-    assert_eq!(today.date, "2026-11-22".parse::<NaiveDate>().unwrap());
+    assert_eq!(today.date, "2026-11-22".parse::<civil::Date>().unwrap());
     assert_eq!(today.down_seconds, 2.4 * 3600.0);
     let expected = (18.0 - 2.4) / 18.0 * 100.0;
     assert!((today.availability.unwrap() - expected).abs() < 1e-9);
@@ -163,7 +169,12 @@ fn windows_and_days_come_from_the_same_down_time() {
 
 #[test]
 fn days_before_something_existed_are_not_measured() {
-    let uptime = build(&data(), now(), chrono_tz::Europe::Paris, now());
+    let uptime = build(
+        &data(),
+        now(),
+        &monitorflow_common::time::time_zone("Europe/Paris").unwrap(),
+        now(),
+    );
     let switch = uptime.rows.last().unwrap();
     assert_eq!(switch.kind, Kind::Device);
     assert_eq!(switch.days[85].availability, None);
@@ -185,7 +196,12 @@ fn an_incident_left_critical_while_the_central_server_was_stopped_stops_counting
         "2026-11-22T16:00:00Z",
     )];
     data.gaps = Spans::one(at("2026-11-21T12:00:00Z"), at("2026-11-22T16:00:00Z"));
-    let uptime = build(&data, now(), chrono_tz::Europe::Paris, now());
+    let uptime = build(
+        &data,
+        now(),
+        &monitorflow_common::time::time_zone("Europe/Paris").unwrap(),
+        now(),
+    );
     let web = &uptime.rows[1];
     assert_eq!(web.kind, Kind::Server);
     assert_eq!(web.outages, 1);

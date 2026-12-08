@@ -2,8 +2,8 @@
 //! percentages, dates in the report's time zone, and what caused an
 //! outage. The PDF and the CSV say the same things.
 
-use chrono::{DateTime, Utc};
-use chrono_tz::Tz;
+use jiff::tz::TimeZone;
+use monitorflow_common::time::Timestamp;
 
 use super::report::Cause;
 
@@ -91,8 +91,8 @@ pub fn availability(value: Option<f64>, language: Language) -> String {
 }
 
 /// A date and time in `zone`, like `2026-10-04 14:05`.
-pub fn time(at: DateTime<Utc>, zone: Tz) -> String {
-    at.with_timezone(&zone).format("%Y-%m-%d %H:%M").to_string()
+pub fn time(at: Timestamp, zone: &TimeZone) -> String {
+    at.in_zone(zone).strftime("%Y-%m-%d %H:%M").to_string()
 }
 
 /// What a cause was, in a few words: "web-1: check disk (/)", "web-1:
@@ -189,9 +189,8 @@ mod tests {
 
     #[test]
     fn times_in_the_zone() {
-        let at = DateTime::parse_from_rfc3339("2026-10-31T23:30:00Z")
-            .unwrap()
-            .to_utc();
-        assert_eq!(time(at, chrono_tz::Europe::Paris), "2026-11-01 00:30");
+        let at = "2026-10-31T23:30:00Z".parse::<Timestamp>().unwrap();
+        let paris = monitorflow_common::time::time_zone("Europe/Paris").unwrap();
+        assert_eq!(time(at, &paris), "2026-11-01 00:30");
     }
 }

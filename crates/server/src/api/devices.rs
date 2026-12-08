@@ -6,6 +6,8 @@
 //!
 //! Operators of the site add and change devices, as they add checks.
 
+use monitorflow_common::time::Timestamp;
+
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -840,7 +842,7 @@ pub struct TestedCertificate {
     pub by_roots: bool,
     pub subject: String,
     /// When it expires; `null` when it does not read.
-    pub not_after: Option<chrono::DateTime<chrono::Utc>>,
+    pub not_after: Option<Timestamp>,
 }
 
 impl TestedCertificate {
@@ -856,7 +858,7 @@ impl TestedCertificate {
                 .parse::<i64>()
                 .ok()
                 .filter(|t| *t > 0)
-                .and_then(|t| chrono::DateTime::from_timestamp(t, 0)),
+                .and_then(|t| Timestamp::from_second(t).ok()),
         }
     }
 }

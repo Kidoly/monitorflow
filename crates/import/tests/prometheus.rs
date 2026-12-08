@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use chrono::Utc;
+use monitorflow_common::time::Timestamp;
 use monitorflow_import::model::{
     Alert, Check, Direction, Fidelity, Inventory, Judged, Measure, Os, Severity, SilenceScope,
     Target, Threshold, Watch, WebMethod,
@@ -45,7 +45,7 @@ fn files() -> Vec<File> {
 }
 
 fn context() -> Context {
-    Context::new(Utc::now())
+    Context::new(Timestamp::now())
 }
 
 fn names(inventory: &Inventory) -> Vec<&str> {

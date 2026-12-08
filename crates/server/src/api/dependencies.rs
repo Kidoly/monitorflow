@@ -11,7 +11,7 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -114,7 +114,7 @@ pub struct DependencyView {
     pub child: EndView,
     pub parent: EndView,
     /// `null` for an automatic one.
-    pub created_at: Option<DateTime<Utc>>,
+    pub created_at: Option<Timestamp>,
     /// Who added it; `null` for an automatic one, an import's without a
     /// person, or once the account is removed.
     pub created_by: Option<String>,
@@ -149,7 +149,7 @@ pub struct UnreachableNote {
     pub because: EndView,
     /// Its incident, which speaks for what is behind it.
     pub incident_id: Uuid,
-    pub since: DateTime<Utc>,
+    pub since: Timestamp,
 }
 
 /// A check of a page's server that is unreachable, while the server is not.
@@ -293,8 +293,8 @@ fn words(node: &Node, places: &HashMap<Node, Place>) -> String {
 async fn metadata(
     db: &mut PgConnection,
     ids: &[Uuid],
-) -> Result<HashMap<Uuid, (DateTime<Utc>, Option<String>)>, sqlx::Error> {
-    let rows: Vec<(Uuid, DateTime<Utc>, Option<String>)> = sqlx::query_as(
+) -> Result<HashMap<Uuid, (Timestamp, Option<String>)>, sqlx::Error> {
+    let rows: Vec<(Uuid, Timestamp, Option<String>)> = sqlx::query_as(
         "SELECT d.id, d.created_at, u.username FROM dependencies d
          LEFT JOIN users u ON u.id = d.created_by WHERE d.id = ANY($1)",
     )
@@ -384,7 +384,7 @@ async fn note(
     let Some(because) = end_view(cause, places).filter(|v| readable.contains(v.site_id)) else {
         return Ok(None);
     };
-    let since = holds.down(cause).map_or_else(Utc::now, |d| d.since);
+    let since = holds.down(cause).map_or_else(Timestamp::now, |d| d.since);
     Ok(Some(UnreachableNote {
         because,
         incident_id: incident,

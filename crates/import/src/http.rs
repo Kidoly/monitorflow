@@ -233,7 +233,8 @@ mod tests {
     async fn a_guard_keeps_requests_from_what_it_refuses() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let guarded = Context::new(chrono::Utc::now()).with_guard(Arc::new(NoLoopback));
+        let guarded = Context::new(monitorflow_common::time::Timestamp::now())
+            .with_guard(Arc::new(NoLoopback));
         let client = client(&guarded).unwrap();
         for url in [
             format!("http://127.0.0.1:{port}/api"),
@@ -260,7 +261,7 @@ mod tests {
     }
 
     fn client_for_any() -> Client {
-        client(&Context::new(chrono::Utc::now())).unwrap()
+        client(&Context::new(monitorflow_common::time::Timestamp::now())).unwrap()
     }
 
     #[test]

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::http::HeaderMap;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::users::{self, GrantScope};
 use monitorflow_server::api::Role;
 use monitorflow_server::integrations::{self, Clients, StoredEvent};
@@ -277,7 +278,7 @@ db_tests! {
             id: Uuid::new_v4(),
             event: "incident.opened".into(),
             details: serde_json::json!({}),
-            created_at: chrono::Utc::now(),
+            created_at: Timestamp::now(),
         };
         let failure = Clients::default()
             .post(&endpoint, &event, "https://mf.example", false)

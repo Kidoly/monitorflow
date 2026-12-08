@@ -1,6 +1,8 @@
 //! `sensor_configs`: schema checks, precedence of site and server rows over
 //! the built-in defaults, and revisions (ADR-0016).
 
+use monitorflow_common::time::Timestamp;
+
 use monitorflow_server::sensor_config::{SensorConfigStore, Spec};
 use serde_json::json;
 use sqlx::PgPool;
@@ -252,7 +254,7 @@ db_tests! {
         server(&pool, "web-01", paris).await;
         let store = SensorConfigStore::new(pool.clone());
         store.record_applied("web-01", 7).await.unwrap();
-        let (applied, at): (Option<i64>, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+        let (applied, at): (Option<i64>, Option<Timestamp>) = sqlx::query_as(
             "SELECT sensor_revision_applied, sensor_applied_at FROM servers WHERE peer_id = 'web-01'",
         )
         .fetch_one(&pool)

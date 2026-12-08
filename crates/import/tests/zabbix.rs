@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_import::model::{
     Alert, Check, Direction, Fidelity, Inventory, Judged, Measure, Os, Severity, SilenceScope,
     Target, Threshold, Watch, WebMethod, Website, WindowFunction,
@@ -31,10 +31,8 @@ fn fixture(version: &str, name: &str) -> File {
     }
 }
 
-fn now() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-11-17T10:00:00Z")
-        .unwrap()
-        .with_timezone(&Utc)
+fn now() -> Timestamp {
+    "2026-11-17T10:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 async fn read(files: Vec<File>) -> Inventory {
@@ -566,7 +564,10 @@ async fn a_live_zabbix() {
     ]));
     let input = Input::Connect(connection);
     check_input(&Zabbix.info(), &input).unwrap();
-    let inventory = Zabbix.read(input, &Context::new(Utc::now())).await.unwrap();
+    let inventory = Zabbix
+        .read(input, &Context::new(Timestamp::now()))
+        .await
+        .unwrap();
     if std::env::var_os("MF_ZABBIX_PRINT").is_some() {
         println!("{}", serde_json::to_string_pretty(&inventory).unwrap());
     }
@@ -635,7 +636,7 @@ async fn a_live_zabbix() {
         .unwrap();
     assert_eq!(upgrade.scope, SilenceScope::Hosts(vec!["db-01".into()]));
     assert_eq!(upgrade.reason, "Database upgrade: PostgreSQL 17");
-    assert_eq!((upgrade.ends_at - upgrade.starts_at).num_hours(), 4);
+    assert_eq!((upgrade.ends_at - upgrade.starts_at).as_hours(), 4);
     assert_eq!(upgrade.fidelity, Fidelity::Exact);
     let weekly = inventory
         .windows
@@ -687,7 +688,7 @@ async fn a_live_zabbix() {
                 ),
                 ("token".to_owned(), wrong.clone()),
             ]))),
-            &Context::new(Utc::now()),
+            &Context::new(Timestamp::now()),
         )
         .await
         .unwrap_err();

@@ -3,7 +3,8 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde_json::json;
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -21,7 +22,7 @@ pub struct Incident {
     pub peer_id: String,
     pub alert_incident_id: Option<Uuid>,
     pub state: IncidentState,
-    pub opened_at: DateTime<Utc>,
+    pub opened_at: Timestamp,
     pub max_commands: i32,
     pub max_duration_s: i32,
     /// The server's, which decides the shell (ADR-0084).
@@ -35,8 +36,8 @@ impl Incident {
     }
 
     /// When the duration limit escalates it.
-    pub fn deadline(&self) -> DateTime<Utc> {
-        self.opened_at + chrono::Duration::seconds(self.max_duration_s.into())
+    pub fn deadline(&self) -> Timestamp {
+        self.opened_at + SignedDuration::from_secs(self.max_duration_s.into())
     }
 
     pub fn max_commands(&self) -> u32 {

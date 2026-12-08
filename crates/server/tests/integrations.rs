@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode};
-use chrono::{TimeDelta, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::integrations::{self, Deliverer};
 use monitorflow_server::notify::send::{signature, SIGNATURE_HEADER, TIMESTAMP_HEADER};
 use serde_json::Value;
@@ -152,7 +153,7 @@ db_tests! {
         assert!(error.unwrap().contains("500"));
         // The next try waits.
         assert_eq!(deliverer.pass().await.unwrap(), 0);
-        let failing: Option<chrono::DateTime<Utc>> =
+        let failing: Option<Timestamp> =
             sqlx::query_scalar("SELECT failing_since FROM integration_endpoints WHERE id = $1")
                 .bind(id)
                 .fetch_one(&pool)
@@ -165,7 +166,7 @@ db_tests! {
         assert_eq!(deliverer.pass().await.unwrap(), 1);
         let [(state, attempts, code, error)] = deliveries(&pool).await.try_into().unwrap();
         assert_eq!((state.as_str(), attempts, code, error), ("delivered", 2, Some(200), None));
-        let failing: Option<chrono::DateTime<Utc>> =
+        let failing: Option<Timestamp> =
             sqlx::query_scalar("SELECT failing_since FROM integration_endpoints WHERE id = $1")
                 .bind(id)
                 .fetch_one(&pool)
@@ -356,8 +357,8 @@ db_tests! {
             .await
             .unwrap();
         assert!(!integrations::replay_event(&pool, id, added).await.unwrap());
-        let now = Utc::now();
-        let queued = integrations::replay_range(&pool, id, now - TimeDelta::hours(1), now + TimeDelta::minutes(1))
+        let now = Timestamp::now();
+        let queued = integrations::replay_range(&pool, id, now - SignedDuration::from_hours(1), now + SignedDuration::from_mins(1))
             .await
             .unwrap();
         assert_eq!(queued, 1);

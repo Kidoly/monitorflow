@@ -13,7 +13,7 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::types::Json as SqlJson;
@@ -104,8 +104,8 @@ pub struct RuleView {
     pub parameters: SqlJson<BTreeMap<String, String>>,
     pub enabled: bool,
     pub cooldown_minutes: i32,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
     /// Whether the caller may change and delete it. A UX hint.
     #[sqlx(skip)]
     pub can_manage: bool,

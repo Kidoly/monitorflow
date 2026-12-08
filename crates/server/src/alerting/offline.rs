@@ -14,7 +14,8 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use serde_json::json;
 use sqlx::{PgExecutor, PgPool};
@@ -61,7 +62,7 @@ pub struct Watched {
     /// The server's assigned relay; `None` for relays.
     pub relay: Option<Uuid>,
     /// Last time recorded, or the enrollment without one.
-    pub last_seen: DateTime<Utc>,
+    pub last_seen: Timestamp,
     /// Muted for the site or the peer: no incident may be open.
     pub muted: bool,
     /// The open offline incident.
@@ -72,11 +73,11 @@ pub struct Watched {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     /// Opens an incident dated from the peer's last message.
-    Open { since: DateTime<Utc> },
+    Open { since: Timestamp },
     /// `reason` is `back_online` or `muted`.
     Resolve {
         id: Uuid,
-        at: DateTime<Utc>,
+        at: Timestamp,
         reason: &'static str,
     },
 }
@@ -94,9 +95,9 @@ pub enum Action {
 /// what it is behind counts as heard from.
 pub fn decide(
     peers: &[Watched],
-    online: &HashMap<(PeerRole, String), DateTime<Utc>>,
-    now: DateTime<Utc>,
-    started: DateTime<Utc>,
+    online: &HashMap<(PeerRole, String), Timestamp>,
+    now: Timestamp,
+    started: Timestamp,
     after: Duration,
     holds: &Holds,
 ) -> Vec<(Peer, Action)> {
@@ -114,7 +115,7 @@ pub fn decide(
             _ => None,
         })
         .collect();
-    let relays_back: HashMap<Uuid, DateTime<Utc>> = peers
+    let relays_back: HashMap<Uuid, Timestamp> = peers
         .iter()
         .filter_map(|p| match p.peer {
             Peer::Relay(id) => Some((id, connected(p)?)),
@@ -138,7 +139,7 @@ pub fn decide(
             .and_then(|n| holds.of(&n))
             .is_some_and(|h| matches!(h, Hold::Unreachable { .. } | Hold::Doubt))
     };
-    let after = chrono::Duration::from_std(after).unwrap_or(chrono::Duration::MAX);
+    let after = SignedDuration::try_from(after).unwrap_or(SignedDuration::MAX);
     peers
         .iter()
         .filter_map(|p| {
@@ -175,7 +176,7 @@ pub async fn load(pool: &PgPool) -> Result<Vec<Watched>, sqlx::Error> {
         Uuid,
         String,
         Option<Uuid>,
-        DateTime<Utc>,
+        Timestamp,
         bool,
         Option<Uuid>,
     );
@@ -303,8 +304,8 @@ pub async fn apply(
 /// written.
 pub async fn check(
     pool: &PgPool,
-    online: &HashMap<(PeerRole, String), DateTime<Utc>>,
-    started: DateTime<Utc>,
+    online: &HashMap<(PeerRole, String), Timestamp>,
+    started: Timestamp,
     settings: &OfflineSettings,
 ) -> Result<Vec<(Peer, Action)>, sqlx::Error> {
     let removed = resolve_removed(pool).await?;
@@ -318,7 +319,14 @@ pub async fn check(
         dependencies::store::holds(&mut conn, Streams::Live(&live)).await?
     };
     let mut written = Vec::new();
-    for (peer, action) in decide(&peers, online, Utc::now(), started, settings.after, &holds) {
+    for (peer, action) in decide(
+        &peers,
+        online,
+        Timestamp::now(),
+        started,
+        settings.after,
+        &holds,
+    ) {
         if let Some(id) = apply(pool, peer, &action, settings.after).await? {
             match &action {
                 Action::Open { since } => {
@@ -344,7 +352,7 @@ pub async fn run(
     settings: OfflineSettings,
     stop: impl Future<Output = ()>,
 ) {
-    let started = Utc::now();
+    let started = Timestamp::now();
     tokio::pin!(stop);
     let mut tick = interval(settings.poll);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -370,8 +378,8 @@ mod tests {
 
     const AFTER: Duration = Duration::from_secs(300);
 
-    fn at(minute: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_800_000_000 + minute * 60, 0).unwrap()
+    fn at(minute: i64) -> Timestamp {
+        Timestamp::from_second(1_800_000_000 + minute * 60).unwrap()
     }
 
     fn peer(peer: Peer, id: &str, last_seen: i64) -> Watched {
@@ -385,7 +393,7 @@ mod tests {
         }
     }
 
-    fn online(peers: &[(PeerRole, &str)]) -> HashMap<(PeerRole, String), DateTime<Utc>> {
+    fn online(peers: &[(PeerRole, &str)]) -> HashMap<(PeerRole, String), Timestamp> {
         peers
             .iter()
             .map(|&(role, id)| ((role, id.to_owned()), at(9)))

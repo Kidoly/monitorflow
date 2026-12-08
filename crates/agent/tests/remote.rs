@@ -20,6 +20,7 @@ use monitorflow_agent::remote::{self, Allowed, RemoteSessionHandler, Spawners};
 use monitorflow_agent::shutdown::{self, Trigger};
 use monitorflow_agent::stream::{Agent, StreamSettings};
 use monitorflow_common::command::{REMOTE_DESKTOP, REMOTE_SESSION};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls;
 use monitorflow_server::commands::{CommandStore, Commands, DispatcherSettings as ServerDispatch};
 use monitorflow_server::grpc::{self, AgentStreamService, DbInventory, DbRelayPolicy};
@@ -250,7 +251,7 @@ db_tests! {
         let reason = tokio::time::timeout(TIMEOUT, task).await.unwrap().unwrap();
         assert_eq!(reason, "closed by alice");
 
-        let row: (Option<chrono::DateTime<chrono::Utc>>, Option<String>, i64, i64) = sqlx::query_as(
+        let row: (Option<Timestamp>, Option<String>, i64, i64) = sqlx::query_as(
             "SELECT opened_at, close_reason, bytes_in, bytes_out FROM remote_sessions WHERE id = $1",
         )
         .bind(id)
@@ -365,17 +366,16 @@ mod rdp {
             .self_signed(&key)
             .unwrap();
         let certificate = cert.der().to_vec();
-        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(
-            vec![CertificateDer::from(certificate.clone())],
-            PrivateKeyDer::Pkcs8(key.serialize_der().into()),
-        )
-        .unwrap();
+        let config =
+            rustls::ServerConfig::builder_with_provider(monitorflow_common::tls::provider())
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![CertificateDer::from(certificate.clone())],
+                    PrivateKeyDer::Pkcs8(key.serialize_der().into()),
+                )
+                .unwrap();
         let (seen_tx, seen) = oneshot::channel();
         tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();

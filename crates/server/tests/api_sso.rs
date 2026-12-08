@@ -19,6 +19,7 @@ use axum::{Json, Router};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::{users, Role};
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
@@ -172,7 +173,7 @@ async fn token(State(f): State<Shared>, headers: HeaderMap, body: String) -> Res
             .into_response();
     }
     let issuer = f.issuer.lock().unwrap().clone();
-    let now = chrono::Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let mut claims = json!({
         "iss": issuer, "aud": CLIENT_ID, "iat": now, "exp": now + 300, "nonce": grant.nonce,
     });
@@ -231,7 +232,7 @@ async fn start_provider() -> Provider {
         .unwrap()
         .signed_by(&key, &ca)
         .unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = monitorflow_common::tls::provider();
     let tls = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()

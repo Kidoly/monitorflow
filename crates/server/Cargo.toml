@@ -23,7 +23,7 @@ enterprise = ["dep:monitorflow-server-ee"]
 [dependencies]
 monitorflow-server-ee = { workspace = true, optional = true }
 # server-update: checks and requests of server updates (ADR-0056).
-monitorflow-common = { workspace = true, features = ["mirror", "server-update", "openapi", "grpc-server"] }
+monitorflow-common = { workspace = true, features = ["mirror", "server-update", "openapi", "grpc-server", "sqlx"] }
 monitorflow-probe.workspace = true
 # Traffic flows (ADR-0184): the central server's own listeners, and
 # application names.
@@ -83,11 +83,10 @@ utoipa.workspace = true
 utoipa-swagger-ui.workspace = true
 argon2.workspace = true
 # Its database: row types, `FromRow`, `sqlx::test` and `migrate!`.
-sqlx = { workspace = true, features = ["postgres", "uuid", "chrono", "json", "derive", "macros", "migrate"] }
+sqlx = { workspace = true, features = ["postgres", "uuid", "json", "derive", "macros", "migrate"] }
 percent-encoding.workspace = true
 uuid.workspace = true
-chrono.workspace = true
-chrono-tz.workspace = true
+jiff.workspace = true
 # CSR parsing and signature verification need rcgen's x509-parser feature.
 rcgen = { workspace = true, features = ["x509-parser"] }
 ring.workspace = true

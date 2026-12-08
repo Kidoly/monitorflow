@@ -10,7 +10,6 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::config::ServerConfig;
 use monitorflow_common::release::{self, PublicKey, Version};
 use monitorflow_common::server_update::channel::{fetch_channel, Channel};
@@ -18,6 +17,7 @@ use monitorflow_common::server_update::{
     self as update, read_small, write_atomic, Images, Milestone, Request, Running, Status,
     UpdateError, UpdateRun, HEARTBEAT, MAX_STATE_FILE, REQUEST_FILE, STATUS_FILE,
 };
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -102,7 +102,7 @@ pub struct UpdaterView {
     /// The updater's own version.
     pub version: String,
     /// When it last wrote its status, every 30 seconds while it runs.
-    pub heartbeat_at: DateTime<Utc>,
+    pub heartbeat_at: Timestamp,
     /// The heartbeat is recent.
     pub alive: bool,
     /// What runs now; `null` before the updater first looked.
@@ -179,11 +179,9 @@ pub(super) async fn read_state(dir: Option<PathBuf>) -> Result<(Option<Status>, 
 }
 
 pub(super) fn alive(status: &Status) -> bool {
-    Utc::now()
-        .signed_duration_since(status.heartbeat_at)
-        .to_std()
+    std::time::Duration::try_from(Timestamp::now() - status.heartbeat_at)
         .is_ok_and(|age| age < ALIVE)
-        || status.heartbeat_at > Utc::now()
+        || status.heartbeat_at > Timestamp::now()
 }
 
 /// `GET /api/server-update`.
@@ -345,7 +343,7 @@ pub async fn start(
         id: id.clone(),
         version: target.to_string(),
         requested_by: user.username.clone(),
-        requested_at: Utc::now(),
+        requested_at: Timestamp::now(),
     };
     send_to_updater(&dir, REQUEST_FILE, &file, "update request").await?;
     // The request is out: a failure here only leaves the history to the
@@ -446,11 +444,12 @@ pub(super) async fn send_to_updater<T: Serialize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::SignedDuration;
 
     fn status(age: i64) -> Status {
         Status {
             updater_version: "0.2.0".into(),
-            heartbeat_at: Utc::now() - chrono::Duration::seconds(age),
+            heartbeat_at: Timestamp::now() - SignedDuration::from_secs(age),
             running: None,
             update: None,
             backups: Default::default(),

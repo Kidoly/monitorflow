@@ -9,7 +9,9 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::response::Response;
 use axum::Router;
+use jiff::SignedDuration;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
 use monitorflow_server::api::{v1, ApiSettings, ApiState, Role};
@@ -350,7 +352,7 @@ db_tests! {
         // The maker's rights of now: a key of A's administrator follows
         // their grants, and a disabled maker's keys are refused.
         let silence = json!({ "scope": "server", "target_id": w.server_a,
-                              "ends_at": chrono::Utc::now() + chrono::Duration::days(1),
+                              "ends_at": Timestamp::now() + SignedDuration::from_hours(24),
                               "reason": "deploy" });
         let (status, body) = w.key("POST", "/api/v1/silences", &site_a, Some(silence.clone())).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -443,7 +445,7 @@ db_tests! {
         let (_, key) = w.make(&w.root, json!({ "name": "Deploy", "role": "administrator" })).await;
         let (_, other) = w.make(&w.root, json!({ "name": "Other", "role": "administrator" })).await;
         let silence = json!({ "scope": "server", "target_id": w.server_a,
-                              "ends_at": chrono::Utc::now() + chrono::Duration::days(1),
+                              "ends_at": Timestamp::now() + SignedDuration::from_hours(24),
                               "reason": "deploy" });
         let replayed = |r: &Response| r.headers().get("idempotent-replayed").is_some();
 
@@ -534,7 +536,7 @@ db_tests! {
         let w = world_with(&pool, v1::Limits::new(4)).await;
         let (id, key) = w.make(&w.admin_a, json!({ "name": "Deploy", "role": "operator", "site_id": w.site_a })).await;
         let silence = json!({ "scope": "server", "target_id": w.server_a,
-                              "ends_at": chrono::Utc::now() + chrono::Duration::days(1),
+                              "ends_at": Timestamp::now() + SignedDuration::from_hours(24),
                               "reason": "deploy" });
         let first = w.once("/api/v1/silences", &key, "run-1", silence.clone()).await;
         assert_eq!(first.status(), StatusCode::CREATED);

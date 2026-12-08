@@ -123,7 +123,7 @@ pub fn deleted(file: &File) -> io::Result<bool> {
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    if info.DeletePending || info.NumberOfLinks == 0 {
+    if info.DeletePending != 0 || info.NumberOfLinks == 0 {
         return Ok(true);
     }
     Ok(match final_path(file) {

@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, Bytes};
 use axum::http::{Request, StatusCode};
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
@@ -211,7 +212,7 @@ async fn silence_checks(pool: &PgPool, server: Uuid, checks: Value) -> Uuid {
 /// A daily window on `site` running from an hour ago for three hours, in
 /// UTC, narrowed to `servers` and `checks` when given.
 async fn window(pool: &PgPool, site: Uuid, servers: &[Uuid], checks: Option<Value>) -> Uuid {
-    let start = Utc::now() - TimeDelta::hours(1);
+    let start = Timestamp::now() - SignedDuration::from_hours(1);
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO maintenance_windows (site_id, checks, repeat, start_time, duration_minutes,
                                           time_zone, starts_on, reason, whole_site)
@@ -219,8 +220,10 @@ async fn window(pool: &PgPool, site: Uuid, servers: &[Uuid], checks: Option<Valu
     )
     .bind(site)
     .bind(checks)
-    .bind(start.time())
-    .bind(start.date_naive() - TimeDelta::days(1))
+    .bind(monitorflow_common::time::Time::from(start.utc().time()))
+    .bind(monitorflow_common::time::Date::from(
+        start.utc_date().yesterday().unwrap(),
+    ))
     .bind(servers.is_empty())
     .fetch_one(pool)
     .await
@@ -242,7 +245,7 @@ async fn window(pool: &PgPool, site: Uuid, servers: &[Uuid], checks: Option<Valu
 async fn occurrences(
     pool: &PgPool,
     window: Uuid,
-) -> Vec<(Option<Uuid>, DateTime<Utc>, DateTime<Utc>, bool)> {
+) -> Vec<(Option<Uuid>, Timestamp, Timestamp, bool)> {
     sqlx::query_as(
         "SELECT server_id, starts_at, ends_at, ended_at IS NOT NULL FROM silences
          WHERE window_id = $1 ORDER BY starts_at, server_id",
@@ -253,10 +256,8 @@ async fn occurrences(
     .unwrap()
 }
 
-fn utc(text: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(text)
-        .unwrap()
-        .with_timezone(&Utc)
+fn utc(text: &str) -> Timestamp {
+    text.parse::<Timestamp>().unwrap()
 }
 
 db_tests! {
@@ -333,9 +334,9 @@ db_tests! {
         let admin = login(&pool).await;
         let id = window(&pool, p.site, &[p.web], None).await;
         // The running occurrence and those of the next two days.
-        assert_eq!(write::refresh(&pool, Utc::now()).await.unwrap(), 3);
+        assert_eq!(write::refresh(&pool, Timestamp::now()).await.unwrap(), 3);
         // Written once, however often it runs.
-        assert_eq!(write::refresh(&pool, Utc::now()).await.unwrap(), 0);
+        assert_eq!(write::refresh(&pool, Timestamp::now()).await.unwrap(), 0);
         let rows = occurrences(&pool, id).await;
         assert_eq!(rows[0].0, Some(p.web));
         assert!(rows.iter().all(|r| r.0 == Some(p.web)));
@@ -357,14 +358,14 @@ db_tests! {
         // A changed rule ends the running occurrence and writes the new
         // one in the same transaction: nothing is released.
         let mut tx = pool.begin().await.unwrap();
-        write::stop(&mut tx, id, Utc::now()).await.unwrap();
+        write::stop(&mut tx, id, Timestamp::now()).await.unwrap();
         sqlx::query("UPDATE maintenance_windows SET reason = 'Patches', updated_at = now() WHERE id = $1")
             .bind(id)
             .execute(&mut *tx)
             .await
             .unwrap();
         let stored = write::load(&mut tx, id).await.unwrap().unwrap();
-        assert_eq!(write::write(&mut tx, &stored, Utc::now()).await.unwrap(), 3);
+        assert_eq!(write::write(&mut tx, &stored, Timestamp::now()).await.unwrap(), 3);
         tx.commit().await.unwrap();
         settle(&dispatcher).await;
         assert!(taken(&seen).is_empty());
@@ -379,7 +380,7 @@ db_tests! {
         .execute(&pool)
         .await
         .unwrap();
-        assert_eq!(write::refresh(&pool, Utc::now()).await.unwrap(), 0);
+        assert_eq!(write::refresh(&pool, Timestamp::now()).await.unwrap(), 0);
         settle(&dispatcher).await;
         let sent = taken(&seen);
         assert_eq!(sent.len(), 1, "{sent:?}");
@@ -392,7 +393,7 @@ db_tests! {
         let p = place(&pool).await;
         let (dispatcher, seen) = channel(&pool).await;
         let id = window(&pool, p.site, &[], Some(json!([{"name": "service_nginx"}]))).await;
-        assert_eq!(write::refresh(&pool, Utc::now()).await.unwrap(), 3);
+        assert_eq!(write::refresh(&pool, Timestamp::now()).await.unwrap(), 3);
         assert_eq!(occurrences(&pool, id).await[0].0, None);
         open(&pool, p.web, "monitorflow_service_nginx_active", "nginx.service").await;
         open(&pool, p.db, "monitorflow_disk_used_ratio", "/").await;
@@ -403,14 +404,14 @@ db_tests! {
 
         // Removed: nothing more is written.
         let mut tx = pool.begin().await.unwrap();
-        write::stop(&mut tx, id, Utc::now()).await.unwrap();
+        write::stop(&mut tx, id, Timestamp::now()).await.unwrap();
         sqlx::query("UPDATE maintenance_windows SET removed_at = now() WHERE id = $1")
             .bind(id)
             .execute(&mut *tx)
             .await
             .unwrap();
         tx.commit().await.unwrap();
-        assert_eq!(write::refresh(&pool, Utc::now()).await.unwrap(), 0);
+        assert_eq!(write::refresh(&pool, Timestamp::now()).await.unwrap(), 0);
         settle(&dispatcher).await;
         let sent = taken(&seen);
         assert_eq!(sent.len(), 1, "the held incident is told: {sent:?}");
@@ -457,7 +458,7 @@ db_tests! {
             .await
             .unwrap();
         // Not the whole site: nothing at all.
-        assert_eq!(write::refresh(&pool, Utc::now()).await.unwrap(), 0);
+        assert_eq!(write::refresh(&pool, Timestamp::now()).await.unwrap(), 0);
         assert!(occurrences(&pool, id).await.is_empty());
     }
 }

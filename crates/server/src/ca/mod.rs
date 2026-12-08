@@ -459,7 +459,7 @@ impl CertificateAuthority {
                 .add(generation.cert_der.clone())
                 .map_err(|e| e.to_string())?;
         }
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = monitorflow_common::tls::provider();
         let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
             .build()
             .map_err(|e| e.to_string())?;
@@ -729,7 +729,7 @@ fn key_id_of(cert: &X509Certificate<'_>) -> KeyIdMethod {
 
 /// Checks that `key` is the key of the certificate `cert_der`.
 fn check_key_matches(cert_der: &[u8], key: &KeyPair) -> Result<(), String> {
-    let signer = rustls::crypto::ring::default_provider()
+    let signer = monitorflow_common::tls::provider()
         .key_provider
         .load_private_key(PrivatePkcs8KeyDer::from(key.serialize_der()).into())
         .map_err(|e| format!("cannot load the private key: {e}"))?;

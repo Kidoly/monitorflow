@@ -10,7 +10,7 @@
 
 use axum::extract::{Path, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -37,7 +37,7 @@ pub struct RollbackView {
     /// MonitorFlow's local snapshots on the host, oldest first.
     pub local_snapshots: Vec<SnapshotSet>,
     /// When the agent last reported its storage.
-    pub reported_at: Option<DateTime<Utc>>,
+    pub reported_at: Option<Timestamp>,
 }
 
 pub async fn get(
@@ -87,7 +87,7 @@ pub(crate) async fn support(
     site: Uuid,
     customer: Uuid,
     os_family: &str,
-) -> Result<(SnapshotSupport, Option<(local::Storage, DateTime<Utc>)>), ApiError> {
+) -> Result<(SnapshotSupport, Option<(local::Storage, Timestamp)>), ApiError> {
     let clusters = state.settings.proxmox_clusters_for(customer, site);
     let mapping = store::mapping(&state.pool, id).await?;
     let left_out: Option<String> =

@@ -12,6 +12,7 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use monitorflow_common::redact::{Secret, REDACTED};
+use monitorflow_common::time::Timestamp;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use ring::hmac;
 
@@ -318,7 +319,7 @@ pub(crate) async fn post_signed(
     secret: Option<&Secret>,
     body: Vec<u8>,
 ) -> Result<u16, Refused> {
-    let timestamp = chrono::Utc::now().timestamp();
+    let timestamp = Timestamp::now().as_second();
     let mut request = http
         .post(url)
         .header("content-type", "application/json")

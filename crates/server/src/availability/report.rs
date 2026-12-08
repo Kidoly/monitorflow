@@ -1,7 +1,7 @@
 //! A report from [`Data`]: the rules of ADR-0155 applied to each server,
 //! device, check and business service, with nothing read from elsewhere.
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -35,8 +35,8 @@ pub struct Cause {
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[schema(as = AvailabilityOutage)]
 pub struct OutageView {
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
+    pub start: Timestamp,
+    pub end: Timestamp,
     pub seconds: f64,
     /// Whether it was still going on when the report was made.
     pub ongoing: bool,
@@ -140,8 +140,8 @@ pub struct ServiceView {
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[schema(as = AvailabilityMaintenance)]
 pub struct MaintenanceView {
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
+    pub start: Timestamp,
+    pub end: Timestamp,
     pub reason: String,
     /// What it covered: servers and devices of the report, by name.
     pub servers: Vec<String>,
@@ -173,9 +173,9 @@ pub struct Report {
     /// The customer it is for; `null` for everything the reader sees.
     pub customer_id: Option<Uuid>,
     pub customer_name: Option<String>,
-    pub from: DateTime<Utc>,
-    pub to: DateTime<Utc>,
-    pub generated_at: DateTime<Utc>,
+    pub from: Timestamp,
+    pub to: Timestamp,
+    pub generated_at: Timestamp,
     pub summary: Summary,
     pub services: Vec<ServiceView>,
     pub machines: Vec<MachineView>,
@@ -228,7 +228,7 @@ fn names_checks_of<'s>(silence: &'s Silence, machine: &Machine) -> Option<&'s [C
 struct Builder<'a> {
     data: &'a Data,
     period: Span,
-    now: DateTime<Utc>,
+    now: Timestamp,
 }
 
 /// How deep parents are followed: cycles are refused when set, this only
@@ -544,7 +544,7 @@ impl<'a> Builder<'a> {
 }
 
 /// The report of `data` over `period`, made at `now`.
-pub fn build(data: &Data, period: Span, now: DateTime<Utc>) -> Report {
+pub fn build(data: &Data, period: Span, now: Timestamp) -> Report {
     let b = Builder { data, period, now };
     let mut machines = Vec::new();
     let mut checks = Vec::new();
@@ -635,7 +635,7 @@ pub struct Measure {
 
 /// Every service, server, device and check of `data` with outages of its
 /// own over `period`, made at `now`, in the report's order.
-pub fn measures(data: &Data, period: Span, now: DateTime<Utc>) -> Vec<Measure> {
+pub fn measures(data: &Data, period: Span, now: Timestamp) -> Vec<Measure> {
     let b = Builder { data, period, now };
     let mut out = Vec::new();
     let span = (period.0, period.1.min(now));

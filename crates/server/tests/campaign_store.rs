@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::campaign::{
     Action, CampaignError, CampaignState, CampaignStore, FailureThreshold, LocalTime, NewCampaign,
     UpdateSpec, WaveSpec, Window,
@@ -107,7 +107,7 @@ async fn waves(pool: &PgPool, campaign: Uuid) -> Vec<Vec<Uuid>> {
     rows.into_iter().map(|(_, ids)| ids).collect()
 }
 
-async fn window_end(pool: &PgPool, campaign: Uuid, at: &str) -> Option<DateTime<Utc>> {
+async fn window_end(pool: &PgPool, campaign: Uuid, at: &str) -> Option<Timestamp> {
     sqlx::query_scalar("SELECT campaign_window_end($1, $2::timestamptz)")
         .bind(campaign)
         .bind(at)
@@ -116,7 +116,7 @@ async fn window_end(pool: &PgPool, campaign: Uuid, at: &str) -> Option<DateTime<
         .unwrap()
 }
 
-fn at(s: &str) -> DateTime<Utc> {
+fn at(s: &str) -> Timestamp {
     s.parse().unwrap()
 }
 

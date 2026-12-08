@@ -2,7 +2,7 @@
 //! shows it, an email body, and the webhook payload (version 1, documented
 //! in ADR-0060).
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
@@ -30,13 +30,13 @@ pub struct Event {
     pub site_id: Option<Uuid>,
     /// The objects of the event, written by the triggers.
     pub details: Value,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 impl Event {
     /// What "Send test" delivers.
     pub fn test() -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
         Self {
             id: 0,
             event: "test".into(),
@@ -494,7 +494,7 @@ mod tests {
             customer_id: None,
             site_id: None,
             details,
-            created_at: DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+            created_at: Timestamp::from_second(1_800_000_000).unwrap(),
         }
     }
 

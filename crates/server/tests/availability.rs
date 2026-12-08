@@ -4,7 +4,8 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::availability::data::{load, Reach};
 use monitorflow_server::availability::report::build;
 use monitorflow_server::cluster::{self, Cluster, Links};
@@ -16,11 +17,8 @@ use uuid::Uuid;
 mod alert_common;
 
 /// Minute `m` of the day the tests look at.
-fn t(m: i64) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-10-01T00:00:00Z")
-        .unwrap()
-        .with_timezone(&Utc)
-        + TimeDelta::minutes(m)
+fn t(m: i64) -> Timestamp {
+    "2026-10-01T00:00:00Z".parse::<Timestamp>().unwrap() + SignedDuration::from_mins(m)
 }
 
 struct Place {
@@ -310,7 +308,7 @@ db_tests! {
             dead_after: Duration::from_secs(30),
             leader_ttl: Duration::from_secs(1),
         };
-        let gaps = || sqlx::query_as::<_, (DateTime<Utc>, DateTime<Utc>)>(
+        let gaps = || sqlx::query_as::<_, (Timestamp, Timestamp)>(
             "SELECT starts_at, ends_at FROM central_server_gaps ORDER BY starts_at",
         );
         let instance = Cluster::join(pool.clone(), Registry::default(), Links::default(), settings)
@@ -321,7 +319,7 @@ db_tests! {
         instance.tick().await.unwrap();
         assert!(gaps().fetch_all(&pool).await.unwrap().is_empty());
         // Two hours without any instance, as after the host was stopped.
-        let stopped: DateTime<Utc> = sqlx::query_scalar(
+        let stopped: Timestamp = sqlx::query_scalar(
             "UPDATE central_server_heartbeat SET at = now() - interval '2 hours' RETURNING at",
         )
         .fetch_one(&pool)
@@ -332,7 +330,7 @@ db_tests! {
         let recorded = gaps().fetch_all(&pool).await.unwrap();
         assert_eq!(recorded.len(), 1, "{recorded:?}");
         assert_eq!(recorded[0].0, stopped);
-        assert!(recorded[0].1 - recorded[0].0 >= TimeDelta::hours(2));
+        assert!(recorded[0].1 - recorded[0].0 >= SignedDuration::from_hours(2));
 
         // A report: the memory of web critical 100-400 while the central
         // server was stopped from 160 to 400, when the incident resolved.

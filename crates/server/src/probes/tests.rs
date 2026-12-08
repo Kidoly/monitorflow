@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use monitorflow_common::proto::v1::DeviceSamples;
+use monitorflow_common::time::Timestamp;
 
 use super::*;
 use crate::ingest::{Series, Sink, WriteError, Writer, WriterSettings};
@@ -39,7 +40,7 @@ fn sample(sensor: &str, value: f64) -> ProtoSample {
     ProtoSample {
         sensor: sensor.into(),
         instance: "relay-1".into(),
-        timestamp_unix_ms: Utc::now().timestamp_millis(),
+        timestamp_unix_ms: Timestamp::now().as_millisecond(),
         value,
         labels: [("target".to_string(), "192.0.2.5".to_string())].into(),
     }
@@ -106,7 +107,7 @@ fn a_probe_label_from_a_sensor_is_refused() {
         SampleBatch {
             samples: vec![forged],
         },
-        Utc::now().timestamp_millis(),
+        Timestamp::now().as_millisecond(),
     );
     assert_eq!(checked.invalid, 1);
 }
@@ -126,7 +127,7 @@ async fn flow_reports_are_believed_for_given_devices_and_alert_per_address() {
     );
     let report = |device: &str| FlowReport {
         device: device.into(),
-        start_unix_ms: Utc::now().timestamp_millis() - 60_000,
+        start_unix_ms: Timestamp::now().as_millisecond() - 60_000,
         seconds: 60,
         bytes: 7_500,
         packets: 5,

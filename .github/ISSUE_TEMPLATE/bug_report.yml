@@ -1,0 +1,62 @@
+name: Bug report
+description: Something does not work as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+        For a security issue, please do not open an issue: see the [security policy](https://github.com/Kidoly/monitorflow/security/policy).
+  - type: input
+    id: version
+    attributes:
+      label: MonitorFlow version
+      description: The release you installed.
+      placeholder: "0.13.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - Central server
+        - Web interface
+        - Linux agent
+        - Windows agent
+        - Relay
+        - Installer
+        - Updates and mirrors
+        - Notifications
+        - AI diagnosis
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating systems of the central server and of the servers concerned.
+      placeholder: "Central server on Debian 13, agents on Ubuntu 24.04 and Windows Server 2022"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log lines. Remove tokens, passwords and names you do not want public.
+      render: text

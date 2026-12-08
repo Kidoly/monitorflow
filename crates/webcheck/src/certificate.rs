@@ -82,7 +82,7 @@ pub fn roots() -> Arc<RootCertStore> {
 }
 
 pub fn provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    monitorflow_common::tls::provider()
 }
 
 /// A verifier that records its verdict and lets the handshake continue.

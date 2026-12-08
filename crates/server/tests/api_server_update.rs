@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::Utc;
+use jiff::SignedDuration;
 use monitorflow_common::redact::Secret;
 use monitorflow_common::release::{sha256, PublicKey};
 use monitorflow_common::server_update::backup::{
@@ -14,6 +14,7 @@ use monitorflow_common::server_update::backup::{
 };
 use monitorflow_common::server_update::channel::Channel;
 use monitorflow_common::server_update::{Running, Status, Step, UpdateRun, UpdateState};
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::agent_releases::ReleaseCache;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::server_update::ServerUpdateSettings;
@@ -129,7 +130,7 @@ impl Harness {
     fn write_full_status(&self, age_s: i64, update: Option<UpdateRun>, backups: Backups) {
         let status = Status {
             updater_version: "0.1.0".into(),
-            heartbeat_at: Utc::now() - chrono::Duration::seconds(age_s),
+            heartbeat_at: Timestamp::now() - SignedDuration::from_secs(age_s),
             running: Some(Running {
                 version: monitorflow_common::VERSION.into(),
                 server_image: None,
@@ -301,7 +302,7 @@ fn run(state: UpdateState) -> UpdateRun {
         error: None,
         backup: Some("monitorflow-0.0.9-to-x.dump".into()),
         migrated: false,
-        started_at: Utc::now(),
+        started_at: Timestamp::now(),
         finished_at: None,
     }
 }
@@ -338,7 +339,7 @@ db_tests! {
 
         let mut done = run(UpdateState::RolledBack);
         done.migrated = true;
-        let at = Utc::now();
+        let at = Timestamp::now();
         done.steps = ["release 0.1.0 verified: server a, web b, updater c", "images pulled", "the new version did not start"]
             .map(|message| Step { at, message: message.into() })
             .to_vec();
@@ -497,7 +498,7 @@ db_tests! {
         taken.to = NEWER.into();
         taken.requested_by = "root".into();
         taken.error = Some("the new version did not start".into());
-        taken.finished_at = Some(Utc::now());
+        taken.finished_at = Some(Timestamp::now());
         h.write_status(5, Some(taken));
         monitorflow_server::notify::backup::check(&pool, h.dir()).await.unwrap();
         let (_, body) = history().await;
@@ -512,7 +513,7 @@ db_tests! {
         let mut cli = run(UpdateState::Succeeded);
         cli.id = "cli".into();
         cli.requested_by = String::new();
-        cli.started_at = Utc::now() + chrono::Duration::seconds(1);
+        cli.started_at = Timestamp::now() + SignedDuration::from_secs(1);
         h.write_status(5, Some(cli));
         let (_, body) = history().await;
         assert_eq!(body["updates"][0]["id"], "cli");
@@ -567,7 +568,7 @@ db_tests! {
         let h = Harness::new(&pool, "http://127.0.0.1:9/mf", vec![]);
         let admin = h.user("root", Role::Administrator).await;
         let viewer = h.user("viewer", Role::Viewer).await;
-        let name = file_name(Utc::now(), BackupKind::Daily);
+        let name = file_name(Timestamp::now(), BackupKind::Daily);
         for (method, uri) in [("GET", "/api/backups".to_owned()), ("POST", "/api/backups".to_owned()), ("GET", format!("/api/backups/{name}"))] {
             let (status, _, _) = h.call_raw(method, &uri, &viewer, None).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
@@ -585,14 +586,14 @@ db_tests! {
             error: Some("pg_dump: connection refused".into()),
             warning: None,
             file: None,
-            started_at: Utc::now(),
-            finished_at: Some(Utc::now()),
+            started_at: Timestamp::now(),
+            finished_at: Some(Timestamp::now()),
         };
         let backups = Backups {
             last: Some(failed),
-            last_success_at: Some(Utc::now()),
-            next_at: Some(Utc::now()),
-            files: vec![BackupFile { name: name.clone(), size: 7, created_at: Utc::now(), kind: BackupKind::Daily }],
+            last_success_at: Some(Timestamp::now()),
+            next_at: Some(Timestamp::now()),
+            files: vec![BackupFile { name: name.clone(), size: 7, created_at: Timestamp::now(), kind: BackupKind::Daily }],
         };
         h.write_full_status(5, None, backups.clone());
         let (status, body) = h.call("GET", "/api/backups", &admin, None).await;

@@ -1,7 +1,7 @@
 # ADR-0081: On call
 
 Date: 2026-11-02
-Status: accepted; when nobody acknowledges a critical alert, a follow-up tells the next step, and the resolution reaches everyone told (ADR-0082); a phone with notifications on reaches its person too (ADR-0186)
+Status: accepted; when nobody acknowledges a critical alert, a follow-up tells the next step, and the resolution reaches everyone told (ADR-0082); a phone with notifications on reaches its person too (ADR-0186); the zone database is jiff's since ADR-0195
 
 ## Context
 
@@ -17,7 +17,7 @@ Time is where this goes wrong: a "Monday 09:00" hand-off in Paris is 08:00 UTC i
 
 **Turns.** A schedule stores an anchor: a local date on which a hand-off happened and the member who took over then (`anchor_date`, `anchor_position`). A weekly rotation hands off on the anchor's weekday. Turn *k* starts at the hand-off time on the anchor date plus *k* days or weeks, and is the member at `(anchor_position + k) mod n`. Who is on call at an instant is the turn whose start is at or before it and whose successor starts after it; the hand-off instant belongs to the person taking over.
 
-**Time zones and daylight saving.** Hand-offs keep their local time: computed per date in the schedule's zone with the IANA database compiled into the server (`chrono-tz`), so the week across a change lasts 167 or 169 hours and nobody's turn moves. For a local time that does not exist on one night (02:30 when clocks jump from 02:00 to 03:00) and one that happens twice, the rule of RFC 5545 (3.3.5) applies: a skipped time is read with the offset before the change (03:30), a repeated one is the first. The server's own zone plays no part. PostgreSQL stores the date, the local time and the zone's name, not instants, so a change to a zone's rules in a later release moves future hand-offs with it. The screen shows turns in the viewer's zone and states the rule in the schedule's ("Hands off every Monday at 09:00, Europe/Paris time").
+**Time zones and daylight saving.** Hand-offs keep their local time: computed per date in the schedule's zone with the IANA database compiled into the server (`chrono-tz`, jiff's since ADR-0195), so the week across a change lasts 167 or 169 hours and nobody's turn moves. For a local time that does not exist on one night (02:30 when clocks jump from 02:00 to 03:00) and one that happens twice, the rule of RFC 5545 (3.3.5) applies: a skipped time is read with the offset before the change (03:30), a repeated one is the first. The server's own zone plays no part. PostgreSQL stores the date, the local time and the zone's name, not instants, so a change to a zone's rules in a later release moves future hand-offs with it. The screen shows turns in the viewer's zone and states the rule in the schedule's ("Hands off every Monday at 09:00, Europe/Paris time").
 
 **Overrides** put one person on call from one instant to another, at most 90 days, instead of whoever the rotation names: "Alice covers Bob from Friday to Monday", a holiday, a swap (two overrides). **Where overrides overlap, the newest wins** (latest `created_at`, then ID), so the last decision taken is the one in force and adding a cover never needs another one changed. Overrides end on their own; removing one restores the rotation.
 

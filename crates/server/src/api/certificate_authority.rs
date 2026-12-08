@@ -5,7 +5,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::auth::CurrentUser;
@@ -23,16 +23,16 @@ const MAX_LISTED: usize = 50;
 pub struct CaView {
     /// SHA-256 of the CA certificate, lower-case hex.
     pub fingerprint: String,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
     /// Less than a year left: time to change it.
     pub expires_soon: bool,
     /// When a planned change starts by itself if nobody starts one.
-    pub auto_change_at: DateTime<Utc>,
+    pub auto_change_at: Timestamp,
     /// The change under way; `null` when none is.
     pub rotation: Option<RotationView>,
     /// Set when a restore brought back a CA this server had retired.
-    pub restored_retired_at: Option<DateTime<Utc>>,
+    pub restored_retired_at: Option<Timestamp>,
     /// Servers and relays whose certificate comes from a CA no longer
     /// trusted: they missed an emergency change and must be installed
     /// again. Up to 50.
@@ -50,11 +50,11 @@ pub struct RotationView {
     /// Started after a suspected compromise: the old CA is distrusted 24
     /// hours after the switch.
     pub emergency: bool,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// `null` until `switched`.
-    pub switched_at: Option<DateTime<Utc>>,
+    pub switched_at: Option<Timestamp>,
     /// Emergency: when the old CA stops being trusted.
-    pub distrust_at: Option<DateTime<Utc>>,
+    pub distrust_at: Option<Timestamp>,
     /// The new CA while introduced, the old one once switched.
     pub other_fingerprint: Option<String>,
     /// Servers and relays with a valid certificate.
@@ -83,12 +83,12 @@ fn rotator(state: &ApiState) -> Result<&Rotator, ApiError> {
         .ok_or_else(|| ApiError::Conflict("this server has no certificate authority".into()))
 }
 
-fn time(t: std::time::SystemTime) -> DateTime<Utc> {
+fn time(t: std::time::SystemTime) -> Timestamp {
     t.into()
 }
 
-fn unix(t: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp(t, 0).unwrap_or_default()
+fn unix(t: i64) -> Timestamp {
+    Timestamp::from_second(t).unwrap_or_default()
 }
 
 /// `GET /api/certificate-authority`.

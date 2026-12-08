@@ -2,7 +2,7 @@
 //! authorities, plus one pasted with the provider. Names are always
 //! checked; there is no way to turn verification off.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::CertificateDer;
@@ -19,9 +19,7 @@ pub enum TlsError {
 }
 
 fn provider() -> Arc<CryptoProvider> {
-    static PROVIDER: LazyLock<Arc<CryptoProvider>> =
-        LazyLock::new(|| Arc::new(rustls::crypto::ring::default_provider()));
-    PROVIDER.clone()
+    monitorflow_common::tls::provider()
 }
 
 /// The certificates of a pasted PEM, refused without one.

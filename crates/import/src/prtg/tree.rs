@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Deref;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 
 /// What an object is in the PRTG tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -22,7 +22,7 @@ pub enum Paused {
     /// Paused by a person, with no end.
     Indefinitely,
     /// Paused by a person until this time.
-    Until(DateTime<Utc>),
+    Until(Timestamp),
     /// Paused by its schedule: PRTG decides, nobody did. One paused by a
     /// dependency right now is not paused: its dependency is read instead.
     ByRule,
@@ -31,8 +31,8 @@ pub enum Paused {
 /// A scheduled maintenance window of an object.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Maintenance {
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
+    pub start: Timestamp,
+    pub end: Timestamp,
 }
 
 /// The limits of one channel of a sensor, in the channel's unit.

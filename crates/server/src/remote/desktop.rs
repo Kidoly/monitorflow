@@ -577,7 +577,7 @@ async fn read_tpkt<S: AsyncRead + Unpin>(stream: &mut S) -> std::io::Result<Vec<
 /// TLS 1.2 or 1.3 with any certificate the service shows, its handshake
 /// signatures still checked (see the module's comment).
 fn client_config() -> Arc<ClientConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = monitorflow_common::tls::provider();
     let verifier = AnyServiceCertificate {
         provider: provider.clone(),
     };

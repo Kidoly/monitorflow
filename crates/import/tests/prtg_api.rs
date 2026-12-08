@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use chrono::{TimeZone, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_import::prtg::Prtg;
 use monitorflow_import::source::{Connection, Context, Input, ReadError, Source};
 use serde_json::Value;
@@ -150,7 +150,7 @@ fn connect(url: &str, token: &str) -> Input {
 }
 
 fn context() -> Context {
-    Context::new(Utc.with_ymd_and_hms(2026, 11, 17, 12, 0, 0).unwrap())
+    Context::new("2026-11-17T12:00:00Z".parse::<Timestamp>().unwrap())
 }
 
 #[tokio::test]
@@ -248,7 +248,7 @@ async fn a_large_file_is_read_off_the_runtime() {
         content: xml.into_bytes(),
     }];
     let inventory = Prtg
-        .read(Input::Files(files), &Context::new(Utc::now()))
+        .read(Input::Files(files), &Context::new(Timestamp::now()))
         .await
         .unwrap();
     let during = ticks.load(Ordering::Relaxed);

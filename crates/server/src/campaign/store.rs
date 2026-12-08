@@ -5,10 +5,10 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::command;
 use monitorflow_common::proto::v1::PackageManager;
 use monitorflow_common::third_party;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
@@ -99,9 +99,9 @@ pub struct CampaignRow {
     pub current_wave: Option<i32>,
     pub error: Option<String>,
     pub created_by: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
     /// Set when the campaign pins snapshots (ADR-0038).
     pub sources_mode: Option<SourcesMode>,
     /// Set for an agent update campaign (ADR-0053).
@@ -164,8 +164,8 @@ pub(super) struct WindowRow {
     start_minute: Option<i16>,
     end_minute: Option<i16>,
     timezone: Option<String>,
-    starts_at: Option<DateTime<Utc>>,
-    ends_at: Option<DateTime<Utc>>,
+    starts_at: Option<Timestamp>,
+    ends_at: Option<Timestamp>,
 }
 
 impl WindowRow {
@@ -1119,7 +1119,7 @@ async fn archive(
     .bind(row.state)
     .bind(&row.error)
     .bind(row.started_at)
-    .bind(row.finished_at.unwrap_or_else(Utc::now))
+    .bind(row.finished_at.unwrap_or_else(Timestamp::now))
     .bind(sqlx::types::Json(RunSettings::from(settings)))
     .fetch_one(&mut *conn)
     .await?;
@@ -1551,8 +1551,8 @@ async fn insert_window(
             .bind(start.0 as i16)
             .bind(end.0 as i16)
             .bind(timezone)
-            .bind(None::<DateTime<Utc>>)
-            .bind(None::<DateTime<Utc>>)
+            .bind(None::<Timestamp>)
+            .bind(None::<Timestamp>)
             .bind(None::<i16>)
             .bind(None::<i16>)
             .bind(None::<Vec<i16>>),
@@ -1570,8 +1570,8 @@ async fn insert_window(
             .bind(start.0 as i16)
             .bind(end.0 as i16)
             .bind(timezone)
-            .bind(None::<DateTime<Utc>>)
-            .bind(None::<DateTime<Utc>>)
+            .bind(None::<Timestamp>)
+            .bind(None::<Timestamp>)
             .bind(month_day.map(i16::from))
             .bind(month_week.map(i16::from))
             .bind(small(months)),

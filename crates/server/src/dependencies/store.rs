@@ -13,7 +13,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use sqlx::PgExecutor;
 use uuid::Uuid;
@@ -35,16 +36,10 @@ pub enum Streams<'a> {
 
 /// Without the registry: `last_seen_at` is recorded to within a minute and
 /// heartbeats come every 30 seconds.
-pub const SILENT_AFTER: chrono::TimeDelta = chrono::TimeDelta::minutes(2);
+pub const SILENT_AFTER: SignedDuration = SignedDuration::from_mins(2);
 
 impl Streams<'_> {
-    fn silent(
-        &self,
-        role: PeerRole,
-        peer_id: &str,
-        last_seen: DateTime<Utc>,
-        now: DateTime<Utc>,
-    ) -> bool {
+    fn silent(&self, role: PeerRole, peer_id: &str, last_seen: Timestamp, now: Timestamp) -> bool {
         match self {
             Self::Live(online) => !online.contains(&(role, peer_id.to_owned())),
             Self::LastSeen => now - last_seen >= SILENT_AFTER,
@@ -158,7 +153,7 @@ pub async fn facts(
     db: &mut sqlx::PgConnection,
     edges: &[Edge],
     streams: Streams<'_>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Facts, sqlx::Error> {
     let names = Arc::new(check_names(&mut *db).await?);
     let parents: HashSet<&Node> = edges.iter().map(|e| &e.parent).collect();
@@ -228,8 +223,8 @@ pub async fn facts(
         Option<Uuid>,
         String,
         String,
-        DateTime<Utc>,
-        Option<DateTime<Utc>>,
+        Timestamp,
+        Option<Timestamp>,
     );
     let incidents: Vec<Incident> = sqlx::query_as(
         "SELECT id, server_id, relay_id, metric, instance, opened_at, resolved_at
@@ -270,7 +265,7 @@ pub async fn facts(
     facts.recovered.retain(|node, _| !down.contains(node));
 
     // Agents and relays without a stream, whose offline incident may come.
-    let peers: Vec<(bool, Uuid, String, DateTime<Utc>)> = sqlx::query_as(
+    let peers: Vec<(bool, Uuid, String, Timestamp)> = sqlx::query_as(
         "SELECT false, s.id, s.peer_id, COALESCE(s.last_seen_at, s.created_at)
          FROM servers s JOIN sites si ON si.id = s.site_id
          WHERE s.id = ANY($2) AND s.kind = 'agent' AND NOT s.awaiting_agent
@@ -319,7 +314,7 @@ pub async fn holds(
     db: &mut sqlx::PgConnection,
     streams: Streams<'_>,
 ) -> Result<Holds, sqlx::Error> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let edges = edges(&mut *db).await?;
     let facts = facts(&mut *db, &edges, streams, now).await?;
     Ok(Holds::new(&edges, facts, now))

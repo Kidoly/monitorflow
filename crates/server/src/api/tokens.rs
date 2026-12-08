@@ -10,8 +10,8 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::config::ServerConfig;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{Fingerprint, PeerRole};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -173,10 +173,10 @@ pub struct TokenView {
     /// `null` for tokens made with the server CLI, or when that user was
     /// deleted.
     pub created_by_username: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
     /// When a host enrolled with it; `null` while unused.
-    pub used_at: Option<DateTime<Utc>>,
+    pub used_at: Option<Timestamp>,
     #[sqlx(try_from = "String")]
     pub state: TokenState,
 }
@@ -423,7 +423,7 @@ pub async fn list(
     }
     let (all_sites, sites) = scope.bind();
     let limit = page_limit(params.limit, DEFAULT_LIMIT, MAX_LIMIT)?;
-    let after: Option<(DateTime<Utc>, Uuid)> =
+    let after: Option<(Timestamp, Uuid)> =
         params.cursor.as_deref().map(decode_cursor).transpose()?;
     let (after_time, after_id) = after.unzip();
     // SQL-safe: interpolates only the constant SELECT_TOKENS.

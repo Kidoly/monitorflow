@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, SubsecRound, TimeDelta, Utc};
-use chrono_tz::Tz;
+use jiff::{tz::TimeZone, SignedDuration};
+use monitorflow_common::time::{time_zone, zone_name, Timestamp};
 use monitorflow_import::args;
 use monitorflow_import::model::{
     Alert, AppKind, Check, Direction, Fidelity, Inventory, Judged, Measure, Os, Repeat, Rule,
@@ -56,7 +56,7 @@ pub struct Existing {
     pub thresholds: HashSet<(String, String, Option<String>, String)>,
     /// Silences not over by (lowercase peer ID, or `None` for the site),
     /// end and reason.
-    pub silences: HashSet<(Option<String>, DateTime<Utc>, String)>,
+    pub silences: HashSet<(Option<String>, Timestamp, String)>,
     /// Channels by [`channel_key`].
     pub channels: HashSet<String>,
     /// Maintenance windows of the site not removed, by [`window_key`].
@@ -130,7 +130,7 @@ pub fn plan(
     site_id: Uuid,
     channels_everywhere: bool,
     existing: &Existing,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Planned {
     plan_in(
         inventory,
@@ -138,7 +138,7 @@ pub fn plan(
         channels_everywhere,
         existing,
         now,
-        Tz::UTC,
+        TimeZone::UTC,
     )
 }
 
@@ -149,8 +149,8 @@ pub fn plan_in(
     site_id: Uuid,
     channels_everywhere: bool,
     existing: &Existing,
-    now: DateTime<Utc>,
-    zone: Tz,
+    now: Timestamp,
+    zone: TimeZone,
 ) -> Planned {
     let mut by_key = HashMap::new();
     for host in &inventory.hosts {
@@ -261,10 +261,10 @@ struct Planner<'a> {
     by_key: HashMap<&'a str, &'a monitorflow_import::model::Host>,
     site_id: Uuid,
     /// For windows whose source does not say its time zone.
-    zone: Tz,
+    zone: TimeZone,
     channels_everywhere: bool,
     existing: &'a Existing,
-    now: DateTime<Utc>,
+    now: Timestamp,
     out: Planned,
     /// By host key.
     hosts: HashMap<String, Server>,
@@ -369,7 +369,7 @@ pub(super) fn bits(value: u16, names: &[&str]) -> Vec<String> {
 
 /// A reader's rule as MonitorFlow keeps it, in `zone`; starting today
 /// when the source gives no first day.
-fn schedule_of(rule: &Rule, zone: Tz, now: DateTime<Utc>) -> Schedule {
+fn schedule_of(rule: &Rule, zone: &TimeZone, now: Timestamp) -> Schedule {
     Schedule {
         repeat: match rule.repeat {
             Repeat::Daily => maintenance::Repeat::Daily,
@@ -383,11 +383,11 @@ fn schedule_of(rule: &Rule, zone: Tz, now: DateTime<Utc>) -> Schedule {
         months: rule.months,
         start_time: rule.start_time,
         duration_minutes: rule.duration_minutes,
-        time_zone: zone,
+        time_zone: zone.clone(),
         // Today, or the last day when it is past, which the preview then
         // says is over.
         starts_on: rule.starts_on.unwrap_or_else(|| {
-            let today = now.with_timezone(&zone).date_naive();
+            let today = now.in_zone(zone).date();
             rule.ends_on.map_or(today, |end| end.min(today))
         }),
         ends_on: rule.ends_on,
@@ -1635,14 +1635,15 @@ impl Planner<'_> {
             }
             // Whole seconds: the database keeps microseconds, and a second
             // import must find the same window.
-            let starts_at = silence.starts_at.max(self.now).trunc_subsecs(0);
-            let mut ends_at = silence.ends_at.trunc_subsecs(0);
-            if ends_at - starts_at > TimeDelta::days(MAX_SILENCE_DAYS) {
-                ends_at = starts_at + TimeDelta::days(MAX_SILENCE_DAYS);
+            let second = SignedDuration::from_secs(1);
+            let starts_at = silence.starts_at.max(self.now).floor(second);
+            let mut ends_at = silence.ends_at.floor(second);
+            if ends_at - starts_at > SignedDuration::from_hours(MAX_SILENCE_DAYS * 24) {
+                ends_at = starts_at + SignedDuration::from_hours(MAX_SILENCE_DAYS * 24);
                 list = List::Approximated;
                 why = note(
                     "silence_cut",
-                    args! {"ends" => ends_at.format("%Y-%m-%d %H:%M UTC")},
+                    args! {"ends" => ends_at.strftime("%Y-%m-%d %H:%M UTC")},
                 );
             }
             let mut reason: String = silence.reason.trim().chars().take(MAX_REASON).collect();
@@ -1777,11 +1778,11 @@ impl Planner<'_> {
                 continue;
             }
             let rule = &window.rule;
-            let zone: Tz = match &rule.time_zone {
-                None => self.zone,
-                Some(name) => match name.parse() {
-                    Ok(zone) => zone,
-                    Err(_) => {
+            let zone: TimeZone = match &rule.time_zone {
+                None => self.zone.clone(),
+                Some(name) => match time_zone(name) {
+                    Some(zone) => zone,
+                    None => {
                         self.not_movable(
                             "window",
                             origin,
@@ -1795,7 +1796,7 @@ impl Planner<'_> {
                     }
                 },
             };
-            let schedule = schedule_of(rule, zone, self.now);
+            let schedule = schedule_of(rule, &zone, self.now);
             if let Err(reason) = schedule.validate() {
                 self.not_movable(
                     "window",
@@ -1828,9 +1829,9 @@ impl Planner<'_> {
                         .filter(|m| schedule.months & (1 << (m - 1)) != 0)
                         .collect()
                 },
-                start_time: schedule.start_time.format("%H:%M").to_string(),
+                start_time: schedule.start_time.strftime("%H:%M").to_string(),
                 duration_minutes: schedule.duration_minutes,
-                time_zone: zone.name().to_owned(),
+                time_zone: zone_name(&zone).to_owned(),
                 starts_on: rule.starts_on,
                 ends_on: rule.ends_on,
                 reason,

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use monitorflow_sensors::virt::{Status, Vm};
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -217,7 +217,7 @@ impl Client {
     pub async fn metrics(
         &self,
         ids: &[String],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> (HashMap<String, Vec<(&'static str, f64)>>, Option<Failure>) {
         let mut out = HashMap::new();
         if ids.is_empty() {
@@ -235,8 +235,8 @@ impl Client {
             .chain([AVAILABILITY])
             .collect();
         let names = names.join(",");
-        let start = (now - chrono::Duration::seconds(WINDOW)).format("%Y-%m-%dT%H:%M:%SZ");
-        let timespan = format!("{start}/{}", now.format("%Y-%m-%dT%H:%M:%SZ"));
+        let start = (now - SignedDuration::from_secs(WINDOW)).strftime("%Y-%m-%dT%H:%M:%SZ");
+        let timespan = format!("{start}/{}", now.strftime("%Y-%m-%dT%H:%M:%SZ"));
         for id in ids {
             let url = match reqwest::Url::parse_with_params(
                 &format!("{}{id}/providers/Microsoft.Insights/metrics", self.arm()),

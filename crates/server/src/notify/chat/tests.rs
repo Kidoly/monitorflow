@@ -1,4 +1,4 @@
-use chrono::Utc;
+use monitorflow_common::time::Timestamp;
 use serde_json::json;
 
 use super::*;
@@ -20,7 +20,7 @@ fn event(kind: &str, details: Value) -> Message {
             customer_id: None,
             site_id: None,
             details,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         },
         WEB,
     )

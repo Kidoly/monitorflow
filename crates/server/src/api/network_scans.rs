@@ -11,7 +11,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -122,9 +122,9 @@ pub struct RunView {
     pub state: String,
     /// `person` or `schedule`.
     pub trigger: String,
-    pub queued_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub queued_at: Timestamp,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
     /// Addresses to try, and tried so far.
     pub addresses: i32,
     pub scanned: i32,
@@ -174,8 +174,8 @@ pub struct ScanView {
     /// Its own SNMP credentials, without secrets; `null` when it tries
     /// only those of the site's devices.
     pub snmp: Option<SnmpView>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
     /// The latest run, whatever its state.
     pub last_run: Option<RunView>,
 }
@@ -339,9 +339,9 @@ type RunRow = (
     Uuid,
     String,
     String,
-    DateTime<Utc>,
-    Option<DateTime<Utc>>,
-    Option<DateTime<Utc>>,
+    Timestamp,
+    Option<Timestamp>,
+    Option<Timestamp>,
     i32,
     i32,
     i32,
@@ -425,8 +425,8 @@ type ScanRow = (
     Option<String>,
     bool,
     Option<String>,
-    DateTime<Utc>,
-    DateTime<Utc>,
+    Timestamp,
+    Timestamp,
 );
 
 const SCAN_SELECT: &str = "SELECT s.id, s.site_id, si.name, s.name, s.targets, s.ports, s.probe,

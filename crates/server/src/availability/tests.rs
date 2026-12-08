@@ -1,8 +1,10 @@
+use monitorflow_common::time::Timestamp;
+
 use super::*;
 
 /// Minute `m` of a fixed day.
-fn t(m: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp(1_790_000_000 + m * 60, 0).unwrap()
+fn t(m: i64) -> Timestamp {
+    Timestamp::from_second(1_790_000_000 + m * 60).unwrap()
 }
 
 fn s(list: &[(i64, i64)]) -> Spans {

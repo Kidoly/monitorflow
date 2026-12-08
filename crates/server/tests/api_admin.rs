@@ -4,8 +4,8 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
-use chrono::Utc;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{EnrollmentToken, PeerRole};
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
@@ -129,7 +129,7 @@ async fn customer_site(pool: &PgPool, name: &str) -> (Uuid, Uuid) {
 }
 
 fn live(id: &str, role: PeerRole, via_relay: Option<&str>) -> PeerInfo {
-    let now = Utc::now();
+    let now = Timestamp::now();
     PeerInfo {
         id: id.into(),
         role,
@@ -268,9 +268,9 @@ db_tests! {
         assert_eq!(created["role"], "relay");
         assert_eq!(created["max_hosts"], 1);
         assert_eq!(created["require_approval"], false);
-        let ttl = chrono::DateTime::parse_from_rfc3339(created["expires_at"].as_str().unwrap()).unwrap()
-            - chrono::DateTime::parse_from_rfc3339(created["created_at"].as_str().unwrap()).unwrap();
-        assert_eq!(ttl.num_hours(), 24);
+        let ttl = (created["expires_at"].as_str().unwrap()).parse::<Timestamp>().unwrap()
+            - (created["created_at"].as_str().unwrap()).parse::<Timestamp>().unwrap();
+        assert_eq!(ttl.as_hours(), 24);
         let (_, list, _) = h.call("GET", "/api/install-keys", Some(&cookie), None).await;
         assert_eq!(list["keys"][0]["role"], "relay");
     }
@@ -371,9 +371,9 @@ db_tests! {
         assert_eq!(created["host_count"], 0);
         assert_eq!(created["enroll_url"], "https://mf.example:7445");
         assert_eq!(created["install"]["source"], "github");
-        let ttl = chrono::DateTime::parse_from_rfc3339(created["expires_at"].as_str().unwrap()).unwrap()
-            - chrono::DateTime::parse_from_rfc3339(created["created_at"].as_str().unwrap()).unwrap();
-        assert_eq!(ttl.num_days(), 30);
+        let ttl = (created["expires_at"].as_str().unwrap()).parse::<Timestamp>().unwrap()
+            - (created["created_at"].as_str().unwrap()).parse::<Timestamp>().unwrap();
+        assert_eq!(ttl.as_hours(), 30 * 24);
         let (status, body, _) = h
             .call("POST", "/api/install-keys", Some(&cookie), Some(json!({ "site_id": site, "max_hosts": 0 })))
             .await;
@@ -453,9 +453,9 @@ db_tests! {
         assert_eq!(created["enroll_url"], "https://mf.example:7445");
         assert_eq!(created["upstream_url"], "https://mf.example:7443");
         assert_eq!(created["install"]["source"], "github");
-        let ttl = chrono::DateTime::parse_from_rfc3339(created["expires_at"].as_str().unwrap()).unwrap()
-            - chrono::DateTime::parse_from_rfc3339(created["created_at"].as_str().unwrap()).unwrap();
-        assert!((599..=601).contains(&ttl.num_seconds()), "{ttl}");
+        let ttl = (created["expires_at"].as_str().unwrap()).parse::<Timestamp>().unwrap()
+            - (created["created_at"].as_str().unwrap()).parse::<Timestamp>().unwrap();
+        assert!((599..=601).contains(&ttl.as_secs()), "{ttl}");
 
         // Only the hash is stored, and enrollment finds the token by it.
         let stored: Vec<u8> = sqlx::query_scalar("SELECT token_hash FROM enrollment_tokens")

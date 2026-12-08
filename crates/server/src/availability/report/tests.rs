@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 
+use monitorflow_common::time::Timestamp;
+
 use super::*;
 use crate::availability::data::{Dependency, Member, Parent, Service};
 use crate::availability::Rule;
 
-fn t(m: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp(1_790_000_000 + m * 60, 0).unwrap()
+fn t(m: i64) -> Timestamp {
+    Timestamp::from_second(1_790_000_000 + m * 60).unwrap()
 }
 
 const WEB1: Uuid = Uuid::from_u128(1);

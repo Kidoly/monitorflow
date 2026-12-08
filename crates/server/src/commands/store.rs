@@ -5,8 +5,8 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::proto::v1::CommandResult;
+use monitorflow_common::time::Timestamp;
 use serde_json::json;
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
@@ -78,7 +78,7 @@ impl CommandStore {
     pub async fn list(
         &self,
         server_id: Uuid,
-        before: Option<(DateTime<Utc>, Uuid)>,
+        before: Option<(Timestamp, Uuid)>,
         limit: i64,
     ) -> Result<Vec<CommandRow>, sqlx::Error> {
         let (before_at, before_id) = before.unzip();

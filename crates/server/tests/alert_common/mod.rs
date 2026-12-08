@@ -11,6 +11,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
@@ -292,7 +293,7 @@ pub async fn threshold(
 
 /// A recent base time, so samples pass ingest validation.
 pub fn base() -> i64 {
-    chrono::Utc::now().timestamp_millis() - 3_600 * S
+    Timestamp::now().as_millisecond() - 3_600 * S
 }
 
 #[derive(Debug, PartialEq, sqlx::FromRow)]

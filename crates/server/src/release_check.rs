@@ -7,9 +7,9 @@
 use std::future::Future;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::release::Version;
 use monitorflow_common::server_update as update;
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::PgPool;
@@ -35,7 +35,7 @@ pub struct Available {
     pub version: String,
     pub release_notes_url: Option<String>,
     /// When a check first saw it.
-    pub first_seen_at: DateTime<Utc>,
+    pub first_seen_at: Timestamp,
 }
 
 /// The version of this server process.
@@ -72,7 +72,7 @@ pub async fn record(
             "INSERT INTO notification_outbox (event, details) VALUES ('update.available', $1)",
         )
         .bind(json!({
-            "occurred_at": Utc::now(),
+            "occurred_at": Timestamp::now(),
             "release": {
                 "version": version.to_string(),
                 "running_version": running.to_string(),
@@ -88,7 +88,7 @@ pub async fn record(
 
 /// What the source last offered, if it is newer than `running`.
 pub async fn available(pool: &PgPool, running: &Version) -> Result<Option<Available>, sqlx::Error> {
-    let latest: Option<(String, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+    let latest: Option<(String, Option<String>, Timestamp)> = sqlx::query_as(
         "SELECT version, release_notes_url, first_seen_at FROM seen_releases
          ORDER BY last_seen_at DESC LIMIT 1",
     )

@@ -11,7 +11,8 @@ use std::time::Duration;
 use axum::extract::{OriginalUri, State};
 use axum::http::StatusCode;
 use axum::Router;
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::remediation::context::{
     gather, Backends, ContextError, Limits, Section, Trigger,
 };
@@ -126,10 +127,8 @@ async fn answer(
         })
 }
 
-fn now() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-10-23T12:00:00Z")
-        .unwrap()
-        .to_utc()
+fn now() -> Timestamp {
+    "2026-10-23T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 /// A customer with one site and one server; returns `(customer, server)`.
@@ -170,14 +169,14 @@ async fn incident(pool: &PgPool, server: Uuid) -> Uuid {
          RETURNING id",
     )
     .bind(server)
-    .bind(now() - chrono::Duration::minutes(10))
+    .bind(now() - SignedDuration::from_mins(10))
     .fetch_one(pool)
     .await
     .unwrap()
 }
 
 async fn command(pool: &PgPool, server: Uuid, minutes_ago: i64, stdout: &str) -> Uuid {
-    let issued = now() - chrono::Duration::minutes(minutes_ago);
+    let issued = now() - SignedDuration::from_mins(minutes_ago);
     sqlx::query_scalar(
         "INSERT INTO commands (server_id, kind, payload, state, issued_at, expires_at,
                                finished_at, exit_code, stdout, stderr)
@@ -201,7 +200,7 @@ async fn campaign(pool: &PgPool, customer: Uuid, server: Uuid, name: &str) -> Uu
     )
     .bind(customer)
     .bind(name)
-    .bind(now() - chrono::Duration::hours(2))
+    .bind(now() - SignedDuration::from_hours(2))
     .fetch_one(pool)
     .await
     .unwrap();
@@ -220,9 +219,9 @@ async fn campaign(pool: &PgPool, customer: Uuid, server: Uuid, name: &str) -> Uu
 }
 
 fn log_line(peer: &str, site: &str, minutes_ago: i64, msg: &str) -> Value {
-    let time = now() - chrono::Duration::minutes(minutes_ago);
+    let time = now() - SignedDuration::from_mins(minutes_ago);
     json!({
-        "_time": time.to_rfc3339(), "_msg": msg, "_stream": "{}", "_stream_id": "0",
+        "_time": time.rfc3339_offset(), "_msg": msg, "_stream": "{}", "_stream_id": "0",
         "peer": peer, "site": site, "event": "peer.disconnect",
     })
 }
@@ -255,7 +254,7 @@ db_tests! {
         campaign(&pool, globex, other, "globex october").await;
 
         let fake = Fake::start().await;
-        let at = |minutes: i64| json!([(now() - chrono::Duration::minutes(minutes)).timestamp(), "0.97"]);
+        let at = |minutes: i64| json!([(now() - SignedDuration::from_mins(minutes)).as_second(), "0.97"]);
         fake.series(json!([{
             "metric": {"__name__": "monitorflow_disk_used_ratio", "instance": "/var",
                        "peer": "acme-web", "site": "acme-site"},
@@ -425,7 +424,7 @@ async fn real_victorialogs_returns_one_servers_lines(pool: PgPool) {
             .send()
             .await
             .unwrap();
-        let context = gather(&backends, &trigger, &Limits::default(), Utc::now())
+        let context = gather(&backends, &trigger, &Limits::default(), Timestamp::now())
             .await
             .unwrap();
         if let Section::Ready(logs) = &context.logs {

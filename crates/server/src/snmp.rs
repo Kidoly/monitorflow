@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_snmp::Group;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -178,7 +178,7 @@ pub struct View {
     pub community_set: bool,
     pub auth_password_set: bool,
     pub priv_password_set: bool,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
 }
 
 type Stored = (
@@ -188,10 +188,10 @@ type Stored = (
     Option<String>,
     Option<String>,
     String,
-    DateTime<Utc>,
+    Timestamp,
 );
 
-fn open(row: Stored) -> Result<(Credentials, DateTime<Utc>), String> {
+fn open(row: Stored) -> Result<(Credentials, Timestamp), String> {
     let (version, port, user, auth_protocol, priv_protocol, sealed, updated_at) = row;
     let secret = secrets::open(Column::SnmpCredentials, &sealed).map_err(|e| e.to_string())?;
     let secrets: Secrets = serde_json::from_str(secret.expose())

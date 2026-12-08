@@ -4,7 +4,7 @@
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::access::authorize;
@@ -60,7 +60,7 @@ pub struct PackageList {
     /// a report.
     pub reboot_required: Option<bool>,
     /// When the agent collected the report, by its clock.
-    pub reported_at: Option<DateTime<Utc>>,
+    pub reported_at: Option<Timestamp>,
     /// Packages by name and architecture.
     pub packages: Vec<PackageView>,
     /// Pass as `cursor` for the next page; `null` on the last one.
@@ -74,7 +74,7 @@ pub async fn list(
     params: Result<Query<ListParams>, QueryRejection>,
 ) -> Result<Json<PackageList>, ApiError> {
     let id = parse_id(&id)?;
-    let row: Option<(uuid::Uuid, Option<bool>, Option<DateTime<Utc>>)> = sqlx::query_as(
+    let row: Option<(uuid::Uuid, Option<bool>, Option<Timestamp>)> = sqlx::query_as(
         "SELECT site_id, reboot_required, packages_reported_at FROM servers WHERE id = $1",
     )
     .bind(id)

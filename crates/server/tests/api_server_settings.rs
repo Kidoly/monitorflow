@@ -7,13 +7,14 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::Utc;
+use jiff::SignedDuration;
 use monitorflow_common::config::ServerConfig;
 use monitorflow_common::redact::Secret;
 use monitorflow_common::server_update::retention::{
     Kept, Retention, RetentionRequest, RETENTION_REQUEST_FILE,
 };
 use monitorflow_common::server_update::{Status, STATUS_FILE};
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::server_update::ServerUpdateSettings;
 use monitorflow_server::api::users::{self, GrantScope};
@@ -109,7 +110,7 @@ fn updater(dir: &Path, age_s: i64, logs_locked: bool) -> ApiSettings {
     std::fs::create_dir_all(dir.join("inbox")).unwrap();
     let status = Status {
         updater_version: "0.2.0".into(),
-        heartbeat_at: Utc::now() - chrono::Duration::seconds(age_s),
+        heartbeat_at: Timestamp::now() - SignedDuration::from_secs(age_s),
         running: None,
         update: None,
         backups: Default::default(),

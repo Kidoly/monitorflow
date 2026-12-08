@@ -5,6 +5,8 @@
 //! its changes, the warranty and the fleet search with versions and CSV,
 //! within the caller's sites. Ignored without `DATABASE_URL`.
 
+use monitorflow_common::time::Timestamp;
+
 use api_support::login;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -135,7 +137,7 @@ fn machine(disk_model: &str, program_version: &str) -> Inventory {
 
 fn full(inventory: &Inventory) -> InventoryReport {
     InventoryReport {
-        collected_at_unix_ms: chrono::Utc::now().timestamp_millis(),
+        collected_at_unix_ms: Timestamp::now().as_millisecond(),
         hash: inventory::hash(inventory),
         body: Some(inventory_report::Body::Full(inventory.clone())),
     }
@@ -250,7 +252,7 @@ db_tests! {
             collected_at_unix_ms: at,
             ..PackageReport::default()
         };
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = Timestamp::now().as_millisecond();
         store
             .replace("web-1", &report(vec![package("openssl", "3.0.14-1"), package("curl", "7.88")], now - 2000))
             .await

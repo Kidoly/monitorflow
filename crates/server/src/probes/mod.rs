@@ -25,12 +25,12 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use chrono::Utc;
 use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::{
     FlowExporter, FlowReport, FlowReports, ProbeConfig, ProbeConfigAck, ProbeResults, ProbeTest,
     ProbeTestResult, Sample as ProtoSample, SampleBatch,
 };
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use monitorflow_flow::collector::{self, Exporter};
 use monitorflow_probe::{Check, ProbeFactory, Runner, CENTRAL};
@@ -269,7 +269,7 @@ impl Probes {
             peer: device.to_owned(),
             site: site.to_owned(),
         };
-        let now = Utc::now().timestamp_millis();
+        let now = Timestamp::now().as_millisecond();
         let mut checked = ingest::check_batch(&identity, SampleBatch { samples }, now);
         for series in &mut checked.series {
             series.labels.push((PROBE_LABEL.into(), probe.to_owned()));

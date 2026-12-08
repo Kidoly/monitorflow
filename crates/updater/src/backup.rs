@@ -7,12 +7,12 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::server_update::backup::{
     self as names, BackupFile, BackupKind, BackupRun, BackupState, Manifest, DATABASE, FORMAT,
     KEEP, MANIFEST, SERVERDATA,
 };
 use monitorflow_common::server_update::UpdateState;
+use monitorflow_common::time::Timestamp;
 use tokio::process::Command;
 
 use crate::update::Updater;
@@ -46,7 +46,7 @@ impl Updater<'_> {
         id: String,
         requested_by: &str,
     ) -> Result<String, String> {
-        let started = Utc::now();
+        let started = Timestamp::now();
         let name = names::file_name(started, kind);
         self.reporter.status.backups.last = Some(BackupRun {
             id,
@@ -63,7 +63,7 @@ impl Updater<'_> {
         let result = self.write_backup(&name, started, kind).await;
         let backups = &mut self.reporter.status.backups;
         let last = backups.last.as_mut().expect("set above");
-        last.finished_at = Some(Utc::now());
+        last.finished_at = Some(Timestamp::now());
         let result = match result {
             Ok(warning) => {
                 tracing::info!(%name, ?warning, "backup saved");
@@ -89,7 +89,7 @@ impl Updater<'_> {
     async fn write_backup(
         &self,
         name: &str,
-        created_at: DateTime<Utc>,
+        created_at: Timestamp,
         kind: BackupKind,
     ) -> Result<Option<String>, String> {
         remove_partial(&self.backup_dir);
@@ -152,7 +152,7 @@ impl Updater<'_> {
             .as_ref()
             .filter(|u| u.state == UpdateState::RolledBack && u.migrated)
             .and_then(|u| u.backup.clone());
-        let mut found: Vec<(DateTime<Utc>, PathBuf)> = Vec::new();
+        let mut found: Vec<(Timestamp, PathBuf)> = Vec::new();
         for (name, meta) in entries(&self.backup_dir) {
             let at = match names::parse_file_name(&name) {
                 Some((at, _)) => at,
@@ -212,7 +212,7 @@ impl Updater<'_> {
         {
             last.state = BackupState::Failed;
             last.error = Some("interrupted by a restart of the updater".into());
-            last.finished_at = Some(Utc::now());
+            last.finished_at = Some(Timestamp::now());
         }
         remove_partial(&self.backup_dir);
         self.refresh_backups();
@@ -220,7 +220,7 @@ impl Updater<'_> {
 
     /// When the automatic backup is due, for an updater started at
     /// `started`.
-    pub fn next_backup(&self, started: DateTime<Utc>) -> DateTime<Utc> {
+    pub fn next_backup(&self, started: Timestamp) -> Timestamp {
         let backups = &self.reporter.status.backups;
         let due = match &backups.last {
             Some(run) if run.state == BackupState::Failed => {

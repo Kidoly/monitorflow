@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::http::StatusCode;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::alerting::offline::{self, Action, Peer};
 use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::Role;
@@ -207,8 +208,8 @@ async fn silence(pool: &PgPool, scope: Scope, from: i64, to: i64) -> Uuid {
     .bind(scope.relay)
     .bind(scope.site)
     .bind(scope.customer)
-    .bind(Utc::now() + TimeDelta::minutes(from))
-    .bind(Utc::now() + TimeDelta::minutes(to))
+    .bind(Timestamp::now() + SignedDuration::from_mins(from))
+    .bind(Timestamp::now() + SignedDuration::from_mins(to))
     .fetch_one(pool)
     .await
     .unwrap()
@@ -288,7 +289,7 @@ fn request(scope: &str, target: Option<Uuid>) -> Value {
     json!({
         "scope": scope,
         "target_id": target,
-        "ends_at": Utc::now() + TimeDelta::hours(1),
+        "ends_at": Timestamp::now() + SignedDuration::from_hours(1),
         "reason": "planned maintenance",
     })
 }
@@ -602,7 +603,7 @@ db_tests! {
 
         // The silence opens no gap: the relay's incident still opens.
         let after = Duration::from_secs(300);
-        let since = Utc::now() - TimeDelta::minutes(10);
+        let since = Timestamp::now() - SignedDuration::from_mins(10);
         let opened = offline::apply(&pool, Peer::Relay(a.relay), &Action::Open { since }, after)
             .await
             .unwrap()
@@ -625,17 +626,17 @@ db_tests! {
         monitorflow_server::secrets::install_for_tests();
         let a = place(&pool, "a").await;
         let (dispatcher, seen) = channel(&pool).await;
-        let backup = |at: DateTime<Utc>| {
+        let backup = |at: Timestamp| {
             json!({"backup": {"id": "1", "error": "disk full", "last_success_at": at}})
         };
         let insert = "INSERT INTO notification_outbox (event, details) VALUES ('backup.failed', $1)";
         silence(&pool, Scope { customer: Some(a.customer), ..Scope::default() }, -1, 60).await;
-        sqlx::query(insert).bind(backup(Utc::now())).execute(&pool).await.unwrap();
+        sqlx::query(insert).bind(backup(Timestamp::now())).execute(&pool).await.unwrap();
         settle(&dispatcher).await;
         assert_eq!(taken(&seen).len(), 1);
 
         let id = silence(&pool, Scope::default(), -1, 60).await;
-        sqlx::query(insert).bind(backup(Utc::now())).execute(&pool).await.unwrap();
+        sqlx::query(insert).bind(backup(Timestamp::now())).execute(&pool).await.unwrap();
         settle(&dispatcher).await;
         assert!(taken(&seen).is_empty());
         end(&pool, id).await;
@@ -707,13 +708,13 @@ db_tests! {
         let a = place(&pool, "a").await;
         let (dispatcher, seen) = channel(&pool).await;
         let after = Duration::from_secs(300);
-        let since = Utc::now() - TimeDelta::minutes(10);
+        let since = Timestamp::now() - SignedDuration::from_mins(10);
         let peer = Peer::Server(a.server);
         let id = offline::apply(&pool, peer, &Action::Open { since }, after).await.unwrap().unwrap();
         settle(&dispatcher).await;
         assert_eq!(taken(&seen).len(), 1);
         let quiet = silence(&pool, Scope { server: Some(a.server), ..Scope::default() }, -1, 60).await;
-        let resolve = Action::Resolve { id, at: Utc::now(), reason: "muted" };
+        let resolve = Action::Resolve { id, at: Timestamp::now(), reason: "muted" };
         offline::apply(&pool, peer, &resolve, after).await.unwrap().unwrap();
         settle(&dispatcher).await;
         assert!(taken(&seen).is_empty());
@@ -996,9 +997,9 @@ db_tests! {
             body
         };
         assert_eq!(post(&pool, &root, bad(json!({"reason": "  "}))).await, StatusCode::BAD_REQUEST);
-        let year = Utc::now() + TimeDelta::days(365);
+        let year = Timestamp::now() + SignedDuration::from_hours(365 * 24);
         assert_eq!(post(&pool, &root, bad(json!({"ends_at": year}))).await, StatusCode::BAD_REQUEST);
-        let past = Utc::now() - TimeDelta::hours(1);
+        let past = Timestamp::now() - SignedDuration::from_hours(1);
         assert_eq!(post(&pool, &root, bad(json!({"ends_at": past}))).await, StatusCode::BAD_REQUEST);
         let body = json!({"scope": "all", "reason": "x"});
         assert_eq!(post(&pool, &root, body).await, StatusCode::BAD_REQUEST, "no end");
@@ -1038,7 +1039,7 @@ db_tests! {
         other["reason"] = json!("kernel upgrade");
         assert_eq!(post(&pool, &root, other).await, StatusCode::CREATED);
         let mut later = body.clone();
-        later["ends_at"] = json!(Utc::now() + TimeDelta::hours(2));
+        later["ends_at"] = json!(Timestamp::now() + SignedDuration::from_hours(2));
         assert_eq!(post(&pool, &root, later).await, StatusCode::CREATED);
         assert_eq!(post(&pool, &root, request("site", Some(a.site))).await, StatusCode::CREATED);
         // Once ended, asking again makes a new one.

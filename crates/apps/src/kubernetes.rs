@@ -18,7 +18,6 @@
 //! is a `GET`: the check changes nothing in the cluster.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 use std::time::Instant;
 
 use base64::Engine as _;
@@ -443,7 +442,7 @@ fn client(roots: Option<Vec<CertificateDer<'static>>>) -> Result<reqwest::Client
         // The machine's roots, loaded once per process.
         None => (*crate::roots()).clone(),
     };
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = monitorflow_common::tls::provider();
     let mut config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?

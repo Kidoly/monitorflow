@@ -10,7 +10,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_snmp::custom::{self, Custom, ValueKind};
 use monitorflow_snmp::Val;
 use serde::{Deserialize, Serialize};
@@ -128,7 +128,7 @@ pub struct ChannelValue {
     pub state: Option<u8>,
     /// The value's name or the text.
     pub text: Option<String>,
-    pub at: Option<DateTime<Utc>>,
+    pub at: Option<Timestamp>,
 }
 
 /// One channel as stored, with its limits and last values.
@@ -662,7 +662,7 @@ fn view(row: Row, limits: &BTreeMap<String, Limits>, newest: &Newest) -> CheckVi
                     text: state.and_then(|s| s.2.clone()),
                     at: value
                         .or(state)
-                        .and_then(|v| DateTime::from_timestamp(v.1 as i64, 0)),
+                        .and_then(|v| Timestamp::from_second(v.1 as i64).ok()),
                     instance: if table.is_some() { row } else { String::new() },
                 }
             })

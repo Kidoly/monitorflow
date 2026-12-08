@@ -11,7 +11,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_plugin::keys::PublicKey;
 use monitorflow_plugin::manifest::Setting;
 use monitorflow_plugin::package::{self, PackageError, Verified};
@@ -58,8 +58,8 @@ pub struct PluginView {
     pub channels: i64,
     /// Checks using it.
     pub checks: i64,
-    pub installed_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub installed_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 /// Where a plugin may be used: everything when both IDs are null.
@@ -673,7 +673,7 @@ pub struct PublisherView {
     pub fingerprint: String,
     /// Installed plugins it signed.
     pub plugins: Vec<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// Body of `GET /api/plugins/publishers`.

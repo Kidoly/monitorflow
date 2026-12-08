@@ -10,7 +10,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{validate_id, PeerRole};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -106,15 +106,15 @@ pub struct KeyView {
     /// `null` for keys made with the server CLI, or when that user was
     /// deleted.
     pub created_by_username: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
     /// Hosts it may enroll; `null` for no limit. 1 for a relay key.
     pub max_hosts: Option<i32>,
     /// Hosts it enrolled so far.
     pub host_count: i32,
     pub require_approval: bool,
     /// `null` unless revoked.
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<Timestamp>,
     #[sqlx(try_from = "String")]
     pub state: KeyState,
 }
@@ -134,7 +134,7 @@ pub struct PendingHost {
     /// The IP address it enrolled from; `null` when unknown.
     pub source: Option<String>,
     /// When it enrolled.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// Body of `GET /api/install-keys`.

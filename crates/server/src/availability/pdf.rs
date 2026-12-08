@@ -6,8 +6,8 @@
 //! has, in WinAnsi encoding, so no font is embedded: Latin text only, which
 //! English and French need. Widths come from [`super::pdf_metrics`].
 
-use chrono::{DateTime, Datelike, NaiveTime, TimeDelta, Timelike, Utc};
-use chrono_tz::Tz;
+use jiff::{civil, tz::TimeZone, SignedDuration, ZonedDateTime};
+use monitorflow_common::time::{zone_name, Timestamp};
 use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 
 use super::pdf_metrics::{BOLD, HIGH, REGULAR};
@@ -287,7 +287,7 @@ const MONTHS_FR: [&str; 12] = [
     "décembre",
 ];
 
-fn month(index: u32, language: Language) -> &'static str {
+fn month(index: i8, language: Language) -> &'static str {
     let i = usize::try_from(index).unwrap_or(0) % 12;
     match language {
         Language::En => MONTHS_EN[i],
@@ -295,25 +295,20 @@ fn month(index: u32, language: Language) -> &'static str {
     }
 }
 
-fn day(at: DateTime<Tz>, language: Language) -> String {
+fn day(at: &ZonedDateTime, language: Language) -> String {
     format!(
         "{} {} {}",
         at.day(),
-        month(at.month0(), language),
+        month(at.month() - 1, language),
         at.year()
     )
 }
 
 /// The period in words: `October 2026` for a calendar month, `1 October
 /// 2026 to 7 October 2026` for whole days, else dates and times.
-pub fn period_words(
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
-    zone: Tz,
-    language: Language,
-) -> String {
-    let (a, b) = (from.with_timezone(&zone), to.with_timezone(&zone));
-    let midnight = |d: &DateTime<Tz>| d.time() == NaiveTime::MIN;
+pub fn period_words(from: Timestamp, to: Timestamp, zone: &TimeZone, language: Language) -> String {
+    let (a, b) = (from.in_zone(zone), to.in_zone(zone));
+    let midnight = |d: &ZonedDateTime| d.time() == civil::Time::MIN;
     let to_word = language.pick("to", "au");
     if midnight(&a) && midnight(&b) {
         let next_month = if a.month() == 12 {
@@ -322,17 +317,17 @@ pub fn period_words(
             (a.year(), a.month() + 1)
         };
         if a.day() == 1 && b.day() == 1 && (b.year(), b.month()) == next_month {
-            let name = month(a.month0(), language);
+            let name = month(a.month() - 1, language);
             return format!("{name} {}", a.year());
         }
-        let last = (to - TimeDelta::seconds(1)).with_timezone(&zone);
-        if last.date_naive() == a.date_naive() {
-            return day(a, language);
+        let last = (to - SignedDuration::from_secs(1)).in_zone(zone);
+        if last.date() == a.date() {
+            return day(&a, language);
         }
-        return format!("{} {to_word} {}", day(a, language), day(last, language));
+        return format!("{} {to_word} {}", day(&a, language), day(&last, language));
     }
     let clock =
-        |d: &DateTime<Tz>| format!("{} {:02}:{:02}", day(*d, language), d.hour(), d.minute());
+        |d: &ZonedDateTime| format!("{} {:02}:{:02}", day(d, language), d.hour(), d.minute());
     format!("{} {to_word} {}", clock(&a), clock(&b))
 }
 
@@ -355,7 +350,12 @@ fn availability_cell(value: Option<f64>, target: Option<f64>, language: Language
 
 /// The PDF of `report`, times written in `zone`, with the uptime at the
 /// period's end when given (ADR-0180).
-pub fn render(report: &Report, uptime: Option<&Uptime>, zone: Tz, language: Language) -> Vec<u8> {
+pub fn render(
+    report: &Report,
+    uptime: Option<&Uptime>,
+    zone: &TimeZone,
+    language: Language,
+) -> Vec<u8> {
     let mut doc = Doc::new(language);
     let lang = language;
     let d = |n: f64| words::duration(n, lang);
@@ -371,13 +371,13 @@ pub fn render(report: &Report, uptime: Option<&Uptime>, zone: Tz, language: Lang
         doc.text(MARGIN, doc.y, 11.0, false, INK, &line);
     }
     doc.y -= 14.0;
-    let zone_line = format!("{} {}", doc.t("Times are in", "Heures en"), zone.name());
+    let zone_line = format!("{} {}", doc.t("Times are in", "Heures en"), zone_name(zone));
     doc.text(MARGIN, doc.y, 8.5, false, MUTED, &zone_line);
     doc.y -= 6.0;
 
     summary(&mut doc, report);
     if let Some(uptime) = uptime {
-        let from = report.from.with_timezone(&zone).date_naive();
+        let from = report.from.in_zone(zone).date();
         uptime_section::section(&mut doc, uptime, from);
     }
 

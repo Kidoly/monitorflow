@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
 use base64::Engine;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{tz::TimeZone, SignedDuration};
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::Role;
 use monitorflow_server::availability::schedule::{latest, Frequency};
@@ -26,7 +27,9 @@ mod api_support;
 use api_support::{login, send};
 
 const SCHEDULES: &str = "/api/report-schedules";
-const PARIS: chrono_tz::Tz = chrono_tz::Europe::Paris;
+fn paris() -> TimeZone {
+    monitorflow_common::time::time_zone("Europe/Paris").unwrap()
+}
 
 async fn smtp_server() -> (u16, Arc<Mutex<Vec<String>>>) {
     let mails = Arc::new(Mutex::new(Vec::new()));
@@ -99,7 +102,8 @@ async fn customer(pool: &PgPool, name: &str, minutes: i64, port: u16) -> (Uuid, 
     .fetch_one(pool)
     .await
     .unwrap();
-    let start = latest(Frequency::Monthly, PARIS, Utc::now()).0 + TimeDelta::hours(1);
+    let start =
+        latest(Frequency::Monthly, &paris(), Timestamp::now()).0 + SignedDuration::from_hours(1);
     let incident: Uuid = sqlx::query_scalar(
         "INSERT INTO incidents (server_id, metric, instance, severity, state, opened_at,
                                 resolved_at, last_value, last_value_at, peak_value, threshold)
@@ -107,7 +111,7 @@ async fn customer(pool: &PgPool, name: &str, minutes: i64, port: u16) -> (Uuid, 
     )
     .bind(server)
     .bind(start)
-    .bind(start + TimeDelta::minutes(minutes))
+    .bind(start + SignedDuration::from_mins(minutes))
     .fetch_one(pool)
     .await
     .unwrap();
@@ -117,7 +121,7 @@ async fn customer(pool: &PgPool, name: &str, minutes: i64, port: u16) -> (Uuid, 
     )
     .bind(incident)
     .bind(start)
-    .bind(start + TimeDelta::minutes(minutes))
+    .bind(start + SignedDuration::from_mins(minutes))
     .execute(pool)
     .await
     .unwrap();
@@ -187,19 +191,19 @@ db_tests! {
         assert_eq!(view["frequency"], "monthly");
         assert_eq!(view["channel_recipients"], json!(["ops@acme.example"]));
         // Made now, it starts with the next month: nothing is due.
-        assert_eq!(sender::pass(&pool, Utc::now()).await.unwrap(), 0);
+        assert_eq!(sender::pass(&pool, Timestamp::now()).await.unwrap(), 0);
         // As if made a month ago: the latest month is due.
         sqlx::query("UPDATE report_schedules SET last_period_end = '2020-01-01T00:00:00Z'")
             .execute(&pool)
             .await
             .unwrap();
-        assert_eq!(sender::pass(&pool, Utc::now()).await.unwrap(), 1);
-        assert_eq!(sender::pass(&pool, Utc::now()).await.unwrap(), 0);
+        assert_eq!(sender::pass(&pool, Timestamp::now()).await.unwrap(), 1);
+        assert_eq!(sender::pass(&pool, Timestamp::now()).await.unwrap(), 0);
         let mail = mails.lock().unwrap().pop().unwrap();
         assert!(mail.contains("Subject: Availability report, acme, "), "{mail}");
         assert!(mail.contains("ops@acme.example"));
-        let (from, to) = latest(Frequency::Monthly, PARIS, Utc::now());
-        let day = |at: DateTime<Utc>| at.with_timezone(&PARIS).format("%Y-%m-%d").to_string();
+        let (from, to) = latest(Frequency::Monthly, &paris(), Timestamp::now());
+        let day = |at: Timestamp| at.in_zone(&paris()).strftime("%Y-%m-%d").to_string();
         let stem = format!("availability-acme-{}-{}", day(from), day(to));
         let csv = String::from_utf8(attachment(&mail, &format!("{stem}.csv")).unwrap()).unwrap();
         assert!(csv.contains("server,acme-web,"), "{csv}");
@@ -253,7 +257,7 @@ db_tests! {
             .execute(&pool)
             .await
             .unwrap();
-        assert_eq!(sender::pass(&pool, Utc::now()).await.unwrap(), 0);
+        assert_eq!(sender::pass(&pool, Timestamp::now()).await.unwrap(), 0);
         assert!(mails.lock().unwrap().is_empty(), "acme's report went to globex's channel");
         let (_, list) = send(&pool, "GET", SCHEDULES, &root, None).await;
         let error = list["schedules"][0]["last_error"].as_str().unwrap();
@@ -272,8 +276,8 @@ db_tests! {
             .unwrap();
         // Read before another server sent it: the claim must not take it.
         let read: Vec<sender::Stored> = sqlx::query_as(sender::SELECT).fetch_all(&pool).await.unwrap();
-        assert_eq!(sender::pass(&pool, Utc::now()).await.unwrap(), 1);
-        assert!(!sender::claim(&pool, &read[0], Utc::now()).await.unwrap());
+        assert_eq!(sender::pass(&pool, Timestamp::now()).await.unwrap(), 1);
+        assert!(!sender::claim(&pool, &read[0], Timestamp::now()).await.unwrap());
         assert_eq!(mails.lock().unwrap().len(), 1);
     }
 
@@ -293,7 +297,7 @@ db_tests! {
             .await
             .unwrap();
         // Held by another central server.
-        assert_eq!(sender::pass(&pool, Utc::now()).await.unwrap(), 0);
+        assert_eq!(sender::pass(&pool, Timestamp::now()).await.unwrap(), 0);
         // An SMTP server that is gone: the error is on the schedule.
         let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let gone = closed.local_addr().unwrap().port();
@@ -307,15 +311,15 @@ db_tests! {
             .execute(&pool)
             .await
             .unwrap();
-        assert_eq!(sender::pass(&pool, Utc::now()).await.unwrap(), 0);
+        assert_eq!(sender::pass(&pool, Timestamp::now()).await.unwrap(), 0);
         let (_, list) = send(&pool, "GET", SCHEDULES, &admin, None).await;
         assert!(list["schedules"][0]["last_error"].as_str().unwrap().contains("127.0.0.1"));
         // Not tried again within 15 minutes.
-        let retry: Option<DateTime<Utc>> = sqlx::query_scalar("SELECT retry_at FROM report_schedules")
+        let retry: Option<Timestamp> = sqlx::query_scalar("SELECT retry_at FROM report_schedules")
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert!(retry.unwrap() > Utc::now() + TimeDelta::minutes(14));
+        assert!(retry.unwrap() > Timestamp::now() + SignedDuration::from_mins(14));
         // Fixed, and sent now by hand: to its own recipients, CSV only.
         sqlx::query("UPDATE notification_channels SET settings = jsonb_set(settings, '{port}', $1)")
             .bind(json!(port))
@@ -331,7 +335,7 @@ db_tests! {
         assert!(mail.contains("boss@acme.example") && !mail.contains("ops@acme.example"));
         assert!(mail.contains(".csv\"") && !mail.contains(".pdf\""), "{mail}");
         // A send by hand leaves the schedule's own sending as planned.
-        let end: Option<DateTime<Utc>> =
+        let end: Option<Timestamp> =
             sqlx::query_scalar("SELECT last_period_end FROM report_schedules")
                 .fetch_one(&pool)
                 .await

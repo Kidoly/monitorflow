@@ -78,8 +78,8 @@ pub async fn check(pool: &PgPool, dir: &Path) -> Result<bool, sqlx::Error> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
     use monitorflow_common::server_update::backup::{BackupKind, BackupRun};
+    use monitorflow_common::time::Timestamp;
 
     use super::*;
 
@@ -93,7 +93,7 @@ mod tests {
                 error,
                 warning: None,
                 file: None,
-                started_at: Utc::now(),
+                started_at: Timestamp::now(),
                 finished_at: None,
             }),
             ..Backups::default()

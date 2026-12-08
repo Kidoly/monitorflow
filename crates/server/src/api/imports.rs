@@ -12,7 +12,8 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use base64::Engine;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{tz::TimeZone, SignedDuration};
+use monitorflow_common::time::Timestamp;
 use monitorflow_import::source::{self, Connection, File, Input, SourceInfo, MAX_HOSTS};
 use monitorflow_import::ReadError;
 use serde::{Deserialize, Serialize};
@@ -164,13 +165,13 @@ pub struct RunView {
     pub input: String,
     /// `preview`, `confirmed` or `undone`.
     pub state: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Who read the source; `null` once the account is removed.
     pub created_by: Option<String>,
     /// Until when a preview can be confirmed.
-    pub expires_at: Option<DateTime<Utc>>,
-    pub confirmed_at: Option<DateTime<Utc>>,
-    pub undone_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
+    pub confirmed_at: Option<Timestamp>,
+    pub undone_at: Option<Timestamp>,
     pub counts: Counts,
     /// The items, in the order they are created; absent in lists.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -235,7 +236,7 @@ async fn view(state: &ApiState, run: Run, with_items: bool) -> Result<RunView, A
         site_name,
         input: run.input,
         expires_at: (run.state == "preview")
-            .then(|| run.created_at + TimeDelta::hours(PREVIEW_HOURS)),
+            .then(|| run.created_at + SignedDuration::from_hours(PREVIEW_HOURS)),
         state: run.state,
         created_at: run.created_at,
         created_by,
@@ -370,9 +371,9 @@ pub async fn preview(
 ) -> Result<(StatusCode, Json<RunView>), ApiError> {
     let request = body(request)?;
     let site = site_of(&state, &user, request.site_id).await?;
-    let zone: chrono_tz::Tz = match request.time_zone.as_deref() {
-        None | Some("") => chrono_tz::Tz::UTC,
-        Some(name) => name.parse().map_err(|_| {
+    let zone: TimeZone = match request.time_zone.as_deref() {
+        None | Some("") => TimeZone::UTC,
+        Some(name) => monitorflow_common::time::time_zone(name).ok_or_else(|| {
             ApiError::Invalid(format!("{name} is not a time zone, like Europe/Paris."))
         })?,
     };
@@ -382,7 +383,7 @@ pub async fn preview(
     let source_id = info.id;
     let (input, shown) = input_of(request)?;
     source::check_input(&info, &input).map_err(read_error)?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let inventory = reader
         .read(input, &import::reach::context(now, is_global_admin(&user)))
         .await
@@ -509,7 +510,7 @@ pub async fn confirm(
         &skip,
         user.id,
         !is_global_admin(&user),
-        Utc::now(),
+        Timestamp::now(),
         |site| administered.contains(site),
     )
     .await?;

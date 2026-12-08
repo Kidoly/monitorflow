@@ -7,7 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use chrono::Duration;
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
@@ -177,7 +178,12 @@ fn channels(element: &Element, out: &mut Vec<Channel>) {
     }
 }
 
-fn object(element: &Element, kind: Kind, parent: Option<i64>, offset: Duration) -> Option<Object> {
+fn object(
+    element: &Element,
+    kind: Kind,
+    parent: Option<i64>,
+    offset: SignedDuration,
+) -> Option<Object> {
     let id = element.id?;
     let mut settings = element.settings();
     let name = settings
@@ -193,7 +199,7 @@ fn object(element: &Element, kind: Kind, parent: Option<i64>, offset: Duration) 
             settings
                 .get(name)
                 .and_then(|v| setting_date(v))
-                .map(|d| (d - offset).and_utc())
+                .and_then(|d| Timestamp::from_utc(d - offset).ok())
         };
         if let (Some(start), Some(end)) = (utc("maintstart"), utc("maintend")) {
             object.maintenance = Some(Maintenance { start, end });
@@ -230,7 +236,7 @@ fn object(element: &Element, kind: Kind, parent: Option<i64>, offset: Duration) 
     Some(object)
 }
 
-fn walk(element: &Element, parent: Option<i64>, offset: Duration, tree: &mut Tree) {
+fn walk(element: &Element, parent: Option<i64>, offset: SignedDuration, tree: &mut Tree) {
     for child in &element.children {
         match kind(&child.name) {
             Some(k) => {
@@ -314,7 +320,7 @@ fn flatten(element: &Element, path: &str, out: &mut BTreeMap<String, String>) {
 
 /// Reads the configuration file `file`. `offset` is how far PRTG's local
 /// time, in which it writes maintenance windows, is ahead of UTC.
-pub fn read(file: &str, xml: &str, offset: Duration) -> Result<Tree, ReadError> {
+pub fn read(file: &str, xml: &str, offset: SignedDuration) -> Result<Tree, ReadError> {
     let root = parse(xml).map_err(|why| ReadError::file(file, why))?;
     let mut tree = Tree::default();
     walk(&root, None, offset, &mut tree);

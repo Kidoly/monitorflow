@@ -22,6 +22,7 @@ pub mod server_update;
 pub mod snapshot;
 pub mod software;
 pub mod third_party;
+pub mod time;
 pub mod tls;
 pub mod via;
 #[cfg(windows)]

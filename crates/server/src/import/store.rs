@@ -3,8 +3,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{civil, SignedDuration};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::{Date, Time, Timestamp};
 use monitorflow_common::tls::PeerRole;
 use monitorflow_import::Inventory;
 use serde::{Deserialize, Serialize};
@@ -78,10 +79,10 @@ pub struct Run {
     pub items: sqlx::types::Json<Vec<Item>>,
     pub secrets: Option<String>,
     pub result: Option<sqlx::types::Json<Outcome>>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     pub created_by: Option<Uuid>,
-    pub confirmed_at: Option<DateTime<Utc>>,
-    pub undone_at: Option<DateTime<Utc>>,
+    pub confirmed_at: Option<Timestamp>,
+    pub undone_at: Option<Timestamp>,
 }
 
 const RUN_COLUMNS: &str = "id, source, site_id, input, state, items, secrets, result,
@@ -151,7 +152,7 @@ pub async fn existing(
             Some((peer_of.get(&id)?.clone(), metric, instance, kind))
         })
         .collect();
-    let silences: Vec<(Option<Uuid>, DateTime<Utc>, String)> = sqlx::query_as(
+    let silences: Vec<(Option<Uuid>, Timestamp, String)> = sqlx::query_as(
         "SELECT server_id, ends_at, reason FROM silences
          WHERE ended_at IS NULL AND ends_at > now()
            AND (server_id = ANY($1) OR site_id = $2)",
@@ -295,7 +296,7 @@ pub async fn confirm(
     skip: &HashSet<String>,
     user: Uuid,
     channel_public_only: bool,
-    now: DateTime<Utc>,
+    now: Timestamp,
     may_change: impl Fn(Uuid) -> bool + Sync,
 ) -> Result<(Run, Outcome), StoreError> {
     let mut tx = pool.begin().await?;
@@ -307,7 +308,7 @@ pub async fn confirm(
             "This import was confirmed already.".into(),
         ));
     }
-    if now - run.created_at > TimeDelta::hours(PREVIEW_HOURS) {
+    if now - run.created_at > SignedDuration::from_hours(PREVIEW_HOURS) {
         return Err(StoreError::State(
             "This preview is more than a day old: read the source again.".into(),
         ));
@@ -731,7 +732,7 @@ async fn create_one(
             };
             let site = server_id.is_none().then_some(site_id);
             let checks_json = (!checks.is_empty()).then(|| sqlx::types::Json(checks.clone()));
-            let starts_at = (*starts_at).max(Utc::now());
+            let starts_at = (*starts_at).max(Timestamp::now());
             if *ends_at <= starts_at {
                 return Err("the window is over".into());
             }
@@ -929,9 +930,8 @@ async fn create_window(
         0 => 0xfff,
         m => m,
     };
-    let start =
-        chrono::NaiveTime::parse_from_str(start_time, "%H:%M").map_err(|e| e.to_string())?;
-    let starts_on = starts_on.unwrap_or_else(|| Utc::now().date_naive());
+    let start = civil::Time::strptime("%H:%M", start_time).map_err(|e| e.to_string())?;
+    let starts_on = starts_on.unwrap_or_else(|| Timestamp::now().utc_date());
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO maintenance_windows (site_id, checks, repeat, every, weekdays, month_day,
                                           month_week, months, start_time, duration_minutes,
@@ -948,11 +948,11 @@ async fn create_window(
     .bind(month_day.map(i16::from))
     .bind(month_week.map(i16::from))
     .bind(months)
-    .bind(start)
+    .bind(Time::from(start))
     .bind(i32::try_from(*duration_minutes).unwrap_or(1))
     .bind(time_zone)
-    .bind(starts_on)
-    .bind(ends_on)
+    .bind(Date::from(starts_on))
+    .bind(ends_on.map(Date::from))
     .bind(reason)
     .bind(user)
     .bind(ids.is_empty())
@@ -972,7 +972,7 @@ async fn create_window(
         .await
         .map_err(db_error)?
         .ok_or("the window is gone")?;
-    write::write(tx, &stored, Utc::now())
+    write::write(tx, &stored, Timestamp::now())
         .await
         .map_err(db_error)?;
     Ok(Some(id))
@@ -1113,7 +1113,7 @@ async fn existing_windows(
             months: (1..=12u8)
                 .filter(|m| row.months & (1 << (m - 1)) != 0)
                 .collect(),
-            start_time: row.start_time.format("%H:%M").to_string(),
+            start_time: row.start_time.strftime("%H:%M").to_string(),
             duration_minutes: u32::try_from(row.duration_minutes).unwrap_or(0),
             time_zone: row.time_zone.clone(),
             starts_on: None,

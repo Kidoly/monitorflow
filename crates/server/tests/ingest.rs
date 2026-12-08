@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use fake_http::FakeHttp;
 use monitorflow_common::proto::v1::{Sample, SampleBatch};
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::ingest::metrics::{decode, remote_write};
 use monitorflow_server::ingest::{
     check_batch, Identity, RemoteWrite, RetrySettings, Series, Writer, WriterSettings,
@@ -27,7 +28,7 @@ fn settings(batch_size: usize, queue_capacity: usize) -> WriterSettings {
 }
 
 fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+    Timestamp::now().as_millisecond()
 }
 
 fn sample(sensor: &str, instance: &str, ts: i64, value: f64) -> Sample {

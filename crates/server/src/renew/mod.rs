@@ -13,11 +13,11 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::proto::v1::certificate_service_server::{
     CertificateService, CertificateServiceServer,
 };
 use monitorflow_common::proto::v1::{ForwardedRenewRequest, RenewRequest, RenewResponse};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{PeerIdentity, PeerRole};
 use monitorflow_common::via::Via;
 use rcgen::CertificateSigningRequestParams;
@@ -421,7 +421,7 @@ impl Renewer {
                 details: serde_json::json!({
                     "serial": cert.serial.to_string(),
                     "previous_serial": presented.serial.to_string(),
-                    "not_after": DateTime::<Utc>::from(cert.not_after),
+                    "not_after": Timestamp::from(cert.not_after),
                     "via_relay": via_relay,
                     "issuer_ca": hex(&cert.issuer),
                     "ca_change": behind,
@@ -571,8 +571,8 @@ pub(crate) async fn record_certificate(
     .bind(cert.serial.as_bytes())
     .bind(peer.role().as_str())
     .bind(peer.id())
-    .bind(DateTime::<Utc>::from(cert.not_before))
-    .bind(DateTime::<Utc>::from(cert.not_after))
+    .bind(Timestamp::from(cert.not_before))
+    .bind(Timestamp::from(cert.not_after))
     .bind(hex(&cert.issuer))
     .bind(trusted)
     .bind(hex(&sha256))

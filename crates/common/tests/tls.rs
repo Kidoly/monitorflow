@@ -157,7 +157,7 @@ async fn client_without_certificate_is_rejected() {
     let url = pki.serve(Serve::default()).await;
     let mut roots = RootCertStore::empty();
     roots.add(pki.ca.cert.der().clone()).unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = monitorflow_common::tls::provider();
     let mut config = ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .unwrap()
