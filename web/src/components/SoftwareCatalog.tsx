@@ -16,7 +16,7 @@ import {
   describeError,
   isAbortError,
 } from "@/lib/api";
-import { validLinuxPackage, validWingetId } from "@/lib/campaigns";
+import { validLinuxPackage, validMsiValue, validWingetId } from "@/lib/campaigns";
 import { formatBytes } from "@/lib/format";
 import { administersCustomer, administersEverything, multiCustomer, useMe } from "@/lib/me";
 import { CAMPAIGNS_PATH } from "@/lib/routes";
@@ -41,7 +41,6 @@ const PRODUCT_CODE = /^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F
 /** Public properties MonitorFlow may pass to msiexec, and those it never sets (ADR-0188). */
 const PROPERTY_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 const RESERVED = new Set(["ACTION", "ADVERTISE", "MSIPATCHREMOVE", "PATCH", "REBOOT", "REBOOTPROMPT", "REINSTALL", "REINSTALLMODE", "REMOVE", "TRANSFORMS"]);
-const PROPERTY_VALUE = /^[ -!#-:<-~]{0,256}$/;
 const MAX_PROPERTIES = 32;
 
 /** `NAME=value; NAME2=value` as properties; null when a part is not `NAME=value`. */
@@ -123,7 +122,7 @@ function checkSoftware(request: SoftwareRequest): string[] {
     if (request.package_id && !PRODUCT_CODE.test(request.package_id)) errors.push(t("campaigns.software.check.productCode"));
     const properties = request.properties ?? [];
     const names = properties.map((p) => p.name);
-    const bad = properties.some((p) => !PROPERTY_NAME.test(p.name) || RESERVED.has(p.name) || !PROPERTY_VALUE.test(p.value));
+    const bad = properties.some((p) => !PROPERTY_NAME.test(p.name) || RESERVED.has(p.name) || !validMsiValue(p.value));
     if (bad || properties.length > MAX_PROPERTIES || new Set(names).size !== names.length) {
       errors.push(t("campaigns.software.check.properties"));
     }

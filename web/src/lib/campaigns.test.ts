@@ -30,6 +30,7 @@ import {
   softwareFamilies,
   toRequest,
   validLinuxPackage,
+  validMsiValue,
   validateCampaign,
 } from "./campaigns";
 
@@ -524,6 +525,17 @@ describe("software and update approvals (ADR-0188)", () => {
     for (const ok of ["nginx", "g++", "libstdc++6:amd64", "python3.12"]) expect(validLinuxPackage(ok), ok).toBe(true);
     for (const bad of ["", "-y", "nginx-", "/tmp/x.deb", "ngin*", "@core", "a b", "x".repeat(129)]) {
       expect(validLinuxPackage(bad), bad).toBe(false);
+    }
+  });
+
+  it("checks MSI property values as the API does: printable ASCII but a quote and a semicolon", () => {
+    const printable = Array.from({ length: 0x7f - 0x20 }, (_, i) => String.fromCharCode(0x20 + i));
+    for (const c of printable) expect(validMsiValue(`a${c}b`), c).toBe(c !== '"' && c !== ";");
+    for (const ok of ["", "x y", String.raw`C:\Program Files\x, y=z`, "#$%&'()*+,-./0123456789:", "x".repeat(256)]) {
+      expect(validMsiValue(ok), ok).toBe(true);
+    }
+    for (const bad of ["a\tb", "a\nb", "a\u007fb", "a\u0000b", "\u00e9", "\u20ac", "x".repeat(257)]) {
+      expect(validMsiValue(bad), bad).toBe(false);
     }
   });
 
