@@ -72,7 +72,7 @@ impl Store {
 fn server_config(dir: &Path) -> rustls::ServerConfig {
     let cert = pem::parse(std::fs::read(dir.join(CERT_FILE)).unwrap()).unwrap();
     let key = pem::parse(std::fs::read(dir.join(KEY_FILE)).unwrap()).unwrap();
-    rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    rustls::ServerConfig::builder_with_provider(monitorflow_common::tls::provider())
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_no_client_auth()

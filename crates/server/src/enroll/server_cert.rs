@@ -128,7 +128,7 @@ pub(crate) fn fit(
         }
         WebPkiServerVerifier::builder_with_provider(
             Arc::new(roots),
-            Arc::new(rustls::crypto::ring::default_provider()),
+            monitorflow_common::tls::provider(),
         )
         .build()
         .map_err(|e| CaError::Signing(e.to_string()))

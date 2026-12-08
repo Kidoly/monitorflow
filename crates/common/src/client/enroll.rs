@@ -310,7 +310,7 @@ pub(crate) fn verify_issued_by(cert_pem: &str, ca_cert_pem: &str) -> Result<(), 
             .add(ca)
             .map_err(|e| EnrollError::BadResponse(format!("ca_cert_pem: {e}")))?;
     }
-    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::tls::provider();
     rustls::server::WebPkiClientVerifier::builder_with_provider(
         std::sync::Arc::new(roots),
         provider,
@@ -335,7 +335,7 @@ pub(crate) fn verify_cert(
 ) -> Result<(), EnrollError> {
     let bad = |why: String| EnrollError::BadResponse(why);
     let chain = pem_certs(cert_pem, "cert_pem")?;
-    let signer = rustls::crypto::ring::default_provider()
+    let signer = crate::tls::provider()
         .key_provider
         .load_private_key(PrivatePkcs8KeyDer::from(key.serialize_der()).into())
         .map_err(|e| bad(format!("cannot load our own key: {e}")))?;

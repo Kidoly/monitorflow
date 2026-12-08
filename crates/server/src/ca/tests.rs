@@ -59,7 +59,7 @@ fn unix(t: SystemTime) -> i64 {
 fn chains_to(ca: &CertificateAuthority, cert: &CertificateDer<'_>) -> bool {
     let mut roots = RootCertStore::empty();
     roots.add(der(&ca.ca_cert_pem())).unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = monitorflow_common::tls::provider();
     let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
         .build()
         .unwrap();

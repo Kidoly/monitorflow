@@ -232,7 +232,7 @@ async fn start_provider() -> Provider {
         .unwrap()
         .signed_by(&key, &ca)
         .unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = monitorflow_common::tls::provider();
     let tls = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()

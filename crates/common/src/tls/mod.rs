@@ -111,8 +111,14 @@ pub fn error_chain(error: &dyn std::error::Error) -> String {
 }
 
 /// The ring provider, passed explicitly so nothing depends on a process-wide
-/// default being installed.
-fn provider() -> Arc<CryptoProvider> {
+/// default being installed. Every crate takes it from here.
+///
+/// rustls 0.23.48 deprecates ring's provider because ring has no
+/// post-quantum key exchange. The provider that has one, aws-lc-rs, is a C
+/// and assembly build the workspace keeps out (ADR-0183, ADR-0194), so ring
+/// stays for now; this is the one place to change when that decision does.
+#[allow(deprecated)]
+pub fn provider() -> Arc<CryptoProvider> {
     static PROVIDER: LazyLock<Arc<CryptoProvider>> =
         LazyLock::new(|| Arc::new(rustls::crypto::ring::default_provider()));
     PROVIDER.clone()

@@ -43,7 +43,7 @@ fn accepted(
     for ca in pem::parse_many(bundle_pem).unwrap() {
         roots.add(CertificateDer::from(ca.into_contents())).unwrap();
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = monitorflow_common::tls::provider();
     WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
         .with_crls(crls.to_vec())
         .only_check_end_entity_revocation()

@@ -185,7 +185,7 @@ impl StorageAuth {
             ),
             StoreTrust::Live(ca) => Roots::Live(ca.clone()),
         };
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = monitorflow_common::tls::provider();
         let config = rustls::ClientConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()
             .map_err(|e| client(&e))?

@@ -317,7 +317,7 @@ where
 /// TLS 1.2 or 1.3 with whatever certificate the service shows, as the
 /// central server's proxy does (ADR-0190).
 fn tls_config() -> Arc<rustls::ClientConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = monitorflow_common::tls::provider();
     let mut config = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .unwrap()

@@ -139,7 +139,7 @@ fn server_config(ca: Option<&Authority>, name: &str, from: i64, to: i64) -> rust
         None => params.self_signed(&key).unwrap(),
     };
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
-    rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    rustls::ServerConfig::builder_with_provider(monitorflow_common::tls::provider())
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_no_client_auth()

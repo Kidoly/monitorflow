@@ -835,7 +835,7 @@ pub(crate) fn parse_tokens(bytes: &[u8]) -> Result<Answer, TdsError> {
 /// The TLS settings: the workspace's ring, the server verified or not.
 /// `.expect`: ring's provider supports TLS 1.2 and 1.3, the defaults.
 fn tls_config(encryption: Encryption, roots: Option<Arc<RootCertStore>>) -> rustls::ClientConfig {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = monitorflow_common::tls::provider();
     let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .expect("ring supports the default protocol versions");
