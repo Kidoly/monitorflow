@@ -44,6 +44,7 @@ export const en = {
   "facts.serverImage": "Server image",
   "facts.webImage": "Web image",
   "facts.source": "Releases from",
+  "facts.database": "Database",
   cannotCheck: "Cannot check for updates. {error}",
   updates: "Updates",
   checking: "Checking…",
@@ -81,6 +82,22 @@ export const en = {
   "last.steps": "Steps",
   "last.rawLog": "Updater log",
   "last.rawLogNote": "The updater's own lines, as it writes them, for support.",
+  "database.title": "Database: PostgreSQL {from} → {to}",
+  "database.state.running": "In progress",
+  "database.state.succeeded": "Done",
+  "database.state.failed": "Not started",
+  "database.state.rolled_back": "Undone",
+  "database.started": "Started {when}",
+  "database.running":
+    "The data is moving to PostgreSQL {to}: the server and the web interface are stopped until it is done, then this page comes back.",
+  "database.succeeded": "PostgreSQL {to} runs with all the data: {rows} rows in {tables} tables, counted on both versions and equal.",
+  "database.kept":
+    "The data of PostgreSQL {from} stays as it was in the volume {volume} until {date}, and until a backup of the new database succeeds. Then the updater removes it.",
+  "database.removed": "The data of PostgreSQL {from} has been removed.",
+  "database.failed": "Nothing was changed: {error}. MonitorFlow runs on PostgreSQL {from} as before; the next update tries again.",
+  "database.rolledBack":
+    "The move to PostgreSQL {to} failed and was undone: {error}. MonitorFlow runs on PostgreSQL {from} again, with its data as it was before.",
+  "database.retry": "The next update tries again. To try now, see the PostgreSQL section of {guide}.",
   "milestone.verified": "Version verified",
   "milestone.images_pulled": "Images downloaded",
   "milestone.backed_up": "Backup created",
@@ -191,6 +208,7 @@ export const fr: Translation<typeof en> = {
   "facts.serverImage": "Image du serveur",
   "facts.webImage": "Image web",
   "facts.source": "Versions depuis",
+  "facts.database": "Base de données",
   cannotCheck: "Impossible de rechercher des mises à jour. {error}",
   updates: "Mises à jour",
   checking: "Recherche…",
@@ -228,6 +246,24 @@ export const fr: Translation<typeof en> = {
   "last.steps": "Étapes",
   "last.rawLog": "Journal du programme de mise à jour",
   "last.rawLogNote": "Les lignes du programme de mise à jour telles qu’il les écrit, en anglais, pour l’assistance.",
+  "database.title": "Base de données : PostgreSQL {from} → {to}",
+  "database.state.running": "En cours",
+  "database.state.succeeded": "Terminée",
+  "database.state.failed": "Pas commencée",
+  "database.state.rolled_back": "Annulée",
+  "database.started": "Commencée {when}",
+  "database.running":
+    "Les données passent à PostgreSQL {to} : le serveur et l’interface web sont arrêtés jusqu’à la fin, puis cette page revient.",
+  "database.succeeded":
+    "PostgreSQL {to} tourne avec toutes les données : {rows} lignes dans {tables} tables, comptées sur les deux versions et identiques.",
+  "database.kept":
+    "Les données de PostgreSQL {from} restent telles quelles dans le volume {volume} jusqu’au {date}, et jusqu’à ce qu’une sauvegarde de la nouvelle base réussisse. Ensuite le programme de mise à jour les supprime.",
+  "database.removed": "Les données de PostgreSQL {from} ont été supprimées.",
+  "database.failed":
+    "Rien n’a été modifié : {error}. MonitorFlow tourne sur PostgreSQL {from} comme avant ; la prochaine mise à jour réessaiera.",
+  "database.rolledBack":
+    "Le passage à PostgreSQL {to} a échoué et a été annulé : {error}. MonitorFlow tourne de nouveau sur PostgreSQL {from}, avec ses données telles qu’avant.",
+  "database.retry": "La prochaine mise à jour réessaiera. Pour réessayer maintenant, voyez la partie PostgreSQL de {guide}.",
   "milestone.verified": "Version vérifiée",
   "milestone.images_pulled": "Images téléchargées",
   "milestone.backed_up": "Sauvegarde créée",

@@ -8,7 +8,7 @@
 # before they start.
 services:
   postgres:
-    image: postgres:17
+    image: postgres:19
     # pg_stat_statements: the load test reports the slowest statements;
     # the log, kept by scripts/load-test.sh, has checkpoints, lock waits
     # and statements over a second.
@@ -26,7 +26,8 @@ services:
       POSTGRES_PASSWORD: monitorflow
       POSTGRES_DB: monitorflow
     ports: ["127.0.0.1:${LOADTEST_POSTGRES_PORT:-25432}:5432"]
-    volumes: ["/var/lib/postgresql/data"]
+    # Where PostgreSQL 18 and later keep their data.
+    volumes: ["/var/lib/postgresql"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U monitorflow -d monitorflow"]
       interval: 2s

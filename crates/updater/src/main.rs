@@ -16,7 +16,7 @@ use monitorflow_updater::host::{self, Compose};
 use monitorflow_updater::project::Project;
 use monitorflow_updater::source::{self, Source};
 use monitorflow_updater::update::{self, Reporter, Updater};
-use monitorflow_updater::{restore, serve, Lock, Settings};
+use monitorflow_updater::{compose_file, restore, serve, Lock, Settings};
 use tokio::signal::unix::{signal, SignalKind};
 
 #[derive(Parser, Debug)]
@@ -41,6 +41,12 @@ enum Command {
     /// Replace the database and the server's data with a backup's, then
     /// start everything: what `deploy/restore.sh` runs (ADR-0058).
     Restore { file: PathBuf },
+    /// Put this release's compose files in place and apply them, moving
+    /// the database first when they change PostgreSQL's major version, and
+    /// put the previous ones back if anything fails (ADR-0087, ADR-0196):
+    /// what the installer and the offline path run after an update. Stop
+    /// the updater service first.
+    InstallCompose,
 }
 
 /// The compose labels of this container.
@@ -170,6 +176,28 @@ async fn main() -> anyhow::Result<()> {
             ) {
                 std::process::exit(1);
             }
+        }
+        Some(Command::InstallCompose) => {
+            let _lock = Lock::acquire(&settings.state_dir)?;
+            let compose_files: Vec<PathBuf> = compose
+                .project
+                .config_files
+                .iter()
+                .map(|file| compose.project.local(file))
+                .collect();
+            let result = updater
+                .refresh_compose(
+                    std::path::Path::new(compose_file::BUNDLE_DIR),
+                    &settings.deploy_dir,
+                    &compose_files,
+                    true,
+                )
+                .await;
+            if let Err(e) = result {
+                eprintln!("the compose files of this release are not in use: {e}");
+                std::process::exit(1);
+            }
+            println!("the compose files of this release are in use");
         }
         Some(Command::ReplaceSelf | Command::Restore { .. }) => unreachable!("handled above"),
         None => {

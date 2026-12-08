@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { rich, t } from "@/i18n";
 import {
   ApiError,
+  type DatabaseUpgrade,
   type ServerUpdateCheck,
   type ServerUpdateHistoryEntry,
   type ServerUpdateResult,
@@ -16,8 +17,10 @@ import {
 } from "@/lib/api";
 import { administersEverything, multiCustomer, useMe } from "@/lib/me";
 import { BACKUPS_PATH } from "@/lib/routes";
+import { formatNumber } from "@/lib/format";
 import {
   changeLines,
+  DATABASE_TONES,
   imageText,
   inProgress,
   isFinal,
@@ -41,7 +44,7 @@ import { InlineConfirm } from "./ui/InlineConfirm";
 import { Banner, LoadingBlock, NoPermission, PageHeader, RefreshLine } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
-import { formatClock } from "./ui/time";
+import { formatClock, formatShortDate } from "./ui/time";
 import type { Tone } from "./ui/tone";
 import { externalHref } from "./externalHref";
 import { LoadState, isForbidden } from "./LoadState";
@@ -121,6 +124,7 @@ function ServerUpdate() {
         <CheckResult view={data} check={check} busy={busy} onStarted={refresh} />
       )}
       {data.update && <LastUpdate run={data.update} view={data} loadedAt={loadedAt} />}
+      {data.database && <DatabaseMove move={data.database} />}
       {!data.update && data.requested && <Banner tone="info">{t("serverUpdate.waiting")}</Banner>}
       <UpdateHistory key={data.update?.state ?? ""} />
       <ReleaseImport source={data.source} />
@@ -154,6 +158,10 @@ function Summary({ view }: { view: ServerUpdateView }) {
         },
         { label: t("serverUpdate.facts.serverImage"), value: imageText(running?.server_image ?? null), mono: true },
         { label: t("serverUpdate.facts.webImage"), value: imageText(running?.web_image ?? null), mono: true },
+        {
+          label: t("serverUpdate.facts.database"),
+          value: running?.database ? `PostgreSQL ${running.database}` : <Missing word="unknown" />,
+        },
         { label: t("serverUpdate.facts.source"), value: view.source, mono: true },
       ]}
     />
@@ -344,6 +352,66 @@ function LastUpdate({ run, view, loadedAt }: { run: ServerUpdateRun; view: Serve
             </li>
           ))}
         </ol>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The last move of the database to another PostgreSQL major version
+ * (ADR-0196): what it did, and whether the previous version's data is
+ * still kept.
+ */
+function DatabaseMove({ move }: { move: DatabaseUpgrade }) {
+  const now = new Date();
+  const { from, to } = move;
+  const error = move.error ?? "";
+  return (
+    <section className={styles.box} aria-labelledby="database-title">
+      <div className={styles.boxHeader}>
+        <h2 id="database-title" className={styles.title}>
+          {t("serverUpdate.database.title", { from, to })}
+        </h2>
+        <Label tone={DATABASE_TONES[move.state]}>{t(`serverUpdate.database.state.${move.state}`)}</Label>
+      </div>
+      <p className={styles.note}>
+        {rich("serverUpdate.database.started", { when: <RelativeTime value={move.started_at} now={now} /> })}
+        {move.backup && (
+          <>
+            {" · "}
+            {rich("serverUpdate.last.backup", { file: <code>{move.backup}</code> })}
+          </>
+        )}
+      </p>
+      {move.state === "running" && <Banner tone="info">{t("serverUpdate.database.running", { to })}</Banner>}
+      {move.state === "succeeded" && (
+        <Banner tone="ok">
+          <p>
+            {t("serverUpdate.database.succeeded", {
+              to,
+              rows: formatNumber(move.rows_checked, 0),
+              tables: formatNumber(move.tables_checked, 0),
+            })}
+          </p>
+          {move.previous_volume && move.previous_kept_until ? (
+            <p>
+              {rich("serverUpdate.database.kept", {
+                from,
+                volume: <code>{move.previous_volume}</code>,
+                date: formatShortDate(new Date(move.previous_kept_until)),
+              })}
+            </p>
+          ) : (
+            <p>{t("serverUpdate.database.removed", { from })}</p>
+          )}
+        </Banner>
+      )}
+      {move.state === "failed" && <Banner tone="bad">{t("serverUpdate.database.failed", { from, error })}</Banner>}
+      {move.state === "rolled_back" && (
+        <Banner tone="bad">
+          <p>{t("serverUpdate.database.rolledBack", { from, to, error })}</p>
+          <p>{rich("serverUpdate.database.retry", { guide: <code>{GUIDE}</code> })}</p>
+        </Banner>
       )}
     </section>
   );

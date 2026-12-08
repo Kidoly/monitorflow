@@ -114,6 +114,7 @@ fn updater(dir: &Path, age_s: i64, logs_locked: bool) -> ApiSettings {
         running: None,
         update: None,
         backups: Default::default(),
+        database: None,
         retention: Some(Retention {
             metrics: Kept {
                 value: "90d".into(),

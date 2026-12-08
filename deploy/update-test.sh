@@ -8,10 +8,15 @@
 # The deployment starts on a compose file without TLS to the metric and
 # log stores, as an older release had, and the new updater moves it to
 # its own by itself, data kept (ADR-0087).
+# It starts on PostgreSQL 17, with its data at the root of the `pgdata`
+# volume as compose files before ADR-0196 kept it: the new updater moves
+# the data to the PostgreSQL of this checkout's compose file, on a volume
+# of its own, and keeps the previous volume.
 # Then a release whose server image cannot start is rolled back, and a
-# downgrade and a release signed by another key are refused. Last, a
+# downgrade and a release signed by another key are refused. Then, a
 # backup taken with "Back up now" is downloaded and restored with
-# deploy/restore.sh (ADR-0058).
+# deploy/restore.sh (ADR-0058). Last, from PostgreSQL 17 again, a move
+# whose restore fails is undone: PostgreSQL 17 runs on its data.
 #
 # The images must trust MF_TEST_SIGNING_KEY: build them with its public
 # half in deploy/release-keys.pem. With MF_TEST_BUILD=0 the images are not
@@ -34,6 +39,8 @@ compose() {
 }
 cleanup() {
     compose down -v --remove-orphans >/dev/null 2>&1 || true
+    # PostgreSQL's volumes of other major versions than the compose file's.
+    docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null 2>&1 || true
     docker rm -f "$project-registry" >/dev/null 2>&1 || true
     # The updater wrote some files as root.
     rm -rf "$work" 2>/dev/null || docker run --rm -v "$work:/w" busybox:1.37 rm -rf /w/deploy /w/serve
@@ -97,6 +104,17 @@ release "$UNTRUSTED" "$next_server" "$work/other.pem"
 # The release source serves one directory at a time, like a self-hosted copy.
 serve() { find "$work/serve" -mindepth 1 -delete; cp "$work/releases/$1"/* "$work/serve/"; }
 
+# PostgreSQL 17 as the compose files before ADR-0196 ran it, with its data
+# at the root of the `pgdata` volume, in place of the PostgreSQL of this
+# checkout, whose major version is NEW_PG.
+PG17=postgres:17@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
+NEW_PG=$(sed -n 's/^ *image: postgres:\([0-9]*\)@.*/\1/p' "$repo/deploy/docker-compose.yml")
+pg17() {
+    sed -e "s#image: postgres:[0-9]*@sha256:[0-9a-f]*#image: $PG17#" \
+        -e 's#- pgdata-[0-9]*:/var/lib/postgresql$#- pgdata:/var/lib/postgresql/data#' \
+        -e 's#^  pgdata-[0-9]*:$#  pgdata:#' "$@"
+}
+
 # The deployment: a copy of deploy/ with its .env, running the base images,
 # and a plain HTTP file server as the release source.
 cp -r "$repo/deploy" "$work/deploy"
@@ -111,7 +129,7 @@ sed -e '/^  storage-certs:$/,/^$/d' -e '/^    depends_on:$/{N;/storage-certs/d;}
     -e '/^  # One-shot, before every start of the server/,/^$/d' -e '/db-migrate: {/d' \
     -e '/MONITORFLOW_DATABASE_REQUIRE_RESTRICTED_ROLE/d' -e '/^    labels:$/{N;/pg-hba/d;}' \
     -e "s#MONITORFLOW_DATABASE_URL: \\*database-url#MONITORFLOW_DATABASE_URL: $owner_url#" \
-    "$repo/deploy/docker-compose.yml" >"$work/deploy/docker-compose.yml"
+    "$repo/deploy/docker-compose.yml" | pg17 >"$work/deploy/docker-compose.yml"
 printf 'local    all  all                 trust\nhostssl  all  all  all            scram-sha-256\n' \
     >"$work/deploy/docker/pg_hba.conf"
 cat >"$work/deploy/.env" <<EOF
@@ -146,13 +164,24 @@ password=$(openssl rand -hex 16)
 compose exec -T server monitorflow-server user add --username admin --role admin <<<"$password" >/dev/null
 compose exec -T server monitorflow-server token create --role agent --id ci-update --site kept --create-site >/dev/null
 api="https://127.0.0.1:$HTTPS_PORT/api"
-curl -fsSk -c "$work/cookies" -H 'content-type: application/json' -H 'x-monitorflow-csrf: 1' \
-    -d "$(jq -n --arg p "$password" '{username: "admin", password: $p}')" "$api/auth/login" >/dev/null
+login() {
+    curl -fsSk -c "$work/cookies" -H 'content-type: application/json' -H 'x-monitorflow-csrf: 1' \
+        -d "$(jq -n --arg p "$password" '{username: "admin", password: $p}')" "$api/auth/login" >/dev/null
+}
+login
 get() { curl -fsSk -b "$work/cookies" "$api/$1"; }
 post() { curl -sSk -b "$work/cookies" -H 'content-type: application/json' -H 'x-monitorflow-csrf: 1' -o "$work/answer" -w '%{http_code}' -d "$2" "$api/$1"; }
 psql() { compose exec -T postgres psql -U monitorflow -d monitorflow -tAc "$1"; }
 # shellcheck source=deploy/db-role-test.sh
 . "$repo/deploy/db-role-test.sh"
+# The major version of the PostgreSQL that runs: 170007 is 17.
+pg_major() { psql "SHOW server_version_num" | cut -c 1-2; }
+check "the deployment starts on PostgreSQL 17" test "$(pg_major)" = 17
+# Data PostgreSQL 17 wrote, read again on the new version: 5000 rows and
+# their checksum.
+psql "CREATE TABLE mf_moved AS SELECT g AS n, md5(g::text) AS h FROM generate_series(1, 5000) g" >/dev/null
+moved_rows() { psql "SELECT count(*) || ' ' || md5(string_agg(h, '' ORDER BY n)) FROM mf_moved"; }
+rows_on_17=$(moved_rows)
 
 until_true() { # seconds command...
     local deadline=$((SECONDS + $1))
@@ -217,6 +246,21 @@ compose_switched() { get server-update | jq -e '.update.steps | any(.message | t
 check "the updater restarted the stack with it" until_true 300 compose_switched
 compose_noted() { get server-update | jq -e '.update.steps | any(.message | test("compose file of this release in place"))'; }
 check "the update page says so" compose_noted
+# The move to the new PostgreSQL (ADR-0196).
+check "PostgreSQL $NEW_PG runs" test "$(pg_major)" = "$NEW_PG"
+check "with the rows PostgreSQL 17 wrote" test "$(moved_rows)" = "$rows_on_17"
+check "on a volume of its own" docker volume inspect "${project}_pgdata-$NEW_PG"
+check "PostgreSQL 17's volume is kept" docker volume inspect "${project}_pgdata"
+move_reported() {
+    get server-update | jq -e --argjson to "$NEW_PG" --arg kept "${project}_pgdata" \
+        '.database | .state == "succeeded" and .from == 17 and .to == $to and .tables_checked > 0
+            and .rows_checked >= 5000 and .previous_volume == $kept and .previous_kept_until != null'
+}
+check "the update page reports the move, table by table" move_reported
+reports_version() { get server-update | jq -e --arg v "$NEW_PG." '.updater.running.database | startswith($v)'; }
+check "and the version of PostgreSQL" until_true 120 reports_version
+move_backup=$(get server-update | jq -r .database.backup)
+check "the backup it loaded is listed" sh -c "curl -fsSk -b '$work/cookies' '$api/backups' | jq -e --arg b '$move_backup' '.files | map(.name) | index(\$b)'"
 # The server's own database role (ADR-0109), on a server installed before it.
 env_has() { grep -q "^$1=." "$work/deploy/.env"; }
 check "the server ran on the owner role before" grep -qx t "$work/owner-before"
@@ -325,8 +369,42 @@ check "the CA is the same" test "$(ca)" = "$ca_before"
 check "the mirror signing key is the same" test "$(key)" = "$key_before"
 check "the API is ready after the restore" curl -fsSk "$api/health/ready"
 
+echo "a move to PostgreSQL $NEW_PG that fails is undone"
+# The deployment as a release with PostgreSQL 17 ran it, on the data
+# PostgreSQL 17 kept, and the release's updater asked to put its compose
+# file in place, as the installer does. A CHECK that calls a function
+# reading a table by an unqualified name works in PostgreSQL 17, and fails
+# the restore: pg_restore runs with an empty search_path.
+compose down >/dev/null 2>&1
+docker volume rm "${project}_pgdata-$NEW_PG" >/dev/null
+pg17 "$repo/deploy/docker-compose.yml" >"$work/pg17.yml"
+# The updater wrote the file as root; the directory is ours.
+rm -f "$work/deploy/docker-compose.yml"
+cp "$work/pg17.yml" "$work/deploy/docker-compose.yml"
+compose up -d --no-build --wait --wait-timeout 600 >/dev/null
+check "PostgreSQL 17 runs on its data again" test "$(pg_major) $(moved_rows)" = "17 $rows_on_17"
+# Its sessions are those of before the first move.
+check "signing in works on it" until_true 120 login
+psql "CREATE FUNCTION mf_sites(int) RETURNS boolean LANGUAGE sql AS 'SELECT count(*) + \$1 > 0 FROM sites';
+      CREATE TABLE mf_check (n int CHECK (mf_sites(n))); INSERT INTO mf_check VALUES (1)" >/dev/null
+compose stop updater >/dev/null 2>&1
+compose run --rm --no-deps -T updater install-compose >"$work/install-compose.log" 2>&1 && failed_move=no || failed_move=yes
+check "the move fails" test "$failed_move" = yes
+check "because PostgreSQL $NEW_PG did not load the backup" grep -q "did not load the backup" "$work/install-compose.log"
+check "the compose file of PostgreSQL 17 is back" cmp -s "$work/pg17.yml" "$work/deploy/docker-compose.yml"
+check "PostgreSQL 17 runs, on its data as it was" test "$(pg_major) $(moved_rows)" = "17 $rows_on_17"
+check "with what made the move fail" test "$(psql 'SELECT count(*) FROM mf_check')" = 1
+check "the new volume is gone" bash -c "! docker volume inspect '${project}_pgdata-$NEW_PG' >/dev/null 2>&1"
+check "the server runs on its own role again" until_true 60 runs_as_app
+check "the API is ready" until_true 120 curl -fsSk "$api/health/ready"
+move_undone() {
+    get server-update | jq -e '.database | .state == "rolled_back" and .from == 17 and (.error | test("did not load the backup"))'
+}
+check "the update page says it was undone" move_undone
+compose start updater >/dev/null 2>&1
+
 if [ "$failed" -ne 0 ]; then
-    cat "$work/restore.log" 2>/dev/null || true
+    cat "$work/restore.log" "$work/install-compose.log" 2>/dev/null || true
     cat "$work/next.json" "$work/broken.json" 2>/dev/null || true
     compose logs --tail 80 updater server
     exit 1

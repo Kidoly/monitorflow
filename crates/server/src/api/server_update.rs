@@ -13,6 +13,7 @@ use axum::Json;
 use monitorflow_common::config::ServerConfig;
 use monitorflow_common::release::{self, PublicKey, Version};
 use monitorflow_common::server_update::channel::{fetch_channel, Channel};
+use monitorflow_common::server_update::database::DatabaseUpgrade;
 use monitorflow_common::server_update::{
     self as update, read_small, write_atomic, Images, Milestone, Request, Running, Status,
     UpdateError, UpdateRun, HEARTBEAT, MAX_STATE_FILE, REQUEST_FILE, STATUS_FILE,
@@ -89,6 +90,10 @@ pub struct UpdateView {
     pub milestones: Vec<Milestone>,
     /// A request waits for the updater to take it.
     pub requested: bool,
+    /// The last move of the database to another PostgreSQL major version,
+    /// which an update makes when its compose file changes that version
+    /// (ADR-0196); `null` when none ever ran.
+    pub database: Option<DatabaseUpgrade>,
     /// A newer release the last check saw.
     pub available: Option<release_check::Available>,
     /// The releases this server is offered: `tested` while a license key
@@ -198,8 +203,8 @@ pub async fn get(
         // The history copies the last run (ADR-0172).
         server_history::record(&state.pool, run).await?;
     }
-    let (updater, update) = match status {
-        None => (None, None),
+    let (updater, update, database) = match status {
+        None => (None, None, None),
         Some(status) => (
             Some(UpdaterView {
                 alive: alive(&status),
@@ -208,6 +213,7 @@ pub async fn get(
                 running: status.running,
             }),
             status.update,
+            status.database,
         ),
     };
     let milestones = update
@@ -222,6 +228,7 @@ pub async fn get(
         update,
         milestones,
         requested,
+        database,
         available,
         channel,
     }))
@@ -454,6 +461,7 @@ mod tests {
             update: None,
             backups: Default::default(),
             retention: None,
+            database: None,
         }
     }
 

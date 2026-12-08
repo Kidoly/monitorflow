@@ -255,6 +255,7 @@ fn states_and_status_round_trip() {
         }),
         backups: backup::Backups::default(),
         retention: None,
+        database: None,
     };
     let json = serde_json::to_string(&status).unwrap();
     assert!(json.contains(r#""state":"caching_agents""#), "{json}");
@@ -265,6 +266,41 @@ fn states_and_status_round_trip() {
         serde_json::from_str::<Status>(old).unwrap().backups,
         backup::Backups::default()
     );
+}
+
+/// An updater older than ADR-0196 reports no database move and no
+/// PostgreSQL version; a newer one reports both.
+#[test]
+fn database_moves_are_reported() {
+    use super::database::{DatabaseUpgrade, DatabaseUpgradeState};
+    let old = r#"{"updater_version": "0.1.0", "heartbeat_at": "2026-10-29T00:00:00Z",
+        "running": {"version": "0.1.0", "server_image": null, "web_image": null, "updater_image": null},
+        "update": null}"#;
+    let status = serde_json::from_str::<Status>(old).unwrap();
+    assert_eq!(status.database, None);
+    assert_eq!(status.running.unwrap().database, None);
+
+    let move_ = DatabaseUpgrade {
+        from: 17,
+        to: 19,
+        state: DatabaseUpgradeState::RolledBack,
+        error: Some("PostgreSQL 19 did not load the backup".into()),
+        backup: None,
+        tables_checked: 0,
+        rows_checked: 0,
+        previous_volume: None,
+        previous_kept_until: None,
+        started_at: Timestamp::now(),
+        finished_at: Some(Timestamp::now()),
+    };
+    let json = serde_json::to_string(&move_).unwrap();
+    assert!(json.contains(r#""state":"rolled_back""#), "{json}");
+    assert_eq!(
+        serde_json::from_str::<DatabaseUpgrade>(&json).unwrap(),
+        move_
+    );
+    assert!(DatabaseUpgradeState::Failed.is_final());
+    assert!(!DatabaseUpgradeState::Running.is_final());
 }
 
 #[test]

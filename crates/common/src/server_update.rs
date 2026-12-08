@@ -16,6 +16,7 @@ use crate::release::{self, PublicKey, Release, ReleaseError, Version};
 
 pub mod backup;
 pub mod channel;
+pub mod database;
 pub mod retention;
 
 /// The release file naming the images, listed in `SHA256SUMS`.
@@ -336,6 +337,10 @@ pub struct Status {
     /// an updater older than that setting.
     #[serde(default)]
     pub retention: Option<retention::Retention>,
+    /// The last move of the database to another PostgreSQL major version
+    /// (ADR-0196); missing in the status of an updater older than that.
+    #[serde(default)]
+    pub database: Option<database::DatabaseUpgrade>,
 }
 
 /// How often the updater rewrites its status.
@@ -350,6 +355,10 @@ pub struct Running {
     pub server_image: Option<String>,
     pub web_image: Option<String>,
     pub updater_image: Option<String>,
+    /// PostgreSQL's version, like `19.0`; `null` when the updater could
+    /// not ask it, or is older than this field (ADR-0196).
+    #[serde(default)]
+    pub database: Option<String>,
 }
 
 /// One update of the server, running or finished.

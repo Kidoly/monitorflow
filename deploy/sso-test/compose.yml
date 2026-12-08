@@ -7,13 +7,13 @@ name: monitorflow-sso-test
 
 services:
   postgres:
-    image: postgres:17
+    image: postgres:19
     environment:
       POSTGRES_USER: monitorflow
       POSTGRES_PASSWORD: ${MF_DB_PASSWORD:?}
       POSTGRES_DB: monitorflow
     ports: ["127.0.0.1:25432:5432"]
-    tmpfs: [/var/lib/postgresql/data]
+    tmpfs: [/var/lib/postgresql]
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.4
@@ -31,12 +31,12 @@ services:
     ports: ["127.0.0.1:28543:8443"]
 
   authentik-db:
-    image: postgres:17
+    image: postgres:19
     environment:
       POSTGRES_USER: authentik
       POSTGRES_PASSWORD: ${AK_DB_PASSWORD:?}
       POSTGRES_DB: authentik
-    tmpfs: [/var/lib/postgresql/data]
+    tmpfs: [/var/lib/postgresql]
 
   authentik-server: &authentik
     image: ghcr.io/goauthentik/server:2025.10

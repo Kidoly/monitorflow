@@ -176,7 +176,8 @@ server_version() { compose exec -T server monitorflow-server --version; }
 ca() { compose exec -T server sha256sum /var/lib/monitorflow/server/ca/ca-key.pem; }
 api() { in_host curl -fsSk -b /tmp/cookies "https://$(env_value DOMAIN)/api/$1"; }
 containers() { in_host docker ps -aq --filter label=com.docker.compose.project=monitorflow; }
-volume_exists() { in_host docker volume inspect monitorflow_pgdata; }
+# PostgreSQL's data, in a volume named after its major version (ADR-0196).
+volume_exists() { in_host sh -c 'docker volume ls -q | grep -q "^monitorflow_pgdata"'; }
 # The mirror service runs the image $1, is healthy and answers the server.
 mirror_runs() {
     local id
@@ -354,7 +355,7 @@ in_host mv /root/env /opt/monitorflow/deploy/.env
 echo "== uninstall with the data"
 installer next --uninstall --purge
 check "the containers are gone" test -z "$(containers)"
-check "the data is gone" bash -c "! docker exec $host docker volume inspect monitorflow_pgdata"
+check "the data is gone" bash -c "! docker exec $host sh -c 'docker volume ls -q | grep -q ^monitorflow_pgdata'"
 check "the files are gone" absent /opt/monitorflow
 
 echo "== MF_PUBLIC_NAME"

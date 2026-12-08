@@ -86,7 +86,7 @@ Volumes are prefixed with the project name, like `monitorflow_serverdata`.
 | --- | --- |
 | `serverdata` | The built-in CA, the server's certificate, the command signing key, the secrets key. Without it every agent and relay must be installed again, and the passwords and webhook URLs of notifications, integrations and AI entered again |
 | `mirrors` | Package mirrors and their signing key, and the agent release cache. Tens to hundreds of GB once in use |
-| `pgdata` | Inventory, configuration, campaigns, incidents, audit log |
+| `pgdata-19` | PostgreSQL 19's data: inventory, configuration, campaigns, incidents, audit log. One volume per major version: after a move to a new one, the previous volume (`pgdata` for PostgreSQL 17) stays 7 days[^0196] |
 | `vmdata`, `vldata` | Metrics and logs |
 | `dbcerts` | Certificates of the database link, created again when the volume is empty |
 | `storagetls` | Certificate, key and password of the links to VictoriaMetrics and VictoriaLogs, created again when the volume is empty |
@@ -118,13 +118,35 @@ In **Administration, Server update** (global administrators):
    - recreates `server` and `web` and waits until the server is healthy and reports the new version;
    - adds the release's agents to the server's cache, so agents can follow[^0053];
    - replaces itself last;
-   - when the release changes `docker-compose.yml`, the new updater puts it in place, restarts what it changes, and checks that the server reaches its metrics and logs. If that fails, it puts the previous file back, and the page says so[^0087].
+   - when the release changes `docker-compose.yml`, the new updater puts it in place, restarts what it changes, and checks that the server reaches its metrics and logs. If that fails, it puts the previous file back, and the page says so[^0087]. When the file moves to a new PostgreSQL major version, the database moves first: see [below](#a-new-postgresql-version).
 
 The update is audited (`server.update`). The page follows it, keeps the last status while the server and the web interface restart, and shows the result; reload the page afterwards to get the new web interface. Agents and relays reconnect by themselves.
 
 A deployment built from a checkout ([below](#from-a-checkout)) updates the same way: the first update switches it to the published images.
 
 The compose file follows the release, data kept; local changes belong in `docker-compose.override.yml`. A checkout keeps its own: `git pull`, then `docker compose -f deploy/docker-compose.yml up -d --wait`.
+
+### A new PostgreSQL version
+
+PostgreSQL cannot read data that another major version wrote. A release whose compose file runs a new one, like PostgreSQL 19 after 17, moves the database during the update, by itself[^0196]. The new updater:
+
+- stops the server and the web interface, and keeps other central servers out of the database;
+- takes a backup, as on the Backups page, and starts the new version on a volume of its own (`pgdata-19`), where it loads that backup;
+- counts the rows of every table on both versions, and goes on only if they are equal;
+- starts everything on the new version.
+
+The server is stopped for the time of a backup and a restore: minutes for most databases. The disk needs twice the database's size; with less free, nothing starts and the page says so. The page shows the move under **Database**: from and to which version, the tables and rows counted, and the previous version's volume, which stays as it was for 7 days and until a backup of the new database succeeds, then is removed.
+
+If anything fails, the updater removes the new version and its volume, puts the previous compose file back and starts the previous version on its volume, which nothing wrote to: the server runs as before the update, and the page says why. The next update tries again. To try now, on the central server:
+
+```
+cd /opt/monitorflow
+docker compose -f deploy/docker-compose.yml stop updater
+docker compose -f deploy/docker-compose.yml run --rm --no-deps updater install-compose
+docker compose -f deploy/docker-compose.yml up -d --wait
+```
+
+Running the installer again does the same. On a server that shares its database with other central servers, add `-f deploy/docker-compose.shared.yml` after the first file.
 
 ### The server's database role
 
@@ -157,6 +179,13 @@ Without Internet access, Check for updates says that no update can be checked. U
    docker load -i monitorflow-images.tar
    docker compose -f deploy/docker-compose.yml run --rm -v "$PWD/release:/release:ro" updater update --dir /release
    ```
+4. Put the release's compose files in place, which moves the database when they change PostgreSQL's major version[^0196], then start everything:
+   ```
+   docker compose -f deploy/docker-compose.yml stop updater
+   docker compose -f deploy/docker-compose.yml run --rm --no-deps updater install-compose
+   docker compose -f deploy/docker-compose.yml up -d --wait
+   ```
+   The compose files may name new images of PostgreSQL, VictoriaMetrics or VictoriaLogs: save them in step 2 too, with the release's `docker-compose.yml` next to `images.json` and `docker compose -f docker-compose.yml config --images` added to the list.
 
 Loaded images keep their digests only with Docker's containerd image store, the default of new installations since Docker Engine 29 (`docker info -f '{{.DriverStatus}}'` lists `io.containerd.snapshotter.v1`). With the older store the updater cannot find them by digest and tries to pull them, which fails offline; the update then stops before changing anything.
 
@@ -175,6 +204,8 @@ docker compose -f deploy/docker-compose.yml up -d --build --wait
 ```
 
 The first build compiles the server and the web interface, which takes several minutes. To update, `git pull` and run the last command again.
+
+A checkout does not move the database to a new PostgreSQL major version: the volume of the new version starts empty. Before pulling one, take a backup (**Administration, Backups**, **Back up now**) and download it; after `up`, restore it with `deploy/restore.sh <file>`. The previous version's volume stays until you remove it.
 
 The `db-migrate` service applies database migrations before the server starts. Remove the `*_IMAGE` lines from `deploy/.env` first if an update had pinned published images; going back to a build older than the release you ran is a downgrade, which the database refuses.
 
@@ -246,3 +277,4 @@ Every other server setting has a `MONITORFLOW_*` variable (see `deploy/config/se
 [^0125]: [ADR-0125: Outbound secrets are sealed at rest](adr/0125-secrets-sealed-at-rest.md)
 [^0127]: [ADR-0127: The server installer always checks the release signature](adr/0127-server-installer-requires-signature.md)
 [^0129]: [ADR-0129: A host backup directory belongs to root alone](adr/0129-private-host-backup-dir.md)
+[^0196]: [ADR-0196: Moving the database to a new PostgreSQL major version](adr/0196-postgresql-major-versions.md)

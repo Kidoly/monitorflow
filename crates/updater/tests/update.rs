@@ -1,6 +1,7 @@
 //! The updater's flow (ADR-0056) against a fake Docker host and real
 //! signed release directories, served from disk or over HTTP.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -12,6 +13,7 @@ use monitorflow_common::server_update::backup::{
     file_name, BackupKind, BackupState, Manifest, BACKUP_REQUEST_FILE, DATABASE, FORMAT, KEEP,
     MANIFEST,
 };
+use monitorflow_common::server_update::database::{DatabaseUpgrade, DatabaseUpgradeState};
 use monitorflow_common::server_update::retention::RetentionRequest;
 use monitorflow_common::server_update::{
     ImageRef, Request, Status, UpdateRun, UpdateState, REQUEST_FILE, STATUS_FILE,
@@ -19,6 +21,7 @@ use monitorflow_common::server_update::{
 use monitorflow_common::time::Timestamp;
 use monitorflow_updater::backup::Owner;
 use monitorflow_updater::compose_file;
+use monitorflow_updater::database::{Current, Location, Planned};
 use monitorflow_updater::env_file::{EnvFile, Pins};
 use monitorflow_updater::host::{Host, HostError};
 use monitorflow_updater::source::{self, Source};
@@ -131,6 +134,38 @@ struct HostState {
     /// What a restore loaded, and what it stopped and started.
     restored: Option<Vec<u8>>,
     calls: Vec<&'static str>,
+    /// The PostgreSQL that runs (ADR-0196).
+    pg: Option<Pg>,
+    /// What the release's compose file runs, and the previous one.
+    pg_of_release: Option<Pg>,
+    pg_of_previous: Option<Pg>,
+    /// The rows of each table, in each volume's database.
+    volumes: BTreeMap<String, Rows>,
+    /// Free disk bytes and the size of the databases.
+    space: (u64, u64),
+    /// The restore fails, or loses one row.
+    restore_fails: bool,
+    restore_loses_a_row: bool,
+    /// The restore never returns, as when the updater is killed.
+    restore_hangs: bool,
+    /// The server's role may log in.
+    app_login: bool,
+}
+
+type Rows = BTreeMap<String, u64>;
+
+/// A PostgreSQL major version on a volume.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Pg {
+    major: u32,
+    volume: String,
+}
+
+fn pg(major: u32, volume: &str) -> Pg {
+    Pg {
+        major,
+        volume: volume.into(),
+    }
 }
 
 impl FakeHost {
@@ -140,6 +175,8 @@ impl FakeHost {
             state: Mutex::new(HostState {
                 version: version.into(),
                 migration: 20261031090000,
+                space: (100_000_000_000, 1_000_000_000),
+                app_login: true,
                 ..HostState::default()
             }),
         }
@@ -147,6 +184,39 @@ impl FakeHost {
 
     fn state(&self) -> std::sync::MutexGuard<'_, HostState> {
         self.state.lock().unwrap()
+    }
+
+    /// PostgreSQL `from` runs on a volume holding `rows`; the release's
+    /// compose file runs `to`.
+    fn postgres(&self, from: Pg, rows: &[(&str, u64)], to: Pg) {
+        let mut state = self.state();
+        state.volumes.insert(
+            from.volume.clone(),
+            rows.iter().map(|(t, n)| ((*t).to_owned(), *n)).collect(),
+        );
+        state.pg_of_previous = Some(from.clone());
+        state.pg = Some(from);
+        state.pg_of_release = Some(to);
+    }
+
+    /// What the compose file in place runs: ComposeDirs writes the
+    /// release's with "tls" in it.
+    fn planned(&self, state: &HostState) -> Option<Pg> {
+        let deploy = self.env.parent().unwrap().join("docker-compose.yml");
+        let release = std::fs::read_to_string(deploy).is_ok_and(|text| text.contains("tls"));
+        if release {
+            state.pg_of_release.clone()
+        } else {
+            state.pg_of_previous.clone()
+        }
+    }
+
+    /// `up` of PostgreSQL with the compose file in place.
+    fn start_planned(&self, state: &mut HostState) {
+        if let Some(planned) = self.planned(state) {
+            state.volumes.entry(planned.volume.clone()).or_default();
+            state.pg = Some(planned);
+        }
     }
 }
 
@@ -167,10 +237,16 @@ impl Host for FakeHost {
     }
 
     async fn dump_database(&self, dest: &Path) -> Result<(), HostError> {
-        if self.state().dump_fails {
+        let state = self.state();
+        if state.dump_fails {
             return Err(HostError("pg_dump: connection refused".into()));
         }
-        std::fs::write(dest, b"PGDMP").map_err(|e| HostError(e.to_string()))
+        // The rows, after the magic, when a PostgreSQL is modelled.
+        let mut bytes = b"PGDMP".to_vec();
+        if let Some(pg) = &state.pg {
+            bytes.extend(serde_json::to_vec(&state.volumes[&pg.volume]).unwrap());
+        }
+        std::fs::write(dest, bytes).map_err(|e| HostError(e.to_string()))
     }
 
     async fn migrate(&self) -> Result<(), HostError> {
@@ -232,8 +308,29 @@ impl Host for FakeHost {
 
     async fn restore_database(&self, dump: &Path) -> Result<(), HostError> {
         let bytes = std::fs::read(dump).map_err(|e| HostError(e.to_string()))?;
+        let hangs = {
+            let mut state = self.state();
+            state.calls.push("restore");
+            self.start_planned(&mut state);
+            state.restore_hangs
+        };
+        if hangs {
+            std::future::pending::<()>().await;
+        }
         let mut state = self.state();
-        state.calls.push("restore");
+        if state.restore_fails {
+            return Err(HostError(
+                "pg_restore: error: relation \"sites\" does not exist".into(),
+            ));
+        }
+        if let (Some(pg), Some(rows)) = (state.pg.clone(), bytes.get(5..).filter(|r| !r.is_empty()))
+        {
+            let mut rows: Rows = serde_json::from_slice(rows).unwrap();
+            if state.restore_loses_a_row {
+                *rows.values_mut().next().unwrap() -= 1;
+            }
+            state.volumes.insert(pg.volume, rows);
+        }
         state.restored = Some(bytes);
         Ok(())
     }
@@ -253,7 +350,9 @@ impl Host for FakeHost {
     }
 
     async fn apply_compose(&self) -> Result<(), HostError> {
-        self.state().calls.push("apply");
+        let mut state = self.state();
+        state.calls.push("apply");
+        self.start_planned(&mut state);
         Ok(())
     }
 
@@ -264,6 +363,78 @@ impl Host for FakeHost {
             return Err(HostError("VictoriaMetrics does not answer".into()));
         }
         Ok(())
+    }
+
+    async fn postgres_current(&self) -> Result<Option<Current>, HostError> {
+        Ok(self.state().pg.clone().map(|pg| Current {
+            major: pg.major,
+            location: Location::Volume(pg.volume),
+        }))
+    }
+
+    async fn postgres_planned(&self) -> Result<Option<Planned>, HostError> {
+        let state = self.state();
+        Ok(self.planned(&state).map(|pg| Planned {
+            major: pg.major,
+            location: Location::Volume(pg.volume),
+        }))
+    }
+
+    async fn volume_exists(&self, name: &str) -> Result<bool, HostError> {
+        Ok(self.state().volumes.contains_key(name))
+    }
+
+    async fn remove_volume(&self, name: &str) -> Result<(), HostError> {
+        let mut state = self.state();
+        state.calls.push("remove volume");
+        if state.pg.as_ref().is_some_and(|pg| pg.volume == name) {
+            return Err(HostError("volume is in use".into()));
+        }
+        state.volumes.remove(name);
+        Ok(())
+    }
+
+    async fn database_space(&self) -> Result<(u64, u64), HostError> {
+        Ok(self.state().space)
+    }
+
+    async fn table_rows(&self) -> Result<BTreeMap<String, u64>, HostError> {
+        let state = self.state();
+        let pg = state
+            .pg
+            .as_ref()
+            .ok_or(HostError("PostgreSQL does not run".into()))?;
+        Ok(state.volumes[&pg.volume].clone())
+    }
+
+    async fn server_role_login(&self, allowed: bool) -> Result<(), HostError> {
+        let mut state = self.state();
+        state.calls.push(if allowed { "login" } else { "no login" });
+        state.app_login = allowed;
+        Ok(())
+    }
+
+    async fn remove_postgres(&self) -> Result<(), HostError> {
+        let mut state = self.state();
+        state.calls.push("remove postgres");
+        state.pg = None;
+        Ok(())
+    }
+
+    async fn start_postgres(&self) -> Result<(), HostError> {
+        let mut state = self.state();
+        state.calls.push("start postgres");
+        self.start_planned(&mut state);
+        Ok(())
+    }
+
+    async fn database_version(&self) -> Result<String, HostError> {
+        let state = self.state();
+        let pg = state
+            .pg
+            .as_ref()
+            .ok_or(HostError("PostgreSQL does not run".into()))?;
+        Ok(format!("{}.0", pg.major))
     }
 }
 
@@ -1312,15 +1483,25 @@ impl ComposeDirs {
         std::fs::read_to_string(self.deploy.join("docker-compose.yml")).unwrap()
     }
 
-    async fn refresh(&self, volumes: &Volumes, host: &FakeHost) {
+    async fn refresh(&self, volumes: &Volumes, host: &FakeHost) -> Result<(), String> {
+        self.refresh_as(volumes, host, false).await
+    }
+
+    /// `forced`: as `monitorflow-updater install-compose`.
+    async fn refresh_as(
+        &self,
+        volumes: &Volumes,
+        host: &FakeHost,
+        forced: bool,
+    ) -> Result<(), String> {
         let source = source::Dir {
             dir: self.bundle.path().to_owned(),
             keys: vec![],
         };
         let mut updater = volumes.updater(host, &source);
         updater
-            .refresh_compose(self.bundle.path(), &self.deploy, &self.files)
-            .await;
+            .refresh_compose(self.bundle.path(), &self.deploy, &self.files, forced)
+            .await
     }
 }
 
@@ -1345,6 +1526,7 @@ fn last_update(volumes: &Volumes, requested_by: &str) {
         }),
         backups: Default::default(),
         retention: None,
+        database: None,
     };
     std::fs::write(
         volumes.update.join(STATUS_FILE),
@@ -1360,7 +1542,7 @@ async fn the_compose_file_follows_an_update_from_the_web_interface() {
     let host = FakeHost::new(&volumes.env, monitorflow_common::VERSION);
     last_update(&volumes, "admin");
 
-    dirs.refresh(&volumes, &host).await;
+    dirs.refresh(&volumes, &host).await.unwrap();
     assert_eq!(dirs.compose(), "docker-compose.yml: tls\n");
     assert_eq!(host.state().calls, ["apply", "check"]);
     assert!(!compose_file::pending(&volumes.state));
@@ -1380,7 +1562,7 @@ async fn the_compose_file_follows_an_update_from_the_web_interface() {
 
     // Once per update: a restart changes nothing, even if the file did.
     std::fs::write(dirs.deploy.join("docker-compose.yml"), "edited\n").unwrap();
-    dirs.refresh(&volumes, &host).await;
+    dirs.refresh(&volumes, &host).await.unwrap();
     assert_eq!(dirs.compose(), "edited\n");
     assert_eq!(host.state().calls, ["apply", "check"]);
     assert_eq!(std::fs::read_to_string(&volumes.env).unwrap(), env);
@@ -1394,7 +1576,8 @@ async fn a_compose_file_that_does_not_work_is_put_back() {
     last_update(&volumes, "admin");
     host.state().check_fails = true;
 
-    dirs.refresh(&volumes, &host).await;
+    let error = dirs.refresh(&volumes, &host).await.unwrap_err();
+    assert_eq!(error, "VictoriaMetrics does not answer");
     assert_eq!(dirs.compose(), "docker-compose.yml: plain\n");
     assert_eq!(host.state().calls, ["apply", "check", "apply"]);
     assert!(!compose_file::pending(&volumes.state));
@@ -1405,7 +1588,7 @@ async fn a_compose_file_that_does_not_work_is_put_back() {
         "{last}"
     );
     // Not tried again at each restart.
-    dirs.refresh(&volumes, &host).await;
+    dirs.refresh(&volumes, &host).await.unwrap();
     assert_eq!(host.state().calls, ["apply", "check", "apply"]);
 }
 
@@ -1414,9 +1597,9 @@ async fn the_installer_and_the_offline_path_keep_their_compose_file() {
     let volumes = Volumes::new();
     let dirs = ComposeDirs::new(&volumes);
     let host = FakeHost::new(&volumes.env, monitorflow_common::VERSION);
-    dirs.refresh(&volumes, &host).await;
+    dirs.refresh(&volumes, &host).await.unwrap();
     last_update(&volumes, COMMAND_LINE);
-    dirs.refresh(&volumes, &host).await;
+    dirs.refresh(&volumes, &host).await.unwrap();
     assert_eq!(dirs.compose(), "docker-compose.yml: plain\n");
     assert!(host.state().calls.is_empty());
     // The installer adds the line itself.
@@ -1432,7 +1615,350 @@ async fn an_interrupted_compose_change_is_finished_on_restart() {
     compose_file::save_previous(&dirs.deploy, &volumes.state).unwrap();
     compose_file::install(dirs.bundle.path(), &dirs.deploy).unwrap();
     let host = FakeHost::new(&volumes.env, monitorflow_common::VERSION);
-    dirs.refresh(&volumes, &host).await;
+    dirs.refresh(&volumes, &host).await.unwrap();
     assert_eq!(host.state().calls, ["apply", "check"]);
     assert!(!compose_file::pending(&volumes.state));
+}
+
+/// PostgreSQL 17 with some rows on the volume of the compose files before
+/// ADR-0196, and a release whose compose file runs PostgreSQL 19 on a
+/// volume of its own, after an update from the web interface.
+fn postgres_17_to_19(volumes: &Volumes) -> (ComposeDirs, FakeHost) {
+    let dirs = ComposeDirs::new(volumes);
+    let host = FakeHost::new(&volumes.env, monitorflow_common::VERSION);
+    host.postgres(
+        pg(17, "mf_pgdata"),
+        &[("public.audit_log", 10), ("public.sites", 3)],
+        pg(19, "mf_pgdata-19"),
+    );
+    last_update(volumes, "admin");
+    (dirs, host)
+}
+
+fn rows(host: &FakeHost, volume: &str) -> Option<Rows> {
+    host.state().volumes.get(volume).cloned()
+}
+
+fn database(volumes: &Volumes) -> DatabaseUpgrade {
+    volumes
+        .status()
+        .database
+        .expect("a database move is reported")
+}
+
+#[tokio::test]
+async fn a_new_postgres_major_version_gets_the_data_on_a_volume_of_its_own() {
+    let volumes = Volumes::new();
+    let (dirs, host) = postgres_17_to_19(&volumes);
+    let before = rows(&host, "mf_pgdata").unwrap();
+
+    dirs.refresh(&volumes, &host).await.unwrap();
+    assert_eq!(dirs.compose(), "docker-compose.yml: tls\n");
+    // Nothing writes once the data is saved; the new version starts on
+    // its own volume, gets the dump, then its roles, then the rest starts.
+    assert_eq!(
+        host.state().calls,
+        [
+            "stop",
+            "no login",
+            "remove postgres",
+            "restore",
+            "migrate",
+            "apply",
+            "check"
+        ]
+    );
+    assert_eq!(host.state().pg, Some(pg(19, "mf_pgdata-19")));
+    assert_eq!(rows(&host, "mf_pgdata-19").unwrap(), before);
+    assert_eq!(
+        rows(&host, "mf_pgdata").unwrap(),
+        before,
+        "the previous volume stays as it was"
+    );
+
+    let database = database(&volumes);
+    assert_eq!((database.from, database.to), (17, 19));
+    assert_eq!(database.state, DatabaseUpgradeState::Succeeded);
+    assert_eq!(database.error, None);
+    assert_eq!((database.tables_checked, database.rows_checked), (2, 13));
+    assert_eq!(database.previous_volume.as_deref(), Some("mf_pgdata"));
+    let kept = database.previous_kept_until.unwrap() - database.finished_at.unwrap();
+    assert_eq!(kept.as_hours(), 7 * 24, "{kept:?}");
+    // The backup whose dump went into PostgreSQL 19 is kept with the others.
+    let backup = database.backup.unwrap();
+    assert!(backup.ends_with("-update.tar.gz"), "{backup}");
+    assert!(volumes.backups().contains(&backup));
+    let steps: Vec<String> = volumes
+        .status()
+        .update
+        .unwrap()
+        .steps
+        .into_iter()
+        .map(|s| s.message)
+        .collect();
+    assert!(
+        steps.iter().any(|s| s.contains("from PostgreSQL 17 to 19")),
+        "{steps:?}"
+    );
+    assert!(
+        steps
+            .iter()
+            .any(|s| s.contains("the same 13 rows in 2 tables")),
+        "{steps:?}"
+    );
+    assert!(!compose_file::pending(&volumes.state));
+    assert!(volumes.state.read_dir().unwrap().all(|e| {
+        let name = e.unwrap().file_name();
+        name != "database-move.json"
+    }));
+    // The work directory of the dump is gone.
+    assert!(volumes.backups().iter().all(|n| !n.starts_with('.')));
+}
+
+#[tokio::test]
+async fn a_move_that_fails_is_undone_and_the_previous_version_runs_on_its_data() {
+    let volumes = Volumes::new();
+    let (dirs, host) = postgres_17_to_19(&volumes);
+    let before = rows(&host, "mf_pgdata").unwrap();
+    host.state().restore_fails = true;
+
+    let error = dirs.refresh(&volumes, &host).await.unwrap_err();
+    assert!(
+        error.contains("PostgreSQL 19 did not load the backup"),
+        "{error}"
+    );
+    assert_eq!(dirs.compose(), "docker-compose.yml: plain\n");
+    assert_eq!(
+        host.state().calls,
+        [
+            "stop",
+            "no login",
+            "remove postgres",
+            "restore",
+            // Undone: the new version and its volume go, the previous one
+            // starts on its data and lets the server in again.
+            "stop",
+            "remove postgres",
+            "remove volume",
+            "start postgres",
+            "login",
+            "apply"
+        ]
+    );
+    assert_eq!(host.state().pg, Some(pg(17, "mf_pgdata")));
+    assert!(host.state().app_login);
+    assert_eq!(rows(&host, "mf_pgdata").unwrap(), before);
+    assert_eq!(rows(&host, "mf_pgdata-19"), None, "the new volume is gone");
+
+    let database = database(&volumes);
+    assert_eq!(database.state, DatabaseUpgradeState::RolledBack);
+    assert!(database.error.unwrap().contains("did not load the backup"));
+    assert_eq!(database.previous_volume, None);
+    assert!(database.backup.is_some(), "the backup taken first is named");
+    assert!(!compose_file::pending(&volumes.state));
+    // Not tried again at each restart: the next update does.
+    host.state().calls.clear();
+    dirs.refresh(&volumes, &host).await.unwrap();
+    assert!(host.state().calls.is_empty());
+}
+
+#[tokio::test]
+async fn rows_that_differ_after_the_move_undo_it() {
+    let volumes = Volumes::new();
+    let (dirs, host) = postgres_17_to_19(&volumes);
+    host.state().restore_loses_a_row = true;
+
+    let error = dirs.refresh(&volumes, &host).await.unwrap_err();
+    assert!(
+        error.contains("public.audit_log has 9 rows after the move, 10 before"),
+        "{error}"
+    );
+    assert_eq!(host.state().pg, Some(pg(17, "mf_pgdata")));
+    assert_eq!(rows(&host, "mf_pgdata-19"), None);
+    assert_eq!(database(&volumes).state, DatabaseUpgradeState::RolledBack);
+}
+
+#[tokio::test]
+async fn a_release_that_fails_after_the_move_gets_the_previous_version_back() {
+    let volumes = Volumes::new();
+    let (dirs, host) = postgres_17_to_19(&volumes);
+    host.state().check_fails = true;
+
+    dirs.refresh(&volumes, &host).await.unwrap_err();
+    assert_eq!(dirs.compose(), "docker-compose.yml: plain\n");
+    let calls = host.state().calls.clone();
+    assert_eq!(
+        calls[calls.len() - 6..],
+        [
+            "stop",
+            "remove postgres",
+            "remove volume",
+            "start postgres",
+            "login",
+            "apply"
+        ]
+    );
+    assert_eq!(host.state().pg, Some(pg(17, "mf_pgdata")));
+    assert_eq!(rows(&host, "mf_pgdata-19"), None);
+    let database = database(&volumes);
+    assert_eq!(database.state, DatabaseUpgradeState::RolledBack);
+    assert_eq!(
+        database.error.as_deref(),
+        Some("VictoriaMetrics does not answer")
+    );
+}
+
+#[tokio::test]
+async fn moves_that_could_lose_or_hide_data_are_refused_before_anything_stops() {
+    for (case, why) in [
+        ("same volume", "needs a volume of its own"),
+        ("volume exists", "exists already"),
+        ("no space", "not enough free disk space"),
+    ] {
+        let volumes = Volumes::new();
+        let (dirs, host) = postgres_17_to_19(&volumes);
+        match case {
+            "same volume" => host.state().pg_of_release = Some(pg(19, "mf_pgdata")),
+            "volume exists" => {
+                host.state()
+                    .volumes
+                    .insert("mf_pgdata-19".into(), Rows::new());
+            }
+            _ => host.state().space = (1_500_000_000, 1_000_000_000),
+        }
+        let error = dirs.refresh(&volumes, &host).await.unwrap_err();
+        assert!(error.contains(why), "{case}: {error}");
+        assert_eq!(dirs.compose(), "docker-compose.yml: plain\n", "{case}");
+        assert_eq!(
+            host.state().calls,
+            ["apply"],
+            "{case}: the previous files only"
+        );
+        assert_eq!(host.state().pg, Some(pg(17, "mf_pgdata")), "{case}");
+        let database = database(&volumes);
+        assert_eq!(database.state, DatabaseUpgradeState::Failed, "{case}");
+        assert!(database.error.unwrap().contains(why), "{case}");
+        assert!(volumes.backups().is_empty(), "{case}: no backup taken");
+    }
+}
+
+#[tokio::test]
+async fn a_move_interrupted_by_a_restart_is_undone() {
+    let volumes = Volumes::new();
+    let (dirs, host) = postgres_17_to_19(&volumes);
+    let before = rows(&host, "mf_pgdata").unwrap();
+    host.state().restore_hangs = true;
+    // The updater dies while PostgreSQL 19 loads the dump.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), dirs.refresh(&volumes, &host))
+            .await
+            .is_err()
+    );
+    assert!(compose_file::pending(&volumes.state));
+    assert_eq!(host.state().pg, Some(pg(19, "mf_pgdata-19")));
+    assert_eq!(database(&volumes).state, DatabaseUpgradeState::Running);
+
+    host.state().restore_hangs = false;
+    host.state().calls.clear();
+    let error = dirs.refresh(&volumes, &host).await.unwrap_err();
+    assert!(error.contains("restarted"), "{error}");
+    assert_eq!(dirs.compose(), "docker-compose.yml: plain\n");
+    assert_eq!(host.state().pg, Some(pg(17, "mf_pgdata")));
+    assert!(host.state().app_login);
+    assert_eq!(rows(&host, "mf_pgdata").unwrap(), before);
+    assert_eq!(rows(&host, "mf_pgdata-19"), None);
+    assert_eq!(database(&volumes).state, DatabaseUpgradeState::RolledBack);
+    assert!(!compose_file::pending(&volumes.state));
+}
+
+#[tokio::test]
+async fn install_compose_refuses_files_that_would_start_an_empty_database() {
+    let volumes = Volumes::new();
+    let (dirs, host) = postgres_17_to_19(&volumes);
+    // The release's files are in place, but PostgreSQL 17 still runs
+    // from the previous ones: applying them would start PostgreSQL 19 on
+    // an empty volume.
+    compose_file::install(dirs.bundle.path(), &dirs.deploy).unwrap();
+    let error = dirs.refresh_as(&volumes, &host, true).await.unwrap_err();
+    assert!(error.contains("without the data"), "{error}");
+    assert!(host.state().calls.is_empty());
+
+    // Once they run, it has nothing to do.
+    host.state().pg = Some(pg(19, "mf_pgdata-19"));
+    host.state()
+        .volumes
+        .insert("mf_pgdata-19".into(), Rows::new());
+    dirs.refresh_as(&volumes, &host, true).await.unwrap();
+    assert!(host.state().calls.is_empty());
+}
+
+#[tokio::test]
+async fn install_compose_moves_the_database_whatever_the_last_update() {
+    let volumes = Volumes::new();
+    let (dirs, host) = postgres_17_to_19(&volumes);
+    last_update(&volumes, COMMAND_LINE);
+    dirs.refresh_as(&volumes, &host, true).await.unwrap();
+    assert_eq!(dirs.compose(), "docker-compose.yml: tls\n");
+    assert_eq!(host.state().pg, Some(pg(19, "mf_pgdata-19")));
+    assert_eq!(database(&volumes).state, DatabaseUpgradeState::Succeeded);
+}
+
+#[tokio::test]
+async fn the_previous_data_goes_after_seven_days_and_a_backup_of_the_new_one() {
+    let volumes = Volumes::new();
+    let (dirs, host) = postgres_17_to_19(&volumes);
+    dirs.refresh(&volumes, &host).await.unwrap();
+    let source = source::Dir {
+        dir: dirs.bundle.path().to_owned(),
+        keys: vec![],
+    };
+    let mut updater = volumes.updater(&host, &source);
+
+    // Too early: kept, whatever the backups.
+    updater.remove_previous_database().await;
+    assert!(rows(&host, "mf_pgdata").is_some());
+
+    // A week later, but no backup of PostgreSQL 19 succeeded yet.
+    let week_ago = Timestamp::now() - SignedDuration::from_hours(7 * 24 + 1);
+    {
+        let database = updater.reporter.status.database.as_mut().unwrap();
+        database.finished_at = Some(week_ago);
+        database.previous_kept_until = Some(week_ago + SignedDuration::from_hours(7 * 24));
+    }
+    updater.reporter.status.backups.last_success_at =
+        Some(week_ago - SignedDuration::from_hours(1));
+    updater.remove_previous_database().await;
+    assert!(rows(&host, "mf_pgdata").is_some());
+
+    updater.reporter.status.backups.last_success_at = Some(Timestamp::now());
+    updater.remove_previous_database().await;
+    assert_eq!(rows(&host, "mf_pgdata"), None);
+    assert!(rows(&host, "mf_pgdata-19").is_some());
+    let database = database(&volumes);
+    assert_eq!(database.previous_volume, None);
+    assert_eq!(database.previous_kept_until, None);
+    assert_eq!(database.state, DatabaseUpgradeState::Succeeded);
+}
+
+/// A record of a move whose previous compose files are gone cannot be
+/// undone: removing its volume could remove the data that runs.
+#[tokio::test]
+async fn a_record_left_without_the_previous_files_changes_nothing() {
+    let volumes = Volumes::new();
+    let (dirs, host) = postgres_17_to_19(&volumes);
+    host.state().pg = Some(pg(19, "mf_pgdata-19"));
+    host.state().volumes.insert(
+        "mf_pgdata-19".into(),
+        [("public.sites".to_owned(), 3)].into(),
+    );
+    std::fs::write(
+        volumes.state.join("database-move.json"),
+        r#"{"from": 17, "to": 19, "previous": {"volume": "mf_pgdata"}, "new": {"volume": "mf_pgdata-19"},
+            "switched": true, "confirmed": false}"#,
+    )
+    .unwrap();
+    dirs.refresh(&volumes, &host).await.unwrap();
+    assert!(host.state().calls.is_empty());
+    assert!(rows(&host, "mf_pgdata-19").is_some());
+    assert!(!volumes.state.join("database-move.json").exists());
 }

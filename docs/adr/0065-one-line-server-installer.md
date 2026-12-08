@@ -1,7 +1,7 @@
 # ADR-0065: One-line server installer
 
 Date: 2026-10-31
-Status: accepted; amended by ADR-0127 (OpenSSL 3 required)
+Status: accepted; amended by ADR-0127 (OpenSSL 3 required) and ADR-0196 (compose files through the updater)
 
 ## Context
 

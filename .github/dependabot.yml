@@ -63,6 +63,11 @@ updates:
         update-types: [minor, patch]
   # Both compose files in deploy/. Dependabot reads the default of
   # ${SERVER_IMAGE:-monitorflow-server:local} as an image; ours are built here.
+  # New major versions of postgres come as pull requests too: the updater
+  # moves the data of any major version to the next, and CI's update test
+  # moves real data from PostgreSQL 17 to the version of the pull request.
+  # Such a pull request fails the updater's tests until its volume is
+  # renamed after the new version (ADR-0196).
   - package-ecosystem: docker-compose
     directory: /deploy
     schedule:
