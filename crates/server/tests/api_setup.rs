@@ -11,12 +11,10 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-const PASSWORD: &str = "correct horse battery";
-
 #[macro_use]
 mod shared;
 
-use shared::router as app;
+use shared::{password, router as app};
 
 async fn call(pool: &PgPool, request: Request<Body>) -> (StatusCode, Option<String>, Value) {
     let response = app(pool).oneshot(request).await.unwrap();
@@ -78,7 +76,7 @@ db_tests! {
         assert!(pending(&pool).await);
         let token = issue(&pool).await;
 
-        let (status, cookie, body) = complete(&pool, &token, "admin", PASSWORD).await;
+        let (status, cookie, body) = complete(&pool, &token, "admin", password()).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["username"], "admin");
         assert_eq!(
@@ -110,7 +108,7 @@ db_tests! {
         );
 
         // Single use: the same link now says setup is done.
-        let (status, _, _) = complete(&pool, &token, "eve", PASSWORD).await;
+        let (status, _, _) = complete(&pool, &token, "eve", password()).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert!(setup::issue(&pool).await.unwrap().is_none());
     }
@@ -120,7 +118,7 @@ db_tests! {
         let old = issue(&pool).await;
         let token = issue(&pool).await;
         for bad in [old.as_str(), "not a token", &"0".repeat(64)] {
-            let (status, _, body) = complete(&pool, bad, "admin", PASSWORD).await;
+            let (status, _, body) = complete(&pool, bad, "admin", password()).await;
             assert_eq!(status, StatusCode::GONE, "{bad}");
             assert!(body["error"].as_str().unwrap().contains("setup-link"), "{body}");
         }
@@ -128,14 +126,14 @@ db_tests! {
         let (status, _, body) = complete(&pool, &token, "admin", "short").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(body["error"].as_str().unwrap().contains("12"), "{body}");
-        let (status, _, _) = complete(&pool, &token, "a b", PASSWORD).await;
+        let (status, _, _) = complete(&pool, &token, "a b", password()).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
 
         sqlx::query("UPDATE setup_tokens SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day'")
             .execute(&pool)
             .await
             .unwrap();
-        let (status, _, _) = complete(&pool, &token, "admin", PASSWORD).await;
+        let (status, _, _) = complete(&pool, &token, "admin", password()).await;
         assert_eq!(status, StatusCode::GONE);
         assert!(pending(&pool).await);
         let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
@@ -148,7 +146,7 @@ db_tests! {
     #[sqlx::test]
     async fn a_user_created_on_the_command_line_kills_the_link(pool: PgPool) {
         let token = issue(&pool).await;
-        users::create_user(&pool, "root", &Secret::new(PASSWORD), Role::Administrator, "cli")
+        users::create_user(&pool, "root", &Secret::new(password()), Role::Administrator, "cli")
             .await
             .unwrap();
         let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM setup_tokens")
@@ -156,7 +154,7 @@ db_tests! {
             .await
             .unwrap();
         assert_eq!(rows, 0);
-        let (status, _, _) = complete(&pool, &token, "admin", PASSWORD).await;
+        let (status, _, _) = complete(&pool, &token, "admin", password()).await;
         assert_eq!(status, StatusCode::CONFLICT);
     }
 
@@ -167,7 +165,7 @@ db_tests! {
             .await
             .unwrap();
         let token = issue(&pool).await;
-        let (status, _, _) = complete(&pool, &token, "admin", PASSWORD).await;
+        let (status, _, _) = complete(&pool, &token, "admin", password()).await;
         assert_eq!(status, StatusCode::OK);
         let sites: Vec<String> = sqlx::query_scalar("SELECT name FROM sites")
             .fetch_all(&pool)
@@ -179,7 +177,7 @@ db_tests! {
     #[sqlx::test]
     async fn setup_needs_the_csrf_header(pool: PgPool) {
         let token = issue(&pool).await;
-        let body = json!({ "token": token, "username": "admin", "password": PASSWORD });
+        let body = json!({ "token": token, "username": "admin", "password": password() });
         let request = Request::post("/api/setup")
             .header("content-type", "application/json")
             .body(Body::from(body.to_string()))

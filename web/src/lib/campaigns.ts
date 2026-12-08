@@ -654,6 +654,15 @@ export function validLinuxPackage(name: string): boolean {
   );
 }
 
+/**
+ * Whether `value` is an MSI property's value the API takes, as `valid_msi_value`: at most 256
+ * printable ASCII characters, but neither `"` (msiexec takes the value between double quotes) nor
+ * `;` (it separates properties in the form).
+ */
+export function validMsiValue(value: string): boolean {
+  return value.length <= 256 && /^[ -~]*$/.test(value) && !/[";]/.test(value);
+}
+
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/;
 
 function isCount(n: number, max: number): boolean {

@@ -14,10 +14,29 @@ macro_rules! db_tests {
     };
 }
 
+use std::sync::OnceLock;
+
 use axum::Router;
 use monitorflow_server::api::{self, v1, ApiSettings, ApiState};
 use monitorflow_server::grpc::Registry;
 use sqlx::PgPool;
+use uuid::Uuid;
+
+/// The password of the users a test binary makes: drawn at random once,
+/// so that no password is written in the tests. 32 characters, above the
+/// length rule.
+#[allow(dead_code)]
+pub fn password() -> &'static str {
+    static PASSWORD: OnceLock<String> = OnceLock::new();
+    PASSWORD.get_or_init(another_password)
+}
+
+/// A random password, different from [`password`] and from any other
+/// call: a new password, or a wrong one.
+#[allow(dead_code)]
+pub fn another_password() -> String {
+    Uuid::new_v4().simple().to_string()
+}
 
 /// The web interface's routes on `pool`, with default settings.
 #[allow(dead_code)]
