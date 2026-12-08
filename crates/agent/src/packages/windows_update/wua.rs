@@ -158,7 +158,7 @@ fn read(update: &IUpdate) -> windows::core::Result<Found> {
         let kbs = update.KBArticleIDs()?;
         let mut kb_ids = Vec::new();
         for i in 0..kbs.Count()? {
-            kb_ids.push(kbs.get_Item(i)?.to_string());
+            kb_ids.push(kbs.get_Item(i)?.display().to_string());
         }
         let identity = update.Identity()?;
         let (mut classification_id, mut classification_name) = (String::new(), String::new());
@@ -166,8 +166,8 @@ fn read(update: &IUpdate) -> windows::core::Result<Found> {
         for i in 0..categories.Count()? {
             let category = categories.get_Item(i)?;
             if category.Type()? == "UpdateClassification" {
-                classification_id = category.CategoryID()?.to_string();
-                classification_name = category.Name()?.to_string();
+                classification_id = category.CategoryID()?.display().to_string();
+                classification_name = category.Name()?.display().to_string();
                 break;
             }
         }
@@ -178,13 +178,13 @@ fn read(update: &IUpdate) -> windows::core::Result<Found> {
             update.InstallationBehavior()?.RebootBehavior()? != irbNeverReboots
         };
         Ok(Found {
-            title: update.Title()?.to_string(),
+            title: update.Title()?.display().to_string(),
             kb_ids,
-            update_id: identity.UpdateID()?.to_string(),
+            update_id: identity.UpdateID()?.display().to_string(),
             revision: i64::from(identity.RevisionNumber()?),
             classification_id,
             classification_name,
-            severity: update.MsrcSeverity()?.to_string(),
+            severity: update.MsrcSeverity()?.display().to_string(),
             size_bytes: bytes(update.MaxDownloadSize()?),
             installed,
             reboot_required,
