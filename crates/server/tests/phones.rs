@@ -8,7 +8,8 @@ use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
-use chrono::{TimeDelta, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
@@ -237,14 +238,14 @@ db_tests! {
         // The cookie and the session last 90 days now.
         let cookie = answer.set_cookie.unwrap();
         assert!(cookie.contains(&format!("Max-Age={}", 90 * 86_400)), "{cookie}");
-        let expires: chrono::DateTime<Utc> = sqlx::query_scalar(
+        let expires: Timestamp = sqlx::query_scalar(
             "SELECT expires_at FROM sessions WHERE phone_id = $1::uuid",
         )
         .bind(&phone)
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert!(expires > Utc::now() + TimeDelta::days(89));
+        assert!(expires > Timestamp::now() + SignedDuration::from_hours(89 * 24));
         // Adding again from the same session renames it, nothing more.
         let again = call(&pool, "POST", PHONES, Some(&alice), Some(json!({"name": "Mine"}))).await;
         assert_eq!(again.body["id"].as_str(), Some(phone.as_str()));
@@ -349,15 +350,15 @@ db_tests! {
         let browser = Browser::new();
         subscribe(&pool, phone, &browser, &service.endpoint).await;
         // Alice has no email nor chat: her phone is how she is reached.
-        let since = Utc::now() - TimeDelta::hours(12);
+        let since = Timestamp::now() - SignedDuration::from_hours(12);
         let schedule: Uuid = sqlx::query_scalar(
             "INSERT INTO on_call_schedules (name, customer_id, time_zone, rotation, handoff_time,
                                             anchor_date)
              VALUES ('Ops', $1, 'UTC', 'daily', $2, $3) RETURNING id",
         )
         .bind(customer)
-        .bind(since.time())
-        .bind(since.date_naive())
+        .bind(monitorflow_common::time::Time::from(since.utc().time()))
+        .bind(monitorflow_common::time::Date::from(since.utc_date()))
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -406,7 +407,7 @@ db_tests! {
         assert_eq!(notice["path"], format!("/mobile/incident/?id={incident}"));
         assert!(notice["body"].as_str().unwrap().contains("web-1"), "{notice}");
         assert!(!notice.to_string().contains("token"), "no acknowledge link: {notice}");
-        let sent: Option<chrono::DateTime<Utc>> = sqlx::query_scalar("SELECT push_sent_at FROM phones WHERE id = $1")
+        let sent: Option<Timestamp> = sqlx::query_scalar("SELECT push_sent_at FROM phones WHERE id = $1")
             .bind(phone)
             .fetch_one(&pool)
             .await

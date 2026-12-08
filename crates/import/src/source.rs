@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 
 use crate::http::Guard;
@@ -95,7 +95,7 @@ pub struct SourceInfo {
 #[derive(Debug, Clone)]
 pub struct Context {
     /// Now, for the next window of a recurring maintenance.
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
     /// Timeout of each request of a connection.
     pub timeout: Duration,
     /// What a connection may reach; `None` for any address.
@@ -103,7 +103,7 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn new(now: DateTime<Utc>) -> Self {
+    pub fn new(now: Timestamp) -> Self {
         Self {
             now,
             timeout: Duration::from_secs(30),

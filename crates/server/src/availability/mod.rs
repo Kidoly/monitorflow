@@ -18,7 +18,8 @@ pub mod spans;
 pub mod uptime;
 pub mod words;
 
-use chrono::{DateTime, Utc};
+use jiff::tz::TimeZone;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 pub use spans::{Span, Spans};
@@ -30,8 +31,8 @@ pub async fn for_customer(
     db: &mut sqlx::PgConnection,
     customer: Option<uuid::Uuid>,
     period: Span,
-    now: DateTime<Utc>,
-    zone: Option<chrono_tz::Tz>,
+    now: Timestamp,
+    zone: Option<TimeZone>,
 ) -> Result<(report::Report, Option<uptime::Uptime>), sqlx::Error> {
     let (reach, name) = match customer {
         None => (
@@ -66,7 +67,7 @@ pub async fn for_customer(
     report.customer_id = customer;
     report.customer_name = name;
     let uptime = match zone {
-        Some(zone) => Some(uptime_at_end(db, &reach, period, zone, now).await?),
+        Some(zone) => Some(uptime_at_end(db, &reach, period, &zone, now).await?),
         None => None,
     };
     Ok((report, uptime))
@@ -78,8 +79,8 @@ pub async fn uptime_at_end(
     db: &mut sqlx::PgConnection,
     reach: &data::Reach,
     period: Span,
-    zone: chrono_tz::Tz,
-    now: DateTime<Utc>,
+    zone: &TimeZone,
+    now: Timestamp,
 ) -> Result<uptime::Uptime, sqlx::Error> {
     let at = period.1.min(now);
     let data = data::load(db, reach, uptime::period(at), now).await?;
@@ -107,15 +108,15 @@ impl<C> Source<C> {
 /// One unbroken stretch of down time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outage<C> {
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
+    pub start: Timestamp,
+    pub end: Timestamp,
     /// What was down during it, the earliest first.
     pub causes: Vec<C>,
 }
 
 impl<C> Outage<C> {
     pub fn seconds(&self) -> f64 {
-        (self.end - self.start).num_milliseconds() as f64 / 1000.0
+        (self.end - self.start).as_millis() as f64 / 1000.0
     }
 }
 
@@ -182,7 +183,7 @@ pub fn measure<C: Clone>(
         unobserved,
     };
     let outages = outages(&down, |span| {
-        let mut causes: Vec<(DateTime<Utc>, C)> = sources
+        let mut causes: Vec<(Timestamp, C)> = sources
             .iter()
             .zip(&counted_spans)
             .filter_map(|(source, counted)| {
@@ -245,7 +246,7 @@ pub fn combine(period: Span, rule: Rule, members: &[Timeline], gaps: &Spans) -> 
         Rule::All => total,
         Rule::AtLeast(n) => usize::try_from(n).unwrap_or(usize::MAX).min(total),
     };
-    let mut cuts: Vec<DateTime<Utc>> = vec![period.0, period.1];
+    let mut cuts: Vec<Timestamp> = vec![period.0, period.1];
     for member in members {
         for spans in [&member.down, &member.maintenance] {
             for &(a, b) in spans.spans() {
@@ -257,7 +258,7 @@ pub fn combine(period: Span, rule: Rule, members: &[Timeline], gaps: &Spans) -> 
     cuts.sort_unstable();
     cuts.dedup();
     let within =
-        |spans: &Spans, at: DateTime<Utc>| spans.spans().iter().any(|&(a, b)| a <= at && at < b);
+        |spans: &Spans, at: Timestamp| spans.spans().iter().any(|&(a, b)| a <= at && at < b);
     let (mut down, mut maintenance) = (Vec::new(), Vec::new());
     for pair in cuts.windows(2) {
         let (start, end) = (pair[0], pair[1]);

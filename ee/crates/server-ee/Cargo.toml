@@ -9,12 +9,12 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-monitorflow-common.workspace = true
+monitorflow-common = { workspace = true, features = ["sqlx"] }
 base64.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx = { workspace = true, features = ["postgres", "uuid", "chrono", "derive"] }
+sqlx = { workspace = true, features = ["postgres", "uuid", "derive"] }
 thiserror.workspace = true
 uuid.workspace = true
 

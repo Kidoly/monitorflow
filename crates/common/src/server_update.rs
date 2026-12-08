@@ -9,7 +9,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::release::{self, PublicKey, Release, ReleaseError, Version};
@@ -291,7 +291,7 @@ pub struct Request {
     pub version: String,
     /// The user who asked, shown in the status.
     pub requested_by: String,
-    pub requested_at: DateTime<Utc>,
+    pub requested_at: Timestamp,
 }
 
 impl Request {
@@ -324,7 +324,7 @@ pub struct Status {
     /// The updater's own version.
     pub updater_version: String,
     /// Rewritten every [`HEARTBEAT`] while the updater runs.
-    pub heartbeat_at: DateTime<Utc>,
+    pub heartbeat_at: Timestamp,
     /// The server running now, when the updater could ask it.
     pub running: Option<Running>,
     /// The last update, running or finished.
@@ -374,9 +374,9 @@ pub struct UpdateRun {
     /// Whether the new server applied migrations: a rollback then needs the
     /// backup restored.
     pub migrated: bool,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// `null` while running.
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
 }
 
 /// Where an update stands; the last three are final.
@@ -410,7 +410,7 @@ impl UpdateState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema), schema(as = UpdateStep))]
 pub struct Step {
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub message: String,
 }
 
@@ -441,7 +441,7 @@ pub struct Milestone {
     pub kind: MilestoneKind,
     /// `null` while not reached, and for good once the update ended
     /// without it.
-    pub done_at: Option<DateTime<Utc>>,
+    pub done_at: Option<Timestamp>,
 }
 
 impl MilestoneKind {

@@ -17,7 +17,8 @@ pub(crate) use render::block;
 
 use std::time::Duration as StdDuration;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -29,18 +30,18 @@ use crate::vm_query::VmQuery;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Limits {
     /// How far back the breached series is read.
-    pub history_window: Duration,
+    pub history_window: SignedDuration,
     /// Most points per series; the step is the window over this.
     pub history_points: usize,
     /// Most series of the breached metric (one, unless labels split it).
     pub history_series: usize,
-    pub log_window: Duration,
+    pub log_window: SignedDuration,
     /// The newest lines kept.
     pub log_lines: usize,
     /// Longest log line, in bytes.
     pub log_line_bytes: usize,
     /// How far back commands and campaigns are read.
-    pub changes_window: Duration,
+    pub changes_window: SignedDuration,
     pub commands: usize,
     /// The end of each command's stdout and stderr kept, in bytes.
     pub output_bytes: usize,
@@ -58,13 +59,13 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            history_window: Duration::hours(6),
+            history_window: SignedDuration::from_hours(6),
             history_points: 72,
             history_series: 4,
-            log_window: Duration::hours(24),
+            log_window: SignedDuration::from_hours(24),
             log_lines: 40,
             log_line_bytes: 400,
-            changes_window: Duration::days(14),
+            changes_window: SignedDuration::from_hours(14 * 24),
             commands: 10,
             output_bytes: 2048,
             text_bytes: 512,
@@ -95,7 +96,7 @@ pub struct Trigger {
     /// `''` for a series without an instance.
     pub instance: String,
     pub severity: Severity,
-    pub opened_at: DateTime<Utc>,
+    pub opened_at: Timestamp,
     pub value: f64,
     pub peak: f64,
     /// The threshold when the incident opened, `Rule::snapshot`.
@@ -110,7 +111,7 @@ impl Trigger {
             String,
             String,
             String,
-            DateTime<Utc>,
+            Timestamp,
             f64,
             f64,
             serde_json::Value,
@@ -183,7 +184,7 @@ pub struct Incident {
     pub metric: String,
     pub instance: Redacted,
     pub severity: Severity,
-    pub opened_at: DateTime<Utc>,
+    pub opened_at: Timestamp,
     pub value: f64,
     pub peak: f64,
     /// The threshold snapshot as JSON.
@@ -200,10 +201,10 @@ pub struct Inventory {
     pub os_family: String,
     pub os_version: Option<Redacted>,
     pub agent_version: Option<Redacted>,
-    pub last_seen_at: Option<DateTime<Utc>>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub last_seen_at: Option<Timestamp>,
+    pub revoked_at: Option<Timestamp>,
     pub reboot_required: Option<bool>,
-    pub packages_reported_at: Option<DateTime<Utc>>,
+    pub packages_reported_at: Option<Timestamp>,
     pub package_count: i64,
     /// Upgradable packages by name, at most [`Limits::packages`].
     pub upgradable: Vec<Package>,
@@ -241,8 +242,8 @@ pub struct Series {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Logs {
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
+    pub start: Timestamp,
+    pub end: Timestamp,
     /// Oldest first.
     pub lines: Vec<LogLine>,
     /// More lines matched than [`Limits::log_lines`]; the oldest were left
@@ -254,14 +255,14 @@ pub struct Logs {
 pub struct LogLine {
     pub peer: Option<String>,
     pub site: Option<String>,
-    pub time: DateTime<Utc>,
+    pub time: Timestamp,
     /// The message, then the other fields as `key=value`.
     pub text: Redacted,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Changes {
-    pub since: DateTime<Utc>,
+    pub since: Timestamp,
     /// Newest first.
     pub commands: Vec<CommandEntry>,
     pub commands_omitted: usize,
@@ -277,8 +278,8 @@ pub struct CommandEntry {
     pub server_id: Uuid,
     pub kind: String,
     pub state: String,
-    pub issued_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub issued_at: Timestamp,
+    pub finished_at: Option<Timestamp>,
     pub exit_code: Option<i32>,
     pub campaign_id: Option<Uuid>,
     pub parameters: Redacted,
@@ -297,9 +298,9 @@ pub struct CampaignEntry {
     pub packages: Redacted,
     pub security_only: bool,
     pub allow_reboot: bool,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
     pub error: Option<Redacted>,
 }
 
@@ -308,7 +309,7 @@ pub struct CampaignEntry {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Context {
     pub owner: Owner,
-    pub gathered_at: DateTime<Utc>,
+    pub gathered_at: Timestamp,
     pub limits: Limits,
     pub incident: Incident,
     pub inventory: Inventory,
@@ -326,7 +327,7 @@ pub async fn gather(
     backends: &Backends,
     trigger: &Trigger,
     limits: &Limits,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Context, ContextError> {
     let pool = &backends.pool;
     let server = tokio::time::timeout(
@@ -516,8 +517,8 @@ fn build_logs(
     r: &mut Redactor,
     limits: &Limits,
     mut raw: Vec<sources::RawLog>,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
+    start: Timestamp,
+    end: Timestamp,
 ) -> Logs {
     // The newest `log_lines`; one more was asked to see if any is left.
     let truncated = raw.len() > limits.log_lines;
@@ -552,7 +553,7 @@ fn build_changes(
     limits: &Limits,
     commands: Vec<sources::CommandRow>,
     campaigns: Vec<sources::CampaignRow>,
-    since: DateTime<Utc>,
+    since: Timestamp,
 ) -> Changes {
     let commands_omitted = omitted(commands.first().map(|c| c.total), commands.len());
     let campaigns_omitted = omitted(campaigns.first().map(|c| c.total), campaigns.len());

@@ -12,7 +12,7 @@ use axum::extract::{Path, Query, State};
 use axum::Json;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -164,15 +164,15 @@ pub struct ServerView {
     /// Version reported by the live stream, else the one last stored.
     pub agent_version: Option<String>,
     /// When it joined.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// When it was removed; `null` while it is in the fleet.
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<Timestamp>,
     pub status: Status,
     /// Start of the current stream, when online.
-    pub connected_at: Option<DateTime<Utc>>,
+    pub connected_at: Option<Timestamp>,
     /// Last message received: from the live stream when online, else the
     /// last time recorded in the database.
-    pub last_heartbeat: Option<DateTime<Utc>>,
+    pub last_heartbeat: Option<Timestamp>,
     /// Peer ID of the relay carrying the live stream, if any.
     pub via_relay: Option<String>,
     /// Threshold and offline incidents currently open on this server.
@@ -185,7 +185,7 @@ pub struct ServerView {
     /// The site's own setting.
     pub site_offline_alerts: bool,
     /// While a silence covers it, when the last one ends (ADR-0079).
-    pub silenced_until: Option<DateTime<Utc>>,
+    pub silenced_until: Option<Timestamp>,
     /// That silence: who made it and why (ADR-0130); `null` without one.
     pub silence: Option<SilenceNote>,
     /// The latest acknowledgement of its open incidents (ADR-0130);
@@ -193,7 +193,7 @@ pub struct ServerView {
     pub acknowledgement: Option<AcknowledgementNote>,
     /// Latest expiry among the agent's unrevoked certificates; `null` when
     /// it has none. Past dates mean every certificate has expired.
-    pub cert_not_after: Option<DateTime<Utc>>,
+    pub cert_not_after: Option<Timestamp>,
     /// Made by an import and waiting for its agent, which takes it over
     /// by enrolling with `peer_id` (ADR-0146).
     pub awaiting_agent: bool,
@@ -227,13 +227,13 @@ pub struct CertificateView {
     /// Lowercase hexadecimal without leading zeros.
     pub serial: String,
     /// Start of validity.
-    pub not_before: DateTime<Utc>,
+    pub not_before: Timestamp,
     /// Expiry.
-    pub not_after: DateTime<Utc>,
-    pub issued_at: DateTime<Utc>,
+    pub not_after: Timestamp,
+    pub issued_at: Timestamp,
     pub revoked: bool,
     /// `null` unless revoked.
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<Timestamp>,
     /// `unspecified`, `key_compromise`, `affiliation_changed`,
     /// `superseded` or `cessation_of_operation`; `null` unless revoked.
     pub revocation_reason: Option<String>,
@@ -242,10 +242,10 @@ pub struct CertificateView {
 #[derive(sqlx::FromRow)]
 struct CertificateRow {
     serial: Vec<u8>,
-    not_before: DateTime<Utc>,
-    not_after: DateTime<Utc>,
-    issued_at: DateTime<Utc>,
-    revoked_at: Option<DateTime<Utc>>,
+    not_before: Timestamp,
+    not_after: Timestamp,
+    issued_at: Timestamp,
+    revoked_at: Option<Timestamp>,
     revocation_reason: Option<String>,
 }
 
@@ -324,7 +324,7 @@ const SELECT_SERVERS: &str = concat!(
 pub struct SilenceNote {
     /// Who made the silence; `null` once the account is removed.
     pub by: Option<String>,
-    pub until: DateTime<Utc>,
+    pub until: Timestamp,
     pub reason: String,
     /// An occurrence of a maintenance window (ADR-0151): "In maintenance
     /// until 04:00".
@@ -336,7 +336,7 @@ pub struct SilenceNote {
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct AcknowledgementNote {
     pub by: String,
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// `null` from a notification link or a script that sent none.
     pub note: Option<String>,
 }
@@ -512,12 +512,12 @@ struct Row {
     package_updates: bool,
     command_kinds: Option<sqlx::types::Json<BTreeMap<String, String>>>,
     agent_version: Option<String>,
-    created_at: DateTime<Utc>,
-    last_seen_at: Option<DateTime<Utc>>,
-    revoked_at: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    last_seen_at: Option<Timestamp>,
+    revoked_at: Option<Timestamp>,
     offline_alerts: bool,
     site_offline_alerts: bool,
-    silenced_until: Option<DateTime<Utc>>,
+    silenced_until: Option<Timestamp>,
     open_incidents: i64,
     unacknowledged: i64,
     unacknowledged_critical: i64,
@@ -525,9 +525,9 @@ struct Row {
     silence_by: Option<String>,
     silence_window: bool,
     acknowledged_by: Option<String>,
-    acknowledged_at: Option<DateTime<Utc>>,
+    acknowledged_at: Option<Timestamp>,
     acknowledged_note: Option<String>,
-    cert_not_after: Option<DateTime<Utc>>,
+    cert_not_after: Option<Timestamp>,
     awaiting_agent: bool,
     kind: String,
     address: Option<String>,

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{validate_id, EnrollmentToken, Fingerprint, PeerRole, SECRET_LEN};
 use ring::rand::{SecureRandom, SystemRandom};
 use sqlx::PgPool;
@@ -123,7 +123,7 @@ impl TokenRequest {
 pub struct CreatedToken {
     pub id: Uuid,
     pub token: EnrollmentToken,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 /// A new token with a random secret, pinned to the CA `ca_fingerprint`.
@@ -241,7 +241,7 @@ async fn store(
         ),
         None => None,
     };
-    let (id, expires_at): (Uuid, DateTime<Utc>) = sqlx::query_as(
+    let (id, expires_at): (Uuid, Timestamp) = sqlx::query_as(
         "INSERT INTO enrollment_tokens (token_hash, role, peer_id, site_id, created_by, expires_at,
                                         server_names, parent_relay_id)
          VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6), $7, $8)

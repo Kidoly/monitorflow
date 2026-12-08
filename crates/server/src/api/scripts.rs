@@ -14,7 +14,8 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::types::Json as SqlJson;
@@ -39,7 +40,7 @@ use crate::scripts::{
 /// Most runs of one listing.
 pub const MAX_RUNS: i64 = 200;
 /// Furthest a run is scheduled ahead.
-const MAX_AHEAD: chrono::Duration = chrono::Duration::days(366);
+const MAX_AHEAD: SignedDuration = SignedDuration::from_hours(366 * 24);
 
 /// Query string of `GET /api/remediation/scripts`.
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
@@ -71,10 +72,10 @@ pub struct ScriptView {
     /// The current version.
     pub version: i32,
     pub parameters: Vec<Parameter>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
     /// Set once deleted; its runs stay.
-    pub deleted_at: Option<DateTime<Utc>>,
+    pub deleted_at: Option<Timestamp>,
     /// Whether the caller may change and delete it. A UX hint: the
     /// routes check again.
     pub can_manage: bool,
@@ -97,7 +98,7 @@ pub struct VersionView {
     pub note: String,
     pub created_by: Option<Uuid>,
     pub created_by_name: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// A script with its text and every version, newest first.
@@ -161,7 +162,7 @@ pub struct RunRequest {
     pub version: Option<i32>,
     /// When to run it, at most a year ahead; now when absent or past.
     #[serde(default)]
-    pub scheduled_at: Option<DateTime<Utc>>,
+    pub scheduled_at: Option<Timestamp>,
 }
 
 /// How a run's servers are doing.
@@ -201,15 +202,15 @@ pub struct RunView {
     /// The rule that gave the tier: `{"source": "builtin" | "configured", "id"}`.
     pub rule: Value,
     pub reason: String,
-    pub scheduled_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
+    pub scheduled_at: Timestamp,
+    pub created_at: Timestamp,
     /// Set while it waits for approval.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     pub decided_by: Option<Uuid>,
     pub decided_by_name: Option<String>,
-    pub decided_at: Option<DateTime<Utc>>,
+    pub decided_at: Option<Timestamp>,
     pub decision_reason: Option<String>,
-    pub dispatched_at: Option<DateTime<Utc>>,
+    pub dispatched_at: Option<Timestamp>,
     pub counts: Counts,
     /// UX hints; the routes check again.
     pub can_approve: bool,
@@ -240,8 +241,8 @@ pub struct RunServer {
     pub stdout: Option<String>,
     pub stderr: Option<String>,
     pub error: Option<String>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
 }
 
 /// A run with the text it runs and each server's output.
@@ -690,7 +691,7 @@ pub async fn start(
         .await?
         .ok_or_else(|| ApiError::Invalid(format!("The script has no version {version_number}.")))?;
     let values = values(&version.parameters.0, &request.parameters).map_err(ApiError::Invalid)?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let scheduled_at = request.scheduled_at.unwrap_or(now).max(now);
     if scheduled_at > now + MAX_AHEAD {
         return Err(ApiError::Invalid(
@@ -777,13 +778,13 @@ struct RunRow {
     tier: String,
     rule: Value,
     reason: String,
-    scheduled_at: DateTime<Utc>,
-    created_at: DateTime<Utc>,
+    scheduled_at: Timestamp,
+    created_at: Timestamp,
     decided_by: Option<Uuid>,
     decided_by_name: Option<String>,
-    decided_at: Option<DateTime<Utc>>,
+    decided_at: Option<Timestamp>,
     decision_reason: Option<String>,
-    dispatched_at: Option<DateTime<Utc>>,
+    dispatched_at: Option<Timestamp>,
     servers: i64,
     pending: i64,
     succeeded: i64,

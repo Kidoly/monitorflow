@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::Utc;
+use jiff::SignedDuration;
 use monitorflow_common::release::{sha256, PublicKey, Version};
 use monitorflow_common::server_update::backup::{
     file_name, BackupKind, BackupState, Manifest, BACKUP_REQUEST_FILE, DATABASE, FORMAT, KEEP,
@@ -16,6 +16,7 @@ use monitorflow_common::server_update::retention::RetentionRequest;
 use monitorflow_common::server_update::{
     ImageRef, Request, Status, UpdateRun, UpdateState, REQUEST_FILE, STATUS_FILE,
 };
+use monitorflow_common::time::Timestamp;
 use monitorflow_updater::backup::Owner;
 use monitorflow_updater::compose_file;
 use monitorflow_updater::env_file::{EnvFile, Pins};
@@ -358,7 +359,7 @@ fn request(version: &str) -> Request {
         id: "r1".into(),
         version: version.into(),
         requested_by: "admin".into(),
-        requested_at: Utc::now(),
+        requested_at: Timestamp::now(),
     }
 }
 
@@ -948,7 +949,7 @@ fn crafted_backup(dir: &Path, owner: Owner, extra: Entry) -> PathBuf {
     let root = Owner { uid: 0, gid: 0 };
     let manifest = Manifest {
         format: FORMAT,
-        created_at: Utc::now(),
+        created_at: Timestamp::now(),
         kind: BackupKind::Manual,
         server_version: Some("0.2.0".into()),
         migration: 1,
@@ -1085,9 +1086,9 @@ async fn a_failed_backup_is_reported_and_retried_within_the_hour() {
         Signer::new().public(),
     );
     let mut updater = volumes.updater(&host, &source);
-    let started = Utc::now() - chrono::Duration::days(1);
+    let started = Timestamp::now() - SignedDuration::from_hours(24);
     assert!(
-        updater.next_backup(started) <= Utc::now(),
+        updater.next_backup(started) <= Timestamp::now(),
         "first one is due"
     );
 
@@ -1100,16 +1101,16 @@ async fn a_failed_backup_is_reported_and_retried_within_the_hour() {
     let last = volumes.status().backups.last.unwrap();
     assert_eq!(last.state, BackupState::Failed);
     assert!(last.error.unwrap().contains("connection refused"));
-    let retry = updater.next_backup(started) - Utc::now();
-    assert!(retry > chrono::Duration::minutes(55) && retry <= chrono::Duration::hours(1));
+    let retry = updater.next_backup(started) - Timestamp::now();
+    assert!(retry > SignedDuration::from_mins(55) && retry <= SignedDuration::from_hours(1));
 
     host.state().dump_fails = false;
     updater
         .backup(BackupKind::Daily, "d2".into(), "")
         .await
         .unwrap();
-    let next = updater.next_backup(started) - Utc::now();
-    assert!(next > chrono::Duration::hours(23), "{next}");
+    let next = updater.next_backup(started) - Timestamp::now();
+    assert!(next > SignedDuration::from_hours(23), "{next}");
     // A failed backup stops an update before anything changes.
     host.state().dump_fails = true;
     let signer = Signer::new();
@@ -1140,8 +1141,13 @@ async fn old_backups_and_dumps_are_pruned_but_a_needed_one_is_kept() {
     );
     let legacy = "monitorflow-0.1.0-to-0.2.0-20260101T000000Z.dump";
     // One clock reading: names have seconds, and the test may cross one.
-    let now = Utc::now();
-    let old = |days: i64| file_name(now - chrono::Duration::days(days), BackupKind::Daily);
+    let now = Timestamp::now();
+    let old = |days: i64| {
+        file_name(
+            now - SignedDuration::from_hours(days * 24),
+            BackupKind::Daily,
+        )
+    };
     std::fs::write(volumes.backups.join(legacy), "PGDMP").unwrap();
     std::fs::File::options()
         .write(true)
@@ -1166,8 +1172,8 @@ async fn old_backups_and_dumps_are_pruned_but_a_needed_one_is_kept() {
         error: None,
         backup: Some(needed.clone()),
         migrated: true,
-        started_at: Utc::now(),
-        finished_at: Some(Utc::now()),
+        started_at: Timestamp::now(),
+        finished_at: Some(Timestamp::now()),
     });
     let new = updater
         .backup(BackupKind::Manual, "m".into(), "admin")
@@ -1227,7 +1233,7 @@ fn an_interrupted_backup_is_marked_failed_on_restart() {
             error: None,
             warning: None,
             file: None,
-            started_at: Utc::now(),
+            started_at: Timestamp::now(),
             finished_at: None,
         });
     std::fs::create_dir(volumes.backups.join(".staging-x")).unwrap();
@@ -1249,7 +1255,7 @@ async fn retention_changes_reach_the_env_file_and_failures_undo_them() {
         metrics_days,
         logs_days,
         requested_by: "alice".into(),
-        requested_at: Utc::now(),
+        requested_at: Timestamp::now(),
     };
     updater.read_retention();
     let status = |updater: &Updater<'_>| updater.reporter.status.retention.clone().unwrap();
@@ -1322,7 +1328,7 @@ impl ComposeDirs {
 fn last_update(volumes: &Volumes, requested_by: &str) {
     let status = Status {
         updater_version: "0.1.0".into(),
-        heartbeat_at: Utc::now(),
+        heartbeat_at: Timestamp::now(),
         running: None,
         update: Some(UpdateRun {
             id: "web-1".into(),
@@ -1334,8 +1340,8 @@ fn last_update(volumes: &Volumes, requested_by: &str) {
             error: None,
             backup: None,
             migrated: false,
-            started_at: Utc::now(),
-            finished_at: Some(Utc::now()),
+            started_at: Timestamp::now(),
+            finished_at: Some(Timestamp::now()),
         }),
         backups: Default::default(),
         retention: None,

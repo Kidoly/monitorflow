@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_import::http::Guard;
 use monitorflow_import::Context;
 use reqwest::dns::Resolve;
@@ -30,7 +30,7 @@ impl Guard for PublicOnly {
 
 /// The context of a reading at `now` by someone who is a global
 /// administrator or not.
-pub fn context(now: DateTime<Utc>, global_admin: bool) -> Context {
+pub fn context(now: Timestamp, global_admin: bool) -> Context {
     let context = Context::new(now);
     if global_admin {
         context
@@ -45,12 +45,12 @@ mod tests {
 
     #[test]
     fn a_global_administrator_reaches_any_address() {
-        assert!(context(Utc::now(), true).guard.is_none());
+        assert!(context(Timestamp::now(), true).guard.is_none());
     }
 
     #[test]
     fn someone_else_reaches_public_addresses_only() {
-        let context = context(Utc::now(), false);
+        let context = context(Timestamp::now(), false);
         let guard = context.guard.unwrap();
         for refused in [
             "http://127.0.0.1:9090/",
@@ -73,7 +73,7 @@ mod tests {
 
     #[tokio::test]
     async fn names_resolve_to_public_addresses_only() {
-        let context = context(Utc::now(), false);
+        let context = context(Timestamp::now(), false);
         let resolver = context.guard.unwrap().resolver();
         let resolved = resolver.resolve("localhost".parse().unwrap()).await;
         assert!(resolved.is_err());

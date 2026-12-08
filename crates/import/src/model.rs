@@ -11,8 +11,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use jiff::civil;
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 
 use crate::notes::Note;
@@ -776,8 +777,8 @@ pub struct Silence {
     /// Only what these watch on the hosts (ADR-0151); empty: everything.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<Watch>,
-    pub starts_at: DateTime<Utc>,
-    pub ends_at: DateTime<Utc>,
+    pub starts_at: Timestamp,
+    pub ends_at: Timestamp,
     pub reason: String,
     pub origin: Origin,
     #[serde(flatten)]
@@ -812,7 +813,7 @@ pub struct Rule {
     /// A bit per month, January first.
     pub months: u16,
     /// Local start.
-    pub start_time: NaiveTime,
+    pub start_time: civil::Time,
     /// At most a week.
     pub duration_minutes: u32,
     /// The IANA zone when the source says it; `None`: the zone chosen
@@ -820,9 +821,9 @@ pub struct Rule {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time_zone: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub starts_on: Option<NaiveDate>,
+    pub starts_on: Option<civil::Date>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ends_on: Option<NaiveDate>,
+    pub ends_on: Option<civil::Date>,
 }
 
 /// Longest window of a rule, in minutes.

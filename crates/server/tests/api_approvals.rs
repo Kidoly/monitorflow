@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
 use monitorflow_server::grpc::Registry;
@@ -280,9 +281,9 @@ db_tests! {
         assert_eq!(item["rule"]["source"], "builtin");
         assert!(item["reason"].as_str().is_some_and(|r| !r.is_empty()));
         assert_eq!((item["commands_run"].clone(), item["max_commands"].clone()), (json!(0), json!(5)));
-        let opened: chrono::DateTime<chrono::Utc> = serde_json::from_value(item["opened_at"].clone()).unwrap();
-        let deadline: chrono::DateTime<chrono::Utc> = serde_json::from_value(item["deadline"].clone()).unwrap();
-        assert_eq!((deadline - opened).num_seconds(), 3600);
+        let opened: Timestamp = serde_json::from_value(item["opened_at"].clone()).unwrap();
+        let deadline: Timestamp = serde_json::from_value(item["deadline"].clone()).unwrap();
+        assert_eq!((deadline - opened).as_secs(), 3600);
         assert_eq!((item["can_approve"].clone(), item["can_reject"].clone()), (json!(true), json!(true)));
         assert_eq!(item["snapshots"]["available"], false);
         assert_eq!(item["snapshots"]["reason"], "disabled");

@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use uuid::Uuid;
 
 use super::{CheckRef, Edge, Node, SETTLE};
@@ -29,7 +29,7 @@ use crate::notify::silence::check_covers;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Down {
     pub incident: Uuid,
-    pub since: DateTime<Utc>,
+    pub since: Timestamp,
 }
 
 /// What [`super::store`] knows of the parents.
@@ -39,7 +39,7 @@ pub struct Facts {
     pub doubt: HashSet<Node>,
     /// The last time a parent's down incident resolved, within
     /// [`super::RECENT`].
-    pub recovered: HashMap<Node, DateTime<Utc>>,
+    pub recovered: HashMap<Node, Timestamp>,
     /// Every check name the central server knows, to tell which check
     /// wrote a metric.
     pub names: Arc<Vec<String>>,
@@ -56,7 +56,7 @@ pub enum Hold {
     Doubt,
     /// Judged again from `until`.
     Settling {
-        until: DateTime<Utc>,
+        until: Timestamp,
     },
 }
 
@@ -97,7 +97,7 @@ impl Hold {
 pub struct Holds {
     held: HashMap<Node, Hold>,
     /// For each child, the last recovery of anything it is behind.
-    heard: HashMap<Node, DateTime<Utc>>,
+    heard: HashMap<Node, Timestamp>,
     /// Held checks by server, for series.
     checks: HashMap<Uuid, Vec<(CheckRef, Hold)>>,
     /// Children by parent, for what a parent hides.
@@ -107,7 +107,7 @@ pub struct Holds {
 }
 
 impl Holds {
-    pub fn new(edges: &[Edge], facts: Facts, now: DateTime<Utc>) -> Self {
+    pub fn new(edges: &[Edge], facts: Facts, now: Timestamp) -> Self {
         let mut by_child: HashMap<&Node, Vec<&Node>> = HashMap::new();
         let mut children: HashMap<Node, Vec<Node>> = HashMap::new();
         for edge in edges {
@@ -199,7 +199,7 @@ impl Holds {
 
     /// The last recovery of anything `node` is behind, within
     /// [`super::RECENT`]: the offline rule counts it as heard from.
-    pub fn heard(&self, node: &Node) -> Option<DateTime<Utc>> {
+    pub fn heard(&self, node: &Node) -> Option<Timestamp> {
         self.heard.get(node).copied()
     }
 
@@ -260,9 +260,9 @@ impl Holds {
 struct Walk<'a> {
     by_child: &'a HashMap<&'a Node, Vec<&'a Node>>,
     facts: &'a Facts,
-    now: DateTime<Utc>,
+    now: Timestamp,
     held: HashMap<Node, Option<Hold>>,
-    heard: HashMap<Node, Option<DateTime<Utc>>>,
+    heard: HashMap<Node, Option<Timestamp>>,
     /// Nodes being decided, so a loop that got in anyway ends.
     busy: HashSet<Node>,
 }
@@ -275,7 +275,7 @@ struct Frame {
     parents: usize,
     next: usize,
     best: Option<Hold>,
-    heard: Option<DateTime<Utc>>,
+    heard: Option<Timestamp>,
 }
 
 impl Walk<'_> {
@@ -389,8 +389,8 @@ impl Walk<'_> {
 mod tests {
     use super::*;
 
-    fn at(minute: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_800_000_000 + minute * 60, 0).unwrap()
+    fn at(minute: i64) -> Timestamp {
+        Timestamp::from_second(1_800_000_000 + minute * 60).unwrap()
     }
 
     fn server(n: u128) -> Node {

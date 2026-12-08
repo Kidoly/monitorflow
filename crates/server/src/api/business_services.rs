@@ -9,7 +9,7 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -103,8 +103,8 @@ pub struct ServiceView {
     pub at_least: Option<u32>,
     pub target: Option<f64>,
     pub members: Vec<MemberView>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
     /// Whether this user may change or remove it.
     pub can_change: bool,
 }
@@ -260,8 +260,8 @@ type Row = (
     String,
     Option<i32>,
     Option<f64>,
-    DateTime<Utc>,
-    DateTime<Utc>,
+    Timestamp,
+    Timestamp,
 );
 
 const SELECT: &str = "SELECT b.id, b.customer_id, c.name, b.name, b.description, b.rule,

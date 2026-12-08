@@ -28,7 +28,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::command::{
     APPLY_UPDATES, CONFIGURE_SOURCES, MAJOR_UPGRADE, REVERT_SOURCES, SELF_UPDATE, SOFTWARE,
     TAKE_SNAPSHOT,
@@ -36,6 +36,7 @@ use monitorflow_common::command::{
 use monitorflow_common::config::ServerConfig;
 use monitorflow_common::proto::v1::{RevertSources, TakeSnapshot};
 use monitorflow_common::release::Version;
+use monitorflow_common::time::Timestamp;
 use prost::Message;
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
@@ -153,7 +154,7 @@ impl Runner {
     /// One step of every active campaign, and of every campaign with
     /// sources to restore, oldest first, at `now`. Failures are logged;
     /// the campaign is retried at the next tick.
-    pub async fn tick(&self, now: DateTime<Utc>) {
+    pub async fn tick(&self, now: Timestamp) {
         if let Some(sources) = &self.sources {
             if let Err(error) = pin::write_pins(&self.pool, sources.mirrors.layout()).await {
                 tracing::warn!(%error, "cannot record the snapshots campaigns pin; will retry");
@@ -178,7 +179,7 @@ impl Runner {
     /// before the window open at `now` (ADR-0188), as "Run again" does,
     /// audited as `campaign.relaunch` by the runner. One with commands
     /// still in flight or sources to restore waits for the next tick.
-    pub async fn recur(&self, now: DateTime<Utc>) {
+    pub async fn recur(&self, now: Timestamp) {
         let due: Vec<Uuid> = match sqlx::query_scalar(
             "SELECT id FROM campaigns
              WHERE recurring AND state = 'completed' AND finished_at IS NOT NULL
@@ -260,7 +261,7 @@ impl Runner {
 
     /// One step of the campaign `id` at `now`. Restores of pinned sources
     /// are queued whatever its state, and not reported in the step.
-    pub async fn advance(&self, id: Uuid, now: DateTime<Utc>) -> Result<Step, sqlx::Error> {
+    pub async fn advance(&self, id: Uuid, now: Timestamp) -> Result<Step, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         // SQL-safe: interpolates only the constant COLUMNS.
         let row: Option<CampaignRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -389,7 +390,7 @@ impl Runner {
                 _ = interval.tick() => {}
                 _ = self.wake.notified() => {}
             }
-            self.tick(Utc::now()).await;
+            self.tick(Timestamp::now()).await;
         }
     }
 }
@@ -404,7 +405,7 @@ struct Tally {
 
 /// What a step needs besides the campaign.
 struct Context<'a> {
-    now: DateTime<Utc>,
+    now: Timestamp,
     sources: Option<&'a PinSources>,
     agents: &'a agent_releases::Sources,
     proxmox: bool,
@@ -485,9 +486,9 @@ async fn step(
 async fn window_ttl(
     conn: &mut PgConnection,
     row: &CampaignRow,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<Duration>, sqlx::Error> {
-    let (open, end): (bool, Option<DateTime<Utc>>) = sqlx::query_as(
+    let (open, end): (bool, Option<Timestamp>) = sqlx::query_as(
         "SELECT e IS NOT NULL, CASE WHEN e = 'infinity' THEN NULL ELSE e END
          FROM campaign_window_end($1, $2) e",
     )
@@ -497,7 +498,7 @@ async fn window_ttl(
     .await?;
     let mut ttl = Duration::from_secs(row.command_ttl_s.max(1) as u64);
     if let Some(end) = end {
-        let left = (end - now).to_std().unwrap_or_default();
+        let left = Duration::try_from(end - now).unwrap_or_default();
         ttl = ttl.min(left);
     }
     Ok((open && ttl >= MIN_WINDOW_LEFT).then_some(ttl))
@@ -821,11 +822,11 @@ async fn upgrading(conn: &mut PgConnection, campaign: Uuid, wave: i32) -> Result
 
 /// A server back on the new release is judged after this long, so its
 /// checks had time to run again.
-pub const SETTLE: chrono::TimeDelta = chrono::TimeDelta::minutes(5);
+pub const SETTLE: SignedDuration = SignedDuration::from_mins(5);
 /// Its checks must be back within this long of its return.
-pub const CHECKS_BACK: chrono::TimeDelta = chrono::TimeDelta::minutes(30);
+pub const CHECKS_BACK: SignedDuration = SignedDuration::from_mins(30);
 /// An upgrade not done this long after it started has failed.
-pub const UPGRADE_LIMIT: chrono::TimeDelta = chrono::TimeDelta::hours(6);
+pub const UPGRADE_LIMIT: SignedDuration = SignedDuration::from_hours(6);
 
 /// A server whose upgrade started and is not judged yet.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -833,11 +834,11 @@ pub struct Following {
     pub server_id: Uuid,
     pub command_id: Uuid,
     /// When the command ended: the upgrade started then.
-    pub started_at: Option<DateTime<Utc>>,
+    pub started_at: Option<Timestamp>,
     pub os_version: Option<String>,
     pub progress: Option<sqlx::types::Json<Progress>>,
     pub checks_before: Option<sqlx::types::Json<Vec<String>>>,
-    pub came_back_at: Option<DateTime<Utc>>,
+    pub came_back_at: Option<Timestamp>,
 }
 
 /// What [`judge`] makes of a server.
@@ -852,7 +853,7 @@ pub enum Verdict {
 
 /// Whether the server of `f` is done with its upgrade to `to`, with the
 /// checks `failing` on it now (read once it came back).
-pub fn judge(f: &Following, to: &str, failing: &[String], now: DateTime<Utc>) -> Verdict {
+pub fn judge(f: &Following, to: &str, failing: &[String], now: Timestamp) -> Verdict {
     let command = f.command_id.to_string();
     let progress = f
         .progress
@@ -904,7 +905,7 @@ pub fn judge(f: &Following, to: &str, failing: &[String], now: DateTime<Utc>) ->
 async fn follow(
     conn: &mut PgConnection,
     row: &CampaignRow,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), sqlx::Error> {
     let Some(spec) = row.major_upgrade.as_ref().map(|m| &m.0) else {
         return Ok(());
@@ -1066,7 +1067,7 @@ mod tests {
         Following {
             server_id: Uuid::nil(),
             command_id,
-            started_at: Some(Utc::now() - chrono::TimeDelta::minutes(30)),
+            started_at: Some(Timestamp::now() - SignedDuration::from_mins(30)),
             os_version: Some(os.into()),
             progress: phase.map(|phase| {
                 sqlx::types::Json(Progress {
@@ -1091,12 +1092,12 @@ mod tests {
 
     #[test]
     fn a_server_is_done_once_back_on_the_release_with_its_checks() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut f = following(Some("upgrading"), "debian 12");
         assert_eq!(judge(&f, "debian 13", &[], now), Verdict::Wait);
         f = following(Some("done"), "debian 13");
         assert_eq!(judge(&f, "debian 13", &[], now), Verdict::CameBack);
-        f.came_back_at = Some(now - chrono::TimeDelta::minutes(1));
+        f.came_back_at = Some(now - SignedDuration::from_mins(1));
         assert_eq!(
             judge(&f, "debian 13", &[], now),
             Verdict::Wait,
@@ -1117,7 +1118,7 @@ mod tests {
 
     #[test]
     fn a_failure_or_no_news_fails_the_server() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let f = following(Some("failed"), "debian 12");
         assert_eq!(
             judge(&f, "debian 13", &[], now),
@@ -1127,7 +1128,7 @@ mod tests {
         let f = following(Some("done"), "debian 12");
         assert_eq!(judge(&f, "debian 13", &[], now), Verdict::Wait);
         let mut late = following(None, "debian 12");
-        late.started_at = Some(now - UPGRADE_LIMIT - chrono::TimeDelta::minutes(1));
+        late.started_at = Some(now - UPGRADE_LIMIT - SignedDuration::from_mins(1));
         assert!(matches!(
             judge(&late, "debian 13", &[], now),
             Verdict::Fail(_)

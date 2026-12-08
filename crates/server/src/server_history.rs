@@ -2,8 +2,8 @@
 //! kept in `server_updates` by the ID of its request, copied from the
 //! updater's status file whenever the server reads it.
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::server_update::{UpdateRun, UpdateState};
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use sqlx::PgPool;
 
@@ -103,9 +103,9 @@ pub struct Entry {
     /// The user name of who asked; `null` when the updater started it
     /// (from the command line) or it is not known.
     pub requested_by: Option<String>,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// `null` while running, and when the end was not recorded.
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
     pub result: Outcome,
     /// Why it failed or rolled back, in the updater's words.
     pub error: Option<String>,
@@ -122,8 +122,8 @@ struct Row {
     requested_by: Option<String>,
     state: String,
     error: Option<String>,
-    started_at: DateTime<Utc>,
-    finished_at: Option<DateTime<Utc>>,
+    started_at: Timestamp,
+    finished_at: Option<Timestamp>,
 }
 
 /// The `limit` newest updates. `busy` is the request in progress, if any:
@@ -194,7 +194,7 @@ mod tests {
             requested_by: Some("admin".into()),
             state: state.into(),
             error: None,
-            started_at: Utc::now(),
+            started_at: Timestamp::now(),
             finished_at: None,
         }
     }

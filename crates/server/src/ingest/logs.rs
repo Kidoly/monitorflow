@@ -4,7 +4,7 @@
 //! Records hold identifiers and short messages only. Never put a
 //! certificate, token, payload or credential-bearing URL in one.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use monitorflow_common::time::Timestamp;
 use serde_json::{Map, Value};
 
 use super::http;
@@ -17,7 +17,7 @@ pub const STREAM_FIELDS: &str = "peer,site";
 /// One log line.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LogRecord {
-    pub time: DateTime<Utc>,
+    pub time: Timestamp,
     pub msg: String,
     /// Extra fields; empty values are left out.
     pub fields: Vec<(&'static str, String)>,
@@ -26,7 +26,7 @@ pub struct LogRecord {
 impl LogRecord {
     pub fn new(msg: impl Into<String>) -> Self {
         Self {
-            time: Utc::now(),
+            time: Timestamp::now(),
             msg: msg.into(),
             fields: Vec::new(),
         }
@@ -40,12 +40,7 @@ impl LogRecord {
     /// The JSON object VictoriaLogs ingests, `_time` and `_msg` included.
     pub fn to_json(&self) -> Value {
         let mut object = Map::new();
-        object.insert(
-            "_time".into(),
-            self.time
-                .to_rfc3339_opts(SecondsFormat::Millis, true)
-                .into(),
-        );
+        object.insert("_time".into(), self.time.rfc3339_millis().into());
         object.insert("_msg".into(), self.msg.clone().into());
         for (name, value) in &self.fields {
             if !value.is_empty() {
@@ -114,9 +109,7 @@ mod tests {
 
     #[test]
     fn records_become_one_json_object_per_line() {
-        let time = DateTime::parse_from_rfc3339("2026-10-19T08:00:00.250Z")
-            .unwrap()
-            .to_utc();
+        let time = "2026-10-19T08:00:00.250Z".parse::<Timestamp>().unwrap();
         let record = LogRecord {
             time,
             ..LogRecord::new("stream opened")

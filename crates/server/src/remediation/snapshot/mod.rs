@@ -28,7 +28,7 @@ mod tests;
 use std::fmt;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Serialize, Serializer};
 use uuid::Uuid;
 
@@ -210,7 +210,7 @@ impl SnapshotRequest {
 pub struct Snapshot {
     pub name: String,
     pub description: String,
-    pub created_at: Option<DateTime<Utc>>,
+    pub created_at: Option<Timestamp>,
     /// MonitorFlow took it, so it may roll back to it and retention may
     /// delete it.
     pub managed: bool,

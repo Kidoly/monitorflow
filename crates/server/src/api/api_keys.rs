@@ -20,8 +20,9 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::Json;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::redact::REDACTED;
+use monitorflow_common::time::Timestamp;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -346,9 +347,9 @@ pub struct KeyView {
     pub areas: Option<Vec<String>>,
     pub created_by: Uuid,
     pub created_by_username: String,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: Option<DateTime<Utc>>,
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub expires_at: Option<Timestamp>,
+    pub last_used_at: Option<Timestamp>,
 }
 
 const SELECT: &str = "SELECT k.id, k.name, k.prefix, k.role, k.customer_id,
@@ -403,14 +404,14 @@ pub enum Expiry {
 }
 
 impl Expiry {
-    fn at(self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    fn at(self, now: Timestamp) -> Option<Timestamp> {
         let days = match self {
             Self::Days30 => 30,
             Self::Days90 => 90,
             Self::Year => 365,
             Self::Never => return None,
         };
-        Some(now + chrono::Duration::days(days))
+        Some(now + SignedDuration::from_hours(days * 24))
     }
 }
 
@@ -541,7 +542,7 @@ pub async fn create(
     may_manage(&state.pool, &user, request.customer_id, site).await?;
 
     let secret = KeySecret::generate();
-    let expires_at = request.expires.at(Utc::now());
+    let expires_at = request.expires.at(Timestamp::now());
     let mut tx = state.pool.begin().await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO api_keys (token_hash, prefix, name, role, customer_id, site_id, areas,

@@ -3,6 +3,8 @@
 //! written, matched to servers of their customer only, and read through
 //! the API. Ignored without `DATABASE_URL`.
 
+use monitorflow_common::time::Timestamp;
+
 use api_support::{login, send};
 use axum::http::StatusCode;
 use monitorflow_common::proto::v1::SampleBatch;
@@ -71,7 +73,7 @@ fn series(
         peer: peer.into(),
         site: "paris".into(),
     };
-    let checked = check_batch(&identity, batch, chrono::Utc::now().timestamp_millis());
+    let checked = check_batch(&identity, batch, Timestamp::now().as_millisecond());
     assert_eq!(checked.invalid, 0, "{:?}", checked.first_error);
     checked.series
 }
@@ -117,7 +119,7 @@ fn kubernetes(peer: &str, samples: &[Written<'_>], at: i64) -> Vec<Series> {
         peer: peer.into(),
         site: "paris".into(),
     };
-    let checked = check_batch(&identity, batch, chrono::Utc::now().timestamp_millis());
+    let checked = check_batch(&identity, batch, Timestamp::now().as_millisecond());
     assert_eq!(checked.invalid, 0, "{:?}", checked.first_error);
     checked.series
 }
@@ -131,7 +133,7 @@ db_tests! {
         sqlx::query("UPDATE servers SET system_uuid = $2 WHERE id = $1")
             .bind(worker).bind(Uuid::parse_str(VM_UUID).unwrap()).execute(&pool).await.unwrap();
         let cp = server(&pool, paris, "cp-1", "agent", None).await;
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = Timestamp::now().as_millisecond();
         let node = [("virt", "node")];
         let samples: Vec<Written<'_>> = vec![
             ("up", "", 1.0, &[("virt", "source"), ("product", "Kubernetes"), ("version", "v1.31.4"),
@@ -228,7 +230,7 @@ db_tests! {
         // Another customer's server of the same name is never matched.
         server(&pool, elsewhere, "files", "agent", None).await;
 
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = Timestamp::now().as_millisecond();
         let vms = vec![
             Vm { uuid: Some(VM_UUID.into()), snapshots: vec![now - 8 * 86_400_000], ..vm("vm-1", "web-01-vm") },
             Vm { macs: vec!["00:50:56:00:00:02".into()], ..vm("vm-2", "database") },
@@ -294,11 +296,11 @@ db_tests! {
     async fn a_failing_source_says_why(pool: PgPool) {
         let paris = site(&pool, "paris").await;
         let host = server(&pool, paris, "hv-01", "agent", None).await;
-        let up = virt::up(Some(("denied", monitorflow_sensors::hyperv::DENIED)), &[], chrono::Utc::now().timestamp_millis());
+        let up = virt::up(Some(("denied", monitorflow_sensors::hyperv::DENIED)), &[], Timestamp::now().as_millisecond());
         let mut sample = monitorflow_probe::sample_to_proto(up);
         sample.sensor = "hyperv_up".into();
         let identity = Identity { peer: "hv-01".into(), site: "paris".into() };
-        let checked = check_batch(&identity, SampleBatch { samples: vec![sample] }, chrono::Utc::now().timestamp_millis());
+        let checked = check_batch(&identity, SampleBatch { samples: vec![sample] }, Timestamp::now().as_millisecond());
         monitorflow_server::virt::apply(&pool, &[checked.series]).await.unwrap();
         let admin = login(&pool, "admin", Role::Administrator, GrantScope::Global).await;
         let (_, body) = send(&pool, "GET", &format!("/api/servers/{host}/virtualization"), &admin, None).await;
@@ -454,7 +456,7 @@ db_tests! {
         server(&pool, paris, "vcenter-1", "device", Some("192.0.2.50")).await;
         let web = server(&pool, paris, "web-01", "agent", None).await;
         let other = server(&pool, lyon, "web-02", "agent", None).await;
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = Timestamp::now().as_millisecond();
         let vms = vec![
             vm("vm-1", "web-01"),
             Vm { guest_hostname: Some("build-7.corp.example".into()), guest_os: Some("Microsoft Windows Server 2022 (64-bit)".into()), ..vm("vm-2", "build") },

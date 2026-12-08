@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -102,11 +102,7 @@ fn connection(url: &str) -> Connection {
 }
 
 fn context() -> Context {
-    Context::new(
-        DateTime::parse_from_rfc3339("2026-11-17T10:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc),
-    )
+    Context::new("2026-11-17T10:00:00Z".parse::<Timestamp>().unwrap())
 }
 
 /// A small Zabbix: web-01 linked to the Linux template, a discovered file
@@ -331,7 +327,7 @@ async fn zabbix_7_with_a_bearer_token() {
     // the gold target; the service of problems no host has is listed.
     assert_eq!(config.services.len(), 2);
     assert_eq!(config.slas[0].slo, 99.9);
-    let inventory = crate::zabbix::map::inventory(&config, chrono::Utc::now());
+    let inventory = crate::zabbix::map::inventory(&config, Timestamp::now());
     let database = inventory
         .services
         .iter()

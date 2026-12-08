@@ -1,7 +1,7 @@
 //! Read-side queries for the API: campaigns with their customer, windows,
 //! per-wave counts and per-server status (ADR-0033).
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -17,7 +17,7 @@ pub struct ListFilter {
     pub customer_id: Option<Uuid>,
     pub state: Option<CampaignState>,
     /// `(created_at, id)` of the last campaign of the previous page.
-    pub before: Option<(DateTime<Utc>, Uuid)>,
+    pub before: Option<(Timestamp, Uuid)>,
     pub limit: i64,
 }
 
@@ -44,8 +44,8 @@ pub struct WaveCounts {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct WaveRow {
     pub position: i32,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
 }
 
 /// One server of a campaign and its current command.
@@ -61,7 +61,7 @@ pub struct TargetRow {
     pub exit_code: Option<i32>,
     /// The target's error, else its command's.
     pub error: Option<String>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
     pub sources_command_id: Option<Uuid>,
     pub restore_command_id: Option<Uuid>,
     pub restore_state: Option<CommandState>,
@@ -73,7 +73,7 @@ pub struct TargetRow {
     /// Its Proxmox snapshot before the upgrade: `taking`, `taken`,
     /// `limited` or `failed`.
     pub vm_snapshot_state: Option<String>,
-    pub upgraded_at: Option<DateTime<Utc>>,
+    pub upgraded_at: Option<Timestamp>,
 }
 
 impl TargetRow {
@@ -244,8 +244,8 @@ pub struct RunRow {
     pub number: i32,
     pub state: CampaignState,
     pub error: Option<String>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: DateTime<Utc>,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Timestamp,
     pub settings: sqlx::types::Json<RunSettings>,
 }
 
@@ -392,7 +392,7 @@ mod tests {
             upgraded_at: None,
         };
         assert_eq!(row.status(), "upgrading");
-        row.upgraded_at = Some(Utc::now());
+        row.upgraded_at = Some(Timestamp::now());
         assert_eq!(row.status(), "succeeded");
         row.upgraded_at = None;
         row.error = Some("checks not back: cpu".into());

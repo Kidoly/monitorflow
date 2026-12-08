@@ -15,7 +15,7 @@
 
 use std::fmt::Write;
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use monitorflow_common::time::Timestamp;
 
 use super::{Changes, Context, ContextError, History, Inventory, Logs, Section};
 use crate::remediation::redact::Redacted;
@@ -274,25 +274,26 @@ fn omitted(out: &mut String, indent: &str, count: usize, what: &str) {
     }
 }
 
-fn time(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Secs, true)
+fn time(at: Timestamp) -> String {
+    at.rfc3339_seconds()
 }
 
 fn unix(seconds: i64) -> String {
-    DateTime::from_timestamp(seconds, 0).map_or_else(|| seconds.to_string(), time)
+    Timestamp::from_second(seconds)
+        .ok()
+        .map_or_else(|| seconds.to_string(), time)
 }
 
 fn opt(value: Option<&Redacted>) -> &str {
     value.map_or("-", Redacted::as_str)
 }
 
-fn opt_time(at: Option<DateTime<Utc>>) -> String {
+fn opt_time(at: Option<Timestamp>) -> String {
     at.map_or_else(|| "-".to_owned(), time)
 }
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration;
     use uuid::Uuid;
 
     use super::super::{
@@ -301,9 +302,10 @@ mod tests {
     use super::*;
     use crate::alerting::Severity;
     use crate::remediation::redact::Redactor;
+    use jiff::SignedDuration;
 
-    fn at(seconds: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_800_000_000 + seconds, 0).unwrap()
+    fn at(seconds: i64) -> Timestamp {
+        Timestamp::from_second(1_800_000_000 + seconds).unwrap()
     }
 
     fn sample() -> Context {
@@ -353,14 +355,14 @@ mod tests {
                 upgradable_omitted: 2,
             },
             history: Section::Ready(History {
-                start: at(-3600).timestamp(),
-                end: at(0).timestamp(),
+                start: at(-3600).as_second(),
+                end: at(0).as_second(),
                 step_s: 300,
                 series: vec![Series {
                     peer: labels.0.clone(),
                     site: labels.1.clone(),
                     instance: r.redact("/var"),
-                    points: vec![(at(-300).timestamp(), 0.96), (at(0).timestamp(), 0.97)],
+                    points: vec![(at(-300).as_second(), 0.96), (at(0).as_second(), 0.97)],
                     points_omitted: 0,
                 }],
                 series_omitted: 0,
@@ -379,7 +381,7 @@ mod tests {
                 truncated: true,
             }),
             changes: Section::Ready(Changes {
-                since: at(0) - Duration::days(14),
+                since: at(0) - SignedDuration::from_hours(14 * 24),
                 commands: vec![CommandEntry {
                     id: Uuid::from_u128(5),
                     server_id: owner.server_id,

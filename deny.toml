@@ -12,9 +12,4 @@ exclude-dev = true
 # Unmaintained crates count, wherever they are in the tree.
 unmaintained = "all"
 unsound = "all"
-ignore = [
-    # chrono and chrono-tz are unmaintained; they go with the move to
-    # jiff, in its own pull request.
-    { id = "RUSTSEC-2026-0543", reason = "chrono, replaced by jiff in its own pull request" },
-    { id = "RUSTSEC-2026-0555", reason = "chrono-tz, replaced by jiff in its own pull request" },
-]
+ignore = []

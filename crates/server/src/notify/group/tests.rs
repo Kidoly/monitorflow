@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde_json::json;
 
 use super::*;
@@ -10,8 +10,8 @@ const PARIS: Uuid = Uuid::from_u128(10);
 const LYON: Uuid = Uuid::from_u128(11);
 const GROUP_ID: Uuid = Uuid::from_u128(99);
 
-fn at() -> DateTime<Utc> {
-    DateTime::from_timestamp(1_800_000_000, 0).unwrap()
+fn at() -> Timestamp {
+    Timestamp::from_second(1_800_000_000).unwrap()
 }
 
 /// An incident event of server `host` at `site` of `customer`.

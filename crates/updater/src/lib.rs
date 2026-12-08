@@ -20,12 +20,12 @@ pub mod update;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
 use monitorflow_common::server_update::backup::{BackupKind, BackupRequest, BACKUP_REQUEST_FILE};
 use monitorflow_common::server_update::retention::{RetentionRequest, RETENTION_REQUEST_FILE};
 use monitorflow_common::server_update::{
     read_small, Request, HEARTBEAT, MAX_STATE_FILE, REQUEST_FILE,
 };
+use monitorflow_common::time::Timestamp;
 
 use crate::update::Updater;
 
@@ -256,7 +256,7 @@ pub async fn serve(
             )
             .await;
     }
-    let started = Utc::now();
+    let started = Timestamp::now();
     updater.read_retention();
     let running = updater.running().await;
     updater.reporter.set_running(running);
@@ -294,8 +294,8 @@ pub async fn serve(
         let next = updater.next_backup(started);
         updater.reporter.status.backups.next_at = Some(next);
         let job = asked.or_else(|| {
-            (Utc::now() >= next).then(|| {
-                let id = format!("daily-{}", Utc::now().format("%Y%m%d%H%M%S"));
+            (Timestamp::now() >= next).then(|| {
+                let id = format!("daily-{}", Timestamp::now().strftime("%Y%m%d%H%M%S"));
                 (BackupKind::Daily, id, String::new())
             })
         });

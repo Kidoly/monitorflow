@@ -11,8 +11,8 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgExecutor;
@@ -58,13 +58,13 @@ pub struct ChannelView {
     /// Name of `site_id`; `null` with it.
     pub site_name: Option<String>,
     /// When it was added.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// The last message that went through; `null` before the first.
-    pub last_sent_at: Option<DateTime<Utc>>,
+    pub last_sent_at: Option<Timestamp>,
     /// The last delivery's or test's error, `null` once one works.
     pub last_error: Option<String>,
     /// When `last_error` happened; `null` with it.
-    pub last_error_at: Option<DateTime<Utc>>,
+    pub last_error_at: Option<Timestamp>,
     /// Hears only follow-up steps that name it, and their resolution
     /// (ADR-0082).
     pub follow_up_only: bool,

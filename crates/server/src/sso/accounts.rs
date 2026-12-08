@@ -2,8 +2,8 @@
 //! created at the first sign-in, roles replaced from the groups at each
 //! one and when the mappings change, refused without a mapped group.
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use serde_json::json;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
@@ -24,8 +24,8 @@ pub struct Provider {
     pub settings: Settings,
     /// Sealed (ADR-0125).
     pub secret: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 type Row = (
@@ -34,8 +34,8 @@ type Row = (
     bool,
     serde_json::Value,
     Option<String>,
-    DateTime<Utc>,
-    DateTime<Utc>,
+    Timestamp,
+    Timestamp,
 );
 
 const COLUMNS: &str = "id, name, enabled, config, secret, created_at, updated_at";

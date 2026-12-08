@@ -12,7 +12,8 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgExecutor;
@@ -69,9 +70,9 @@ pub struct CreateRequest {
     pub target_id: Option<Uuid>,
     /// Now when absent or past.
     #[serde(default)]
-    pub starts_at: Option<DateTime<Utc>>,
+    pub starts_at: Option<Timestamp>,
     /// After the start, at most 30 days later.
-    pub ends_at: DateTime<Utc>,
+    pub ends_at: Timestamp,
     /// Why, for others: 1 to 200 characters, trimmed.
     pub reason: String,
     /// Only these checks of the server, or of every server of the site
@@ -95,16 +96,16 @@ pub struct SilenceView {
     pub site_id: Option<Uuid>,
     /// The target's customer; `null` for `all`.
     pub customer_id: Option<Uuid>,
-    pub starts_at: DateTime<Utc>,
+    pub starts_at: Timestamp,
     /// When it ends on its own.
-    pub ends_at: DateTime<Utc>,
+    pub ends_at: Timestamp,
     /// Started, as opposed to upcoming.
     pub active: bool,
     /// Why, as its maker wrote it.
     pub reason: String,
     /// `null` once the user is deleted.
     pub created_by_username: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Only these checks of its server or site; `null` for all of it
     /// (ADR-0151).
     #[schema(value_type = Option<Vec<CheckRef>>)]
@@ -346,10 +347,7 @@ pub(super) async fn known_checks(
 
 /// The reason trimmed and the period, or why not; the error is a sentence
 /// for the form.
-fn validate(
-    request: &CreateRequest,
-    now: DateTime<Utc>,
-) -> Result<(String, DateTime<Utc>), String> {
+fn validate(request: &CreateRequest, now: Timestamp) -> Result<(String, Timestamp), String> {
     let reason = request.reason.trim();
     if reason.is_empty() {
         return Err("Say why, so others know what this silence is for.".into());
@@ -361,7 +359,7 @@ fn validate(
     if request.ends_at <= starts_at {
         return Err("The end must be after the start, and in the future.".into());
     }
-    if request.ends_at - starts_at > TimeDelta::days(MAX_DAYS) {
+    if request.ends_at - starts_at > SignedDuration::from_hours(MAX_DAYS * 24) {
         return Err(format!(
             "A silence lasts at most {MAX_DAYS} days. To stop watching a machine for good, turn its offline alerts off or remove it."
         ));
@@ -377,7 +375,7 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<SilenceView>), ApiError> {
     let request = body(request)?;
     authorize_target(&state, &user, request.scope, request.target_id).await?;
-    let (reason, starts_at) = validate(&request, Utc::now()).map_err(ApiError::Invalid)?;
+    let (reason, starts_at) = validate(&request, Timestamp::now()).map_err(ApiError::Invalid)?;
     let checks = match (&request.checks, request.scope, request.target_id) {
         (None, ..) => None,
         (Some(checks), Target::Server, Some(id)) => {
@@ -533,8 +531,8 @@ pub async fn end(
 mod tests {
     use super::*;
 
-    fn at(minute: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_800_000_000 + minute * 60, 0).unwrap()
+    fn at(minute: i64) -> Timestamp {
+        Timestamp::from_second(1_800_000_000 + minute * 60).unwrap()
     }
 
     fn request(starts_at: Option<i64>, ends_at: i64, reason: &str) -> CreateRequest {

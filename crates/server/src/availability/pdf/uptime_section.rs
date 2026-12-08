@@ -2,7 +2,7 @@
 //! 24 hours, 7, 30 and 90 days, and under each row the daily bars of the
 //! period's days, with a legend.
 
-use chrono::NaiveDate;
+use jiff::civil;
 
 use super::{fit, width, Doc, Rgb, BAD, BODY, GOOD, INK, MARGIN, MUTED, RULE, SHADE, WIDTH};
 use crate::availability::report::Kind;
@@ -87,7 +87,7 @@ fn name(row: &Row) -> String {
     }
 }
 
-fn row(doc: &mut Doc, row: &Row, from: NaiveDate) {
+fn row(doc: &mut Doc, row: &Row, from: civil::Date) {
     let lang = doc.language;
     let pct = |v: Option<f64>| (words::availability(v, lang), window_color(v));
     let (day, week, month, quarter) = (
@@ -149,7 +149,7 @@ fn legend(doc: &mut Doc) {
 }
 
 /// The uptime section, bars from `from`, the period's first local day.
-pub(super) fn section(doc: &mut Doc, uptime: &Uptime, from: NaiveDate) {
+pub(super) fn section(doc: &mut Doc, uptime: &Uptime, from: civil::Date) {
     if uptime.rows.is_empty() {
         return;
     }

@@ -9,11 +9,12 @@ pub mod version;
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::inventory::{self, Change};
 use monitorflow_common::proto::v1::{
     inventory_report, Inventory, InventoryField, InventoryItem, InventoryReport,
 };
+use monitorflow_common::time::Timestamp;
 use serde_json::{Map, Value};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -55,9 +56,13 @@ pub async fn record(
             .bind(server)
             .fetch_optional(&mut *tx)
             .await?;
-    let collected_at = DateTime::<Utc>::from_timestamp_millis(report.collected_at_unix_ms)
-        .filter(|at| report.collected_at_unix_ms > 0 && *at <= Utc::now() + chrono::Days::new(1))
-        .unwrap_or_else(Utc::now);
+    let collected_at = Timestamp::from_millisecond(report.collected_at_unix_ms)
+        .ok()
+        .filter(|at| {
+            report.collected_at_unix_ms > 0
+                && *at <= Timestamp::now() + SignedDuration::from_hours(24)
+        })
+        .unwrap_or_else(Timestamp::now);
     let new = match report.body {
         None => {
             if stored.as_deref() != Some(report.hash.as_slice()) {
@@ -141,7 +146,7 @@ async fn store(
     server: Uuid,
     had_one: bool,
     new: Inventory,
-    collected_at: DateTime<Utc>,
+    collected_at: Timestamp,
 ) -> Result<usize, sqlx::Error> {
     let old = load(tx, server).await?;
     let found = inventory::changes(&old, &new);

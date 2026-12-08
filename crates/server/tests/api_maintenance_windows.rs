@@ -3,7 +3,8 @@
 //! and the audit log. Ignored without `DATABASE_URL`.
 
 use axum::http::StatusCode;
-use chrono::{TimeDelta, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::Role;
 use serde_json::{json, Value};
@@ -121,11 +122,11 @@ db_tests! {
         assert_eq!(made["can_change"], true);
         let next = made["next"].as_array().unwrap();
         assert_eq!(next.len(), 3);
-        let first: chrono::DateTime<Utc> =
+        let first: Timestamp =
             serde_json::from_value(next[0]["starts_at"].clone()).unwrap();
-        let second: chrono::DateTime<Utc> =
+        let second: Timestamp =
             serde_json::from_value(next[1]["starts_at"].clone()).unwrap();
-        assert_eq!(second - first, TimeDelta::days(7));
+        assert_eq!(second - first, SignedDuration::from_hours(7 * 24));
         let id = made["id"].as_str().unwrap().to_owned();
         assert_eq!(audited(&pool, "maintenance_window.create").await.len(), 1);
 
@@ -181,12 +182,12 @@ db_tests! {
     async fn a_running_window_shows_as_a_silence_and_on_its_server(pool: PgPool) {
         let p = place(&pool).await;
         let admin = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
-        let start = Utc::now() - TimeDelta::minutes(30);
+        let start = Timestamp::now() - SignedDuration::from_mins(30);
         let mut body = weekly(p.site);
         body["repeat"] = json!("daily");
         body["time_zone"] = json!("UTC");
-        body["start_time"] = json!(start.format("%H:%M").to_string());
-        body["starts_on"] = json!(start.date_naive());
+        body["start_time"] = json!(start.strftime("%H:%M").to_string());
+        body["starts_on"] = json!(start.utc_date());
         let (status, made, _) = call(&pool, "POST", WINDOWS, Some(&admin), Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{made}");
         assert!(!made["active_until"].is_null());
@@ -243,7 +244,7 @@ db_tests! {
         let silence = |scope: &str, target: Uuid, checks: Value| {
             json!({
                 "scope": scope, "target_id": target, "checks": checks,
-                "ends_at": Utc::now() + TimeDelta::hours(1), "reason": "rebuild",
+                "ends_at": Timestamp::now() + SignedDuration::from_hours(1), "reason": "rebuild",
             })
         };
         for (scope, target, checks) in [

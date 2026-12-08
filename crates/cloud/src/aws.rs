@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use monitorflow_sensors::virt::{Status, Vm};
 use monitorflow_vmware::xml::{self, Element};
 use ring::{digest, hmac};
@@ -135,7 +135,7 @@ impl Client {
     ) -> Result<Element, Failure> {
         let (url, host) = self.url(service, region);
         let body = form(params);
-        let amz_date = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+        let amz_date = Timestamp::now().strftime("%Y%m%dT%H%M%SZ").to_string();
         let headers = [
             ("content-type", FORM),
             ("host", host.as_str()),
@@ -272,14 +272,14 @@ impl Client {
         &self,
         region: &str,
         instances: &[&str],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<HashMap<String, Vec<(&'static str, f64)>>, Failure> {
         let mut out: HashMap<String, Vec<(&'static str, f64)>> = HashMap::new();
         let queries: Vec<(usize, usize)> = (0..instances.len())
             .flat_map(|i| (0..METRICS.len()).map(move |m| (i, m)))
             .collect();
-        let start = (now - chrono::Duration::seconds(WINDOW)).format("%Y-%m-%dT%H:%M:%SZ");
-        let end = now.format("%Y-%m-%dT%H:%M:%SZ");
+        let start = (now - SignedDuration::from_secs(WINDOW)).strftime("%Y-%m-%dT%H:%M:%SZ");
+        let end = now.strftime("%Y-%m-%dT%H:%M:%SZ");
         for batch in queries.chunks(QUERIES) {
             let mut params = vec![
                 ("Action".to_string(), "GetMetricData".to_string()),

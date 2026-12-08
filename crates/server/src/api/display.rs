@@ -22,7 +22,8 @@ use axum::http::header::{COOKIE, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgExecutor;
@@ -76,10 +77,10 @@ pub enum Expiry {
 }
 
 impl Expiry {
-    fn at(self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    fn at(self, now: Timestamp) -> Option<Timestamp> {
         match self {
-            Self::Month => Some(now + chrono::Duration::days(30)),
-            Self::Year => Some(now + chrono::Duration::days(365)),
+            Self::Month => Some(now + SignedDuration::from_hours(30 * 24)),
+            Self::Year => Some(now + SignedDuration::from_hours(365 * 24)),
             Self::Never => None,
         }
     }
@@ -208,10 +209,10 @@ pub struct LinkView {
     pub seconds_per_page: u32,
     /// Deleting that person deletes the link.
     pub created_by_username: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// `null`: never.
-    pub expires_at: Option<DateTime<Utc>>,
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
+    pub last_used_at: Option<Timestamp>,
 }
 
 /// Body of `GET /api/dashboards/{id}/display-links`.
@@ -259,7 +260,7 @@ pub struct ScreenView {
     pub name: String,
     pub seconds_per_page: u32,
     pub refresh_seconds: u32,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     pub dashboards: Vec<ScreenDashboard>,
 }
 
@@ -307,10 +308,10 @@ struct LinkRow {
     name: String,
     created_by: Uuid,
     created_by_username: String,
-    created_at: DateTime<Utc>,
-    expires_at: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    expires_at: Option<Timestamp>,
     seconds_per_page: i32,
-    last_used_at: Option<DateTime<Utc>>,
+    last_used_at: Option<Timestamp>,
     dashboard_ids: Vec<Uuid>,
 }
 
@@ -508,7 +509,7 @@ pub async fn create(
     }
 
     let token = OneTimeToken::generate();
-    let expires_at = request.expires.at(Utc::now());
+    let expires_at = request.expires.at(Timestamp::now());
     let mut tx = state.pool.begin().await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO display_links (token_hash, name, created_by, expires_at, seconds_per_page)
@@ -602,7 +603,7 @@ struct Live {
     id: Uuid,
     name: String,
     created_by: Uuid,
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<Timestamp>,
     seconds_per_page: i32,
 }
 
@@ -852,11 +853,11 @@ mod tests {
 
     #[test]
     fn expiry_choices() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         assert_eq!(Expiry::Never.at(now), None);
         assert_eq!(
             Expiry::Month.at(now),
-            Some(now + chrono::Duration::days(30))
+            Some(now + SignedDuration::from_hours(30 * 24))
         );
         let parsed: Expiry = serde_json::from_value(json!("1y")).unwrap();
         assert_eq!(parsed, Expiry::Year);

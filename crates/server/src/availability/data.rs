@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -25,8 +25,8 @@ pub struct Machine {
     /// The relays it is reached through: an agent's relay, and the relays
     /// that run a device's checks. While one is offline it is unreachable.
     pub relays: Vec<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub revoked_at: Option<Timestamp>,
 }
 
 /// An incident of a machine (`server_id`) or a relay (`relay_id`), with
@@ -134,13 +134,13 @@ pub struct Reach {
 }
 
 /// An incident event: `(kind, severity, occurred_at)`.
-pub type EventRow = (String, Option<String>, DateTime<Utc>);
+pub type EventRow = (String, Option<String>, Timestamp);
 
 /// The critical time of an incident from its events in order, until `end`
 /// while still open.
-pub fn critical_spans(opened_at: DateTime<Utc>, events: &[EventRow], end: DateTime<Utc>) -> Spans {
+pub fn critical_spans(opened_at: Timestamp, events: &[EventRow], end: Timestamp) -> Spans {
     let mut spans = Vec::new();
-    let mut since: Option<DateTime<Utc>> = None;
+    let mut since: Option<Timestamp> = None;
     for (kind, severity, at) in events {
         let at = if kind == "opened" { opened_at } else { *at };
         let critical = severity.as_deref() == Some("critical");
@@ -170,8 +170,8 @@ type MachineRow = (
     String,
     Uuid,
     Option<Uuid>,
-    DateTime<Utc>,
-    Option<DateTime<Utc>>,
+    Timestamp,
+    Option<Timestamp>,
 );
 
 type SilenceRow = (
@@ -180,8 +180,8 @@ type SilenceRow = (
     Option<Uuid>,
     Option<Uuid>,
     Option<sqlx::types::Json<Vec<CheckRef>>>,
-    DateTime<Utc>,
-    DateTime<Utc>,
+    Timestamp,
+    Timestamp,
     String,
     bool,
 );
@@ -192,7 +192,7 @@ pub async fn load(
     db: &mut PgConnection,
     reach: &Reach,
     period: Span,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Data, sqlx::Error> {
     let (from, to) = period;
     let end = to.min(now);
@@ -420,8 +420,8 @@ async fn incidents(
     db: &mut PgConnection,
     servers: &[Uuid],
     relays: &[Uuid],
-    from: DateTime<Utc>,
-    end: DateTime<Utc>,
+    from: Timestamp,
+    end: Timestamp,
 ) -> Result<Vec<Incident>, sqlx::Error> {
     type Row = (
         Uuid,
@@ -429,7 +429,7 @@ async fn incidents(
         Option<Uuid>,
         String,
         String,
-        DateTime<Utc>,
+        Timestamp,
         bool,
     );
     let rows: Vec<Row> = sqlx::query_as(
@@ -446,7 +446,7 @@ async fn incidents(
     .fetch_all(&mut *db)
     .await?;
     let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
-    let events: Vec<(Uuid, String, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+    let events: Vec<(Uuid, String, Option<String>, Timestamp)> = sqlx::query_as(
         "SELECT incident_id, kind, severity, occurred_at FROM incident_events
          WHERE incident_id = ANY($1) ORDER BY incident_id, id",
     )
@@ -527,11 +527,11 @@ async fn services(db: &mut PgConnection, reach: &Reach) -> Result<Vec<Service>, 
 mod tests {
     use super::*;
 
-    fn t(m: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_790_000_000 + m * 60, 0).unwrap()
+    fn t(m: i64) -> Timestamp {
+        Timestamp::from_second(1_790_000_000 + m * 60).unwrap()
     }
 
-    fn e(kind: &str, severity: Option<&str>, m: i64) -> (String, Option<String>, DateTime<Utc>) {
+    fn e(kind: &str, severity: Option<&str>, m: i64) -> (String, Option<String>, Timestamp) {
         (kind.into(), severity.map(Into::into), t(m))
     }
 

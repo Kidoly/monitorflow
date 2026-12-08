@@ -8,7 +8,7 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{EnrollmentToken, Fingerprint, PeerRole};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -85,7 +85,7 @@ impl KeyRequest {
 pub struct CreatedKey {
     pub id: Uuid,
     pub key: EnrollmentToken,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 /// Stores a new key for `request`, with an `audit_log` row, in one
@@ -98,7 +98,7 @@ pub async fn create(
     request.validate()?;
     let key = token::generate(ca_fingerprint)?;
     let mut tx = pool.begin().await?;
-    let (id, expires_at): (Uuid, DateTime<Utc>) = sqlx::query_as(
+    let (id, expires_at): (Uuid, Timestamp) = sqlx::query_as(
         "INSERT INTO install_keys (key_hash, site_id, created_by, expires_at, max_hosts,
                                    require_approval, role)
          VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6, $7)

@@ -2,7 +2,7 @@
 //! `server_proxmox_vms` and `proxmox_snapshots` (ADR-0044). A guest is a
 //! VM or a container (ADR-0093).
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use sqlx::PgExecutor;
 use uuid::Uuid;
@@ -227,7 +227,7 @@ pub async fn recorded(
     db: impl PgExecutor<'_>,
     vm: &VmRef,
     name: &str,
-) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
+) -> Result<Option<Timestamp>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT created_at FROM proxmox_snapshots
          WHERE cluster = $1 AND vmid = $2 AND name = $3 AND deleted_at IS NULL",
@@ -245,7 +245,7 @@ pub async fn record(
     vm: &VmRef,
     server: Uuid,
     name: &str,
-) -> Result<DateTime<Utc>, sqlx::Error> {
+) -> Result<Timestamp, sqlx::Error> {
     sqlx::query_scalar(
         "INSERT INTO proxmox_snapshots (cluster, vmid, name, server_id)
          VALUES ($1, $2, $3, $4) RETURNING created_at",

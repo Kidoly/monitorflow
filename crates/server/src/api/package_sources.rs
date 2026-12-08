@@ -13,10 +13,10 @@ use std::time::Duration;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::command::{self, CONFIGURE_SOURCES, REVERT_SOURCES};
 use monitorflow_common::proto::v1::configure_sources::Mode;
 use monitorflow_common::proto::v1::{ConfigureSources, RevertSources};
+use monitorflow_common::time::Timestamp;
 use prost::Message;
 use serde::Serialize;
 use sqlx::PgPool;
@@ -200,7 +200,7 @@ struct Row {
     payload: Vec<u8>,
     state: CommandState,
     error: Option<String>,
-    at: DateTime<Utc>,
+    at: Timestamp,
 }
 
 async fn histories(
@@ -736,7 +736,7 @@ mod tests {
             payload: spec.encode_to_vec(),
             state,
             error: None,
-            at: DateTime::from_timestamp(at, 0).unwrap(),
+            at: Timestamp::from_second(at).unwrap(),
         }
     }
 

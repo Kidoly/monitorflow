@@ -14,7 +14,8 @@
 use std::future::Future;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde_json::Value;
 use sqlx::PgPool;
 use tokio::task::JoinSet;
@@ -36,7 +37,7 @@ const FIRST_RETRY: Duration = Duration::from_secs(30);
 const LAST_RETRY: Duration = Duration::from_secs(3600);
 /// A delivery this old gives up after its next failure, and an endpoint
 /// without a success for this long is disabled.
-pub const MAX_AGE: TimeDelta = TimeDelta::hours(24);
+pub const MAX_AGE: SignedDuration = SignedDuration::from_hours(24);
 /// Events are kept this long, for replays.
 pub const KEEP_DAYS: i32 = 30;
 /// Passes between two prunes: about hourly at the default poll.
@@ -63,7 +64,7 @@ struct Claimed {
     event_id: Uuid,
     event: String,
     details: Value,
-    event_created_at: DateTime<Utc>,
+    event_created_at: Timestamp,
 }
 
 impl Claimed {
@@ -244,7 +245,7 @@ impl Deliverer {
                 )
                 .bind(delivery.id)
                 .bind(delivery.attempts)
-                .bind(MAX_AGE.as_seconds_f64())
+                .bind(MAX_AGE.as_secs_f64())
                 .bind(retry_delay(delivery.attempts).as_secs_f64())
                 .bind(failure.status.map(i32::from))
                 .bind(&failure.message)
@@ -279,7 +280,7 @@ impl Deliverer {
                AND failing_since <= now() - make_interval(secs => $2)",
         )
         .bind(delivery.endpoint_id)
-        .bind(MAX_AGE.as_seconds_f64())
+        .bind(MAX_AGE.as_secs_f64())
         .execute(&mut **tx)
         .await?;
         if disabled.rows_affected() == 0 {
@@ -335,7 +336,7 @@ mod tests {
     fn a_day_of_retries_is_about_thirty_attempts() {
         let mut elapsed = Duration::ZERO;
         let mut attempts = 0;
-        while elapsed < MAX_AGE.to_std().unwrap() {
+        while elapsed < std::time::Duration::try_from(MAX_AGE).unwrap() {
             attempts += 1;
             elapsed += retry_delay(attempts);
         }

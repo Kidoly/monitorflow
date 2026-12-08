@@ -7,7 +7,9 @@
 mod api_support;
 
 use axum::http::StatusCode;
+use jiff::SignedDuration;
 use monitorflow_common::proto::v1::RunScript;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::Role;
 use monitorflow_server::remediation::risk::{RuleSet, Shell, Tier};
@@ -262,7 +264,7 @@ db_tests! {
         let later = json!({"target": site, "parameters": {"days": "3"}, "scheduled_at": "2099-01-01T00:00:00Z"});
         assert_eq!(run(&read_only, &admin, later).await.0, StatusCode::BAD_REQUEST);
         let later = json!({"target": site, "parameters": {"days": "3"},
-                           "scheduled_at": (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc3339()});
+                           "scheduled_at": (Timestamp::now() + SignedDuration::from_hours(2)).rfc3339_offset()});
         let (_, scheduled) = run(&read_only, &admin, later).await;
         assert_eq!(scheduled["run"]["state"], "scheduled");
         let cancel = format!("/api/remediation/script-runs/{}/cancel", scheduled["run"]["id"].as_str().unwrap());
@@ -294,7 +296,7 @@ db_tests! {
         let (_, script) = h.send("POST", "/api/remediation/scripts", &admin,
             Some(h.script("check", "nginx -t\n", "approver"))).await;
         let id = script["script"]["id"].as_str().unwrap();
-        let later = (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc3339();
+        let later = (Timestamp::now() + SignedDuration::from_hours(2)).rfc3339_offset();
         let (status, run) = h.send("POST", &format!("/api/remediation/scripts/{id}/runs"), &approver,
             Some(json!({"target": {"kind": "servers", "server_ids": [h.web1]},
                         "parameters": {"days": "1"}, "scheduled_at": later}))).await;

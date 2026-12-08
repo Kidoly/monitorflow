@@ -10,7 +10,8 @@
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -59,9 +60,9 @@ pub struct ListParams {
     /// Incidents of the servers and relays of this site.
     pub site_id: Option<Uuid>,
     /// Incidents still open at or resolved after this time.
-    pub from: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
     /// Incidents opened at or before this time.
-    pub to: Option<DateTime<Utc>>,
+    pub to: Option<Timestamp>,
     /// The incidents one notification told together (ADR-0080).
     pub group: Option<Uuid>,
     /// 1 to [`MAX_LIMIT`], default [`DEFAULT_LIMIT`].
@@ -93,13 +94,13 @@ pub struct IncidentView {
     /// `open` or `resolved`.
     pub state: String,
     /// Sample times, not the server clock.
-    pub opened_at: DateTime<Utc>,
+    pub opened_at: Timestamp,
     /// `null` while open.
-    pub resolved_at: Option<DateTime<Utc>>,
+    pub resolved_at: Option<Timestamp>,
     /// The latest value of the metric, in its unit (a ratio from 0 to 1
     /// for `_ratio` metrics); 0 for `offline`.
     pub last_value: f64,
-    pub last_value_at: DateTime<Utc>,
+    pub last_value_at: Timestamp,
     /// The worst value seen while open.
     pub peak_value: f64,
     /// The threshold as it was when the incident opened: `{"metric",
@@ -109,7 +110,7 @@ pub struct IncidentView {
     /// While open and covered by a silence, when the last one ends
     /// (ADR-0079): one of its server, relay, site or customer, of
     /// everything, or of its check (ADR-0151).
-    pub silenced_until: Option<DateTime<Utc>>,
+    pub silenced_until: Option<Timestamp>,
     /// While open, whether a maintenance window covers it now (ADR-0151):
     /// "In maintenance until 04:00". Silences of chosen checks count, for
     /// the incidents of those checks.
@@ -122,7 +123,7 @@ pub struct IncidentView {
     /// While a `forecast` incident is open, when the value is expected to
     /// reach its target: the time of the last value plus the time left.
     #[sqlx(skip)]
-    pub expected_at: Option<DateTime<Utc>>,
+    pub expected_at: Option<Timestamp>,
     /// The parent's incident that speaks for it (ADR-0152): it opened a
     /// moment before its parent went down and was never told; `null`
     /// otherwise.
@@ -130,7 +131,7 @@ pub struct IncidentView {
     /// Who said they are on it, and when (ADR-0082); `null` until someone
     /// does. The name stays when the account is removed.
     pub acknowledged_by: Option<String>,
-    pub acknowledged_at: Option<DateTime<Utc>>,
+    pub acknowledged_at: Option<Timestamp>,
     /// What they said they are doing (ADR-0130); `null` from a
     /// notification link, or from an API key that sent none.
     pub acknowledged_note: Option<String>,
@@ -166,11 +167,11 @@ impl IncidentView {
 
 /// When an open forecast expects its target; `None` for other kinds and
 /// for a forecast that never gets there.
-fn expected_at(kind: &str, open: bool, left_s: f64, at: DateTime<Utc>) -> Option<DateTime<Utc>> {
+fn expected_at(kind: &str, open: bool, left_s: f64, at: Timestamp) -> Option<Timestamp> {
     if kind != "forecast" || !open || !(0.0..FOREVER_S).contains(&left_s) {
         return None;
     }
-    Some(at + chrono::Duration::milliseconds((left_s * 1000.0) as i64))
+    Some(at + SignedDuration::from_millis((left_s * 1000.0) as i64))
 }
 
 /// Body of `GET /api/incidents`.
@@ -195,9 +196,9 @@ pub struct EventView {
     /// The metric's value then; `null` when the event has none.
     pub value: Option<f64>,
     /// Sample time of the change, or the server clock without a sample.
-    pub occurred_at: DateTime<Utc>,
+    pub occurred_at: Timestamp,
     /// When MonitorFlow wrote it.
-    pub recorded_at: DateTime<Utc>,
+    pub recorded_at: Timestamp,
     /// For instance `{"reason": "threshold_removed"}`, `{"notified":
     /// true}` when a silence ended, `{"username", "via"}` when
     /// acknowledged, or `{"step", "steps", "minutes", "told"}` for a
@@ -214,7 +215,7 @@ pub struct GroupView {
     /// included. Members on sites outside the user's scope are not counted.
     pub incidents: i32,
     /// When the notification went out.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// Body of `GET /api/incidents/{id}`.
@@ -242,7 +243,7 @@ pub struct IncidentDetail {
 }
 
 /// The sort key `(open, opened_at, id)` of a page's last incident.
-type Cursor = (bool, DateTime<Utc>, Uuid);
+type Cursor = (bool, Timestamp, Uuid);
 
 const SELECT: &str = "SELECT i.id, i.server_id, i.relay_id,
                              COALESCE(s.hostname, r.name) AS hostname, si.id AS site_id,
@@ -514,7 +515,7 @@ pub async fn acknowledge(
         (Some(user.id), &user.username),
         "page",
         note.as_deref(),
-        Utc::now(),
+        Timestamp::now(),
     )
     .await?;
     for incident in &acknowledged {
@@ -544,7 +545,7 @@ mod tests {
 
     #[test]
     fn cursors_round_trip_and_refuse_garbage() {
-        let at = DateTime::from_timestamp_micros(1_800_000_000_123_456).unwrap();
+        let at = Timestamp::from_microsecond(1_800_000_000_123_456).unwrap();
         let key = (true, at, Uuid::from_u128(7));
         let cursor = encode_cursor(&key);
         assert!(cursor
@@ -589,12 +590,8 @@ mod tests {
 
     #[test]
     fn open_forecasts_say_when_they_expect_their_target() {
-        let at = DateTime::parse_from_rfc3339("2026-11-20T10:00:00Z")
-            .unwrap()
-            .to_utc();
-        let in_two_days = DateTime::parse_from_rfc3339("2026-11-22T10:00:00Z")
-            .unwrap()
-            .to_utc();
+        let at = "2026-11-20T10:00:00Z".parse::<Timestamp>().unwrap();
+        let in_two_days = "2026-11-22T10:00:00Z".parse::<Timestamp>().unwrap();
         assert_eq!(
             expected_at("forecast", true, 172_800.0, at),
             Some(in_two_days)

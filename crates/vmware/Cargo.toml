@@ -14,7 +14,7 @@ monitorflow-sensors.workspace = true
 # The certificate verifier pinned by fingerprint, shared with Jolokia's.
 monitorflow-common.workspace = true
 async-trait.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 quick-xml.workspace = true
 reqwest.workspace = true
 rustls.workspace = true

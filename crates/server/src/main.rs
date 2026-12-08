@@ -1225,7 +1225,7 @@ async fn mirror_command(
                         "{:?} {:?} {}",
                         r.kind,
                         r.state,
-                        r.started_at.format("%Y-%m-%d %H:%M:%S UTC")
+                        r.started_at.strftime("%Y-%m-%d %H:%M:%S UTC")
                     ))
                     .to_lowercase(),
                 );
@@ -1485,7 +1485,7 @@ async fn create_token(config: &ServerConfig, args: CreateToken) -> anyhow::Resul
         "Single-use token for {role} {} on site `{}`, valid until {}. It is not shown again.",
         request.peer_id,
         args.site,
-        created.expires_at.format("%Y-%m-%d %H:%M:%S UTC")
+        created.expires_at.strftime("%Y-%m-%d %H:%M:%S UTC")
     );
     Ok(())
 }

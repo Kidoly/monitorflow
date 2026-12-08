@@ -5,8 +5,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Duration, NaiveTime, Utc};
+use jiff::{civil, SignedDuration};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 
 use crate::args;
 use crate::model::{
@@ -111,7 +112,7 @@ fn groups(tree: &Indexed, id: i64, probes: usize) -> Vec<String> {
 }
 
 /// Builds the inventory of `tree` at `now`.
-pub fn inventory(tree: &Tree, now: DateTime<Utc>) -> Inventory {
+pub fn inventory(tree: &Tree, now: Timestamp) -> Inventory {
     let tree = &Indexed::new(tree);
     let mut out = Inventory::default();
     let probes = tree
@@ -581,13 +582,7 @@ fn scope(tree: &Indexed, object: &Object, hosts: &Hosts) -> SilenceScope {
     SilenceScope::Hosts(covered)
 }
 
-fn silences(
-    tree: &Indexed,
-    object: &Object,
-    hosts: &Hosts,
-    now: DateTime<Utc>,
-    out: &mut Inventory,
-) {
+fn silences(tree: &Indexed, object: &Object, hosts: &Hosts, now: Timestamp, out: &mut Inventory) {
     let sensor = object.kind == Kind::Sensor;
     // A device that does not move is reported once, with nothing below it.
     if tree
@@ -633,7 +628,7 @@ fn silences(
             scope: scope(tree, object, hosts),
             checks: checks.clone(),
             starts_at: now,
-            ends_at: now + Duration::days(MAX_SILENCE_DAYS),
+            ends_at: now + SignedDuration::from_hours(24 * MAX_SILENCE_DAYS),
             reason: "Paused in PRTG".into(),
             origin: origin(object),
             fidelity: Fidelity::Approximated(Note::plain("prtg_paused")),
@@ -731,7 +726,9 @@ pub fn period_list(text: &str) -> Option<Vec<Rule>> {
             month_day: None,
             month_week: None,
             months: EVERY_MONTH,
-            start_time: NaiveTime::from_num_seconds_from_midnight_opt((start % 1440) * 60, 0)?,
+            start_time: civil::Time::MIN
+                .checked_add(SignedDuration::from_mins(i64::from(start % 1440)))
+                .ok()?,
             duration_minutes: length.min(MAX_WINDOW_MINUTES),
             time_zone: None,
             starts_on: None,
@@ -813,7 +810,6 @@ fn channels(tree: &Indexed, out: &mut Inventory) {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
 
     use super::*;
     use crate::prtg::tree::{Maintenance, Notification};
@@ -892,8 +888,8 @@ mod tests {
         assert_eq!(devices, vec![20, 21, 22, 23, 24]);
     }
 
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 11, 17, 12, 0, 0).unwrap()
+    fn now() -> Timestamp {
+        "2026-11-17T12:00:00Z".parse::<Timestamp>().unwrap()
     }
 
     fn sensor(id: i64, parent: i64, sensor_type: &str) -> Object {
@@ -1040,8 +1036,8 @@ mod tests {
     fn pauses_and_windows_become_silences() {
         let mut tree = tree();
         let window = Maintenance {
-            start: now() + Duration::days(1),
-            end: now() + Duration::days(1) + Duration::hours(2),
+            start: now() + SignedDuration::from_hours(24),
+            end: now() + SignedDuration::from_hours(24) + SignedDuration::from_hours(2),
         };
         tree.objects[3].maintenance = Some(window.clone());
         tree.objects[0].paused = Some(Paused::Indefinitely);
@@ -1065,7 +1061,7 @@ mod tests {
             .find(|s| s.origin.name == "Root")
             .unwrap();
         assert_eq!(root.scope, SilenceScope::Everything);
-        assert_eq!(root.ends_at, now() + Duration::days(30));
+        assert_eq!(root.ends_at, now() + SignedDuration::from_hours(30 * 24));
         let codes: Vec<(&str, &str)> = inv
             .unmovable
             .iter()

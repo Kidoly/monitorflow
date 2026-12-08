@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::StatusCode;
-use chrono::{DateTime, NaiveTime, TimeDelta, Utc};
+use jiff::{civil, SignedDuration};
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::alerting::offline::{self, Action, Peer};
 use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::Role;
@@ -189,7 +190,7 @@ async fn offline_server(pool: &PgPool, site: Uuid, name: &str) -> (Peer, Uuid) {
     .await
     .unwrap();
     let peer = Peer::Server(server);
-    let since = Utc::now() - TimeDelta::minutes(6);
+    let since = Timestamp::now() - SignedDuration::from_mins(6);
     let incident = offline::apply(pool, peer, &Action::Open { since }, AFTER)
         .await
         .unwrap()
@@ -200,7 +201,7 @@ async fn offline_server(pool: &PgPool, site: Uuid, name: &str) -> (Peer, Uuid) {
 async fn back_online(pool: &PgPool, peer: Peer, incident: Uuid) {
     let action = Action::Resolve {
         id: incident,
-        at: Utc::now(),
+        at: Timestamp::now(),
         reason: "back_online",
     };
     offline::apply(pool, peer, &action, AFTER).await.unwrap();
@@ -208,12 +209,7 @@ async fn back_online(pool: &PgPool, peer: Peer, incident: Uuid) {
 
 /// A daily schedule for `coverage` handing off at the time of day of
 /// `since` UTC, its first member having taken over at `since`.
-async fn schedule(
-    pool: &PgPool,
-    coverage: Coverage,
-    since: DateTime<Utc>,
-    members: &[Uuid],
-) -> Uuid {
+async fn schedule(pool: &PgPool, coverage: Coverage, since: Timestamp, members: &[Uuid]) -> Uuid {
     let (customer, site) = coverage.columns();
     let id = sqlx::query_scalar(
         "INSERT INTO on_call_schedules (name, customer_id, site_id, time_zone, rotation,
@@ -222,8 +218,8 @@ async fn schedule(
     )
     .bind(customer)
     .bind(site)
-    .bind(since.time())
-    .bind(since.date_naive())
+    .bind(monitorflow_common::time::Time::from(since.utc().time()))
+    .bind(monitorflow_common::time::Date::from(since.utc_date()))
     .fetch_one(pool)
     .await
     .unwrap();
@@ -243,8 +239,8 @@ async fn schedule(
 
 /// 12 hours ago: a daily schedule starting then has its first member on
 /// call now, and no hand-off near, whatever the time of day.
-fn earlier() -> DateTime<Utc> {
-    Utc::now() - TimeDelta::hours(12)
+fn earlier() -> Timestamp {
+    Timestamp::now() - SignedDuration::from_hours(12)
 }
 
 /// Opens a critical incident on a new disk of `server`.
@@ -447,7 +443,7 @@ db_tests! {
         let inbox = Inbox::start().await;
         inbox.contact(&pool, alice, "alice").await;
         inbox.contact(&pool, bob, "bob").await;
-        let since: DateTime<Utc> = "2026-11-02T09:00:00Z".parse().unwrap();
+        let since: Timestamp = "2026-11-02T09:00:00Z".parse().unwrap();
         schedule(&pool, Coverage::Customer(a.customer), since, &[alice, bob]).await;
         let event = notify::Event {
             id: 1,
@@ -455,11 +451,11 @@ db_tests! {
             customer_id: Some(a.customer),
             site_id: Some(a.site),
             details: json!({}),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         };
-        let handoff: DateTime<Utc> = "2026-11-03T09:00:00Z".parse().unwrap();
+        let handoff: Timestamp = "2026-11-03T09:00:00Z".parse().unwrap();
         let mut conn = pool.acquire().await.unwrap();
-        let schedules = on_call::schedules(&mut conn, handoff - TimeDelta::days(1), None).await.unwrap();
+        let schedules = on_call::schedules(&mut conn, handoff - SignedDuration::from_hours(24), None).await.unwrap();
         let directory = Directory::load(&mut conn).await.unwrap();
         // The pass looks once, at the moment it sends: the instant of the
         // hand-off is the next person's, the moment before the last one's.
@@ -469,7 +465,7 @@ db_tests! {
                 .map(|(channel, _)| channel.id)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(to(handoff - TimeDelta::milliseconds(1)), [alice]);
+        assert_eq!(to(handoff - SignedDuration::from_millis(1)), [alice]);
         assert_eq!(to(handoff), [bob]);
     }
 
@@ -590,11 +586,11 @@ db_tests! {
         assert_eq!(body["handoff_day"], 1);
         let id = body["id"].as_str().unwrap().to_owned();
         let overrides = format!("{SCHEDULES}/{id}/overrides");
-        let now = Utc::now();
+        let now = Timestamp::now();
         let cover = |who: Uuid, from: i64, to: i64| json!({
             "user_id": who,
-            "starts_at": now + TimeDelta::hours(from),
-            "ends_at": now + TimeDelta::hours(to),
+            "starts_at": now + SignedDuration::from_hours(from),
+            "ends_at": now + SignedDuration::from_hours(to),
         });
 
         // Someone of another customer cannot cover; an end before the start
@@ -681,7 +677,7 @@ db_tests! {
         let id = body["id"].as_str().unwrap().to_owned();
         let overrides = format!("{SCHEDULES}/{id}/overrides");
         let cover = |seat: u32| json!({
-            "user_id": dan, "seat": seat, "ends_at": Utc::now() + TimeDelta::hours(5),
+            "user_id": dan, "seat": seat, "ends_at": Timestamp::now() + SignedDuration::from_hours(5),
         });
         let (status, body, _) = call(&pool, "POST", &overrides, Some(&cookie), Some(cover(2))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
@@ -858,9 +854,9 @@ fn the_rotation_is_read_in_the_schedules_own_zone() {
     // A schedule in New York hands off at 09:00 there, whatever the
     // server's zone: 14:00 UTC in winter, 13:00 in summer.
     let rota = on_call::Rota {
-        time_zone: chrono_tz::America::New_York,
+        time_zone: monitorflow_common::time::time_zone("America/New_York").unwrap(),
         rotation: on_call::Rotation::Daily,
-        handoff: NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
+        handoff: civil::time(9, 0, 0, 0),
         anchor: "2027-03-12".parse().unwrap(),
         anchor_position: 0,
         members: vec![None],
@@ -868,10 +864,10 @@ fn the_rotation_is_read_in_the_schedules_own_zone() {
     };
     assert_eq!(
         rota.handoff(0),
-        "2027-03-12T14:00:00Z".parse::<DateTime<Utc>>().unwrap()
+        "2027-03-12T14:00:00Z".parse::<Timestamp>().unwrap()
     );
     assert_eq!(
         rota.handoff(2),
-        "2027-03-14T13:00:00Z".parse::<DateTime<Utc>>().unwrap()
+        "2027-03-14T13:00:00Z".parse::<Timestamp>().unwrap()
     );
 }

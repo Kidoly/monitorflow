@@ -9,8 +9,8 @@ pub mod names;
 pub mod poller;
 pub mod sync;
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
@@ -37,11 +37,11 @@ pub struct Connection {
     pub enabled: bool,
     pub agent_name: Option<String>,
     pub agent_id: Option<i64>,
-    pub last_success_at: Option<DateTime<Utc>>,
+    pub last_success_at: Option<Timestamp>,
     pub last_error: Option<String>,
-    pub last_error_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub last_error_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
     pub tickets: TicketSettings,
     pub default_client: DefaultClient,
     pub assets: AssetSettings,
@@ -126,11 +126,11 @@ struct Row {
     enabled: bool,
     agent_name: Option<String>,
     agent_id: Option<i64>,
-    last_success_at: Option<DateTime<Utc>>,
+    last_success_at: Option<Timestamp>,
     last_error: Option<String>,
-    last_error_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    last_error_at: Option<Timestamp>,
+    created_at: Timestamp,
+    updated_at: Timestamp,
     #[sqlx(flatten)]
     tickets: TicketSettings,
     #[sqlx(flatten)]

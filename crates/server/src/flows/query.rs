@@ -6,7 +6,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -57,7 +58,7 @@ pub struct ChartKey {
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct ChartPoint {
     /// Start of the step.
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// Bits per second of each key of the chart, in its order.
     pub values: Vec<f64>,
     /// Bits per second of the rest.
@@ -74,8 +75,8 @@ pub struct ChartView {
 
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct FlowView {
-    pub from: DateTime<Utc>,
-    pub to: DateTime<Utc>,
+    pub from: Timestamp,
+    pub to: Timestamp,
     /// Seconds of one point of the chart.
     pub step_s: i64,
     /// The address the views are filtered on.
@@ -91,8 +92,8 @@ pub struct FlowView {
 #[derive(Debug, Clone)]
 pub struct Request {
     pub device: Uuid,
-    pub from: DateTime<Utc>,
-    pub to: DateTime<Utc>,
+    pub from: Timestamp,
+    pub to: Timestamp,
     pub address: Option<String>,
     /// One of [`DIMENSIONS`].
     pub by: String,
@@ -102,15 +103,15 @@ pub struct Request {
 
 /// The chart's step for `from..to`; at least an hour where minutes were
 /// already summed into hours.
-pub fn step(from: DateTime<Utc>, to: DateTime<Utc>, now: DateTime<Utc>) -> i64 {
-    let span = (to - from).num_seconds().max(60);
+pub fn step(from: Timestamp, to: Timestamp, now: Timestamp) -> i64 {
+    let span = (to - from).as_secs().max(60);
     let mut step = STEPS
         .iter()
         .copied()
         .find(|s| span / s <= POINTS)
         .unwrap_or(86_400);
-    let summed = now - chrono::Duration::from_std(super::MINUTES_KEPT).unwrap_or_default();
-    if from < summed + chrono::Duration::hours(1) {
+    let summed = now - SignedDuration::try_from(super::MINUTES_KEPT).unwrap_or_default();
+    if from < summed + SignedDuration::from_hours(1) {
         step = step.max(3600);
     }
     step
@@ -131,8 +132,8 @@ fn label(dimension: &str, key: &str, interfaces: &HashMap<u32, String>) -> Optio
 /// Counts of one key.
 type Counts = BTreeMap<(String, String), (i64, i64)>;
 
-fn bucket(at: DateTime<Utc>, step: i64) -> i64 {
-    let t = at.timestamp();
+fn bucket(at: Timestamp, step: i64) -> i64 {
+    let t = at.as_second();
     t - t.rem_euclid(step)
 }
 
@@ -142,7 +143,7 @@ pub async fn load(
     pool: &PgPool,
     request: &Request,
     interfaces: &HashMap<u32, String>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<FlowView, sqlx::Error> {
     let step = step(request.from, request.to, now);
     // Per dimension and key; and per bucket, the chart's dimension's keys
@@ -151,7 +152,7 @@ pub async fn load(
         None => unfiltered(pool, request, step).await?,
         Some(address) => filtered(pool, request, address, step).await?,
     };
-    let seconds = (request.to - request.from).num_seconds().max(1) as f64;
+    let seconds = (request.to - request.from).as_secs().max(1) as f64;
     let rate = |bytes: i64| bytes as f64 * 8.0 / seconds;
     let mut dimensions = Vec::new();
     let mut chart_keys = Vec::new();
@@ -189,7 +190,7 @@ pub async fn load(
     let mut points = Vec::new();
     let mut at = bucket(request.from, step);
     let per_step = |bytes: i64| bytes as f64 * 8.0 / step as f64;
-    while at < request.to.timestamp() {
+    while at < request.to.as_second() {
         let empty = HashMap::new();
         let here = by_bucket.get(&at).unwrap_or(&empty);
         let values: Vec<f64> = chart_keys
@@ -202,7 +203,7 @@ pub async fn load(
             .sum();
         let all = here.get("").copied().unwrap_or(0);
         points.push(ChartPoint {
-            at: Utc.timestamp_opt(at, 0).single().unwrap_or(request.from),
+            at: Timestamp::from_second(at).ok().unwrap_or(request.from),
             values,
             other: per_step((all - keyed).max(0)),
         });
@@ -263,7 +264,7 @@ async fn unfiltered(
         .take(CHART_KEYS)
         .map(|(k, _)| (*k).clone())
         .collect();
-    let rows: Vec<(DateTime<Utc>, String, String, i64)> = sqlx::query_as(
+    let rows: Vec<(Timestamp, String, String, i64)> = sqlx::query_as(
         "SELECT at, dimension, key, bytes FROM flow_tops
          WHERE server_id = $1 AND at >= $2 AND at < $3
            AND (dimension = 'total' OR (dimension = $4 AND key = ANY($5)))",
@@ -317,7 +318,7 @@ async fn filtered(
     step: i64,
 ) -> Result<((i64, i64), Counts, Buckets), sqlx::Error> {
     #[allow(clippy::type_complexity)]
-    let rows: Vec<(DateTime<Utc>, String, String, String, i64, i64, i64, i64)> = sqlx::query_as(
+    let rows: Vec<(Timestamp, String, String, String, i64, i64, i64, i64)> = sqlx::query_as(
         "SELECT at, src, dst, app, input, output, bytes, packets FROM flow_conversations
          WHERE server_id = $1 AND at >= $2 AND at < $3 AND (src = $4 OR dst = $4)
          LIMIT $5",
@@ -362,8 +363,8 @@ mod tests {
 
     #[test]
     fn steps_fit_the_period_and_the_stored_resolution() {
-        let now = Utc.timestamp_opt(1_800_000_000, 0).unwrap();
-        let hours = |h: i64| now - chrono::Duration::hours(h);
+        let now = Timestamp::from_second(1_800_000_000).unwrap();
+        let hours = |h: i64| now - SignedDuration::from_hours(h);
         assert_eq!(step(hours(1), now, now), 60);
         assert_eq!(step(hours(6), now, now), 300);
         assert_eq!(step(hours(24), now, now), 900);

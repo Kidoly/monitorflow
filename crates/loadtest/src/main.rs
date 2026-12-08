@@ -26,6 +26,7 @@ use std::time::Duration;
 
 use anyhow::{bail, Context};
 use clap::Parser;
+use monitorflow_common::time::Timestamp;
 use serde_json::json;
 use sqlx::PgPool;
 use tokio::sync::{mpsc, watch};
@@ -1063,7 +1064,7 @@ impl Run {
     async fn renewal(&mut self) -> anyhow::Result<()> {
         let mut phase = self.begin("Certificate renewal of every agent");
         let mark = self.fleet.shared.now_ms();
-        let since = chrono::Utc::now();
+        let since = Timestamp::now();
         let start = Instant::now();
         let (ok, failed) = self.fleet.renew_all(50).await;
         phase.result(
@@ -1095,7 +1096,7 @@ impl Run {
         &mut self,
         phase: &mut Phase,
         mark: u64,
-        since: chrono::DateTime<chrono::Utc>,
+        since: Timestamp,
         limit: Duration,
     ) -> anyhow::Result<()> {
         let total = self.fleet.len();
@@ -1103,14 +1104,9 @@ impl Run {
             servers
                 .iter()
                 .filter(|s| s["status"] == "online")
-                .filter_map(|s| {
-                    s["connected_at"]
-                        .as_str()?
-                        .parse::<chrono::DateTime<chrono::Utc>>()
-                        .ok()
-                })
+                .filter_map(|s| s["connected_at"].as_str()?.parse::<Timestamp>().ok())
                 .filter(|at| *at >= since)
-                .map(|at| (at - since).as_seconds_f64())
+                .map(|at| (at - since).as_secs_f64())
                 .collect()
         };
         let all = self
@@ -1161,7 +1157,7 @@ impl Run {
             format!("{:.1} s", stop.elapsed().as_secs_f64()),
         );
         let mark = self.fleet.shared.now_ms();
-        let since = chrono::Utc::now();
+        let since = Timestamp::now();
         let start = Instant::now();
         self.server.start().await?;
         self.watched.send_modify(|w| w.server = self.server.pid());
@@ -1204,7 +1200,7 @@ impl Run {
         let total = self.fleet.len() as i64;
         let pool = self.pool.clone();
         let start = Instant::now();
-        let breached = chrono::Utc::now();
+        let breached = Timestamp::now();
         self.fleet.shared.breach.store(true, Ordering::Relaxed);
         let opened = self
             .until(Duration::from_secs(400), || async {

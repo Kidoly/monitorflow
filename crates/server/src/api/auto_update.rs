@@ -21,8 +21,8 @@ use std::str::FromStr;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
 use monitorflow_common::release::Version;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -342,7 +342,7 @@ pub struct PeerView {
     pub error: Option<String>,
     /// When its automatic update to the target finished; `null` when not
     /// tried or not finished.
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -353,7 +353,7 @@ struct PeerRow {
     customer_id: Uuid,
     customer_name: String,
     error: Option<String>,
-    finished_at: Option<DateTime<Utc>>,
+    finished_at: Option<Timestamp>,
 }
 
 /// `GET /api/auto-update/{kind}/peers`.
@@ -571,7 +571,6 @@ pub async fn resume(
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
 
     use super::*;
 
@@ -580,10 +579,10 @@ mod tests {
             kind: Kind::Agent,
             version: version.into(),
             state,
-            started_at: Utc::now(),
+            started_at: Timestamp::now(),
             halted_at: None,
             reason: None,
-            counted_from: Utc::now(),
+            counted_from: Timestamp::now(),
         }
     }
 

@@ -2,8 +2,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::{DateTime, Duration as Span, TimeZone, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::proto::v1::FlowReport;
+use monitorflow_common::time::Timestamp;
 use monitorflow_flow::collector::Exporter;
 use sqlx::PgPool;
 
@@ -17,8 +18,8 @@ const MAX_KEY: usize = 64;
 const MAX_TOPS: usize = 50;
 const MAX_CONVERSATIONS: usize = 200;
 /// How old a report may be: a relay's queue holds an hour of them.
-const MAX_AGE: Span = Span::hours(2);
-const MAX_AHEAD: Span = Span::minutes(5);
+const MAX_AGE: SignedDuration = SignedDuration::from_hours(2);
+const MAX_AHEAD: SignedDuration = SignedDuration::from_mins(5);
 
 /// A device, its site, its source address, its probe and the probe's
 /// relay.
@@ -78,10 +79,10 @@ fn key_ok(key: &str) -> bool {
 pub async fn insert(
     pool: &PgPool,
     reports: &[FlowReport],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), sqlx::Error> {
     for report in reports {
-        let Some(at) = Utc.timestamp_millis_opt(report.start_unix_ms).single() else {
+        let Some(at) = Timestamp::from_millisecond(report.start_unix_ms).ok() else {
             continue;
         };
         if !(1..=3600).contains(&report.seconds) || at < now - MAX_AGE || at > now + MAX_AHEAD {
@@ -206,9 +207,9 @@ impl Maintained {
 /// Sums the minutes of the hours that ended [`MINUTES_KEPT`] before
 /// `now` into hours, keeping the largest keys of each, and drops hours
 /// older than [`HOURS_KEPT`].
-pub async fn maintain(pool: &PgPool, now: DateTime<Utc>) -> Result<Maintained, sqlx::Error> {
-    let cut = now - Span::from_std(MINUTES_KEPT).unwrap_or_default();
-    let oldest = now - Span::from_std(HOURS_KEPT).unwrap_or_default();
+pub async fn maintain(pool: &PgPool, now: Timestamp) -> Result<Maintained, sqlx::Error> {
+    let cut = now - SignedDuration::try_from(MINUTES_KEPT).unwrap_or_default();
+    let oldest = now - SignedDuration::try_from(HOURS_KEPT).unwrap_or_default();
     let mut tx = pool.begin().await?;
     // Two instances never sum the same minutes twice.
     sqlx::query("LOCK TABLE flow_tops, flow_conversations IN SHARE ROW EXCLUSIVE MODE")

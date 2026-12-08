@@ -6,7 +6,7 @@
 
 use axum::extract::{Path, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -39,7 +39,7 @@ pub struct SourceView {
     /// why, such as `metrics-server (not installed)`.
     #[schema(value_type = Object)]
     pub details: Value,
-    pub seen_at: DateTime<Utc>,
+    pub seen_at: Timestamp,
 }
 
 /// The server or device a virtual machine or Kubernetes node is.
@@ -93,8 +93,8 @@ pub struct ObjectView {
     /// `replicas_ready`, `cpu_usage_cores`, `memory_usage_bytes`.
     #[schema(value_type = Object)]
     pub metrics: Value,
-    pub collected_at: DateTime<Utc>,
-    pub seen_at: DateTime<Utc>,
+    pub collected_at: Timestamp,
+    pub seen_at: Timestamp,
     /// Not seen for 15 minutes: the source stopped listing it.
     pub stale: bool,
     /// For a virtual machine or a node, the server or device it is;
@@ -140,8 +140,8 @@ type ObjectRow = (
     String,
     Value,
     Value,
-    DateTime<Utc>,
-    DateTime<Utc>,
+    Timestamp,
+    Timestamp,
     Option<Uuid>,
     Option<String>,
     bool,
@@ -156,7 +156,7 @@ const OBJECT_COLUMNS: &str =
      o.seen_at, o.server_id, o.matched_by, o.link_fixed, l.hostname, l.kind, l.awaiting_agent,
      l.site_id";
 
-fn object(row: ObjectRow, now: DateTime<Utc>, readable: &super::access::Scope) -> ObjectView {
+fn object(row: ObjectRow, now: Timestamp, readable: &super::access::Scope) -> ObjectView {
     let (
         id,
         kind,
@@ -183,7 +183,7 @@ fn object(row: ObjectRow, now: DateTime<Utc>, readable: &super::access::Scope) -
         details,
         metrics,
         collected_at,
-        stale: (now - seen_at).num_minutes() >= STALE_MINUTES,
+        stale: (now - seen_at).as_mins() >= STALE_MINUTES,
         seen_at,
         server: server.filter(|_| visible).map(|id| LinkedServer {
             id,
@@ -212,8 +212,8 @@ pub async fn get(
             .await?;
     authorize(&user, site, false)?;
     let readable = user.readable_sites();
-    let now = Utc::now();
-    type SourceRow = (bool, Option<String>, Option<String>, Value, DateTime<Utc>);
+    let now = Timestamp::now();
+    type SourceRow = (bool, Option<String>, Option<String>, Value, Timestamp);
     let source: Option<SourceRow> = sqlx::query_as(
         "SELECT up, reason, error, details, seen_at FROM virtual_sources WHERE server_id = $1",
     )
@@ -483,7 +483,7 @@ async fn one(state: &ApiState, user: &CurrentUser, id: Uuid) -> Result<ObjectVie
     .fetch_optional(&state.pool)
     .await?
     .ok_or(ApiError::NotFound)?;
-    Ok(object(row, Utc::now(), &user.readable_sites()))
+    Ok(object(row, Timestamp::now(), &user.readable_sites()))
 }
 
 /// The name a server waiting for its agent gets from a virtual machine

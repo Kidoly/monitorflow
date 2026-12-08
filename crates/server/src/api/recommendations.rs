@@ -9,7 +9,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -31,7 +31,7 @@ pub struct RecommendationView {
     pub recommendation: Recommendation,
     /// Who dismissed it and when; null while it stands.
     pub dismissed_by: Option<String>,
-    pub dismissed_at: Option<DateTime<Utc>>,
+    pub dismissed_at: Option<Timestamp>,
 }
 
 /// Body of `GET /api/servers/{id}/recommendations`.
@@ -40,7 +40,7 @@ pub struct RecommendationView {
 pub struct RecommendationList {
     /// When the agent last reported what runs; null before its first
     /// report, or for an agent that does not report (Windows, older).
-    pub reported_at: Option<DateTime<Utc>>,
+    pub reported_at: Option<Timestamp>,
     pub recommendations: Vec<RecommendationView>,
 }
 
@@ -91,7 +91,7 @@ async fn compute(
     pool: &PgPool,
     server: Uuid,
     site: Uuid,
-) -> Result<(Option<DateTime<Utc>>, Vec<Recommendation>), sqlx::Error> {
+) -> Result<(Option<Timestamp>, Vec<Recommendation>), sqlx::Error> {
     let Some((found, reported_at)) = discovery::load(pool, server).await? else {
         return Ok((None, Vec::new()));
     };
@@ -108,7 +108,7 @@ pub async fn list(
     let server = parse_id(&id)?;
     let site = authorize(&user, site_of_server(&state.pool, server).await?, false)?;
     let (reported_at, found) = compute(&state.pool, server, site).await?;
-    let dismissed: Vec<(String, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+    let dismissed: Vec<(String, Option<String>, Timestamp)> = sqlx::query_as(
         "SELECT d.key, u.username, d.dismissed_at
          FROM check_recommendation_dismissals d LEFT JOIN users u ON u.id = d.dismissed_by
          WHERE d.server_id = $1",

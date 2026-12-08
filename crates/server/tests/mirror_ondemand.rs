@@ -7,9 +7,11 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use jiff::SignedDuration;
 use monitorflow_common::config::MirrorConfig;
 use monitorflow_common::mirror::origin::{Origin, ORIGIN};
 use monitorflow_common::mirror::packages::{PackageList, PACKAGES};
+use monitorflow_common::time::Timestamp;
 use monitorflow_sensors::testing::write_executable;
 use monitorflow_server::mirror::{
     retention, store, CommandRunner, Family, JobKind, Layout, Mirror, MirrorSpec, Mirrors, Mode,
@@ -73,7 +75,8 @@ fn fill_upstream(dir: &Path, version: u32) {
         "Origin: Debian\nLabel: Debian\nSuite: oldstable\nCodename: bookworm\n\
          Valid-Until: {}\nAcquire-By-Hash: yes\n\
          Architectures: amd64 arm64\nComponents: main\nSHA256:\n{}{}{}{}",
-        (chrono::Utc::now() + chrono::TimeDelta::days(7)).format("%a, %d %b %Y %H:%M:%S UTC"),
+        (Timestamp::now() + SignedDuration::from_hours(7 * 24))
+            .strftime("%a, %d %b %Y %H:%M:%S UTC"),
         // Listed, not served: the next compression is taken.
         line(b"never served", "main/binary-amd64/Packages.xz"),
         line(packages.as_bytes(), "main/binary-amd64/Packages"),
@@ -420,8 +423,11 @@ db_tests! {
 
 /// Snapshots are named after the second they are made in.
 async fn next_second() {
-    let into = chrono::Utc::now().timestamp_subsec_millis();
-    tokio::time::sleep(std::time::Duration::from_millis(1001 - u64::from(into))).await;
+    let into = Timestamp::now().subsec_millisecond();
+    tokio::time::sleep(std::time::Duration::from_millis(
+        1001 - into.unsigned_abs() as u64,
+    ))
+    .await;
 }
 
 fn walk(dir: &Path) -> Vec<PathBuf> {

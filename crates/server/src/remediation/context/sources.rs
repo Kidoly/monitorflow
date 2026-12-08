@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use monitorflow_common::time::Timestamp;
 use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -22,10 +22,10 @@ pub(super) struct ServerRow {
     pub os_family: String,
     pub os_version: Option<String>,
     pub agent_version: Option<String>,
-    pub last_seen_at: Option<DateTime<Utc>>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub last_seen_at: Option<Timestamp>,
+    pub revoked_at: Option<Timestamp>,
     pub reboot_required: Option<bool>,
-    pub packages_reported_at: Option<DateTime<Utc>>,
+    pub packages_reported_at: Option<Timestamp>,
     pub site_id: Uuid,
     pub site: String,
     pub customer_id: Uuid,
@@ -89,8 +89,8 @@ pub(super) struct CommandRow {
     pub kind: String,
     pub payload: Vec<u8>,
     pub state: String,
-    pub issued_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub issued_at: Timestamp,
+    pub finished_at: Option<Timestamp>,
     pub exit_code: Option<i32>,
     pub stdout: Option<String>,
     pub stderr: Option<String>,
@@ -102,7 +102,7 @@ pub(super) struct CommandRow {
 pub(super) async fn commands(
     pool: &PgPool,
     server: Uuid,
-    since: DateTime<Utc>,
+    since: Timestamp,
     limit: usize,
 ) -> Result<Vec<CommandRow>, sqlx::Error> {
     sqlx::query_as(
@@ -131,9 +131,9 @@ pub(super) struct CampaignRow {
     pub packages: Vec<String>,
     pub security_only: bool,
     pub allow_reboot: bool,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
     pub error: Option<String>,
     pub wave: i32,
     pub total: i64,
@@ -142,7 +142,7 @@ pub(super) struct CampaignRow {
 pub(super) async fn campaigns(
     pool: &PgPool,
     server: Uuid,
-    since: DateTime<Utc>,
+    since: Timestamp,
     limit: usize,
 ) -> Result<Vec<CampaignRow>, sqlx::Error> {
     sqlx::query_as(
@@ -231,7 +231,7 @@ pub(super) async fn history(
 /// One VictoriaLogs record.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct RawLog {
-    pub time: DateTime<Utc>,
+    pub time: Timestamp,
     pub msg: String,
     /// Every field but `_msg`, `_time` and the other `_` fields.
     pub fields: BTreeMap<String, String>,
@@ -243,8 +243,8 @@ pub(super) struct RawLog {
 pub(super) async fn logs(
     vl: &VmQuery,
     owner: &Owner,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
+    start: Timestamp,
+    end: Timestamp,
     limit: usize,
 ) -> Result<Vec<RawLog>, QueryError> {
     let query = format!(
@@ -254,8 +254,8 @@ pub(super) async fn logs(
     );
     let params = [
         ("query", query),
-        ("start", start.to_rfc3339_opts(SecondsFormat::Secs, true)),
-        ("end", end.to_rfc3339_opts(SecondsFormat::Secs, true)),
+        ("start", start.rfc3339_seconds()),
+        ("end", end.rfc3339_seconds()),
         ("limit", limit.to_string()),
     ];
     let body = vl.get_raw("/select/logsql/query", &params).await?;
@@ -269,9 +269,8 @@ pub(super) async fn logs(
             let time = object
                 .get("_time")
                 .and_then(Value::as_str)
-                .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
-                .ok_or_else(|| QueryError::Malformed("log line without `_time`".into()))?
-                .to_utc();
+                .and_then(|t| t.parse::<Timestamp>().ok())
+                .ok_or_else(|| QueryError::Malformed("log line without `_time`".into()))?;
             let as_text = |v: &Value| match v {
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
@@ -291,9 +290,9 @@ pub(super) async fn logs(
 
 /// `(start, end, step)` in Unix seconds for `limits.history_points` points
 /// ending at `now`.
-pub(super) fn history_range(limits: &Limits, now: DateTime<Utc>) -> (i64, i64, i64) {
-    let end = now.timestamp();
-    let window = limits.history_window.num_seconds().max(1);
+pub(super) fn history_range(limits: &Limits, now: Timestamp) -> (i64, i64, i64) {
+    let end = now.as_second();
+    let window = limits.history_window.as_secs().max(1);
     let points = i64::try_from(limits.history_points.max(1)).unwrap_or(i64::MAX);
     let step = ((window + points - 1) / points).max(1);
     (end - window, end, step)
@@ -306,10 +305,10 @@ mod tests {
     #[test]
     fn history_steps_cover_the_window_in_the_point_budget() {
         let limits = Limits::default();
-        let now = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let now = Timestamp::from_second(1_800_000_000).unwrap();
         let (start, end, step) = history_range(&limits, now);
         assert_eq!(end, 1_800_000_000);
-        assert_eq!(end - start, limits.history_window.num_seconds());
+        assert_eq!(end - start, limits.history_window.as_secs());
         assert!((end - start) / step <= i64::try_from(limits.history_points).unwrap());
     }
 }

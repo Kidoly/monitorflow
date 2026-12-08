@@ -14,6 +14,7 @@ pub mod store;
 
 use std::fmt;
 
+use jiff::SignedDuration;
 use uuid::Uuid;
 
 pub use crate::notify::silence::CheckRef;
@@ -22,11 +23,11 @@ pub use holds::{Facts, Hold, Holds};
 /// How long after a parent's incident resolves its children are judged
 /// again: two runs of a probe check at its default minute, and the time a
 /// switch's links take to settle.
-pub const SETTLE: chrono::TimeDelta = chrono::TimeDelta::minutes(2);
+pub const SETTLE: SignedDuration = SignedDuration::from_mins(2);
 
 /// How far back a resolved incident still counts as a recovery, for the
 /// offline rule, whose servers get 5 minutes after it to reconnect.
-pub const RECENT: chrono::TimeDelta = chrono::TimeDelta::minutes(10);
+pub const RECENT: SignedDuration = SignedDuration::from_mins(10);
 
 /// One end of a dependency.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]

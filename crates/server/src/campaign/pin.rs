@@ -19,9 +19,11 @@
 use std::fmt;
 use std::time::Duration;
 
+use jiff::SignedDuration;
 use monitorflow_common::command::{CONFIGURE_SOURCES, REVERT_SOURCES};
 use monitorflow_common::mirror::write_pinned;
 use monitorflow_common::proto::v1::RevertSources;
+use monitorflow_common::time::Timestamp;
 use prost::Message;
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
@@ -81,7 +83,7 @@ pub(super) struct Pending {
     pub reports_third_party: bool,
     /// Its Proxmox snapshot before a major upgrade (ADR-0182).
     pub vm_snapshot_state: Option<String>,
-    pub vm_snapshot_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub vm_snapshot_at: Option<Timestamp>,
     pub vm_snapshot_error: Option<String>,
     /// What its agent does with `software` commands, as `Hello` said;
     /// `None` from an agent that predates them (ADR-0188), which also
@@ -170,18 +172,14 @@ impl Pending {
 /// How long a Proxmox snapshot may be `taking` before the runner asks
 /// again: a restart loses the task, and a take of the same name answers
 /// with the snapshot already there (ADR-0182).
-pub(super) const VM_SNAPSHOT_RETRY: chrono::TimeDelta = chrono::TimeDelta::minutes(20);
+pub(super) const VM_SNAPSHOT_RETRY: SignedDuration = SignedDuration::from_mins(20);
 
 impl Pending {
     /// What a server of a major upgrade campaign needs before its upgrade
     /// (ADR-0182): a Proxmox snapshot of a mapped guest, else a local
     /// snapshot where possible, else nothing if the campaign accepts a
     /// limited rollback, and otherwise it fails.
-    pub(super) fn before_major(
-        &self,
-        accept_limited: bool,
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> Next {
+    pub(super) fn before_major(&self, accept_limited: bool, now: Timestamp) -> Next {
         let limited = |why: &str| {
             if accept_limited {
                 Next::Update
@@ -449,14 +447,14 @@ mod tests {
 
     #[test]
     fn a_major_upgrade_gets_a_snapshot_or_an_accepted_limit() {
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         let mut guest = pending(None, None);
         guest.proxmox_mapped = true;
         assert_eq!(guest.before_major(false, now), Next::VmSnapshot);
         guest.vm_snapshot_state = Some("taking".into());
         guest.vm_snapshot_at = Some(now);
         assert_eq!(guest.before_major(false, now), Next::Wait);
-        guest.vm_snapshot_at = Some(now - chrono::TimeDelta::minutes(21));
+        guest.vm_snapshot_at = Some(now - SignedDuration::from_mins(21));
         assert_eq!(
             guest.before_major(false, now),
             Next::VmSnapshot,

@@ -11,7 +11,8 @@ pub mod store;
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::civil;
+use monitorflow_common::time::Timestamp;
 use monitorflow_import::model;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -193,8 +194,8 @@ pub enum Create {
     /// `null`.
     Silence {
         server: Option<String>,
-        starts_at: DateTime<Utc>,
-        ends_at: DateTime<Utc>,
+        starts_at: Timestamp,
+        ends_at: Timestamp,
         reason: String,
         /// Only these checks (ADR-0151); empty for everything.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -221,8 +222,8 @@ pub enum Create {
         start_time: String,
         duration_minutes: u32,
         time_zone: String,
-        starts_on: Option<NaiveDate>,
-        ends_on: Option<NaiveDate>,
+        starts_on: Option<civil::Date>,
+        ends_on: Option<civil::Date>,
         reason: String,
     },
     /// A network scan of the import's site (ADR-0154), notifications

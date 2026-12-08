@@ -7,6 +7,7 @@ mod api_support;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use monitorflow_common::time::Timestamp;
 use std::sync::Arc;
 
 use monitorflow_common::tls::PeerRole;
@@ -145,7 +146,7 @@ impl Harness {
 
     /// The agent's stream, as another instance holds it.
     fn connect(&self) {
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         self.registry.set_remote(vec![PeerInfo {
             id: "agent-1".into(),
             role: PeerRole::Agent,

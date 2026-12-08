@@ -16,7 +16,7 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -190,9 +190,9 @@ pub struct CampaignView {
     pub previous_runs: i64,
     /// The user who made it; `null` once that user is deleted.
     pub created_by: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
 }
 
 /// Body of `GET /api/campaigns`.
@@ -225,7 +225,7 @@ pub struct TargetView {
     /// The update's exit code once it ran, else `null`.
     pub exit_code: Option<i32>,
     pub error: Option<String>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
     /// With pinned snapshots: the `configure_sources` command before the
     /// update and the command restoring the sources after it. In a major
     /// upgrade of Ubuntu or the RHEL family on the mirrors: the
@@ -254,8 +254,8 @@ pub struct WaveView {
     pub index: i32,
     /// `pending`, `running` or `done`.
     pub state: &'static str,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
     pub progress: Progress,
     pub servers: Vec<TargetView>,
 }
@@ -756,8 +756,8 @@ pub struct RunView {
     pub state: CampaignState,
     /// Why it stopped or failed; `null` otherwise.
     pub error: Option<String>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: DateTime<Utc>,
+    pub started_at: Option<Timestamp>,
+    pub finished_at: Timestamp,
     /// The settings it ran with.
     pub settings: RunSettings,
     pub progress: Progress,

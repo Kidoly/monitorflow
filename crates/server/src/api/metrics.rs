@@ -13,7 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use chrono::{DateTime, Duration, Utc};
+use jiff::SignedDuration;
+use monitorflow_common::time::Timestamp;
 use monitorflow_sensors::validate;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -27,9 +28,9 @@ use crate::vm_query::{QueryError, VmQuery};
 /// Prefix of every metric the ingest writes (ADR-0013).
 pub use crate::ingest::validate::METRIC_PREFIX;
 /// Longest range of a range query.
-pub const MAX_RANGE: Duration = Duration::days(31);
+pub const MAX_RANGE: SignedDuration = SignedDuration::from_hours(31 * 24);
 /// Default range of a range query without `start`.
-pub const DEFAULT_RANGE: Duration = Duration::hours(1);
+pub const DEFAULT_RANGE: SignedDuration = SignedDuration::from_hours(1);
 /// Most points per series, as Prometheus allows.
 pub const MAX_POINTS: i64 = 11_000;
 /// Smallest step, in seconds.
@@ -42,7 +43,7 @@ pub const MAX_SERIES: usize = 500;
 /// the longest check (ADR-0097).
 pub const MAX_LOOKBACK: i64 = 2 * 86_400;
 /// How far back discovery looks.
-pub const DISCOVERY_WINDOW: Duration = Duration::days(1);
+pub const DISCOVERY_WINDOW: SignedDuration = SignedDuration::from_hours(24);
 /// Most series discovery reads for one server.
 pub const MAX_DISCOVERY_SERIES: usize = 10_000;
 
@@ -105,7 +106,7 @@ pub struct InstantParams {
     /// absent.
     pub instance: Option<String>,
     /// Defaults to now.
-    pub time: Option<DateTime<Utc>>,
+    pub time: Option<Timestamp>,
     /// Combines the series into one: `avg`, `min`, `max`, `sum` or `count`.
     pub agg: Option<Aggregation>,
     /// 1 to 172800 seconds: the last value within this window rather than within
@@ -126,9 +127,9 @@ pub struct RangeParams {
     /// absent.
     pub instance: Option<String>,
     /// Defaults to `end` minus one hour.
-    pub start: Option<DateTime<Utc>>,
+    pub start: Option<Timestamp>,
     /// Defaults to now.
-    pub end: Option<DateTime<Utc>>,
+    pub end: Option<Timestamp>,
     /// Seconds; defaults to the range over 720, at least one second.
     pub step: Option<i64>,
     /// Combines the series into one: `avg`, `min`, `max`, `sum` or `count`.
@@ -258,16 +259,16 @@ pub fn build_query(
 /// [`DEFAULT_RANGE`] before `end`, and they are at most [`MAX_RANGE`]
 /// apart. Shared with the logs (ADR-0091).
 pub(super) fn window(
-    start: Option<DateTime<Utc>>,
-    end: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
-) -> Result<(DateTime<Utc>, DateTime<Utc>), ApiError> {
+    start: Option<Timestamp>,
+    end: Option<Timestamp>,
+    now: Timestamp,
+) -> Result<(Timestamp, Timestamp), ApiError> {
     let end = end.unwrap_or(now);
     let start = match start {
         Some(start) => start,
         None => end
-            .checked_sub_signed(DEFAULT_RANGE)
-            .ok_or_else(|| ApiError::Invalid("end is too far in the past".into()))?,
+            .checked_sub(DEFAULT_RANGE)
+            .map_err(|_| ApiError::Invalid("end is too far in the past".into()))?,
     };
     if start >= end {
         return Err(ApiError::Invalid("start must be before end".into()));
@@ -275,16 +276,16 @@ pub(super) fn window(
     if end - start > MAX_RANGE {
         return Err(ApiError::Invalid(format!(
             "range must be at most {} days",
-            MAX_RANGE.num_days()
+            MAX_RANGE.as_hours() / 24
         )));
     }
     Ok((start, end))
 }
 
 /// `(start, end, step)` of a range query, bounded.
-pub fn range(params: &RangeParams, now: DateTime<Utc>) -> Result<(i64, i64, i64), ApiError> {
+pub fn range(params: &RangeParams, now: Timestamp) -> Result<(i64, i64, i64), ApiError> {
     let (start, end) = window(params.start, params.end, now)?;
-    let seconds = (end - start).num_seconds().max(1);
+    let seconds = (end - start).as_secs().max(1);
     let step = params
         .step
         .unwrap_or_else(|| (seconds / DEFAULT_POINTS).max(MIN_STEP));
@@ -298,7 +299,7 @@ pub fn range(params: &RangeParams, now: DateTime<Utc>) -> Result<(i64, i64, i64)
             "range over step must be under {MAX_POINTS} points"
         )));
     }
-    Ok((start.timestamp(), end.timestamp(), step))
+    Ok((start.as_second(), end.as_second(), step))
 }
 
 fn check_lookback(lookback: Option<i64>) -> Result<(), ApiError> {
@@ -454,7 +455,7 @@ pub(super) async fn last_values(
     selector: &str,
     lookback: i64,
 ) -> Result<Newest, ApiError> {
-    let now = Utc::now().timestamp().to_string();
+    let now = Timestamp::now().as_second().to_string();
     let mut results = Vec::new();
     for function in ["last_over_time", "tlast_over_time"] {
         let params: Vec<(&str, String)> = [
@@ -497,7 +498,7 @@ pub async fn query(
         params.lookback.map(|window| (Rollup::Last, window)),
         params.agg,
     );
-    let time = params.time.unwrap_or_else(Utc::now).timestamp();
+    let time = params.time.unwrap_or_else(Timestamp::now).as_second();
     let mut query = vec![("query", promql.clone()), ("time", time.to_string())];
     query.extend(target.extra_labels());
     let data = vm
@@ -519,7 +520,7 @@ pub async fn query_range(
     let params = query_params(params)?;
     check_metric(&params.metric)?;
     check_instance(params.instance.as_deref())?;
-    let (start, end, step) = range(&params, Utc::now())?;
+    let (start, end, step) = range(&params, Timestamp::now())?;
     let (vm, target) = target(&state, &user, params.server_id).await?;
     // A window of one step: consecutive points cover the range exactly.
     let promql = build_query(
@@ -555,7 +556,7 @@ pub async fn discover(
 ) -> Result<Json<MetricList>, ApiError> {
     let server = id.parse().map_err(|_| ApiError::NotFound)?;
     let (vm, target) = target(&state, &user, server).await?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let matcher = format!(
         "{{__name__=~{},{}}}",
         quote(&format!("{METRIC_PREFIX}.+")),
@@ -563,8 +564,8 @@ pub async fn discover(
     );
     let mut query = vec![
         ("match[]", matcher),
-        ("start", (now - DISCOVERY_WINDOW).timestamp().to_string()),
-        ("end", now.timestamp().to_string()),
+        ("start", (now - DISCOVERY_WINDOW).as_second().to_string()),
+        ("end", now.as_second().to_string()),
         ("limit", MAX_DISCOVERY_SERIES.to_string()),
     ];
     query.extend(target.extra_labels());
@@ -606,7 +607,6 @@ pub async fn discover(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use serde_json::json;
 
     fn target() -> Target {
@@ -618,7 +618,8 @@ mod tests {
 
     #[test]
     fn dates_at_the_edge_of_time_are_refused_not_a_panic() {
-        let end: DateTime<Utc> = serde_json::from_value(json!("-262143-01-01T00:00:00Z")).unwrap();
+        let end: Timestamp = serde_json::from_value(json!(Timestamp::MIN)).unwrap();
+        assert!(serde_json::from_value::<Timestamp>(json!("-262143-01-01T00:00:00Z")).is_err());
         let params = RangeParams {
             server_id: Uuid::nil(),
             metric: "monitorflow_cpu".into(),
@@ -629,7 +630,7 @@ mod tests {
             agg: None,
             rollup: None,
         };
-        assert!(range(&params, Utc::now()).is_err());
+        assert!(range(&params, Timestamp::now()).is_err());
     }
 
     #[test]
@@ -713,7 +714,7 @@ mod tests {
     }
 
     fn params(start: Option<i64>, end: Option<i64>, step: Option<i64>) -> RangeParams {
-        let at = |s| Utc.timestamp_opt(s, 0).unwrap();
+        let at = |s| Timestamp::from_second(s).unwrap();
         RangeParams {
             server_id: Uuid::nil(),
             metric: String::new(),
@@ -728,7 +729,7 @@ mod tests {
 
     #[test]
     fn ranges_and_steps_are_bounded() {
-        let now = Utc.timestamp_opt(1_000_000, 0).unwrap();
+        let now = Timestamp::from_second(1_000_000).unwrap();
         assert_eq!(
             range(&params(None, None, None), now).unwrap(),
             (1_000_000 - 3_600, 1_000_000, 5)

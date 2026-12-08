@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Query, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Semaphore;
@@ -223,10 +223,10 @@ pub struct AlertRow {
     pub instance: String,
     /// `warning` or `critical`.
     pub severity: String,
-    pub opened_at: DateTime<Utc>,
+    pub opened_at: Timestamp,
     /// When the last silence covering it ends, if one does now (ADR-0079,
     /// ADR-0151).
-    pub silenced_until: Option<DateTime<Utc>>,
+    pub silenced_until: Option<Timestamp>,
     /// Whether a maintenance window covers it now: "In maintenance until
     /// 04:00".
     pub in_maintenance: bool,
@@ -776,7 +776,7 @@ fn convert_states(
 }
 
 /// One incident's stretch: `(server, severity, opened, resolved)`.
-type IncidentRow = (Uuid, String, DateTime<Utc>, Option<DateTime<Utc>>);
+type IncidentRow = (Uuid, String, Timestamp, Option<Timestamp>);
 
 /// A timeline's rows: the servers with the most time in alert between
 /// `start` and `now`, then the others by name, at most `count`.
@@ -794,8 +794,8 @@ pub fn timeline(
                 .iter()
                 .filter(|(id, ..)| *id == server.id)
                 .map(|(_, severity, opened, resolved)| Span {
-                    start: opened.timestamp().max(start),
-                    end: resolved.map_or(now, |r| r.timestamp()).min(now),
+                    start: opened.as_second().max(start),
+                    end: resolved.map_or(now, |r| r.as_second()).min(now),
                     severity: severity.clone(),
                 })
                 .filter(|span| span.end > span.start)
@@ -976,7 +976,7 @@ pub(super) async fn compute(
         return Err(ApiError::Forbidden);
     }
     check_panels(&request.panels).map_err(ApiError::Invalid)?;
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let (range, step) = (request.range, request.range.step());
     let end = now / step * step;
     let start = end - range.seconds();
@@ -1375,7 +1375,7 @@ pub async fn catalog(
         ));
     }
     // Aligned to the minute, so the editor's requests share answers.
-    let now = Utc::now().timestamp() / 60 * 60;
+    let now = Timestamp::now().as_second() / 60 * 60;
     let window = |matcher: String| {
         vec![
             ("match[]", matcher),
@@ -1771,7 +1771,7 @@ mod tests {
             server(3, "paris", 1, false),
         ];
         let servers: Vec<&Visible> = visible.iter().collect();
-        let at = |t: i64| DateTime::from_timestamp(t, 0).unwrap();
+        let at = |t: i64| Timestamp::from_second(t).unwrap();
         let incidents: Vec<IncidentRow> = vec![
             (Uuid::from_u128(2), "warning".into(), at(50), Some(at(150))),
             (Uuid::from_u128(3), "critical".into(), at(900), None),

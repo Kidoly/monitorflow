@@ -3,7 +3,8 @@
 
 #![allow(dead_code)] // The functions exist for their `#[utoipa::path]`.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::civil;
+use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use serde_json::json;
 use utoipa::{OpenApi, ToSchema};
@@ -53,7 +54,7 @@ struct LicenseView {
     /// Why an installed key is `invalid`, in plain words.
     problem: Option<String>,
     /// `null` without a key.
-    installed_at: Option<DateTime<Utc>>,
+    installed_at: Option<Timestamp>,
     /// User name of who installed it.
     installed_by: Option<String>,
     /// Central servers added under a license, oldest first.
@@ -109,9 +110,9 @@ struct LicenseTerms {
     server_instances: u32,
     /// Where to ask for support: an email address or an `https://` URL.
     support: Option<String>,
-    issued: NaiveDate,
+    issued: civil::Date,
     /// Valid through this whole day, UTC.
-    expires: NaiveDate,
+    expires: civil::Date,
 }
 
 /// A central server added under a license.
@@ -119,7 +120,7 @@ struct LicenseTerms {
 struct AddedServer {
     /// The name it was started with.
     name: String,
-    admitted_at: DateTime<Utc>,
+    admitted_at: Timestamp,
     /// Whether an instance of that name has a recent heartbeat.
     running: bool,
 }

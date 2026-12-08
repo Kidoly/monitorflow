@@ -486,7 +486,8 @@ pub async fn run(mirrors: Mirrors, every: Duration, shutdown: impl Future<Output
 
 #[cfg(test)]
 mod tests {
-    use chrono::{Duration as Days, Utc};
+    use jiff::SignedDuration;
+    use monitorflow_common::time::Timestamp;
 
     use monitorflow_common::proto::v1::configure_sources::{AptRepository, DnfRepository};
 
@@ -496,7 +497,7 @@ mod tests {
     fn snapshots(count: usize) -> Vec<Snapshot> {
         (0..count)
             .map(|i| {
-                let at = Utc::now() - Days::days(i as i64);
+                let at = Timestamp::now() - SignedDuration::from_hours(i as i64 * 24);
                 Snapshot {
                     id: Uuid::new_v4(),
                     mirror_id: Uuid::nil(),
@@ -575,7 +576,7 @@ mod tests {
     fn the_current_link_wins_over_dates_and_states() {
         // An older snapshot published last is what `current` names.
         let mut all = snapshots(KEEP_SNAPSHOTS + 2);
-        all[8].published_at = Some(Utc::now() + Days::days(1));
+        all[8].published_at = Some(Timestamp::now() + SignedDuration::from_hours(24));
         let found = plan("m", Mode::Full, &all, None, &InUse::default());
         assert_eq!(removed(&found), ["s7"]);
         assert_eq!(found.kept[&all[8].id], Kept::Current);

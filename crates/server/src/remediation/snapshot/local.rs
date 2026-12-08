@@ -11,12 +11,13 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::command::{DELETE_SNAPSHOT, TAKE_SNAPSHOT};
 use monitorflow_common::proto::v1::{
     DeleteSnapshot, StorageReport, TakeSnapshot, Volume, VolumeKind,
 };
 use monitorflow_common::snapshot::{self, bytes, Refusal};
+use monitorflow_common::time::Timestamp;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgExecutor, PgPool};
@@ -32,15 +33,15 @@ const RESULT_GRACE: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_secs(1);
 /// Retention: a classic LVM snapshot slows every write to its origin and
 /// becomes invalid once full, so it goes after a day...
-pub const KEEP_CLASSIC: chrono::Duration = chrono::Duration::days(1);
+pub const KEEP_CLASSIC: SignedDuration = SignedDuration::from_hours(24);
 /// ...others after a week...
-pub const KEEP: chrono::Duration = chrono::Duration::days(7);
+pub const KEEP: SignedDuration = SignedDuration::from_hours(7 * 24);
 /// ...and only the newest 3 stay, as for Proxmox (ADR-0044).
 pub const KEEP_NEWEST: usize = 3;
 /// How often [`prune`] runs, and how long a delete is given before it is
 /// asked again.
 pub const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
-const RETRY_DELETE_AFTER: chrono::Duration = chrono::Duration::hours(6);
+const RETRY_DELETE_AFTER: SignedDuration = SignedDuration::from_hours(6);
 /// Volumes and snapshots kept from one report.
 const MAX_ITEMS: usize = 200;
 const MAX_TEXT: usize = 256;
@@ -80,7 +81,7 @@ pub struct StoredSnapshot {
     pub source: String,
     /// `vg/lv` or the dataset it is a snapshot of.
     pub origin: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Space it holds: the classic LVM snapshot's size, ZFS's `used`.
     pub size_bytes: u64,
     /// Classic LVM only: how full the snapshot is, in percent; at 100 it
@@ -152,7 +153,7 @@ impl Storage {
                     kind: kind_name(s.kind()).to_owned(),
                     source: text(&s.source)?,
                     origin: text(&s.origin)?,
-                    created_at: Utc.timestamp_opt(s.created_at_unix, 0).single()?,
+                    created_at: Timestamp::from_second(s.created_at_unix).ok()?,
                     size_bytes: s.size_bytes,
                     used_percent: finite(s.used_percent),
                     invalid: s.invalid,
@@ -233,8 +234,8 @@ pub async fn store(
 pub async fn load(
     db: impl PgExecutor<'_>,
     server: Uuid,
-) -> Result<Option<(Storage, DateTime<Utc>)>, sqlx::Error> {
-    let row: Option<(sqlx::types::Json<Storage>, DateTime<Utc>)> =
+) -> Result<Option<(Storage, Timestamp)>, sqlx::Error> {
+    let row: Option<(sqlx::types::Json<Storage>, Timestamp)> =
         sqlx::query_as("SELECT report, reported_at FROM server_storage WHERE server_id = $1")
             .bind(server)
             .fetch_optional(db)
@@ -386,9 +387,9 @@ pub struct SnapshotSet {
     pub name: String,
     /// `lvm`, `lvm_thin` or `zfs`, from the first volume.
     pub kind: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// When retention deletes it at the latest.
-    pub delete_after: DateTime<Utc>,
+    pub delete_after: Timestamp,
     pub volumes: Vec<StoredSnapshot>,
 }
 
@@ -434,7 +435,7 @@ pub fn sets(snapshots: &[StoredSnapshot]) -> Vec<SnapshotSet> {
 
 /// Names retention deletes at `now`: invalid ones, those past their time,
 /// and those beyond the newest [`KEEP_NEWEST`].
-pub fn due(sets: &[SnapshotSet], now: DateTime<Utc>) -> Vec<String> {
+pub fn due(sets: &[SnapshotSet], now: Timestamp) -> Vec<String> {
     let beyond = sets.len().saturating_sub(KEEP_NEWEST);
     sets.iter()
         .enumerate()
@@ -549,7 +550,7 @@ async fn audit_snapshot(
 /// snapshot set [`due`] on a server not revoked, unless one was asked in
 /// the last hours. Returns the deletes queued. One server instance at a
 /// time runs it, under a transaction lock.
-pub async fn prune(commands: &Commands, now: DateTime<Utc>) -> Result<usize, sqlx::Error> {
+pub async fn prune(commands: &Commands, now: Timestamp) -> Result<usize, sqlx::Error> {
     let pool = commands.store().pool();
     let mut tx = pool.begin().await?;
     let locked: bool = sqlx::query_scalar(
@@ -613,7 +614,7 @@ pub async fn run_retention(commands: Commands) {
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         every.tick().await;
-        match prune(&commands, Utc::now()).await {
+        match prune(&commands, Timestamp::now()).await {
             Ok(0) => {}
             Ok(queued) => tracing::info!(queued, "local snapshots past retention to delete"),
             Err(error) => tracing::warn!(%error, "cannot prune local snapshots; will retry"),
@@ -649,8 +650,8 @@ mod tests {
         }
     }
 
-    fn at(hours_ago: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 11, 3, 12, 0, 0).unwrap() - chrono::Duration::hours(hours_ago)
+    fn at(hours_ago: i64) -> Timestamp {
+        "2026-11-03T12:00:00Z".parse::<Timestamp>().unwrap() - SignedDuration::from_hours(hours_ago)
     }
 
     fn snapshot(name: &str, kind: &str, hours_ago: i64) -> StoredSnapshot {

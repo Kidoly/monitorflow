@@ -202,7 +202,7 @@ pub fn publish(layout: &Layout, mirror: &Mirror, snapshot: &str, key: &str) -> I
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use chrono::Utc;
+    use monitorflow_common::time::Timestamp;
     use uuid::Uuid;
 
     use super::*;
@@ -229,7 +229,7 @@ pub(crate) mod tests {
             sync_interval_s: None,
             auto_snapshot: true,
             mode: Default::default(),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             deleting_at: None,
             delete_error: None,
         }

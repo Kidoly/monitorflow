@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -133,10 +133,10 @@ pub struct View {
     /// are trusted.
     pub fingerprint: Option<String>,
     pub password_set: bool,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
 }
 
-type Stored = (i32, String, Option<String>, String, DateTime<Utc>);
+type Stored = (i32, String, Option<String>, String, Timestamp);
 
 const SELECT: &str = "SELECT port, username, fingerprint, secret, updated_at
                       FROM vmware_credentials WHERE server_id = $1";

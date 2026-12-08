@@ -8,7 +8,7 @@
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -57,9 +57,9 @@ pub struct ListParams {
     /// A user ID, `server`, a model or a peer ID.
     pub actor_id: Option<String>,
     /// Events at or after this time (RFC 3339).
-    pub from: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
     /// Events before this time (RFC 3339).
-    pub to: Option<DateTime<Utc>>,
+    pub to: Option<Timestamp>,
     /// 1 to 500, default 100.
     pub limit: Option<u32>,
     /// `next_cursor` of the previous page.
@@ -84,7 +84,7 @@ pub struct EventView {
     /// As stored, without `context.rendered` (`context_sent`) and
     /// `stdout`/`stderr` (`command_result`).
     pub payload: serde_json::Value,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Hex, as in the incident detail.
     pub hash: String,
     pub customer_id: Uuid,
@@ -119,7 +119,7 @@ pub async fn list(
     }
     let (all_sites, sites) = user.readable_sites().bind();
     let limit = page_limit(params.limit, DEFAULT_LIMIT, MAX_LIMIT)?;
-    let before: Option<(DateTime<Utc>, Uuid, i64)> =
+    let before: Option<(Timestamp, Uuid, i64)> =
         params.cursor.as_deref().map(decode_cursor).transpose()?;
     let (before_at, before_incident, before_seq) = match before {
         Some((at, incident, seq)) => (Some(at), Some(incident), Some(seq)),

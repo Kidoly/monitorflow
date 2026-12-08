@@ -19,7 +19,7 @@ mod tests;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::Duration;
+use jiff::SignedDuration;
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use reqwest::{Method, Url};
 
@@ -200,7 +200,7 @@ fn read_files(files: &[File]) -> Result<tree::Tree, ReadError> {
     let text = String::from_utf8_lossy(&file.content);
     // The file does not say PRTG's time zone: read as UTC, and
     // the windows say so.
-    let mut tree = export::read(&file.name, &text, Duration::zero())?;
+    let mut tree = export::read(&file.name, &text, SignedDuration::ZERO)?;
     tree.local_times = true;
     let ovl: Vec<(String, String)> = files
         .iter()

@@ -3,6 +3,8 @@
 //! their machines kept, matched and read through the API. No cloud is
 //! ever called. Ignored without `DATABASE_URL`.
 
+use monitorflow_common::time::Timestamp;
+
 use api_support::{login, send};
 use axum::http::StatusCode;
 use monitorflow_cloud::CloudVm;
@@ -64,7 +66,7 @@ fn series(peer: &str, vms: &[CloudVm], at: i64) -> Vec<Series> {
         peer: peer.into(),
         site: "paris".into(),
     };
-    let checked = check_batch(&identity, batch, chrono::Utc::now().timestamp_millis());
+    let checked = check_batch(&identity, batch, Timestamp::now().as_millisecond());
     assert_eq!(checked.invalid, 0, "{:?}", checked.first_error);
     checked.series
 }
@@ -205,7 +207,7 @@ db_tests! {
         let web = server(&pool, paris, "web-01", "agent", None).await;
         sqlx::query("UPDATE servers SET mac_addresses = '{0a:1b:2c:3d:4e:5f}' WHERE id = $1")
             .bind(web).execute(&pool).await.unwrap();
-        let now = chrono::Utc::now().timestamp_millis();
+        let now = Timestamp::now().as_millisecond();
         let vms = [
             CloudVm {
                 vm: Vm { key: "i-0123456789abcdef0".into(), name: "web".into(), host: Some("eu-west-3a".into()),

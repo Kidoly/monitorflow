@@ -12,7 +12,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use monitorflow_common::time::Timestamp;
 use monitorflow_sensors::validate;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -487,8 +487,8 @@ pub struct Entry {
     /// Conditions joined with "and".
     #[schema(value_type = Vec<ThresholdCondition>)]
     pub conditions: sqlx::types::Json<Vec<ThresholdCondition>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 /// Body of the list endpoints, sorted by metric and instance, the row for
@@ -1156,8 +1156,8 @@ mod tests {
             offset_s: None,
             target: None,
             conditions: sqlx::types::Json(Vec::new()),
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
         }
     }
 

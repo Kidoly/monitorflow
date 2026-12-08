@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{TimeDelta, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::command;
 use monitorflow_common::config::TlsPaths;
 use monitorflow_common::proto::v1::agent_service_client::AgentServiceClient;
@@ -15,6 +15,7 @@ use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::{
     Command, CommandResult, CommandStatus, Envelope, Hello, Sample, SampleBatch,
 };
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{self, Identity, PeerIdentity, PeerRole};
 use monitorflow_common::PROTOCOL_VERSION;
 use monitorflow_server::alerting::offline::{self, OfflineSettings};
@@ -555,7 +556,7 @@ db_tests! {
                 .map(|p| ((p.role, p.id), p.connected_at))
                 .collect()
         };
-        let long_ago = Utc::now() - TimeDelta::days(2);
+        let long_ago = Timestamp::now() - SignedDuration::from_hours(2 * 24);
         let settings = OfflineSettings::default();
         assert!(offline::check(&pool, &online(&a.registry), long_ago, &settings).await.unwrap().is_empty());
 
@@ -602,7 +603,7 @@ db_tests! {
                 .await
                 .unwrap()
         };
-        let start = Utc::now().timestamp_millis() - 20_000;
+        let start = Timestamp::now().as_millisecond() - 20_000;
 
         // On a: the disk fills, an incident opens.
         let mut agent = a.open(&identity, "web-01").await.unwrap();

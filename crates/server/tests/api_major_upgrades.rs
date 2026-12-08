@@ -5,11 +5,12 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::Utc;
+use jiff::SignedDuration;
 use monitorflow_common::proto::v1::{
     MajorUpgrade, MajorUpgradeProgress, MajorUpgradeReport, PackageReport, UpgradeCheck,
 };
 use monitorflow_common::redact::Secret;
+use monitorflow_common::time::Timestamp;
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
@@ -168,7 +169,7 @@ impl Harness {
             .await
             .unwrap();
         let report = PackageReport {
-            collected_at_unix_ms: Utc::now().timestamp_millis(),
+            collected_at_unix_ms: Timestamp::now().as_millisecond(),
             major_upgrade: Some(Box::new(MajorUpgradeReport {
                 release: release.into(),
                 codename: String::new(),
@@ -290,7 +291,7 @@ db_tests! {
 
         let campaign = h.ubuntu_campaign(&admin).await;
         let runner = Runner::new(pool.clone());
-        let now = Utc::now();
+        let now = Timestamp::now();
         runner.advance(campaign, now).await.unwrap();
         let commands = h.commands(campaign).await;
         assert_eq!(commands.len(), 1, "one server at a time: {commands:?}");
@@ -324,7 +325,7 @@ db_tests! {
             .await
             .unwrap();
         runner.advance(campaign, now).await.unwrap();
-        runner.advance(campaign, now + chrono::TimeDelta::minutes(6)).await.unwrap();
+        runner.advance(campaign, now + SignedDuration::from_mins(6)).await.unwrap();
         let (restore, revert): (Option<Uuid>, Option<Uuid>) = sqlx::query_as(
             "SELECT restore_command_id, sources_command_id FROM campaign_targets
              WHERE campaign_id = $1 AND server_id = $2",
@@ -343,7 +344,7 @@ db_tests! {
         .unwrap();
         assert_eq!(kept["release"], "ubuntu 24.04", "{kept}");
         // web-2, on its own sources, goes straight to its upgrade.
-        runner.advance(campaign, now + chrono::TimeDelta::minutes(7)).await.unwrap();
+        runner.advance(campaign, now + SignedDuration::from_mins(7)).await.unwrap();
         let commands = h.commands(campaign).await;
         assert_eq!((commands[2].1, commands[2].2.as_str()), (h.servers[1], "major_upgrade"), "{commands:?}");
     }
@@ -371,7 +372,7 @@ db_tests! {
         let (status, _) = h.send("POST", &format!("/api/campaigns/{campaign}/start"), &admin, None).await;
         assert_eq!(status, StatusCode::OK);
         let runner = Runner::new(pool.clone());
-        let now = Utc::now();
+        let now = Timestamp::now();
         runner.advance(campaign, now).await.unwrap();
         finish(&pool, h.commands(campaign).await[0].0, "succeeded").await;
         runner.advance(campaign, now).await.unwrap();
@@ -523,7 +524,7 @@ db_tests! {
         // One server at a time: web-1 gets its command, web-2 waits.
         let campaign: Uuid = id.parse().unwrap();
         let runner = Runner::new(pool.clone());
-        let now = Utc::now();
+        let now = Timestamp::now();
         assert!(matches!(runner.advance(campaign, now).await.unwrap(), Step::Queued(_)));
         let commands: Vec<(Uuid, String, Vec<u8>)> = sqlx::query_as(
             "SELECT server_id, kind, payload FROM commands WHERE campaign_id = $1",
@@ -591,7 +592,7 @@ db_tests! {
             .await
             .unwrap();
         runner.advance(campaign, now).await.unwrap();
-        runner.advance(campaign, now + chrono::TimeDelta::minutes(6)).await.unwrap();
+        runner.advance(campaign, now + SignedDuration::from_mins(6)).await.unwrap();
         let (_, detail) = h.send("GET", &format!("/api/campaigns/{id}"), &admin, None).await;
         assert_eq!(detail["waves"][0]["servers"][0]["status"], "succeeded", "{detail}");
         let done: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'campaign.upgrade_done'")
@@ -600,7 +601,7 @@ db_tests! {
             .unwrap();
         assert_eq!(done, 1);
         // The next batch: web-2.
-        runner.advance(campaign, now + chrono::TimeDelta::minutes(7)).await.unwrap();
+        runner.advance(campaign, now + SignedDuration::from_mins(7)).await.unwrap();
         let next: Option<Uuid> = sqlx::query_scalar(
             "SELECT server_id FROM commands WHERE campaign_id = $1 AND id <> $2",
         )

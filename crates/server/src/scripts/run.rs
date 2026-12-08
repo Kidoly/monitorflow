@@ -20,9 +20,10 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::SignedDuration;
 use monitorflow_common::command::RUN_SCRIPT;
 use monitorflow_common::proto::v1::{RunScript, ScriptParameter};
+use monitorflow_common::time::Timestamp;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -40,7 +41,7 @@ use crate::remediation::risk::{self, Decision, Tier};
 /// Most servers of one run.
 pub const MAX_SERVERS: usize = 1000;
 /// A run waiting for approval longer than this expires.
-pub const APPROVAL_WINDOW: chrono::Duration = chrono::Duration::hours(24);
+pub const APPROVAL_WINDOW: SignedDuration = SignedDuration::from_hours(24);
 /// How long a command waits for an offline server, beyond the script's
 /// own timeout: a script meant for now should not run a day later.
 pub const DELIVERY_WINDOW: std::time::Duration = std::time::Duration::from_secs(60 * 60);
@@ -198,7 +199,7 @@ pub struct NewRun<'a> {
     pub trigger: Option<Value>,
     pub decision: &'a Decision,
     pub state: RunState,
-    pub scheduled_at: DateTime<Utc>,
+    pub scheduled_at: Timestamp,
 }
 
 /// Records `run` and its servers.
@@ -413,7 +414,7 @@ pub async fn expire(db: impl PgExecutor<'_>) -> Result<u64, sqlx::Error> {
         "UPDATE script_runs SET state = 'expired', decided_at = now()
          WHERE state = 'awaiting_approval' AND created_at < now() - $1::interval",
     )
-    .bind(format!("{} hours", APPROVAL_WINDOW.num_hours()))
+    .bind(format!("{} hours", APPROVAL_WINDOW.as_hours()))
     .execute(db)
     .await?;
     Ok(done.rows_affected())

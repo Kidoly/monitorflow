@@ -12,7 +12,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use chrono::{DateTime, NaiveDate, Utc};
+use monitorflow_common::time::{Date, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -30,14 +30,14 @@ pub const MAX_NOTE: usize = 500;
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct InventoryDates {
     /// When the agent collected it, by its clock.
-    pub collected_at: DateTime<Utc>,
+    pub collected_at: Timestamp,
     /// When the server first received an inventory.
-    pub first_at: DateTime<Utc>,
+    pub first_at: Timestamp,
     /// When its content last changed.
-    pub changed_at: DateTime<Utc>,
+    pub changed_at: Timestamp,
     /// The last report saying it is still current; agents send one at
     /// least daily.
-    pub checked_at: DateTime<Utc>,
+    pub checked_at: Timestamp,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
@@ -55,16 +55,16 @@ pub struct ItemView {
 #[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Warranty {
     /// The last day covered; `null` when unknown.
-    pub ends_on: Option<NaiveDate>,
+    pub ends_on: Option<Date>,
     /// Like the contract or the level of service; `null` when none.
     pub note: Option<String>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct WarrantyView {
-    pub ends_on: Option<NaiveDate>,
+    pub ends_on: Option<Date>,
     pub note: Option<String>,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
 }
 
 /// What a PSA asset receives (ADR-0164): the host name and, from the
@@ -111,7 +111,7 @@ pub async fn server(
     let row = server_site(&state, id).await?;
     authorize(&user, row.as_ref().map(|r| r.0), false)?;
     let (_, hostname) = row.ok_or(ApiError::NotFound)?;
-    type Dates = (DateTime<Utc>, DateTime<Utc>, DateTime<Utc>, DateTime<Utc>);
+    type Dates = (Timestamp, Timestamp, Timestamp, Timestamp);
     let dates: Option<Dates> = sqlx::query_as(
         "SELECT collected_at, first_at, changed_at, checked_at FROM server_inventories
          WHERE server_id = $1",
@@ -134,7 +134,7 @@ pub async fn server(
             .bind(id)
             .fetch_one(&state.pool)
             .await?;
-    let warranty: Option<(Option<NaiveDate>, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+    let warranty: Option<(Option<Date>, Option<String>, Timestamp)> = sqlx::query_as(
         "SELECT ends_on, note, updated_at FROM server_warranties WHERE server_id = $1",
     )
     .bind(id)
@@ -200,7 +200,7 @@ pub struct ChangesParams {
 #[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct ChangeView {
     pub id: i64,
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// An item kind, or `package` for the package list.
     pub kind: String,
     pub key: String,
@@ -289,7 +289,7 @@ pub async fn set_warranty(
             .await?;
         None
     } else {
-        let updated_at: DateTime<Utc> = sqlx::query_scalar(
+        let updated_at: Timestamp = sqlx::query_scalar(
             "INSERT INTO server_warranties (server_id, ends_on, note, updated_by)
              VALUES ($1, $2, $3, $4)
              ON CONFLICT (server_id) DO UPDATE SET ends_on = EXCLUDED.ends_on,

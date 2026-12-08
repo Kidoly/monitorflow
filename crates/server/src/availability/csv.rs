@@ -6,8 +6,8 @@
 
 use std::fmt::Write as _;
 
-use chrono::{DateTime, SecondsFormat, Utc};
-use chrono_tz::Tz;
+use jiff::tz::TimeZone;
+use monitorflow_common::time::Timestamp;
 
 use super::report::{Numbers, OutageView, Report};
 use super::words::{self, Language};
@@ -85,13 +85,12 @@ impl Row {
     }
 }
 
-fn at(time: DateTime<Utc>, zone: Tz) -> String {
-    time.with_timezone(&zone)
-        .to_rfc3339_opts(SecondsFormat::Secs, true)
+fn at(time: Timestamp, zone: &TimeZone) -> String {
+    time.rfc3339_seconds_in(zone)
 }
 
 /// The rows of `report`, header first, lines ending with `\n`.
-pub fn render(report: &Report, zone: Tz, language: Language) -> String {
+pub fn render(report: &Report, zone: &TimeZone, language: Language) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{}", HEADER.join(","));
     let outage = |out: &mut String, name: &str, o: &OutageView| {
@@ -144,7 +143,7 @@ pub fn render(report: &Report, zone: Tz, language: Language) -> String {
                     .collect::<Vec<_>>()
                     .join(" "),
             )
-            .set(11, number((m.end - m.start).num_seconds() as f64))
+            .set(11, number((m.end - m.start).as_secs() as f64))
             .set(14, at(m.start, zone))
             .set(15, at(m.end, zone))
             .set(16, m.reason.clone())

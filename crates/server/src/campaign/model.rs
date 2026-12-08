@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use chrono::{DateTime, Utc};
 use monitorflow_common::command::valid_package_name;
 use monitorflow_common::major_upgrade;
 use monitorflow_common::proto::v1::configure_sources::Mode;
@@ -12,6 +11,7 @@ use monitorflow_common::proto::v1::{
     ApplyUpdates, MajorUpgrade, MsiFile, MsiProperty, PackageManager, SoftwareChange,
     SoftwarePackage, ThirdPartySelection,
 };
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::{software, third_party};
 use prost::Message;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -262,8 +262,8 @@ pub enum Window {
     },
     /// Once, from `starts_at` to `ends_at`.
     Once {
-        starts_at: DateTime<Utc>,
-        ends_at: DateTime<Utc>,
+        starts_at: Timestamp,
+        ends_at: Timestamp,
     },
 }
 

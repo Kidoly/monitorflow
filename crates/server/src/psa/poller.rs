@@ -15,7 +15,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Utc;
+use monitorflow_common::time::Timestamp;
 use serde_json::json;
 use sqlx::PgPool;
 use tokio::sync::Mutex;
@@ -256,7 +256,7 @@ impl Poller {
                     (None, &username),
                     "psa",
                     Some(&note),
-                    Utc::now(),
+                    Timestamp::now(),
                 )
                 .await?;
                 if !done.is_empty() {
