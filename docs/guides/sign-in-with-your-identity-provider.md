@@ -42,9 +42,10 @@ People of a directory sign in with the usual form, with their directory username
 
 ## Give roles to groups
 
-Under **Groups and roles**, add one line per group: its name as the provider sends it, and a role (viewer, operator, approver or administrator). An MSP also picks where the role applies: everything, a customer or a site.
+Under **Groups and roles**, add one line per group: its name as the provider sends it, and a role (viewer, operator, approver or administrator). With more than one site or customer, **Where** limits the role to a place: everything or one site, and for an MSP also a customer with all its sites. With a single site there is nothing to pick until a second site exists: the role applies to everything.
 
 - Someone in none of these groups cannot sign in.
+- If someone's groups give roles on one site and nowhere else, they see that site alone.
 - Roles follow the groups at each sign-in. When you change this list, everyone who signs in through the provider gets their new roles at once, and those left without any are signed out.
 - Their accounts are created at their first sign-in. Under **Settings › Users and roles** they show "Signs in with" the provider; their roles cannot be changed by hand, and they have no password in MonitorFlow.
 

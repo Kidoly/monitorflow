@@ -62,6 +62,7 @@ import {
   CUSTOMER,
   DEMO_USER,
   type DemoServer,
+  IDENTITY_PROVIDER,
   RELAY,
   SERVERS,
   SERVER_VERSION,
@@ -130,7 +131,7 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/auth\/me$/, () => DEMO_USER],
   [/^\/api\/auth\/providers$/, () => ({ providers: [] })],
   [/^\/api\/identity-providers$/, () => ({
-    providers: [],
+    providers: [IDENTITY_PROVIDER],
     redirect_uri: "https://monitor.example.com/api/auth/oidc/callback",
     local_administrators: 1,
   })],

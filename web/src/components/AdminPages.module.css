@@ -209,6 +209,35 @@ tr td.wrap {
   align-items: start;
 }
 
+/*
+ * Lines of fields that each end with a button, like a sign-in provider's
+ * groups. Once the line holds them all, the fields share it and the button
+ * keeps its own width; narrower, they wrap as in any .formGrid. Set
+ * `--fields` to the number of fields before the button.
+ */
+.actionLines {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@container (min-width: 640px) {
+  .formGrid.actionLine {
+    grid-template-columns: repeat(var(--fields, 2), minmax(0, 1fr)) max-content;
+  }
+}
+
+/* A text box is 20 characters wide by default: it would spill over its neighbour. */
+.actionLine > .field > :is(input, select) {
+  min-width: 0;
+}
+
+.actionLine > :last-child > button {
+  justify-self: start;
+  align-self: start;
+}
+
 .fieldset {
   border: 0;
   padding: 0;

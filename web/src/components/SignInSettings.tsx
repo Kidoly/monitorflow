@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useCallback, useId, useState } from "react";
+import { type CSSProperties, type FormEvent, useCallback, useId, useState } from "react";
 
 import { t } from "@/i18n";
 import {
@@ -16,7 +16,7 @@ import {
   api,
   describeError,
 } from "@/lib/api";
-import { administersEverything, useMe, useMultiCustomer } from "@/lib/me";
+import { administersEverything, useMe, useMultiCustomer, useMultiSite } from "@/lib/me";
 import { usePolledData } from "@/lib/usePolledData";
 import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -24,7 +24,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import styles from "./AdminPages.module.css";
 import { loadPlaces } from "./adminParts";
 import { apiMessage } from "./apiMessage";
-import { ScopeSelect, describeGrant, scopeOption } from "./UsersAdmin";
+import { type Names, ScopeSelect, describeGrant, scopeOption } from "./UsersAdmin";
 import { Button, fieldClass } from "./ui/Button";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import { Banner, NoPermission, PageHeader } from "./ui/PageState";
@@ -82,10 +82,24 @@ const LDAP_DEFAULTS: LdapSettings = {
 /** What is open below the list. */
 type Editing = { kind: IdentityProviderKind; provider: IdentityProvider | null } | null;
 
+/**
+ * Whether a group's role can be limited to a place: with several customers,
+ * or one customer with several sites. A single company with one site maps a
+ * group to a role, nothing else (ADR-0145).
+ */
+function useSeveralPlaces(): boolean {
+  const customers = useMultiCustomer();
+  const sites = useMultiSite();
+  return customers || sites;
+}
+
 function SignIn() {
   const fetcher = useCallback((signal: AbortSignal) => api.identityProviders(signal), []);
   const { data, error, refresh } = usePolledData(fetcher);
   const [editing, setEditing] = useState<Editing>(null);
+  // The places to pick from, and to name in a test's roles, while a provider is open.
+  const severalPlaces = useSeveralPlaces();
+  const { data: names } = usePolledData(loadPlaces, { enabled: severalPlaces && editing !== null });
 
   const header = <PageHeader title={t("signIn.title")} meta={t("signIn.meta")} />;
   if (!data) {
@@ -122,6 +136,7 @@ function SignIn() {
           kind={editing.kind}
           provider={current}
           list={data}
+          names={names}
           onSaved={(saved) => {
             setEditing({ kind: saved.kind, provider: saved });
             refresh();
@@ -129,7 +144,9 @@ function SignIn() {
           onCancel={() => setEditing(null)}
         />
       )}
-      {editing?.provider && current && <GroupsEditor key={`groups-${current.id}`} provider={current} onSaved={refresh} />}
+      {editing?.provider && current && (
+        <GroupsEditor key={`groups-${current.id}`} provider={current} names={names} onSaved={refresh} />
+      )}
       {!editing && (
         <div className={styles.buttons}>
           <Button variant="k" onClick={() => setEditing({ kind: "oidc", provider: null })}>
@@ -188,12 +205,15 @@ function ProviderForm({
   kind,
   provider,
   list,
+  names,
   onSaved,
   onCancel,
 }: {
   kind: IdentityProviderKind;
   provider: IdentityProvider | null;
   list: IdentityProviderList;
+  /** The places, to name those of the test's roles. */
+  names: Names | undefined;
   onSaved: (provider: IdentityProvider) => void;
   onCancel: () => void;
 }) {
@@ -381,7 +401,7 @@ function ProviderForm({
         {saved && <span role="status">{t("signIn.saved")}</span>}
       </div>
       {!enabled && !passed && <span className={styles.fieldNote}>{t("signIn.testFirst")}</span>}
-      <TestLine test={test} />
+      <TestLine test={test} names={names} />
     </form>
   );
 }
@@ -592,7 +612,7 @@ function LdapFields({
   );
 }
 
-function TestLine({ test }: { test: TestState }) {
+function TestLine({ test, names }: { test: TestState; names: Names | undefined }) {
   const multiCustomer = useMultiCustomer();
   if (test === null || test === "testing") return null;
   if (!test.ok) {
@@ -617,7 +637,7 @@ function TestLine({ test }: { test: TestState }) {
       );
       lines.push(
         test.roles.length > 0
-          ? t("signIn.wouldBe", { roles: test.roles.map((g) => describeGrant(g, undefined, multiCustomer)).join(", ") })
+          ? t("signIn.wouldBe", { roles: test.roles.map((g) => describeGrant(g, names, multiCustomer)).join(", ") })
           : t("signIn.wouldNot"),
       );
     }
@@ -637,14 +657,20 @@ function TestLine({ test }: { test: TestState }) {
 }
 
 /** "Groups and roles" of a saved provider, saved as a whole. */
-function GroupsEditor({ provider, onSaved }: { provider: IdentityProvider; onSaved: () => void }) {
+function GroupsEditor({
+  provider,
+  names,
+  onSaved,
+}: {
+  provider: IdentityProvider;
+  /** The places a role can be limited to, once loaded. */
+  names: Names | undefined;
+  onSaved: () => void;
+}) {
   const titleId = useId();
-  const multiCustomer = useMultiCustomer();
-  const namesFetcher = useCallback(
-    async (signal: AbortSignal) => (multiCustomer ? loadPlaces(signal) : null),
-    [multiCustomer],
-  );
-  const { data: names } = usePolledData(namesFetcher);
+  const severalPlaces = useSeveralPlaces();
+  // The fields before the Remove button of each line.
+  const line = { "--fields": severalPlaces ? 3 : 2 } as CSSProperties;
   const [rows, setRows] = useState<GroupMapping[]>(provider.mappings);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -688,44 +714,52 @@ function GroupsEditor({ provider, onSaved }: { provider: IdentityProvider; onSav
       </h2>
       <p className={styles.sectionNote}>{t("signIn.groupsNote")}</p>
       {rows.length === 0 && <Banner tone="warn">{t("signIn.noGroups")}</Banner>}
-      {rows.map((row, index) => (
-        <div key={index} className={styles.formGrid}>
-          <label className={styles.field}>
-            {t("signIn.group")}
-            <input
-              className={fieldClass}
-              spellCheck={false}
-              value={row.group}
-              placeholder={t("signIn.groupPlaceholder")}
-              onChange={(e) => edit(index, { group: e.target.value })}
-            />
-          </label>
-          <label className={styles.field}>
-            {t("signIn.role")}
-            <select className={fieldClass} value={row.role} onChange={(e) => edit(index, { role: e.target.value as Role })}>
-              {ROLES.map((role) => (
-                <option key={role} value={role}>
-                  {t(`common.role.${role}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {/* A single company has one place: no customer or site to pick (ADR-0104). */}
-          {multiCustomer && (
-            <ScopeSelect
-              label={t("signIn.where")}
-              names={names ?? { customers: [], sites: [] }}
-              value={scopeOption(row)}
-              onChange={(value) => edit(index, scopeOf(value))}
-              everything={t("signIn.everything")}
-            />
-          )}
-          <div className={styles.field}>
-            <span aria-hidden="true">&nbsp;</span>
-            <Button onClick={() => setRows(rows.filter((_, i) => i !== index))}>{t("signIn.remove")}</Button>
-          </div>
+      {rows.length > 0 && (
+        <div className={styles.actionLines}>
+          {rows.map((row, index) => (
+            <div key={index} className={`${styles.formGrid} ${styles.actionLine}`} style={line}>
+              <label className={styles.field}>
+                {t("signIn.group")}
+                <input
+                  className={fieldClass}
+                  spellCheck={false}
+                  value={row.group}
+                  placeholder={t("signIn.groupPlaceholder")}
+                  onChange={(e) => edit(index, { group: e.target.value })}
+                />
+              </label>
+              <label className={styles.field}>
+                {t("signIn.role")}
+                <select
+                  className={fieldClass}
+                  value={row.role}
+                  onChange={(e) => edit(index, { role: e.target.value as Role })}
+                >
+                  {ROLES.map((role) => (
+                    <option key={role} value={role}>
+                      {t(`common.role.${role}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {/* One customer with one site: no place to pick (ADR-0145). */}
+              {severalPlaces && (
+                <ScopeSelect
+                  label={t("signIn.where")}
+                  names={names ?? { customers: [], sites: [] }}
+                  value={scopeOption(row)}
+                  onChange={(value) => edit(index, scopeOf(value))}
+                  everything={t("signIn.everything")}
+                />
+              )}
+              <div className={styles.field}>
+                <span aria-hidden="true">&nbsp;</span>
+                <Button onClick={() => setRows(rows.filter((_, i) => i !== index))}>{t("signIn.remove")}</Button>
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
       {error && (
         <p className={styles.formError} role="alert">
           {error}
