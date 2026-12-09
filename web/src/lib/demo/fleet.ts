@@ -4,6 +4,7 @@
 
 import type {
   Customer,
+  IdentityProvider,
   Me,
   Relay,
   Server,
@@ -238,3 +239,28 @@ export const USERS: UserAccount[] = [
   user(3, "sam", [{ role: "operator", customer_id: CUSTOMER.id, site_id: null }], 150),
   { ...user(6, "taylor", [{ role: "operator", customer_id: null, site_id: DATACENTER.id }], 2), state: "invited", link_expires_at: later(5 * DAY) },
 ];
+
+/** A sign-in provider whose groups give roles, one of them on a single site (ADR-0145). */
+export const IDENTITY_PROVIDER: IdentityProvider = {
+  id: demoId(24, 1),
+  kind: "oidc",
+  name: "Company sign-in",
+  enabled: true,
+  has_secret: true,
+  settings: {
+    kind: "oidc",
+    issuer: "https://id.example.com/application/o/monitorflow/",
+    client_id: "monitorflow",
+    scopes: "openid profile email groups",
+    groups_claim: "groups",
+    ca_pem: null,
+  },
+  mappings: [
+    { group: "monitorflow-admins", role: "administrator", customer_id: null, site_id: null },
+    { group: "helpdesk", role: "viewer", customer_id: null, site_id: null },
+    { group: "branch-it", role: "operator", customer_id: null, site_id: BRANCH.id },
+  ],
+  accounts: 3,
+  created_at: ago(60 * DAY),
+  updated_at: ago(60 * DAY),
+};
