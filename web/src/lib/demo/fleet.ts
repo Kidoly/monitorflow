@@ -178,6 +178,8 @@ export const SERVERS: DemoServer[] = SPECS.map((spec, i) => {
     silence: state === "silenced" ? { by: "alex", until: later(3 * HOUR), reason: "Disk replacement in the backup array" } : null,
     acknowledgement:
       state === "acknowledged" ? { by: "sam", at: ago(25), note: "Looking into the mail queue, a large newsletter went out." } : null,
+    // Servers with an agent: their `status` says whether they are online (ADR-0197).
+    ping_failing: false,
     distribution: os.distribution,
     address: spec.branch ? `198.51.100.${20 + i}` : `192.0.2.${10 + i}`,
     disks: spec.disks ?? (windows ? WINDOWS_DISKS : LINUX_DISKS),

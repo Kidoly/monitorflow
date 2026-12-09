@@ -1,7 +1,7 @@
 # ADR-0152: Dependencies
 
 Date: 2026-11-18
-Status: accepted; generalises the relay rule of ADR-0072 and ADR-0080
+Status: accepted; generalises the relay rule of ADR-0072 and ADR-0080; the fleet's reason for an unreachable server amended by ADR-0197
 
 ## Context
 

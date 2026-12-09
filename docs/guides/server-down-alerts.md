@@ -44,7 +44,7 @@ The 5-minute delay is fixed: one good default is simpler than a setting. What yo
 
 ## Where the alert goes
 
-Every alert shows at once in **Monitoring › Incidents** and on the fleet. To be told, add a channel under **Settings › Notifications**: an email address, a webhook, or a Slack, Teams or Discord channel, for everything, one customer or one site. **"Send test"** sends a test message right away.
+Every alert shows at once in **Monitoring › Incidents** and on the server's page. To be told, add a channel under **Settings › Notifications**: an email address, a webhook, or a Slack, Teams or Discord channel, for everything, one customer or one site. **"Send test"** sends a test message right away.
 
 If several servers of a site go down together, they are sent together in one message. A critical alert nobody acknowledges within 15 minutes is also told, in person, to the nearest administrators who set how they are reached on the **On call** page. Set up an on-call schedule and a follow-up there to choose who is told and when.
 

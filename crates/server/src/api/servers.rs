@@ -200,6 +200,11 @@ pub struct ServerView {
     /// While a parent it depends on is down (ADR-0152): which, and its
     /// incident; `null` otherwise.
     pub unreachable: Option<super::dependencies::UnreachableNote>,
+    /// A device whose ping check has a critical incident open: down for
+    /// what depends on it (ADR-0152), offline on the fleet page
+    /// (ADR-0197). Always `false` for an agent, whose `status` tells, and
+    /// for a device without a ping check.
+    pub ping_failing: bool,
 }
 
 /// Body of `GET /api/servers/{id}`: the listing row plus the agent's
@@ -294,7 +299,18 @@ const SELECT_SERVERS: &str = concat!(
             -- One probe of the partial index on active certificates.
             (SELECT max(c.not_after) FROM certificates c
              WHERE c.peer_role = 'agent' AND c.peer_id = s.peer_id
-               AND c.revoked_at IS NULL) AS cert_not_after
+               AND c.revoked_at IS NULL) AS cert_not_after,
+            -- A device is down when its ping fails, as its dependencies see it (ADR-0152).
+            CASE WHEN s.kind = 'device' THEN EXISTS (
+                SELECT 1 FROM sensor_configs k
+                JOIN incidents i ON i.server_id = k.server_id AND i.state = 'open'
+                 AND i.severity = 'critical'
+                 AND (k.instance = '' OR i.instance = k.instance)
+                 AND i.metric IN ('monitorflow_' || k.name || '_up',
+                                  'monitorflow_' || k.name || '_loss_ratio',
+                                  'monitorflow_' || k.name || '_rtt_seconds')
+                WHERE k.server_id = s.id AND k.kind = 'ping' AND k.enabled)
+            ELSE false END AS ping_failing
      FROM servers s
      JOIN sites si ON si.id = s.site_id
      JOIN customers c ON c.id = si.customer_id
@@ -531,6 +547,7 @@ struct Row {
     awaiting_agent: bool,
     kind: String,
     address: Option<String>,
+    ping_failing: bool,
 }
 
 /// The statement of [`list`]: `$1` all sites or `$2` the readable ones,
@@ -774,6 +791,7 @@ impl ServerView {
             silenced_until: row.silenced_until,
             cert_not_after: row.cert_not_after,
             unreachable: None,
+            ping_failing: row.ping_failing,
         }
     }
 }

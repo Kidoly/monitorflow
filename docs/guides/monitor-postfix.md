@@ -65,7 +65,7 @@ To change the queue limits, edit the two numbers in the script. A short burst of
 
 ## Where the alert goes
 
-Alerts show at once in **Monitoring › Incidents**, on the fleet and on the server's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site. A critical alert nobody acknowledges within 15 minutes is also told to the nearest administrators, or to whoever the **On call** page names.
+Alerts show at once in **Monitoring › Incidents** and on the server's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site. A critical alert nobody acknowledges within 15 minutes is also told to the nearest administrators, or to whoever the **On call** page names.
 
 An email channel that goes through the Postfix you are watching cannot tell you it stopped: add a chat channel or a webhook too.
 

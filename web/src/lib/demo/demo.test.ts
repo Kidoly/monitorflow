@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, DEMO_REFUSAL, api, describeError } from "../api";
+import { presence } from "../serverState";
 
 import { SERVERS } from "./fleet";
 
@@ -31,6 +32,14 @@ describe("static demo", () => {
     const { approvals } = await api.approvals();
     expect(approvals[0]?.hostname).toBe("db-02");
     expect(incidents.some((i) => i.id === approvals[0]?.alert_incident_id)).toBe(true);
+  });
+
+  it("shows on the fleet which servers are offline, their incidents left to the Incidents page", async () => {
+    const { servers } = await api.servers();
+    const offline = servers.filter((s) => presence(s) !== "online").map((s) => s.hostname);
+    expect(offline).toEqual(["app-04"]);
+    // db-02 has a critical incident and is online: the fleet says online (ADR-0197).
+    expect(presence(servers.find((s) => s.hostname === "db-02")!)).toBe("online");
   });
 
   it("draws curves relative to now", async () => {

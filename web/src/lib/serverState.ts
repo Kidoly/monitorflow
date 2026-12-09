@@ -51,3 +51,37 @@ export function serverState(server: Pick<Server, "state" | "status" | "open_inci
 
 /** Link to the fleet showing the servers in `state`. */
 export const stateHref = (state: ServerState) => `/?state=${state}`;
+
+/**
+ * What the fleet says of a server (ADR-0197): whether it can be reached,
+ * its incidents left to the Incidents page. `unreachable` is behind
+ * something that is down (ADR-0152); `waiting`, made by an import and
+ * waiting for its agent (ADR-0146). Words and tints are the catalog's
+ * `ui.status.server.*`.
+ */
+export type Presence = "offline" | "unreachable" | "waiting" | "online";
+
+/** Offline first, as the fleet lists them. */
+export const PRESENCES: readonly Presence[] = ["offline", "unreachable", "waiting", "online"];
+
+export function isPresence(value: string | null): value is Presence {
+  return value !== null && (PRESENCES as readonly string[]).includes(value);
+}
+
+/**
+ * Whether `server` can be reached: an agent while it is connected, a
+ * device while its ping answers. A device without a ping check, or from a
+ * central server older than ADR-0197, counts as online, as the central
+ * server counts it.
+ */
+export function presence(
+  server: Pick<Server, "state" | "status" | "awaiting_agent" | "unreachable" | "kind" | "ping_failing">,
+): Presence {
+  if (server.awaiting_agent || server.state === "waiting") return "waiting";
+  if (server.unreachable || server.state === "unreachable") return "unreachable";
+  if (server.kind === "device" || server.status === "device") return server.ping_failing ? "offline" : "online";
+  return server.status === "offline" ? "offline" : "online";
+}
+
+/** Link to the fleet showing the servers in `presence`. */
+export const presenceHref = (presence: Presence) => `/?status=${presence}`;

@@ -213,6 +213,8 @@ export interface Server {
   address?: string | null;
   /** While a parent it depends on is down (ADR-0152). */
   unreachable?: Unreachable | null;
+  /** A device whose ping check has a critical incident open (ADR-0197); absent from older central servers. */
+  ping_failing?: boolean;
 }
 
 /** What a dependency's end is (ADR-0152). */
