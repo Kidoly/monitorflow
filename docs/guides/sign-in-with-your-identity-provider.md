@@ -25,7 +25,7 @@ Your own MonitorFlow account keeps its password: it is the **local administrator
 1. In MonitorFlow, open **Settings › Sign-in** and choose **Add OpenID Connect provider**. Copy the **Redirect URI** it shows, `https://<your MonitorFlow>/api/auth/oidc/callback`.
 2. In your provider, create a client (an application) for MonitorFlow:
    - **Keycloak**: Clients › Create client, type OpenID Connect, client authentication on, standard flow only. Paste the redirect URI. Under Client scopes › dedicated scope, add a "Group Membership" mapper named `groups` with "Full group path" off.
-   - **authentik**: Applications › Create with provider, OAuth2/OpenID, confidential, redirect URI in strict mode, a signing key (RS256). The `profile` scope already sends the groups.
+   - **authentik**: Applications › Create with provider, OAuth2/OpenID, confidential, redirect URI in strict mode, a signing key (RS256). The `profile` scope already sends the groups. Step by step: [How to sign in to MonitorFlow with authentik](sign-in-with-authentik.md).
    - **Entra ID**: App registrations › New registration, web redirect URI, then Token configuration › Add groups claim (security groups) and a client secret.
 3. Back in MonitorFlow, fill in a **name** (the button will say "Sign in with" it), the **issuer address**, the **client ID** and the **client secret**. The issuer is the address of the provider's discovery document without `/.well-known/openid-configuration`, for example `https://id.example.com/realms/acme` for Keycloak or `https://auth.example.com/application/o/monitorflow/` for authentik.
 4. If your provider's certificate comes from a private certificate authority, paste that authority under **Advanced**.
