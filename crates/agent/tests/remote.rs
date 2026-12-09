@@ -275,14 +275,24 @@ db_tests! {
         .await
         .unwrap();
         assert_eq!(actions, ["remote_session.open", "remote_session.close"]);
-        let command: String = sqlx::query_scalar(
-            "SELECT c.state FROM commands c JOIN remote_sessions r ON r.command_id = c.id WHERE r.id = $1",
-        )
-        .bind(id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(command, "succeeded");
+        // The agent reports the command's result on its own stream once the
+        // session has ended, which can land after the hub is done: wait for it.
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        loop {
+            let command: String = sqlx::query_scalar(
+                "SELECT c.state FROM commands c JOIN remote_sessions r ON r.command_id = c.id WHERE r.id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if command == "succeeded" {
+                break;
+            }
+            assert_eq!(command, "running", "the command can only end in success");
+            assert!(tokio::time::Instant::now() < deadline, "the command stayed running");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
 
         // The agent ends its side too, and says so on the host.
         let deadline = tokio::time::Instant::now() + TIMEOUT;
