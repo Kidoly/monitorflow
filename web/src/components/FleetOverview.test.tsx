@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
 import { en } from "@/i18n/messages";
+import { statusWord } from "@/components/ui/StatusLabel";
 import type { Server, ServerState } from "@/lib/api";
-import { isServerState, SERVER_STATES, stateWord } from "@/lib/serverState";
+import { presence, SERVER_STATES } from "@/lib/serverState";
 import { As, customerAdmin, me, oneSite, single as oneCustomer, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
-import { incident } from "@/test/incidents";
 import { setUrl } from "@/test/navigation";
 
 import { FleetOverview, REFRESH_MS } from "./FleetOverview";
@@ -63,20 +63,32 @@ const db1 = server({
   last_heartbeat: new Date(2026, 9, 22, 13, 51).toISOString(),
 });
 const mail = server({ id: "s4", hostname: "mail-1", cert_not_after: new Date(NOW.getTime() + 1.4 * 86_400_000).toISOString() });
-const disk = incident({ server_id: "s1", opened_at: new Date(NOW.getTime() - (4 * 3600 + 20 * 60) * 1000).toISOString(), last_value: 0.968 });
+const device = (overrides: Partial<Server>) =>
+  server({
+    kind: "device",
+    status: "device",
+    os_family: "device",
+    os_version: null,
+    agent_version: null,
+    address: "192.0.2.10",
+    connected_at: null,
+    last_heartbeat: null,
+    ...overrides,
+  });
+
+/** Offline, so the site it is on opens rather than folds. */
+const down = (s: Server): Server => ({ ...s, status: "offline", state: "offline" });
 
 const SERVERS = "GET /api/servers";
-const OPEN = "GET /api/incidents?state=open&limit=500";
-const reply = (servers: Server[], incidents = [disk]) => ({
-  [SERVERS]: { status: 200, body: { servers, next_cursor: null } },
-  [OPEN]: { status: 200, body: { incidents, next_cursor: null } },
-});
+const reply = (servers: Server[]) => ({ [SERVERS]: { status: 200, body: { servers, next_cursor: null } } });
 
 const table = () => screen.findByRole("table", { name: "Servers", busy: false });
 /** Server rows, without group lines. */
 const rows = async () => [...(await table()).querySelectorAll<HTMLElement>("tbody tr[data-row]")];
-/** Group lines: "paris  3 servers  1 critical …". */
+/** Group lines: "paris  3 servers  1 offline …". */
 const groups = async () => [...(await table()).querySelectorAll<HTMLElement>("tbody th[scope=rowgroup]")];
+/** The status of each row shown, after the checkbox and the host. */
+const statuses = async () => (await rows()).map((r) => within(r).getAllByRole("cell")[2]!.textContent);
 
 describe("FleetOverview", () => {
   beforeEach(() => {
@@ -86,82 +98,63 @@ describe("FleetOverview", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("lists servers problems first, with one status and a problem per row", async () => {
-    stubFetch(reply([mail, db1, web1]));
+  it("lists servers offline first, then by name, each one online or offline", async () => {
+    const fetchMock = stubFetch(reply([web1, mail, db1]));
     render(<FleetOverview />);
     const [first, second, third] = await rows();
-    expect(first).toHaveTextContent(/web-1Debian 12 · agent 0\.1\.0 · via relay-paris-1\s*Critical\s*Disk used \/var 96\.8% · 4 h 20 min\s*12 s ago/);
-    expect(second).toHaveTextContent(/db-1RHEL 9 · agent unknown\s*Offline\s*Last contact 13:51/);
-    expect(third).toHaveTextContent(/mail-1.*OK\s*Warning\s+Certificate: Renewal late, expires in 1 day/);
-    expect(within(first!).getByRole("link", { name: "web-1" })).toHaveAttribute("href", expect.stringMatching(/^\/servers\/view\/?\?id=s1$/));
-    // The status strip of the shell replaced the counters.
-    expect(screen.queryByRole("group", { name: "Summary, click to filter" })).not.toBeInTheDocument();
+    expect(first).toHaveTextContent(/^db-1RHEL 9 · agent unknown\s*Offline\s*41 min ago/);
+    // Its critical incident and its late certificate are on the Incidents page and its own page (ADR-0197).
+    expect(second).toHaveTextContent(/^mail-1Debian 12 · agent 0\.1\.0\s*Online\s*12 s ago/);
+    expect(third).toHaveTextContent(/^web-1Debian 12 · agent 0\.1\.0 · via relay-paris-1\s*Online\s*12 s ago/);
+    expect(within(third!).getByRole("link", { name: "web-1" })).toHaveAttribute("href", expect.stringMatching(/^\/servers\/view\/?\?id=s1$/));
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["", "Server", "Status", "Last seen"]);
+    expect(screen.queryByRole("button", { name: "Has incidents" })).toBeNull();
+    // The fleet reads no incidents.
+    expect(new Set(fetchMock.mock.calls.map(([url]) => url))).toEqual(new Set(["/api/servers"]));
   });
 
   it("speaks French when that is the language", async () => {
     setActiveLocale("fr");
-    const until = new Date(2026, 9, 22, 18, 0).toISOString();
-    const quiet = server({ id: "s6", hostname: "app-1", state: "silenced", silence: { by: "alice", until, reason: "migration" } });
-    stubFetch(reply([quiet, db1, web1]));
+    stubFetch(reply([db1, web1]));
     render(<FleetOverview />);
-    const [web, db] = [...(await screen.findByRole("table", { name: "Serveurs", busy: false })).querySelectorAll("tbody tr[data-row]")];
-    expect(web).toHaveTextContent(/web-1Debian 12 · agent 0\.1\.0 · via relay-paris-1\s*Critique/);
-    expect(db).toHaveTextContent(/agent inconnu\s*Hors ligne\s*Dernier contact 13:51/);
-    expect(screen.getByText(/^par alice jusqu’à aujourd’hui 18:00 · migration$/)).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Problème" })).toBeInTheDocument();
+    const [db, web] = [...(await screen.findByRole("table", { name: "Serveurs", busy: false })).querySelectorAll("tbody tr[data-row]")];
+    expect(db).toHaveTextContent(/agent inconnu\s*Hors ligne/);
+    expect(web).toHaveTextContent(/web-1Debian 12 · agent 0\.1\.0 · via relay-paris-1\s*En ligne/);
+    expect(screen.getByRole("columnheader", { name: "État" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Problème" })).toBeNull();
   });
 
-  it("shows silenced and acknowledged servers after the problems, and filters by status", async () => {
-    const until = new Date(2026, 9, 22, 18, 0).toISOString();
-    const quiet = server({
-      id: "s6",
-      hostname: "app-1",
-      open_incidents: 1,
-      state: "silenced",
-      silenced_until: until,
-      silence: { by: "alice", until, reason: "migration" },
-    });
-    const taken = server({
-      id: "s7",
-      hostname: "app-2",
-      open_incidents: 1,
-      state: "acknowledged",
-      acknowledgement: { by: "bob", at: new Date(2026, 9, 22, 14, 2).toISOString(), note: "replacing the disk" },
-    });
-    stubFetch(reply([quiet, taken, web1, db1, mail], []));
+  it("shows a device offline while its ping fails, and what cannot be reached or waits for its agent", async () => {
+    const down = device({ id: "d1", hostname: "switch-2", ping_failing: true, state: "critical", open_incidents: 1 });
+    const up = device({ id: "d2", hostname: "switch-1", ping_failing: false });
+    const behind = server({ id: "s5", hostname: "app-1", status: "offline", state: "unreachable" });
+    const imported = server({ id: "s6", hostname: "app-2", status: "offline", state: "waiting", awaiting_agent: true, last_heartbeat: null });
+    stubFetch(reply([up, web1, imported, behind, down, db1]));
     render(<FleetOverview />);
-    // After the checkbox and the host.
-    const order = (await rows()).map((r) => within(r).getAllByRole("cell")[2]!.textContent);
-    expect(order).toEqual(["Critical", "Offline", "OK", "Acknowledged", "Silenced"]);
-    // Who took them out of the problems, until when, and why (ADR-0130).
-    // The status label already says Silenced or Acknowledged.
-    expect(screen.getByText("by alice until 18:00 today · migration")).toBeInTheDocument();
-    expect(screen.getByText("by bob 14:02 · replacing the disk")).toBeInTheDocument();
+    expect(await statuses()).toEqual(["Offline", "Offline", "Unreachable", "Waiting for agent", "Online", "Online"]);
+    const [db, sw] = await rows();
+    expect(db).toHaveTextContent("db-1");
+    // A device has no agent to hear from: no last seen.
+    expect(sw).toHaveTextContent(/^switch-2Device · 192\.0\.2\.10\s*Offline$/);
   });
 
-  it("says a server is in maintenance during its window", async () => {
-    const until = new Date(2026, 9, 23, 4, 0).toISOString();
-    const quiet = server({ id: "s6", hostname: "app-1", state: "silenced", silence: { by: "alice", until, reason: "Patch night", window: true } });
-    stubFetch(reply([quiet, web1], []));
+  it("filters by the status strip's state, and by status", async () => {
+    setUrl("/?state=critical");
+    stubFetch(reply([web1, db1, mail]));
     render(<FleetOverview />);
-    await rows();
-    expect(screen.getByText(/^in maintenance until .*04:00 · Patch night$/)).toBeInTheDocument();
-  });
+    // The strip at the top of every page still counts by state (ADR-0130).
+    expect(await statuses()).toEqual(["Online"]);
+    expect((await rows())[0]).toHaveTextContent("web-1");
 
-  it("filters by state from the status bar's link, with no second state filter", async () => {
-    setUrl("/?state=silenced");
-    const until = new Date(2026, 9, 22, 18, 0).toISOString();
-    const quiet = server({ id: "s6", hostname: "app-1", state: "silenced", silence: { by: "alice", until, reason: "migration" } });
-    stubFetch(reply([quiet, web1, db1], []));
-    render(<FleetOverview />);
-    const shown = await rows();
-    expect(screen.queryByRole("combobox", { name: "Status" })).toBeNull();
-    expect(shown).toHaveLength(1);
-    expect(shown[0]).toHaveTextContent("app-1");
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(await rows()).toHaveLength(3);
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Status" }), "offline");
+    expect(window.location.search).toBe("?status=offline");
+    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("db-1")]);
   });
 
   it("filters from the URL and keeps the scope", async () => {
-    setUrl("/?customer=0b8f3c4e-1a2b-4c3d-8e9f-000000000001&state=offline");
+    setUrl("/?customer=0b8f3c4e-1a2b-4c3d-8e9f-000000000001&status=offline");
     stubFetch(reply([web1, db1, server({ id: "s9", hostname: "other", customer_id: "0b8f3c4e-1a2b-4c3d-8e9f-000000000002" }), { ...db1, id: "s5", hostname: "db-2", customer_id: "0b8f3c4e-1a2b-4c3d-8e9f-000000000001" }]));
     render(<FleetOverview />);
     const shown = await rows();
@@ -173,28 +166,24 @@ describe("FleetOverview", () => {
     expect(await rows()).toHaveLength(1);
   });
 
-  it("searches hosts and keeps servers with incidents", async () => {
+  it("searches hosts", async () => {
     stubFetch(reply([web1, db1, mail]));
     render(<FleetOverview />);
     await rows();
-    await userEvent.click(screen.getByRole("button", { name: "Has incidents" }));
-    expect(await rows()).toHaveLength(1);
-    expect(window.location.search).toBe("?incidents=1");
-    await userEvent.click(screen.getByRole("button", { name: "Has incidents" }));
     await userEvent.type(screen.getByRole("searchbox", { name: "Search" }), "db");
     const shown = await rows();
     expect(shown).toHaveLength(1);
     expect(shown[0]).toHaveTextContent("db-1");
   });
 
-  it("groups servers by site, folds healthy sites and names a lone problem", async () => {
+  it("groups servers by site, folds sites all online and names a lone server that cannot be reached", async () => {
     const at = (site: string, n: number) => ({ site_id: site, site_name: site, id: `${site}-${n}`, hostname: `${site}-web-${n}` });
     const fine = Array.from({ length: 3 }, (_, n) => server(at("lyon", n)));
     const busy = [
       { ...web1, site_id: "berlin", site_name: "berlin" },
-      server({ ...at("berlin", 2), state: "warning", open_incidents: 1 }),
-      server({ ...at("berlin", 3), state: "warning", open_incidents: 1 }),
-      server(at("berlin", 4)),
+      server({ ...at("berlin", 2), status: "offline", state: "offline" }),
+      server({ ...at("berlin", 3), status: "offline", state: "offline" }),
+      server({ ...at("berlin", 4), status: "offline", state: "unreachable" }),
     ];
     stubFetch(reply([...fine, ...busy]));
     render(
@@ -203,14 +192,17 @@ describe("FleetOverview", () => {
       </As>,
     );
     const [first, second] = await groups();
-    // Problems first; the healthy site is one line.
-    expect(first).toHaveTextContent(/^berlin4 servers\s*Critical: web-1 · Disk used \/var 96\.8%\s*2 warning\s*1 OK$/);
-    expect(second).toHaveTextContent(/^lyon3 servers\s*3 OK$/);
-    expect(within(first!).getByRole("link", { name: /web-1 · Disk/ })).toHaveAttribute("href", expect.stringMatching(/^\/servers\/view\/?\?id=s1$/));
-    expect(within(first!).getByRole("link", { name: "2 warning" })).toHaveAttribute("href", "/?state=warning&site=berlin");
-    // A small site lists its OK server too.
+    // Offline first; the site all online is one line.
+    expect(first).toHaveTextContent(/^berlin4 servers\s*2 offline\s*berlin-web-4 unreachable\s*1 online$/);
+    expect(second).toHaveTextContent(/^lyon3 servers\s*3 online$/);
+    expect(within(first!).getByRole("link", { name: "berlin-web-4 unreachable" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/servers\/view\/?\?id=berlin-4$/),
+    );
+    expect(within(first!).getByRole("link", { name: "2 offline" })).toHaveAttribute("href", "/?status=offline&site=berlin");
+    // A small site lists its online server too.
     expect(await rows()).toHaveLength(4);
-    expect(screen.queryByRole("button", { name: "Show 1 OK server of berlin" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show 1 online server of berlin" })).toBeNull();
 
     const lyon = within(second!).getByRole("button", { name: /lyon/ });
     expect(lyon).toHaveAttribute("aria-expanded", "false");
@@ -230,7 +222,7 @@ describe("FleetOverview", () => {
     expect(window.location.search).toBe("?sort=host");
     await userEvent.click(screen.getByRole("button", { name: "Server" }));
     expect(window.location.search).toBe("?sort=-host");
-    // A third click goes back to problems first.
+    // A third click goes back to offline first.
     await userEvent.click(screen.getByRole("button", { name: "Server" }));
     expect(window.location.search).toBe("");
   });
@@ -241,15 +233,14 @@ describe("FleetOverview", () => {
     render(<FleetOverview />);
     const lines = (await groups()).map((g) => g.textContent);
     expect(lines).toEqual([
-      expect.stringMatching(/^acme1 server/),
-      expect.stringMatching(/^paris1 server/),
-      expect.stringMatching(/^globex1 server\s*1 OK$/),
+      expect.stringMatching(/^acme1 server\s*1 online$/),
+      expect.stringMatching(/^globex1 server\s*1 online$/),
     ]);
-    expect(screen.getByRole("link", { name: "1 OK" })).toHaveAttribute("href", "/?state=ok&customer=c2");
+    expect(screen.getAllByRole("link", { name: "1 online" })[1]).toHaveAttribute("href", "/?status=online&customer=c2");
   });
 
-  it("lists one site without a group line, its OK servers included", async () => {
-    stubFetch(reply([web1, mail, server({ id: "s3", hostname: "ok-1" })]));
+  it("lists one site without a group line, its online servers included", async () => {
+    stubFetch(reply([web1, mail, db1]));
     render(
       <As user={oneCustomer(viewer)}>
         <FleetOverview />
@@ -258,7 +249,7 @@ describe("FleetOverview", () => {
     expect(await rows()).toHaveLength(3);
     expect(await groups()).toHaveLength(0);
     expect(screen.getByRole("columnheader", { name: "Site" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Show 1 OK server" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show 2 online servers" })).toBeNull();
   });
 
   it("names no site while there is only one", async () => {
@@ -275,8 +266,8 @@ describe("FleetOverview", () => {
   });
 
   it("shows a large site 50 servers at a time", async () => {
-    const many = Array.from({ length: GROUP_PAGE + 5 }, (_, i) => server({ id: `m${i}`, hostname: `node-${i}`, state: "warning", open_incidents: 1 }));
-    stubFetch(reply([...many, server({ id: "o1", site_id: "other", site_name: "other" })], []));
+    const many = Array.from({ length: GROUP_PAGE + 5 }, (_, i) => server({ id: `m${i}`, hostname: `node-${i}`, status: "offline", state: "offline" }));
+    stubFetch(reply([...many, server({ id: "o1", site_id: "other", site_name: "other" })]));
     render(
       <As user={oneCustomer(viewer)}>
         <FleetOverview />
@@ -290,31 +281,28 @@ describe("FleetOverview", () => {
   // Every state the central server sends, and one a newer server might add,
   // in both languages: a word in each row, never a raw catalog key such as
   // `common.state.waiting`.
-  it.each(["en", "fr"] as const)("shows a word for every state, never a catalog key (%s)", async (locale) => {
+  it.each(["en", "fr"] as const)("shows a word for every server, never a catalog key (%s)", async (locale) => {
     setActiveLocale(locale);
     const states = [...SERVER_STATES, "draining" as ServerState];
     const servers = states.map((state, i) =>
-      server({ id: `s${i}`, hostname: `host-${state}`, state, open_incidents: state === "warning" || state === "critical" ? 1 : 0 }),
+      server({ id: `s${i}`, hostname: `host-${state}`, state, status: state === "offline" ? "offline" : "online" }),
     );
-    stubFetch(reply(servers, []));
+    stubFetch(reply(servers));
     const { container } = render(<FleetOverview />);
     await screen.findByRole("table", { busy: false });
     expect(container.textContent).not.toMatch(CATALOG_KEY);
-    // A search opens every group, OK servers included.
+    // A search opens every group, online servers included.
     await userEvent.type(screen.getByRole("searchbox"), "host-");
-    for (const state of states) {
-      const row = screen.getByRole("link", { name: `host-${state}` }).closest("tr")!;
-      expect(row, state).toHaveTextContent(stateWord(isServerState(state) ? state : "ok"));
+    for (const s of servers) {
+      const row = screen.getByRole("link", { name: s.hostname }).closest("tr")!;
+      expect(row, s.hostname).toHaveTextContent(statusWord("server", presence(s))[0]);
     }
     expect(container.textContent).not.toMatch(CATALOG_KEY);
   });
 
-  it("checks the servers shown and acknowledges their alerts, each server on its own", async () => {
+  it("checks the servers shown, without acknowledging: that is on the Incidents page", async () => {
     const berlin = server({ id: "s5", hostname: "web-9", site_id: "site-2", site_name: "berlin" });
-    const fetchMock = stubFetch({
-      ...reply([web1, db1, server({ id: "s3", hostname: "web-2" }), berlin]),
-      "POST /api/incidents/acknowledge": { status: 200, body: { acknowledged: [disk.id] } },
-    });
+    stubFetch(reply([web1, db1, server({ id: "s3", hostname: "web-2" }), berlin]));
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(
       <As user={customerAdmin}>
@@ -322,7 +310,7 @@ describe("FleetOverview", () => {
       </As>,
     );
     await table();
-    // paris shows its three servers, OK web-2 included; berlin is folded and not checked.
+    // paris shows its three servers, online web-2 included; berlin is folded and not checked.
     await user.click(screen.getByRole("checkbox", { name: "Select every row shown" }));
     const bar = screen.getByRole("region", { name: "Bulk actions" });
     expect(within(bar).getByText("3 selected")).toBeInTheDocument();
@@ -330,20 +318,16 @@ describe("FleetOverview", () => {
     expect(screen.getByRole("checkbox", { name: "Select db-1" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Select web-2" })).toBeChecked();
     expect(screen.queryByRole("checkbox", { name: "Select web-9" })).not.toBeInTheDocument();
-
-    await user.click(within(bar).getByRole("button", { name: "Acknowledge the alerts of the 3 selected servers" }));
-    await user.type(within(bar).getByRole("textbox", { name: "What are you doing about it? (optional)" }), "on it{Enter}");
-    expect(await within(bar).findByRole("status")).toHaveTextContent(/^1 acknowledged, 2 with no alert to acknowledge/);
-    const bodies = fetchMock.mock.calls
-      .filter(([url]) => url === "/api/incidents/acknowledge")
-      .map(([, init]) => JSON.parse(String(init?.body)));
-    expect(bodies).toEqual([{ incident_ids: [disk.id], note: "on it" }]);
-    expect(within(bar).queryByText(/selected/)).not.toBeInTheDocument();
+    expect(within(bar).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
+      "Silence the 3 selected servers",
+      "More actions for the 3 selected servers",
+      "Deselect",
+    ]);
   });
 
   it("silences the checked servers the user may change", async () => {
     const other = server({ id: "s5", hostname: "db-2", site_id: "site-2", site_name: "berlin", state: "critical", open_incidents: 1 });
-    const fetchMock = stubFetch({ ...reply([web1, other]), "POST /api/silences": { status: 201, body: {} } });
+    const fetchMock = stubFetch({ ...reply([down(web1), down(other)]), "POST /api/silences": { status: 201, body: {} } });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(
       <As user={me({ role: "operator", customer_id: null, site_id: "site-1" })}>
@@ -366,12 +350,12 @@ describe("FleetOverview", () => {
   describe("administration of the checked servers", () => {
     const admin = me({ role: "administrator", customer_id: "c1", site_id: null });
     const other = server({ id: "s5", hostname: "db-2", customer_id: "c2", customer_name: "globex", site_id: "site-2", site_name: "berlin", state: "critical", open_incidents: 1 });
-    const device = server({ id: "s6", hostname: "switch-1", kind: "device", agent_version: null, state: "critical", open_incidents: 1 });
+    const sw = device({ id: "s6", hostname: "switch-1", state: "critical", open_incidents: 1 });
     const current = server({ id: "s7", hostname: "web-7", agent_version: "0.2.0", state: "critical", open_incidents: 1, offline_alerts: false });
     const releases = { "GET /api/agent-releases": { status: 200, body: { versions: ["0.2.0", "0.1.0"], latest: "0.2.0" } } };
 
     async function checkAll(servers: Server[], routes: Record<string, { status: number; body?: unknown }>) {
-      const fetchMock = stubFetch({ ...reply(servers, []), ...releases, ...routes });
+      const fetchMock = stubFetch({ ...reply(servers.map(down)), ...releases, ...routes });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       render(
         <As user={admin}>
@@ -400,7 +384,7 @@ describe("FleetOverview", () => {
     });
 
     it("updates the agents that are behind", async () => {
-      const { fetchMock, user, bar } = await checkAll([web1, device, current], {
+      const { fetchMock, user, bar } = await checkAll([web1, sw, current], {
         "POST /api/servers/s1/commands": { status: 201, body: {} },
       });
       await user.click(screen.getByRole("menuitem", { name: "Update agents to 0.2.0…" }));
@@ -425,18 +409,8 @@ describe("FleetOverview", () => {
     });
   });
 
-  it("falls back to the servers' counts when incidents cannot be read", async () => {
-    stubFetch({ ...reply([web1]), [OPEN]: { status: 500, body: { error: "internal error" } } });
-    render(<FleetOverview />);
-    const [row] = await rows();
-    expect(within(row!).getByRole("link", { name: "1 open incident" })).toHaveAttribute(
-      "href",
-      expect.stringMatching(/^\/incidents\/?\?server=s1$/),
-    );
-  });
-
   it("offers enrollment to administrators, with an empty state", async () => {
-    stubFetch(reply([], []));
+    stubFetch(reply([]));
     const { unmount } = render(
       <As user={customerAdmin}>
         <FleetOverview />
@@ -457,7 +431,7 @@ describe("FleetOverview", () => {
   });
 
   it("explains a 403", async () => {
-    stubFetch({ [SERVERS]: { status: 403, body: { error: "forbidden" } }, [OPEN]: { status: 403, body: { error: "forbidden" } } });
+    stubFetch({ [SERVERS]: { status: 403, body: { error: "forbidden" } } });
     render(<FleetOverview />);
     expect(await screen.findByRole("alert")).toHaveTextContent("You do not have access");
   });
@@ -465,11 +439,10 @@ describe("FleetOverview", () => {
   it("refreshes periodically and keeps the last data when a refresh fails", async () => {
     const fetchMock = stubFetch({
       [SERVERS]: [
-        { status: 200, body: { servers: [web1], next_cursor: null } },
-        { status: 200, body: { servers: [web1, db1], next_cursor: null } },
+        { status: 200, body: { servers: [down(web1)], next_cursor: null } },
+        { status: 200, body: { servers: [down(web1), db1], next_cursor: null } },
         { status: 502, body: { error: "bad gateway" } },
       ],
-      [OPEN]: { status: 200, body: { incidents: [], next_cursor: null } },
     });
     render(<FleetOverview />);
     expect(await screen.findByRole("link", { name: "web-1" })).toBeInTheDocument();

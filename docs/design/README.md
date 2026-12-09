@@ -49,7 +49,7 @@ Interaction notes: tables and charts
 Tables
 • 52 px rows, 14 px text, five columns or fewer; secondary facts (OS, agent version, relay) are a 12 px grey sub-line under the hostname.
 • Sortable headers are <th aria-sort> wrapping a <button>; click toggles asc/desc and the header shows "↑" or "↓" as text. Sort and filters live in the URL query.
-• Default order is "Problems first": open critical, open warning, offline, certificate warning, then hostname. Healthy rows follow; at 1,000+ rows the list is virtualised (react-window or a simple windowed slice) under a sticky <thead>.
+• Default order of the fleet is offline first, then hostname (ADR-0197, which replaced "Problems first": open critical, open warning, offline, certificate warning). Online rows follow; at 1,000+ rows the list is virtualised (react-window or a simple windowed slice) under a sticky <thead>.
 • Keyboard: Tab moves between links and buttons in reading order; Enter on a hostname opens the server page.
 • Relative times: <time datetime="…" title="2026-10-22 14:31:53">12 s ago</time>; the exact time is also in the accessible name.
 • Polling: a single useInterval(15 000) per page; on failure the state keeps the last payload and sets stale=true, which shows the banner and leaves the table untouched.

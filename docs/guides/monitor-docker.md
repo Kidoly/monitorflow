@@ -112,7 +112,7 @@ The service and port checks work the same way: open the row's menu and choose **
 
 ## Where the alert goes
 
-Every alert shows in **Monitoring › Incidents** and on the fleet. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site; **"Send test"** checks it. The same check failing on several servers, after an update for example, is sent in one message. A critical alert nobody acknowledges within 15 minutes also goes to the nearest administrators who set how they are reached on the **On call** page.
+Every alert shows in **Monitoring › Incidents** and on the server's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site; **"Send test"** checks it. The same check failing on several servers, after an update for example, is sent in one message. A critical alert nobody acknowledges within 15 minutes also goes to the nearest administrators who set how they are reached on the **On call** page.
 
 ## When the alert fires
 

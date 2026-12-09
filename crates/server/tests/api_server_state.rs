@@ -1,6 +1,7 @@
 //! One status per server (ADR-0130): the `state` of `GET /api/servers`
-//! and the counts of `GET /api/servers/summary`, against PostgreSQL.
-//! Ignored without `DATABASE_URL`.
+//! and the counts of `GET /api/servers/summary`, and whether a device's
+//! ping fails (ADR-0197), against PostgreSQL. Ignored without
+//! `DATABASE_URL`.
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -117,6 +118,28 @@ async fn server(pool: &PgPool, site: Uuid, name: &str) -> Uuid {
     .fetch_one(pool)
     .await
     .unwrap()
+}
+
+/// A device pinged from the central server, as `POST /api/devices` adds it.
+async fn device(pool: &PgPool, site: Uuid, name: &str) -> Uuid {
+    let id = sqlx::query_scalar(
+        "INSERT INTO servers (peer_id, site_id, hostname, os_family, kind, address, package_updates)
+         VALUES ($1, $2, $1, 'device', 'device', '192.0.2.1', false) RETURNING id",
+    )
+    .bind(name)
+    .bind(site)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO sensor_configs (server_id, kind, name, interval_ms, probe)
+         VALUES ($1, 'ping', 'ping', 60000, 'central')",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
 }
 
 async fn open(pool: &PgPool, server: Uuid, metric: &str, severity: &str) -> Uuid {
@@ -248,5 +271,45 @@ db_tests! {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         let (status, _) = call(&state, "/api/servers/summary", None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn a_device_whose_ping_fails_is_offline_on_the_fleet(pool: PgPool) {
+        let state = ApiState::new(pool.clone(), Registry::default(), ApiSettings::default());
+        let a = site(&pool, "a").await;
+        let down = device(&pool, a, "switch-down").await;
+        let up = device(&pool, a, "switch-up").await;
+        let printer = device(&pool, a, "printer").await;
+        let agent = server(&pool, a, "web-1").await;
+        open(&pool, down, "monitorflow_ping_up", "critical").await;
+        // A warning, another check's critical, or an agent's own: not a failing ping.
+        open(&pool, up, "monitorflow_ping_loss_ratio", "warning").await;
+        open(&pool, printer, "monitorflow_ping_ssh_up", "critical").await;
+        open(&pool, agent, "monitorflow_ping_up", "critical").await;
+
+        let admin = login(&state, "root", Role::Administrator, GrantScope::Global).await;
+        let (status, list) = call(&state, "/api/servers", Some(&admin), None).await;
+        assert_eq!(status, StatusCode::OK);
+        let failing: Vec<(&str, bool)> = list["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| (s["hostname"].as_str().unwrap(), s["ping_failing"].as_bool().unwrap()))
+            .collect();
+        assert_eq!(
+            failing,
+            [("printer", false), ("switch-down", true), ("switch-up", false), ("web-1", false)]
+        );
+        let (_, detail) = call(&state, &format!("/api/servers/{down}"), Some(&admin), None).await;
+        assert_eq!((detail["ping_failing"].as_bool(), detail["status"].as_str()), (Some(true), Some("device")));
+
+        // Once it answers again, it is back.
+        sqlx::query("UPDATE incidents SET state = 'resolved', resolved_at = now() WHERE server_id = $1")
+            .bind(down)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (_, detail) = call(&state, &format!("/api/servers/{down}"), Some(&admin), None).await;
+        assert_eq!(detail["ping_failing"], false);
     }
 }

@@ -1,7 +1,7 @@
 # ADR-0177: Acknowledging needs no note
 
 Date: 2026-11-22
-Status: accepted; amends ADR-0130
+Status: accepted; amends ADR-0130; the acknowledgement in the fleet amended by ADR-0197
 
 Numbered ADR-0166 when merged, renumbered because three other ADRs had the same number.
 

@@ -36,11 +36,11 @@
 
 ### Your whole fleet on one page
 
-Every server, its state and what is wrong with it, grouped by site. Problems first, the rest below.
+Every server and whether it is online, grouped by site, offline first. What is wrong with each one is under Incidents.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/fleet-dark.png">
-  <img alt="The fleet page: servers grouped by site, with their state, the problem and when they were last seen." src="docs/images/screens/fleet.png" width="100%">
+  <img alt="The fleet page: servers grouped by site, each one online or offline, with when they were last seen." src="docs/images/screens/fleet.png" width="100%">
 </picture>
 
 ### Incidents that tell the whole story

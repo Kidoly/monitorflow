@@ -7,7 +7,7 @@ import { STATUS_TONES } from "@/components/ui/StatusLabel";
 import { CATALOGUE } from "@/lib/catalogue";
 import { KINDS as IMPORT_KINDS } from "@/lib/imports";
 import { EVENT_GROUPS } from "@/lib/integrations";
-import { SERVER_STATES } from "@/lib/serverState";
+import { PRESENCES, SERVER_STATES } from "@/lib/serverState";
 
 import type { Message } from "./catalog";
 import { setActiveLocale } from "./locale";
@@ -64,7 +64,8 @@ describe("catalogs", () => {
 describe("keys built from a list", () => {
   it("are in both catalogs", () => {
     const keys = [
-      ...SERVER_STATES.flatMap((state) => [`common.state.${state}`, `fleet.tree.pill.${state}`]),
+      ...SERVER_STATES.map((state) => `common.state.${state}`),
+      ...PRESENCES.map((presence) => `fleet.tree.pill.${presence}`),
       ...Object.entries(STATUS_TONES).flatMap(([kind, values]) => Object.keys(values).map((value) => `ui.status.${kind}.${value}`)),
       ...EVENT_GROUPS.flatMap((group) => [`integrations.group.${group.group}`, ...group.events.map((e) => `integrations.event.${e.event}`)]),
       ...IMPORT_KINDS.flatMap((kind) => [`imports.kind.${kind}`, `imports.count.${kind}`]),

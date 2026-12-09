@@ -2,35 +2,10 @@
   color: var(--muted);
 }
 
-/* "Critical  Disk used /var 96.8% · 4 h 20 min": the words bold, the figures grey. */
-.problem {
-  font-weight: 600;
-}
-
-.problem > span:last-child {
-  font-weight: 400;
-  color: var(--muted);
-}
-
 .summary {
   margin: 0;
   font-size: 13px;
   color: var(--muted);
-}
-
-/* A silenced or acknowledged row: the problem, then who and why on a line of its own. */
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 0;
-}
-
-.note {
-  font-size: 13px;
-  color: var(--text);
-  white-space: normal;
-  max-width: 56ch;
 }
 
 /* The server's sub-line (OS, agent, relay) ends with an ellipsis rather than widening the table. */
