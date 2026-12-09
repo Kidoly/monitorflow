@@ -78407,7 +78407,8 @@
           "state",
           "offline_alerts",
           "site_offline_alerts",
-          "awaiting_agent"
+          "awaiting_agent",
+          "ping_failing"
         ],
         "properties": {
           "acknowledgement": {
@@ -78529,6 +78530,10 @@
           "peer_id": {
             "type": "string",
             "description": "The agent's name, given when it was installed; the `peer` label of\nits metrics."
+          },
+          "ping_failing": {
+            "type": "boolean",
+            "description": "A device whose ping check has a critical incident open: down for\nwhat depends on it (ADR-0152), offline on the fleet page\n(ADR-0197). Always `false` for an agent, whose `status` tells, and\nfor a device without a ping check."
           },
           "relay_id": {
             "type": [
