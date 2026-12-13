@@ -35,7 +35,7 @@ services:
       retries: 30
 
   victoriametrics:
-    image: victoriametrics/victoria-metrics:v1.157.0
+    image: victoriametrics/victoria-metrics:v1.158.0
     command: &store-tls
       - -storageDataPath=/storage
       - -tls
