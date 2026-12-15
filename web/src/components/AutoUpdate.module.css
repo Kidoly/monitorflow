@@ -1,0 +1,33 @@
+/* Updates › Automatic updates (ADR-0055). */
+
+.intro {
+  margin: 0;
+  color: var(--muted);
+}
+
+.intro > details {
+  display: inline;
+}
+
+/* "How it works" reads like the app's links: the text's colour, underlined on hover. */
+.intro summary {
+  display: inline;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.intro summary:hover {
+  text-decoration: underline;
+}
+
+.intro details[open] > p {
+  margin: 6px 0 0;
+  color: var(--text);
+  max-width: 80ch;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

@@ -8,21 +8,37 @@ import { As, customerAdmin, me } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 import { setUrl } from "@/test/navigation";
 
-import { AutoUpdatePage, summary, versionsText } from "./AutoUpdate";
+import { AutoUpdatePage, blocker, versionsText } from "./AutoUpdate";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
 const globalAdmin = me({ role: "administrator", customer_id: null, site_id: null });
-const zero = { up_to_date: 0, waiting: 0, waiting_for_relay: 0, pending: 0, succeeded: 0, failed: 0 };
-const noRelays = { latest: "0.3.0", target: "0.3.0", rollout: null, totals: zero, sites: [], history: [], versions: [] };
+const zero = { up_to_date: 0, waiting: 0, waiting_for_relay: 0, waiting_offline: 0, pending: 0, succeeded: 0, failed: 0 };
+const notes = "https://github.com/Kidoly/monitorflow/releases/tag/v0.3.0";
+const noRelays = {
+  latest: "0.3.0",
+  target: "0.3.0",
+  release_notes_url: notes,
+  rollout: null,
+  last_batch_at: null,
+  next_batch_at: null,
+  totals: zero,
+  sites: [],
+  history: [],
+  versions: [],
+};
 
 function status(overrides: Partial<AutoUpdateStatus> = {}): AutoUpdateStatus {
   return {
     settings: { enabled: true, enabled_locked: false, paused: false, failure_threshold: 2 },
     server_version: "0.3.0",
+    next_check_at: "2026-10-27T10:20:00Z",
     agents: {
       latest: "0.3.0",
       target: "0.3.0",
+      release_notes_url: notes,
+      last_batch_at: "2026-10-27T10:10:00Z",
+      next_batch_at: null,
       rollout: {
         kind: "agent",
         version: "0.3.0",
@@ -76,11 +92,13 @@ describe("AutoUpdatePage", () => {
         <AutoUpdatePage />
       </As>,
     );
-    expect(await screen.findByRole("heading", { name: "Mises à jour automatiques" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Mises à jour des agents et relais" })).toBeInTheDocument();
+    expect(screen.getByText("Automatique : activé")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mettre en pause" })).toBeInTheDocument();
     expect(screen.getByText("Cible 0.3.0 : la dernière version détenue, et celle du serveur.")).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Agents par site" })).toHaveTextContent("En cours");
     expect(screen.getByRole("button", { name: "Suspendre tous les déploiements" })).toBeInTheDocument();
-    expect(summary(halted(), halted().agents)[0]).toBe("Interrompu\u00a0: 2 automatic updates to 0.3.0 failed (threshold 2).");
+    expect(blocker(halted(), halted().agents)?.[0]).toBe("Interrompu\u00a0: 2 automatic updates to 0.3.0 failed (threshold 2).");
   });
 
   it("is for global administrators only", () => {
@@ -130,7 +148,8 @@ describe("AutoUpdatePage", () => {
     expect(within(screen.getByRole("table", { name: "Agents by site" })).getByText("Canary failed")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Resume 0.3.0" }));
     expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/resume") && init?.method === "POST")).toBe(true);
-    await user.click(await screen.findByRole("button", { name: "Pause every rollout" }));
+    expect(await screen.findByText("Automatic: on")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Pause" }));
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
     expect(put?.[1]?.body).toBe(JSON.stringify({ paused: true }));
   });
@@ -292,6 +311,9 @@ function peer(overrides: Partial<AutoUpdatePeer> = {}): AutoUpdatePeer {
     waiting_for_relay: false,
     error: null,
     finished_at: null,
+    online: true,
+    last_contact: "2026-10-27T10:00:00Z",
+    reason: "next_batch",
     ...overrides,
   };
 }
@@ -426,20 +448,16 @@ describe("the list behind a tile", () => {
   });
 });
 
-describe("summary", () => {
-  it("says why nothing moves", () => {
+describe("blocker", () => {
+  it("names what holds a whole rollout back, and only that", () => {
     const paused = status();
     paused.settings.paused = true;
-    expect(summary(paused, paused.agents)[1]).toBe("warn");
+    // The title line says it is paused.
+    expect(blocker(paused, paused.agents)).toBeNull();
     const behind = status();
     behind.agents.target = null;
     behind.agents.latest = "0.4.0";
-    expect(summary(behind, behind.agents)[0]).toContain("update the server first");
-    const done = status();
-    done.agents.totals = { ...zero, up_to_date: 5 };
-    expect(summary(done, done.agents)).toEqual([
-      "Up to date: every agent where automatic updates apply runs 0.3.0 or newer.",
-      "ok",
-    ]);
+    expect(blocker(behind, behind.agents)?.[0]).toContain("update the server first");
+    expect(blocker(halted(), halted().agents)?.[1]).toBe("bad");
   });
 });

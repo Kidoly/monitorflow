@@ -25,6 +25,8 @@ import { type ParamChanges, useUrlParams } from "@/lib/urlState";
 import { usePolledData } from "@/lib/usePolledData";
 
 import styles from "./AdminPages.module.css";
+import local from "./AutoUpdate.module.css";
+import { AutomaticState } from "./AutoUpdateOverview";
 import { Button, ButtonLink, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
@@ -50,25 +52,16 @@ const PHASE_TONES: Record<SitePhase, Tone> = {
   blocked: "bad",
 };
 
-/** One sentence for where the rollout of `kind` stands. */
-export function summary(status: AutoUpdateStatus, kind: AutoUpdateKind): [string, Tone] {
-  const { settings } = status;
-  if (settings.paused) return [t("autoUpdate.summary.paused"), "warn"];
+/** What holds the rollout of `kind` back for everyone, as a banner; `null` when nothing does. */
+export function blocker(status: AutoUpdateStatus, kind: AutoUpdateKind): [string, Tone] | null {
   if (kind.rollout?.state === "halted") {
     // The server's reason stays in its words (ADR-0136).
     return [t("autoUpdate.summary.halted", { reason: kind.rollout.reason ?? t("autoUpdate.summary.tooManyFailed") }), "bad"];
   }
-  if (!kind.target) {
-    return kind.latest
-      ? [t("autoUpdate.summary.serverOlder", { server: status.server_version, latest: kind.latest }), "warn"]
-      : [t("autoUpdate.summary.noRelease"), "neutral"];
-  }
-  const busy = kind.totals.waiting + kind.totals.pending;
-  if (busy === 0) return [t("autoUpdate.summary.upToDate", { target: kind.target }), "ok"];
-  return [
-    t("autoUpdate.summary.rolling", { target: kind.target, pending: kind.totals.pending, waiting: kind.totals.waiting }),
-    "info",
-  ];
+  if (kind.target) return null;
+  return kind.latest
+    ? [t("autoUpdate.summary.serverOlder", { server: status.server_version, latest: kind.latest }), "warn"]
+    : [t("autoUpdate.summary.noRelease"), "neutral"];
 }
 
 function AutoUpdate() {
@@ -93,11 +86,22 @@ function AutoUpdate() {
     }
   }
   const change = (body: AutoUpdateChange, what: string) => act(() => api.setAutoUpdate(body), what);
+  const pause = (paused: boolean) => change({ paused }, paused ? t("autoUpdate.pausing") : t("autoUpdate.resumingAll"));
 
   const header = (
     <PageHeader
       title={t("autoUpdate.title")}
       meta={updatedAt !== null || error !== null ? <RefreshLine updatedAt={updatedAt} stale={stale} /> : undefined}
+      actions={data && <AutomaticState settings={data.settings} busy={busy} onPause={pause} />}
+      sub={
+        <div className={local.intro}>
+          {t("autoUpdate.intro")}{" "}
+          <details>
+            <summary>{t("autoUpdate.howItWorks")}</summary>
+            <p>{t("autoUpdate.explainMore")}</p>
+          </details>
+        </div>
+      }
     />
   );
   if (error instanceof ApiError && error.status === 403) {
@@ -118,19 +122,18 @@ function AutoUpdate() {
   }
 
   const agents = data.agents;
-  const [text, tone] = summary(data, agents);
-  const halted = [data.relays.rollout, agents.rollout].find((r) => r?.state === "halted") ?? null;
   // Progress is told by the tiles below; the banner is for what holds updates back.
-  const quiet = tone === "ok" || tone === "info";
+  const blocked = blocker(data, data.relays) ?? blocker(data, agents);
+  const halted = [data.relays.rollout, agents.rollout].find((r) => r?.state === "halted") ?? null;
   return (
     <div className={styles.page}>
       {header}
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
       {actionError && <Banner tone="bad">{actionError}</Banner>}
       <p className={styles.sectionNote}>{versionsText(data)}</p>
-      {!quiet && (
-        <Banner tone={tone === "neutral" ? "plain" : tone} role={tone === "bad" ? "alert" : "status"}>
-          {text}
+      {blocked && (
+        <Banner tone={blocked[1] === "neutral" ? "plain" : blocked[1]} role={blocked[1] === "bad" ? "alert" : "status"}>
+          {blocked[0]}
           {halted && (
             <>
               {" "}
@@ -311,13 +314,6 @@ function Settings({
     <section className={styles.section} aria-label={t("autoUpdate.settings")}>
       <div className={styles.sectionHead}>
         <h2 className={styles.sectionTitle}>{t("autoUpdate.settings")}</h2>
-      </div>
-      <div className={styles.sectionNote}>
-        <p className={styles.learnText}>{t("autoUpdate.explain")}</p>
-        <details className={styles.learnMore}>
-          <summary>{t("autoUpdate.learnMore")}</summary>
-          <p className={styles.learnText}>{t("autoUpdate.explainMore")}</p>
-        </details>
       </div>
       <div className={styles.buttons}>
         <span>
