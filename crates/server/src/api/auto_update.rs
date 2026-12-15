@@ -22,6 +22,7 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use monitorflow_common::release::Version;
+use monitorflow_common::server_update::release_notes_url;
 use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -36,7 +37,7 @@ use super::servers::page_limit;
 use super::{ApiError, ApiState};
 use crate::auto_update::policy::{self, Settings, SitePhase, Tries};
 use crate::auto_update::store::{self, Kind, Rollout, RolloutState, Stored};
-use crate::auto_update::{self, server_version, PeerState};
+use crate::auto_update::{self, server_version, PeerState, WaitReason};
 
 /// Earlier rollouts listed.
 const HISTORY: i64 = 10;
@@ -52,6 +53,10 @@ pub struct StatusView {
     /// The central server's version; agents and relays never move past
     /// it.
     pub server_version: String,
+    /// When the server next looks for agents and relays to update, every
+    /// 5 minutes by default (`auto_update.interval`); `null` before its
+    /// first pass. Earlier than now while a pass is late.
+    pub next_check_at: Option<Timestamp>,
     pub agents: KindView,
     /// Updated before the agents behind them.
     pub relays: KindView,
@@ -67,8 +72,18 @@ pub struct KindView {
     /// What peers move to: the newest stable release not newer than the
     /// server; `null` when there is none.
     pub target: Option<String>,
+    /// The release notes of `target`, when the release source is GitHub.
+    pub release_notes_url: Option<String>,
     /// The rollout of `target`, once its first update was queued.
     pub rollout: Option<Rollout>,
+    /// When the last automatic update of this kind was queued, whatever
+    /// its version; `null` when none is recorded.
+    pub last_batch_at: Option<Timestamp>,
+    /// When the next pass queues updates: `next_check_at`, or now before
+    /// the first pass; `null` when it would queue none, and the `reason`
+    /// of the waiting peers (`GET /api/auto-update/{kind}/peers`) tells
+    /// why.
+    pub next_batch_at: Option<Timestamp>,
     /// The sum of `sites`.
     pub totals: Totals,
     /// Every site, by customer and site name.
@@ -133,6 +148,8 @@ pub struct Totals {
     /// Of `waiting`, agents whose relay runs an older version or is being
     /// updated.
     pub waiting_for_relay: usize,
+    /// Of `waiting`, those not connected now: they are updated once back.
+    pub waiting_offline: usize,
     /// Updates queued and not finished.
     pub pending: usize,
     /// Updates of the target that succeeded.
@@ -147,6 +164,7 @@ impl Totals {
             up_to_date: self.up_to_date + other.up_to_date,
             waiting: self.waiting + other.waiting,
             waiting_for_relay: self.waiting_for_relay + other.waiting_for_relay,
+            waiting_offline: self.waiting_offline + other.waiting_offline,
             pending: self.pending + other.pending,
             succeeded: self.succeeded + other.succeeded,
             failed: self.failed + other.failed,
@@ -209,11 +227,14 @@ pub async fn status(
             totals: Totals::default(),
         })
         .collect();
+    let next_check_at = store::next_check(&state.pool).await?;
     let mut views = Vec::new();
     for kind in [Kind::Agent, Kind::Relay] {
         let view = kind_view(
             &state,
             kind,
+            &settings,
+            next_check_at,
             latest.as_ref(),
             target.as_ref(),
             sites.clone(),
@@ -226,25 +247,38 @@ pub async fn status(
     Ok(Json(StatusView {
         settings,
         server_version: ceiling.to_string(),
+        next_check_at,
         agents,
         relays,
     }))
 }
 
 /// The progress of `kind` towards `target`, per site.
+#[allow(clippy::too_many_arguments)]
 async fn kind_view(
     state: &ApiState,
     kind: Kind,
+    settings: &Settings,
+    next_check_at: Option<Timestamp>,
     latest: Option<&Version>,
     target: Option<&Version>,
     mut sites: Vec<SiteView>,
 ) -> Result<KindView, ApiError> {
     let mut rollout = None;
+    let mut next_batch_at = None;
     if let Some(target) = target {
         rollout = Rollout::load(&state.pool, kind, target).await?;
         let counted_from = rollout.as_ref().map(|r| r.counted_from);
         let peers = store::peers(&state.pool, kind, target, counted_from).await?;
         let tries = auto_update::tries(&peers);
+        let online = |p: &auto_update::Peer| state.registry.live(kind.role(), &p.peer_id).is_some();
+        let halted = rollout
+            .as_ref()
+            .is_some_and(|r| r.state == RolloutState::Halted);
+        let reasons = auto_update::wait_reasons(&peers, target, settings, halted, online);
+        if reasons.values().any(|r| *r == WaitReason::NextCheck) {
+            next_batch_at = Some(next_check_at.unwrap_or_else(Timestamp::now));
+        }
         let mut totals: BTreeMap<Uuid, Totals> = BTreeMap::new();
         for peer in &peers {
             let site = totals.entry(peer.site_id).or_default();
@@ -254,6 +288,9 @@ async fn kind_view(
                     site.waiting += 1;
                     if peer.held_by_relay(target) {
                         site.waiting_for_relay += 1;
+                    }
+                    if !online(peer) {
+                        site.waiting_offline += 1;
                     }
                 }
                 Some(PeerState::Pending) => site.pending += 1,
@@ -284,7 +321,11 @@ async fn kind_view(
     Ok(KindView {
         latest: latest.map(ToString::to_string),
         target: target.map(ToString::to_string),
+        release_notes_url: target
+            .and_then(|t| release_notes_url(&state.settings.server_update.source, t)),
         rollout,
+        last_batch_at: store::last_queued(&state.pool, kind).await?,
+        next_batch_at,
         totals,
         sites,
         history,
@@ -343,6 +384,12 @@ pub struct PeerView {
     /// When its automatic update to the target finished; `null` when not
     /// tried or not finished.
     pub finished_at: Option<Timestamp>,
+    /// Whether it is connected now.
+    pub online: bool,
+    /// When it last reported; `null` before it ever did.
+    pub last_contact: Option<Timestamp>,
+    /// Why a waiting one is not updated yet; `null` in another state.
+    pub reason: Option<WaitReason>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -354,6 +401,7 @@ struct PeerRow {
     customer_name: String,
     error: Option<String>,
     finished_at: Option<Timestamp>,
+    last_seen_at: Option<Timestamp>,
 }
 
 /// `GET /api/auto-update/{kind}/peers`.
@@ -376,11 +424,16 @@ pub async fn peers(
             peers: Vec::new(),
         }));
     };
-    let counted_from = Rollout::load(&state.pool, kind, &target)
-        .await?
-        .map(|r| r.counted_from);
-    let matching: Vec<_> = store::peers(&state.pool, kind, &target, counted_from)
-        .await?
+    let settings = store::settings(&state.pool, state.settings.auto_update_enabled).await?;
+    let rollout = Rollout::load(&state.pool, kind, &target).await?;
+    let counted_from = rollout.as_ref().map(|r| r.counted_from);
+    let halted = rollout.is_some_and(|r| r.state == RolloutState::Halted);
+    let all = store::peers(&state.pool, kind, &target, counted_from).await?;
+    let live = |p: &auto_update::Peer| state.registry.live(kind.role(), &p.peer_id);
+    // From every peer: a site's batch counts them all.
+    let reasons =
+        auto_update::wait_reasons(&all, &target, &settings, halted, |p| live(p).is_some());
+    let matching: Vec<_> = all
         .into_iter()
         .filter(|p| p.state(&target) == Some(params.state))
         .filter(|p| params.site_id.is_none_or(|site| p.site_id == site))
@@ -389,7 +442,8 @@ pub async fn peers(
     let sql = match kind {
         Kind::Agent => {
             "SELECT s.id, s.hostname AS name, si.name AS site_name, c.id AS customer_id,
-                    c.name AS customer_name, cmd.error, cmd.finished_at
+                    c.name AS customer_name, cmd.error, cmd.finished_at,
+                    s.last_seen_at
              FROM servers s
              JOIN sites si ON si.id = s.site_id
              JOIN customers c ON c.id = si.customer_id
@@ -399,7 +453,8 @@ pub async fn peers(
         }
         Kind::Relay => {
             "SELECT r.id, r.name, si.name AS site_name, c.id AS customer_id,
-                    c.name AS customer_name, cmd.error, cmd.finished_at
+                    c.name AS customer_name, cmd.error, cmd.finished_at,
+                    r.last_seen_at
              FROM relays r
              JOIN sites si ON si.id = r.site_id
              JOIN customers c ON c.id = si.customer_id
@@ -422,7 +477,11 @@ pub async fn peers(
         .filter_map(|peer| {
             let row = rows.remove(&peer.id)?;
             let failed = params.state == PeerState::Failed;
+            let live = live(&peer);
             Some(PeerView {
+                online: live.is_some(),
+                last_contact: live.map(|p| p.last_seen).or(row.last_seen_at),
+                reason: reasons.get(&peer.id).copied(),
                 id: peer.id,
                 name: row.name,
                 site_id: peer.site_id,
