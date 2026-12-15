@@ -87,7 +87,7 @@ describe("AutoUpdatePage", () => {
 
   it("speaks French when that is the language", async () => {
     setActiveLocale("fr");
-    stubFetch({ "GET /api/auto-update": { status: 200, body: status() } });
+    stubFetch({ "GET /api/auto-update": { status: 200, body: status() }, ...BEHIND });
     render(
       <As user={globalAdmin}>
         <AutoUpdatePage />
@@ -99,6 +99,8 @@ describe("AutoUpdatePage", () => {
     expect(screen.getByRole("button", { name: "Mettre en pause" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Agents par site" })).toHaveTextContent("En cours");
     expect(screen.getByRole("button", { name: "Suspendre tous les déploiements" })).toBeInTheDocument();
+    const behind = await screen.findByRole("table", { name: "5 agents ne sont pas à jour" });
+    expect(within(behind).getByRole("row", { name: /db-01/ })).toHaveTextContent(/Hors ligneDepuis 4\d min · mise à jour au retour/);
     expect(blocker(halted(), halted().agents)?.[0]).toBe("Interrompu\u00a0: 2 automatic updates to 0.3.0 failed (threshold 2).");
   });
 
@@ -114,7 +116,7 @@ describe("AutoUpdatePage", () => {
   it("sums up the agents up to date, the relays and the batches", async () => {
     const s = status();
     s.agents.next_batch_at = new Date(Date.now() + 3 * 60_000 + 5_000).toISOString();
-    stubFetch({ "GET /api/auto-update": { status: 200, body: s } });
+    stubFetch({ "GET /api/auto-update": { status: 200, body: s }, ...BEHIND });
     render(
       <As user={globalAdmin}>
         <AutoUpdatePage />
@@ -130,7 +132,7 @@ describe("AutoUpdatePage", () => {
   });
 
   it("shows the rollout's progress per site", async () => {
-    stubFetch({ "GET /api/auto-update": { status: 200, body: status() } });
+    stubFetch({ "GET /api/auto-update": { status: 200, body: status() }, ...BEHIND });
     render(
       <As user={globalAdmin}>
         <AutoUpdatePage />
@@ -155,6 +157,7 @@ describe("AutoUpdatePage", () => {
     const user = userEvent.setup();
     const fetchMock = stubFetch({
       "GET /api/auto-update": [{ status: 200, body: halted() }, { status: 200, body: status() }],
+      ...BEHIND,
       "PUT /api/settings/auto-update": { status: 200, body: status().settings },
       "POST /api/auto-update/rollouts/agent/0.3.0/resume": { status: 200, body: status().agents.rollout },
     });
@@ -179,6 +182,7 @@ describe("AutoUpdatePage", () => {
     locked.settings.enabled_locked = true;
     const fetchMock = stubFetch({
       "GET /api/auto-update": { status: 200, body: locked },
+      ...BEHIND,
       "PUT /api/settings/auto-update": { status: 200, body: locked.settings },
     });
     render(
@@ -224,6 +228,7 @@ describe("versions in use", () => {
     const user = userEvent.setup();
     const fetchMock = stubFetch({
       "GET /api/auto-update": { status: 200, body: status() },
+      ...BEHIND,
       "GET /api/auto-update/agent/versions/peers?limit=500&version=0.2.0": {
         status: 200,
         body: onOld,
@@ -268,6 +273,7 @@ describe("versions in use", () => {
     setUrl("/admin/updates/?agentsVersion=none");
     const fetchMock = stubFetch({
       "GET /api/auto-update": { status: 200, body: status() },
+      ...BEHIND,
       "GET /api/auto-update/agent/versions/peers?limit=500": {
         status: 200,
         body: { ...onOld, version: null },
@@ -303,7 +309,7 @@ describe("versions in use", () => {
 describe("relays", () => {
   beforeEach(() => setUrl("/admin/updates/"));
 
-  it("come first, and agents behind an older relay wait", async () => {
+  it("come first", async () => {
     const s = status();
     s.agents.totals = { ...s.agents.totals, waiting_for_relay: 2 };
     s.relays = {
@@ -311,14 +317,13 @@ describe("relays", () => {
       totals: { ...zero, up_to_date: 1, pending: 1 },
       sites: [{ ...s.agents.sites[0]!, phase: "canary", totals: { ...zero, pending: 1 } }],
     };
-    stubFetch({ "GET /api/auto-update": { status: 200, body: s } });
+    stubFetch({ "GET /api/auto-update": { status: 200, body: s }, ...BEHIND, [RELAYS_PENDING]: { status: 200, body: { ...pending, peers: [] } } });
     render(
       <As user={globalAdmin}>
         <AutoUpdatePage />
       </As>,
     );
-    expect(await screen.findByText("2 waiting for their relay to be updated first.")).toBeInTheDocument();
-    const summary = screen.getByRole("region", { name: "Progress" });
+    const summary = await screen.findByRole("region", { name: "Progress" });
     expect(summary).toHaveTextContent("1 / 2 relays up to date");
     expect(within(summary).getByRole("list", { name: "Relays" })).toHaveTextContent("1 in progress");
     const relays = screen.getByRole("table", { name: "Relays by site" });
@@ -350,20 +355,86 @@ const waiting: AutoUpdatePeerList = {
   target: "0.3.0",
   total: 4,
   peers: [
-    peer(),
-    peer({ id: "srv-2", name: "web-02", waiting_for_relay: true }),
-    peer({ id: "srv-3", name: "db-01" }),
+    peer({ reason: "next_check" }),
+    peer({ id: "srv-2", name: "web-02", waiting_for_relay: true, reason: "relay" }),
+    peer({ id: "srv-3", name: "db-01", online: false, reason: "offline", last_contact: new Date(Date.now() - 47 * 60_000).toISOString() }),
     peer({ id: "srv-4", name: "db-02" }),
   ],
 };
+const pending: AutoUpdatePeerList = { target: "0.3.0", total: 1, peers: [peer({ id: "srv-5", name: "app-01", state: "pending", reason: null })] };
 const AGENTS_WAITING = "GET /api/auto-update/agent/peers?state=waiting&limit=500";
+const RELAYS_PENDING = "GET /api/auto-update/relay/peers?state=pending&limit=500";
+/** The lists the machines not up to date read for `status()`. */
+const BEHIND = {
+  [AGENTS_WAITING]: { status: 200, body: waiting },
+  "GET /api/auto-update/agent/peers?state=pending&limit=500": { status: 200, body: pending },
+};
+
+describe("the machines not up to date", () => {
+  beforeEach(() => setUrl("/admin/updates/"));
+
+  it("are listed with why, relays first", async () => {
+    const s = status();
+    s.relays = { ...noRelays, totals: { ...zero, failed: 1 } };
+    const failed = peer({ id: "relay-1", name: "gateway", state: "failed", reason: null, error: "did not connect", finished_at: "2026-10-27T10:05:00Z" });
+    const fetchMock = stubFetch({
+      "GET /api/auto-update": { status: 200, body: s },
+      ...BEHIND,
+      "GET /api/auto-update/relay/peers?state=failed&limit=500": { status: 200, body: { target: "0.3.0", total: 1, peers: [failed] } },
+    });
+    render(
+      <As user={globalAdmin}>
+        <AutoUpdatePage />
+      </As>,
+    );
+    const table = await screen.findByRole("table", { name: "6 agents and relays are not up to date" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((r) => within(r).getAllByRole("cell")[0]!.textContent)).toEqual([
+      "gateway · Relay",
+      "web-01",
+      "web-02",
+      "db-01",
+      "db-02",
+      "app-01",
+    ]);
+    expect(rows[0]).toHaveTextContent("Update faileddid not connect");
+    expect(rows[0]!.querySelector("time")).toHaveAttribute("datetime", "2026-10-27T10:05:00.000Z");
+    expect(rows[1]).toHaveTextContent("0.2.0→to0.3.0");
+    expect(rows[1]).toHaveTextContent("Next passIts update starts soon");
+    expect(rows[2]).toHaveTextContent("Waits for its relayIts relay is updated first");
+    expect(rows[3]).toHaveTextContent(/OfflineFor 4\d min · updated once back/);
+    expect(rows[4]).toHaveTextContent("Next batchAfter the updates in progress on its site");
+    expect(rows[5]).toHaveTextContent("Updating");
+    expect(within(rows[0]!).getByRole("link", { name: "View machine" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/settings\/relays\/view\/?\?id=relay-1$/),
+    );
+    expect(within(rows[1]!).getByRole("link", { name: "View machine" })).toHaveAttribute("href", expect.stringMatching(/\?id=srv-1$/));
+    // Only the totals that hold some are read.
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/agent/peers?state=failed"))).toBe(false);
+  });
+
+  it("are not listed when everything is up to date", async () => {
+    const s = status();
+    s.agents.totals = { ...zero, up_to_date: 5 };
+    const fetchMock = stubFetch({ "GET /api/auto-update": { status: 200, body: s } });
+    render(
+      <As user={globalAdmin}>
+        <AutoUpdatePage />
+      </As>,
+    );
+    expect(await screen.findByRole("region", { name: "Progress" })).toHaveTextContent("5 / 5agents up to date");
+    expect(screen.queryByRole("table", { name: /not up to date/ })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("the list behind a count", () => {
   beforeEach(() => setUrl("/admin/updates/"));
 
   it("opens under the summary and closes on a second click", async () => {
     const user = userEvent.setup();
-    stubFetch({ "GET /api/auto-update": { status: 200, body: status() }, [AGENTS_WAITING]: { status: 200, body: waiting } });
+    stubFetch({ "GET /api/auto-update": { status: 200, body: status() }, ...BEHIND, [AGENTS_WAITING]: { status: 200, body: waiting } });
     render(
       <As user={globalAdmin}>
         <AutoUpdatePage />
@@ -403,6 +474,7 @@ describe("the list behind a count", () => {
     });
     stubFetch({
       "GET /api/auto-update": { status: 200, body: s },
+      ...BEHIND,
       "GET /api/auto-update/relay/peers?state=failed&limit=500": {
         status: 200,
         body: { target: "0.3.0", total: 1, peers: [failed] },
@@ -431,6 +503,7 @@ describe("the list behind a count", () => {
     const user = userEvent.setup();
     const fetchMock = stubFetch({
       "GET /api/auto-update": { status: 200, body: status() },
+      ...BEHIND,
       [`${AGENTS_WAITING}&site_id=s1`]: { status: 200, body: { ...waiting, total: 5, peers: waiting.peers } },
       [AGENTS_WAITING]: { status: 200, body: waiting },
     });
@@ -460,7 +533,7 @@ describe("the list behind a count", () => {
   it("speaks French", async () => {
     setActiveLocale("fr");
     setUrl("/admin/updates/?agents=waiting");
-    stubFetch({ "GET /api/auto-update": { status: 200, body: status() }, [AGENTS_WAITING]: { status: 200, body: waiting } });
+    stubFetch({ "GET /api/auto-update": { status: 200, body: status() }, ...BEHIND, [AGENTS_WAITING]: { status: 200, body: waiting } });
     render(
       <As user={globalAdmin}>
         <AutoUpdatePage />

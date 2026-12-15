@@ -26,6 +26,7 @@ import { usePolledData } from "@/lib/usePolledData";
 
 import styles from "./AdminPages.module.css";
 import local from "./AutoUpdate.module.css";
+import { BehindList } from "./AutoUpdateBehind";
 import { AutomaticState, type OpenLists, Summary } from "./AutoUpdateOverview";
 import { Button, ButtonLink, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
@@ -184,6 +185,7 @@ function AutoUpdate() {
           onAllSites={() => agentList.open(agentList.state!, null)}
         />
       )}
+      <BehindList status={data} now={updatedAt} />
       <Settings status={data} busy={busy} onChange={change} />
       <Kind relays kind={data.relays} list={relayList} onOpen={openSite} />
       <Kind relays={false} kind={data.agents} list={agentList} onOpen={openSite} />
@@ -267,9 +269,6 @@ function Kind({
       <div className={styles.sectionHead}>
         <h2 className={styles.sectionTitle}>{title}</h2>
       </div>
-      {!relays && kind.totals.waiting_for_relay > 0 && (
-        <p className={styles.sectionNote}>{t("autoUpdate.waitingForRelay", { count: kind.totals.waiting_for_relay })}</p>
-      )}
       <Sites
         sites={kind.sites}
         label={relays ? t("autoUpdate.relaysBySite") : t("autoUpdate.agentsBySite")}

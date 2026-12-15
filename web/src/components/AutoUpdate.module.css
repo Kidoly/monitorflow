@@ -164,3 +164,52 @@
 .count[aria-expanded="true"] {
   font-weight: 600;
 }
+
+/* The machines not up to date: a warning box. */
+.behind {
+  border-color: color-mix(in srgb, var(--threshold-warn) 55%, var(--border));
+}
+
+.behindHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.behindHead svg {
+  flex: none;
+  color: var(--threshold-warn);
+}
+
+.why {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.why > strong {
+  font-weight: 500;
+}
+
+.tone-warn {
+  color: var(--warn);
+}
+
+.tone-bad {
+  color: var(--bad);
+}
+
+.tone-info {
+  color: var(--info);
+}
+
+.note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.arrow {
+  color: var(--muted);
+  padding: 0 4px;
+}
+
