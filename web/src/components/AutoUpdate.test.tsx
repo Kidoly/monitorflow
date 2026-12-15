@@ -10,6 +10,7 @@ import { setUrl } from "@/test/navigation";
 
 import { AutoUpdatePage, blocker } from "./AutoUpdate";
 import { nextBatchText } from "./AutoUpdateOverview";
+import { siteState } from "./AutoUpdateSites";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
@@ -97,7 +98,7 @@ describe("AutoUpdatePage", () => {
     expect(screen.getByText(/Version cible\s:\s0\.3\.0 \(celle du serveur central\)/)).toBeInTheDocument();
     expect(screen.getByText("Automatique : activé")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mettre en pause" })).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "Agents par site" })).toHaveTextContent("En cours");
+    expect(screen.getByRole("table", { name: "Par site" })).toHaveTextContent("En cours");
     expect(screen.getByRole("button", { name: "Suspendre tous les déploiements" })).toBeInTheDocument();
     const behind = await screen.findByRole("table", { name: "5 agents ne sont pas à jour" });
     expect(within(behind).getByRole("row", { name: /db-01/ })).toHaveTextContent(/Hors ligneDepuis 4\d min · mise à jour au retour/);
@@ -138,7 +139,7 @@ describe("AutoUpdatePage", () => {
         <AutoUpdatePage />
       </As>,
     );
-    const sites = await screen.findByRole("table", { name: "Agents by site" });
+    const sites = await screen.findByRole("table", { name: "By site" });
     // The summary carries the totals; no banner repeats them. Each site's counts open its own list.
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Agents" })).toHaveTextContent("4 waiting");
@@ -146,8 +147,10 @@ describe("AutoUpdatePage", () => {
     expect(paris).toHaveTextContent("In progress");
     expect(within(paris).getByRole("link", { name: "4 waiting" })).toBeInTheDocument();
     // Only the site that overrides the server-wide setting says so.
-    expect(paris).not.toHaveTextContent(/On|server default/);
-    expect(within(sites).getByRole("row", { name: /lyon/ })).toHaveTextContent("Off");
+    expect(paris).not.toHaveTextContent("Set for this site");
+    const lyon = within(sites).getByRole("row", { name: /lyon/ });
+    expect(lyon).toHaveTextContent("OffSet for this siteNone");
+    expect(within(lyon).getByRole("link", { name: "Add an agent" })).toHaveAttribute("href", expect.stringMatching(/^\/settings\/add-servers\/?$/));
     // The versions are told once for both kinds.
     expect(screen.getAllByText(/Target version: 0.3.0/)).toHaveLength(1);
     expect(screen.queryByText(/Relays update first/)).not.toBeInTheDocument();
@@ -167,7 +170,7 @@ describe("AutoUpdatePage", () => {
       </As>,
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("Halted: 2 automatic updates to 0.3.0 failed (threshold 2).");
-    expect(within(screen.getByRole("table", { name: "Agents by site" })).getByText("Canary failed")).toBeInTheDocument();
+    expect(within(screen.getByRole("table", { name: "By site" })).getByText("Canary failed")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Resume 0.3.0" }));
     expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/resume") && init?.method === "POST")).toBe(true);
     expect(await screen.findByText("Automatic: on")).toBeInTheDocument();
@@ -201,6 +204,45 @@ describe("AutoUpdatePage", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
     expect(put?.[1]?.body).toBe(JSON.stringify({ failure_threshold: 5 }));
+  });
+});
+
+describe("sites and settings", () => {
+  beforeEach(() => setUrl("/admin/updates/"));
+
+  it("turn automatic updates off or on for one site", async () => {
+    const user = userEvent.setup();
+    const s = status();
+    s.agents.sites[1]!.totals = { ...zero, up_to_date: 1 };
+    const fetchMock = stubFetch({
+      "GET /api/auto-update": { status: 200, body: s },
+      ...BEHIND,
+      "PUT /api/sites/s1/agent-auto-update": { status: 200, body: {} },
+      "PUT /api/sites/s2/agent-auto-update": { status: 200, body: {} },
+    });
+    render(
+      <As user={globalAdmin}>
+        <AutoUpdatePage />
+      </As>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Turn off automatic updates for paris" }));
+    // On again: the site follows the server-wide setting, which is on.
+    await user.click(screen.getByRole("button", { name: "Turn on automatic updates for lyon" }));
+    const puts = fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT").map(([url, init]) => [String(url), init?.body]);
+    expect(puts).toEqual([
+      ["/api/sites/s1/agent-auto-update", JSON.stringify({ enabled: false })],
+      ["/api/sites/s2/agent-auto-update", JSON.stringify({ enabled: null })],
+    ]);
+  });
+
+  it("say what a site waits for", () => {
+    const site = status().agents.sites[0]!;
+    const offline = { ...site, phase: "canary" as const, totals: { ...zero, up_to_date: 3, waiting: 1, waiting_offline: 1 } };
+    expect(siteState(offline, false)).toEqual(["Waits for 1 offline agent", "warn"]);
+    expect(siteState(offline, true)).toEqual(["Paused", "warn"]);
+    expect(siteState({ ...offline, totals: { ...zero, up_to_date: 4 } }, false)).toEqual(["Up to date", "ok"]);
+    expect(siteState({ ...offline, totals: zero }, false)).toEqual(["No agent on this site", null]);
+    expect(siteState({ ...offline, enabled: false }, false)).toEqual(["Off", "neutral"]);
   });
 });
 
@@ -326,8 +368,8 @@ describe("relays", () => {
     const summary = await screen.findByRole("region", { name: "Progress" });
     expect(summary).toHaveTextContent("1 / 2 relays up to date");
     expect(within(summary).getByRole("list", { name: "Relays" })).toHaveTextContent("1 in progress");
-    const relays = screen.getByRole("table", { name: "Relays by site" });
-    expect(within(relays).getByRole("row", { name: /paris/ })).toHaveTextContent("Canary");
+    const sites = screen.getByRole("table", { name: "By site" });
+    expect(within(sites).getByRole("row", { name: /paris/ })).toHaveTextContent("Relays 1 in progress");
   });
 });
 
@@ -512,12 +554,12 @@ describe("the list behind a count", () => {
         <AutoUpdatePage />
       </As>,
     );
-    const sites = await screen.findByRole("table", { name: "Agents by site" });
+    const sites = await screen.findByRole("table", { name: "By site" });
     const paris = within(sites).getByRole("row", { name: /paris/ });
     const link = within(paris).getByRole("link", { name: "4 waiting" });
     expect(link).toHaveAttribute("href", "/admin/updates/?agents=waiting&agentsSite=s1");
-    // Zeros are plain text.
-    expect(within(within(sites).getByRole("row", { name: /lyon/ })).queryByRole("link")).not.toBeInTheDocument();
+    // Zeros are not listed.
+    expect(within(within(sites).getByRole("row", { name: /lyon/ })).queryByRole("link", { name: /waiting|up to date/ })).not.toBeInTheDocument();
 
     await user.click(link);
     expect(window.location.search).toBe("?agents=waiting&agentsSite=s1");
@@ -544,7 +586,7 @@ describe("the list behind a count", () => {
       "Attend d’abord la mise à jour de son relais",
     );
     expect(within(list).getByRole("columnheader", { name: "Serveur" })).toBeInTheDocument();
-    const paris = within(screen.getByRole("table", { name: "Agents par site" })).getByRole("row", { name: /paris/ });
+    const paris = within(screen.getByRole("table", { name: "Par site" })).getByRole("row", { name: /paris/ });
     expect(within(paris).getByRole("link", { name: "4 en attente" })).toBeInTheDocument();
   });
 });

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type ReactNode, useCallback, useId, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useId, useState } from "react";
 
 import { t } from "@/i18n";
 import {
@@ -15,7 +15,6 @@ import {
   type AutoUpdateStatus,
   type AutoUpdateVersionCount,
   type AutoUpdateVersionPeer,
-  type SitePhase,
   api,
   describeError,
 } from "@/lib/api";
@@ -28,6 +27,7 @@ import styles from "./AdminPages.module.css";
 import local from "./AutoUpdate.module.css";
 import { BehindList } from "./AutoUpdateBehind";
 import { AutomaticState, type OpenLists, Summary } from "./AutoUpdateOverview";
+import { SiteTable } from "./AutoUpdateSites";
 import { Button, ButtonLink, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
@@ -45,12 +45,6 @@ export function AutoUpdatePage() {
   }
   return <AutoUpdate />;
 }
-
-const PHASE_TONES: Record<SitePhase, Tone> = {
-  canary: "info",
-  rolling: "info",
-  blocked: "bad",
-};
 
 /** What holds the rollout of `kind` back for everyone, as a banner; `null` when nothing does. */
 export function blocker(status: AutoUpdateStatus, kind: AutoUpdateKind): [string, Tone] | null {
@@ -186,9 +180,15 @@ function AutoUpdate() {
         />
       )}
       <BehindList status={data} now={updatedAt} />
+      <SiteTable
+        status={data}
+        busy={busy}
+        onSite={(site, enabled, what) => act(() => api.setAgentAutoUpdate(site.id, enabled), what)}
+        href={(relays) => (relays ? relayList : agentList).href}
+        onOpen={openSite}
+      />
       <Settings status={data} busy={busy} onChange={change} />
-      <Kind relays kind={data.relays} list={relayList} onOpen={openSite} />
-      <Kind relays={false} kind={data.agents} list={agentList} onOpen={openSite} />
+      <VersionsInUse status={data} agents={agentList} relays={relayList} />
     </div>
   );
 }
@@ -248,45 +248,6 @@ function useOpenList(relays: boolean) {
       return `${pathname}?${query}`;
     },
   };
-}
-
-/** Sites and versions of one kind of peer. */
-function Kind({
-  relays,
-  kind,
-  list,
-  onOpen,
-}: {
-  relays: boolean;
-  kind: AutoUpdateKind;
-  list: ReturnType<typeof useOpenList>;
-  onOpen: (relays: boolean, state: AutoUpdatePeerState, site: string) => void;
-}) {
-  const title = relays ? t("autoUpdate.relays") : t("autoUpdate.agents");
-  const versionListId = useId();
-  return (
-    <section className={styles.section} aria-label={title}>
-      <div className={styles.sectionHead}>
-        <h2 className={styles.sectionTitle}>{title}</h2>
-      </div>
-      <Sites
-        sites={kind.sites}
-        label={relays ? t("autoUpdate.relaysBySite") : t("autoUpdate.agentsBySite")}
-        relays={relays}
-        href={list.href}
-        onOpen={(state, site) => onOpen(relays, state, site)}
-      />
-      <Versions
-        versions={kind.versions}
-        relays={relays}
-        open={list.version}
-        controls={versionListId}
-        href={list.versionHref}
-        onToggle={list.toggleVersion}
-      />
-      {list.version !== undefined && <VersionPeers id={versionListId} relays={relays} version={list.version} />}
-    </section>
-  );
 }
 
 function Settings({
@@ -529,85 +490,44 @@ function PeerDetails({ peer, now }: { peer: AutoUpdatePeer; now: Date }) {
   return null;
 }
 
-function Sites({
-  sites,
-  label,
+/** The versions agents and relays run, each opening the list of who runs it. */
+function VersionsInUse({
+  status,
+  agents,
   relays,
-  href,
-  onOpen,
 }: {
-  sites: AutoUpdateSite[];
-  label: string;
-  relays: boolean;
-  href: (state: AutoUpdatePeerState, site: string) => string;
-  onOpen: (state: AutoUpdatePeerState, site: string) => void;
+  status: AutoUpdateStatus;
+  agents: ReturnType<typeof useOpenList>;
+  relays: ReturnType<typeof useOpenList>;
 }) {
-  const multiCustomer = useMultiCustomer();
-  /** "3 waiting", a link opening the list of those 3 when not zero. */
-  const count = (site: AutoUpdateSite, state: AutoUpdatePeerState, text: string, value: number) =>
-    value === 0 ? (
-      text
-    ) : (
-      <a
-        href={href(state, site.id)}
-        onClick={(e) => {
-          e.preventDefault();
-          onOpen(state, site.id);
-        }}
-      >
-        {text}
-      </a>
-    );
-  const columns: Column<AutoUpdateSite>[] = [
-    {
-      key: "site",
-      header: t("autoUpdate.column.site"),
-      cell: (s) => (
-        <>
-          <strong>{s.name}</strong> {multiCustomer && <span className={styles.dim}>· {s.customer_name}</span>}
-        </>
-      ),
-    },
-    // Only sites that override the server-wide setting say anything here.
-    ...(sites.some((s) => s.auto_update !== null)
-      ? [
-          {
-            key: "policy",
-            header: t("autoUpdate.column.automatic"),
-            cell: (s: AutoUpdateSite) =>
-              s.auto_update === null ? null : s.auto_update ? t("autoUpdate.on") : t("autoUpdate.off"),
-          },
-        ]
-      : []),
-    {
-      key: "phase",
-      header: t("autoUpdate.column.rollout"),
-      cell: (s) => {
-        if (!s.phase) return null;
-        return <Label tone={PHASE_TONES[s.phase]}>{t(`autoUpdate.phase.${s.phase}`)}</Label>;
-      },
-    },
-    {
-      key: "progress",
-      header: relays ? t("autoUpdate.relays") : t("autoUpdate.agents"),
-      cell: (s) => (
-        <span className={styles.dim}>
-          {count(s, "up_to_date", t("autoUpdate.count.upToDate", { count: s.totals.up_to_date }), s.totals.up_to_date)}
-          {" · "}
-          {count(s, "pending", t("autoUpdate.count.inProgress", { count: s.totals.pending }), s.totals.pending)}
-          {" · "}
-          {count(s, "waiting", t("autoUpdate.count.waiting", { count: s.totals.waiting }), s.totals.waiting)}
-          {s.totals.failed > 0 && (
-            <>
-              {" · "}
-              {count(s, "failed", t("autoUpdate.count.failed", { count: s.totals.failed }), s.totals.failed)}
-            </>
-          )}
-        </span>
-      ),
-    },
-  ];
-  return <DataTable bare label={label} columns={columns} rows={sites} rowKey={(s) => s.id} />;
+  const agentsId = useId();
+  const relaysId = useId();
+  if (status.agents.versions.length + status.relays.versions.length === 0) return null;
+  return (
+    <section className={styles.section} aria-label={t("autoUpdate.versions.title")}>
+      <div className={styles.sectionHead}>
+        <h2 className={styles.sectionTitle}>{t("autoUpdate.versions.title")}</h2>
+      </div>
+      {(
+        [
+          [false, status.agents, agents, agentsId],
+          [true, status.relays, relays, relaysId],
+        ] as const
+      ).map(([isRelays, kind, list, id]) => (
+        <Fragment key={String(isRelays)}>
+          <Versions
+            versions={kind.versions}
+            relays={isRelays}
+            open={list.version}
+            controls={id}
+            href={list.versionHref}
+            onToggle={list.toggleVersion}
+          />
+          {list.version !== undefined && <VersionPeers id={id} relays={isRelays} version={list.version} />}
+        </Fragment>
+      ))}
+    </section>
+  );
 }
 
 /** "0.9.1", or "Not reported" for those that reported no version. */

@@ -107,6 +107,12 @@
   background: var(--neutral-bg);
 }
 
+.small {
+  height: 6px;
+  flex: 1 1 auto;
+  min-width: 60px;
+}
+
 .up_to_date {
   background: var(--series-3);
 }
@@ -213,3 +219,11 @@
   padding: 0 4px;
 }
 
+/* By site: the bar and "15/16" on one line. */
+.siteProgress {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}

@@ -46,10 +46,10 @@ export function AutomaticState({
 }
 
 /** The bar of one kind's totals, a segment per state. */
-export function ProgressBar({ kind }: { kind: AutoUpdateKind["totals"] }) {
+export function ProgressBar({ kind, small }: { kind: AutoUpdateKind["totals"]; small?: boolean }) {
   const all = SEGMENTS.reduce((sum, s) => sum + kind[s], 0);
   return (
-    <div className={styles.bar} aria-hidden="true">
+    <div className={`${styles.bar} ${small ? styles.small : ""}`} aria-hidden="true">
       {all > 0 &&
         SEGMENTS.map((s) => kind[s] > 0 && <span key={s} className={styles[s]} style={{ width: `${(kind[s] / all) * 100}%` }} />)}
     </div>
