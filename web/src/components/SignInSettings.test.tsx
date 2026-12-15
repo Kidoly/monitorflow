@@ -2,8 +2,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { IdentityProvider, IdentityProviderList } from "@/lib/api";
-import { As, customerAdmin, me, single } from "@/test/admin";
+import type { IdentityProvider, IdentityProviderList, Site } from "@/lib/api";
+import { As, customerAdmin, me, oneSite, single } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 
 import { sentBody } from "./sentBodies";
@@ -32,6 +32,43 @@ const keycloak: IdentityProvider = {
   accounts: 2,
   created_at: "2026-11-17T08:00:00Z",
   updated_at: "2026-11-17T08:00:00Z",
+};
+
+const directory: IdentityProvider = {
+  ...keycloak,
+  id: "p2",
+  kind: "ldap",
+  name: "Directory",
+  settings: {
+    kind: "ldap",
+    url: "ldaps://ldap.example.com",
+    starttls: false,
+    ca_pem: null,
+    bind_dn: "cn=monitorflow,dc=example,dc=com",
+    user_base_dn: "ou=people,dc=example,dc=com",
+    group_base_dn: null,
+    nested_groups: true,
+    user_filter: "(uid={username})",
+    group_filter: "(member={dn})",
+    group_name_attribute: "cn",
+  },
+};
+
+const site = (id: string, name: string): Site => ({
+  id,
+  name,
+  server_count: 0,
+  relay_count: 0,
+  customer_id: "c1",
+  customer_name: "Acme",
+  agent_auto_update: null,
+  agent_auto_update_effective: true,
+});
+
+/** One customer, two sites. */
+const PLACES = {
+  "GET /api/customers": { status: 200, body: { customers: [{ id: "c1", name: "Acme", site_count: 2 }] } },
+  "GET /api/sites": { status: 200, body: { sites: [site("s1", "paris"), site("s2", "lyon-office")] } },
 };
 
 function list(providers: IdentityProvider[]): { status: number; body: IdentityProviderList } {
@@ -113,7 +150,7 @@ describe("SignInSettingsPage", () => {
     expect(screen.getByRole("button", { name: "Save and turn on" })).toBeDisabled();
   });
 
-  it("maps groups to roles without places for a single company", async () => {
+  it("maps groups to roles without places for a single company with one site", async () => {
     const fetchMock = stubFetch({
       [LIST]: list([keycloak]),
       "PUT /api/identity-providers/p1/groups": {
@@ -122,10 +159,12 @@ describe("SignInSettingsPage", () => {
       },
     });
     const user = userEvent.setup();
-    page();
+    page(oneSite(globalAdmin));
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     const groups = screen.getByRole("form", { name: "Groups and roles" });
     expect(within(groups).queryByLabelText("Where")).not.toBeInTheDocument();
+    // Nothing to pick from: the places are not even loaded.
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain("/api/sites");
     await user.click(within(groups).getByRole("button", { name: "Add a group" }));
     const fields = within(groups).getAllByLabelText("Group");
     await user.type(fields[1]!, "helpdesk");
@@ -140,26 +179,76 @@ describe("SignInSettingsPage", () => {
     );
   });
 
-  it("forgets the test person's password once a directory is saved", async () => {
-    const directory: IdentityProvider = {
-      ...keycloak,
-      id: "p2",
-      kind: "ldap",
-      name: "Directory",
-      settings: {
-        kind: "ldap",
-        url: "ldaps://ldap.example.com",
-        starttls: false,
-        ca_pem: null,
-        bind_dn: "cn=monitorflow,dc=example,dc=com",
-        user_base_dn: "ou=people,dc=example,dc=com",
-        group_base_dn: null,
-        nested_groups: true,
-        user_filter: "(uid={username})",
-        group_filter: "(member={dn})",
-        group_name_attribute: "cn",
+  it("limits a group to one site of a single company", async () => {
+    const fetchMock = stubFetch({
+      ...PLACES,
+      [LIST]: list([keycloak]),
+      "PUT /api/identity-providers/p1/groups": {
+        status: 200,
+        body: { mappings: [{ group: "mf-admins", role: "administrator", customer_id: null, site_id: "s2" }] },
       },
-    };
+    });
+    const user = userEvent.setup();
+    page(single({ ...globalAdmin, multi_site: true }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const groups = screen.getByRole("form", { name: "Groups and roles" });
+    const where = within(groups).getByLabelText("Where");
+    await within(where).findByRole("option", { name: "Site lyon-office" });
+    // The company's sites alone: no customer to pick.
+    expect(within(where).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Everything",
+      "Site paris",
+      "Site lyon-office",
+    ]);
+    expect(within(where).queryByRole("group")).not.toBeInTheDocument();
+    await user.selectOptions(where, "Site lyon-office");
+    await user.click(within(groups).getByRole("button", { name: "Save groups" }));
+    await vi.waitFor(() =>
+      expect(sentBody(fetchMock, "PUT /api/identity-providers/p1/groups")).toEqual({
+        mappings: [{ group: "mf-admins", role: "administrator", customer_id: null, site_id: "s2" }],
+      }),
+    );
+    expect(where).toHaveValue("s:s2");
+  });
+
+  it("offers customers and their sites among several customers", async () => {
+    stubFetch({ ...PLACES, [LIST]: list([keycloak]) });
+    const user = userEvent.setup();
+    page({ ...globalAdmin, multi_customer: true, multi_site: true });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const where = within(screen.getByRole("form", { name: "Groups and roles" })).getByLabelText("Where");
+    const acme = await within(where).findByRole("group", { name: "Acme" });
+    expect(within(acme).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "All of Acme",
+      "Site paris",
+      "Site lyon-office",
+    ]);
+  });
+
+  it("names the site of the roles a directory test finds", async () => {
+    stubFetch({
+      ...PLACES,
+      [LIST]: list([directory]),
+      "POST /api/identity-providers/test": {
+        status: 200,
+        body: {
+          ok: true,
+          error: null,
+          oidc: null,
+          ldap: { active_directory: false, dn: "uid=alice,ou=people,dc=example,dc=com", groups: ["lyon-ops"] },
+          roles: [{ role: "operator", customer_id: null, site_id: "s2" }],
+        },
+      },
+    });
+    const user = userEvent.setup();
+    page(single({ ...globalAdmin, multi_site: true }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await within(screen.getByRole("form", { name: "Groups and roles" })).findByRole("option", { name: "Site lyon-office" });
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(await screen.findByText("They would sign in as operator · lyon-office.")).toBeInTheDocument();
+  });
+
+  it("forgets the test person's password once a directory is saved", async () => {
     const fetchMock = stubFetch({ [LIST]: list([directory]), "PUT /api/identity-providers/p2": { status: 200, body: directory } });
     const user = userEvent.setup();
     page();

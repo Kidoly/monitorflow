@@ -42,9 +42,10 @@ Les personnes d'un annuaire se connectent avec le formulaire habituel, avec leur
 
 ## Donner des rôles aux groupes
 
-Sous **Groupes et rôles**, ajoutez une ligne par groupe : son nom tel que le fournisseur l'envoie, et un rôle (lecteur, opérateur, approbateur ou administrateur). Un MSP choisit aussi où le rôle s'applique : partout, un client ou un site.
+Sous **Groupes et rôles**, ajoutez une ligne par groupe : son nom tel que le fournisseur l'envoie, et un rôle (lecteur, opérateur, approbateur ou administrateur). Dès qu'il y a plus d'un site ou d'un client, **Où** limite le rôle à un endroit : tout ou un seul site, et pour un MSP aussi un client avec tous ses sites. Avec un seul site, il n'y a rien à choisir tant qu'un deuxième site n'existe pas : le rôle s'applique à tout.
 
 - Une personne qui n'est dans aucun de ces groupes ne peut pas se connecter.
+- Une personne dont les groupes ne donnent de rôles que sur un site ne voit que ce site.
 - Les rôles suivent les groupes à chaque connexion. Quand vous changez cette liste, tous ceux qui se connectent par ce fournisseur reçoivent leurs nouveaux rôles tout de suite, et ceux qui n'en ont plus aucun sont déconnectés.
 - Leurs comptes sont créés à leur première connexion. Sous **Paramètres › Utilisateurs et rôles**, ils indiquent « Se connecte avec » le fournisseur ; leurs rôles ne se changent pas à la main, et ils n'ont pas de mot de passe dans MonitorFlow.
 

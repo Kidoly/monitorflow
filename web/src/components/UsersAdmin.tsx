@@ -43,7 +43,8 @@ export function UsersAdminPage() {
   );
 }
 
-interface Names {
+/** The customers and sites to pick from and name. */
+export interface Names {
   customers: Customer[];
   sites: Site[];
 }

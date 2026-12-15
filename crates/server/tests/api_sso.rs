@@ -584,6 +584,57 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn a_group_on_one_site_of_a_single_company_sees_only_it(pool: PgPool) {
+        let app = app(&pool);
+        let (_, cookie) = admin(&app, &pool).await;
+        // A single company (ADR-0104): its one customer, two sites.
+        let own: Uuid = sqlx::query_scalar("SELECT id FROM customers").fetch_one(&pool).await.unwrap();
+        sqlx::query("DELETE FROM sites").execute(&pool).await.unwrap();
+        let site = |name: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, Uuid>("INSERT INTO sites (name, customer_id) VALUES ($1, $2) RETURNING id")
+                    .bind(name).bind(own).fetch_one(&pool).await.unwrap()
+            }
+        };
+        let paris = site("paris").await;
+        let lyon = site("lyon").await;
+        let p = start_provider().await;
+        let id = add(&app, &cookie, &p, json!([
+            { "group": "mf-admins", "role": "administrator" },
+            { "group": "paris-ops", "role": "operator", "customer_id": null, "site_id": paris },
+        ])).await;
+        let groups = send(&app, "GET", &format!("/api/identity-providers/{id}/groups"), None, Some(&cookie)).await;
+        assert_eq!(groups.body["mappings"][1], json!({
+            "group": "paris-ops", "role": "operator", "customer_id": null, "site_id": paris,
+        }));
+
+        let session = session_cookie(&sign_in(&app, &p, id, alice(&["paris-ops"])).await);
+        assert_eq!(roles(&pool, "alice").await, [("operator".to_owned(), None, Some(paris))]);
+        let me = send(&app, "GET", "/api/auth/me", None, Some(&session)).await;
+        assert_eq!(me.body["roles"], json!([{ "role": "operator", "customer_id": null, "site_id": paris }]));
+        assert_eq!(me.body["multi_site"], false, "one site in sight");
+        let sites = send(&app, "GET", "/api/sites", None, Some(&session)).await;
+        let names: Vec<&str> = sites.body["sites"].as_array().unwrap().iter()
+            .map(|s| s["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["paris"]);
+        let other = send(&app, "GET", &format!("/api/sites/{lyon}/sensors"), None, Some(&session)).await;
+        assert_eq!(other.status, StatusCode::NOT_FOUND, "the other site is out of reach");
+        let own_site = send(&app, "GET", &format!("/api/sites/{paris}/sensors"), None, Some(&session)).await;
+        assert_eq!(own_site.status, StatusCode::OK);
+
+        // Moved to the other site: the role follows at once.
+        let answer = send(&app, "PUT", &format!("/api/identity-providers/{id}/groups"),
+            Some(json!({ "mappings": [{ "group": "paris-ops", "role": "operator", "site_id": lyon }] })),
+            Some(&cookie)).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+        assert_eq!(roles(&pool, "alice").await, [("operator".to_owned(), None, Some(lyon))]);
+        let sites = send(&app, "GET", "/api/sites", None, Some(&session)).await;
+        assert_eq!(sites.body["sites"][0]["name"], "lyon");
+        assert_eq!(sites.body["sites"].as_array().unwrap().len(), 1);
+    }
+
+    #[sqlx::test]
     async fn groups_come_from_userinfo_when_the_token_has_none(pool: PgPool) {
         let app = app(&pool);
         let (_, cookie) = admin(&app, &pool).await;
