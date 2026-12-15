@@ -1,16 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { useId, useState } from "react";
 
 import { t } from "@/i18n";
-import type { AutoUpdatePeerState, AutoUpdateSite, AutoUpdateStatus } from "@/lib/api";
+import type { AutoUpdateChange, AutoUpdatePeerState, AutoUpdateSite, AutoUpdateStatus } from "@/lib/api";
 import { useMultiCustomer } from "@/lib/me";
-import { TOKENS_PATH } from "@/lib/routes";
+import { SITES_PATH, TOKENS_PATH } from "@/lib/routes";
 
 import admin from "./AdminPages.module.css";
 import styles from "./AutoUpdate.module.css";
 import { ProgressBar } from "./AutoUpdateOverview";
-import { Button } from "./ui/Button";
+import { Button, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { Missing } from "./ui/Missing";
 import { Label } from "./ui/StatusLabel";
@@ -171,6 +172,99 @@ export function SiteTable({
           );
         }}
       />
+    </section>
+  );
+}
+
+/** The safety stop, the sites' own settings, pausing and turning everything off. */
+export function SettingsSection({
+  status,
+  busy,
+  onChange,
+}: {
+  status: AutoUpdateStatus;
+  busy: boolean;
+  onChange: (change: AutoUpdateChange, what: string) => void;
+}) {
+  const { settings } = status;
+  const thresholdId = useId();
+  const [threshold, setThreshold] = useState(String(settings.failure_threshold));
+  const wanted = Number(threshold);
+  const validThreshold = Number.isInteger(wanted) && wanted >= 1 && wanted <= 1000;
+  return (
+    <section className={admin.section} aria-label={t("autoUpdate.settings")}>
+      <div className={admin.sectionHead}>
+        <h2 className={admin.sectionTitle}>{t("autoUpdate.settings")}</h2>
+      </div>
+      <div className={styles.cards}>
+        <form
+          className={styles.card}
+          aria-label={t("autoUpdate.safety")}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (validThreshold) onChange({ failure_threshold: wanted }, t("autoUpdate.changingThreshold"));
+          }}
+        >
+          <h3 className={admin.sectionTitle}>{t("autoUpdate.safety")}</h3>
+          <div className={admin.formGrid}>
+            <label className={admin.field} htmlFor={thresholdId}>
+              {t("autoUpdate.threshold")}
+              <input
+                id={thresholdId}
+                className={fieldClass}
+                type="number"
+                min={1}
+                max={1000}
+                value={threshold}
+                onChange={(e) => setThreshold(e.target.value)}
+              />
+            </label>
+            <Button type="submit" disabled={busy || !validThreshold || wanted === settings.failure_threshold}>
+              {t("autoUpdate.save")}
+            </Button>
+          </div>
+          <p className={styles.muted}>{t("autoUpdate.safetyNote")}</p>
+        </form>
+        <div className={styles.card}>
+          <h3 className={admin.sectionTitle}>{t("autoUpdate.overrides")}</h3>
+          <p className={styles.muted}>{t("autoUpdate.overridesNote")}</p>
+          <Link href={SITES_PATH}>{t("autoUpdate.overridesLink")}</Link>
+        </div>
+      </div>
+      <div className={styles.actions}>
+        <div className={styles.action}>
+          <Button
+            disabled={busy}
+            onClick={() =>
+              onChange({ paused: !settings.paused }, settings.paused ? t("autoUpdate.resumingAll") : t("autoUpdate.pausing"))
+            }
+          >
+            {settings.paused ? t("autoUpdate.resumeAll") : t("autoUpdate.pauseAll")}
+          </Button>
+          <p className={styles.muted}>{settings.paused ? t("autoUpdate.resumeNote") : t("autoUpdate.pauseNote")}</p>
+        </div>
+        <div className={styles.action}>
+          <Button
+            variant={settings.enabled ? "danger" : "default"}
+            disabled={busy || settings.enabled_locked}
+            onClick={() =>
+              onChange(
+                { enabled: !settings.enabled },
+                settings.enabled ? t("autoUpdate.turningOff") : t("autoUpdate.turningOn"),
+              )
+            }
+          >
+            {settings.enabled ? t("autoUpdate.disable") : t("autoUpdate.enable")}
+          </Button>
+          <p className={styles.muted}>
+            {settings.enabled_locked
+              ? t("autoUpdate.lockedNote")
+              : settings.enabled
+                ? t("autoUpdate.disableNote")
+                : t("autoUpdate.enableNote")}
+          </p>
+        </div>
+      </div>
     </section>
   );
 }
