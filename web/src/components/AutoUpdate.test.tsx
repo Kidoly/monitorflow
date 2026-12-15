@@ -8,7 +8,8 @@ import { As, customerAdmin, me } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 import { setUrl } from "@/test/navigation";
 
-import { AutoUpdatePage, blocker, versionsText } from "./AutoUpdate";
+import { AutoUpdatePage, blocker } from "./AutoUpdate";
+import { nextBatchText } from "./AutoUpdateOverview";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
@@ -93,9 +94,9 @@ describe("AutoUpdatePage", () => {
       </As>,
     );
     expect(await screen.findByRole("heading", { name: "Mises à jour des agents et relais" })).toBeInTheDocument();
+    expect(screen.getByText(/Version cible\s:\s0\.3\.0 \(celle du serveur central\)/)).toBeInTheDocument();
     expect(screen.getByText("Automatique : activé")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mettre en pause" })).toBeInTheDocument();
-    expect(screen.getByText("Cible 0.3.0 : la dernière version détenue, et celle du serveur.")).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Agents par site" })).toHaveTextContent("En cours");
     expect(screen.getByRole("button", { name: "Suspendre tous les déploiements" })).toBeInTheDocument();
     expect(blocker(halted(), halted().agents)?.[0]).toBe("Interrompu\u00a0: 2 automatic updates to 0.3.0 failed (threshold 2).");
@@ -110,6 +111,24 @@ describe("AutoUpdatePage", () => {
     expect(screen.getByText("Automatic updates need a global administrator")).toBeInTheDocument();
   });
 
+  it("sums up the agents up to date, the relays and the batches", async () => {
+    const s = status();
+    s.agents.next_batch_at = new Date(Date.now() + 3 * 60_000 + 5_000).toISOString();
+    stubFetch({ "GET /api/auto-update": { status: 200, body: s } });
+    render(
+      <As user={globalAdmin}>
+        <AutoUpdatePage />
+      </As>,
+    );
+    const summary = await screen.findByRole("region", { name: "Progress" });
+    expect(summary).toHaveTextContent("Target version: 0.3.0 (the central server's)");
+    expect(within(summary).getByRole("link", { name: "Release notes" })).toHaveAttribute("href", notes);
+    expect(summary).toHaveTextContent("3 / 8agents up to date");
+    expect(within(summary).getByRole("list", { name: "Agents" })).toHaveTextContent("3 up to date1 in progress4 waiting0 failed");
+    expect(summary).toHaveTextContent("No relay on your sites");
+    expect(summary).toHaveTextContent(/Last batch: .* · Next: in 3 min/);
+  });
+
   it("shows the rollout's progress per site", async () => {
     stubFetch({ "GET /api/auto-update": { status: 200, body: status() } });
     render(
@@ -118,9 +137,9 @@ describe("AutoUpdatePage", () => {
       </As>,
     );
     const sites = await screen.findByRole("table", { name: "Agents by site" });
-    // The tiles carry the totals; no banner repeats them. Each site's counts open its own list.
-    expect(screen.queryByText(/Rolling out 0.3.0/)).not.toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Agents" })).toHaveTextContent("Waiting4");
+    // The summary carries the totals; no banner repeats them. Each site's counts open its own list.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Agents" })).toHaveTextContent("4 waiting");
     const paris = within(sites).getByRole("row", { name: /paris/ });
     expect(paris).toHaveTextContent("In progress");
     expect(within(paris).getByRole("link", { name: "4 waiting" })).toBeInTheDocument();
@@ -128,7 +147,7 @@ describe("AutoUpdatePage", () => {
     expect(paris).not.toHaveTextContent(/On|server default/);
     expect(within(sites).getByRole("row", { name: /lyon/ })).toHaveTextContent("Off");
     // The versions are told once for both kinds.
-    expect(screen.getAllByText(/Target 0.3.0/)).toHaveLength(1);
+    expect(screen.getAllByText(/Target version: 0.3.0/)).toHaveLength(1);
     expect(screen.queryByText(/Relays update first/)).not.toBeInTheDocument();
   });
 
@@ -237,9 +256,9 @@ describe("versions in use", () => {
       expect.anything(),
     );
 
-    // A tile's list replaces it.
-    const agents = screen.getByRole("group", { name: "Agents" });
-    await user.click(within(agents).getByRole("button", { name: /Waiting/ }));
+    // A count's list replaces it.
+    const agents = screen.getByRole("list", { name: "Agents" });
+    await user.click(within(agents).getByRole("button", { name: "4 waiting" }));
     expect(window.location.search).toBe("?agents=waiting");
     expect(screen.queryByRole("table", { name: "Agents on 0.2.0" })).not.toBeInTheDocument();
   });
@@ -268,10 +287,16 @@ describe("versions in use", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/auto-update/agent/versions/peers?limit=500", expect.anything());
   });
 
-  it("names three different versions when they differ", () => {
-    const s = status({ server_version: "0.4.0" });
-    s.agents.latest = "0.5.0";
-    expect(versionsText(s)).toBe("Target 0.3.0 · newest release held 0.5.0 · server 0.4.0");
+  it("names the central server's version when the target is older", async () => {
+    stubFetch({ "GET /api/auto-update": { status: 200, body: status({ server_version: "0.4.0" }) } });
+    render(
+      <As user={globalAdmin}>
+        <AutoUpdatePage />
+      </As>,
+    );
+    expect(await screen.findByRole("region", { name: "Progress" })).toHaveTextContent(
+      "Target version: 0.3.0 (the newest release held; the central server runs 0.4.0)",
+    );
   });
 });
 
@@ -283,7 +308,7 @@ describe("relays", () => {
     s.agents.totals = { ...s.agents.totals, waiting_for_relay: 2 };
     s.relays = {
       ...s.relays,
-      totals: { ...zero, pending: 1 },
+      totals: { ...zero, up_to_date: 1, pending: 1 },
       sites: [{ ...s.agents.sites[0]!, phase: "canary", totals: { ...zero, pending: 1 } }],
     };
     stubFetch({ "GET /api/auto-update": { status: 200, body: s } });
@@ -293,6 +318,9 @@ describe("relays", () => {
       </As>,
     );
     expect(await screen.findByText("2 waiting for their relay to be updated first.")).toBeInTheDocument();
+    const summary = screen.getByRole("region", { name: "Progress" });
+    expect(summary).toHaveTextContent("1 / 2 relays up to date");
+    expect(within(summary).getByRole("list", { name: "Relays" })).toHaveTextContent("1 in progress");
     const relays = screen.getByRole("table", { name: "Relays by site" });
     expect(within(relays).getByRole("row", { name: /paris/ })).toHaveTextContent("Canary");
   });
@@ -330,10 +358,10 @@ const waiting: AutoUpdatePeerList = {
 };
 const AGENTS_WAITING = "GET /api/auto-update/agent/peers?state=waiting&limit=500";
 
-describe("the list behind a tile", () => {
+describe("the list behind a count", () => {
   beforeEach(() => setUrl("/admin/updates/"));
 
-  it("opens under the tiles and closes on a second click", async () => {
+  it("opens under the summary and closes on a second click", async () => {
     const user = userEvent.setup();
     stubFetch({ "GET /api/auto-update": { status: 200, body: status() }, [AGENTS_WAITING]: { status: 200, body: waiting } });
     render(
@@ -341,11 +369,11 @@ describe("the list behind a tile", () => {
         <AutoUpdatePage />
       </As>,
     );
-    const agents = await screen.findByRole("group", { name: "Agents" });
-    const tile = within(agents).getByRole("button", { name: /Waiting/ });
+    const agents = await screen.findByRole("list", { name: "Agents" });
+    const tile = within(agents).getByRole("button", { name: "4 waiting" });
     expect(tile).toHaveAttribute("aria-expanded", "false");
     // Nothing to list behind a zero.
-    expect(within(agents).queryByRole("button", { name: /Failed/ })).not.toBeInTheDocument();
+    expect(within(agents).queryByRole("button", { name: "0 failed" })).not.toBeInTheDocument();
 
     await user.click(tile);
     expect(tile).toHaveAttribute("aria-expanded", "true");
@@ -395,8 +423,8 @@ describe("the list behind a tile", () => {
       "datetime",
       "2026-10-27T10:05:00.000Z",
     );
-    const relays = screen.getByRole("group", { name: "Relays" });
-    expect(within(relays).getByRole("button", { name: /Failed/ })).toHaveAttribute("aria-expanded", "true");
+    const relays = screen.getByRole("list", { name: "Relays" });
+    expect(within(relays).getByRole("button", { name: "1 failed" })).toHaveAttribute("aria-expanded", "true");
   });
 
   it("opens for one site from its count, and widens to every site", async () => {
@@ -448,16 +476,34 @@ describe("the list behind a tile", () => {
   });
 });
 
-describe("blocker", () => {
-  it("names what holds a whole rollout back, and only that", () => {
+describe("the next batch", () => {
+  const now = new Date("2026-10-27T10:15:00Z");
+
+  it("says when it goes, or what it waits for", () => {
+    const s = status();
+    expect(nextBatchText(s, now)).toBe("after the updates in progress");
+    s.agents.next_batch_at = "2026-10-27T10:20:00Z";
+    expect(nextBatchText(s, now)).toBe("in 5 min");
+    s.agents.next_batch_at = "2026-10-27T10:10:00Z";
+    expect(nextBatchText(s, now)).toBe("soon");
+    s.agents.next_batch_at = null;
+    s.agents.totals = { ...zero, up_to_date: 7, waiting: 1, waiting_offline: 1 };
+    expect(nextBatchText(s, now)).toBe("when the agent is back online");
+    s.agents.totals = { ...zero, waiting: 3, waiting_offline: 1 };
+    expect(nextBatchText(s, now)).toBe("none, see why below");
+    s.agents.totals = { ...zero, up_to_date: 3 };
+    expect(nextBatchText(s, now)).toBe("nothing to update");
+    expect(nextBatchText(halted(), now)).toBe("once the rollout is resumed");
     const paused = status();
     paused.settings.paused = true;
-    // The title line says it is paused.
-    expect(blocker(paused, paused.agents)).toBeNull();
+    expect(nextBatchText(paused, now)).toBe("paused");
+  });
+
+  it("names what holds a whole rollout back", () => {
+    expect(blocker(status(), status().agents)).toBeNull();
     const behind = status();
     behind.agents.target = null;
     behind.agents.latest = "0.4.0";
     expect(blocker(behind, behind.agents)?.[0]).toContain("update the server first");
-    expect(blocker(halted(), halted().agents)?.[1]).toBe("bad");
   });
 });

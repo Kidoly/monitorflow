@@ -1,4 +1,4 @@
-/* Updates › Automatic updates (ADR-0055). */
+/* Updates › Automatic updates (ADR-0055): where agents and relays stand, and those not up to date. */
 
 .intro {
   margin: 0;
@@ -30,4 +30,137 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px 32px;
+  padding: 24px;
+}
+
+.progress {
+  flex: 1 1 360px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.side {
+  flex: 0 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 24px;
+  border-left: 1px solid var(--border);
+}
+
+@media (max-width: 720px) {
+  .side {
+    flex-basis: 100%;
+    padding: 16px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
+.target,
+.muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.figure {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.big {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.of {
+  color: var(--muted);
+}
+
+.sideFigure {
+  margin: 0;
+  font-size: 15px;
+}
+
+/* Up to date, in progress, waiting, failed: one segment each. */
+.bar {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--neutral-bg);
+}
+
+.up_to_date {
+  background: var(--series-3);
+}
+
+.pending {
+  background: var(--series-1);
+}
+
+.waiting {
+  background: var(--threshold-warn);
+}
+
+.failed {
+  background: var(--threshold-crit);
+}
+
+.legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* A count that opens its list: a button that reads like the app's links. */
+.count {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.count:hover {
+  text-decoration: underline;
+}
+
+.count[aria-expanded="true"] {
+  font-weight: 600;
 }

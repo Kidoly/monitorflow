@@ -26,12 +26,11 @@ import { usePolledData } from "@/lib/usePolledData";
 
 import styles from "./AdminPages.module.css";
 import local from "./AutoUpdate.module.css";
-import { AutomaticState } from "./AutoUpdateOverview";
+import { AutomaticState, type OpenLists, Summary } from "./AutoUpdateOverview";
 import { Button, ButtonLink, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
-import { StatTiles } from "./ui/StatTiles";
 import { Label } from "./ui/StatusLabel";
 import type { Tone } from "./ui/tone";
 
@@ -87,6 +86,10 @@ function AutoUpdate() {
   }
   const change = (body: AutoUpdateChange, what: string) => act(() => api.setAutoUpdate(body), what);
   const pause = (paused: boolean) => change({ paused }, paused ? t("autoUpdate.pausing") : t("autoUpdate.resumingAll"));
+  const agentList = useOpenList(false);
+  const relayList = useOpenList(true);
+  const agentListId = useId();
+  const relayListId = useId();
 
   const header = (
     <PageHeader
@@ -121,16 +124,25 @@ function AutoUpdate() {
     );
   }
 
-  const agents = data.agents;
-  // Progress is told by the tiles below; the banner is for what holds updates back.
-  const blocked = blocker(data, data.relays) ?? blocker(data, agents);
-  const halted = [data.relays.rollout, agents.rollout].find((r) => r?.state === "halted") ?? null;
+  const blocked = blocker(data, data.relays) ?? blocker(data, data.agents);
+  const halted = [data.relays.rollout, data.agents.rollout].find((r) => r?.state === "halted") ?? null;
+  /** Opens the list of `state` on one site, under the summary. */
+  const openSite = (relays: boolean, state: AutoUpdatePeerState, site: string) => {
+    (relays ? relayList : agentList).open(state, site);
+    const id = relays ? relayListId : agentListId;
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView?.({ block: "nearest" }));
+  };
+  const lists: OpenLists = {
+    agents: agentList.state,
+    relays: relayList.state,
+    controls: (relays) => (relays ? relayListId : agentListId),
+    onToggle: (relays, state) => (relays ? relayList : agentList).toggle(state),
+  };
   return (
     <div className={styles.page}>
       {header}
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
       {actionError && <Banner tone="bad">{actionError}</Banner>}
-      <p className={styles.sectionNote}>{versionsText(data)}</p>
       {blocked && (
         <Banner tone={blocked[1] === "neutral" ? "plain" : blocked[1]} role={blocked[1] === "bad" ? "alert" : "status"}>
           {blocked[0]}
@@ -153,24 +165,30 @@ function AutoUpdate() {
           )}
         </Banner>
       )}
+      <Summary status={data} now={updatedAt} lists={lists} />
+      {relayList.state && (
+        <Peers
+          id={relayListId}
+          relays
+          state={relayList.state}
+          site={data.relays.sites.find((s) => s.id === relayList.site) ?? null}
+          onAllSites={() => relayList.open(relayList.state!, null)}
+        />
+      )}
+      {agentList.state && (
+        <Peers
+          id={agentListId}
+          relays={false}
+          state={agentList.state}
+          site={data.agents.sites.find((s) => s.id === agentList.site) ?? null}
+          onAllSites={() => agentList.open(agentList.state!, null)}
+        />
+      )}
       <Settings status={data} busy={busy} onChange={change} />
-      <Kind relays kind={data.relays} />
-      <Kind relays={false} kind={agents} />
+      <Kind relays kind={data.relays} list={relayList} onOpen={openSite} />
+      <Kind relays={false} kind={data.agents} list={agentList} onOpen={openSite} />
     </div>
   );
-}
-
-/** The release peers move to, the newest one held and the server's, once for both kinds. */
-export function versionsText(status: AutoUpdateStatus): string {
-  const { target, latest } = status.agents;
-  if (target && target === latest && target === status.server_version) {
-    return t("autoUpdate.factsSame", { version: target });
-  }
-  return t("autoUpdate.facts", {
-    target: target ?? t("autoUpdate.none"),
-    latest: latest ?? t("autoUpdate.none"),
-    server: status.server_version,
-  });
 }
 
 const PEER_STATES: readonly AutoUpdatePeerState[] = ["up_to_date", "waiting", "pending", "failed"];
@@ -230,25 +248,20 @@ function useOpenList(relays: boolean) {
   };
 }
 
-/** Progress of one kind of peer: totals, sites and rollouts. */
-function Kind({ relays, kind }: { relays: boolean; kind: AutoUpdateKind }) {
+/** Sites and versions of one kind of peer. */
+function Kind({
+  relays,
+  kind,
+  list,
+  onOpen,
+}: {
+  relays: boolean;
+  kind: AutoUpdateKind;
+  list: ReturnType<typeof useOpenList>;
+  onOpen: (relays: boolean, state: AutoUpdatePeerState, site: string) => void;
+}) {
   const title = relays ? t("autoUpdate.relays") : t("autoUpdate.agents");
-  const list = useOpenList(relays);
-  const listId = useId();
   const versionListId = useId();
-  const tile = (label: string, state: AutoUpdatePeerState, value: number, tone: Tone) => ({
-    label,
-    value,
-    tone,
-    active: list.state === state,
-    controls: listId,
-    // A zero has nothing to list, unless the URL opened it.
-    onToggle: value > 0 || list.state === state ? () => list.toggle(state) : undefined,
-  });
-  const openSite = (state: AutoUpdatePeerState, site: string) => {
-    list.open(state, site);
-    requestAnimationFrame(() => document.getElementById(listId)?.scrollIntoView?.({ block: "nearest" }));
-  };
   return (
     <section className={styles.section} aria-label={title}>
       <div className={styles.sectionHead}>
@@ -257,31 +270,12 @@ function Kind({ relays, kind }: { relays: boolean; kind: AutoUpdateKind }) {
       {!relays && kind.totals.waiting_for_relay > 0 && (
         <p className={styles.sectionNote}>{t("autoUpdate.waitingForRelay", { count: kind.totals.waiting_for_relay })}</p>
       )}
-      <StatTiles
-        dense
-        label={title}
-        tiles={[
-          tile(t("autoUpdate.tile.upToDate"), "up_to_date", kind.totals.up_to_date, "ok"),
-          tile(t("autoUpdate.tile.waiting"), "waiting", kind.totals.waiting, "neutral"),
-          tile(t("autoUpdate.tile.inProgress"), "pending", kind.totals.pending, "info"),
-          tile(t("autoUpdate.tile.failed"), "failed", kind.totals.failed, kind.totals.failed > 0 ? "bad" : "neutral"),
-        ]}
-      />
-      {list.state && (
-        <Peers
-          id={listId}
-          relays={relays}
-          state={list.state}
-          site={kind.sites.find((s) => s.id === list.site) ?? null}
-          onAllSites={() => list.open(list.state!, null)}
-        />
-      )}
       <Sites
         sites={kind.sites}
         label={relays ? t("autoUpdate.relaysBySite") : t("autoUpdate.agentsBySite")}
         relays={relays}
         href={list.href}
-        onOpen={openSite}
+        onOpen={(state, site) => onOpen(relays, state, site)}
       />
       <Versions
         versions={kind.versions}
