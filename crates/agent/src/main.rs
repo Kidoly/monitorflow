@@ -353,7 +353,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(Command::RemoteFilesWorker { max_transfer_bytes }) = cli.command {
         return Ok(monitorflow_agent::remote::files::run(
             std::io::stdin().lock(),
-            std::io::stdout().lock(),
+            std::io::stdout(),
             max_transfer_bytes,
         )?);
     }
@@ -942,11 +942,13 @@ async fn run(config: AgentConfig, stop: Shutdown) -> anyhow::Result<()> {
         Allowed {
             terminal: config.remote.terminal,
             desktop: config.remote.desktop && cfg!(windows),
+            files: config.remote.files,
         },
         Box::new(updates.clone()),
         Spawners {
             terminal: remote::platform_spawner(config.remote.terminal_user.clone()),
             desktop: remote::desktop::spawner(),
+            files: remote::files::spawner(config.remote.terminal_user.clone()),
         },
         remote::platform_announce(),
     );
@@ -962,6 +964,11 @@ async fn run(config: AgentConfig, stop: Shutdown) -> anyhow::Result<()> {
             "remote desktops",
             "Linux",
         )),
+    );
+    // Files sessions (ADR-0198), only where the host allowed them.
+    handlers.register(
+        monitorflow_common::command::REMOTE_FILES,
+        Arc::new(RemoteSessionHandler::files(remote.clone())),
     );
     handlers.register(
         monitorflow_common::command::REMOTE_SESSION,
