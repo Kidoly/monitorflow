@@ -170,7 +170,7 @@ async fn a_renewed_certificate_is_served_and_trusted() {
     let ca = open_ca(&dir, "ca");
     let tls = dir.path().join("tls");
     // Expiring in 20 days: inside the renewal margin.
-    let key = rcgen::KeyPair::generate().unwrap();
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let csr = rcgen::CertificateParams::default()
         .serialize_request(&key)
         .unwrap()
@@ -259,7 +259,7 @@ async fn refuses_a_relay_certificate_for_the_stores_name() {
     storage_tls::ensure(&ca, &tls, &names()).unwrap();
     // What a customer administrator could get for a relay named after the
     // store: the same CA, serverAuth, the store's name.
-    let key = rcgen::KeyPair::generate().unwrap();
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let csr = rcgen::CertificateParams::default()
         .serialize_request(&key)
         .unwrap()

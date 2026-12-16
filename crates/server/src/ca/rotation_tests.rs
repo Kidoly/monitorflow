@@ -22,7 +22,7 @@ fn der(pem: &str) -> CertificateDer<'static> {
 }
 
 fn issue(ca: &CertificateAuthority, id: &str) -> IssuedCert {
-    let key = KeyPair::generate().unwrap();
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let csr = CertificateParams::default()
         .serialize_request(&key)
         .unwrap()

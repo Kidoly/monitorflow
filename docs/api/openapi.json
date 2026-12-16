@@ -393,7 +393,7 @@
           "automatic updates"
         ],
         "summary": "Read the progress of automatic updates",
-        "description": "The settings as they apply, the central server's version (agents and\nrelays never move past it), and for agents and for relays: the newest\nstable release held, the `target` they move to, its rollout, totals,\neach site's phase and totals, the last 10 rollouts with their\n`outcome`, and `versions`: how many agents or relays run each version,\nnewest first, which `GET /api/v1/auto-update/{kind}/versions/peers`\nlists. Relays are updated before the agents behind them.\n\nMonitorFlow sends each server or relay that needs it a signed\n`self_update` command, with no person's approval: one per site first\n(`canary`), then a quarter of the site at a time (`rolling`). A site\nwhose first update failed is `blocked` for that version. Each server is\ntried once per version. Only the agent or relay restarts, never the\nhost, and its watchdog rolls back a version that does not connect.\n\nNeeds a global administrator role and the key area \"updates\".",
+        "description": "The settings as they apply, the central server's version (agents and\nrelays never move past it), and for agents and for relays: the newest\nstable release held, the `target` they move to, its rollout, totals,\neach site's phase and totals, the last 10 rollouts with their\n`outcome`, and `versions`: how many agents or relays run each version,\nnewest first, which `GET /api/v1/auto-update/{kind}/versions/peers`\nlists. Relays are updated before the agents behind them.\n\n`next_check_at` is when the server next looks for peers to update.\nFor each kind, `last_batch_at` is when it last queued updates, and\n`next_batch_at` when it will queue more, `null` when its next pass\nwould queue none: the `reason` of each waiting peer, in\n`GET /api/v1/auto-update/{kind}/peers?state=waiting`, says why.\n\nMonitorFlow sends each server or relay that needs it a signed\n`self_update` command, with no person's approval: one per site first\n(`canary`), then a quarter of the site at a time (`rolling`). A site\nwhose first update failed is `blocked` for that version. Each server is\ntried once per version. Only the agent or relay restarts, never the\nhost, and its watchdog rolls back a version that does not connect.\n\nNeeds a global administrator role and the key area \"updates\".",
         "operationId": "auto_update_status",
         "responses": {
           "200": {
@@ -427,7 +427,10 @@
                         "version": "0.3.0"
                       }
                     ],
+                    "last_batch_at": "2026-11-10T08:10:00Z",
                     "latest": "0.3.1",
+                    "next_batch_at": "2026-11-10T08:15:00Z",
+                    "release_notes_url": "https://github.com/Kidoly/monitorflow/releases/tag/v0.3.1",
                     "rollout": {
                       "counted_from": "2026-11-10T08:00:00Z",
                       "halted_at": null,
@@ -451,7 +454,8 @@
                           "succeeded": 3,
                           "up_to_date": 3,
                           "waiting": 4,
-                          "waiting_for_relay": 0
+                          "waiting_for_relay": 0,
+                          "waiting_offline": 1
                         }
                       }
                     ],
@@ -462,7 +466,8 @@
                       "succeeded": 3,
                       "up_to_date": 3,
                       "waiting": 4,
-                      "waiting_for_relay": 0
+                      "waiting_for_relay": 0,
+                      "waiting_offline": 1
                     },
                     "versions": [
                       {
@@ -477,9 +482,13 @@
                       }
                     ]
                   },
+                  "next_check_at": "2026-11-10T08:15:00Z",
                   "relays": {
                     "history": [],
+                    "last_batch_at": "2026-11-02T08:05:00Z",
                     "latest": "0.3.1",
+                    "next_batch_at": null,
+                    "release_notes_url": "https://github.com/Kidoly/monitorflow/releases/tag/v0.3.1",
                     "rollout": null,
                     "sites": [
                       {
@@ -495,7 +504,8 @@
                           "succeeded": 0,
                           "up_to_date": 1,
                           "waiting": 0,
-                          "waiting_for_relay": 0
+                          "waiting_for_relay": 0,
+                          "waiting_offline": 0
                         }
                       }
                     ],
@@ -506,7 +516,8 @@
                       "succeeded": 0,
                       "up_to_date": 1,
                       "waiting": 0,
-                      "waiting_for_relay": 0
+                      "waiting_for_relay": 0,
+                      "waiting_offline": 0
                     },
                     "versions": [
                       {
@@ -754,7 +765,7 @@
           "automatic updates"
         ],
         "summary": "List the agents or relays behind a total",
-        "description": "The servers (for `agent`) or relays (for `relay`) counted in one of the\ntotals of `GET /api/v1/auto-update`, classified the same way, so `total` equals\nthat count: `up_to_date`, `waiting`, `pending` (an update in progress)\nor `failed` (since the rollout started or was resumed). With `site_id`,\nonly that site's. Failed ones come newest first with the error their\nupdate reported; the others by customer, site and name. A waiting agent\nwith `waiting_for_relay` goes once its relay is on the target.\n\nNeeds a global administrator role and the key area \"updates\".",
+        "description": "The servers (for `agent`) or relays (for `relay`) counted in one of the\ntotals of `GET /api/v1/auto-update`, classified the same way, so `total` equals\nthat count: `up_to_date`, `waiting`, `pending` (an update in progress)\nor `failed` (since the rollout started or was resumed). With `site_id`,\nonly that site's. Failed ones come newest first with the error their\nupdate reported; the others by customer, site and name. A waiting agent\nwith `waiting_for_relay` goes once its relay is on the target.\n\nEach has `online` and `last_contact`, and a waiting one the `reason` it\nis not updated yet, the first that applies: `paused`, `halted` (the\nrollout), `turned_off` (for its site), `site_blocked` (its site's first\nupdate failed), `offline` (updated once back), `relay` (its relay goes\nfirst), `busy` (another update is in flight), `next_batch` (after the\nupdates in flight on its site) or `next_check` (at the next pass).\n\nNeeds a global administrator role and the key area \"updates\".",
         "operationId": "auto_update_peers",
         "parameters": [
           {
@@ -824,7 +835,10 @@
                       "error": "the new version did not connect; rolled back",
                       "finished_at": "2026-11-10T08:12:40Z",
                       "id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+                      "last_contact": "2026-11-10T08:14:02Z",
                       "name": "web-01",
+                      "online": true,
+                      "reason": null,
                       "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                       "site_name": "paris",
                       "state": "failed",
@@ -58579,12 +58593,35 @@
             },
             "description": "The 10 newest rollouts, `rollout` included, each with where it\nended."
           },
+          "last_batch_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last automatic update of this kind was queued, whatever\nits version; `null` when none is recorded."
+          },
           "latest": {
             "type": [
               "string",
               "null"
             ],
             "description": "The newest stable release the server holds; `null` when it holds\nnone."
+          },
+          "next_batch_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the next pass queues updates: `next_check_at`, or now before\nthe first pass; `null` when it would queue none, and the `reason`\nof the waiting peers (`GET /api/auto-update/{kind}/peers`) tells\nwhy."
+          },
+          "release_notes_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The release notes of `target`, when the release source is GitHub."
           },
           "rollout": {
             "oneOf": [
@@ -58635,7 +58672,8 @@
           "customer_id",
           "customer_name",
           "state",
-          "waiting_for_relay"
+          "waiting_for_relay",
+          "online"
         ],
         "properties": {
           "customer_id": {
@@ -58665,9 +58703,32 @@
             "format": "uuid",
             "description": "The server's ID for an agent, the relay's for a relay."
           },
+          "last_contact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it last reported; `null` before it ever did."
+          },
           "name": {
             "type": "string",
             "description": "The server's hostname or the relay's name."
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Whether it is connected now."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AutoUpdateWaitReason",
+                "description": "Why a waiting one is not updated yet; `null` in another state."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "site_id": {
             "type": "string",
@@ -58940,6 +59001,14 @@
           "agents": {
             "$ref": "#/components/schemas/AutoUpdateKindView"
           },
+          "next_check_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the server next looks for agents and relays to update, every\n5 minutes by default (`auto_update.interval`); `null` before its\nfirst pass. Earlier than now while a pass is late."
+          },
           "relays": {
             "$ref": "#/components/schemas/AutoUpdateKindView",
             "description": "Updated before the agents behind them."
@@ -58960,6 +59029,7 @@
           "up_to_date",
           "waiting",
           "waiting_for_relay",
+          "waiting_offline",
           "pending",
           "succeeded",
           "failed"
@@ -58993,6 +59063,11 @@
           "waiting_for_relay": {
             "type": "integer",
             "description": "Of `waiting`, agents whose relay runs an older version or is being\nupdated.",
+            "minimum": 0
+          },
+          "waiting_offline": {
+            "type": "integer",
+            "description": "Of `waiting`, those not connected now: they are updated once back.",
             "minimum": 0
           }
         }
@@ -59104,6 +59179,21 @@
             ]
           }
         }
+      },
+      "AutoUpdateWaitReason": {
+        "type": "string",
+        "description": "Why a waiting peer is not updated yet: the first thing that holds it\nback, in this order.",
+        "enum": [
+          "paused",
+          "halted",
+          "turned_off",
+          "site_blocked",
+          "offline",
+          "relay",
+          "busy",
+          "next_batch",
+          "next_check"
+        ]
       },
       "AutomationEvent": {
         "type": "string",

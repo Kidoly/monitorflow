@@ -18,14 +18,14 @@
 pub mod policy;
 pub mod store;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::str::FromStr;
 use std::time::Duration;
 
 use monitorflow_common::command::SELF_UPDATE;
 use monitorflow_common::release::Version;
-use monitorflow_common::tls::PeerRole;
+use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgPool;
@@ -158,6 +158,84 @@ impl Peer {
     }
 }
 
+/// Why a waiting peer is not updated yet: the first thing that holds it
+/// back, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[schema(as = AutoUpdateWaitReason)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitReason {
+    /// Every automatic update is paused.
+    Paused,
+    /// The rollout of the target halted after too many failures.
+    Halted,
+    /// Automatic updates are off for its site.
+    TurnedOff,
+    /// Its site's first update to the target failed: the site waits until
+    /// the rollout is resumed.
+    SiteBlocked,
+    /// Not connected: it is updated once back.
+    Offline,
+    /// Its relay runs an older version or is being updated.
+    Relay,
+    /// Another update of it is in flight; for a relay, of an agent behind
+    /// it.
+    Busy,
+    /// Its site has as many updates in flight as allowed: a later batch
+    /// takes it.
+    NextBatch,
+    /// The next pass queues its update.
+    NextCheck,
+}
+
+/// Why each waiting peer of `peers` is not updated yet, as the next pass
+/// sees it: the peers it queues have [`WaitReason::NextCheck`]. Peers in
+/// another state are left out.
+pub(crate) fn wait_reasons(
+    peers: &[Peer],
+    target: &Version,
+    settings: &policy::Settings,
+    halted: bool,
+    online: impl Fn(&Peer) -> bool,
+) -> HashMap<Uuid, WaitReason> {
+    let sites = tries(peers);
+    let mut by_site: BTreeMap<Uuid, Vec<&Peer>> = BTreeMap::new();
+    for peer in peers {
+        by_site.entry(peer.site_id).or_default().push(peer);
+    }
+    let mut reasons = HashMap::new();
+    for (site, members) in by_site {
+        let tries = sites.get(&site).copied().unwrap_or_default();
+        let mut allowance = tries.allowance(members.len());
+        for peer in members {
+            if peer.state(target) != Some(PeerState::Waiting) {
+                continue;
+            }
+            let reason = if settings.paused {
+                WaitReason::Paused
+            } else if halted {
+                WaitReason::Halted
+            } else if !settings.site_enabled(peer.site_override) {
+                WaitReason::TurnedOff
+            } else if tries.phase() == policy::SitePhase::Blocked {
+                WaitReason::SiteBlocked
+            } else if !online(peer) {
+                WaitReason::Offline
+            } else if peer.held_by_relay(target) {
+                WaitReason::Relay
+            } else if peer.busy {
+                WaitReason::Busy
+            } else if allowance == 0 {
+                WaitReason::NextBatch
+            } else {
+                allowance -= 1;
+                WaitReason::NextCheck
+            };
+            reasons.insert(peer.id, reason);
+        }
+    }
+    reasons
+}
+
 /// The automatic updates of `peers`, per site.
 pub(crate) fn tries(peers: &[Peer]) -> BTreeMap<Uuid, Tries> {
     let mut sites: BTreeMap<Uuid, Tries> = BTreeMap::new();
@@ -207,13 +285,9 @@ impl AutoUpdate {
     }
 
     fn online(&self, kind: Kind, peer_id: &str) -> bool {
-        let role = match kind {
-            Kind::Agent => PeerRole::Agent,
-            Kind::Relay => PeerRole::Relay,
-        };
         self.registry
             .as_ref()
-            .is_none_or(|registry| registry.live(role, peer_id).is_some())
+            .is_none_or(|registry| registry.live(kind.role(), peer_id).is_some())
     }
 
     /// Queues the agent updates due now; returns the agents that got one.
@@ -259,34 +333,20 @@ impl AutoUpdate {
             return Ok(Vec::new());
         }
 
-        let mut by_site: BTreeMap<Uuid, Vec<&Peer>> = BTreeMap::new();
-        for peer in &peers {
-            by_site.entry(peer.site_id).or_default().push(peer);
-        }
+        let reasons = wait_reasons(&peers, &target, &settings, false, |p| {
+            self.online(kind, &p.peer_id)
+        });
+        let due = peers
+            .iter()
+            .filter(|p| reasons.get(&p.id) == Some(&WaitReason::NextCheck));
         let mut queued = Vec::new();
-        for (site, members) in by_site {
-            if !settings.site_enabled(members[0].site_override) {
-                continue;
-            }
-            let allowance = sites
-                .get(&site)
-                .copied()
-                .unwrap_or_default()
-                .allowance(members.len());
-            let due = members
-                .into_iter()
-                .filter(|p| p.tried.is_none() && !p.busy && p.needs(&target))
-                .filter(|p| !p.held_by_relay(&target))
-                .filter(|p| self.online(kind, &p.peer_id))
-                .take(allowance);
-            for peer in due {
-                let queued_one = match kind {
-                    Kind::Agent => self.queue_agent(peer, &target).await?,
-                    Kind::Relay => self.queue_relay(peer, &target).await?,
-                };
-                if queued_one {
-                    queued.push(peer.peer_id.clone());
-                }
+        for peer in due {
+            let queued_one = match kind {
+                Kind::Agent => self.queue_agent(peer, &target).await?,
+                Kind::Relay => self.queue_relay(peer, &target).await?,
+            };
+            if queued_one {
+                queued.push(peer.peer_id.clone());
             }
         }
         Ok(queued)
@@ -433,6 +493,10 @@ impl AutoUpdate {
                     tracing::warn!(%error, "cannot queue automatic agent updates; will retry")
                 }
             }
+            if let Err(error) = store::record_next_check(&self.pool, Timestamp::now() + poll).await
+            {
+                tracing::warn!(%error, "cannot record the next automatic update pass");
+            }
         }
     }
 }
@@ -542,6 +606,61 @@ mod tests {
         let count = |s| peers.iter().filter(|p| p.state(&target) == Some(s)).count();
         assert_eq!(t.pending, count(PeerState::Pending));
         assert_eq!(t.failed, count(PeerState::Failed));
+    }
+
+    #[test]
+    fn waiting_peers_say_what_holds_them_back_and_the_next_pass_queues_the_rest() {
+        let target: Version = "0.2.0".parse().unwrap();
+        let mut peers = Vec::new();
+        // Site 1, before its canary: one at the next pass, then the others.
+        peers.extend((0..3).map(|_| peer(1, None, true)));
+        // Site 2, after its canary, 8 peers: batches of 2. The offline, the
+        // held and the busy ones do not take a place in the batch.
+        peers.push(peer(2, Some("succeeded"), true));
+        let mut offline = peer(2, None, true);
+        offline.peer_id = "offline".into();
+        let mut held = peer(2, None, true);
+        held.relay_version = Some("0.1.0".into());
+        let mut busy = peer(2, None, true);
+        busy.busy = true;
+        peers.extend([offline, held, busy]);
+        peers.extend((0..4).map(|_| peer(2, None, true)));
+        // Site 3: its canary failed. Site 4: turned off.
+        peers.push(peer(3, Some("failed"), true));
+        peers.push(peer(3, None, true));
+        let mut off = peer(4, None, true);
+        off.site_override = Some(false);
+        peers.push(off);
+
+        let settings = policy::Settings::default();
+        let online = |p: &Peer| p.peer_id != "offline";
+        let reasons = wait_reasons(&peers, &target, &settings, false, online);
+        let of = |site: u128| -> Vec<WaitReason> {
+            peers
+                .iter()
+                .filter(|p| p.site_id == Uuid::from_u128(site))
+                .filter_map(|p| reasons.get(&p.id).copied())
+                .collect()
+        };
+        use WaitReason::*;
+        assert_eq!(of(1), [NextCheck, NextBatch, NextBatch]);
+        assert_eq!(
+            of(2),
+            [Offline, Relay, Busy, NextCheck, NextCheck, NextBatch, NextBatch],
+            "the succeeded one is not waiting"
+        );
+        assert_eq!(of(3), [SiteBlocked]);
+        assert_eq!(of(4), [TurnedOff]);
+
+        let halted = wait_reasons(&peers, &target, &settings, true, online);
+        assert!(halted.values().all(|r| *r == Halted));
+        assert_eq!(halted.len(), reasons.len());
+        let paused = policy::Settings {
+            paused: true,
+            ..settings
+        };
+        let reasons = wait_reasons(&peers, &target, &paused, true, online);
+        assert!(reasons.values().all(|r| *r == Paused));
     }
 
     #[test]

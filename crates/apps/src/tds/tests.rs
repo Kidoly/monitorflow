@@ -515,8 +515,12 @@ fn tls_server(alpn: &[&[u8]]) -> (tokio_rustls::TlsAcceptor, Arc<RootCertStore>)
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
     let mut ca = CertificateParams::default();
     ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    let ca = CertifiedIssuer::self_signed(ca, KeyPair::generate().unwrap()).unwrap();
-    let key = KeyPair::generate().unwrap();
+    let ca = CertifiedIssuer::self_signed(
+        ca,
+        KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+    )
+    .unwrap();
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let leaf = CertificateParams::new(vec!["localhost".to_owned()])
         .unwrap()
         .signed_by(&key, &ca)

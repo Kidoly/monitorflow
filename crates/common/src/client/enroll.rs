@@ -373,7 +373,11 @@ mod tests {
         fn new() -> Self {
             let mut params = CertificateParams::default();
             params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-            let cert = CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap();
+            let cert = CertifiedIssuer::self_signed(
+                params,
+                KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+            )
+            .unwrap();
             Self { cert }
         }
 
@@ -426,7 +430,7 @@ mod tests {
     #[test]
     fn an_enrollment_bundle_must_start_with_the_pinned_ca() {
         let (ca, other) = (Ca::new(), Ca::new());
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut response = ca.response(&key, "monitorflow://agent/web-01");
         response.ca_bundle_pem = format!("{}{}", ca.cert.pem(), other.cert.pem());
         assert_eq!(check(&response, &ca.pin(), &key), Ok(()));
@@ -437,7 +441,7 @@ mod tests {
     #[test]
     fn a_certificate_must_verify_against_its_issuer() {
         let (ca, other) = (Ca::new(), Ca::new());
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut params = CertificateParams::default();
         params.subject_alt_names = vec![SanType::URI(
             "monitorflow://agent/web-01".try_into().unwrap(),
@@ -450,14 +454,20 @@ mod tests {
 
     #[test]
     fn accepts_a_matching_response() {
-        let (ca, key) = (Ca::new(), KeyPair::generate().unwrap());
+        let (ca, key) = (
+            Ca::new(),
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        );
         let response = ca.response(&key, "monitorflow://agent/web-01");
         check(&response, &ca.pin(), &key).unwrap();
     }
 
     #[test]
     fn rejects_another_ca() {
-        let (ca, key) = (Ca::new(), KeyPair::generate().unwrap());
+        let (ca, key) = (
+            Ca::new(),
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        );
         let response = ca.response(&key, "monitorflow://agent/web-01");
         let err = check(&response, &Ca::new().pin(), &key).unwrap_err();
         assert!(err.contains("not the CA pinned by the token"), "{err}");
@@ -470,14 +480,25 @@ mod tests {
     #[test]
     fn rejects_a_certificate_for_another_key() {
         let ca = Ca::new();
-        let response = ca.response(&KeyPair::generate().unwrap(), "monitorflow://agent/web-01");
-        let err = check(&response, &ca.pin(), &KeyPair::generate().unwrap()).unwrap_err();
+        let response = ca.response(
+            &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+            "monitorflow://agent/web-01",
+        );
+        let err = check(
+            &response,
+            &ca.pin(),
+            &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        )
+        .unwrap_err();
         assert!(err.contains("does not hold the key"), "{err}");
     }
 
     #[test]
     fn rejects_other_roles_and_mismatched_uri() {
-        let (ca, key) = (Ca::new(), KeyPair::generate().unwrap());
+        let (ca, key) = (
+            Ca::new(),
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        );
         let relay = ca.response(&key, "monitorflow://relay/r1");
         let err = check(&relay, &ca.pin(), &key).unwrap_err();
         assert!(err.contains("for a relay"), "{err}");
@@ -513,7 +534,11 @@ mod tests {
 
     #[test]
     fn csr_is_valid_pem() {
-        let csr = csr(&KeyPair::generate().unwrap(), PeerRole::Relay).unwrap();
+        let csr = csr(
+            &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+            PeerRole::Relay,
+        )
+        .unwrap();
         assert!(
             csr.starts_with("-----BEGIN CERTIFICATE REQUEST-----"),
             "{csr}"

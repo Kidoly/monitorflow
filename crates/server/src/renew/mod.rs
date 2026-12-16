@@ -735,7 +735,7 @@ mod tests {
     fn presented_cert_reads_identity_serial_and_expiry() {
         let dir = tempfile::TempDir::new().unwrap();
         let ca = CertificateAuthority::open_or_create(dir.path(), Default::default()).unwrap();
-        let key = rcgen::KeyPair::generate().unwrap();
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let csr = rcgen::CertificateParams::default()
             .serialize_request(&key)
             .unwrap()

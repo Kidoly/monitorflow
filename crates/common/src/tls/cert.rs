@@ -45,14 +45,21 @@ mod tests {
     fn ca() -> CertifiedIssuer<'static, KeyPair> {
         let mut params = CertificateParams::default();
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap()
+        CertifiedIssuer::self_signed(
+            params,
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        )
+        .unwrap()
     }
 
     #[test]
     fn a_certificate_is_signed_by_its_ca_only() {
         let (ca_cert, other) = (ca(), ca());
         let leaf = CertificateParams::default()
-            .signed_by(&KeyPair::generate().unwrap(), &ca_cert)
+            .signed_by(
+                &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+                &ca_cert,
+            )
             .unwrap();
         assert!(signed_by(leaf.der(), ca_cert.der()));
         assert!(!signed_by(leaf.der(), other.der()));

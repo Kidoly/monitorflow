@@ -337,7 +337,11 @@ mod tests {
     fn ca() -> rcgen::CertifiedIssuer<'static, rcgen::KeyPair> {
         let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
         params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-        rcgen::CertifiedIssuer::self_signed(params, rcgen::KeyPair::generate().unwrap()).unwrap()
+        rcgen::CertifiedIssuer::self_signed(
+            params,
+            rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        )
+        .unwrap()
     }
 
     fn agent(ca: &rcgen::CertifiedIssuer<'static, rcgen::KeyPair>, id: &str) -> Agent {
@@ -345,7 +349,7 @@ mod tests {
         params.subject_alt_names = vec![rcgen::SanType::URI(
             format!("monitorflow://agent/{id}").try_into().unwrap(),
         )];
-        let key = rcgen::KeyPair::generate().unwrap();
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let cert = params.signed_by(&key, ca).unwrap();
         Agent {
             cert: cert.der().to_vec(),

@@ -437,7 +437,7 @@ mod tests {
         let out = dir.path().join("tls");
         fs::create_dir_all(&out).unwrap();
         // 20 days left: inside the margin.
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let csr = CertificateParams::default()
             .serialize_request(&key)
             .unwrap()
@@ -476,7 +476,7 @@ mod tests {
             None
         );
 
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let csr = CertificateParams::default()
             .serialize_request(&key)
             .unwrap()

@@ -86,7 +86,7 @@ impl Setup {
 
     /// A certificate for `role`/`id` from the CA.
     fn peer(&self, role: PeerRole, id: &str) -> (Identity, Serial) {
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let csr = CertificateParams::default()
             .serialize_request(&key)
             .unwrap()
@@ -257,7 +257,7 @@ async fn revocations_leave_the_crl_once_the_certificate_expires() {
     let s = setup(options).await;
     let (relay, _) = s.peer(PeerRole::Relay, "relay-1");
     let csr = CertificateParams::default()
-        .serialize_request(&KeyPair::generate().unwrap())
+        .serialize_request(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap())
         .unwrap()
         .pem()
         .unwrap();

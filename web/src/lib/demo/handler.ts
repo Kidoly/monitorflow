@@ -8,6 +8,7 @@ import {
   ApiError,
   DEMO_REFUSAL,
   type AgentInstall,
+  type AutoUpdatePeerList,
   type AutoUpdateStatus,
   type AutoUpdateVersionPeerList,
   type BackupsView,
@@ -60,6 +61,7 @@ import {
 import {
   AGENT_VERSION,
   CUSTOMER,
+  PREVIOUS_AGENT_VERSION,
   DEMO_USER,
   type DemoServer,
   IDENTITY_PROVIDER,
@@ -335,7 +337,8 @@ const ROUTES: [RegExp, Handler][] = [
   })],
   [/^\/api\/mirrors\/([^/]+)$/, ([id]) => mirrorDetail(found(MIRRORS.find((m) => m.id === id)))],
   [/^\/api\/auto-update$/, () => autoUpdate()],
-  [/^\/api\/auto-update\/(agent|relay)\/versions\/peers$/, ([kind]) => versionPeers(kind!)],
+  [/^\/api\/auto-update\/(agent|relay)\/peers$/, ([kind], q) => updatePeers(kind!, q)],
+  [/^\/api\/auto-update\/(agent|relay)\/versions\/peers$/, ([kind], q) => versionPeers(kind!, q)],
   // No server of the demo runs a release with a known next one (ADR-0182).
   [/^\/api\/major-upgrades$/, () => ({ servers: [] })],
   [/^\/api\/agent-releases$/, () => ({ versions: [AGENT_VERSION, "0.5.2", "0.5.1"], latest: AGENT_VERSION })],
@@ -720,42 +723,75 @@ const CERTIFICATE_AUTHORITY: CertificateAuthorityView = {
   rotation: null,
 };
 
+/** Every demo agent and relay runs the target, but the offline server waits for it. */
 function autoUpdate(): AutoUpdateStatus {
-  const totals = (n: number) => ({ up_to_date: n, waiting: 0, waiting_for_relay: 0, pending: 0, succeeded: n, failed: 0 });
+  const behind = (site: string) => SERVERS.filter((s) => s.site_id === site && s.agent_version !== AGENT_VERSION).length;
+  const totals = (n: number, waiting = 0) => ({
+    up_to_date: n - waiting, waiting, waiting_for_relay: 0, waiting_offline: waiting, pending: 0, succeeded: n - waiting, failed: 0,
+  });
   const sites = SITES.map((s) => ({
-    id: s.id, name: s.name, customer_name: CUSTOMER.name, auto_update: null, enabled: true, phase: null, totals: totals(s.server_count),
+    id: s.id, name: s.name, customer_name: CUSTOMER.name, auto_update: null, enabled: true, phase: null,
+    totals: totals(s.server_count, behind(s.id)),
   }));
+  const relaySites = SITES.map((s) => ({ ...sites.find((v) => v.id === s.id)!, totals: totals(s.relay_count) }));
   const history = [{
     kind: "agent" as const, version: AGENT_VERSION, state: "rolling" as const, started_at: ago(9 * DAY), halted_at: null, reason: null, counted_from: ago(9 * DAY),
-    // Every server runs the target, so the server reports it finished.
-    outcome: "finished" as const,
+    outcome: "rolling" as const,
   }];
+  const waiting = SERVERS.length - SERVERS.filter((s) => s.agent_version === AGENT_VERSION).length;
+  const notes = `https://github.com/Kidoly/monitorflow/releases/tag/v${AGENT_VERSION}`;
   return {
     settings: { enabled: true, enabled_locked: false, paused: false, failure_threshold: 3 },
     server_version: SERVER_VERSION,
+    next_check_at: later(3),
     agents: {
-      latest: AGENT_VERSION, target: AGENT_VERSION, rollout: null, totals: totals(SERVERS.length), sites, history,
-      versions: [{ version: AGENT_VERSION, count: SERVERS.length, up_to_date: true }],
+      latest: AGENT_VERSION, target: AGENT_VERSION, release_notes_url: notes, rollout: history[0]!, last_batch_at: ago(9 * DAY - 40),
+      next_batch_at: null, totals: totals(SERVERS.length, waiting), sites, history,
+      versions: [
+        { version: AGENT_VERSION, count: SERVERS.length - waiting, up_to_date: true },
+        { version: PREVIOUS_AGENT_VERSION, count: waiting, up_to_date: false },
+      ],
     },
     relays: {
-      latest: AGENT_VERSION, target: AGENT_VERSION, rollout: null, totals: totals(1), sites: [sites[0]!], history: [],
+      latest: AGENT_VERSION, target: AGENT_VERSION, release_notes_url: notes, rollout: null, last_batch_at: ago(9 * DAY),
+      next_batch_at: null, totals: totals(1), sites: relaySites, history: [],
       versions: [{ version: AGENT_VERSION, count: 1, up_to_date: true }],
     },
   };
 }
 
-/** Every demo agent or relay runs the target. */
-function versionPeers(kind: string): AutoUpdateVersionPeerList {
+/** The demo agents or relays behind one total: only the offline server waits. */
+function updatePeers(kind: string, q: URLSearchParams): AutoUpdatePeerList {
+  const state = q.get("state");
+  const site = q.get("site_id");
+  const rows = kind === "relay"
+    ? [{ id: RELAY.id, name: RELAY.name, site_id: RELAY.site_id, version: AGENT_VERSION, online: true, last_contact: RELAY.last_heartbeat }]
+    : SERVERS.map((s) => ({ id: s.id, name: s.hostname, site_id: s.site_id, version: s.agent_version, online: s.status === "online", last_contact: s.last_heartbeat }));
+  const peers = rows
+    .map((p) => ({ ...p, state: p.version === AGENT_VERSION ? ("up_to_date" as const) : ("waiting" as const) }))
+    .filter((p) => p.state === state && (!site || p.site_id === site))
+    .map((p) => ({
+      ...p, site_name: SITES.find((s) => s.id === p.site_id)?.name ?? "", customer_id: CUSTOMER.id, customer_name: CUSTOMER.name,
+      waiting_for_relay: false, error: null, finished_at: null, reason: p.state === "waiting" ? ("offline" as const) : null,
+    }));
+  return { target: AGENT_VERSION, total: peers.length, peers };
+}
+
+/** Who runs each version. */
+function versionPeers(kind: string, q: URLSearchParams): AutoUpdateVersionPeerList {
+  const version = q.get("version");
   const site = (id: string) => SITES.find((s) => s.id === id)?.name ?? "";
   const peers = kind === "relay"
-    ? [{ id: RELAY.id, name: RELAY.name, site_id: RELAY.site_id }]
-    : SERVERS.map((s) => ({ id: s.id, name: s.hostname, site_id: s.site_id }));
+    ? [{ id: RELAY.id, name: RELAY.name, site_id: RELAY.site_id, version: AGENT_VERSION }]
+    : SERVERS.map((s) => ({ id: s.id, name: s.hostname, site_id: s.site_id, version: s.agent_version }));
+  const on = peers.filter((p) => p.version === version);
   return {
-    version: AGENT_VERSION,
+    version,
     target: AGENT_VERSION,
-    total: peers.length,
-    peers: peers.map((p) => ({
-      ...p, site_name: site(p.site_id), customer_id: CUSTOMER.id, customer_name: CUSTOMER.name, state: "up_to_date" as const,
+    total: on.length,
+    peers: on.map(({ version: v, ...p }) => ({
+      ...p, site_name: site(p.site_id), customer_id: CUSTOMER.id, customer_name: CUSTOMER.name,
+      state: v === AGENT_VERSION ? ("up_to_date" as const) : ("waiting" as const),
     })),
   };
 }

@@ -5,6 +5,7 @@
   --accent:#1f5fd1; --on-accent:#ffffff; --switch-off:#7a7d86;
   --chart-grid:#e1e3e8; --threshold-warn:#b77f00; --threshold-crit:#d03b3b;
   --series-1:#2a78d6; --series-2:#eb6834; --series-3:#1baf7a; --series-4:#eda100; --series-5:#e87ba4; --series-6:#008300; --series-7:#6250d6; --series-8:#e34948;
+  --zone-1:#2a78d6; --zone-2:#0c8599; --zone-3:#6f4ee0; --zone-4:#b03fc4; --zone-5:#8a6a4c; --zone-6:#6c727c; --zone-7:#1f3a8a; --zone-8:#16181d;
   --shadow-panel:0 1px 2px rgb(16 24 40 / .04), 0 1px 3px rgb(16 24 40 / .05); --shadow-nav:0 1px 2px rgb(16 24 40 / .06), 0 0 0 1px rgb(16 24 40 / .04);
   --shadow-menu:0 8px 24px rgb(16 24 40 / .12), 0 1px 3px rgb(16 24 40 / .06);
   --font:14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -18,6 +19,7 @@
   --neutral-bg:#27272a; --neutral:#c9c9cf; --info-bg:#14264d; --info:#b9d0ff;
   --accent:#7aa7ff; --on-accent:#09090b; --switch-off:#6b6b75;
   --chart-grid:#232327; --threshold-warn:#e0a21a; --threshold-crit:#ff6b6b;
+  --zone-1:#4d94ec; --zone-2:#2bb3c8; --zone-3:#9a85ff; --zone-4:#d47ce8; --zone-5:#bb9572; --zone-6:#9aa1ab; --zone-7:#8b9be0; --zone-8:#ededef;
   --shadow-panel:none; --shadow-nav:none; --shadow-menu:0 8px 24px rgb(0 0 0 / .5), 0 0 0 1px #2c2c31;
 }
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
@@ -26,5 +28,6 @@
   --neutral-bg:#27272a; --neutral:#c9c9cf; --info-bg:#14264d; --info:#b9d0ff;
   --accent:#7aa7ff; --on-accent:#09090b; --switch-off:#6b6b75;
   --chart-grid:#232327; --threshold-warn:#e0a21a; --threshold-crit:#ff6b6b;
+  --zone-1:#4d94ec; --zone-2:#2bb3c8; --zone-3:#9a85ff; --zone-4:#d47ce8; --zone-5:#bb9572; --zone-6:#9aa1ab; --zone-7:#8b9be0; --zone-8:#ededef;
   --shadow-panel:none; --shadow-nav:none; --shadow-menu:0 8px 24px rgb(0 0 0 / .5), 0 0 0 1px #2c2c31;
 }}

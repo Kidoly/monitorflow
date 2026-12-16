@@ -11,7 +11,7 @@ use super::auto_update_versions;
 use super::openapi::{Common, ErrorBody};
 use crate::auto_update::policy::{Settings, SitePhase};
 use crate::auto_update::store::{Kind, Rollout, RolloutState};
-use crate::auto_update::PeerState;
+use crate::auto_update::{PeerState, WaitReason};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -19,7 +19,7 @@ use crate::auto_update::PeerState;
     components(schemas(
         Settings, SitePhase, Kind, Rollout, RolloutState, auto_update::KindView,
         auto_update::Totals, auto_update::SiteView, PeerState, auto_update::PeerList,
-        auto_update::PeerView, auto_update::HistoryRollout, auto_update::Outcome,
+        auto_update::PeerView, WaitReason, auto_update::HistoryRollout, auto_update::Outcome,
         auto_update_versions::VersionCount, auto_update_versions::VersionPeerList,
         auto_update_versions::VersionPeer,
     )),
@@ -45,6 +45,12 @@ pub struct Doc;
 /// newest first, which `GET /api/v1/auto-update/{kind}/versions/peers`
 /// lists. Relays are updated before the agents behind them.
 ///
+/// `next_check_at` is when the server next looks for peers to update.
+/// For each kind, `last_batch_at` is when it last queued updates, and
+/// `next_batch_at` when it will queue more, `null` when its next pass
+/// would queue none: the `reason` of each waiting peer, in
+/// `GET /api/v1/auto-update/{kind}/peers?state=waiting`, says why.
+///
 /// MonitorFlow sends each server or relay that needs it a signed
 /// `self_update` command, with no person's approval: one per site first
 /// (`canary`), then a quarter of the site at a time (`rolling`). A site
@@ -60,17 +66,21 @@ pub struct Doc;
                 "enabled": true, "enabled_locked": false, "paused": false, "failure_threshold": 2
             },
             "server_version": "0.3.1",
+            "next_check_at": "2026-11-10T08:15:00Z",
             "agents": {
                 "latest": "0.3.1",
                 "target": "0.3.1",
+                "release_notes_url": "https://github.com/Kidoly/monitorflow/releases/tag/v0.3.1",
                 "rollout": {
                     "kind": "agent", "version": "0.3.1", "state": "rolling",
                     "started_at": "2026-11-10T08:00:00Z", "halted_at": null, "reason": null,
                     "counted_from": "2026-11-10T08:00:00Z"
                 },
+                "last_batch_at": "2026-11-10T08:10:00Z",
+                "next_batch_at": "2026-11-10T08:15:00Z",
                 "totals": {
-                    "up_to_date": 3, "waiting": 4, "waiting_for_relay": 0, "pending": 1,
-                    "succeeded": 3, "failed": 0
+                    "up_to_date": 3, "waiting": 4, "waiting_for_relay": 0, "waiting_offline": 1,
+                    "pending": 1, "succeeded": 3, "failed": 0
                 },
                 "sites": [{
                     "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
@@ -80,8 +90,8 @@ pub struct Doc;
                     "enabled": true,
                     "phase": "rolling",
                     "totals": {
-                        "up_to_date": 3, "waiting": 4, "waiting_for_relay": 0, "pending": 1,
-                        "succeeded": 3, "failed": 0
+                        "up_to_date": 3, "waiting": 4, "waiting_for_relay": 0,
+                        "waiting_offline": 1, "pending": 1, "succeeded": 3, "failed": 0
                     }
                 }],
                 "history": [{
@@ -101,10 +111,13 @@ pub struct Doc;
             "relays": {
                 "latest": "0.3.1",
                 "target": "0.3.1",
+                "release_notes_url": "https://github.com/Kidoly/monitorflow/releases/tag/v0.3.1",
                 "rollout": null,
+                "last_batch_at": "2026-11-02T08:05:00Z",
+                "next_batch_at": null,
                 "totals": {
-                    "up_to_date": 1, "waiting": 0, "waiting_for_relay": 0, "pending": 0,
-                    "succeeded": 0, "failed": 0
+                    "up_to_date": 1, "waiting": 0, "waiting_for_relay": 0, "waiting_offline": 0,
+                    "pending": 0, "succeeded": 0, "failed": 0
                 },
                 "sites": [{
                     "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
@@ -114,8 +127,8 @@ pub struct Doc;
                     "enabled": true,
                     "phase": null,
                     "totals": {
-                        "up_to_date": 1, "waiting": 0, "waiting_for_relay": 0, "pending": 0,
-                        "succeeded": 0, "failed": 0
+                        "up_to_date": 1, "waiting": 0, "waiting_for_relay": 0,
+                        "waiting_offline": 0, "pending": 0, "succeeded": 0, "failed": 0
                     }
                 }],
                 "history": [],
@@ -136,6 +149,13 @@ fn auto_update_status() {}
 /// only that site's. Failed ones come newest first with the error their
 /// update reported; the others by customer, site and name. A waiting agent
 /// with `waiting_for_relay` goes once its relay is on the target.
+///
+/// Each has `online` and `last_contact`, and a waiting one the `reason` it
+/// is not updated yet, the first that applies: `paused`, `halted` (the
+/// rollout), `turned_off` (for its site), `site_blocked` (its site's first
+/// update failed), `offline` (updated once back), `relay` (its relay goes
+/// first), `busy` (another update is in flight), `next_batch` (after the
+/// updates in flight on its site) or `next_check` (at the next pass).
 ///
 /// Needs a global administrator role and the key area "updates".
 #[utoipa::path(get, path = "/api/v1/auto-update/{kind}/peers", tag = "automatic updates",
@@ -158,7 +178,10 @@ fn auto_update_status() {}
                 "state": "failed",
                 "waiting_for_relay": false,
                 "error": "the new version did not connect; rolled back",
-                "finished_at": "2026-11-10T08:12:40Z"
+                "finished_at": "2026-11-10T08:12:40Z",
+                "online": true,
+                "last_contact": "2026-11-10T08:14:02Z",
+                "reason": null
             }]
         })),
         (status = 400, body = ErrorBody, description = "`invalid`: a missing or unknown `state`, \

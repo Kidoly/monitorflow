@@ -418,7 +418,7 @@ mod tests {
     }
 
     fn leaf_pem() -> String {
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         rcgen::CertificateParams::default()
             .self_signed(&key)
             .unwrap()

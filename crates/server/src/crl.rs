@@ -187,7 +187,9 @@ mod tests {
         );
         let csr = || {
             rcgen::CertificateParams::default()
-                .serialize_request(&rcgen::KeyPair::generate().unwrap())
+                .serialize_request(
+                    &rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+                )
                 .unwrap()
                 .pem()
                 .unwrap()

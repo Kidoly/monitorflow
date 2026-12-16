@@ -83,7 +83,7 @@ impl Pki {
         id: &str,
         names: &[ServerName],
     ) -> (StoredIdentity, Serial) {
-        let key = rcgen::KeyPair::generate().unwrap();
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let csr = rcgen::CertificateParams::default()
             .serialize_request(&key)
             .unwrap()

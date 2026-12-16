@@ -626,7 +626,11 @@ mod tests {
         let mut params = CertificateParams::default();
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         let ca = TestCa {
-            cert: CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap(),
+            cert: CertifiedIssuer::self_signed(
+                params,
+                KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+            )
+            .unwrap(),
         };
         let (key_pem, cert_pem) = issue(&ca, role, id);
         let enrolled = Enrolled {
@@ -649,7 +653,7 @@ mod tests {
 
     fn issue(ca: &TestCa, role: PeerRole, id: &str) -> (Secret, String) {
         use rcgen::{CertificateParams, KeyPair, SanType};
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut params = CertificateParams::default();
         let uri = PeerIdentity::new(role, id).unwrap().uri();
         params.subject_alt_names = vec![SanType::URI(uri.try_into().unwrap())];

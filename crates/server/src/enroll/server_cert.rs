@@ -278,7 +278,13 @@ mod tests {
         );
         assert_eq!(ensure(&ca, &paths, &with_new_name).unwrap(), Outcome::Kept);
 
-        fs::write(&paths.key, KeyPair::generate().unwrap().serialize_pem()).unwrap();
+        fs::write(
+            &paths.key,
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+                .unwrap()
+                .serialize_pem(),
+        )
+        .unwrap();
         assert_eq!(
             ensure(&ca, &paths, &with_new_name).unwrap(),
             Outcome::Issued
