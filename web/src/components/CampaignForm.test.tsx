@@ -49,10 +49,9 @@ describe("CampaignForm", () => {
     });
     render(<CampaignForm me={customerAdmin} />);
     const form = await screen.findByRole("form", { name: "Nouvelle campagne" });
-    await user.selectOptions(within(form).getByLabelText("Tous les serveurs du site"), "site-1");
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "1 serveur ciblé. 1 laissé de côté : les mises à jour de paquets n’y sont pas disponibles.",
-    );
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
+    expect(screen.getByRole("status")).toHaveTextContent("1 serveur · 1 Debian");
+    expect(screen.getByText(/^1 laissé de côté/)).toHaveTextContent("les mises à jour de paquets n’y sont pas disponibles.");
     expect(within(form).getByLabelText("Une commande non démarrée expire après")).toHaveTextContent("1 heure");
   });
 
@@ -67,8 +66,10 @@ describe("CampaignForm", () => {
     });
     render(<CampaignForm me={customerAdmin} />);
     const form = await screen.findByRole("form", { name: "New campaign" });
-    await user.selectOptions(within(form).getByLabelText("Every server of the site"), "site-1");
-    expect(screen.getByText("1 server targeted. 1 left out: package updates aren't available on it.")).toBeInTheDocument();
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
+    expect(screen.getByRole("status")).toHaveTextContent("1 server · 1 Debian");
+    expect(screen.getByText("1 left out: package updates aren't available on it.")).toBeInTheDocument();
+    await user.click(within(form).getByRole("radio", { name: "Chosen servers" }));
     expect(within(form).getByRole("checkbox", { name: /web-2/ })).toBeDisabled();
     expect(within(form).getByRole("checkbox", { name: /web-2/ })).not.toBeChecked();
   });
@@ -81,12 +82,15 @@ describe("CampaignForm", () => {
         body: { servers: [server(), server({ id: WEB2, peer_id: "web-2", hostname: "web-2", package_updates: false })], next_cursor: null },
       },
     });
+    const user = userEvent.setup();
     const { unmount } = render(<CampaignForm me={customerAdmin} />);
-    const list = await screen.findByRole("list", { name: "Servers" });
+    await user.click(await screen.findByRole("radio", { name: "Chosen servers" }));
+    const list = screen.getByRole("list", { name: "Servers" });
     expect(list).toHaveTextContent(/web-1 paris · Debian 12web-2 paris · Debian 12 · .+/);
     unmount();
     render(<CampaignForm me={{ ...customerAdmin, multi_site: false }} />);
-    const alone = await screen.findByRole("list", { name: "Servers" });
+    await user.click(await screen.findByRole("radio", { name: "Chosen servers" }));
+    const alone = screen.getByRole("list", { name: "Servers" });
     expect(alone).not.toHaveTextContent("paris");
     expect(alone).toHaveTextContent(/^web-1 Debian 12web-2 Debian 12 · .+$/);
   });
@@ -101,9 +105,10 @@ describe("CampaignForm", () => {
     expect(within(form).getByLabelText("Customer")).not.toHaveTextContent("other");
 
     await user.type(within(form).getByLabelText("Name"), "October updates");
-    await user.selectOptions(within(form).getByLabelText("Every server of the site"), "site-1");
-    expect(screen.getByText("2 servers targeted.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add batch" }));
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
+    expect(screen.getByRole("status")).toHaveTextContent("2 servers · 2 Debian");
+    expect(screen.getByText(/Everything goes in one batch of 2 servers/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Split into batches" }));
     expect(screen.getByText(/Servers per batch: batch 1: 1, batch 2: 1/)).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Security updates only" }));
     await user.click(screen.getByRole("button", { name: "Add window" }));
@@ -112,7 +117,7 @@ describe("CampaignForm", () => {
     await user.type(within(window).getByLabelText("Time zone"), "Europe/Paris");
     await user.clear(screen.getByLabelText("Stop when more than"));
     await user.type(screen.getByLabelText("Stop when more than"), "1");
-    await user.click(screen.getByRole("button", { name: "Create campaign" }));
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
 
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(call?.[1]?.body as string)).toEqual({
@@ -131,18 +136,57 @@ describe("CampaignForm", () => {
     expect(push).toHaveBeenCalledWith(expect.stringContaining(`id=${CAMPAIGN_ID}`));
   });
 
+  it("saves and starts, and says so when the start is refused", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch({
+      ...inventory,
+      "POST /api/campaigns": { status: 201, body: detail({ state: "draft", current_wave: null }) },
+      [`POST /api/campaigns/${CAMPAIGN_ID}/start`]: [
+        { status: 200, body: detail({ state: "scheduled", current_wave: null }) },
+        { status: 409, body: { error: "cannot start a campaign that is scheduled" } },
+      ],
+    });
+    const { unmount } = render(<CampaignForm me={customerAdmin} />);
+    const form = await screen.findByRole("form", { name: "New campaign" });
+    await user.type(within(form).getByLabelText("Name"), "Tonight");
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
+    const summary = screen.getByRole("complementary", { name: "What will happen" });
+    expect(summary).toHaveTextContent("Target2 servers of site paris, in 1 batch");
+    expect(summary).toHaveTextContent("InstallsAll upgrades");
+    expect(summary).toHaveTextContent("WhenOnceAny time");
+    expect(summary).toHaveTextContent("StopsAt the first failed server");
+    await user.click(within(summary).getByRole("button", { name: "Save and start" }));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith(expect.stringContaining(`id=${CAMPAIGN_ID}`)));
+    const urls = fetchMock.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`);
+    expect(urls).toContain("POST /api/campaigns");
+    expect(urls).toContain(`POST /api/campaigns/${CAMPAIGN_ID}/start`);
+    unmount();
+
+    push.mockClear();
+    render(<CampaignForm me={customerAdmin} />);
+    const again = await screen.findByRole("form", { name: "New campaign" });
+    await user.type(within(again).getByLabelText("Name"), "Tonight");
+    await user.selectOptions(within(again).getByLabelText("Site"), "site-1");
+    await user.click(screen.getByRole("button", { name: "Save and start" }));
+    expect(await screen.findByText(/Saved as a draft, but it did not start/)).toBeInTheDocument();
+    // Saved once: the way on is the campaign's page, not a second save.
+    expect(screen.getByRole("link", { name: "Open the campaign" })).toHaveAttribute("href", expect.stringContaining(`id=${CAMPAIGN_ID}`));
+    expect(screen.queryByRole("button", { name: "Save as draft" })).not.toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("runs a campaign again at each window when asked, which needs a recurring window", async () => {
     const user = userEvent.setup();
     const fetchMock = stubFetch({ ...inventory, "POST /api/campaigns": { status: 201, body: detail() } });
     render(<CampaignForm me={customerAdmin} />);
     const form = await screen.findByRole("form", { name: "New campaign" });
     await user.type(within(form).getByLabelText("Name"), "Nightly");
-    await user.selectOptions(within(form).getByLabelText("Every server of the site"), "site-1");
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
     await user.click(within(form).getByRole("switch", { name: "Run again at each window" }));
-    await user.click(screen.getByRole("button", { name: "Create campaign" }));
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
     expect(screen.getByText("A campaign that runs again at each window needs a weekly, monthly or yearly window.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add window" }));
-    await user.click(screen.getByRole("button", { name: "Create campaign" }));
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(call?.[1]?.body as string)).toMatchObject({ recurring: true });
   });
@@ -154,18 +198,19 @@ describe("CampaignForm", () => {
       "POST /api/campaigns": { status: 400, body: { error: "unknown time zone `Mars/Base`" } },
     });
     render(<CampaignForm me={customerAdmin} />);
-    await user.click(await screen.findByRole("button", { name: "Create campaign" }));
+    await user.click(await screen.findByRole("button", { name: "Save as draft" }));
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("The name must be 1 to 64 characters");
     expect(alert).toHaveTextContent("Choose a site or servers to update.");
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
 
     await user.type(screen.getByLabelText("Name"), "October");
+    await user.click(screen.getByRole("radio", { name: "Chosen servers" }));
     await user.click(screen.getByRole("checkbox", { name: /web-1/ }));
     await user.click(screen.getByRole("button", { name: "Add window" }));
     await user.clear(screen.getByLabelText("Time zone"));
     await user.type(screen.getByLabelText("Time zone"), "Mars/Base");
-    await user.click(screen.getByRole("button", { name: "Create campaign" }));
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("unknown time zone `Mars/Base`");
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(call?.[1]?.body as string)).toMatchObject({ server_ids: [WEB1] });
@@ -181,11 +226,11 @@ describe("CampaignForm", () => {
     render(<CampaignForm me={customerAdmin} />);
     const form = await screen.findByRole("form", { name: "New campaign" });
     await user.type(within(form).getByLabelText("Name"), "Agents 0.3.0");
-    await user.selectOptions(within(form).getByLabelText("Every server of the site"), "site-1");
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
     await user.click(await screen.findByRole("radio", { name: "The MonitorFlow agent" }));
     expect(screen.getByLabelText("Agent version")).toHaveValue("0.3.0");
     expect(screen.queryByRole("checkbox", { name: "Allow reboot" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Create campaign" }));
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(call?.[1]?.body as string)).toMatchObject({
       packages: [],
@@ -201,7 +246,7 @@ describe("CampaignForm", () => {
     render(<CampaignForm me={customerAdmin} />);
     const form = await screen.findByRole("form", { name: "New campaign" });
     await user.type(within(form).getByLabelText("Name"), "Apps");
-    await user.selectOptions(within(form).getByLabelText("Every server of the site"), "site-1");
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
     expect(screen.getByRole("switch", { name: "Operating system" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "Third-party apps" })).not.toBeChecked();
     expect(screen.queryByRole("group", { name: "App managers" })).not.toBeInTheDocument();
@@ -210,7 +255,7 @@ describe("CampaignForm", () => {
     await user.click(screen.getByRole("switch", { name: "Operating system" }));
     // Neither: the form asks for one.
     await user.click(screen.getByRole("switch", { name: "Third-party apps" }));
-    await user.click(screen.getByRole("button", { name: "Create campaign" }));
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Choose operating system updates, third-party apps or both.");
     await user.click(screen.getByRole("switch", { name: "Third-party apps" }));
     expect(screen.queryByRole("radio", { name: "Security updates only" })).not.toBeInTheDocument();
@@ -218,7 +263,7 @@ describe("CampaignForm", () => {
     const managers = screen.getByRole("group", { name: "App managers" });
     await user.click(within(managers).getByRole("checkbox", { name: "winget" }));
     await user.click(within(managers).getByRole("checkbox", { name: "Snap" }));
-    await user.click(screen.getByRole("button", { name: "Create campaign" }));
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(call?.[1]?.body as string)).toMatchObject({
       packages: [],
@@ -250,7 +295,9 @@ describe("CampaignForm", () => {
     const form = await screen.findByRole("form", { name: "Edit October updates" });
     await user.clear(within(form).getByLabelText("Name"));
     await user.type(within(form).getByLabelText("Name"), "November updates");
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    // A draft stays one until started.
+    expect(screen.getByRole("button", { name: "Save and start" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
     expect(JSON.parse(call?.[1]?.body as string)).toMatchObject({
       name: "November updates",
@@ -274,8 +321,10 @@ describe("CampaignForm", () => {
     render(<CampaignForm me={customerAdmin} initial={draftFromCampaign(source)} source={source} edit />);
     const form = await screen.findByRole("form", { name: "Edit October updates" });
     expect(screen.getByText(/A run is under way/)).toBeInTheDocument();
-    expect(within(form).getAllByText("Fixed while the campaign runs.")).toHaveLength(3);
-    expect(within(form).getByRole("group", { name: "Servers" })).toBeDisabled();
+    expect(within(form).getAllByText("Fixed while the campaign runs.")).toHaveLength(2);
+    expect(within(form).getByLabelText("Site")).toBeDisabled();
+    // A run under way is only saved: it neither starts nor becomes a draft.
+    expect(screen.queryByRole("button", { name: "Save and start" })).not.toBeInTheDocument();
     expect(within(form).getByLabelText("Allow reboot")).toBeDisabled();
     await user.clear(within(form).getByLabelText("Name"));
     await user.type(within(form).getByLabelText("Name"), "Renamed");
@@ -319,27 +368,28 @@ describe("CampaignForm", () => {
     });
     stubFetch({ ...inventory, "GET /api/servers": { status: 200, body: { servers: many, next_cursor: null } } });
     render(<CampaignForm me={customerAdmin} />);
-    const list = await screen.findByRole("list", { name: "Servers" });
-    expect(within(list).getAllByRole("checkbox")).toHaveLength(50);
-    expect(screen.getByText("1–50 of 120")).toBeInTheDocument();
+    await user.click(await screen.findByRole("radio", { name: "Chosen servers" }));
+    const list = screen.getByRole("list", { name: "Servers" });
+    expect(within(list).getAllByRole("checkbox")).toHaveLength(10);
+    expect(screen.getByText("1–10 of 120")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("51–100 of 120")).toBeInTheDocument();
-    expect(within(list).getByText("host-050")).toBeInTheDocument();
+    expect(screen.getByText("11–20 of 120")).toBeInTheDocument();
+    expect(within(list).getByText("host-010")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Search servers"), "windows 2022");
-    expect(screen.getByText("1–50 of 60")).toBeInTheDocument();
+    expect(screen.getByText("1–10 of 60")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Choose the 60 results" }));
-    expect(screen.getByRole("status")).toHaveTextContent("60 servers targeted.");
+    expect(screen.getByRole("status")).toHaveTextContent(/^60 servers · 60 Windows/);
     const chosen = screen.getByRole("group", { name: "60 servers chosen" });
     await user.click(within(chosen).getByRole("button", { name: "Remove host-001" }));
-    expect(screen.getByRole("status")).toHaveTextContent("59 servers targeted.");
+    expect(screen.getByRole("status")).toHaveTextContent(/^59 servers/);
     expect(screen.getByRole("button", { name: "Choose the 1 result" })).toBeEnabled();
 
     await user.clear(screen.getByLabelText("Search servers"));
     await user.type(screen.getByLabelText("Search servers"), "nothing-like-this");
     expect(screen.getByText("No server matches.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove all" }));
-    expect(screen.getByRole("status")).toHaveTextContent("0 servers targeted.");
+    expect(screen.getByRole("status")).toHaveTextContent(/^0 servers$/);
   });
 
   it("makes a window a card that repeats every week, month or year", async () => {
@@ -347,7 +397,7 @@ describe("CampaignForm", () => {
     const fetchMock = stubFetch({ ...inventory, "POST /api/campaigns": { status: 201, body: detail() } });
     render(<CampaignForm me={customerAdmin} />);
     await user.type(await screen.findByLabelText("Name"), "Patch Tuesday");
-    await user.selectOptions(screen.getByLabelText("Every server of the site"), "site-1");
+    await user.selectOptions(screen.getByLabelText("Site"), "site-1");
     await user.click(screen.getByRole("button", { name: "Add window" }));
     await user.click(screen.getByRole("button", { name: "Add window" }));
     const first = screen.getByRole("group", { name: "Window 1" });
@@ -375,7 +425,7 @@ describe("CampaignForm", () => {
     expect(within(third).getByText("A month without day 31 has no window.")).toBeInTheDocument();
     expect(within(third).getByText(/^Every year on December 31 22:00–04:00/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Create campaign" }));
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
     const zone = expect.any(String);
     expect(JSON.parse(call?.[1]?.body as string).windows).toEqual([
@@ -415,7 +465,7 @@ describe("CampaignForm", () => {
     render(<CampaignForm me={customerAdmin} />);
     const form = await screen.findByRole("form", { name: "New campaign" });
     await user.type(within(form).getByLabelText("Name"), "Tools");
-    await user.selectOptions(within(form).getByLabelText("Every server of the site"), "site-1");
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
     // Windows Update approvals show for OS updates.
     expect(within(form).getByRole("group", { name: "Windows Update" })).toBeInTheDocument();
     expect(within(form).getByText("None ticked: every classification but Upgrades.")).toBeInTheDocument();
@@ -423,11 +473,12 @@ describe("CampaignForm", () => {
     expect(within(form).queryByRole("group", { name: "Windows Update" })).not.toBeInTheDocument();
     expect(within(form).queryByRole("group", { name: "Updates from" })).not.toBeInTheDocument();
     // Nothing chosen yet: every system can take some software.
-    expect(screen.getByText("2 servers targeted.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("2 servers · 1 Debian · 1 Windows");
     await user.click(await within(form).findByRole("checkbox", { name: /7-Zip/ }));
-    expect(screen.getByText("1 server targeted. 1 left out: none of the software chosen is for its system.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("1 server · 1 Windows");
+    expect(screen.getByText("1 left out: none of the software chosen is for its system.")).toBeInTheDocument();
     await user.click(within(form).getByRole("radio", { name: "Remove" }));
-    await user.click(screen.getByRole("button", { name: "Create campaign" }));
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(call?.[1]?.body as string)).toMatchObject({
       server_ids: [],

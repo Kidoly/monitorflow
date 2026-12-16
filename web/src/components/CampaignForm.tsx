@@ -8,12 +8,15 @@ import { type PlainKey, t } from "@/i18n";
 import {
   ApiError,
   type CampaignDetail,
+  type CampaignRequest,
+  type CampaignSoftware,
   type Customer,
   type Me,
   type Server,
   type ServerUpgrade,
   type Site,
   type SoftwareEntry,
+  type UpdateSpec,
   api,
   describeError,
   isAbortError,
@@ -28,6 +31,7 @@ import {
   campaignTargets,
   classificationName,
   copyName,
+  describeUpdate,
   draftFromCampaign,
   editMode,
   includesApps,
@@ -42,23 +46,27 @@ import {
   validateCampaign,
   MAJOR_UPGRADES,
   MAX_PARALLEL,
+  majorConfirmText,
   releaseLabel,
   runsRelease,
+  shortWindow,
   softwareFamilies,
 } from "@/lib/campaigns";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, formatOs } from "@/lib/format";
 import { administersCustomer, multiCustomer, multiSite, useMe } from "@/lib/me";
 import { CAMPAIGNS_PATH, SOFTWARE_CATALOG_PATH, campaignHref } from "@/lib/routes";
 import { UUID } from "@/lib/uuid";
 import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
+import admin from "./AdminPages.module.css";
 import { CampaignServerPicker } from "./CampaignServerPicker";
 import { MajorUpgradeChecks } from "./MajorUpgrade";
 import { CampaignWindowCard } from "./CampaignWindowCard";
 import own from "./Campaigns.module.css";
 import { Breadcrumb } from "./ui/Breadcrumb";
 import { Button, ButtonLink, fieldClass } from "./ui/Button";
+import { InlineConfirm } from "./ui/InlineConfirm";
 import { Banner, EmptyState, LoadingBlock, NoPermission, NotFound, PageHeader } from "./ui/PageState";
 
 /** Command validity choices; the API takes 60 s to 7 days. */
@@ -166,6 +174,8 @@ export function CampaignForm({
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Saved, but the start that followed was refused.
+  const [startFailed, setStartFailed] = useState<{ id: string; error: string } | null>(null);
   // The software catalogue of the customer, read once a software campaign is chosen (ADR-0188).
   const [catalog, setCatalog] = useState<{ customerId: string; software: SoftwareEntry[] } | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -276,19 +286,38 @@ export function CampaignForm({
   const frozen = source?.waves.flatMap((w) => w.servers.map((s) => s.server_id)) ?? [];
   const errors = validateCampaign(request, locked ? frozen : targets.map((t) => t.id));
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  // A new campaign, a draft or a finished one is saved as a draft, then started if asked;
+  // one scheduled, paused or running keeps its state and is only saved.
+  const draftable = !edit || !source || source.state === "draft" || mode === "next";
+
+  async function save(start: boolean) {
     setSubmitted(true);
     setError(null);
     if (errors.length > 0) return;
     setBusy(true);
+    let saved: CampaignDetail;
     try {
-      const saved = edit && source ? await api.updateCampaign(source.id, request) : await api.createCampaign(request);
-      router.push(campaignHref(saved.id));
+      saved = edit && source ? await api.updateCampaign(source.id, request) : await api.createCampaign(request);
     } catch (e) {
       setError(t(edit ? "campaigns.form.saveFailed" : "campaigns.form.createFailed", { error: describeError(e) }));
       setBusy(false);
+      return;
     }
+    if (start) {
+      try {
+        await api.campaignAction(saved.id, "start");
+      } catch (e) {
+        // Saved already: never save it twice; its page can start it.
+        setStartFailed({ id: saved.id, error: describeError(e) });
+        return;
+      }
+    }
+    router.push(campaignHref(saved.id));
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void save(false);
   }
 
   const title = edit && source ? t("campaigns.form.editTitle", { name: source.name }) : t("campaigns.newCampaign");
@@ -301,6 +330,24 @@ export function CampaignForm({
     : source
       ? t("campaigns.form.copyMeta", { name: source.name })
       : t("campaigns.form.meta");
+  const siteName = sites.find((s) => s.id === draft.siteId)?.name ?? null;
+  const plan = targets.length > 0 ? planWaves(targets.map((s) => s.id), toRequest(draft).waves) : null;
+  const batches = plan && "waves" in plan ? plan.waves.length : 1;
+  const saveStart = major ? (
+    <InlineConfirm
+      trigger={t("campaigns.form.saveStart")}
+      triggerVariant="k"
+      title={majorConfirmText(request.major_upgrade!, targets.length)}
+      consequence={t("campaigns.major.confirmNote")}
+      confirmLabel={t("campaigns.form.saveStart")}
+      confirmVariant="k"
+      onConfirm={() => save(true)}
+    />
+  ) : (
+    <Button variant="k" disabled={busy} onClick={() => void save(true)}>
+      {t("campaigns.form.saveStart")}
+    </Button>
+  );
 
   return (
     <div className={own.page}>
@@ -310,43 +357,426 @@ export function CampaignForm({
           ...(source ? [{ label: source.name, href: campaignHref(source.id) }] : []),
         ]}
       />
-      <PageHeader detail title={title} meta={meta} />
-      <form className={own.form} onSubmit={submit} aria-label={title} noValidate>
-        <div className={own.grid}>
-          {multiCustomer(me) && (
-            <label className={own.fld}>
-              {t("campaigns.fact.customer")}
-              <select
-                className={fieldClass}
-                value={draft.customerId}
-                disabled={locked}
-                onChange={(e) => set({ customerId: e.target.value, siteId: "", serverIds: [], waves: [], softwareIds: [] })}
-              >
-                {inventory.customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className={own.fld}>
-            {t("campaigns.form.name")}
-            <input
-              className={fieldClass}
-              value={draft.name}
-              onChange={(e) => set({ name: e.target.value })}
-              maxLength={64}
-              required
-            />
-          </label>
+      <PageHeader detail title={title} />
+      <Banner tone="info">{meta}</Banner>
+      <form className={own.formLayout} onSubmit={submit} aria-label={title} noValidate>
+        <div className={own.steps}>
+          <Step number={1} title={t("campaigns.step.target")}>
+            <div className={admin.formGrid}>
+              <label className={admin.field}>
+                {t("campaigns.form.name")}
+                <input
+                  className={fieldClass}
+                  value={draft.name}
+                  onChange={(e) => set({ name: e.target.value })}
+                  maxLength={64}
+                  required
+                />
+              </label>
+              {multiCustomer(me) && (
+                <label className={admin.field}>
+                  {t("campaigns.fact.customer")}
+                  <select
+                    className={fieldClass}
+                    value={draft.customerId}
+                    disabled={locked}
+                    onChange={(e) => set({ customerId: e.target.value, siteId: "", serverIds: [], waves: [], softwareIds: [] })}
+                  >
+                    {inventory.customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            <Locked locked={locked}>
+              <TargetChoice
+                draft={draft}
+                set={set}
+                sites={sites}
+                servers={servers}
+                targets={targets}
+                unavailable={(s) =>
+                  noPackages(s)
+                    ? major
+                      ? t("campaigns.major.notOnRelease", { release: releaseLabel(draft.majorFrom) })
+                      : t(softwareUpdate ? "campaigns.form.notWindows" : "campaigns.form.noPackages")
+                    : null
+                }
+                showSite={multiSite(me)}
+                leftOut={
+                  leftOut > 0
+                    ? t(
+                        softwareUpdate
+                          ? "campaigns.form.leftOutSoftware"
+                          : appsOnly
+                            ? "campaigns.form.leftOutApps"
+                            : "campaigns.form.leftOut",
+                        { count: leftOut },
+                      )
+                    : null
+                }
+              />
+              <BatchChoice draft={draft} set={set} targets={targets} />
+            </Locked>
+          </Step>
+
+          <Step number={2} title={t("campaigns.step.what")}>
+            <Locked locked={locked}>
+              {!wholeSystem && !softwareUpdate && (
+                <div className={own.row} role="group" aria-label={t("campaigns.form.sources")}>
+                  <Switch
+                    checked={includesOs(draft.sources)}
+                    onChange={(checked) => {
+                      const sources = updateSources(checked, includesApps(draft.sources));
+                      // Security updates and package lists are the OS's.
+                      set({ sources, ...(!includesOs(sources) && { update: "all" as const }) });
+                    }}
+                    label={t("campaigns.form.sources.os")}
+                  />
+                  <Switch
+                    checked={includesApps(draft.sources)}
+                    onChange={(checked) => set({ sources: updateSources(includesOs(draft.sources), checked) })}
+                    label={t("campaigns.form.sources.apps")}
+                  />
+                </div>
+              )}
+              {!wholeSystem && !softwareUpdate && includesApps(draft.sources) && (
+                <>
+                  <div className={own.row} role="group" aria-label={t("campaigns.form.managers")}>
+                    {THIRD_PARTY_MANAGERS.map((manager) => (
+                      <label key={manager} className={own.inline}>
+                        <input
+                          type="checkbox"
+                          checked={draft.managers.includes(manager)}
+                          onChange={(e) =>
+                            set({
+                              managers: e.target.checked
+                                ? THIRD_PARTY_MANAGERS.filter((m) => m === manager || draft.managers.includes(m))
+                                : draft.managers.filter((m) => m !== manager),
+                            })
+                          }
+                        />
+                        {MANAGER_NAMES[manager]}
+                      </label>
+                    ))}
+                  </div>
+                  <p className={own.note}>
+                    {t("campaigns.form.appsNote")} {draft.sources === "apps" && t("campaigns.form.appsOnlyNote")}
+                  </p>
+                </>
+              )}
+              <SegmentedControl
+                label={t("campaigns.form.updateKind")}
+                options={UPDATE_KINDS.filter(([kind]) => kind !== "agent" || agentVersions.length > 0)
+                  .filter(
+                    ([kind]) =>
+                      includesOs(draft.sources) || kind === "all" || kind === "agent" || kind === "major" || kind === "software",
+                  )
+                  .map(([value, label]) => ({ value, label: t(label) }))}
+                value={draft.update}
+                onChange={(update) =>
+                  // A major upgrade is of the OS; back from software, OS updates as by default.
+                  set({
+                    update,
+                    ...((update === "major" || (draft.update === "software" && update !== "software")) && {
+                      sources: "os" as const,
+                    }),
+                  })
+                }
+              />
+              {major && <MajorFields draft={draft} targets={targets} onChange={set} />}
+              {softwareUpdate && (
+                <SoftwareChoice
+                  draft={draft}
+                  set={set}
+                  catalog={catalog?.customerId === draft.customerId ? catalog.software : null}
+                  error={catalogError}
+                  source={source}
+                />
+              )}
+              {draft.update === "agent" && (
+                <label className={own.fld}>
+                  {t("campaigns.form.agentVersion")}
+                  <select className={fieldClass} value={draft.agentVersion} onChange={(e) => set({ agentVersion: e.target.value })}>
+                    {agentVersions.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {draft.update === "packages" && (
+                <label className={own.fld}>
+                  {t("campaigns.form.packageList")}
+                  <textarea
+                    className={own.textarea}
+                    value={draft.packages}
+                    onChange={(e) => set({ packages: e.target.value })}
+                    rows={2}
+                    placeholder={t("campaigns.form.packagePlaceholder")}
+                  />
+                </label>
+              )}
+              {wingetApps && (
+                <label className={own.fld}>
+                  {t("campaigns.form.appHold")}
+                  <textarea
+                    className={own.textarea}
+                    value={draft.appHold}
+                    onChange={(e) => set({ appHold: e.target.value })}
+                    rows={1}
+                    placeholder={t("campaigns.form.appHoldPlaceholder")}
+                    spellCheck={false}
+                  />
+                </label>
+              )}
+              {osUpdate && <WindowsApprovals draft={draft} set={set} />}
+              <div className={own.row}>
+                {!wholeSystem && (
+                  <Switch
+                    rowClassName={own.inline}
+                    checked={draft.allowReboot}
+                    onChange={(allowReboot) => set({ allowReboot })}
+                    label={t("campaigns.form.reboot")}
+                  />
+                )}
+                <label className={own.fld}>
+                  {t("campaigns.form.ttl")}
+                  <select className={fieldClass} value={draft.ttl} onChange={(e) => set({ ttl: Number(e.target.value) })}>
+                    {[...new Set([...TTLS, draft.ttl])].sort((a, b) => a - b).map((seconds) => (
+                      <option key={seconds} value={seconds}>
+                        {formatDuration(seconds)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <p className={own.note}>{t("campaigns.form.ttlNote")}</p>
+            </Locked>
+          </Step>
+
+          <Step number={3} title={t("campaigns.step.when")}>
+            {draft.windows.length === 0 && <p className={own.note}>{t("campaigns.form.noWindow")}</p>}
+            {draft.windows.map((window, i) => (
+              <CampaignWindowCard
+                key={i}
+                index={i}
+                window={window}
+                onChange={(w) => set({ windows: replace(draft.windows, i, w) })}
+                onRemove={() => set({ windows: draft.windows.filter((_, j) => j !== i) })}
+              />
+            ))}
+            <div className={own.row}>
+              <Button onClick={() => set({ windows: [...draft.windows, newWindow("weekly")] })}>
+                {t("campaigns.form.addWindow")}
+              </Button>
+            </div>
+            {!major && (
+              <>
+                <Switch
+                  rowClassName={own.inline}
+                  checked={draft.recurring}
+                  onChange={(recurring) => set({ recurring })}
+                  label={t("campaigns.form.recurring")}
+                />
+                <p className={own.note}>{t("campaigns.form.recurringNote")}</p>
+              </>
+            )}
+          </Step>
+
+          <Step number={4} title={t("campaigns.step.safety")}>
+            <div className={admin.formGrid}>
+              <label className={admin.field}>
+                {t("campaigns.form.stopWhen")}
+                <input
+                  className={fieldClass}
+                  type="number"
+                  min={0}
+                  value={draft.thresholdValue}
+                  onChange={(e) => set({ thresholdValue: e.target.value })}
+                />
+              </label>
+              <label className={admin.field}>
+                {t("campaigns.form.unit")}
+                <select
+                  className={fieldClass}
+                  value={draft.thresholdUnit}
+                  onChange={(e) => set({ thresholdUnit: e.target.value as CampaignDraft["thresholdUnit"] })}
+                >
+                  <option value="count">{t("campaigns.form.unitCount")}</option>
+                  <option value="percent">{t("campaigns.form.unitPercent")}</option>
+                </select>
+              </label>
+            </div>
+          </Step>
         </div>
 
-        <Fieldset legend={t("campaigns.form.servers")} locked={locked}>
-          <label className={own.fld}>
-            {t("campaigns.form.site")}
+        <aside className={own.aside} aria-labelledby="campaign-summary">
+          <h2 id="campaign-summary" className={own.panelTitle}>
+            {t("campaigns.summary.title")}
+          </h2>
+          <dl className={own.summary}>
+            <div>
+              <dt>{t("campaigns.summary.target")}</dt>
+              <dd>
+                {targets.length === 0
+                  ? t("campaigns.summary.noTarget")
+                  : t(siteName ? "campaigns.summary.targetSite" : "campaigns.summary.targetServers", {
+                      count: targets.length,
+                      site: siteName ?? "",
+                      batches: t("campaigns.summary.batches", { count: batches }),
+                    })}
+              </dd>
+            </div>
+            <div>
+              <dt>{t("campaigns.summary.installs")}</dt>
+              <dd>{installsText(request, draft, catalog?.software ?? [], source)}</dd>
+            </div>
+            <div>
+              <dt>{t("campaigns.summary.when")}</dt>
+              <dd>{t(request.recurring ? "campaigns.summary.recurring" : "campaigns.summary.once")}</dd>
+              <dd>{request.windows.length === 0 ? t("campaigns.summary.anyTime") : request.windows.map(shortWindow).join(" ; ")}</dd>
+            </div>
+            <div>
+              <dt>{t("campaigns.summary.stops")}</dt>
+              <dd>{stopText(request)}</dd>
+            </div>
+          </dl>
+          {submitted && errors.length > 0 && (
+            <Banner tone="bad">
+              <strong>{t("campaigns.form.fixFirst")}</strong>
+              <ul className={own.errors}>
+                {errors.map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+              </ul>
+            </Banner>
+          )}
+          {error && <Banner tone="bad">{error}</Banner>}
+          {startFailed ? (
+            <>
+              <Banner tone="bad">{t("campaigns.form.startFailed", { error: startFailed.error })}</Banner>
+              <ButtonLink variant="k" href={campaignHref(startFailed.id)}>
+                {t("campaigns.form.openCampaign")}
+              </ButtonLink>
+            </>
+          ) : (
+            <div className={own.asideButtons}>
+              {draftable ? (
+                <>
+                  {saveStart}
+                  <Button type="submit" disabled={busy}>
+                    {t("campaigns.form.saveDraft")}
+                  </Button>
+                </>
+              ) : (
+                <Button variant="k" type="submit" disabled={busy}>
+                  {t("campaigns.form.save")}
+                </Button>
+              )}
+              <ButtonLink variant="ghost" href={source ? campaignHref(source.id) : CAMPAIGNS_PATH}>
+                {t("campaigns.form.cancel")}
+              </ButtonLink>
+            </div>
+          )}
+        </aside>
+      </form>
+    </div>
+  );
+}
+
+/** A numbered step of the form: its number and title, then its fields. */
+function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
+  const id = `campaign-step-${number}`;
+  return (
+    <section className={own.step} aria-labelledby={id}>
+      <h2 id={id} className={own.stepTitle}>
+        <span className={own.stepNumber} aria-hidden="true">
+          {number}
+        </span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+/** Fields fixed while a run is under way (ADR-0173): disabled, with why. */
+function Locked({ locked, children }: { locked: boolean; children: ReactNode }) {
+  return (
+    <fieldset className={own.lockable} disabled={locked}>
+      {locked && <p className={own.note}>{t("campaigns.form.locked")}</p>}
+      {children}
+    </fieldset>
+  );
+}
+
+/**
+ * The servers targeted: a whole site, with servers of other sites if wanted, or chosen
+ * servers; how many by system, and their list on request.
+ */
+function TargetChoice({
+  draft,
+  set,
+  sites,
+  servers,
+  targets,
+  unavailable,
+  showSite,
+  leftOut,
+}: {
+  draft: CampaignDraft;
+  set: (patch: Partial<CampaignDraft>) => void;
+  sites: Site[];
+  servers: Server[];
+  targets: Server[];
+  unavailable: (server: Server) => string | null;
+  showSite: boolean;
+  leftOut: string | null;
+}) {
+  const [bySite, setBySite] = useState(draft.siteId !== "" || draft.serverIds.length === 0);
+  const [others, setOthers] = useState(draft.siteId !== "" && draft.serverIds.length > 0);
+  const [list, setList] = useState(false);
+  const families = new Map<string, number>();
+  for (const s of targets) {
+    const name = formatOs(s.os_family, null);
+    families.set(name, (families.get(name) ?? 0) + 1);
+  }
+  const picker = (
+    <CampaignServerPicker
+      servers={servers}
+      siteId={bySite ? draft.siteId : ""}
+      selected={draft.serverIds}
+      onChange={(serverIds) => set({ serverIds })}
+      unavailable={unavailable}
+      showSite={showSite}
+    />
+  );
+  return (
+    <>
+      <SegmentedControl
+        label={t("campaigns.form.targetMode")}
+        options={[
+          { value: "site" as const, label: t("campaigns.form.wholeSite") },
+          { value: "servers" as const, label: t("campaigns.form.chosenServers") },
+        ]}
+        value={bySite ? "site" : "servers"}
+        onChange={(mode) => {
+          setBySite(mode === "site");
+          if (mode === "servers") set({ siteId: "" });
+          else if (!draft.siteId && sites[0]) set({ siteId: sites[0].id });
+        }}
+      />
+      {bySite && (
+        <div className={admin.formGrid}>
+          <label className={admin.field}>
+            {t("campaigns.form.siteLabel")}
             <select className={fieldClass} value={draft.siteId} onChange={(e) => set({ siteId: e.target.value })}>
-              <option value="">{t("campaigns.form.noSiteOption")}</option>
+              {!draft.siteId && <option value="">{t("campaigns.form.chooseSite")}</option>}
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -354,268 +784,112 @@ export function CampaignForm({
               ))}
             </select>
           </label>
-          <p className={own.note}>{t("campaigns.form.alsoServers")}</p>
-          <CampaignServerPicker
-            servers={servers}
-            siteId={draft.siteId}
-            selected={draft.serverIds}
-            onChange={(serverIds) => set({ serverIds })}
-            unavailable={(s) =>
-              noPackages(s)
-                ? major
-                  ? t("campaigns.major.notOnRelease", { release: releaseLabel(draft.majorFrom) })
-                  : t(softwareUpdate ? "campaigns.form.notWindows" : "campaigns.form.noPackages")
-                : null
-            }
-            showSite={multiSite(me)}
-          />
-          <p className={own.note} role="status">
-            {t("campaigns.form.targeted", { count: targets.length })}
-            {leftOut > 0 &&
-              ` ${t(
-                softwareUpdate
-                  ? "campaigns.form.leftOutSoftware"
-                  : appsOnly
-                    ? "campaigns.form.leftOutApps"
-                    : "campaigns.form.leftOut",
-                { count: leftOut },
-              )}`}
-          </p>
-        </Fieldset>
-
-        <Fieldset legend={t("campaigns.form.batches")} locked={locked}>
-          {draft.waves.map((wave, i) => (
-            <WaveRow
-              key={i}
-              index={i}
-              wave={wave}
-              targets={targets}
-              onChange={(w) => set({ waves: replace(draft.waves, i, w) })}
-              onRemove={() => set({ waves: draft.waves.filter((_, j) => j !== i) })}
-            />
-          ))}
-          <div className={own.row}>
-            <Button onClick={() => set({ waves: [...draft.waves, { kind: "size", value: "1", servers: [] }] })}>
-              {t("campaigns.form.addBatch")}
+        </div>
+      )}
+      {!bySite && picker}
+      <p className={own.targetLine} role="status">
+        <strong>{t("campaigns.servers", { count: targets.length })}</strong>
+        {[...families].map(([name, count]) => ` · ${count} ${name}`).join("")}
+        {targets.length > 0 && (
+          <Button variant="ghost" size="small" aria-expanded={list} onClick={() => setList(!list)}>
+            {list ? t("campaigns.form.hideList") : t("campaigns.form.seeList")}
+          </Button>
+        )}
+      </p>
+      {list && <p className={own.note}>{targets.map((s) => s.hostname).join(", ")}</p>}
+      {leftOut && <p className={own.note}>{leftOut}</p>}
+      {bySite &&
+        (others ? (
+          <>
+            <p className={own.note}>{t("campaigns.form.alsoServers")}</p>
+            {picker}
+          </>
+        ) : (
+          <div>
+            <Button variant="ghost" size="small" onClick={() => setOthers(true)}>
+              {t("campaigns.form.addOthers")}
             </Button>
+          </div>
+        ))}
+    </>
+  );
+}
+
+/** One batch for every server, until split; then each batch and how the servers fall into them. */
+function BatchChoice({
+  draft,
+  set,
+  targets,
+}: {
+  draft: CampaignDraft;
+  set: (patch: Partial<CampaignDraft>) => void;
+  targets: Server[];
+}) {
+  const split = () => set({ waves: [...draft.waves, { kind: "size", value: "1", servers: [] }] });
+  return (
+    <div className={own.batches}>
+      <div className={own.batchesHead}>
+        <div>
+          <strong>{t("campaigns.form.batches")}</strong>
+          {draft.waves.length === 0 && targets.length > 0 && (
+            <p className={own.note}>{t("campaigns.form.oneBatch", { count: targets.length })}</p>
+          )}
+        </div>
+        {draft.waves.length === 0 && <Button onClick={split}>{t("campaigns.form.split")}</Button>}
+      </div>
+      {draft.waves.map((wave, i) => (
+        <WaveRow
+          key={i}
+          index={i}
+          wave={wave}
+          targets={targets}
+          onChange={(w) => set({ waves: replace(draft.waves, i, w) })}
+          onRemove={() => set({ waves: draft.waves.filter((_, j) => j !== i) })}
+        />
+      ))}
+      {draft.waves.length > 0 && (
+        <>
+          <div>
+            <Button onClick={split}>{t("campaigns.form.addBatch")}</Button>
           </div>
           <WavePlan draft={draft} targets={targets} />
-        </Fieldset>
-
-        <Fieldset legend={t("campaigns.form.update")} locked={locked}>
-          {!wholeSystem && !softwareUpdate && (
-            <div className={own.row} role="group" aria-label={t("campaigns.form.sources")}>
-              <Switch
-                checked={includesOs(draft.sources)}
-                onChange={(checked) => {
-                  const sources = updateSources(checked, includesApps(draft.sources));
-                  // Security updates and package lists are the OS's.
-                  set({ sources, ...(!includesOs(sources) && { update: "all" as const }) });
-                }}
-                label={t("campaigns.form.sources.os")}
-              />
-              <Switch
-                checked={includesApps(draft.sources)}
-                onChange={(checked) => set({ sources: updateSources(includesOs(draft.sources), checked) })}
-                label={t("campaigns.form.sources.apps")}
-              />
-            </div>
-          )}
-          {!wholeSystem && !softwareUpdate && includesApps(draft.sources) && (
-            <>
-              <div className={own.row} role="group" aria-label={t("campaigns.form.managers")}>
-                {THIRD_PARTY_MANAGERS.map((manager) => (
-                  <label key={manager} className={own.inline}>
-                    <input
-                      type="checkbox"
-                      checked={draft.managers.includes(manager)}
-                      onChange={(e) =>
-                        set({
-                          managers: e.target.checked
-                            ? THIRD_PARTY_MANAGERS.filter((m) => m === manager || draft.managers.includes(m))
-                            : draft.managers.filter((m) => m !== manager),
-                        })
-                      }
-                    />
-                    {MANAGER_NAMES[manager]}
-                  </label>
-                ))}
-              </div>
-              <p className={own.note}>
-                {t("campaigns.form.appsNote")} {draft.sources === "apps" && t("campaigns.form.appsOnlyNote")}
-              </p>
-            </>
-          )}
-          <SegmentedControl
-            label={t("campaigns.form.updateKind")}
-            options={UPDATE_KINDS.filter(([kind]) => kind !== "agent" || agentVersions.length > 0)
-              .filter(
-                ([kind]) =>
-                  includesOs(draft.sources) || kind === "all" || kind === "agent" || kind === "major" || kind === "software",
-              )
-              .map(([value, label]) => ({ value, label: t(label) }))}
-            value={draft.update}
-            onChange={(update) =>
-              // A major upgrade is of the OS; back from software, OS updates as by default.
-              set({
-                update,
-                ...((update === "major" || (draft.update === "software" && update !== "software")) && {
-                  sources: "os" as const,
-                }),
-              })
-            }
-          />
-          {major && (
-            <MajorFields
-              draft={draft}
-              targets={targets}
-              onChange={set}
-            />
-          )}
-          {softwareUpdate && (
-            <SoftwareChoice
-              draft={draft}
-              set={set}
-              catalog={catalog?.customerId === draft.customerId ? catalog.software : null}
-              error={catalogError}
-              source={source}
-            />
-          )}
-          {draft.update === "agent" && (
-            <label className={own.fld}>
-              {t("campaigns.form.agentVersion")}
-              <select className={fieldClass} value={draft.agentVersion} onChange={(e) => set({ agentVersion: e.target.value })}>
-                {agentVersions.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {draft.update === "packages" && (
-            <label className={own.fld}>
-              {t("campaigns.form.packageList")}
-              <textarea
-                className={own.textarea}
-                value={draft.packages}
-                onChange={(e) => set({ packages: e.target.value })}
-                rows={2}
-                placeholder={t("campaigns.form.packagePlaceholder")}
-              />
-            </label>
-          )}
-          {wingetApps && (
-            <label className={own.fld}>
-              {t("campaigns.form.appHold")}
-              <textarea
-                className={own.textarea}
-                value={draft.appHold}
-                onChange={(e) => set({ appHold: e.target.value })}
-                rows={1}
-                placeholder={t("campaigns.form.appHoldPlaceholder")}
-                spellCheck={false}
-              />
-            </label>
-          )}
-          {osUpdate && <WindowsApprovals draft={draft} set={set} />}
-          <div className={own.row}>
-            {!wholeSystem && (
-              <Switch
-                rowClassName={own.inline}
-                checked={draft.allowReboot}
-                onChange={(allowReboot) => set({ allowReboot })}
-                label={t("campaigns.form.reboot")}
-              />
-            )}
-            <label className={own.fld}>
-              {t("campaigns.form.ttl")}
-              <select className={fieldClass} value={draft.ttl} onChange={(e) => set({ ttl: Number(e.target.value) })}>
-                {[...new Set([...TTLS, draft.ttl])].sort((a, b) => a - b).map((seconds) => (
-                  <option key={seconds} value={seconds}>
-                    {formatDuration(seconds)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <p className={own.note}>{t("campaigns.form.ttlNote")}</p>
-        </Fieldset>
-
-        <Fieldset legend={t("campaigns.form.windows")}>
-          {draft.windows.length === 0 && <p className={own.note}>{t("campaigns.form.noWindow")}</p>}
-          {draft.windows.map((window, i) => (
-            <CampaignWindowCard
-              key={i}
-              index={i}
-              window={window}
-              onChange={(w) => set({ windows: replace(draft.windows, i, w) })}
-              onRemove={() => set({ windows: draft.windows.filter((_, j) => j !== i) })}
-            />
-          ))}
-          <div className={own.row}>
-            <Button onClick={() => set({ windows: [...draft.windows, newWindow("weekly")] })}>
-              {t("campaigns.form.addWindow")}
-            </Button>
-          </div>
-          {!major && (
-            <>
-              <Switch
-                rowClassName={own.inline}
-                checked={draft.recurring}
-                onChange={(recurring) => set({ recurring })}
-                label={t("campaigns.form.recurring")}
-              />
-              <p className={own.note}>{t("campaigns.form.recurringNote")}</p>
-            </>
-          )}
-        </Fieldset>
-
-        <Fieldset legend={t("campaigns.form.threshold")}>
-          <div className={own.row}>
-            <label className={own.fld}>
-              {t("campaigns.form.stopWhen")}
-              <input
-                className={fieldClass}
-                type="number"
-                min={0}
-                value={draft.thresholdValue}
-                onChange={(e) => set({ thresholdValue: e.target.value })}
-              />
-            </label>
-            <label className={own.fld}>
-              {t("campaigns.form.unit")}
-              <select
-                className={fieldClass}
-                value={draft.thresholdUnit}
-                onChange={(e) => set({ thresholdUnit: e.target.value as CampaignDraft["thresholdUnit"] })}
-              >
-                <option value="count">{t("campaigns.form.unitCount")}</option>
-                <option value="percent">{t("campaigns.form.unitPercent")}</option>
-              </select>
-            </label>
-          </div>
-        </Fieldset>
-
-        {submitted && errors.length > 0 && (
-          <Banner tone="bad">
-            <strong>{t("campaigns.form.fixFirst")}</strong>
-            <ul className={own.errors}>
-              {errors.map((e) => (
-                <li key={e}>{e}</li>
-              ))}
-            </ul>
-          </Banner>
-        )}
-        {error && <Banner tone="bad">{error}</Banner>}
-        <div className={own.row}>
-          <Button variant="k" type="submit" disabled={busy}>
-            {edit ? t("campaigns.form.save") : t("campaigns.form.create")}
-          </Button>
-        </div>
-      </form>
+        </>
+      )}
     </div>
   );
+}
+
+/** "Every security update, reboot allowed": what the request installs, as the campaign page will say it. */
+function installsText(
+  request: CampaignRequest,
+  draft: CampaignDraft,
+  catalog: SoftwareEntry[],
+  source: CampaignDetail | undefined,
+): string {
+  const software: CampaignSoftware | null = request.software
+    ? {
+        action: request.software.action,
+        packages: request.software.catalog_ids.map((id) => {
+          const entry = catalog.find((e) => e.id === id);
+          const kept = source?.software?.packages.find((p) => p.catalog_id === id);
+          return { catalog_id: id, name: entry?.name ?? kept?.name ?? id, manager: entry?.manager ?? "winget", id: "", source: "" };
+        }),
+      }
+    : null;
+  const spec: UpdateSpec = {
+    packages: request.packages,
+    security_only: request.security_only,
+    allow_reboot: request.allow_reboot,
+    ...(request.include_os === false && { include_os: false }),
+    ...(request.third_party && { third_party: request.third_party }),
+  };
+  return describeUpdate(spec, draft.update === "agent" ? (request.agent_version ?? null) : null, request.major_upgrade ?? null, software);
+}
+
+/** When the request stops a batch: "At the first failed server". */
+function stopText({ failure_threshold: { value, unit } }: CampaignRequest): string {
+  if (unit === "percent") return t("campaigns.summary.stopPercent", { value });
+  return value === 0 ? t("campaigns.summary.stopFirst") : t("campaigns.summary.stopCount", { count: value });
 }
 
 /** Install or remove, and which entries of the customer's software catalogue (ADR-0188). */
@@ -824,19 +1098,6 @@ function WavePlan({ draft, targets }: { draft: CampaignDraft; targets: Server[] 
   if ("error" in plan) return <p className={own.note}>{t("campaigns.form.cannotPlan", { error: plan.error })}</p>;
   const sizes = plan.waves.map((w, i) => t("campaigns.form.planBatch", { number: i + 1, count: w.length })).join(", ");
   return <p className={own.note}>{t("campaigns.form.plan", { sizes })}</p>;
-}
-
-/** A group of fields; `locked` disables them all and says why. */
-function Fieldset({ legend, locked = false, children }: { legend: string; locked?: boolean; children: ReactNode }) {
-  return (
-    <fieldset className={own.fieldset} disabled={locked}>
-      <legend>{legend}</legend>
-      <div className={own.fields}>
-        {locked && <p className={own.note}>{t("campaigns.form.locked")}</p>}
-        {children}
-      </div>
-    </fieldset>
-  );
 }
 
 function replace<T>(list: T[], index: number, item: T): T[] {
