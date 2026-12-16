@@ -3,7 +3,9 @@
 //! configuration file. The Linux installer's `MF_REMOTE_TERMINAL` and the
 //! MSI's `REMOTE_TERMINAL` run it. `remote-access desktop on|off` does the
 //! same for remote desktops on Windows, `[remote] desktop`, which the
-//! MSI's `REMOTE_DESKTOP` runs.
+//! MSI's `REMOTE_DESKTOP` runs, and `remote-access files on|off` for the
+//! Files tab (ADR-0198), `[remote] files`, which the installer's
+//! `MF_REMOTE_FILES` and the MSI's `REMOTE_FILES` run.
 //!
 //! The file belongs to root (Linux) or to administrators (Windows), so
 //! only they can run it: the agent's user cannot, and neither can the
@@ -34,6 +36,11 @@ pub fn set_desktop(path: &Path, on: bool) -> Result<(Outcome, AgentConfig), Remo
     write_key(path, "remote", "desktop", Some(toml_edit::value(on)))
 }
 
+/// Sets `remote.files` to `on` in the configuration file at `path`.
+pub fn set_files(path: &Path, on: bool) -> Result<(Outcome, AgentConfig), RemoteAccessError> {
+    write_key(path, "remote", "files", Some(toml_edit::value(on)))
+}
+
 /// Sets `remote.terminal_user` to `user` in the configuration file at
 /// `path`, or removes it with `None`: terminals then run as the agent's
 /// user. The configuration's checks refuse a name that is not a plain
@@ -55,6 +62,22 @@ mod tests {
 
     fn load(text: &str) -> AgentConfig {
         config::parse_with_env(text, Path::new("agent.toml"), &Env::new()).unwrap()
+    }
+
+    #[test]
+    fn allows_files_apart_from_terminals() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent.toml");
+        std::fs::write(&path, WRITTEN).unwrap();
+        let (outcome, config) = set_files(&path, true).unwrap();
+        assert_eq!(outcome, Outcome::Changed);
+        assert!(config.remote.files && !config.remote.terminal);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with(WRITTEN), "{text}");
+        assert!(text.contains("[remote]\nfiles = true"), "{text}");
+        assert_eq!(set_files(&path, true).unwrap().0, Outcome::Unchanged);
+        let (_, config) = set_files(&path, false).unwrap();
+        assert!(!config.remote.files);
     }
 
     #[test]

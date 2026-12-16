@@ -536,6 +536,10 @@ pub struct AgentRemoteConfig {
     /// host's own RDP service on 127.0.0.1:3389, and nothing else, to the
     /// web interface. Off unless enabled here.
     pub desktop: bool,
+    /// Opens files sessions: the server's Files tab browses, sends,
+    /// downloads, renames, moves and deletes files as the account
+    /// terminals run as (ADR-0198). Off unless enabled here.
+    pub files: bool,
 }
 
 /// A local account name the remote terminal may run as: letters, digits

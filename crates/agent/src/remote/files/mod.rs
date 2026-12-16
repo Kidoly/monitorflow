@@ -8,6 +8,8 @@
 //! requests on its stdin and seals what it answers on its stdout
 //! ([`pipe`]); a session's end kills it with whatever it was doing.
 
+#[cfg(unix)]
+pub mod helper;
 pub mod ops;
 pub mod pipe;
 #[cfg(test)]

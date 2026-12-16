@@ -42,6 +42,7 @@ One command serves every server of a site, for 30 days by default[^0073]. Each s
 | `MF_MAJOR_UPGRADES_FROM_WEB=1` | Allow major upgrades of the distribution from the web interface (`packages.major_upgrades` in `agent.toml`): Debian, Ubuntu LTS, RHEL, Rocky Linux and AlmaLinux ([below](#major-upgrades)). Works on an installed agent too; `MF_MAJOR_UPGRADES_FROM_WEB=0` takes it back. "Allow major upgrades from the web interface" on the Add servers page, off by default, adds it to the command[^0182] |
 | `MF_SOFTWARE_FROM_WEB=1` | Let administrators install and remove software of the catalogue on this server with apt or dnf (`commands.software` in `agent.toml`, set with `monitorflow-agent software on`). Off by default; the web interface can only turn it off, never on. Works on an installed agent too, and either value forgets a "turn off" from the web interface; `MF_SOFTWARE_FROM_WEB=0` takes it back. "Allow installing and removing software from the web interface" on the Add servers page, unticked by default, adds it to the command ([Software from the catalogue](#software-from-the-catalogue))[^0188] |
 | `MF_REMOTE_TERMINAL=1` | Let people open a terminal on this server from its page in the web interface, as the agent's user, through the agent's connection: sets `[remote] terminal = true` in `agent.toml` with `monitorflow-agent remote-access terminal on`. Who may (administrators by default), recording and idle time are set on the central server; this line is the server's own consent, which the central server cannot give itself. Works on an installed agent too; `MF_REMOTE_TERMINAL=0` takes it back. "Allow a remote terminal" on the Add servers page, unticked by default, adds it[^0190] |
+| `MF_REMOTE_FILES=1` | Let people browse, download, send, rename, move and delete files on this server from its Files tab, as the account terminals run as, through the agent's connection: sets `[remote] files = true` in `agent.toml` with `monitorflow-agent remote-access files on`. A consent of its own, apart from terminals; who may and the largest transfer are set on the central server. Works on an installed agent too; `MF_REMOTE_FILES=0` takes it back. "Allow file transfers" on the Add servers page, unticked by default, adds it[^0198] |
 | `MF_REMOTE_TERMINAL_USER=<account>` | The local account remote terminals run as (`[remote] terminal_user`), instead of the agent's user. A root helper checks each signed command before it starts that account's login shell; the central server cannot choose the account. Never root unless named here; `none` goes back to the agent's user. Linux only[^0190] |
 | `MF_UNINSTALL=1` | Remove the binary, the unit and the sudo rules. `agent.toml` and the identity stay, so a reinstall keeps the server's history. Add `MF_PURGE=1` to remove them and the `monitorflow` user too. "Remove" on the server's page shows the command to use |
 
@@ -341,6 +342,7 @@ msiexec /i monitorflow-agent-0.14.0-x64.msi /qn /l*v install.log `
 | `AI_COMMANDS_FROM_WEB=1` | Let administrators turn AI commands on and off from the server's page, on a new install or an upgrade: sets `[commands] from_web = true` in `agent.toml`, as `ai-commands from-web on` does[^0098] |
 | `ALLOW_SCRIPTS=1` | Let the agent run scripts of the script library, on a new install or an upgrade: sets `[commands] scripts = true` in `agent.toml`, as `scripts on` does[^0189] |
 | `REMOTE_TERMINAL=1` | Let people open a terminal on this server from its page, on a new install or an upgrade: sets `[remote] terminal = true` in `agent.toml`, as `remote-access terminal on` does; `REMOTE_TERMINAL=0` refuses it[^0190] |
+| `REMOTE_FILES=1` | Let people browse and transfer files on this server from its Files tab, on a new install or an upgrade: sets `[remote] files = true` in `agent.toml`, as `remote-access files on` does; `REMOTE_FILES=0` refuses it. The files are seen as the agent's account, `NT SERVICE\MonitorFlowAgent`[^0198] |
 | `REMOTE_DESKTOP=1` | Let people open this server's desktop from its page, through its own Remote Desktop service, on a new install or an upgrade: sets `[remote] desktop = true` in `agent.toml`, as `remote-access desktop on` does; `REMOTE_DESKTOP=0` refuses it. A consent of its own, apart from terminals. "Allow a remote desktop" on the Add servers page, unticked by default, adds it[^0190] |
 | `SOFTWARE_FROM_WEB=1` | Let administrators install and remove software of the catalogue on this server, on a new install or an upgrade: sets `[commands] software = true` in `agent.toml`, as `software on` does. "Allow installing and removing software from the web interface" on the Add servers page, off by default, adds it to the command[^0188] |
 
@@ -493,6 +495,22 @@ The desktop is the size of that browser tab and follows it when the window chang
 
 Each command runs in Windows PowerShell 5.1 from the system directory, as `NT SERVICE\MonitorFlowAgent`, from `C:\`, with the system `PATH`, and is stopped with everything it started at the time limit. That account is not an administrator: it reads services, processes, the System and Application event logs, disks and network state, but cannot restart most services. To let AI restart one service after approval, grant the account that right on that service, for example with `sc.exe sdshow` and `sc.exe sdset`, adding `(A;;RPWPLCRC;;;S-1-5-80-546755567-1596817566-60379001-3258130523-3598288828)` (the service SID of `MonitorFlowAgent`). Without it, the command fails with "access denied" and the incident goes to a person.
 
+### Files
+
+People of the same roles can browse a server's folders from its Files tab, download and send files, rename, move, create folders and delete, where the server allows it[^0198]:
+
+```sh
+sudo monitorflow-agent remote-access files on      # Linux, or MF_REMOTE_FILES=1 with the installer
+sudo systemctl restart monitorflow-agent
+```
+
+```powershell
+& "$env:ProgramFiles\MonitorFlow\monitorflow-agent.exe" remote-access files on   # or REMOTE_FILES=1 with the MSI
+Restart-Service MonitorFlowAgent
+```
+
+`remote-access files off` takes it back. Files are seen as the account terminals run as: the agent's user, or on Linux the `terminal-user` you chose, through the root helper `remote-files`, which checks the signed command as `remote-shell` does. The explorer reaches what that account may, as its terminal would. Each request and each part of a file is sealed between the central server and the agent, so relays cannot read or change them. Every download, upload, rename, move, new folder and deletion is in the audit log with its path and size, never what the file holds; a transfer is no larger than the largest transfer set on the central server, 1 GiB by default, and moves at most 2 MiB a second so the agent's samples keep flowing.
+
 ### Software from the catalogue on Windows
 
 Campaigns and the API install and remove software of the catalogue (winget packages) on Windows servers whose administrator allowed it[^0188]. The update service installs them as LocalSystem, with PowerShell 7 and the `Microsoft.WinGet.Client` module, as for third-party updates[^0139]. In an elevated PowerShell:
@@ -531,6 +549,7 @@ It sets `[commands] software = true` in `agent.toml`; `software off` takes it ba
 [^0182]: [ADR-0182: Major distribution upgrades](adr/0182-major-distribution-upgrades.md)
 [^0190]: [ADR-0190: Remote terminals and desktops through the agent's connection](adr/0190-remote-terminals.md)
 [^0193]: [ADR-0193: The live remote desktop in a browser tab of its own](adr/0193-remote-desktop-in-its-own-tab.md)
+[^0198]: [ADR-0198: Files on a server, through the agent's connection](adr/0198-remote-files.md)
 [^0175]: [ADR-0175: A diagnosis for every alert, commands where allowed](adr/0175-diagnosis-for-every-alert.md)
 [^0181]: [ADR-0181: AI root actions, and the diagnosis in the reader's language](adr/0181-ai-root-actions.md)
 [^0189]: [ADR-0189: Script library and automation rules](adr/0189-script-library-and-automation-rules.md)
