@@ -114,7 +114,7 @@ export const en = {
   "relay.mirror": "Serve the package mirrors and agent releases to this site's servers",
   "relay.mirrorNote": "(the relay copies every mirror added under Linux mirrors, 50 to 400 GiB per distribution)",
   "relay.after":
-    "Once the relay is online, its page gives the command for the servers behind it. It updates itself with the agents (Updates › Automatic updates).",
+    "Once the relay is online, its page gives the command for the servers behind it. It updates itself with the agents (Updates › Agent updates).",
   "source.loadFailed": "Loading the install source failed. {error}",
   "source.saveFailed": "Saving the install source failed. {error}",
   "source.title": "Default install source",
@@ -325,7 +325,7 @@ export const fr: Translation<typeof en> = {
   "relay.mirror": "Servir les miroirs de paquets et les versions de l’agent aux serveurs de ce site",
   "relay.mirrorNote": "(le relais copie chaque miroir ajouté sous Miroirs Linux, 50 à 400 Gio par distribution)",
   "relay.after":
-    "Une fois le relais en ligne, sa page donne la commande pour les serveurs derrière lui. Il se met à jour avec les agents (Mises à jour › Mises à jour automatiques).",
+    "Une fois le relais en ligne, sa page donne la commande pour les serveurs derrière lui. Il se met à jour avec les agents (Mises à jour › Mises à jour des agents).",
   "source.loadFailed": "Le chargement de la source d’installation a échoué. {error}",
   "source.saveFailed": "L’enregistrement de la source d’installation a échoué. {error}",
   "source.title": "Source d’installation par défaut",

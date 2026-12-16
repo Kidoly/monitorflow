@@ -174,7 +174,7 @@ describe("AppShell", () => {
       "Inventory",
       "Reports",
       "Linux mirrors",
-      "Automatic updates",
+      "Agent updates",
       "Campaigns",
       "Approvals",
       "Audit log",
