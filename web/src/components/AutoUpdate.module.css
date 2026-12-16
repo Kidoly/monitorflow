@@ -107,6 +107,12 @@
   background: var(--neutral-bg);
 }
 
+.small {
+  height: 6px;
+  flex: 1 1 auto;
+  min-width: 60px;
+}
+
 .up_to_date {
   background: var(--series-3);
 }
@@ -213,3 +219,48 @@
   padding: 0 4px;
 }
 
+/* By site: the bar and "15/16" on one line. */
+.siteProgress {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Settings: two cards, then the two switches with what each does. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+  padding: 16px 20px;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card > a {
+  align-self: flex-start;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.action {
+  flex: 1 1 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
