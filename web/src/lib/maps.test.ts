@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import type { MapLink, MapLive } from "./api";
-import { emptyDocument, linkWidth, newId, nodeHref, place, setHidden, trafficText, withDocument } from "./maps";
+import {
+  emptyDocument,
+  linkWidth,
+  moveNode,
+  newId,
+  nodeColor,
+  nodeHref,
+  place,
+  setHidden,
+  sourceNote,
+  trafficText,
+  withDocument,
+  zoneColor,
+} from "./maps";
 
 const link = (extra: Partial<MapLink> = {}): MapLink => ({
   id: "l",
@@ -41,6 +54,63 @@ describe("maps", () => {
     expect(d.nodes).toEqual([{ key: "server:1", x: 30, y: 40 }]);
     d = setHidden(d, "central", true, { x: 5, y: 6 });
     expect(d.nodes[1]).toEqual({ key: "central", x: 5, y: 6, hidden: true });
+  });
+
+  it("keeps the nodes nobody placed where they are drawn when one moves", () => {
+    const drawn = new Map([
+      ["a", { x: 0, y: 0 }],
+      ["b", { x: 170, y: 0 }],
+      ["c", { x: 340, y: 0 }],
+    ]);
+    const before = place(emptyDocument(), "c", 340, 0);
+    const d = moveNode(before, drawn, "a", { x: 50, y: 500 });
+    expect(d.nodes).toEqual([
+      { key: "c", x: 340, y: 0 },
+      { key: "b", x: 170, y: 0 },
+      { key: "a", x: 50, y: 500 },
+    ]);
+    // Once all are placed, a move changes only the one moved.
+    expect(moveNode(d, drawn, "b", { x: 1, y: 2 }).nodes).toEqual([
+      { key: "c", x: 340, y: 0 },
+      { key: "b", x: 1, y: 2 },
+      { key: "a", x: 50, y: 500 },
+    ]);
+  });
+
+  it("colours zones from their own palette and unreachable nodes as offline ones", () => {
+    expect(zoneColor(5)).toBe(5);
+    expect(zoneColor(0)).toBe(1);
+    expect(zoneColor(9)).toBe(1);
+    expect(nodeColor("unreachable")).toBe(nodeColor("offline"));
+    expect(nodeColor("acknowledged")).not.toBe(nodeColor("ok"));
+  });
+
+  it("says why a source turned on draws nothing", () => {
+    const sources = { relays: true, dependencies: true, neighbors: true, discovered: false };
+    const base: MapLive = {
+      id: "m",
+      name: "Paris",
+      group_by_site: true,
+      sites: [],
+      nodes: [],
+      links: [],
+      zones: [],
+      labels: [],
+      background: null,
+      neighbors_read_at: null,
+      truncated: false,
+      now: 0,
+    };
+    const device = { key: "server:sw", kind: "device" as const, name: "sw", site_id: null, state: "ok" as const, server_id: "sw", relay_id: null, address: null, template: "switch", os_family: null, x: null, y: null, hidden: false };
+    const notes = (live: MapLive, draft = sources) =>
+      (["relays", "dependencies", "neighbors", "discovered"] as const).map((s) => sourceNote(s, draft, sources, live));
+    expect(notes(base)).toEqual(["noRelay", "noDependency", "noDevice", null]);
+    expect(notes({ ...base, nodes: [device] })[2]).toBe("notRead");
+    expect(notes({ ...base, nodes: [device], neighbors_read_at: "2026-12-01T00:00:00Z" })[2]).toBe("noNeighbor");
+    expect(notes({ ...base, nodes: [device], neighbors_read_at: "2026-12-01T00:00:00Z", links: [link()] })[2]).toBeNull();
+    expect(notes({ ...base, links: [link({ source: "dependency" })] })[1]).toBeNull();
+    // Turned on in the draft only: the map shows it once saved.
+    expect(notes(base, { ...sources, discovered: true })[3]).toBe("unsaved");
   });
 
   it("names new zones, links and labels apart", () => {

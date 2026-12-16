@@ -1,6 +1,6 @@
 import { t } from "@/i18n";
 
-import type { MapDocument, MapLink, MapLinkState, MapLive, MapNode, MapNodeState, MapPlacement } from "./api";
+import type { MapDocument, MapLink, MapLinkState, MapLive, MapNode, MapNodeState, MapPlacement, MapSources } from "./api";
 import { stateColor } from "./dashboards";
 import { formatValue } from "./format";
 import { relayHref, serverHref } from "./routes";
@@ -23,9 +23,42 @@ export function emptyDocument(): MapDocument {
   };
 }
 
-/** A node's colour: its state as dashboards colour it, grey when nothing watches it. */
+/** A node's colour: its state as dashboards colour it, unreachable as offline, grey when nothing watches it. */
 export function nodeColor(state: MapNodeState): string {
-  return state === "unknown" ? "var(--border-strong)" : stateColor(state);
+  if (state === "unknown") return "var(--border-strong)";
+  return stateColor(state === "unreachable" ? "offline" : state);
+}
+
+/** The colours of zones, as the document numbers them: none is the red, amber or green of a state. */
+export const ZONE_COLORS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+export type ZoneColor = (typeof ZONE_COLORS)[number];
+
+/** A zone's colour number, 1 when the document holds none the palette has. */
+export function zoneColor(color: number): ZoneColor {
+  return (ZONE_COLORS as readonly number[]).includes(color) ? (color as ZoneColor) : 1;
+}
+
+/** Why a source turned on draws nothing, for the editor to say; null when it draws or is off. */
+export type SourceNote = "unsaved" | "noRelay" | "noDependency" | "noDevice" | "notRead" | "noNeighbor" | "noAddress";
+
+/** What `live` (drawn with the `saved` sources) says of `source`, turned on or off in the draft. */
+export function sourceNote(source: keyof MapSources, draft: MapSources, saved: MapSources, live: MapLive): SourceNote | null {
+  if (!draft[source]) return null;
+  if (!saved[source]) return "unsaved";
+  const hasNode = (kind: MapNode["kind"]) => live.nodes.some((n) => n.kind === kind);
+  const hasLink = (from: MapLink["source"]) => live.links.some((l) => l.source === from);
+  switch (source) {
+    case "relays":
+      return hasNode("relay") ? null : "noRelay";
+    case "dependencies":
+      return hasLink("dependency") ? null : "noDependency";
+    case "neighbors":
+      if (!hasNode("device")) return "noDevice";
+      if (!live.neighbors_read_at) return "notRead";
+      return hasLink("neighbor") ? null : "noNeighbor";
+    case "discovered":
+      return hasNode("host") ? null : "noAddress";
+  }
 }
 
 /** A link's colour: red and amber loud, a working link quiet. */
@@ -110,6 +143,22 @@ export function placeAll(document: MapDocument, at: Map<string, { x: number; y: 
   let next = document;
   for (const [key, point] of at) next = place(next, key, point.x, point.y);
   return next;
+}
+
+/**
+ * The document with `key` moved to `to`, and every other node of `drawn`
+ * that nobody placed yet kept where it is drawn: nodes laid out
+ * automatically follow the placed ones, so moving one would move them all.
+ */
+export function moveNode(
+  document: MapDocument,
+  drawn: Map<string, { x: number; y: number }>,
+  key: string,
+  to: { x: number; y: number },
+): MapDocument {
+  const placed = new Set(document.nodes.map((n) => n.key));
+  const others = new Map([...drawn].filter(([other]) => other !== key && !placed.has(other)));
+  return place(placeAll(document, others), key, to.x, to.y);
 }
 
 /** An id for a new zone, link or label, unused in `document`. */

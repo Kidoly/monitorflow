@@ -16,18 +16,21 @@ import {
   api,
   describeError,
 } from "@/lib/api";
-import { autoLayout, positions } from "@/lib/mapLayout";
+import { type Box, autoLayout, freeSpot, positions } from "@/lib/mapLayout";
 import {
   MAP_REFRESH_MS,
+  ZONE_COLORS,
   imageBase64,
   linkColor,
+  moveNode,
   newId,
   nodeColor,
-  place,
   placeAll,
   setHidden,
+  sourceNote,
   troubleCounts,
   withDocument,
+  zoneColor,
 } from "@/lib/maps";
 import { MAPS_PATH, mapHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
@@ -51,9 +54,10 @@ function Legend() {
   const states = [
     ["critical", t("common.state.critical")],
     ["warning", t("common.state.warning")],
+    ["acknowledged", t("common.state.acknowledged")],
     ["offline", t("maps.legend.down")],
     ["ok", t("common.state.ok")],
-    ["unknown", t("maps.state.unknown")],
+    ["unknown", t("maps.legend.quiet")],
   ] as const;
   return (
     <ul className={styles.legend} aria-label={t("maps.legend.label")}>
@@ -89,6 +93,11 @@ export function NetworkMapView() {
   const [notice, setNotice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement | null>(null);
+  // The part of the map in view, where new zones and labels go.
+  const view = useRef<Box | null>(null);
+  const onView = useCallback((box: Box) => {
+    view.current = box;
+  }, []);
 
   const [reload, setReload] = useState(0);
   const loadMap = () => setReload((n) => n + 1);
@@ -137,6 +146,7 @@ export function NetworkMapView() {
     setProblem(null);
   };
   const centre = () => {
+    if (view.current) return { x: view.current.x + view.current.width / 2, y: view.current.y + view.current.height / 2 };
     const points = [...at.values()];
     if (points.length === 0) return { x: 0, y: 0 };
     return { x: points.reduce((a, p) => a + p.x, 0) / points.length, y: points.reduce((a, p) => a + p.y, 0) / points.length };
@@ -187,7 +197,13 @@ export function NetworkMapView() {
   function addZone() {
     if (!draft) return;
     const c = centre();
-    const zone: MapZone = { id: newId(draft, "zone"), label: t("maps.edit.newZone"), x: c.x - 200, y: c.y - 140, width: 400, height: 280, color: 1 };
+    const seen = view.current ?? { x: c.x - 400, y: c.y - 280, width: 800, height: 560 };
+    const size = { width: Math.round(Math.min(400, seen.width * 0.4)), height: Math.round(Math.min(280, seen.height * 0.4)) };
+    const box = freeSpot(seen, size, draft.zones);
+    // A colour no zone has yet, so zones side by side read apart.
+    const used = new Set(draft.zones.map((z) => zoneColor(z.color)));
+    const color = ZONE_COLORS.find((n) => !used.has(n)) ?? 1;
+    const zone: MapZone = { id: newId(draft, "zone"), label: t("maps.edit.newZone"), ...box, color };
     change({ ...draft, zones: [...draft.zones, zone] });
     setSelected({ kind: "zone", id: zone.id });
   }
@@ -329,22 +345,28 @@ export function NetworkMapView() {
               onChange={(e) => change({ ...draft, zones: draft.zones.map((z) => (z.id === zone.id ? { ...z, label: e.target.value } : z)) })}
             />
           </label>
-          <div className={styles.row}>
-            <label className={styles.field}>
-              {t("maps.edit.colour")}
-              <select
-                className={fieldClass}
-                value={zone.color}
-                onChange={(e) => change({ ...draft, zones: draft.zones.map((z) => (z.id === zone.id ? { ...z, color: Number(e.target.value) } : z)) })}
-              >
-                {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => (
-                  <option key={c} value={c}>
-                    {t("maps.edit.colourN", { n: c })}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <fieldset className={styles.colours}>
+            <legend>{t("maps.edit.colourIs", { name: t(`maps.edit.colour.${zoneColor(zone.color)}`) })}</legend>
+            <div className={styles.swatches}>
+              {ZONE_COLORS.map((c) => (
+                <label
+                  key={c}
+                  className={styles.swatchChoice}
+                  data-checked={zoneColor(zone.color) === c || undefined}
+                  style={{ background: `var(--zone-${c})` }}
+                  title={t(`maps.edit.colour.${c}`)}
+                >
+                  <input
+                    type="radio"
+                    name={`zone-colour-${zone.id}`}
+                    checked={zoneColor(zone.color) === c}
+                    aria-label={t(`maps.edit.colour.${c}`)}
+                    onChange={() => change({ ...draft, zones: draft.zones.map((z) => (z.id === zone.id ? { ...z, color: c } : z)) })}
+                  />
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <Button size="small" variant="danger" onClick={() => {
             change({ ...draft, zones: draft.zones.filter((z) => z.id !== zone.id) });
             setSelected(null);
@@ -466,14 +488,19 @@ export function NetworkMapView() {
 
       <div className={styles.card}>
         <h2>{t("maps.sources.title")}</h2>
-        {SOURCES.map((source) => (
-          <Switch
-            key={source}
-            checked={draft.sources[source]}
-            onChange={(on) => change({ ...draft, sources: { ...draft.sources, [source]: on } })}
-            label={t(`maps.sources.${source}`)}
-          />
-        ))}
+        {SOURCES.map((source) => {
+          const note = live ? sourceNote(source, draft.sources, map.document.sources, live) : null;
+          return (
+            <div key={source} className={styles.source}>
+              <Switch
+                checked={draft.sources[source]}
+                onChange={(on) => change({ ...draft, sources: { ...draft.sources, [source]: on } })}
+                label={t(`maps.sources.${source}`)}
+              />
+              {note && <p className={styles.hint}>{t(`maps.sources.note.${note}`)}</p>}
+            </div>
+          );
+        })}
         {(live?.sites.length ?? 0) > 1 && (
           <Switch checked={draft.group_by_site} onChange={(on) => change({ ...draft, group_by_site: on })} label={t("maps.sources.groupBySite")} />
         )}
@@ -574,7 +601,13 @@ export function NetworkMapView() {
         meta={
           <>
             {map.place.name}
-            {summary && ` · ${summary}`} · <RefreshLine updatedAt={updatedAt} stale={stale} />
+            {summary && ` · ${summary}`}
+            {(!updatedAt || stale) && (
+              <>
+                {" · "}
+                <RefreshLine updatedAt={updatedAt} stale={stale} />
+              </>
+            )}
           </>
         }
         actions={actions}
@@ -608,7 +641,7 @@ export function NetworkMapView() {
                 selected={selected}
                 onSelect={setSelected}
                 onPick={pick}
-                onMoveNode={(key, p) => change(place(draft, key, p.x, p.y))}
+                onMoveNode={(key, p) => change(moveNode(draft, at, key, p))}
                 onMoveZone={(zoneId, box) =>
                   change({ ...draft, zones: draft.zones.map((z) => (z.id === zoneId ? { ...z, ...box } : z)) })
                 }
@@ -616,6 +649,7 @@ export function NetworkMapView() {
                   change({ ...draft, labels: draft.labels.map((l) => (l.id === labelId ? { ...l, x: p.x, y: p.y } : l)) })
                 }
                 fitKey={fitKey}
+                onView={onView}
                 label={t("maps.canvas.label", { name: map.name })}
               />
             )}
