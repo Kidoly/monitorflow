@@ -74,6 +74,7 @@ import {
   serverRow,
   summary,
 } from "./fleet";
+import { SCANS, probesOf, scanResults } from "./scans";
 import { baseKind } from "../dashboards";
 import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
 import { DAY, HOUR, ago, later } from "./time";
@@ -218,6 +219,18 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/sites\/([^/]+)\/sources$/, ([id]) => ({
     servers: SERVERS.filter((s) => s.site_id === site(id!).id).map((s) => ({ ...sourcesOf(s), id: s.id, hostname: s.hostname, os_family: s.os_family })),
   })],
+  [/^\/api\/sites\/([^/]+)\/probes$/, ([id]) => ({ probes: probesOf(site(id!).id) })],
+  // Network scans (ADR-0154): one done, one running.
+  [/^\/api\/network-scans$/, (_, q) => {
+    const siteId = q.get("site_id");
+    return { scans: SCANS.filter((s) => !siteId || s.site_id === siteId) };
+  }],
+  [/^\/api\/network-scans\/([^/]+)$/, ([id]) => found(SCANS.find((s) => s.id === id))],
+  [/^\/api\/network-scans\/([^/]+)\/results$/, ([id]) => found(scanResults(id!))],
+  [/^\/api\/network-scans\/([^/]+)\/runs$/, ([id]) => {
+    const results = found(scanResults(id!));
+    return { runs: [results.current, results.run].filter(Boolean) };
+  }],
   [/^\/api\/customers$/, () => ({ customers: [CUSTOMER] })],
   [/^\/api\/relays$/, () => ({ relays: [{ ...RELAY, last_heartbeat: new Date().toISOString() }], next_cursor: null })],
   [/^\/api\/relays\/([^/]+)$/, ([id]) => {
