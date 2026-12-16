@@ -52,8 +52,12 @@ describe("NetworkScanForm", () => {
     expect(screen.getByText("Fix the addresses first.")).toBeTruthy();
     await user.clear(screen.getByLabelText(/^Addresses/));
     await user.type(screen.getByLabelText(/^Addresses/), "192.0.2.0/28, 198.51.100.5");
-    await user.clear(screen.getByLabelText(/^TCP ports/));
-    await user.type(screen.getByLabelText(/^TCP ports/), "22, 443");
+    await user.click(screen.getByRole("radio", { name: "Linux" }));
+    expect(screen.getByText("PostgreSQL")).toBeTruthy();
+    for (const port of [25, 111, 2049, 3306, 5432, 6379, 8080, 8443, 80]) {
+      await user.click(screen.getByRole("button", { name: `Remove port ${port}` }));
+    }
+    expect(screen.getByRole("radio", { name: "Custom" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("2 TCP ports on each address")).toBeTruthy();
     // Notifications need a scan that runs again.
     const notify = screen.getByRole("switch", { name: /when an address appears/ }) as HTMLButtonElement;
@@ -63,11 +67,14 @@ describe("NetworkScanForm", () => {
     expect(notify.disabled).toBe(false);
     await user.click(notify);
     await waitFor(() => expect((screen.getByLabelText("Scanned from") as HTMLSelectElement).value).toBe("central"));
+    // A port typed and not yet added goes with the scan.
+    await user.type(screen.getByLabelText("Add a port"), "9100");
+    expect(screen.getByText("3 TCP ports on each address")).toBeTruthy();
     expect(scanNow().disabled).toBe(false);
     await user.click(scanNow());
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/discovery/view/?id=s2"));
     expect(sent(fetchMock, "POST")).toEqual({
-      site_id: "site-1", name: "Lab", targets: ["192.0.2.0/28", "198.51.100.5"], ports: [22, 443],
+      site_id: "site-1", name: "Lab", targets: ["192.0.2.0/28", "198.51.100.5"], ports: [22, 443, 9100],
       every: "day", notify: true, probe: "central",
     });
   });
@@ -97,5 +104,33 @@ describe("NetworkScanForm", () => {
     expect(sent(fetchMock, "PUT")).toEqual({
       name: "Office floor 2", targets: ["192.0.2.0/24"], ports: [22, 80], every: null, notify: false, probe: "central",
     });
+  });
+
+  it("adds ports typed one by one, and says which cannot be", async () => {
+    stubFetch({
+      "GET /api/sites": { status: 200, body: { sites: [site] } },
+      "GET /api/sites/site-1/probes": { status: 200, body: probes },
+    });
+    render(
+      <As user={operator}>
+        <NewNetworkScanPage />
+      </As>,
+    );
+    const user = userEvent.setup();
+    expect((await screen.findByRole("radio", { name: "Common" })).getAttribute("aria-checked")).toBe("true");
+    await user.click(screen.getByRole("radio", { name: "Windows" }));
+    expect(screen.getByText("RDP")).toBeTruthy();
+    const add = screen.getByLabelText("Add a port");
+    await user.type(add, "70000{Enter}");
+    expect(screen.getByRole("alert").textContent).toBe("Enter ports between 1 and 65535.");
+    await user.clear(add);
+    await user.type(add, "8443,");
+    expect(screen.getAllByText("HTTPS").length).toBe(2);
+    expect((add as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("12 TCP ports on each address")).toBeTruthy();
+    // Backspace in the empty field takes the last port off.
+    await user.type(add, "{Backspace}");
+    expect(screen.getByText("11 TCP ports on each address")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Windows" }).getAttribute("aria-checked")).toBe("true");
   });
 });

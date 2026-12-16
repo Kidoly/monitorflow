@@ -37,7 +37,6 @@
   font-weight: 600;
 }
 
-.mono,
 .addresses {
   font-family: var(--mono);
 }

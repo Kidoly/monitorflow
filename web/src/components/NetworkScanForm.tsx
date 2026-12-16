@@ -14,7 +14,7 @@ import {
   describeError,
 } from "@/lib/api";
 import { placeLabel } from "@/lib/customers";
-import { DEFAULT_PORTS, parsePorts, splitTargets, validTarget } from "@/lib/discovery";
+import { DEFAULT_PORTS, splitTargets, validTarget } from "@/lib/discovery";
 import { modifiesSite, multiCustomer, multiSite, useMe } from "@/lib/me";
 import { DISCOVERY_PATH, discoveryHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
@@ -29,6 +29,7 @@ import admin from "./AdminPages.module.css";
 import { ProbeSelect } from "./AddDevice";
 import { LoadState } from "./LoadState";
 import styles from "./NetworkScanForm.module.css";
+import { ScanPorts, addPorts } from "./ScanPorts";
 import { NEW_CREDENTIALS, SnmpFields, snmpProblem, snmpRequest } from "./SnmpCredentials";
 
 /** The sites the user may scan, read once. */
@@ -78,7 +79,8 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
   const [siteId, setSiteId] = useState(scan?.site_id ?? scope.siteId ?? sites[0]?.id ?? "");
   const [name, setName] = useState(scan?.name ?? "");
   const [targets, setTargets] = useState(scan?.targets.join("\n") ?? "");
-  const [ports, setPorts] = useState((scan?.ports ?? DEFAULT_PORTS).join(", "));
+  const [ports, setPorts] = useState<number[]>(scan?.ports ?? DEFAULT_PORTS);
+  const [portDraft, setPortDraft] = useState("");
   const [probe, setProbe] = useState(scan ? (scan.probe_relay_id ?? "central") : "");
   const [every, setEvery] = useState<ScanEvery | "">(scan?.every ?? "");
   const [notify, setNotify] = useState(scan?.notify ?? false);
@@ -90,7 +92,9 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
 
   const entries = splitTargets(targets);
   const bad = entries.find((entry) => !validTarget(entry));
-  const portList = parsePorts(ports);
+  // A port still being typed counts, as the field adds it when left.
+  const typed = addPorts(ports, portDraft);
+  const portList = "ports" in typed ? typed.ports : null;
   // Notifications compare a run with the one before: only a scan that runs again has one.
   // A scan saved with them before keeps the switch, to turn them off.
   const notifyAllowed = every !== "" || (scan?.notify === true && scan.every === null);
@@ -134,7 +138,6 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
     }
   }
 
-  const portCount = portList?.length ?? 0;
   return (
     <form
       className={styles.layout}
@@ -198,23 +201,7 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
           </div>
         </Step>
         <Step n={2} title={t("discovery.step.what")}>
-          <label className={admin.field}>
-            {t("discovery.form.ports")}
-            <input
-              className={`${fieldClass} ${styles.mono}`}
-              value={ports}
-              spellCheck={false}
-              onChange={(e) => setPorts(e.target.value)}
-              aria-invalid={portList === null ? true : undefined}
-            />
-            {portList === null ? (
-              <span role="alert" className={admin.formError}>
-                {t("discovery.error.ports")}
-              </span>
-            ) : (
-              <span className={admin.fieldNote}>{t("discovery.form.portsHint")}</span>
-            )}
-          </label>
+          <ScanPorts ports={ports} onChange={setPorts} draft={portDraft} onDraft={setPortDraft} />
           <div className={styles.divider}>
             <Switch checked={snmp} onChange={setSnmp} label={t("discovery.form.snmp")} note={t("discovery.form.snmpHint")} />
             {snmp && (
@@ -262,7 +249,13 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
           </div>
           <div>
             <dt>{t("discovery.summary.ports")}</dt>
-            <dd>{portList === null ? t("discovery.summary.badPorts") : t("discovery.summary.portCount", { count: portCount })}</dd>
+            <dd>
+              {portList === null
+                ? t("discovery.summary.badPorts")
+                : portList.length === 0
+                  ? t("discovery.summary.noPorts")
+                  : t("discovery.summary.portCount", { count: portList.length })}
+            </dd>
           </div>
           <div>
             <dt>{t("discovery.summary.pace")}</dt>
