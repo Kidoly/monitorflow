@@ -33,6 +33,222 @@
   min-width: 240px;
 }
 
+.intro {
+  margin: 0;
+  color: var(--muted);
+}
+
+.warnText {
+  color: var(--warn);
+}
+
+/* Campaigns waiting for someone: a warning box above the list. */
+.attention {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 16px 20px;
+  border: 1px solid color-mix(in srgb, var(--threshold-warn) 55%, var(--border));
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--warn-bg) 40%, var(--surface));
+}
+
+.attentionText {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.warnIcon {
+  flex: none;
+  color: var(--threshold-warn);
+}
+
+/* The state filters, with their counts, then the search and sort. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.groupCount,
+.groupWarn {
+  margin-left: 2px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.groupWarn {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/*
+ * A card per campaign; its name's link covers the card, its buttons sit above it.
+ * Every card has the same columns, so they line up from one card to the next.
+ */
+.cards {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr) 20px;
+  align-items: center;
+  gap: 12px 28px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.card:hover {
+  border-color: var(--border-strong);
+}
+
+@container (max-width: 760px) {
+  .card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .chevron {
+    display: none;
+  }
+}
+
+.cardMain {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cardTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.cardLink {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cardLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.cardProgress {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cardCounts {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cardWhen {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.cardWhen p {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cardActions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chevron {
+  color: var(--muted);
+}
+
+/* Servers by status: succeeded, in progress, to run again. */
+.bar {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--neutral-bg);
+}
+
+.barLarge {
+  height: 10px;
+}
+
+.barOk {
+  background: var(--series-3);
+}
+
+.barRunning {
+  background: var(--series-1);
+}
+
+.barFailed {
+  background: var(--threshold-warn);
+}
+
+/* "No campaign scheduled", under the cards. */
+.nextHint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 20px 24px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-panel);
+}
+
+.nextHint p {
+  margin-top: 2px;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

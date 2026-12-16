@@ -417,6 +417,43 @@ export function failedServers(campaign: Pick<Campaign, "progress">): number {
 }
 
 /**
+ * Whether `campaign` waits for someone: it failed, it completed with servers that
+ * "Run again" on the failed ones would take, or it stopped running again at each
+ * window (its error says why). A stopped campaign was ended on purpose.
+ */
+export function needsAttention(campaign: Pick<Campaign, "state" | "progress" | "error">): boolean {
+  if (campaign.state === "failed") return true;
+  return campaign.state === "completed" && (failedServers(campaign) > 0 || campaign.error !== null);
+}
+
+/** The filters of the campaign list, beside "All". */
+export const CAMPAIGN_GROUPS = ["attention", "active", "scheduled", "draft", "finished"] as const;
+export type CampaignGroup = (typeof CAMPAIGN_GROUPS)[number];
+
+export function inGroup(campaign: Pick<Campaign, "state" | "progress" | "error">, group: CampaignGroup): boolean {
+  switch (group) {
+    case "attention":
+      return needsAttention(campaign);
+    case "active":
+      return campaign.state === "running" || campaign.state === "paused";
+    case "scheduled":
+      return campaign.state === "scheduled";
+    case "draft":
+      return campaign.state === "draft";
+    case "finished":
+      return isFinal(campaign.state);
+  }
+}
+
+/** A campaign's state as a word and tint: "Finished" rather than "Succeeded" when servers are left to run again. */
+export function stateLabel(campaign: Pick<Campaign, "state" | "progress">): { word: string; tone: Tone } {
+  if (campaign.state === "completed" && failedServers(campaign) > 0) {
+    return { word: t("campaigns.state.finished"), tone: "warn" };
+  }
+  return { word: campaignStateWord(campaign.state), tone: CAMPAIGN_STATES[campaign.state] };
+}
+
+/**
  * The request `campaign` holds, field for field, so that a run under way can be edited without
  * the API seeing a change of what it holds fixed. `draft` gives the servers of a campaign made
  * before its request was kept, which the API does not compare.

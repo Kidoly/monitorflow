@@ -1,7 +1,7 @@
 "use client";
 
-import { usePathname, useSearchParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import Link from "next/link";
+import { type ReactNode, useCallback, useState } from "react";
 
 import { t } from "@/i18n";
 import {
@@ -17,38 +17,41 @@ import {
   type MajorUpgradeSpec,
 } from "@/lib/api";
 import {
+  CAMPAIGN_GROUPS,
   CAMPAIGN_STATES,
+  type CampaignGroup,
   SERVER_STATUSES,
   campaignStateWord,
   campaignSubline,
   canAct,
+  failedServers,
+  inGroup,
   isFinal,
+  needsAttention,
   serverStatusWord,
   shortWindow,
   majorConfirmText,
+  stateLabel,
 } from "@/lib/campaigns";
 import { administersCustomer, multiCustomer, readsCustomers, useMe } from "@/lib/me";
 import { shortTime } from "@/lib/mirrors";
 import { NEW_CAMPAIGN_PATH, SOFTWARE_CATALOG_PATH, campaignHref, serverHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
 import { usePolledData } from "@/lib/usePolledData";
+import { useUrlParams } from "@/lib/urlState";
 
 import own from "./Campaigns.module.css";
-import { Button, ButtonLink } from "./ui/Button";
+import { Button, ButtonLink, buttonClass } from "./ui/Button";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { type Column, DataTable, PrimaryCell, useUrlSort } from "./ui/DataTable";
+import { type Column, DataTable, PrimaryCell } from "./ui/DataTable";
 import { FilterBar, NoMatches } from "./ui/FilterBar";
 import { Banner, EmptyState, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
-import { StatTiles } from "./ui/StatTiles";
 import { Label } from "./ui/StatusLabel";
 import { LoadState } from "./LoadState";
 
-const DAY_MS = 86_400_000;
-
-/** "Batch 2 of 3", or how many waves before the first is queued. */
 /**
  * Start of a major upgrade campaign, only after a confirmation naming the
- * releases and the servers (ADR-0182), from its page or its row.
+ * releases and the servers (ADR-0182), from its page or its card.
  */
 export function StartMajor({
   campaign,
@@ -77,13 +80,20 @@ export function StartMajor({
   );
 }
 
+/** "Batch 2 of 3", or how many waves before the first is queued. */
 export function waveText(campaign: Pick<Campaign, "current_wave" | "wave_count">): string {
   if (campaign.current_wave === null) return t("campaigns.batches", { count: campaign.wave_count });
   return t("campaigns.batchOf", { current: campaign.current_wave + 1, total: campaign.wave_count });
 }
 
-/** A campaign state as a tinted word. */
-export function CampaignStateLabel({ state }: { state: CampaignState }) {
+/** A campaign state as a tinted word; "Finished" when servers are left to run again. */
+export function CampaignStateLabel({ campaign }: { campaign: Pick<Campaign, "state" | "progress"> }) {
+  const { word, tone } = stateLabel(campaign);
+  return <Label tone={tone}>{word}</Label>;
+}
+
+/** A plain campaign state as a tinted word, for earlier runs. */
+export function RunStateLabel({ state }: { state: CampaignState }) {
   return <Label tone={CAMPAIGN_STATES[state]}>{campaignStateWord(state)}</Label>;
 }
 
@@ -92,21 +102,22 @@ export function ServerStatusLabel({ status }: { status: CampaignServerStatus }) 
   return <Label tone={SERVER_STATUSES[status]}>{serverStatusWord(status)}</Label>;
 }
 
-/** "3 / 4" in bold, then what is not succeeded: "· 1 failed · 1 in progress". */
-function ProgressText({ campaign }: { campaign: Pick<Campaign, "progress" | "state"> }) {
-  const { total, succeeded, failed, in_progress, cancelled } = campaign.progress;
-  const rest = [
-    failed > 0 && t("campaigns.progress.failed", { count: failed }),
-    in_progress > 0 && t("campaigns.progress.inProgress", { count: in_progress }),
-    cancelled > 0 && t("campaigns.progress.cancelled", { count: cancelled }),
-  ].filter(Boolean);
-  const count = `${succeeded} / ${total}`;
-  if (campaign.state === "draft" || campaign.state === "scheduled") return <span className={own.dim}>{count}</span>;
+/** The servers of a campaign by status, one segment each: succeeded, in progress, to run again. */
+export function CampaignBar({ progress, large = false }: { progress: Campaign["progress"]; large?: boolean }) {
+  const { total, succeeded, in_progress } = progress;
+  const segments = [
+    [own.barOk, succeeded],
+    [own.barRunning, in_progress],
+    [own.barFailed, failedServers({ progress })],
+  ] as const;
   return (
-    <>
-      <strong>{count}</strong>
-      {rest.length > 0 && <span className={own.dim}> · {rest.join(" · ")}</span>}
-    </>
+    <div className={`${own.bar} ${large ? own.barLarge : ""}`} aria-hidden="true">
+      {total > 0 &&
+        segments.map(
+          ([className, count]) =>
+            count > 0 && <span key={className} className={className} style={{ width: `${(count * 100) / total}%` }} />,
+        )}
+    </div>
   );
 }
 
@@ -120,9 +131,15 @@ const RANK: Record<CampaignState, number> = {
   stopped: 5,
   completed: 6,
 };
-const byRank = (a: Campaign, b: Campaign) => RANK[a.state] - RANK[b.state] || b.created_at.localeCompare(a.created_at);
+// Those waiting for someone come first, then by state.
+const rank = (c: Campaign) => (needsAttention(c) ? -1 : RANK[c.state]);
+const ORDERS: Record<string, (a: Campaign, b: Campaign) => number> = {
+  state: (a, b) => rank(a) - rank(b) || b.created_at.localeCompare(a.created_at),
+  name: (a, b) => a.name.localeCompare(b.name),
+  newest: (a, b) => b.created_at.localeCompare(a.created_at),
+};
 
-const ROW_ACTIONS: CampaignAction[] = ["start", "pause", "resume"];
+const CARD_ACTIONS: CampaignAction[] = ["start", "pause", "resume"];
 const actionLabel = (action: CampaignAction) => t(`campaigns.action.${action}`);
 
 interface Listing {
@@ -145,7 +162,7 @@ async function fetchListing(signal: AbortSignal): Promise<Listing> {
   };
 }
 
-/** `/campaigns/`: counters, the campaigns table and the servers of the running campaign. */
+/** `/campaigns/`: the campaigns to look at, filters by state, a card per campaign and the running campaign's servers. */
 export function CampaignListPage() {
   const me = useMe();
   if (!readsCustomers(me)) {
@@ -163,10 +180,8 @@ function CampaignList() {
   const { data, error, stale, failures, updatedAt, refresh } = usePolledData(fetchListing);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const params = useSearchParams();
-  const pathname = usePathname();
+  const [params, setParams] = useUrlParams();
   const scope = useScope();
-  const [sort, setSort] = useUrlSort();
 
   const act = useCallback(
     async (campaign: Campaign, action: CampaignAction) => {
@@ -184,19 +199,20 @@ function CampaignList() {
     [refresh],
   );
 
-  const newCampaign = administersCustomer(me) && (
-    <ButtonLink variant="k" href={NEW_CAMPAIGN_PATH}>
-      {t("campaigns.newCampaign")}
-    </ButtonLink>
-  );
+  const admin = administersCustomer(me);
   const header = (
     <PageHeader
       title={t("campaigns.title")}
+      sub={<p className={own.intro}>{t("campaigns.intro")}</p>}
       meta={updatedAt !== null || error !== null ? <RefreshLine updatedAt={updatedAt} stale={stale} /> : undefined}
       actions={
         <>
           <ButtonLink href={SOFTWARE_CATALOG_PATH}>{t("campaigns.software.link")}</ButtonLink>
-          {newCampaign}
+          {admin && (
+            <ButtonLink variant="k" href={NEW_CAMPAIGN_PATH}>
+              {t("campaigns.newCampaign")}
+            </ButtonLink>
+          )}
         </>
       }
     />
@@ -212,141 +228,252 @@ function CampaignList() {
 
   const now = updatedAt;
   const inScope = data.campaigns.filter((c) => !scope.customerId || c.customer_id === scope.customerId);
-  const state = params.get("state") as CampaignState | null;
+  const group = CAMPAIGN_GROUPS.find((g) => g === params.get("state")) ?? null;
   const search = (params.get("q") ?? "").trim().toLowerCase();
-  const rows = inScope.filter(
-    (c) => (!state || c.state === state) && (!search || c.name.toLowerCase().includes(search)),
-  );
+  const order = ORDERS[params.get("sort") ?? ""] ?? ORDERS.state!;
+  const rows = inScope
+    .filter((c) => (!group || inGroup(c, group)) && (!search || c.name.toLowerCase().includes(search)))
+    .sort(order);
   const customers = new Set(inScope.map((c) => c.customer_id));
   const siteName = (id: string) => data.sites.find((s) => s.id === id)?.name ?? t("campaigns.aSite");
-  const tile = (label: string, value: CampaignState, tone: "info" | "neutral" | "bad" | "ok", count: number) => {
-    const next = new URLSearchParams(params);
-    if (state === value) next.delete("state");
-    else next.set("state", value);
-    const query = next.toString();
-    return { label, value: count, tone, href: query ? `${pathname}?${query}` : pathname, active: state === value };
-  };
-  const count = (s: CampaignState) => inScope.filter((c) => c.state === s).length;
-  const recent = inScope.filter(
-    (c) => c.state === "completed" && c.finished_at && now.getTime() - new Date(c.finished_at).getTime() <= 30 * DAY_MS,
-  ).length;
+  const count = (g: CampaignGroup) => inScope.filter((c) => inGroup(c, g)).length;
+  const attention = inScope.filter(needsAttention);
   const running = data.running && inScope.some((c) => c.id === data.running!.id) ? data.running : null;
-
-  const columns: Column<Campaign>[] = [
-    {
-      key: "name",
-      header: t("campaigns.column.campaign"),
-      className: own.wide,
-      sortValue: (c) => c.name,
-      cell: (c) => (
-        <PrimaryCell
-          title={c.name}
-          href={campaignHref(c.id)}
-          sub={multiCustomer(me) && customers.size > 1 ? `${c.customer_name} · ${campaignSubline(c)}` : campaignSubline(c)}
-        />
-      ),
-    },
-    {
-      key: "state",
-      header: t("campaigns.column.state"),
-      className: own.wrap,
-      sortValue: (c) => RANK[c.state],
-      cell: (c) => (
-        <>
-          <CampaignStateLabel state={c.state} />
-          {(c.state === "running" || c.state === "paused") && c.current_wave !== null && (
-            <span className={own.dim}> {waveText(c).toLowerCase()}</span>
-          )}
-          {c.state === "failed" && c.error && <span className={own.dim}> {c.error}</span>}
-        </>
-      ),
-    },
-    {
-      key: "target",
-      header: t("campaigns.column.target"),
-      cell: (c) =>
-        c.site_id ? `${siteName(c.site_id)} (${c.progress.total})` : t("campaigns.servers", { count: c.progress.total }),
-    },
-    { key: "progress", header: t("campaigns.column.progress"), className: own.wrap, cell: (c) => <ProgressText campaign={c} /> },
-    {
-      key: "window",
-      header: t("campaigns.column.window"),
-      className: `${own.dim} ${own.wrap}`,
-      cell: (c) =>
-        c.windows.length === 0
-          ? t("campaigns.anyTime")
-          : `${shortWindow(c.windows[0]!)}${c.windows.length > 1 ? ` +${c.windows.length - 1}` : ""}${
-              c.recurring ? ` · ${t("campaigns.fact.recurring")}` : ""
-            }`,
-    },
-  ];
+  // Drafts get their filter only when there are some.
+  const groups = CAMPAIGN_GROUPS.filter((g) => g !== "draft" || count(g) > 0 || group === g);
+  const nothingPlanned = admin && count("scheduled") === 0 && (!group || group === "scheduled");
 
   return (
     <div className={own.page}>
       {header}
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
       {actionError && <Banner tone="bad">{actionError}</Banner>}
-      <StatTiles
-        dense
-        tiles={[
-          tile(t("campaigns.tile.running"), "running", "info", count("running")),
-          tile(t("campaigns.tile.scheduled"), "scheduled", "neutral", count("scheduled")),
-          tile(t("campaigns.tile.failed"), "failed", "bad", count("failed")),
-          tile(t("campaigns.tile.succeeded"), "completed", "ok", recent),
-        ]}
-      />
-      <FilterBar
-        label={t("campaigns.filters")}
-        filters={[]}
-        search={{ name: "q", label: t("campaigns.search"), placeholder: t("campaigns.searchPlaceholder"), width: 200 }}
-      />
+      {attention.length > 0 && (
+        <AttentionBanner campaigns={attention} filtered={group === "attention"} onFilter={() => setParams({ state: "attention" })} />
+      )}
       {inScope.length === 0 ? (
         <EmptyState
           title={t("campaigns.empty.title")}
-          actions={newCampaign || <ButtonLink href={scopedHref("/", scope)}>{t("campaigns.backToFleet")}</ButtonLink>}
+          actions={
+            admin ? (
+              <ButtonLink variant="k" href={NEW_CAMPAIGN_PATH}>
+                {t("campaigns.newCampaign")}
+              </ButtonLink>
+            ) : (
+              <ButtonLink href={scopedHref("/", scope)}>{t("campaigns.backToFleet")}</ButtonLink>
+            )
+          }
         >
           {t("campaigns.empty.text")}
         </EmptyState>
-      ) : rows.length === 0 ? (
-        <NoMatches names={["state", "q"]}>{t("campaigns.noMatch")}</NoMatches>
       ) : (
-        <DataTable
-          dense
-          label={t("campaigns.label")}
-          columns={columns}
-          rows={rows}
-          rowKey={(c) => c.id}
-          sort={sort}
-          onSortChange={setSort}
-          defaultOrder={byRank}
-          rowMuted={(c) => isFinal(c.state) && c.state !== "failed"}
-          rowActions={(c) =>
-            administersCustomer(me, c.customer_id) &&
-            ROW_ACTIONS.filter((a) => canAct(a, c.state)).map((a) =>
-              a === "start" && c.major_upgrade ? (
-                <StartMajor
-                  key={a}
+        <>
+          <div className={own.toolbar}>
+            <div className={own.groups} role="group" aria-label={t("campaigns.filters")}>
+              {[null, ...groups].map((g) => (
+                <button
+                  key={g ?? "all"}
+                  type="button"
+                  className={buttonClass({ active: group === g })}
+                  aria-pressed={group === g}
+                  onClick={() => setParams({ state: g })}
+                >
+                  {t(g ? `campaigns.group.${g}` : "campaigns.group.all")}{" "}
+                  <span className={g === "attention" && count(g) > 0 ? own.groupWarn : own.groupCount}>
+                    {g ? count(g) : inScope.length}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <FilterBar
+              label={t("campaigns.searchLabel")}
+              clears={["state"]}
+              filters={[
+                {
+                  name: "sort",
+                  label: t("campaigns.sort"),
+                  options: [
+                    { value: "name", label: t("campaigns.sort.name") },
+                    { value: "newest", label: t("campaigns.sort.newest") },
+                  ],
+                },
+              ]}
+              search={{ name: "q", label: t("campaigns.search"), placeholder: t("campaigns.searchPlaceholder"), width: 240 }}
+            />
+          </div>
+          {rows.length === 0 ? (
+            <NoMatches names={["state", "q"]}>{t("campaigns.noMatch")}</NoMatches>
+          ) : (
+            <ul className={own.cards} aria-label={t("campaigns.label")}>
+              {rows.map((c) => (
+                <CampaignCard
+                  key={c.id}
                   campaign={c}
-                  spec={c.major_upgrade}
-                  row
-                  onStart={async () => {
-                    await api.campaignAction(c.id, "start");
-                    refresh();
-                  }}
+                  now={now}
+                  where={c.site_id ? siteName(c.site_id) : null}
+                  customer={multiCustomer(me) && customers.size > 1 ? c.customer_name : null}
+                  actions={
+                    administersCustomer(me, c.customer_id) &&
+                    CARD_ACTIONS.filter((a) => canAct(a, c.state)).map((a) =>
+                      a === "start" && c.major_upgrade ? (
+                        <StartMajor
+                          key={a}
+                          campaign={c}
+                          spec={c.major_upgrade}
+                          row
+                          onStart={async () => {
+                            await api.campaignAction(c.id, "start");
+                            refresh();
+                          }}
+                        />
+                      ) : (
+                        <Button key={a} size="small" disabled={busy} onClick={() => void act(c, a)}>
+                          {actionLabel(a)} <span className="visually-hidden">{c.name}</span>
+                        </Button>
+                      ),
+                    )
+                  }
                 />
-              ) : (
-                <Button key={a} size="small" disabled={busy} onClick={() => void act(c, a)}>
-                  {actionLabel(a)} <span className="visually-hidden">{c.name}</span>
-                </Button>
-              ),
-            )
-          }
-        />
+              ))}
+            </ul>
+          )}
+          {nothingPlanned && (
+            <div className={own.nextHint}>
+              <div>
+                <strong>{t("campaigns.noScheduled.title")}</strong>
+                <p className={own.note}>{t("campaigns.noScheduled.text")}</p>
+              </div>
+              <ButtonLink href={NEW_CAMPAIGN_PATH}>{t("campaigns.noScheduled.action")}</ButtonLink>
+            </div>
+          )}
+        </>
       )}
       {running && <RunningServers campaign={running} sites={data.sites} now={now} />}
       {data.more && <p className={own.note}>{t("campaigns.showing", { count: data.campaigns.length })}</p>}
     </div>
   );
+}
+
+/** "1 campaign to look at": the campaigns with servers to run again, and the way to them. */
+function AttentionBanner({ campaigns, filtered, onFilter }: { campaigns: Campaign[]; filtered: boolean; onFilter: () => void }) {
+  const [one] = campaigns;
+  const shown = campaigns.slice(0, 3).map((c) => c.name);
+  return (
+    <section className={own.attention} aria-labelledby="campaigns-attention">
+      <WarnIcon />
+      <div className={own.attentionText}>
+        <strong id="campaigns-attention">{t("campaigns.attention.title", { count: campaigns.length })}</strong>
+        <p className={own.note}>
+          {campaigns.length === 1
+            ? t("campaigns.attention.one", { name: one!.name, what: attentionText(one!) })
+            : [shown.join(", "), campaigns.length > shown.length && t("campaigns.picker.more", { count: campaigns.length - shown.length })]
+                .filter(Boolean)
+                .join(" ")}
+        </p>
+      </div>
+      {campaigns.length === 1 ? (
+        <ButtonLink href={campaignHref(one!.id)}>{t("campaigns.attention.open")}</ButtonLink>
+      ) : (
+        !filtered && <Button onClick={onFilter}>{t("campaigns.attention.show")}</Button>
+      )}
+    </section>
+  );
+}
+
+/** Why a campaign waits for someone: its servers to run again, or its error. */
+function attentionText(campaign: Campaign): string {
+  const count = failedServers(campaign);
+  if (count > 0) return t("campaigns.toRunAgain", { count });
+  return campaign.error ?? campaignStateWord(campaign.state);
+}
+
+export function WarnIcon() {
+  return (
+    <svg className={own.warnIcon} width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+    </svg>
+  );
+}
+
+/** One campaign: its name and state, what and where, its servers by status, and when it ran or runs. */
+function CampaignCard({
+  campaign: c,
+  now,
+  where,
+  customer,
+  actions,
+}: {
+  campaign: Campaign;
+  now: Date;
+  /** The site's name, when the campaign has one. */
+  where: string | null;
+  customer: string | null;
+  actions: ReactNode;
+}) {
+  const { total, succeeded, in_progress } = c.progress;
+  const toRunAgain = failedServers(c);
+  const target = where ? t("campaigns.card.site", { site: where, count: total }) : t("campaigns.servers", { count: total });
+  const window =
+    c.windows.length === 0
+      ? t("campaigns.anyTime")
+      : `${shortWindow(c.windows[0]!)}${c.windows.length > 1 ? ` +${c.windows.length - 1}` : ""}`;
+  const line = [customer, campaignSubline(c), target, window, c.recurring && t("campaigns.fact.recurring")].filter(Boolean);
+  const [whenLabel, whenValue] = when(c, now, window);
+  return (
+    <li className={own.card}>
+      <div className={own.cardMain}>
+        <div className={own.cardTitle}>
+          <Link className={own.cardLink} href={campaignHref(c.id)}>
+            {c.name}
+          </Link>
+          <CampaignStateLabel campaign={c} />
+          {needsAttention(c) && toRunAgain > 0 && <Label tone="warn">{t("campaigns.toRunAgain", { count: toRunAgain })}</Label>}
+        </div>
+        <p className={own.note}>{line.join(" · ")}</p>
+        {c.state === "failed" && c.error && <p className={own.note}>{c.error}</p>}
+      </div>
+      <div className={own.cardProgress}>
+        <p className={own.cardCounts}>
+          <span>
+            {t(c.software ? "campaigns.card.done" : "campaigns.card.upToDate", { succeeded, total })}
+          </span>
+          {toRunAgain > 0 ? (
+            <span className={own.warnText}>
+              {t(isFinal(c.state) ? "campaigns.toRunAgainShort" : "campaigns.progress.failed", { count: toRunAgain })}
+            </span>
+          ) : (
+            in_progress > 0 && <span className={own.dim}>{t("campaigns.progress.inProgress", { count: in_progress })}</span>
+          )}
+        </p>
+        <CampaignBar progress={c.progress} />
+      </div>
+      <div className={own.cardWhen}>
+        <p>
+          <span className={own.dim}>{whenLabel}</span>
+          <span>{whenValue}</span>
+        </p>
+        {actions && <div className={own.cardActions}>{actions}</div>}
+      </div>
+      <svg className={own.chevron} width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <path d="m9 6 6 6-6 6" />
+      </svg>
+    </li>
+  );
+}
+
+/** The card's last column: where a run stands, when it starts, or when the last one ended. */
+function when(c: Campaign, now: Date, window: string): [string, string] {
+  switch (c.state) {
+    case "running":
+    case "paused":
+      return [campaignStateWord(c.state), waveText(c)];
+    case "scheduled":
+      return [t("campaigns.card.starts"), window];
+    case "draft":
+      return [t("campaigns.card.notStarted"), window];
+    default:
+      return [t("campaigns.card.lastRun"), c.finished_at ? shortTime(new Date(c.finished_at), now) : t("campaigns.card.never")];
+  }
 }
 
 interface Target extends CampaignServer {
@@ -359,6 +486,7 @@ function RunningServers({ campaign, sites, now }: { campaign: CampaignDetail; si
   const current = campaign.current_wave ?? 0;
   const order = (a: Target, b: Target) =>
     Number(a.wave !== current) - Number(b.wave !== current) || a.wave - b.wave || a.hostname.localeCompare(b.hostname);
+  // Two columns, the batch and result under them, so the table fits a phone without scrolling.
   const columns: Column<Target>[] = [
     {
       key: "server",
@@ -367,29 +495,29 @@ function RunningServers({ campaign, sites, now }: { campaign: CampaignDetail; si
         <PrimaryCell
           title={s.hostname}
           href={serverHref(s.server_id)}
-          sub={sites.find((site) => site.id === s.site_id)?.name}
+          sub={[
+            sites.find((site) => site.id === s.site_id)?.name,
+            t("campaigns.batchOf", { current: s.wave + 1, total: campaign.wave_count }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         />
       ),
     },
     {
-      key: "wave",
-      header: t("campaigns.column.batch"),
-      cell: (s) => t("campaigns.batchOfShort", { current: s.wave + 1, total: campaign.wave_count }),
-    },
-    {
       key: "state",
       header: t("campaigns.column.state"),
-      cell: (s) => (
-        <>
-          <ServerStatusLabel status={s.status} />
-          {s.finished_at && <span className={own.dim}> {shortTime(new Date(s.finished_at), now)}</span>}
-        </>
-      ),
-    },
-    {
-      key: "result",
-      header: t("campaigns.column.result"),
-      cell: (s) => s.error ?? (s.exit_code === null ? null : t("campaigns.exit", { code: String(s.exit_code) })),
+      className: own.wrap,
+      cell: (s) => {
+        const result = s.error ?? (s.exit_code === null ? null : t("campaigns.exit", { code: String(s.exit_code) }));
+        return (
+          <>
+            <ServerStatusLabel status={s.status} />
+            {s.finished_at && <span className={own.dim}> {shortTime(new Date(s.finished_at), now)}</span>}
+            {result && <div className={own.dim}>{result}</div>}
+          </>
+        );
+      },
     },
   ];
   return (

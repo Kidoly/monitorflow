@@ -36,7 +36,7 @@ import { CAMPAIGNS_PATH, copyCampaignHref, editCampaignHref, serverHref } from "
 import { usePolling } from "@/lib/usePolling";
 import { UUID } from "@/lib/uuid";
 
-import { CampaignStateLabel, ServerStatusLabel, StartMajor, waveText } from "./CampaignList";
+import { CampaignStateLabel, RunStateLabel, ServerStatusLabel, StartMajor, waveText } from "./CampaignList";
 import own from "./Campaigns.module.css";
 import { REFRESH_MS } from "./FleetOverview";
 import { Breadcrumb } from "./ui/Breadcrumb";
@@ -151,7 +151,7 @@ export function CampaignPage({ id, me }: { id: string | null; me: Me }) {
       <PageHeader
         detail
         title={campaign.name}
-        status={<CampaignStateLabel state={campaign.state} />}
+        status={<CampaignStateLabel campaign={campaign} />}
         meta={waveText(campaign)}
         actions={
           administersCustomer(me, campaign.customer_id) && <Actions campaign={campaign} onChange={setCampaign} />
@@ -229,7 +229,7 @@ function Run({ run }: { run: CampaignRun }) {
     <details className={own.wave} aria-label={title}>
       <summary>
         <strong>{title}</strong>
-        <CampaignStateLabel state={run.state} />
+        <RunStateLabel state={run.state} />
         <span>{t("campaigns.runs.succeeded", { succeeded, total })}</span>
         <span className={own.dim}>
           {run.started_at && t("campaigns.wave.started", { time: formatDateTime(run.started_at) })}
