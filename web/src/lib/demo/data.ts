@@ -377,6 +377,18 @@ const waves: CampaignDetail["waves"] = WAVES.map((hosts, w) => {
 
 const allServers = waves.flatMap((w) => w.servers);
 
+// Last month's run: two servers were offline for the whole window, so their command expired.
+const LAST_RUN = 33 * DAY;
+const lastMonthWaves: CampaignDetail["waves"] = WAVES.map((hosts, w) => {
+  const start = LAST_RUN - w * 20;
+  const servers = hosts.map((h, i) => {
+    const expired = w === 2 && i < 2;
+    const server = campaignServer(h, expired ? "expired" : "succeeded", 100 + w * 30 + i, expired ? LAST_RUN - 60 : start - 3 - i);
+    return expired ? { ...server, error: "not delivered before expiry" } : server;
+  });
+  return { index: w, state: "done", started_at: ago(start), finished_at: ago(w === 2 ? LAST_RUN - 60 : start - 15), progress: progress(servers), servers };
+});
+
 const campaignBase = {
   customer_id: CUSTOMER.id,
   customer_name: CUSTOMER.name,
@@ -441,16 +453,19 @@ export const CAMPAIGNS: CampaignDetail[] = [
     ...campaignBase,
     id: demoId(14, 4),
     name: "Linux updates, last month",
+    site_id: DATACENTER.id,
     state: "completed",
-    spec: { packages: [], security_only: false, allow_reboot: false, include_os: true, third_party: [] },
-    windows: [],
+    spec: { packages: [], security_only: false, allow_reboot: true, include_os: true, third_party: [] },
+    windows: [{ kind: "weekly", weekdays: [1, 2, 3, 4, 5, 6, 7], start: "04:00", end: "05:00", timezone: "Europe/Paris" }],
+    command_ttl_s: 3600,
+    failure_threshold: { value: 2, unit: "count" },
     wave_count: 3,
     current_wave: 2,
-    progress: { total: 22, pending: 0, in_progress: 0, succeeded: 21, failed: 1, cancelled: 0 },
+    progress: progress(lastMonthWaves.flatMap((w) => w.servers)),
     created_at: ago(34 * DAY),
-    started_at: ago(33 * DAY),
-    finished_at: ago(33 * DAY - 3 * HOUR),
-    waves: [],
+    started_at: ago(LAST_RUN + 16 * HOUR),
+    finished_at: ago(LAST_RUN - 60),
+    waves: lastMonthWaves,
   },
 ];
 

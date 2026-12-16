@@ -13,6 +13,7 @@ import {
   type CampaignServer,
   type CampaignWave,
   type Me,
+  type Site,
   api,
   describeError,
   isAbortError,
@@ -22,21 +23,23 @@ import {
   canDelete,
   canRelaunch,
   describeSources,
-  describeThreshold,
   classificationName,
   describeUpdate,
   upgradeStepText,
-  describeWindow,
   failedServers,
   isFinal,
+  needsAttention,
+  shortWindow,
+  stateLabel,
 } from "@/lib/campaigns";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatDuration } from "@/lib/format";
 import { administersCustomer, multiCustomer, readsCustomers, useMe } from "@/lib/me";
+import { shortTime } from "@/lib/mirrors";
 import { CAMPAIGNS_PATH, copyCampaignHref, editCampaignHref, serverHref } from "@/lib/routes";
 import { usePolling } from "@/lib/usePolling";
 import { UUID } from "@/lib/uuid";
 
-import { CampaignStateLabel, RunStateLabel, ServerStatusLabel, StartMajor, waveText } from "./CampaignList";
+import { CampaignBar, CampaignStateLabel, RunStateLabel, ServerStatusLabel, StartMajor } from "./CampaignList";
 import own from "./Campaigns.module.css";
 import { REFRESH_MS } from "./FleetOverview";
 import { Breadcrumb } from "./ui/Breadcrumb";
@@ -45,7 +48,7 @@ import { type Column, DataTable } from "./ui/DataTable";
 import { FactsBox } from "./ui/FactsBox";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import { Banner, LoadingBlock, NoPermission, NotFound, PageHeader } from "./ui/PageState";
-import { StatTiles } from "./ui/StatTiles";
+import { RowMenu, type RowMenuItem } from "./ui/RowMenu";
 import { Label } from "./ui/StatusLabel";
 
 /** `/campaigns/view/?id=…` (ADR-0020 routing). */
@@ -73,6 +76,8 @@ export function CampaignPage({ id, me }: { id: string | null; me: Me }) {
   /** Undefined until loaded, null when not found or out of scope. */
   const [campaign, setCampaign] = useState<CampaignDetail | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  // The site's name for "where"; a campaign without one, or sites unread, does without.
+  const [sites, setSites] = useState<Site[]>([]);
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
@@ -92,6 +97,16 @@ export function CampaignPage({ id, me }: { id: string | null; me: Me }) {
   useEffect(() => {
     if (campaign) document.title = `${campaign.name} · MonitorFlow`;
   }, [campaign]);
+  const siteId = campaign?.site_id ?? null;
+  useEffect(() => {
+    if (!siteId) return;
+    const controller = new AbortController();
+    api.sites(controller.signal).then(
+      (list) => setSites(list.sites),
+      () => setSites([]),
+    );
+    return () => controller.abort();
+  }, [siteId]);
 
   if (!valid || campaign === null) {
     return (
@@ -106,20 +121,15 @@ export function CampaignPage({ id, me }: { id: string | null; me: Me }) {
   if (!campaign) {
     return error ? <Banner tone="bad">{error}</Banner> : <LoadingBlock label={t("campaigns.loading")} />;
   }
-  const { progress } = campaign;
+  const site = campaign.site_id ? (sites.find((s) => s.id === campaign.site_id)?.name ?? t("campaigns.aSite")) : null;
+  const toRunAgain = failedServers(campaign);
+  const where = site
+    ? t("campaigns.card.site", { site, count: campaign.progress.total })
+    : t("campaigns.servers", { count: campaign.progress.total });
+  const summary = [describeUpdate(campaign.spec, campaign.agent_version, campaign.major_upgrade ?? null, campaign.software ?? null), where, windowsText(campaign)];
   const facts = [
     ...(multiCustomer(me) ? [{ label: t("campaigns.fact.customer"), value: campaign.customer_name }] : []),
-    {
-      label: t("campaigns.fact.update"),
-      value: describeUpdate(campaign.spec, campaign.agent_version, campaign.major_upgrade ?? null, campaign.software ?? null),
-    },
     ...approvalFacts(campaign),
-    { label: t("campaigns.fact.stopsAt"), value: describeThreshold(campaign.failure_threshold) },
-    {
-      label: t("campaigns.fact.windows"),
-      value: campaign.windows.length === 0 ? t("campaigns.anyTime") : campaign.windows.map(describeWindow).join("; "),
-    },
-    ...(campaign.recurring ? [{ label: t("campaigns.fact.recurring"), value: t("campaigns.form.recurringNote") }] : []),
     ...(campaign.sources
       ? [
           {
@@ -130,19 +140,6 @@ export function CampaignPage({ id, me }: { id: string | null; me: Me }) {
           },
         ]
       : []),
-    { label: t("campaigns.fact.created"), value: formatDateTime(campaign.created_at) },
-    // Start moves a campaign to Scheduled until its window opens: until a batch is queued, it is only requested.
-    ...(campaign.started_at
-      ? [
-          {
-            label: campaign.current_wave === null ? t("campaigns.fact.startRequested") : t("campaigns.fact.started"),
-            value: formatDateTime(campaign.started_at),
-          },
-        ]
-      : []),
-    ...(campaign.finished_at
-      ? [{ label: t("campaigns.fact.finished"), value: formatDateTime(campaign.finished_at) }]
-      : []),
   ];
 
   return (
@@ -151,32 +148,24 @@ export function CampaignPage({ id, me }: { id: string | null; me: Me }) {
       <PageHeader
         detail
         title={campaign.name}
-        status={<CampaignStateLabel campaign={campaign} />}
-        meta={waveText(campaign)}
+        status={
+          <>
+            <CampaignStateLabel campaign={campaign} />
+            {needsAttention(campaign) && toRunAgain > 0 && (
+              <Label tone="warn">{t("campaigns.toRunAgain", { count: toRunAgain })}</Label>
+            )}
+          </>
+        }
+        sub={<p className={own.intro}>{summary.join(" · ")}</p>}
         actions={
           administersCustomer(me, campaign.customer_id) && <Actions campaign={campaign} onChange={setCampaign} />
         }
       />
       {error && <Banner tone="warn">{t("campaigns.refreshFailed", { error })}</Banner>}
       {campaign.error && <Banner tone="bad" role="status">{campaign.error}</Banner>}
-      <FactsBox columns={2} facts={facts} />
-      <StatTiles
-        compact
-        label={t("campaigns.serversByStatus")}
-        tiles={[
-          { label: t("campaigns.count.succeeded"), value: progress.succeeded, total: progress.total, tone: "ok" },
-          { label: t("campaigns.count.failed"), value: progress.failed, tone: progress.failed > 0 ? "bad" : "plain" },
-          {
-            label: t("campaigns.count.inProgress"),
-            value: progress.in_progress,
-            tone: progress.in_progress > 0 ? "info" : "plain",
-          },
-          { label: t("campaigns.count.pending"), value: progress.pending, tone: "plain" },
-          ...(progress.cancelled > 0
-            ? [{ label: t("campaigns.count.cancelled"), value: progress.cancelled, tone: "plain" as const }]
-            : []),
-        ]}
-      />
+      <Progress campaign={campaign} />
+      <Configuration campaign={campaign} site={site} />
+      {facts.length > 0 && <FactsBox columns={2} facts={facts} />}
       {campaign.waves.map((wave) => (
         <Wave
           key={wave.index}
@@ -189,6 +178,163 @@ export function CampaignPage({ id, me }: { id: string | null; me: Me }) {
         <EarlierRuns key={campaign.previous_runs} id={campaign.id} />
       )}
     </div>
+  );
+}
+
+/** "Every day 04:00–05:00", the windows one after the other, or "any time". */
+function windowsText(campaign: Pick<CampaignDetail, "windows">): string {
+  return campaign.windows.length === 0 ? t("campaigns.anyTime") : campaign.windows.map(shortWindow).join(" ; ");
+}
+
+/** The campaign's servers whose status is one of `statuses`. */
+function serversIn(campaign: CampaignDetail, statuses: CampaignServer["status"][]): number {
+  return campaign.waves.reduce((sum, w) => sum + w.servers.filter((s) => statuses.includes(s.status)).length, 0);
+}
+
+/**
+ * "14 / 16 servers updated", the bar, the servers by what happened to them, and beside it
+ * a short history: created, start requested, batches started, end.
+ */
+function Progress({ campaign }: { campaign: CampaignDetail }) {
+  const { total, succeeded, in_progress, pending, cancelled } = campaign.progress;
+  const expired = serversIn(campaign, ["expired"]);
+  const failed = failedServers(campaign) - expired - cancelled;
+  const final = isFinal(campaign.state);
+  const legend: [string | undefined, string, number][] = [
+    [own.barOk, t("campaigns.legend.succeeded", { count: succeeded }), succeeded],
+    [own.barFailed, t("campaigns.legend.expired", { count: expired }), expired],
+    // Said even at zero once some did not get it: nothing failed to install.
+    [failed > 0 ? own.barBad : own.dotMuted, t("campaigns.legend.failed", { count: failed }), failed > 0 || expired > 0 ? 1 : 0],
+    [own.barFailed, t("campaigns.legend.cancelled", { count: cancelled }), cancelled],
+    [own.barRunning, t("campaigns.legend.inProgress", { count: in_progress }), in_progress],
+    [own.dotMuted, t("campaigns.legend.pending", { count: pending }), final ? 0 : pending],
+  ];
+  return (
+    <section className={own.panel} aria-label={t("campaigns.progressLabel")}>
+      <div className={own.progressMain}>
+        <p className={own.figure}>
+          <span className={own.big}>
+            {succeeded}
+            <span className={own.dim}> / {total}</span>
+          </span>
+          <span>{t(campaign.software ? "campaigns.detail.done" : "campaigns.detail.updated", { count: total })}</span>
+        </p>
+        <CampaignBar progress={campaign.progress} expired={expired} large />
+        <ul className={own.legend}>
+          {legend
+            .filter(([, , shown], i) => i === 0 || shown > 0)
+            .map(([className, text]) => (
+              <li key={text}>
+                <span className={`${own.dot} ${className}`} aria-hidden="true" />
+                {text}
+              </li>
+            ))}
+        </ul>
+      </div>
+      <History campaign={campaign} expired={expired} />
+    </section>
+  );
+}
+
+/** The few moments that tell the run: created, start requested, batches started, its end. */
+function History({ campaign, expired }: { campaign: CampaignDetail; expired: number }) {
+  const now = new Date();
+  const started = campaign.waves.filter((w) => w.started_at);
+  // A long run shows its first and last batch only.
+  const shown = started.length > 2 ? [started[0]!, started.at(-1)!] : started;
+  const items: { label: string; at: string; note?: string; tone?: string | undefined }[] = [
+    { label: t("campaigns.history.created"), at: campaign.created_at },
+    // Start moves a campaign to Scheduled until its window opens: until a batch is queued, it is only requested.
+    ...(campaign.started_at && campaign.current_wave === null
+      ? [{ label: t("campaigns.fact.startRequested"), at: campaign.started_at }]
+      : []),
+    ...shown.map((w) => ({ label: t("campaigns.history.batch", { number: w.index + 1 }), at: w.started_at! })),
+    ...(campaign.finished_at
+      ? [
+          {
+            label: stateLabel(campaign).word,
+            at: campaign.finished_at,
+            note: expired > 0 ? t("campaigns.legend.expired", { count: expired }) : undefined,
+            tone: failedServers(campaign) > 0 ? own.barFailed : own.barOk,
+          },
+        ]
+      : []),
+  ];
+  return (
+    <ol className={own.history} aria-label={t("campaigns.history.label")}>
+      {items.map((item) => (
+        <li key={`${item.label}-${item.at}`}>
+          <span className={`${own.dot} ${item.tone ?? own.dotMuted}`} aria-hidden="true" />
+          <span>
+            <span className={own.dim}>{item.label}</span>
+            <br />
+            <time dateTime={item.at} title={formatDateTime(item.at)}>
+              {shortTime(new Date(item.at), now)}
+            </time>
+            {item.note && ` · ${item.note}`}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** What, where, when and how safely, in four boxes. */
+function Configuration({ campaign, site }: { campaign: CampaignDetail; site: string | null }) {
+  const { spec } = campaign;
+  const wholeSystem = campaign.agent_version !== null || !!campaign.major_upgrade;
+  const zones = [...new Set(campaign.windows.flatMap((w) => (w.kind === "once" ? [] : [w.timezone])))];
+  const { value, unit } = campaign.failure_threshold;
+  const boxes: [string, string, (string | false | null)[]][] = [
+    [
+      t("campaigns.config.what"),
+      describeUpdate({ ...spec, allow_reboot: false }, campaign.agent_version, campaign.major_upgrade ?? null, campaign.software ?? null),
+      [!wholeSystem && t(spec.allow_reboot ? "campaigns.config.reboot" : "campaigns.config.noReboot")],
+    ],
+    [
+      t("campaigns.config.where"),
+      site
+        ? t(campaign.server_ids?.length ? "campaigns.config.siteAndServers" : "campaigns.config.site", { site })
+        : t("campaigns.config.chosen"),
+      [`${t("campaigns.servers", { count: campaign.progress.total })}, ${t("campaigns.batches", { count: campaign.wave_count })}`],
+    ],
+    [
+      t("campaigns.config.when"),
+      windowsText(campaign),
+      [zones.join(", "), campaign.recurring === true && t("campaigns.fact.recurring")],
+    ],
+    [
+      t("campaigns.config.safety"),
+      unit === "percent"
+        ? t("campaigns.config.stopPercent", { value })
+        : value === 0
+          ? t("campaigns.config.stopFirst")
+          : t("campaigns.config.stopCount", { count: value }),
+      [
+        campaign.wave_count > 1 && t("campaigns.config.batchesWait"),
+        t("campaigns.config.expiresAfter", { duration: formatDuration(campaign.command_ttl_s) }),
+      ],
+    ],
+  ];
+  return (
+    <section className={own.panel} aria-labelledby="campaign-config">
+      <h2 id="campaign-config" className={own.panelTitle}>
+        {t("campaigns.config.title")}
+      </h2>
+      <dl className={own.config}>
+        {boxes.map(([label, main, subs]) => (
+          <div key={label}>
+            <dt className={own.dim}>{label}</dt>
+            <dd>{main}</dd>
+            {subs.filter(Boolean).map((sub) => (
+              <dd key={sub as string} className={own.note}>
+                {sub}
+              </dd>
+            ))}
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -257,10 +403,15 @@ function Run({ run }: { run: CampaignRun }) {
 
 const actionLabel = (action: CampaignAction) => t(`campaigns.action.${action}`);
 
+type Confirm = "relaunch" | "relaunchFailed" | "stop" | "delete";
+
+/** Start, pause or resume, Edit, and the rest under More, each confirmed in place. */
 function Actions({ campaign, onChange }: { campaign: CampaignDetail; onChange: (c: CampaignDetail) => void }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const close = () => setConfirm(null);
 
   async function act(action: CampaignAction) {
     setBusy(true);
@@ -273,6 +424,20 @@ function Actions({ campaign, onChange }: { campaign: CampaignDetail; onChange: (
       setBusy(false);
     }
   }
+
+  const failed = failedServers(campaign);
+  const more: RowMenuItem[] = [
+    { label: t("campaigns.action.duplicate"), href: copyCampaignHref(campaign.id) },
+    ...(canRelaunch(campaign) ? [{ label: t("campaigns.relaunch.trigger"), onSelect: () => setConfirm("relaunch") }] : []),
+    ...(canRelaunch(campaign) && failed > 0
+      ? [{ label: t("campaigns.relaunchFailed.trigger", { count: failed }), onSelect: () => setConfirm("relaunchFailed") }]
+      : []),
+    // A draft is deleted rather than stopped.
+    ...(canAct("stop", campaign.state) && campaign.state !== "draft"
+      ? [{ label: t("campaigns.stop.trigger"), onSelect: () => setConfirm("stop"), danger: true }]
+      : []),
+    ...(canDelete(campaign) ? [{ label: t("campaigns.delete.trigger"), onSelect: () => setConfirm("delete"), danger: true }] : []),
+  ];
 
   return (
     <div className={own.actions}>
@@ -298,35 +463,39 @@ function Actions({ campaign, onChange }: { campaign: CampaignDetail; onChange: (
         ))}
       {/* Always offered: the form says what can change now (ADR-0173). */}
       <ButtonLink href={editCampaignHref(campaign.id)}>{t("campaigns.action.edit")}</ButtonLink>
-      <ButtonLink href={copyCampaignHref(campaign.id)}>{t("campaigns.action.duplicate")}</ButtonLink>
-      {canRelaunch(campaign) && failedServers(campaign) > 0 && (
-        <InlineConfirm
-          trigger={t("campaigns.relaunchFailed.trigger", { count: failedServers(campaign) })}
-          title={t("campaigns.relaunchFailed.title", { name: campaign.name })}
-          consequence={t("campaigns.relaunchFailed.consequence")}
-          confirmLabel={t("campaigns.relaunchFailed.confirm")}
-          triggerVariant="default"
-          confirmVariant="k"
-          pendingLabel={t("campaigns.relaunch.pending")}
-          onConfirm={async () => onChange(await api.relaunchCampaign(campaign.id, "failed"))}
-          describeError={(e) => t("campaigns.relaunch.failed", { error: describeError(e) })}
-        />
-      )}
-      {canRelaunch(campaign) && (
+      <RowMenu
+        label={t("campaigns.more", { name: campaign.name })}
+        trigger={t("campaigns.action.more")}
+        size="default"
+        items={more}
+      />
+      {confirm === "relaunch" && (
         <InlineConfirm
           trigger={t("campaigns.relaunch.trigger")}
           title={t("campaigns.relaunch.title", { name: campaign.name })}
           consequence={t("campaigns.relaunch.consequence")}
           confirmLabel={t("campaigns.relaunch.confirm")}
-          triggerVariant="default"
           confirmVariant="k"
           pendingLabel={t("campaigns.relaunch.pending")}
           onConfirm={async () => onChange(await api.relaunchCampaign(campaign.id, "all"))}
           describeError={(e) => t("campaigns.relaunch.failed", { error: describeError(e) })}
+          onClose={close}
         />
       )}
-      {/* A draft is deleted rather than stopped. */}
-      {canAct("stop", campaign.state) && campaign.state !== "draft" && (
+      {confirm === "relaunchFailed" && (
+        <InlineConfirm
+          trigger={t("campaigns.relaunchFailed.trigger", { count: failed })}
+          title={t("campaigns.relaunchFailed.title", { name: campaign.name })}
+          consequence={t("campaigns.relaunchFailed.consequence")}
+          confirmLabel={t("campaigns.relaunchFailed.confirm")}
+          confirmVariant="k"
+          pendingLabel={t("campaigns.relaunch.pending")}
+          onConfirm={async () => onChange(await api.relaunchCampaign(campaign.id, "failed"))}
+          describeError={(e) => t("campaigns.relaunch.failed", { error: describeError(e) })}
+          onClose={close}
+        />
+      )}
+      {confirm === "stop" && (
         <InlineConfirm
           trigger={t("campaigns.stop.trigger")}
           title={t("campaigns.stop.title", { name: campaign.name })}
@@ -335,9 +504,10 @@ function Actions({ campaign, onChange }: { campaign: CampaignDetail; onChange: (
           pendingLabel={t("campaigns.stop.pending")}
           onConfirm={async () => onChange(await api.campaignAction(campaign.id, "stop"))}
           describeError={(e) => t("campaigns.stop.failed", { error: describeError(e) })}
+          onClose={close}
         />
       )}
-      {canDelete(campaign) && (
+      {confirm === "delete" && (
         <InlineConfirm
           trigger={t("campaigns.delete.trigger")}
           title={t("campaigns.delete.title", { name: campaign.name })}
@@ -349,6 +519,7 @@ function Actions({ campaign, onChange }: { campaign: CampaignDetail; onChange: (
             router.push(CAMPAIGNS_PATH);
           }}
           describeError={(e) => t("campaigns.delete.failed", { error: describeError(e) })}
+          onClose={close}
         />
       )}
       {error && (

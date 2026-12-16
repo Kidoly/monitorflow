@@ -102,13 +102,28 @@ export function ServerStatusLabel({ status }: { status: CampaignServerStatus }) 
   return <Label tone={SERVER_STATUSES[status]}>{serverStatusWord(status)}</Label>;
 }
 
-/** The servers of a campaign by status, one segment each: succeeded, in progress, to run again. */
-export function CampaignBar({ progress, large = false }: { progress: Campaign["progress"]; large?: boolean }) {
-  const { total, succeeded, in_progress } = progress;
+/**
+ * The servers of a campaign by status, one segment each: succeeded, in progress, to run again.
+ * With `expired` (a campaign's page, which has its servers), those that never got their command
+ * and the cancelled ones stay amber, and the rest of the failures turn red.
+ */
+export function CampaignBar({
+  progress,
+  expired,
+  large = false,
+}: {
+  progress: Campaign["progress"];
+  expired?: number;
+  large?: boolean;
+}) {
+  const { total, succeeded, in_progress, cancelled } = progress;
+  const failures = failedServers({ progress });
+  const amber = expired === undefined ? failures : expired + cancelled;
   const segments = [
     [own.barOk, succeeded],
     [own.barRunning, in_progress],
-    [own.barFailed, failedServers({ progress })],
+    [own.barFailed, amber],
+    [own.barBad, failures - amber],
   ] as const;
   return (
     <div className={`${own.bar} ${large ? own.barLarge : ""}`} aria-hidden="true">
