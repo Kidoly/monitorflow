@@ -50,7 +50,7 @@ async fn answer(
 /// A Jolokia stand-in on HTTPS: its port, its certificate's fingerprint,
 /// and what reached it.
 async fn serve() -> (u16, String, Seen) {
-    let key = KeyPair::generate().unwrap();
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let cert = rcgen::CertificateParams::new(vec!["jvm.example.test".to_owned()])
         .unwrap()
         .self_signed(&key)

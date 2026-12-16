@@ -234,7 +234,7 @@ mod tests {
                 .unwrap();
         params.distinguished_name.push(DnType::CommonName, names[0]);
         params
-            .self_signed(&KeyPair::generate().unwrap())
+            .self_signed(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap())
             .unwrap()
             .der()
             .clone()

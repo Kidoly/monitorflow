@@ -370,7 +370,7 @@ mod rdp {
     pub async fn start_with(answers: Vec<Vec<u8>>) -> Service {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let key = rcgen::KeyPair::generate().unwrap();
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let cert = rcgen::CertificateParams::new(vec!["web-01".to_owned()])
             .unwrap()
             .self_signed(&key)

@@ -16,7 +16,13 @@ impl Ca {
     pub(crate) fn new() -> Self {
         let mut params = CertificateParams::default();
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        Self(CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap())
+        Self(
+            CertifiedIssuer::self_signed(
+                params,
+                KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+            )
+            .unwrap(),
+        )
     }
 
     fn pin(&self) -> String {
@@ -35,7 +41,10 @@ impl Ca {
         let uri = PeerIdentity::new(role, id).unwrap().uri();
         params.subject_alt_names = vec![SanType::URI(uri.try_into().unwrap())];
         params
-            .signed_by(&KeyPair::generate().unwrap(), &self.0)
+            .signed_by(
+                &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+                &self.0,
+            )
             .unwrap()
             .pem()
     }

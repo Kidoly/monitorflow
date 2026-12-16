@@ -72,7 +72,7 @@ impl Harness {
 
     /// A certificate for `id`, recorded as a peer of that version gets it.
     async fn peer(&self, id: &str, takes_bundles: bool) -> (PresentedCert, String) {
-        let key = rcgen::KeyPair::generate().unwrap();
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let csr = rcgen::CertificateParams::default()
             .serialize_request(&key)
             .unwrap()

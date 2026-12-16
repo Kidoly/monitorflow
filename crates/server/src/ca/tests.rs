@@ -31,7 +31,7 @@ fn der(pem: &str) -> CertificateDer<'static> {
 
 /// A CSR from a fresh key, with whatever the peer asks for in `params`.
 fn csr_with(params: CertificateParams) -> (KeyPair, String) {
-    let key = KeyPair::generate().unwrap();
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let csr = params.serialize_request(&key).unwrap().pem().unwrap();
     (key, csr)
 }

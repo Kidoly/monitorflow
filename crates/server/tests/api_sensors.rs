@@ -668,7 +668,7 @@ db_tests! {
         let uri = format!("/api/servers/{device}/sensor_configs");
         let mut params = rcgen::CertificateParams::default();
         params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-        let ca = params.self_signed(&rcgen::KeyPair::generate().unwrap()).unwrap().pem();
+        let ca = params.self_signed(&rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap()).unwrap().pem();
         let token = "eyJhbGciOiJSUzI1NiJ9.k8s-s3cret-token.sig";
 
         // Run by a probe only, never by an agent.

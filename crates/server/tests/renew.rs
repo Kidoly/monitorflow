@@ -110,7 +110,7 @@ impl Pki {
         let created = token::create(pool, enroll::ca_fingerprint(&self.ca), &request)
             .await
             .unwrap();
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let enrolled = Enroller::new(pool.clone(), self.ca.clone(), FailureLimiter::default())
             .enroll(
                 created.token.to_secret_string().expose(),
@@ -132,7 +132,11 @@ impl Pki {
 }
 
 fn fresh_csr() -> String {
-    csr(&KeyPair::generate().unwrap(), "renewal", vec![])
+    csr(
+        &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        "renewal",
+        vec![],
+    )
 }
 
 fn presented(cert_pem: &str) -> PresentedCert {
@@ -255,7 +259,7 @@ db_tests! {
         let pki = Pki::new();
         let agent = pki.enroll(&pool, PeerRole::Agent, "web-01").await;
         let lying = csr(
-            &KeyPair::generate().unwrap(),
+            &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
             "db-99",
             vec![
                 SanType::URI("monitorflow://relay/db-99".try_into().unwrap()),
@@ -436,7 +440,7 @@ db_tests! {
     async fn renew_over_mtls_uses_the_connection_certificate(pool: PgPool) {
         let pki = Pki::new();
         let dir = TempDir::new().unwrap();
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let names = [ServerName::Dns("localhost".into()), ServerName::Ip(Ipv4Addr::LOCALHOST.into())];
         let server_id = PeerIdentity::new(PeerRole::Server, "central").unwrap();
         let cert = pki.ca.issue(&csr(&key, "central", vec![]), &server_id, None, &names).unwrap();
@@ -452,7 +456,7 @@ db_tests! {
         let channel = tls::connect(&url, identity.client_config().unwrap(), TIMEOUT).await.unwrap();
         let mut client = CertificateServiceClient::new(channel);
         let reply = client
-            .renew(RenewRequest { csr_pem: csr(&KeyPair::generate().unwrap(), "web-02", vec![]), accepts_ca_bundle: true, ..Default::default() })
+            .renew(RenewRequest { csr_pem: csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "web-02", vec![]), accepts_ca_bundle: true, ..Default::default() })
             .await
             .unwrap()
             .into_inner();
@@ -484,7 +488,7 @@ db_tests! {
         let mut params = CertificateParams::default();
         params.serial_number = Some(agent.presented.serial.as_bytes().to_vec().into());
         params.subject_alt_names = vec![SanType::URI("monitorflow://agent/web-01".try_into().unwrap())];
-        let forged = params.self_signed(&KeyPair::generate().unwrap()).unwrap();
+        let forged = params.self_signed(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap()).unwrap();
         let forged = PresentedCert::from_der(forged.der()).unwrap();
         assert_eq!(forged.serial, agent.presented.serial);
         assert_eq!(forged.identity, agent.presented.identity);

@@ -100,7 +100,7 @@ impl Pki {
 
     /// Server identity `monitorflow://server/central` for localhost, issued by the CA.
     fn server_identity(&self, dir: &Path) -> Identity {
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let id = PeerIdentity::new(PeerRole::Server, "central").unwrap();
         let names = [
             ServerName::Dns("localhost".into()),
@@ -273,7 +273,11 @@ async fn enroll_as(
         Err(TokenError::Conflict(_)) => old_token(pki, pool, role, peer_id, site_id).await,
         Err(error) => panic!("{error}"),
     };
-    let csr = csr(&KeyPair::generate().unwrap(), peer_id, vec![]);
+    let csr = csr(
+        &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        peer_id,
+        vec![],
+    );
     pki.enroller(pool).enroll(&token, &csr, None).await
 }
 
@@ -373,7 +377,11 @@ async fn enroll_host(
     key: &str,
     hostname: &str,
 ) -> Result<String, EnrollError> {
-    let csr = csr(&KeyPair::generate().unwrap(), "monitorflow-agent", vec![]);
+    let csr = csr(
+        &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        "monitorflow-agent",
+        vec![],
+    );
     let enrolled = pki
         .enroller(pool)
         .enroll_host(key, &csr, hostname, None)
@@ -603,7 +611,7 @@ db_tests! {
             .map(|_| {
                 let (enroller, key) = (pki.enroller(&pool), key.clone());
                 tokio::spawn(async move {
-                    let csr = csr(&KeyPair::generate().unwrap(), "x", vec![]);
+                    let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "x", vec![]);
                     enroller.enroll_host(&key, &csr, "web", None).await.map(|e| e.identity.id().to_owned())
                 })
             })
@@ -624,7 +632,7 @@ db_tests! {
         let dir = TempDir::new().unwrap();
         let server = Server::start(&pki, &pool, FailureLimiter::default(), dir.path()).await;
         let key = install_key(&pki, &pool, None, false).await;
-        let csr = csr(&KeyPair::generate().unwrap(), "x", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "x", vec![]);
         let reply = server.enroll_host(&key, &csr, "Web-02.example").await.unwrap();
         assert_eq!(reply.peer_uri, "monitorflow://agent/web-02.example");
         let again = server.enroll_host(&key, &csr, "Web-02.example").await.unwrap();
@@ -856,7 +864,7 @@ db_tests! {
     async fn enroll_imposes_the_token_identity(pool: PgPool) {
         let pki = Pki::new();
         let token = pki.token(&pool, "web-01").await;
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         // The CSR asks to be the server; the token says agent web-01.
         let csr = csr(&key, "evil", vec![SanType::URI("monitorflow://server/central".try_into().unwrap())]);
         let source = Some(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)));
@@ -885,7 +893,7 @@ db_tests! {
         let pki = Pki::new();
         let token = pki.token(&pool, "web-01").await;
         let enroller = pki.enroller(&pool);
-        let csr = csr(&KeyPair::generate().unwrap(), "web-01", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "web-01", vec![]);
         let attempts: Vec<_> = (0..16)
             .map(|_| {
                 let (enroller, token, csr) = (enroller.clone(), token.clone(), csr.clone());
@@ -909,7 +917,7 @@ db_tests! {
     async fn expired_unknown_and_foreign_tokens_get_the_same_answer(pool: PgPool) {
         let pki = Pki::new();
         let enroller = pki.enroller(&pool);
-        let csr = csr(&KeyPair::generate().unwrap(), "x", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "x", vec![]);
 
         let expired = pki.token(&pool, "web-01").await;
         sqlx::query("UPDATE enrollment_tokens SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second'")
@@ -939,7 +947,7 @@ db_tests! {
         let enroller = pki.enroller(&pool);
         let err = enroller.enroll(&token, "-----BEGIN CERTIFICATE REQUEST-----\nAAAA\n-----END CERTIFICATE REQUEST-----\n", None).await.unwrap_err();
         assert!(matches!(err, EnrollError::InvalidCsr), "{err:?}");
-        let csr = csr(&KeyPair::generate().unwrap(), "web-01", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "web-01", vec![]);
         enroller.enroll(&token, &csr, None).await.unwrap();
     }
 
@@ -950,7 +958,7 @@ db_tests! {
         let server = Server::start(&pki, &pool, FailureLimiter::default(), dir.path()).await;
         let token = pki.token(&pool, "web-01").await;
 
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let reply = server.enroll(&token, &csr(&key, "web-01", vec![])).await.unwrap();
         assert_eq!(reply.peer_uri, "monitorflow://agent/web-01");
         assert!(reply.not_after_unix > 0);
@@ -1000,7 +1008,7 @@ db_tests! {
     async fn a_relay_key_enrolls_one_relay_that_waits_for_its_names(pool: PgPool) {
         let pki = Pki::new();
         let key = relay_key(&pki, &pool).await;
-        let csr = csr(&KeyPair::generate().unwrap(), "monitorflow-relay", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "monitorflow-relay", vec![]);
         let reported = ["Relay1.Example".to_owned(), "*.example".to_owned(), "127.0.0.1".to_owned(), "10.0.0.5".to_owned()];
         let source = Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9)));
         let enrolled = pki
@@ -1039,7 +1047,7 @@ db_tests! {
     async fn a_waiting_relay_speaks_for_no_agent(pool: PgPool) {
         let pki = Pki::new();
         let agent = enroll_as(&pki, &pool, PeerRole::Agent, "web-01", "paris").await.unwrap();
-        let csr = csr(&KeyPair::generate().unwrap(), "monitorflow-relay", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "monitorflow-relay", vec![]);
         pki.enroller(&pool)
             .enroll_host(&relay_key(&pki, &pool).await, &csr, "relay1", None)
             .await
@@ -1060,7 +1068,7 @@ db_tests! {
     #[sqlx::test]
     async fn relay_keys_give_new_ids_and_bring_back_a_removed_relay(pool: PgPool) {
         let pki = Pki::new();
-        let csr = csr(&KeyPair::generate().unwrap(), "monitorflow-relay", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "monitorflow-relay", vec![]);
         let enroll = |key: String| {
             let (pki, pool, csr) = (&pki, &pool, &csr);
             async move {
@@ -1095,7 +1103,7 @@ db_tests! {
             ..request(site_id, "relay1")
         };
         let created = token::create(&pool, pki.fingerprint(), &request).await.unwrap();
-        let csr = csr(&KeyPair::generate().unwrap(), "relay1", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "relay1", vec![]);
         let reported = ["evil.example".to_owned()];
         pki.enroller(&pool)
             .enroll_reporting(created.token.to_secret_string().expose(), &csr, "relay1", &reported, None)
@@ -1120,7 +1128,7 @@ db_tests! {
             taken(create_token(&pool, PeerRole::Relay, "web-01", site).await);
         }
         // A token that exists all the same is refused when used, and stays unused.
-        let csr = csr(&KeyPair::generate().unwrap(), "x", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "x", vec![]);
         for (role, id) in [(PeerRole::Agent, "gw"), (PeerRole::Relay, "web-01")] {
             let token = old_token(&pki, &pool, role, id, lyon).await;
             refused(pki.enroller(&pool).enroll(&token, &csr, None).await);
@@ -1186,7 +1194,7 @@ db_tests! {
     async fn an_agent_without_a_row_cannot_be_enrolled_into_another_site(pool: PgPool) {
         let pki = Pki::new();
         let lyon = token::site_id(&pool, "lyon", true).await.unwrap().unwrap();
-        let csr = csr(&KeyPair::generate().unwrap(), "x", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "x", vec![]);
         // One host waits for approval in paris, another was enrolled a
         // moment ago: neither has a row yet.
         let key = install_key(&pki, &pool, None, true).await;
@@ -1240,7 +1248,7 @@ db_tests! {
             .await
             .unwrap();
         assert_eq!(stored, ["relay1.example", "10.0.0.5"], "stored as confirmed names are");
-        let csr = csr(&KeyPair::generate().unwrap(), "relay-1", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "relay-1", vec![]);
         pki.enroller(&pool)
             .enroll(created.token.to_secret_string().expose(), &csr, None)
             .await
@@ -1279,7 +1287,7 @@ db_tests! {
         let limiter = FailureLimiter::new(2, Duration::from_secs(600), 100);
         let server = Server::start(&pki, &pool, limiter, dir.path()).await;
         let token = pki.token(&pool, "web-01").await;
-        let csr = csr(&KeyPair::generate().unwrap(), "web-01", vec![]);
+        let csr = csr(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(), "web-01", vec![]);
         let wrong = token::generate(pki.fingerprint()).unwrap().to_secret_string();
         for _ in 0..2 {
             let status = server.enroll(wrong.expose(), &csr).await.unwrap_err();

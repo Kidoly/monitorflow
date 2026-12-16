@@ -37,7 +37,11 @@ impl Ca {
             KeyUsagePurpose::CrlSign,
             KeyUsagePurpose::DigitalSignature,
         ];
-        let cert = CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap();
+        let cert = CertifiedIssuer::self_signed(
+            params,
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        )
+        .unwrap();
         Self { cert }
     }
 
@@ -49,13 +53,17 @@ impl Ca {
             SanType::IpAddress(Ipv4Addr::LOCALHOST.into()),
             uri_san("monitorflow://server/central"),
         ];
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         self.sign("server", sans, 1, ExtendedKeyUsagePurpose::ServerAuth, key)
     }
 
     /// Agent client certificate, identity `monitorflow://agent/<id>`.
     pub fn client(&self, id: &str, serial: u64) -> Leaf {
-        self.client_with_key(id, serial, KeyPair::generate().unwrap())
+        self.client_with_key(
+            id,
+            serial,
+            KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        )
     }
 
     pub fn client_with_key(&self, id: &str, serial: u64, key: KeyPair) -> Leaf {
@@ -66,13 +74,13 @@ impl Ca {
     /// Relay client certificate, identity `monitorflow://relay/<id>`.
     pub fn relay(&self, id: &str, serial: u64) -> Leaf {
         let sans = vec![uri_san(&format!("monitorflow://relay/{id}"))];
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         self.sign(id, sans, serial, ExtendedKeyUsagePurpose::ClientAuth, key)
     }
 
     /// Client certificate with arbitrary subjectAltNames.
     pub fn leaf(&self, cn: &str, sans: Vec<SanType>, serial: u64) -> Leaf {
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         self.sign(cn, sans, serial, ExtendedKeyUsagePurpose::ClientAuth, key)
     }
 

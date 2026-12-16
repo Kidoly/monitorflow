@@ -82,7 +82,7 @@ async fn test(pool: &PgPool, cookie: &str, device: Uuid, body: Value) -> (Status
 /// A Jolokia stand-in on HTTPS answering bulk reads with the heap and a
 /// runtime; its port and the head of every request that reached it.
 async fn jolokia() -> (u16, Arc<Mutex<Vec<String>>>) {
-    let key = rcgen::KeyPair::generate().unwrap();
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let cert = rcgen::CertificateParams::new(vec!["jvm.example.test".to_owned()])
         .unwrap()
         .self_signed(&key)

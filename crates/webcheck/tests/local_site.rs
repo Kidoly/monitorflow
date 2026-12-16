@@ -117,7 +117,7 @@ fn authority() -> Authority {
     params
         .distinguished_name
         .push(DnType::CommonName, "Website check test CA");
-    let key = KeyPair::generate().unwrap();
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let cert = params.self_signed(&key).unwrap();
     Authority {
         der: cert.der().clone(),
@@ -133,7 +133,7 @@ fn server_config(ca: Option<&Authority>, name: &str, from: i64, to: i64) -> rust
     let now = OffsetDateTime::now_utc();
     params.not_before = now + time::Duration::days(from);
     params.not_after = now + time::Duration::days(to);
-    let key = KeyPair::generate().unwrap();
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let cert = match ca {
         Some(ca) => params.signed_by(&key, &ca.issuer).unwrap(),
         None => params.self_signed(&key).unwrap(),

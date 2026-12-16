@@ -229,7 +229,7 @@ impl Instance {
     /// An agent certificate from this instance's copy of the CA, recorded
     /// as enrollment does.
     async fn agent(&self, pool: &PgPool, id: &str) -> (Identity, Serial) {
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let csr = CertificateParams::default()
             .serialize_request(&key)
             .unwrap()

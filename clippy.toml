@@ -1,0 +1,6 @@
+# rcgen 0.14.11 made `KeyPair::generate()` generate P-384 keys. MonitorFlow's
+# keys are P-256 by decision (ADR-0010; ADR-0031 signs commands with ECDSA
+# P-256 and the CA key), so every key names its algorithm.
+disallowed-methods = [
+    { path = "rcgen::KeyPair::generate", reason = "it names no algorithm: use `KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)`", allow-invalid = true },
+]
