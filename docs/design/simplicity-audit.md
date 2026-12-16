@@ -61,7 +61,7 @@ Four things remain for Phase 8:
 | B9, relay install | `MF_ROLE=relay` in `install.sh`, `docs/deploy-relay.md`, a relay unit and sudo rule, and the relay's command on the tokens page with an optional mirror URL (ADR-0055). Gaps remain, see B9 below |
 | M3, published ports | `MF_SERVER` and `MF_ENROLL` use `GRPC_PORT` and `ENROLL_PORT` (`MONITORFLOW_GRPC_PUBLIC_PORT`, `MONITORFLOW_ENROLL_PUBLIC_PORT`) |
 | Server update | Administration › Server update: check, then update with a confirmation. The updater dumps the database first and rolls back images on failure (ADR-0056) |
-| Agent and relay upgrades | Automatic and on by default, with site overrides, one canary per site, then batches, and relays before their agents (Updates › Automatic updates, ADR-0055) |
+| Agent and relay upgrades | Automatic and on by default, with site overrides, one canary per site, then batches, and relays before their agents (Updates › Agent updates, ADR-0055) |
 
 ## Findings ranked by impact
 

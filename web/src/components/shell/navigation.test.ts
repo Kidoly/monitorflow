@@ -18,8 +18,8 @@ describe("visibleNavigation", () => {
     expect(labels(as(null))).toContain("Linux mirrors");
     const customerAdmin = labels(as("c1"));
     expect(customerAdmin).not.toContain("Linux mirrors");
-    expect(labels(as(null))).toContain("Automatic updates");
-    expect(customerAdmin).not.toContain("Automatic updates");
+    expect(labels(as(null))).toContain("Agent updates");
+    expect(customerAdmin).not.toContain("Agent updates");
     expect(customerAdmin).toContain("Campaigns");
   });
 

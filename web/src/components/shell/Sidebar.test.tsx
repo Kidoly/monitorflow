@@ -102,7 +102,7 @@ describe("sidebar preferences", () => {
         "Inventory",
         "Reports",
         "Campaigns",
-        "Automatic updates",
+        "Agent updates",
         "Approvals",
         "Scripts",
         "Automation",

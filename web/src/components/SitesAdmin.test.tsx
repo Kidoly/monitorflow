@@ -191,7 +191,7 @@ describe("SitesAdmin", () => {
     const own = await screen.findByRole("region", { name: "Sites" });
     expect(within(own).getByRole("row", { name: /paris/ })).toHaveTextContent(/Alertes et contrôles\s*3 · 1 en ligne/);
     expect(screen.getByText(/Un site garde pour toujours son nom/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Mises à jour automatiques" })).toHaveAttribute("href", "/admin/updates");
+    expect(screen.getByRole("link", { name: "Mises à jour des agents" })).toHaveAttribute("href", "/admin/updates");
   });
 
   it("links each site to the fleet scoped on it", async () => {
