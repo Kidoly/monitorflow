@@ -11,6 +11,9 @@
 //! RDCleanPath request instead, the token in it
 //! ([`crate::remote::desktop`]).
 
+use monitorflow_common::remote_files::{
+    DEFAULT_TRANSFER_BYTES, MAX_TRANSFER_BYTES, MIN_TRANSFER_BYTES,
+};
 use std::time::Duration;
 
 use axum::extract::rejection::JsonRejection;
@@ -69,10 +72,18 @@ pub struct RemoteAccessSettings {
     /// ways. Off when left out.
     #[serde(default)]
     pub desktop_files: bool,
+    /// The largest file one transfer of the Files tab moves, in bytes,
+    /// from 1 MiB to 16 GiB (ADR-0198). 1 GiB when left out.
+    #[serde(default = "files_max_bytes")]
+    pub files_max_bytes: i64,
 }
 
 fn yes() -> bool {
     true
+}
+
+fn files_max_bytes() -> i64 {
+    DEFAULT_TRANSFER_BYTES as i64
 }
 
 #[derive(sqlx::FromRow)]
@@ -83,12 +94,13 @@ struct SettingsRow {
     retention_days: i32,
     desktop_clipboard: bool,
     desktop_files: bool,
+    files_max_bytes: i64,
 }
 
 pub(super) async fn settings(pool: &sqlx::PgPool) -> Result<RemoteAccessSettings, ApiError> {
     let row: Option<SettingsRow> = sqlx::query_as(
         "SELECT min_role, record, idle_timeout_minutes, retention_days, desktop_clipboard,
-                desktop_files
+                desktop_files, files_max_bytes
          FROM remote_access_settings",
     )
     .fetch_optional(pool)
@@ -101,6 +113,7 @@ pub(super) async fn settings(pool: &sqlx::PgPool) -> Result<RemoteAccessSettings
             retention_days: row.retention_days,
             desktop_clipboard: row.desktop_clipboard,
             desktop_files: row.desktop_files,
+            files_max_bytes: row.files_max_bytes,
         },
         None => RemoteAccessSettings {
             min_role: None,
@@ -109,6 +122,7 @@ pub(super) async fn settings(pool: &sqlx::PgPool) -> Result<RemoteAccessSettings
             retention_days: 90,
             desktop_clipboard: true,
             desktop_files: false,
+            files_max_bytes: files_max_bytes(),
         },
     })
 }
@@ -158,13 +172,19 @@ pub async fn set_settings(
             "retention_days must be between 1 and 3650".into(),
         ));
     }
+    if !(MIN_TRANSFER_BYTES as i64..=MAX_TRANSFER_BYTES as i64).contains(&request.files_max_bytes) {
+        return Err(ApiError::Invalid(format!(
+            "files_max_bytes must be between {MIN_TRANSFER_BYTES} (1 MiB) and {MAX_TRANSFER_BYTES} (16 GiB)"
+        )));
+    }
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO remote_access_settings (id, min_role, record, idle_timeout_minutes, retention_days,
-             desktop_clipboard, desktop_files)
-         VALUES (true, $1, $2, $3, $4, $5, $6)
+             desktop_clipboard, desktop_files, files_max_bytes)
+         VALUES (true, $1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (id) DO UPDATE SET min_role = $1, record = $2, idle_timeout_minutes = $3,
-             retention_days = $4, desktop_clipboard = $5, desktop_files = $6, updated_at = now()",
+             retention_days = $4, desktop_clipboard = $5, desktop_files = $6,
+             files_max_bytes = $7, updated_at = now()",
     )
     .bind(request.min_role.map(Role::as_str))
     .bind(request.record)
@@ -172,6 +192,7 @@ pub async fn set_settings(
     .bind(request.retention_days)
     .bind(request.desktop_clipboard)
     .bind(request.desktop_files)
+    .bind(request.files_max_bytes)
     .execute(&mut *tx)
     .await?;
     let actor = user.id.to_string();
@@ -189,6 +210,7 @@ pub async fn set_settings(
                 "retention_days": request.retention_days,
                 "desktop_clipboard": request.desktop_clipboard,
                 "desktop_files": request.desktop_files,
+                "files_max_bytes": request.files_max_bytes,
             }),
         },
     )

@@ -1,7 +1,8 @@
 //! Remote terminals and desktops end to end (ADR-0190): the server's hub
 //! and the agent's sessions over a real mTLS stream, with PostgreSQL, a
 //! real shell on a pseudo-terminal, and a fake RDP service behind the
-//! central server's RDCleanPath proxy.
+//! central server's RDCleanPath proxy. Files sessions too (ADR-0198), with
+//! the agent's own files worker.
 
 // The real server only builds on Unix (ADR-0047).
 #![cfg(unix)]
@@ -19,7 +20,7 @@ use monitorflow_agent::os::{HostInfo, OsFamily};
 use monitorflow_agent::remote::{self, Allowed, RemoteSessionHandler, Spawners};
 use monitorflow_agent::shutdown::{self, Trigger};
 use monitorflow_agent::stream::{Agent, StreamSettings};
-use monitorflow_common::command::{REMOTE_DESKTOP, REMOTE_SESSION};
+use monitorflow_common::command::{REMOTE_DESKTOP, REMOTE_FILES, REMOTE_SESSION};
 use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls;
 use monitorflow_server::commands::{CommandStore, Commands, DispatcherSettings as ServerDispatch};
@@ -124,7 +125,7 @@ impl Setup {
             Spawners {
                 terminal: remote::platform_spawner(None),
                 desktop,
-                files: remote::files::spawner(None),
+                files: remote::files::worker_at(env!("CARGO_BIN_EXE_monitorflow-agent").into()),
             },
             Arc::new(move |m| said.lock().unwrap().push(m)),
         );
@@ -136,6 +137,10 @@ impl Setup {
         handlers.register(
             REMOTE_DESKTOP,
             Arc::new(RemoteSessionHandler::desktop(remote.clone())),
+        );
+        handlers.register(
+            REMOTE_FILES,
+            Arc::new(RemoteSessionHandler::files(remote.clone())),
         );
         let dispatcher = Dispatcher::new(
             "web-01",
@@ -852,5 +857,158 @@ async fn a_real_rdp_service_is_recorded_through_the_proxy(pool: PgPool) {
             .unwrap();
         std::fs::write(std::path::Path::new(&dir).join("first.png"), &whole.6).unwrap();
         std::fs::write(std::path::Path::new(&dir).join("last.png"), &last.6).unwrap();
+    }
+}
+
+mod files {
+    //! Files sessions through the hub's operations, as the API calls them.
+
+    use monitorflow_common::remote_files::{code, System};
+    use monitorflow_server::remote::files::{FilesError, Opener};
+
+    use super::*;
+
+    async fn opener(s: &Setup, max_bytes: u64) -> Opener {
+        let user_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO users (username, password_hash) VALUES ('alice', '$argon2id$x') RETURNING id",
+        )
+        .fetch_one(&s.pool)
+        .await
+        .unwrap();
+        Opener {
+            server_id: s.server_id,
+            peer_id: "web-01".into(),
+            hostname: "web-01".into(),
+            system: System::Linux,
+            user_id,
+            username: "alice".into(),
+            idle_timeout_seconds: 900,
+            max_bytes,
+        }
+    }
+
+    async fn files_setup(pool: &PgPool, files: bool) -> Setup {
+        let allowed = Allowed {
+            terminal: false,
+            desktop: false,
+            files,
+        };
+        let unused = remote::desktop::connector("127.0.0.1:9".parse().unwrap());
+        Setup::start_with(pool, allowed, unused).await
+    }
+
+    async fn audited(pool: &PgPool) -> Vec<(String, Value)> {
+        sqlx::query_as(
+            "SELECT action, details FROM audit_log
+             WHERE action LIKE 'remote_files.%' ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    db_tests! {
+        #[sqlx::test(migrations = "../server/migrations")]
+        async fn files_are_listed_moved_sent_and_fetched_sealed_and_audited(pool: PgPool) {
+            let s = files_setup(&pool, true).await;
+            let dir = TempDir::new().unwrap();
+            let root = dir.path().to_str().unwrap().to_owned();
+            let big: Vec<u8> = (0..700_000).map(|i| (i % 253) as u8).collect();
+            std::fs::write(dir.path().join("big.bin"), &big).unwrap();
+            let opener = opener(&s, 1 << 20).await;
+            let files = s.hub.files(opener.clone()).await.unwrap();
+            // The same person on the same server shares the session.
+            let again = s.hub.files(opener.clone()).await.unwrap();
+            assert_eq!(files.id(), again.id());
+
+            let roots = tokio::time::timeout(TIMEOUT, files.roots()).await.unwrap().unwrap();
+            assert_eq!(roots.system, "linux");
+            let listing = files.list(&root).await.unwrap();
+            assert_eq!(listing.entries[0].name, "big.bin");
+
+            // A download, read as the caller asks, a window at a time.
+            let big_path = format!("{root}/big.bin");
+            let mut download = files.download(&big_path).await.unwrap();
+            assert_eq!(download.start().size, big.len() as u64);
+            let mut received = Vec::new();
+            while let Some(chunk) = download.chunk().await.unwrap() {
+                received.extend(chunk);
+            }
+            assert_eq!(received, big);
+
+            // An upload lands whole, through the agent's temporary file.
+            let sent = format!("{root}/sub/sent.bin");
+            files.create_folder(&format!("{root}/sub")).await.unwrap();
+            let mut upload = files.upload(&sent, big.len() as u64, false).await.unwrap();
+            for part in big.chunks(100_000) {
+                upload.write(part).await.unwrap();
+            }
+            assert_eq!(upload.finish().await.unwrap().size, big.len() as u64);
+            assert_eq!(std::fs::read(&sent).unwrap(), big);
+
+            // Renaming, moving, a refused change, deleting.
+            let renamed = format!("{root}/sub/renamed.bin");
+            files.rename(&sent, &renamed, false).await.unwrap();
+            files.rename(&renamed, &format!("{root}/moved.bin"), false).await.unwrap();
+            let refused = files.rename(&format!("{root}/moved.bin"), &big_path, false).await;
+            assert!(matches!(&refused, Err(FilesError::Agent(e)) if e.code == code::EXISTS), "{refused:?}");
+            let deleted = files.delete(&format!("{root}/sub"), true).await.unwrap();
+            assert_eq!(deleted.entries, 1);
+
+            // Paths are checked here before they reach the agent.
+            assert!(matches!(files.list("relative").await, Err(FilesError::Invalid(_))));
+            assert!(matches!(files.list(&format!("{root}/../etc")).await, Err(FilesError::Invalid(_))));
+            // Past the largest transfer, refused before the agent hears of it.
+            assert!(matches!(files.upload(&sent, 2 << 20, false).await, Err(FilesError::TooLarge(_))));
+
+            let actions: Vec<String> = audited(&pool).await.into_iter().map(|(a, _)| a).collect();
+            assert_eq!(
+                actions,
+                [
+                    "remote_files.download",
+                    "remote_files.create_folder",
+                    "remote_files.upload",
+                    "remote_files.rename",
+                    "remote_files.move",
+                    // Refused, and audited with why.
+                    "remote_files.rename",
+                    "remote_files.delete",
+                ]
+            );
+            let details = audited(&pool).await;
+            assert_eq!(details[0].1["path"], json!(big_path));
+            assert_eq!(details[0].1["size"], json!(big.len()));
+            assert_eq!(details[0].1["kind"], json!("files"));
+            assert_eq!(details[5].1["outcome"], json!("exists"));
+            // Never what the files hold.
+            assert!(!details.iter().any(|(_, d)| d.to_string().contains("chunk")));
+
+            let row: (String, bool, Option<Timestamp>, i64, i64) = sqlx::query_as(
+                "SELECT kind, recorded, opened_at, bytes_in, bytes_out FROM remote_sessions WHERE id = $1",
+            )
+            .bind(files.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(row.0, "files");
+            assert!(!row.1 && row.2.is_some());
+            assert_eq!(s.remote.open_sessions(), 1);
+            let said = s.announced.lock().unwrap().clone();
+            assert!(said[0].contains("alice opened a file transfer session"), "{said:?}");
+        }
+
+        #[sqlx::test(migrations = "../server/migrations")]
+        async fn a_host_that_did_not_allow_files_refuses_them(pool: PgPool) {
+            let s = files_setup(&pool, false).await;
+            let opener = opener(&s, 1 << 20).await;
+            let files = s.hub.files(opener).await.unwrap();
+            let refused = tokio::time::timeout(TIMEOUT, files.roots()).await.unwrap();
+            match refused {
+                Err(FilesError::Closed(reason)) => assert!(reason.contains("remote.files"), "{reason}"),
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(s.remote.open_sessions(), 0);
+            assert!(audited(&pool).await.is_empty());
+        }
     }
 }

@@ -185,10 +185,12 @@ db_tests! {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(settings, json!({"min_role": "administrator", "record": true,
                                     "idle_timeout_minutes": 15, "retention_days": 90,
-                                    "desktop_clipboard": true, "desktop_files": false}));
+                                    "desktop_clipboard": true, "desktop_files": false,
+                                    "files_max_bytes": 1_073_741_824}));
         assert_eq!(h.send("GET", uri, &customer_admin, None).await.0, StatusCode::FORBIDDEN);
         let wider = json!({"min_role": "operator", "record": false, "idle_timeout_minutes": 30,
-                           "retention_days": 7, "desktop_clipboard": false, "desktop_files": true});
+                           "retention_days": 7, "desktop_clipboard": false, "desktop_files": true,
+                           "files_max_bytes": 5_242_880});
         assert_eq!(h.send("PUT", uri, &customer_admin, Some(wider.clone())).await.0, StatusCode::FORBIDDEN);
         assert_eq!(h.send("PUT", uri, &global, Some(wider.clone())).await, (StatusCode::OK, wider.clone()));
         assert_eq!(h.send("GET", uri, &global, None).await.1, wider);
@@ -196,6 +198,11 @@ db_tests! {
             json!({"min_role": "viewer", "record": true, "idle_timeout_minutes": 15, "retention_days": 90}),
             json!({"min_role": null, "record": true, "idle_timeout_minutes": 0, "retention_days": 90}),
             json!({"min_role": null, "record": true, "idle_timeout_minutes": 15, "retention_days": 4000}),
+            // The largest transfer is 1 MiB to 16 GiB (ADR-0198).
+            json!({"min_role": null, "record": true, "idle_timeout_minutes": 15, "retention_days": 90,
+                   "files_max_bytes": 1024}),
+            json!({"min_role": null, "record": true, "idle_timeout_minutes": 15, "retention_days": 90,
+                   "files_max_bytes": 17_179_869_185_i64}),
         ] {
             assert_eq!(h.send("PUT", uri, &global, Some(bad)).await.0, StatusCode::BAD_REQUEST);
         }
@@ -205,6 +212,7 @@ db_tests! {
         let (status, back) = h.send("PUT", uri, &global, Some(older)).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!((&back["desktop_clipboard"], &back["desktop_files"]), (&json!(true), &json!(false)));
+        assert_eq!(back["files_max_bytes"], json!(1_073_741_824));
         assert_eq!(h.audit("settings.remote_access").await, 2);
     }
 

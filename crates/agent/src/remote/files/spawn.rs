@@ -22,7 +22,16 @@ pub fn spawner(user: Option<String>) -> Spawner {
     if let Some(user) = &user {
         tracing::warn!(%user, "remote.terminal_user is for Linux; files are seen as the agent's account");
     }
-    Arc::new(move |spec: &Spec| start(worker(user.as_deref(), spec)?, spec))
+    Arc::new(move |spec: &Spec| {
+        let exe = std::env::current_exe()?;
+        start(worker(&exe, user.as_deref(), spec), spec)
+    })
+}
+
+/// The worker of the binary at `exe`, as the user running it: tests run
+/// the agent's binary this way.
+pub fn worker_at(exe: std::path::PathBuf) -> Spawner {
+    Arc::new(move |spec: &Spec| start(worker(&exe, None, spec), spec))
 }
 
 /// The command and what it reads first on its stdin.
@@ -31,20 +40,20 @@ struct Worker {
     preamble: Vec<u8>,
 }
 
-fn worker(user: Option<&str>, spec: &Spec) -> io::Result<Worker> {
+fn worker(exe: &std::path::Path, user: Option<&str>, spec: &Spec) -> Worker {
     #[cfg(unix)]
     if user.is_some() {
         let mut command = Command::new("sudo");
         command.args(super::helper::HELPER);
-        return Ok(Worker {
+        return Worker {
             command,
             // The helper checks the signed command, then the requests
             // follow on the same pipe.
             preamble: spec.request.clone(),
-        });
+        };
     }
     let _ = user;
-    let mut command = Command::new(std::env::current_exe()?);
+    let mut command = Command::new(exe);
     command
         .arg("remote-files-worker")
         .arg(format!("--max-transfer-bytes={}", spec.max_transfer_bytes));
@@ -52,10 +61,10 @@ fn worker(user: Option<&str>, spec: &Spec) -> io::Result<Worker> {
     command
         .env_clear()
         .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin");
-    Ok(Worker {
+    Worker {
         command,
         preamble: Vec::new(),
-    })
+    }
 }
 
 fn start(mut worker: Worker, _spec: &Spec) -> io::Result<Terminal> {
