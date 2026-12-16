@@ -171,6 +171,7 @@ fn open(server: &ServerHandshake) -> RemoteSessionOpen {
         requested_by: "alice".into(),
         idle_timeout_seconds: 600,
         recorded: true,
+        max_transfer_bytes: 0,
     }
 }
 

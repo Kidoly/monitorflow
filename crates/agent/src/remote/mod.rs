@@ -29,6 +29,7 @@
 //! and again when it closes. The agent's log says it too.
 
 pub mod desktop;
+pub mod files;
 #[cfg(unix)]
 pub mod helper;
 #[cfg(unix)]
@@ -643,7 +644,11 @@ impl Session {
             Some(remote_data::Body::Close(reason)) => {
                 Err(closed_reason(&reason, "closed from the web interface"))
             }
-            Some(remote_data::Body::Output(_)) | None => Ok(false),
+            // Files sessions run apart (ADR-0198); here these mean nothing.
+            Some(remote_data::Body::Output(_))
+            | Some(remote_data::Body::FileRequest(_))
+            | Some(remote_data::Body::FileResponse(_))
+            | None => Ok(false),
         }
     }
 

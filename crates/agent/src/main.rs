@@ -99,6 +99,15 @@ enum Command {
     #[cfg(unix)]
     #[command(hide = true)]
     RemoteShell,
+    /// The worker of a files session (ADR-0198), started by the agent as
+    /// its own user, or by `remote-files` as the chosen account: answers
+    /// the session's requests on stdin, on stdout.
+    #[command(hide = true)]
+    RemoteFilesWorker {
+        /// The session's largest transfer, from the signed command.
+        #[arg(long)]
+        max_transfer_bytes: u64,
+    },
     /// Records the certificate authority of the install command as the one
     /// the root helpers trust (ADR-0108). Run as root by the installer,
     /// with the token in MONITORFLOW_ENROLLMENT_TOKEN.
@@ -324,6 +333,15 @@ enum SensorsCommand {
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    // A worker speaks on its stdout: nothing else may write there, and it
+    // needs no runtime.
+    if let Some(Command::RemoteFilesWorker { max_transfer_bytes }) = cli.command {
+        return Ok(monitorflow_agent::remote::files::run(
+            std::io::stdin().lock(),
+            std::io::stdout().lock(),
+            max_transfer_bytes,
+        )?);
+    }
     // The service dispatcher blocks this thread; the runtime starts in
     // the service's own thread.
     #[cfg(windows)]
@@ -488,6 +506,8 @@ async fn console(cli: Cli) -> anyhow::Result<()> {
             println!("{done} {}", cli.config.display());
             return Ok(());
         }
+        // Answered in `main`, before any runtime.
+        Some(Command::RemoteFilesWorker { .. }) => unreachable!("handled in main"),
         None => {}
     }
     let config = load(&cli.config, Logs::Stdout)?;

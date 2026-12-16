@@ -268,6 +268,7 @@ impl RemoteHub {
             requested_by: attached.username.clone(),
             idle_timeout_seconds: attached.idle_timeout_seconds as u32,
             recorded: attached.recorded,
+            max_transfer_bytes: 0,
         };
         let command_id = self
             .queue(attached, payload.encode_to_vec())
