@@ -388,6 +388,121 @@
   overflow-wrap: anywhere;
 }
 
+.panelHead {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.panelHead .panelTitle {
+  flex: 0 1 auto;
+}
+
+/* The servers to run again: a warning box with why, the button, then each server. */
+.again {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 24px;
+  border: 1px solid color-mix(in srgb, var(--threshold-warn) 55%, var(--border));
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--warn-bg) 40%, var(--surface));
+}
+
+.againHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 16px;
+}
+
+.againTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.againTable th {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.againTable td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.againTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.againView {
+  text-align: right;
+}
+
+/* A phone: each server is a block of its lines rather than a row too wide. */
+@media (max-width: 640px) {
+  .againTable thead {
+    display: none;
+  }
+
+  .againTable tr,
+  .againTable td {
+    display: block;
+  }
+
+  .againTable td {
+    padding: 4px 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .againTable tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+/* The servers that succeeded: their names and times, as many per line as fit. */
+.okGrid {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+  gap: 8px;
+}
+
+.okGrid a {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  font-size: 13px;
+}
+
+.okGrid a > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.okGrid a:hover {
+  border-color: var(--border-strong);
+}
+
 /* A wave: a bordered <details>, its summary the state and a <progress>. */
 .wave {
   border: 1px solid var(--border);

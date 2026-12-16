@@ -13,6 +13,7 @@ import {
   type CampaignServer,
   type CampaignWave,
   type Me,
+  type Server,
   type Site,
   api,
   describeError,
@@ -29,17 +30,20 @@ import {
   failedServers,
   isFinal,
   needsAttention,
+  serverStatusWord,
   shortWindow,
   stateLabel,
 } from "@/lib/campaigns";
+import { formatHourMinute } from "@/lib/clock";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { administersCustomer, multiCustomer, readsCustomers, useMe } from "@/lib/me";
 import { shortTime } from "@/lib/mirrors";
+import { presence } from "@/lib/serverState";
 import { CAMPAIGNS_PATH, copyCampaignHref, editCampaignHref, serverHref } from "@/lib/routes";
 import { usePolling } from "@/lib/usePolling";
 import { UUID } from "@/lib/uuid";
 
-import { CampaignBar, CampaignStateLabel, RunStateLabel, ServerStatusLabel, StartMajor } from "./CampaignList";
+import { CampaignBar, CampaignStateLabel, RunStateLabel, ServerStatusLabel, StartMajor, WarnIcon } from "./CampaignList";
 import own from "./Campaigns.module.css";
 import { REFRESH_MS } from "./FleetOverview";
 import { Breadcrumb } from "./ui/Breadcrumb";
@@ -49,7 +53,10 @@ import { FactsBox } from "./ui/FactsBox";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import { Banner, LoadingBlock, NoPermission, NotFound, PageHeader } from "./ui/PageState";
 import { RowMenu, type RowMenuItem } from "./ui/RowMenu";
-import { Label } from "./ui/StatusLabel";
+import { Missing } from "./ui/Missing";
+import { RelativeTime } from "./ui/RelativeTime";
+import { Label, StatusLabel } from "./ui/StatusLabel";
+import type { Tone } from "./ui/tone";
 
 /** `/campaigns/view/?id=…` (ADR-0020 routing). */
 export function CampaignView() {
@@ -164,13 +171,22 @@ export function CampaignPage({ id, me }: { id: string | null; me: Me }) {
       {error && <Banner tone="warn">{t("campaigns.refreshFailed", { error })}</Banner>}
       {campaign.error && <Banner tone="bad" role="status">{campaign.error}</Banner>}
       <Progress campaign={campaign} />
+      {toRunAgain > 0 && (
+        <ToRunAgain
+          campaign={campaign}
+          admin={administersCustomer(me, campaign.customer_id)}
+          onChange={setCampaign}
+        />
+      )}
+      {campaign.progress.succeeded > 0 && <Succeeded campaign={campaign} />}
       <Configuration campaign={campaign} site={site} />
       {facts.length > 0 && <FactsBox columns={2} facts={facts} />}
       {campaign.waves.map((wave) => (
         <Wave
           key={wave.index}
           wave={wave}
-          current={wave.index === (campaign.current_wave ?? 0)}
+          // The batch under way is open; a finished run's are told above, so they stay closed.
+          current={!isFinal(campaign.state) && wave.index === (campaign.current_wave ?? 0)}
           several={campaign.waves.length > 1}
         />
       ))}
@@ -276,6 +292,184 @@ function History({ campaign, expired }: { campaign: CampaignDetail; expired: num
         </li>
       ))}
     </ol>
+  );
+}
+
+/** A server of the campaign that did not succeed, with what happened to it. */
+const TO_RUN_AGAIN: CampaignServer["status"][] = ["expired", "failed", "skipped", "cancelled"];
+
+/** What happened to a server left to run again: a word, then when or why. */
+function happened(server: CampaignServer, now: Date): { word: string; tone: Tone; detail: string | null } {
+  const at = server.finished_at ? shortTime(new Date(server.finished_at), now) : null;
+  switch (server.status) {
+    case "expired":
+      return { word: t("campaigns.again.notReceived"), tone: "warn", detail: at && t("campaigns.again.expiredAt", { time: at }) };
+    case "cancelled":
+      return { word: serverStatusWord("cancelled"), tone: "neutral", detail: at && t("campaigns.again.cancelledAt", { time: at }) };
+    default:
+      return {
+        word: serverStatusWord(server.status),
+        tone: "bad",
+        // The agent's or the server's own words (ADR-0136).
+        detail: server.error ?? (server.exit_code === null ? null : t("campaigns.exit", { code: String(server.exit_code) })),
+      };
+  }
+}
+
+/**
+ * "2 servers to run again": why, the button that runs them again once the campaign is over,
+ * and each one with what happened, its agent's state and a way to its page.
+ */
+function ToRunAgain({
+  campaign,
+  admin,
+  onChange,
+}: {
+  campaign: CampaignDetail;
+  admin: boolean;
+  onChange: (c: CampaignDetail) => void;
+}) {
+  const now = new Date();
+  const rows = campaign.waves.flatMap((w) => w.servers).filter((s) => TO_RUN_AGAIN.includes(s.status));
+  const [agents, setAgents] = useState<Map<string, Server> | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.servers(controller.signal).then(
+      (list) => setAgents(new Map(list.servers.map((s) => [s.id, s]))),
+      () => setAgents(new Map()),
+    );
+    return () => controller.abort();
+  }, []);
+  const count = failedServers(campaign);
+  const statuses = new Set(rows.map((s) => (s.status === "skipped" ? "failed" : s.status)));
+  const lastExpiry = rows
+    .filter((s) => s.status === "expired" && s.finished_at)
+    .map((s) => s.finished_at!)
+    .sort()
+    .at(-1);
+  const reason =
+    statuses.size !== 1
+      ? t("campaigns.again.mixed")
+      : statuses.has("expired")
+        ? t("campaigns.again.expired", { time: lastExpiry ? formatHourMinute(new Date(lastExpiry)) : "" })
+        : statuses.has("cancelled")
+          ? t("campaigns.again.cancelled")
+          : t("campaigns.again.failed");
+  return (
+    <section className={own.again} aria-labelledby="campaign-again">
+      <div className={own.againHead}>
+        <WarnIcon />
+        <div className={own.attentionText}>
+          <h2 id="campaign-again" className={own.panelTitle}>
+            {t("campaigns.toRunAgain", { count })}
+          </h2>
+          <p className={own.note}>{reason}</p>
+        </div>
+        {admin && canRelaunch(campaign) && (
+          <InlineConfirm
+            trigger={t("campaigns.again.run", { count })}
+            title={t("campaigns.relaunchFailed.title", { name: campaign.name })}
+            consequence={t("campaigns.relaunchFailed.consequence")}
+            confirmLabel={t("campaigns.relaunchFailed.confirm")}
+            triggerVariant="k"
+            confirmVariant="k"
+            pendingLabel={t("campaigns.relaunch.pending")}
+            onConfirm={async () => onChange(await api.relaunchCampaign(campaign.id, "failed"))}
+            describeError={(e) => t("campaigns.relaunch.failed", { error: describeError(e) })}
+          />
+        )}
+      </div>
+      <table className={own.againTable}>
+        <thead>
+          <tr>
+            <th scope="col">{t("campaigns.column.server")}</th>
+            <th scope="col">{t("campaigns.again.what")}</th>
+            <th scope="col">{t("campaigns.again.agent")}</th>
+            <th scope="col">
+              <span className="visually-hidden">{t("campaigns.again.view")}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s) => {
+            const what = happened(s, now);
+            const agent = agents?.get(s.server_id);
+            return (
+              <tr key={s.server_id}>
+                <td>
+                  <Link href={serverHref(s.server_id)}>
+                    <b>{s.hostname}</b>
+                  </Link>
+                </td>
+                <td>
+                  <Label tone={what.tone}>{what.word}</Label>
+                  {what.detail && <div className={own.note}>{what.detail}</div>}
+                </td>
+                <td>
+                  {!agents ? null : agent ? (
+                    <>
+                      <StatusLabel kind="server" value={presence(agent)} />
+                      {presence(agent) !== "online" && agent.last_heartbeat && (
+                        <>
+                          {" "}
+                          <span className={own.note}>
+                            <RelativeTime value={agent.last_heartbeat} now={now} />
+                          </span>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <Missing word="unknown" className={own.dim} />
+                  )}
+                </td>
+                <td className={own.againView}>
+                  <ButtonLink variant="ghost" size="small" href={serverHref(s.server_id)}>
+                    {t("campaigns.again.view")}{" "}
+                    <span className="visually-hidden">{s.hostname}</span>
+                  </ButtonLink>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** The servers that succeeded, as a grid of names and times; each opens the server's commands. */
+function Succeeded({ campaign }: { campaign: CampaignDetail }) {
+  const now = new Date();
+  const servers = campaign.waves
+    .flatMap((w) => w.servers)
+    .filter((s) => s.status === "succeeded")
+    .sort((a, b) => a.hostname.localeCompare(b.hostname));
+  const allZero = servers.every((s) => s.exit_code === 0);
+  return (
+    <section className={own.panel} aria-labelledby="campaign-succeeded">
+      <div className={own.panelHead}>
+        <h2 id="campaign-succeeded" className={own.panelTitle}>
+          {t("campaigns.succeeded.title", { count: servers.length })}
+        </h2>
+        <span className={own.note}>
+          {allZero ? t("campaigns.succeeded.allZero") : t("campaigns.succeeded.details")}
+        </span>
+      </div>
+      <ul className={own.okGrid}>
+        {servers.map((s) => (
+          <li key={s.server_id}>
+            <Link href={serverHref(s.server_id, "commands")}>
+              <span>{s.hostname}</span>
+              {s.finished_at && (
+                <time className={own.dim} dateTime={s.finished_at} title={formatDateTime(s.finished_at)}>
+                  {shortTime(new Date(s.finished_at), now)}
+                </time>
+              )}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -403,7 +597,7 @@ function Run({ run }: { run: CampaignRun }) {
 
 const actionLabel = (action: CampaignAction) => t(`campaigns.action.${action}`);
 
-type Confirm = "relaunch" | "relaunchFailed" | "stop" | "delete";
+type Confirm = "relaunch" | "stop" | "delete";
 
 /** Start, pause or resume, Edit, and the rest under More, each confirmed in place. */
 function Actions({ campaign, onChange }: { campaign: CampaignDetail; onChange: (c: CampaignDetail) => void }) {
@@ -425,13 +619,9 @@ function Actions({ campaign, onChange }: { campaign: CampaignDetail; onChange: (
     }
   }
 
-  const failed = failedServers(campaign);
   const more: RowMenuItem[] = [
     { label: t("campaigns.action.duplicate"), href: copyCampaignHref(campaign.id) },
     ...(canRelaunch(campaign) ? [{ label: t("campaigns.relaunch.trigger"), onSelect: () => setConfirm("relaunch") }] : []),
-    ...(canRelaunch(campaign) && failed > 0
-      ? [{ label: t("campaigns.relaunchFailed.trigger", { count: failed }), onSelect: () => setConfirm("relaunchFailed") }]
-      : []),
     // A draft is deleted rather than stopped.
     ...(canAct("stop", campaign.state) && campaign.state !== "draft"
       ? [{ label: t("campaigns.stop.trigger"), onSelect: () => setConfirm("stop"), danger: true }]
@@ -482,19 +672,6 @@ function Actions({ campaign, onChange }: { campaign: CampaignDetail; onChange: (
           onClose={close}
         />
       )}
-      {confirm === "relaunchFailed" && (
-        <InlineConfirm
-          trigger={t("campaigns.relaunchFailed.trigger", { count: failed })}
-          title={t("campaigns.relaunchFailed.title", { name: campaign.name })}
-          consequence={t("campaigns.relaunchFailed.consequence")}
-          confirmLabel={t("campaigns.relaunchFailed.confirm")}
-          confirmVariant="k"
-          pendingLabel={t("campaigns.relaunch.pending")}
-          onConfirm={async () => onChange(await api.relaunchCampaign(campaign.id, "failed"))}
-          describeError={(e) => t("campaigns.relaunch.failed", { error: describeError(e) })}
-          onClose={close}
-        />
-      )}
       {confirm === "stop" && (
         <InlineConfirm
           trigger={t("campaigns.stop.trigger")}
@@ -531,6 +708,7 @@ function Actions({ campaign, onChange }: { campaign: CampaignDetail; onChange: (
   );
 }
 
+/** Two columns, the result under the state, so a batch's table fits a phone without scrolling. */
 const serverColumns = (): Column<CampaignServer>[] => [
   {
     key: "server",
@@ -544,24 +722,21 @@ const serverColumns = (): Column<CampaignServer>[] => [
   {
     key: "status",
     header: t("campaigns.column.state"),
+    className: own.wrap,
     cell: (s) => {
       const step = upgradeStepText(s);
+      const result = s.error ?? (s.exit_code === null ? null : t("campaigns.exit", { code: String(s.exit_code) }));
       return (
         <>
           <ServerStatusLabel status={s.status} />
           {step && <span className={own.dim}> {step}</span>}
+          {/* Empty until it is: the status already says it is not done. */}
+          {s.finished_at && <span className={own.dim}> {formatDateTime(s.finished_at)}</span>}
+          {result && <div className={own.dim}>{result}</div>}
         </>
       );
     },
   },
-  { key: "exit", header: t("campaigns.column.exitCode"), cell: (s) => s.exit_code },
-  {
-    key: "finished",
-    header: t("campaigns.column.finished"),
-    // Empty until it is: the status column already says it is not done.
-    cell: (s) => (s.finished_at ? formatDateTime(s.finished_at) : null),
-  },
-  { key: "error", header: t("campaigns.column.error"), className: own.wrap, cell: (s) => s.error ?? "" },
 ];
 
 const WAVE_TONES = { pending: "neutral", running: "info", done: "ok" } as const;
