@@ -1771,6 +1771,8 @@ export interface AutoUpdateTotals {
   waiting: number;
   /** Of `waiting`, agents whose relay is older or being updated. */
   waiting_for_relay: number;
+  /** Of `waiting`, those not connected now: updated once back. */
+  waiting_offline: number;
   pending: number;
   succeeded: number;
   failed: number;
@@ -1794,7 +1796,13 @@ export interface AutoUpdateKind {
   latest: string | null;
   /** What peers move to: `latest` unless the server is older. */
   target: string | null;
+  /** The release notes of `target`, when releases come from GitHub. */
+  release_notes_url: string | null;
   rollout: Rollout | null;
+  /** When the last automatic update of this kind was queued. */
+  last_batch_at: string | null;
+  /** When the next pass queues updates; `null` when it would queue none. */
+  next_batch_at: string | null;
   totals: AutoUpdateTotals;
   sites: AutoUpdateSite[];
   history: HistoryRollout[];
@@ -1836,6 +1844,8 @@ export interface AutoUpdateVersionPeerList {
 export interface AutoUpdateStatus {
   settings: AutoUpdateSettings;
   server_version: string;
+  /** When the server next looks for agents and relays to update. */
+  next_check_at: string | null;
   agents: AutoUpdateKind;
   /** Updated before the agents behind them. */
   relays: AutoUpdateKind;
@@ -1843,6 +1853,18 @@ export interface AutoUpdateStatus {
 
 /** One of the totals of `GET /api/auto-update`. */
 export type AutoUpdatePeerState = "up_to_date" | "waiting" | "pending" | "failed";
+
+/** Why a waiting agent or relay is not updated yet: the first that applies (ADR-0055). */
+export type AutoUpdateWaitReason =
+  | "paused"
+  | "halted"
+  | "turned_off"
+  | "site_blocked"
+  | "offline"
+  | "relay"
+  | "busy"
+  | "next_batch"
+  | "next_check";
 
 /** One agent (a server) or relay of `GET /api/auto-update/{kind}/peers`. */
 export interface AutoUpdatePeer {
@@ -1861,6 +1883,10 @@ export interface AutoUpdatePeer {
   /** Why its update failed, in the peer's words. */
   error: string | null;
   finished_at: string | null;
+  online: boolean;
+  last_contact: string | null;
+  /** Set for a waiting one only. */
+  reason: AutoUpdateWaitReason | null;
 }
 
 /** `GET /api/auto-update/{kind}/peers`: one page and the total. */

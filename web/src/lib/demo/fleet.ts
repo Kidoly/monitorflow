@@ -22,6 +22,7 @@ export function demoId(prefix: number, n: number): string {
 }
 
 export const AGENT_VERSION = "0.6.0";
+export const PREVIOUS_AGENT_VERSION = "0.5.2";
 export const SERVER_VERSION = "0.6.0";
 
 export const CUSTOMER: Customer = { id: demoId(1, 1), name: "Demo Company", site_count: 2 };
@@ -163,7 +164,8 @@ export const SERVERS: DemoServer[] = SPECS.map((spec, i) => {
     os_version: os.version,
     package_updates: true,
     command_kinds: windows ? COMMAND_KINDS_WINDOWS : COMMAND_KINDS_LINUX,
-    agent_version: AGENT_VERSION,
+    // The offline one missed the last update: it gets it once back.
+    agent_version: offline ? PREVIOUS_AGENT_VERSION : AGENT_VERSION,
     created_at: ago((180 - i * 3) * DAY),
     revoked_at: null,
     status: offline ? "offline" : "online",

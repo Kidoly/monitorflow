@@ -72,6 +72,12 @@ Relays get what agents have (ADR-0052, ADR-0053):
 
 Agents behind a relay keep working while it restarts: their streams drop and reconnect with the usual backoff (ADR-0009), and they keep their samples in memory until then, as for any upstream outage.
 
+### What holds a peer back
+
+The page and the API say why each waiting peer is not updated yet and when the next batch goes, so nobody has to work it out from the rules above. `wait_reasons` decides it once for both: the updater queues exactly the peers it marks `next_check`, and `GET /api/auto-update/{kind}/peers` returns the same `reason` for each waiting peer, the first that applies: `paused`, `halted`, `turned_off` (its site), `site_blocked` (its site's canary failed), `offline` (updated once back), `relay` (upstream first), `busy` (another update in flight), `next_batch` (its site's batch is full) or `next_check`. Each peer also has `online` and `last_contact`, and each total `waiting_offline`.
+
+After each pass the updater writes when it looks next (`server_settings.auto_update_next_check_at`), since the API may run on another instance than the leader (ADR-0089). `GET /api/auto-update` returns it as `next_check_at`, and per kind `last_batch_at` (the newest queued update), `next_batch_at` (`next_check_at` when the next pass queues something, else `null`) and the `release_notes_url` of the target.
+
 ### Rejected
 
 - **Moving the self-update code to `crates/common`.** It depends on the agent's dispatcher, journal and sudo runner; moving them all would touch most of the agent for no change in behaviour. The relay depends on the agent's library instead, which costs build time, not binary size.
@@ -94,3 +100,4 @@ Agents behind a relay keep working while it restarts: their streams drop and rec
 3. Relay releases, installer and guide.
 4. Relay self-update: the helper and watchdog for the relay's product, signed commands on the relay's stream.
 5. Relay versions, relay updates by hand and automatic, relays before their agents, end-to-end tests.
+6. Why each waiting peer waits, the next pass and the last batch, for the redesigned page.

@@ -9,12 +9,14 @@ use monitorflow_common::config::ServerConfig;
 use monitorflow_common::proto::v1::SelfUpdate;
 use monitorflow_common::redact::Secret;
 use monitorflow_common::release::Version;
+use monitorflow_common::time::Timestamp;
+use monitorflow_common::tls::PeerRole;
 use monitorflow_server::agent_releases::{ReleaseCache, Sources};
 use monitorflow_server::api::auth::CSRF_HEADER;
 use monitorflow_server::api::users::{self, GrantScope};
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
-use monitorflow_server::auto_update::AutoUpdate;
-use monitorflow_server::grpc::Registry;
+use monitorflow_server::auto_update::{store, AutoUpdate};
+use monitorflow_server::grpc::{Counters, PeerInfo, Registry};
 use prost::Message;
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -55,6 +57,17 @@ async fn call_with(
     body: Value,
 ) -> (StatusCode, Value) {
     let state = ApiState::new(pool.clone(), Registry::default(), settings);
+    call_in(state, cookie, method, uri, body).await
+}
+
+/// The API's answer, with `state`'s registry of connected peers.
+async fn call_in(
+    state: ApiState,
+    cookie: &str,
+    method: &str,
+    uri: &str,
+    body: Value,
+) -> (StatusCode, Value) {
     let request = Request::builder()
         .method(method)
         .uri(uri)
@@ -162,6 +175,27 @@ async fn finish(pool: &PgPool, peer: &str, state: &str) {
     .execute(pool)
     .await
     .unwrap();
+}
+
+/// A connected agent.
+fn live(id: &str) -> PeerInfo {
+    let now = Timestamp::now();
+    PeerInfo {
+        id: id.into(),
+        role: PeerRole::Agent,
+        via_relay: None,
+        relay_path: Vec::new(),
+        connection: 0,
+        cert_serial: None,
+        agent_version: "0.0.1".into(),
+        hostname: id.into(),
+        connected_at: now,
+        last_seen: now,
+        last_sequence: 0,
+        counters: Counters::default(),
+        sensor_revision_sent: None,
+        sensor_revision_applied: None,
+    }
 }
 
 async fn audited(pool: &PgPool, action: &str) -> i64 {
@@ -552,6 +586,7 @@ db_tests! {
         let (_, body) = get("/api/auto-update/agent/peers?state=failed".into()).await;
         let failed = &body["peers"][0];
         assert_eq!(failed["error"], "did not connect");
+        assert_eq!(failed["reason"], Value::Null, "only waiting ones have a reason");
         assert!(failed["finished_at"].is_string());
         assert_eq!(failed["version"], "0.0.1");
         assert_eq!(failed["site_name"], "paris");
@@ -563,6 +598,18 @@ db_tests! {
             .collect();
         assert_eq!(waiting, [("lyon-2", false), ("paris-2", false), ("berlin-1", true)]);
         assert_eq!(status_body["agents"]["totals"]["waiting_for_relay"], 1);
+        // Nobody is connected: a blocked site comes first, then offline.
+        let reasons: Vec<&str> = body["peers"].as_array().unwrap().iter().map(|p| p["reason"].as_str().unwrap()).collect();
+        assert_eq!(reasons, ["offline", "site_blocked", "offline"]);
+        assert!(body["peers"].as_array().unwrap().iter().all(|p| p["online"] == false));
+        assert_eq!(status_body["agents"]["totals"]["waiting_offline"], 3);
+        assert_eq!(status_body["agents"]["next_batch_at"], Value::Null);
+        assert!(status_body["agents"]["last_batch_at"].is_string());
+        assert_eq!(status_body["relays"]["last_batch_at"], Value::Null);
+        assert_eq!(
+            status_body["agents"]["release_notes_url"],
+            "https://github.com/Kidoly/monitorflow/releases/tag/v0.0.2"
+        );
         assert!(body["peers"].as_array().unwrap().iter().all(|p| p["error"].is_null()));
 
         // The public API serves the same list (ADR-0101).
@@ -629,5 +676,85 @@ db_tests! {
         let (status, body) = call(&pool, &global, "GET", uri, Value::Null).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body, json!({ "target": null, "total": 0, "peers": [] }));
+    }
+
+    #[sqlx::test]
+    async fn waiting_peers_say_why_and_when_the_next_batch_goes(pool: PgPool) {
+        let (_, paris, lyon) = sites(&pool).await;
+        for peer in ["paris-1", "paris-2", "paris-3"] {
+            server(&pool, peer, paris, "debian", "0.0.1").await;
+        }
+        server(&pool, "lyon-1", lyon, "debian", "0.0.1").await;
+        sqlx::query("UPDATE servers SET last_seen_at = '2026-11-10T08:00:00Z' WHERE peer_id = 'paris-3'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE sites SET agent_auto_update = false WHERE id = $1")
+            .bind(lyon)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let registry = Registry::default();
+        let (tx, _rx) = tokio::sync::mpsc::channel(1);
+        let _live: Vec<_> = ["paris-1", "paris-2", "lyon-1"]
+            .into_iter()
+            .map(|id| registry.register(live(id), tx.clone()).unwrap())
+            .collect();
+        let dir = TempDir::new().unwrap();
+        let sources = cache(&dir, &["0.0.2"]);
+        let settings = ApiSettings {
+            agent_releases: sources.clone(),
+            ..ApiSettings::default()
+        };
+        let state = ApiState::new(pool.clone(), registry.clone(), settings);
+        let global = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
+        let get = |uri: &'static str| {
+            let (state, global) = (state.clone(), global.clone());
+            async move { call_in(state, &global, "GET", uri, Value::Null).await }
+        };
+        let reasons = |body: &Value| -> Vec<(String, Value)> {
+            body["peers"].as_array().unwrap().iter()
+                .map(|p| (p["name"].as_str().unwrap().to_owned(), p["reason"].clone()))
+                .collect()
+        };
+
+        // Before the first pass: due now.
+        let (_, status) = get("/api/auto-update").await;
+        assert_eq!(status["next_check_at"], Value::Null);
+        assert!(status["agents"]["next_batch_at"].is_string());
+        let next = "2026-11-10T08:15:00Z".parse::<Timestamp>().unwrap();
+        store::record_next_check(&pool, next).await.unwrap();
+        let (_, status) = get("/api/auto-update").await;
+        assert_eq!(status["next_check_at"], "2026-11-10T08:15:00Z");
+        assert_eq!(status["agents"]["next_batch_at"], "2026-11-10T08:15:00Z");
+        assert_eq!(status["agents"]["last_batch_at"], Value::Null);
+        assert_eq!(status["agents"]["totals"]["waiting_offline"], 1);
+        let (_, body) = get("/api/auto-update/agent/peers?state=waiting").await;
+        assert_eq!(
+            reasons(&body),
+            [
+                ("lyon-1".to_owned(), json!("turned_off")),
+                ("paris-1".to_owned(), json!("next_check")),
+                ("paris-2".to_owned(), json!("next_batch")),
+                ("paris-3".to_owned(), json!("offline")),
+            ]
+        );
+        let offline = &body["peers"][3];
+        assert_eq!((offline["online"].clone(), offline["last_contact"].clone()), (json!(false), json!("2026-11-10T08:00:00Z")));
+        assert_eq!(body["peers"][1]["online"], true);
+        assert!(body["peers"][1]["last_contact"].is_string());
+
+        // The pass queues what the API said it would.
+        let updater = updater(&pool, &sources).with_registry(registry.clone());
+        assert_eq!(tick(&updater).await, ["paris-1"]);
+        let (_, status) = get("/api/auto-update").await;
+        assert!(status["agents"]["last_batch_at"].is_string());
+        assert_eq!(status["agents"]["next_batch_at"], Value::Null, "the canary runs alone");
+        let (_, body) = get("/api/auto-update/agent/peers?state=waiting").await;
+        assert_eq!(reasons(&body)[1], ("paris-2".to_owned(), json!("next_batch")));
+
+        call_in(state.clone(), &global, "PUT", "/api/settings/auto-update", json!({ "paused": true })).await;
+        let (_, body) = get("/api/auto-update/agent/peers?state=waiting").await;
+        assert!(reasons(&body).iter().all(|(_, r)| r == "paused"), "{body}");
     }
 }

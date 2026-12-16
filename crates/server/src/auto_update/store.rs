@@ -4,6 +4,7 @@
 use monitorflow_common::command::SELF_UPDATE;
 use monitorflow_common::release::Version;
 use monitorflow_common::time::Timestamp;
+use monitorflow_common::tls::PeerRole;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::{PgConnection, PgExecutor, PgPool};
@@ -58,6 +59,39 @@ pub async fn settings(
     enabled_override: Option<bool>,
 ) -> Result<Settings, sqlx::Error> {
     Ok(Stored::load(pool).await?.effective(enabled_override))
+}
+
+/// Records when the updater looks next, after each pass: the API may run
+/// on another instance than the one that runs the updater (ADR-0089).
+pub async fn record_next_check(pool: &PgPool, next: Timestamp) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO server_settings (singleton, auto_update_next_check_at) VALUES (true, $1)
+         ON CONFLICT (singleton) DO UPDATE SET auto_update_next_check_at = $1",
+    )
+    .bind(next)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// When the updater looks next; `None` before its first pass.
+pub async fn next_check(pool: &PgPool) -> Result<Option<Timestamp>, sqlx::Error> {
+    Ok(
+        sqlx::query_scalar("SELECT auto_update_next_check_at FROM server_settings")
+            .fetch_optional(pool)
+            .await?
+            .flatten(),
+    )
+}
+
+/// When the last automatic update of `kind` was queued, whatever its
+/// version; `None` when none is recorded.
+pub async fn last_queued(pool: &PgPool, kind: Kind) -> Result<Option<Timestamp>, sqlx::Error> {
+    let sql = match kind {
+        Kind::Agent => "SELECT max(queued_at) FROM agent_auto_updates",
+        Kind::Relay => "SELECT max(queued_at) FROM relay_auto_updates",
+    };
+    sqlx::query_scalar(sql).fetch_one(pool).await
 }
 
 /// Forgets automatic updates whose command expired before any peer ran
@@ -155,6 +189,14 @@ impl Kind {
         match self {
             Self::Agent => "agent",
             Self::Relay => "relay",
+        }
+    }
+
+    /// Its role in the registry of connected peers.
+    pub fn role(self) -> PeerRole {
+        match self {
+            Self::Agent => PeerRole::Agent,
+            Self::Relay => PeerRole::Relay,
         }
     }
 }
