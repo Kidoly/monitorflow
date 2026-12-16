@@ -100,6 +100,8 @@ describe("AutoUpdatePage", () => {
     expect(screen.getByRole("button", { name: "Mettre en pause" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Par site" })).toHaveTextContent("En cours");
     expect(screen.getByRole("button", { name: "Suspendre tous les déploiements" })).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "Arrêt de sécurité" })).toHaveTextContent(/le déploiement s’arrête alors partout/);
+    expect(screen.getByRole("link", { name: "Ouvrir les réglages par site" })).toHaveAttribute("href", expect.stringMatching(/^\/settings\/sites\/?$/));
     const behind = await screen.findByRole("table", { name: "5 agents ne sont pas à jour" });
     expect(within(behind).getByRole("row", { name: /db-01/ })).toHaveTextContent(/Hors ligneDepuis 4\d min · mise à jour au retour/);
     expect(blocker(halted(), halted().agents)?.[0]).toBe("Interrompu\u00a0: 2 automatic updates to 0.3.0 failed (threshold 2).");
@@ -193,8 +195,8 @@ describe("AutoUpdatePage", () => {
         <AutoUpdatePage />
       </As>,
     );
-    expect(await screen.findByText(/set in the server's configuration/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Turn off" })).not.toBeInTheDocument();
+    expect(await screen.findByText(/Set in the server's configuration/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Turn off automatic updates" })).toBeDisabled();
     const field = screen.getByLabelText("Halt a rollout after this many failed updates");
     await user.clear(field);
     await user.type(field, "0");
@@ -210,7 +212,7 @@ describe("AutoUpdatePage", () => {
 describe("sites and settings", () => {
   beforeEach(() => setUrl("/admin/updates/"));
 
-  it("turn automatic updates off or on for one site", async () => {
+  it("turn automatic updates off or on for one site, or for everything", async () => {
     const user = userEvent.setup();
     const s = status();
     s.agents.sites[1]!.totals = { ...zero, up_to_date: 1 };
@@ -219,6 +221,7 @@ describe("sites and settings", () => {
       ...BEHIND,
       "PUT /api/sites/s1/agent-auto-update": { status: 200, body: {} },
       "PUT /api/sites/s2/agent-auto-update": { status: 200, body: {} },
+      "PUT /api/settings/auto-update": { status: 200, body: status().settings },
     });
     render(
       <As user={globalAdmin}>
@@ -228,11 +231,14 @@ describe("sites and settings", () => {
     await user.click(await screen.findByRole("button", { name: "Turn off automatic updates for paris" }));
     // On again: the site follows the server-wide setting, which is on.
     await user.click(screen.getByRole("button", { name: "Turn on automatic updates for lyon" }));
+    await user.click(screen.getByRole("button", { name: "Turn off automatic updates" }));
     const puts = fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT").map(([url, init]) => [String(url), init?.body]);
     expect(puts).toEqual([
       ["/api/sites/s1/agent-auto-update", JSON.stringify({ enabled: false })],
       ["/api/sites/s2/agent-auto-update", JSON.stringify({ enabled: null })],
+      ["/api/settings/auto-update", JSON.stringify({ enabled: false })],
     ]);
+    expect(screen.getByText(/except on sites turned on for themselves/)).toBeInTheDocument();
   });
 
   it("say what a site waits for", () => {

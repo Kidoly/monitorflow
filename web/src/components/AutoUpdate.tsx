@@ -19,7 +19,7 @@ import {
   describeError,
 } from "@/lib/api";
 import { administersEverything, useMe, useMultiCustomer } from "@/lib/me";
-import { SITES_PATH, relayHref, serverHref } from "@/lib/routes";
+import { relayHref, serverHref } from "@/lib/routes";
 import { type ParamChanges, useUrlParams } from "@/lib/urlState";
 import { usePolledData } from "@/lib/usePolledData";
 
@@ -27,8 +27,8 @@ import styles from "./AdminPages.module.css";
 import local from "./AutoUpdate.module.css";
 import { BehindList } from "./AutoUpdateBehind";
 import { AutomaticState, type OpenLists, Summary } from "./AutoUpdateOverview";
-import { SiteTable } from "./AutoUpdateSites";
-import { Button, ButtonLink, fieldClass } from "./ui/Button";
+import { SettingsSection, SiteTable } from "./AutoUpdateSites";
+import { Button } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader, RefreshLine, StaleBanner } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
@@ -187,7 +187,7 @@ function AutoUpdate() {
         href={(relays) => (relays ? relayList : agentList).href}
         onOpen={openSite}
       />
-      <Settings status={data} busy={busy} onChange={change} />
+      <SettingsSection status={data} busy={busy} onChange={change} />
       <VersionsInUse status={data} agents={agentList} relays={relayList} />
     </div>
   );
@@ -248,90 +248,6 @@ function useOpenList(relays: boolean) {
       return `${pathname}?${query}`;
     },
   };
-}
-
-function Settings({
-  status,
-  busy,
-  onChange,
-}: {
-  status: AutoUpdateStatus;
-  busy: boolean;
-  onChange: (change: AutoUpdateChange, what: string) => void;
-}) {
-  const { settings } = status;
-  const thresholdId = useId();
-  const [threshold, setThreshold] = useState(String(settings.failure_threshold));
-  const wanted = Number(threshold);
-  const validThreshold = Number.isInteger(wanted) && wanted >= 1 && wanted <= 1000;
-  return (
-    <section className={styles.section} aria-label={t("autoUpdate.settings")}>
-      <div className={styles.sectionHead}>
-        <h2 className={styles.sectionTitle}>{t("autoUpdate.settings")}</h2>
-      </div>
-      <div className={styles.buttons}>
-        <span>
-          {t("autoUpdate.serverWide")} <strong>{settings.enabled ? t("autoUpdate.on") : t("autoUpdate.off")}</strong>
-          {settings.enabled_locked ? (
-            <span className={styles.dim}>{t("autoUpdate.locked")}</span>
-          ) : (
-            <>
-              {" "}
-              <Button
-                size="small"
-                disabled={busy}
-                onClick={() =>
-                  onChange(
-                    { enabled: !settings.enabled },
-                    settings.enabled ? t("autoUpdate.turningOff") : t("autoUpdate.turningOn"),
-                  )
-                }
-              >
-                {settings.enabled ? t("autoUpdate.turnOff") : t("autoUpdate.turnOn")}
-              </Button>
-            </>
-          )}
-        </span>
-        <span className={styles.pair}>
-          <Button
-            size="small"
-            disabled={busy}
-            onClick={() =>
-              onChange({ paused: !settings.paused }, settings.paused ? t("autoUpdate.resumingAll") : t("autoUpdate.pausing"))
-            }
-          >
-            {settings.paused ? t("autoUpdate.resumeAll") : t("autoUpdate.pauseAll")}
-          </Button>
-          <ButtonLink size="small" href={SITES_PATH}>
-            {t("autoUpdate.overrides")}
-          </ButtonLink>
-        </span>
-      </div>
-      <form
-        className={styles.newSite}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (validThreshold) onChange({ failure_threshold: wanted }, t("autoUpdate.changingThreshold"));
-        }}
-      >
-        <label className={styles.field} htmlFor={thresholdId}>
-          {t("autoUpdate.threshold")}
-        </label>
-        <input
-          id={thresholdId}
-          className={fieldClass}
-          type="number"
-          min={1}
-          max={1000}
-          value={threshold}
-          onChange={(e) => setThreshold(e.target.value)}
-        />
-        <Button type="submit" size="small" disabled={busy || !validThreshold || wanted === settings.failure_threshold}>
-          {t("autoUpdate.save")}
-        </Button>
-      </form>
-    </section>
-  );
 }
 
 const LIST_TITLES = {
