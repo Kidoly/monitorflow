@@ -133,4 +133,66 @@ describe("NetworkScanForm", () => {
     expect(screen.getByText("11 TCP ports on each address")).toBeTruthy();
     expect(screen.getByRole("radio", { name: "Windows" }).getAttribute("aria-checked")).toBe("true");
   });
+
+  it("says how many addresses a block too large holds, and offers a part that fits", async () => {
+    stubFetch({
+      "GET /api/sites": { status: 200, body: { sites: [site] } },
+      "GET /api/sites/site-1/probes": { status: 200, body: probes },
+      "GET /api/network-scans": { status: 200, body: { scans: [] } },
+    });
+    render(
+      <As user={operator}>
+        <NewNetworkScanPage />
+      </As>,
+    );
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText(/^Name/), "Everything");
+    await user.type(screen.getByLabelText(/^Addresses/), "10.0.0.0/8");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "10.0.0.0/8 holds 16,777,214 addresses. A scan covers at most 1,024 (a /22).",
+    );
+    expect(screen.getByText("16,777,214: more than one scan covers (1,024 at most)")).toBeTruthy();
+    expect(screen.getByText("Too many addresses for one scan.")).toBeTruthy();
+    // 16,384 scans would not fit the site's 50: no split on offer.
+    expect(screen.queryByRole("button", { name: /^Split into/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "10.0.0.0/22" }));
+    expect((screen.getByLabelText(/^Addresses/) as HTMLTextAreaElement).value).toBe("10.0.0.0/22");
+    expect(screen.getByText("1,022 addresses")).toBeTruthy();
+    expect(scanNow().disabled).toBe(false);
+  });
+
+  it("splits a range into scans that fit, and creates only those left after a failure", async () => {
+    const fetchMock = stubFetch({
+      "GET /api/sites": { status: 200, body: { sites: [site] } },
+      "GET /api/sites/site-1/probes": { status: 200, body: probes },
+      "GET /api/network-scans": { status: 200, body: { scans: [scan] } },
+      "POST /api/network-scans": [
+        { status: 201, body: { ...scan, id: "p1" } },
+        { status: 500, body: { error: "database unavailable" } },
+        { status: 201, body: { ...scan, id: "p2" } },
+      ],
+    });
+    render(
+      <As user={operator}>
+        <NewNetworkScanPage />
+      </As>,
+    );
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText(/^Name/), "Campus");
+    await user.type(screen.getByLabelText(/^Addresses/), "10.1.0.0/21");
+    await user.click(await screen.findByRole("button", { name: "Split into 2 scans" }));
+    expect(screen.getByText("The addresses go into 2 scans of at most 1,024 addresses, scanned one after the other.")).toBeTruthy();
+    expect(screen.getByText("2,046 addresses in 2 scans")).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText("Scanned from") as HTMLSelectElement).value).toBe("central"));
+    await user.click(screen.getByRole("button", { name: "Create the 2 scans" }));
+    expect(await screen.findByText(/^1 of 2 scans were created, the others were not\./)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Create the 2 scans" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/discovery/"));
+    const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => JSON.parse(String(init?.body)));
+    expect(posts.map((p) => [p.name, p.targets])).toEqual([
+      ["Campus (1 of 2)", ["10.1.0.0/22"]],
+      ["Campus (2 of 2)", ["10.1.4.0/22"]],
+      ["Campus (2 of 2)", ["10.1.4.0/22"]],
+    ]);
+  });
 });

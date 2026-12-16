@@ -13,6 +13,7 @@ import {
   api,
   describeError,
 } from "@/lib/api";
+import { MAX_ADDRESSES } from "@/lib/addresses";
 import { placeLabel } from "@/lib/customers";
 import { DEFAULT_PORTS, splitTargets, validTarget } from "@/lib/discovery";
 import { modifiesSite, multiCustomer, multiSite, useMe } from "@/lib/me";
@@ -29,6 +30,7 @@ import admin from "./AdminPages.module.css";
 import { ProbeSelect } from "./AddDevice";
 import { LoadState } from "./LoadState";
 import styles from "./NetworkScanForm.module.css";
+import { TooManyAddresses, checkAddresses, countWords, useScanRoom } from "./ScanAddresses";
 import { ScanPorts, addPorts } from "./ScanPorts";
 import { NEW_CREDENTIALS, SnmpFields, snmpProblem, snmpRequest } from "./SnmpCredentials";
 
@@ -87,11 +89,18 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
   const [snmp, setSnmp] = useState(false);
   const [removeSnmp, setRemoveSnmp] = useState(false);
   const [credentials, setCredentials] = useState<SnmpCredentialsRequest>(NEW_CREDENTIALS);
+  const [split, setSplit] = useState(false);
+  // The parts of a split already created, so a retry after a failure skips them.
+  const [created, setCreated] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const entries = splitTargets(targets);
   const bad = entries.find((entry) => !validTarget(entry));
+  // Only a new scan splits: changing one into several is another thing.
+  const room = useScanRoom(siteId, !scan);
+  const check = bad || entries.length === 0 ? null : checkAddresses(entries, room);
+  const plan = split ? (check?.plan ?? null) : null;
   // A port still being typed counts, as the field adds it when left.
   const typed = addPorts(ports, portDraft);
   const portList = "ports" in typed ? typed.ports : null;
@@ -104,9 +113,11 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
       ? t("discovery.why.name")
       : entries.length === 0
         ? t("discovery.why.targets")
-        : bad
+        : bad || check?.problem
           ? t("discovery.why.fixTargets")
-          : portList === null
+          : check?.tooMany && !plan
+            ? t("discovery.why.tooMany")
+            : portList === null
             ? t("discovery.why.fixPorts")
             : snmp
               ? snmpProblem(credentials, false)
@@ -127,6 +138,27 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
     };
     setBusy(true);
     setError(null);
+    if (plan) {
+      const done = [...created];
+      try {
+        for (const [i, part] of plan.entries()) {
+          if (done.includes(part.join(","))) continue;
+          const partName = t("discovery.split.name", {
+            name: body.name.slice(0, 110),
+            n: String(i + 1),
+            total: String(plan.length),
+          });
+          await api.createNetworkScan({ ...body, site_id: siteId, name: partName, targets: part });
+          done.push(part.join(","));
+        }
+        router.push(scopedHref(DISCOVERY_PATH, scope));
+      } catch (e) {
+        setCreated(done);
+        setError(t("discovery.split.failed", { done: done.length, total: plan.length, error: describeError(e) }));
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const saved = scan
         ? await api.updateNetworkScan(scan.id, body)
@@ -167,14 +199,26 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
               onChange={(e) => setTargets(e.target.value)}
               aria-invalid={bad ? true : undefined}
             />
-            {bad ? (
+            {bad || check?.problem ? (
               <span role="alert" className={admin.formError}>
-                {t("discovery.error.target", { entry: bad })}
+                {bad ? t("discovery.error.target", { entry: bad }) : check?.problem}
               </span>
             ) : (
-              <span className={admin.fieldNote}>{t("discovery.form.targetsHint")}</span>
+              !check?.tooMany && <span className={admin.fieldNote}>{t("discovery.form.targetsHint")}</span>
             )}
           </label>
+          {check && (
+            <TooManyAddresses
+              entries={entries}
+              check={check}
+              split={split}
+              onSplit={setSplit}
+              onReplace={(entry, by) => {
+                setTargets(entries.map((e) => (e === entry ? by : e)).join("\n"));
+                setSplit(false);
+              }}
+            />
+          )}
           <div className={admin.formGrid}>
             {!scan && multiSite(me) && (
               <label className={admin.field}>
@@ -243,8 +287,16 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
         <dl className={styles.facts}>
           <div>
             <dt>{t("discovery.summary.addresses")}</dt>
-            <dd className={bad ? styles.bad : undefined}>
-              {entries.length > 0 ? entries.join(", ") : t("discovery.summary.noAddresses")}
+            <dd className={bad || check?.problem || (check?.tooMany && !plan) ? styles.bad : undefined}>
+              {entries.length === 0
+                ? t("discovery.summary.noAddresses")
+                : !check || check.count === null
+                  ? entries.join(", ")
+                  : plan
+                    ? t("discovery.summary.inScans", { count: countWords(check.count), scans: plan.length })
+                    : check.tooMany
+                      ? t("discovery.summary.tooMany", { count: countWords(check.count), max: MAX_ADDRESSES })
+                      : t("discovery.summary.count", { count: countWords(check.count) })}
             </dd>
           </div>
           <div>
@@ -268,7 +320,13 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
         </dl>
         <div className={styles.actions}>
           <Button variant="k" type="submit" disabled={busy || reason !== null} aria-describedby={reason ? "scan-reason" : undefined}>
-            {busy ? t("discovery.form.saving") : scan ? t("discovery.form.save") : t("discovery.form.create")}
+            {busy
+              ? t("discovery.form.saving")
+              : scan
+                ? t("discovery.form.save")
+                : plan
+                  ? t("discovery.split.create", { count: plan.length })
+                  : t("discovery.form.create")}
           </Button>
           {reason && (
             <p id="scan-reason" className={styles.reason}>

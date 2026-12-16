@@ -49,6 +49,24 @@
   resize: vertical;
 }
 
+/* Why the addresses do not fit one scan, then what to do instead. */
+.problem {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
 .divider {
   display: flex;
   flex-direction: column;

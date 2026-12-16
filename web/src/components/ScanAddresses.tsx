@@ -1,0 +1,130 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { activeLocale, t } from "@/i18n";
+import { MAX_ADDRESSES, MAX_ENTRIES, MAX_SCANS, countAddresses, firstPart, splitPlan } from "@/lib/addresses";
+import { api } from "@/lib/api";
+import { Button } from "@/components/ui/Button";
+import { Banner } from "@/components/ui/PageState";
+
+import styles from "./NetworkScanForm.module.css";
+
+/** A count of addresses for the reader: "16,777,216", "16 777 216". */
+export const countWords = (count: bigint): string => new Intl.NumberFormat(activeLocale()).format(count);
+
+/** What the form knows of its addresses once each entry reads as one. */
+export interface AddressCheck {
+  /** Distinct addresses; `null` while an entry is not one. */
+  count: bigint | null;
+  /** What keeps them from any scan: an address never scanned, too many entries. */
+  problem: string | null;
+  /** More addresses than one scan covers. */
+  tooMany: boolean;
+  /** The scans that would cover them, when the site has room for them. */
+  plan: string[][] | null;
+}
+
+/** Checks `entries` as the server will; `room` is how many more scans the site takes, `null` to never split. */
+export function checkAddresses(entries: string[], room: number | null): AddressCheck {
+  const counted = countAddresses(entries);
+  if (!counted) return { count: null, problem: null, tooMany: false, plan: null };
+  const tooMany = counted.count > BigInt(MAX_ADDRESSES);
+  const problem =
+    entries.length > MAX_ENTRIES
+      ? t("discovery.range.entries", { max: MAX_ENTRIES })
+      : !tooMany && counted.refused
+        ? t("discovery.range.refused", {
+            entry: counted.refused.entry,
+            why: t(`discovery.range.why.${counted.refused.why}`),
+          })
+        : null;
+  const plan = tooMany && room !== null ? splitPlan(entries, room) : null;
+  return { count: counted.count, problem, tooMany, plan };
+}
+
+/** How many more scans the site `siteId` takes; `null` while unknown or when `enabled` is false. */
+export function useScanRoom(siteId: string, enabled: boolean): number | null {
+  const [counts, setCounts] = useState<Map<string, number> | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    api
+      .networkScans(controller.signal)
+      .then(({ scans }) => {
+        const map = new Map<string, number>();
+        for (const scan of scans) map.set(scan.site_id, (map.get(scan.site_id) ?? 0) + 1);
+        setCounts(map);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [enabled]);
+  return enabled && counts ? MAX_SCANS - (counts.get(siteId) ?? 0) : null;
+}
+
+/**
+ * Why `entries` do not fit one scan, and what to do instead: the first
+ * part of the entry too large, or, for a new scan, several scans when the
+ * site has room for them.
+ */
+export function TooManyAddresses({
+  entries,
+  check,
+  split,
+  onReplace,
+  onSplit,
+}: {
+  entries: string[];
+  check: AddressCheck;
+  split: boolean;
+  onReplace: (entry: string, by: string) => void;
+  onSplit: (split: boolean) => void;
+}) {
+  if (!check.tooMany || check.count === null) return null;
+  if (split && check.plan) {
+    return (
+      <Banner tone="info" role="status">
+        <div className={styles.problem}>
+          <span>{t("discovery.range.splitNote", { count: check.plan.length, max: MAX_ADDRESSES })}</span>
+          <div className={styles.choices}>
+            <Button size="small" onClick={() => onSplit(false)}>
+              {t("discovery.range.keepOne")}
+            </Button>
+          </div>
+        </div>
+      </Banner>
+    );
+  }
+  const large = entries.find((entry) => firstPart(entry) !== null);
+  const part = large && firstPart(large);
+  const count = countWords(check.count);
+  return (
+    <Banner tone="bad">
+      <div className={styles.problem}>
+        <span>
+          <strong>
+            {entries.length === 1
+              ? t("discovery.range.holds", { entry: entries[0]!, count })
+              : t("discovery.range.together", { count })}
+          </strong>{" "}
+          {t("discovery.range.max", { max: MAX_ADDRESSES })}
+        </span>
+        {(part || check.plan) && (
+          <div className={styles.choices}>
+            <span>{t("discovery.range.instead")}</span>
+            {large && part && (
+              <Button size="small" className={styles.mono} onClick={() => onReplace(large, part)}>
+                {part}
+              </Button>
+            )}
+            {check.plan && (
+              <Button size="small" onClick={() => onSplit(true)}>
+                {t("discovery.range.split", { count: check.plan.length })}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </Banner>
+  );
+}
