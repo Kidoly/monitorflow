@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MapLink, MapNode } from "./api";
-import { GAP_X, GAP_Y, autoLayout, bounds, positions } from "./mapLayout";
+import { type Box, GAP_X, GAP_Y, autoLayout, bounds, freeSpot, positions } from "./mapLayout";
 
 function node(key: string, extra: Partial<MapNode> = {}): MapNode {
   return {
@@ -86,5 +86,31 @@ describe("positions", () => {
   it("boxes points with room around them", () => {
     expect(bounds([], 10)).toBeNull();
     expect(bounds([{ x: 0, y: 0 }, { x: 100, y: 50 }], 10)).toEqual({ x: -10, y: -10, width: 120, height: 70 });
+  });
+});
+
+describe("freeSpot", () => {
+  const view: Box = { x: 0, y: 0, width: 1000, height: 600 };
+  const size = { width: 400, height: 240 };
+  const overlap = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+  it("puts a new box in the middle of the view when it is free", () => {
+    expect(freeSpot(view, size, [])).toEqual({ x: 300, y: 180, ...size });
+  });
+
+  it("puts it beside the boxes already there, in the view", () => {
+    const wide: Box = { x: 0, y: 0, width: 1600, height: 900 };
+    const taken = [{ x: 600, y: 330, ...size }];
+    const spot = freeSpot(wide, size, taken);
+    expect(overlap(spot, taken[0]!)).toBe(false);
+    expect(spot.x).toBeGreaterThanOrEqual(0);
+    expect(spot.y).toBeGreaterThanOrEqual(0);
+    expect(spot.x + spot.width).toBeLessThanOrEqual(1600);
+    expect(spot.y + spot.height).toBeLessThanOrEqual(900);
+  });
+
+  it("shifts it from the middle when the view is full, so titles do not stack", () => {
+    const spot = freeSpot(view, size, [view]);
+    expect(spot).toEqual({ x: 330, y: 210, ...size });
   });
 });

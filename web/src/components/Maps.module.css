@@ -83,13 +83,16 @@
   stroke-linejoin: round;
 }
 
+/* Sizes of text are attributes: they grow when the map is zoomed out. */
 .nodeName {
-  font-size: 14px;
   font-weight: 500;
 }
 
-.linkText {
-  font-size: 12px;
+.linkLabel {
+  font-weight: 600;
+}
+
+.linkTraffic {
   fill: var(--muted);
 }
 
@@ -112,10 +115,16 @@
   stroke-dasharray: 4 3;
 }
 
-.zone rect:first-child {
+.zone {
   fill-opacity: 0.08;
   stroke-opacity: 0.55;
   stroke-width: 2;
+}
+
+/* The top of a zone, over every zone: dragging it moves the zone. */
+.titleBar {
+  fill: transparent;
+  pointer-events: all;
 }
 
 .movable {
@@ -128,7 +137,6 @@
 }
 
 .zoneLabel {
-  font-size: 18px;
   font-weight: 600;
 }
 
@@ -147,7 +155,6 @@
 }
 
 .siteZone text {
-  font-size: 18px;
   font-weight: 600;
   fill: var(--muted);
 }
@@ -200,16 +207,20 @@
   gap: 12px;
 }
 
+/* The editor may be taller than the map: the page grows and the map stays in view. */
 .stage {
   display: flex;
+  align-items: flex-start;
   gap: 12px;
-  height: calc(100vh - 240px);
-  min-height: 420px;
 }
 
 .stage > .main {
   flex: 1;
   min-width: 0;
+  height: calc(100vh - 240px);
+  min-height: 420px;
+  position: sticky;
+  top: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -221,13 +232,17 @@
   background: var(--bg);
 }
 
+.stage:fullscreen > .main,
+.stage:-webkit-full-screen > .main {
+  height: 100%;
+}
+
 .side {
   width: 300px;
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  overflow: hidden;
 }
 
 .card {
@@ -276,6 +291,58 @@
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
+}
+
+/* A zone's colour: named swatches, the chosen one ringed. */
+.colours {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.colours legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.swatchChoice {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.swatchChoice input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.swatchChoice[data-checked] {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text);
+}
+
+.swatchChoice:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+/* A source of links and, under it, why it draws nothing. */
+.source {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .row {
@@ -334,10 +401,11 @@
 @media (max-width: 900px) {
   .stage {
     flex-direction: column;
-    height: auto;
+    align-items: stretch;
   }
 
   .stage > .main {
+    position: static;
     height: 70vh;
   }
 

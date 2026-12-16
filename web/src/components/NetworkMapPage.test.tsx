@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MapLive, NetworkMap } from "@/lib/api";
+import { positions } from "@/lib/mapLayout";
 import { emptyDocument } from "@/lib/maps";
 import { As, me, oneSite } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
@@ -84,6 +85,14 @@ function press(key: string) {
   fireEvent.pointerUp(element.closest("svg")!, { pointerId: 1 });
 }
 
+/** Drags `element` of the map by `dx`, `dy` (the map's units are pixels in tests). */
+function drag(element: Element, dx: number, dy: number) {
+  const svg = element.closest("svg")!;
+  fireEvent.pointerDown(element, { button: 0, pointerId: 1, clientX: 0, clientY: 0 });
+  fireEvent.pointerMove(svg, { pointerId: 1, clientX: dx, clientY: dy });
+  fireEvent.pointerUp(svg, { pointerId: 1, clientX: dx, clientY: dy });
+}
+
 describe("NetworkMapView", () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
@@ -107,7 +116,11 @@ describe("NetworkMapView", () => {
     expect(canvas.querySelector('[data-key="relay:gw"]')!.getAttribute("data-state")).toBe("offline");
     expect(canvas.querySelectorAll('line[data-state="critical"]')).toHaveLength(1);
     expect(within(canvas).getByText(/↓ 10/)).toBeTruthy();
-    expect(screen.getByText(/1 critical, 0 warning, 1 down/)).toBeTruthy();
+    // The header line ends with the summary: no dot for a refresh line that says nothing.
+    expect(screen.getByText(/1 critical, 0 warning, 1 down/).textContent!.trim()).toMatch(/1 down$/);
+    const legend = screen.getByRole("list", { name: "Colours of the map" });
+    expect(within(legend).getByText("Acknowledged")).toBeTruthy();
+    expect(within(legend).getByText("Silenced, waiting or not watched")).toBeTruthy();
     // A viewer may not edit.
     expect(screen.queryByRole("button", { name: "Edit the map" })).toBeNull();
     press("server:web");
@@ -150,6 +163,61 @@ describe("NetworkMapView", () => {
     expect(body.document.links).toEqual([{ id: "link1", from: "server:sw", to: "relay:gw", label: "Fibre" }]);
     expect(body.document.nodes.find((n: { key: string }) => n.key === "server:web").hidden).toBe(true);
     expect(body.document.sources.discovered).toBe(true);
+  });
+
+  it("moves a node without moving the others, and a zone by its title", async () => {
+    const fetchMock = stubFetch({
+      "GET /api/maps/m1": { status: 200, body: map },
+      "GET /api/maps/m1/live": { status: 200, body: live },
+      "PUT /api/maps/m1": { status: 200, body: { ...map, revision: 5 } },
+    });
+    window.history.replaceState(null, "", "/maps/view/?id=m1&edit=1");
+    render(
+      <As user={operator}>
+        <NetworkMapView />
+      </As>,
+    );
+    const user = userEvent.setup();
+    const canvas = await screen.findByRole("img", { name: "Network map Paris network" });
+    const drawn = positions(live.nodes, live.links);
+    drag(canvas.querySelector('[data-key="server:web"]')!, 100, 50);
+
+    await user.click(screen.getByRole("button", { name: "Add a zone" }));
+    // A new zone takes a colour no zone has, named.
+    expect(screen.getByRole("radio", { name: "Blue" })).toHaveProperty("checked", true);
+    await user.click(screen.getByRole("radio", { name: "Violet" }));
+    expect(screen.getByText(/Colour: Violet/)).toBeTruthy();
+    const before = canvas.querySelector("rect[fill^='var(--zone']")!;
+    const [x, y] = [Number(before.getAttribute("x")), Number(before.getAttribute("y"))];
+    drag(within(canvas).getByText("New zone"), 30, 40);
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(put(fetchMock)).toBeTruthy());
+    const body = put(fetchMock);
+    const at = (key: string) => body.document.nodes.find((n: { key: string }) => n.key === key);
+    expect(at("server:web")).toEqual({ key: "server:web", x: drawn.get("server:web")!.x + 100, y: drawn.get("server:web")!.y + 50 });
+    for (const key of ["relay:gw", "server:sw"]) expect(at(key)).toEqual({ key, ...drawn.get(key) });
+    expect(body.document.zones).toHaveLength(1);
+    expect(body.document.zones[0]).toMatchObject({ x: x + 30, y: y + 40, color: 3 });
+  });
+
+  it("says why a source turned on draws no link", async () => {
+    stubFetch({
+      "GET /api/maps/m1": { status: 200, body: map },
+      "GET /api/maps/m1/live": { status: 200, body: live },
+    });
+    window.history.replaceState(null, "", "/maps/view/?id=m1&edit=1");
+    render(
+      <As user={operator}>
+        <NetworkMapView />
+      </As>,
+    );
+    const user = userEvent.setup();
+    expect(await screen.findByText("No dependency between what this map shows.")).toBeTruthy();
+    expect(screen.getByText("Not read yet: use “Read neighbours now” below.")).toBeTruthy();
+    expect(screen.queryByText(/No relay in this place/)).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Addresses found by network scans" }));
+    expect(screen.getByText("Drawn once the map is saved.")).toBeTruthy();
   });
 
   it("says when someone saved in between", async () => {

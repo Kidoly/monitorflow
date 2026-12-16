@@ -6,7 +6,7 @@ import { type KeyboardEvent, type PointerEvent, type WheelEvent, useEffect, useM
 import { t } from "@/i18n";
 import type { MapLink, MapLive, MapNode } from "@/lib/api";
 import { type Box, type Point, bounds, positions, union } from "@/lib/mapLayout";
-import { backgroundUrl, imageSize, linkColor, linkWidth, nodeColor, nodeHref, nodeTitle, trafficText } from "@/lib/maps";
+import { backgroundUrl, imageSize, linkColor, linkWidth, nodeColor, nodeHref, nodeTitle, trafficText, zoneColor } from "@/lib/maps";
 
 import styles from "./Maps.module.css";
 
@@ -20,6 +20,15 @@ export type MapSelection =
 /** Radius of a node, in the map's units. */
 const NODE_RADIUS = 22;
 const LABEL_SIZES = { small: 14, medium: 20, large: 30 } as const;
+/** Sizes of text, in the map's units, at a zoom where one unit is one pixel. */
+const NAME_SIZE = 14;
+const LINK_SIZE = 14;
+const ZONE_SIZE = 18;
+/** Zoomed out, text grows up to this much to stay at least `MIN_TEXT_PX` on screen. */
+const MIN_TEXT_PX = 12;
+const MAX_TEXT_GROWTH = 1.5;
+/** Height of a zone's title bar, which moves the zone when dragged. */
+const TITLE_BAR = 44;
 /** Zoom limits, as a share of the map's own size. */
 const MIN_SPAN = 120;
 const MAX_SPAN = 400_000;
@@ -49,6 +58,8 @@ interface MapCanvasProps {
   onMoveLabel?: (id: string, at: Point) => void;
   /** Changing it fits the map to the view again. */
   fitKey?: number;
+  /** Told the part of the map in view whenever it changes. */
+  onView?: (view: Box) => void;
   label: string;
 }
 
@@ -81,6 +92,7 @@ export function MapCanvas({
   onMoveZone,
   onMoveLabel,
   fitKey = 0,
+  onView,
   label,
 }: MapCanvasProps) {
   const router = useRouter();
@@ -103,6 +115,32 @@ export function MapCanvas({
     setFittedFor(fitOn);
     setView(fitted(content));
   }
+
+  useEffect(() => onView?.(view), [view, onView]);
+
+  // Pixels per unit of the map, for text that stays readable when zoomed out.
+  const [pixels, setPixels] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    const element = svg.current;
+    if (!element) return;
+    const measure = () => {
+      const { width, height } = element.getBoundingClientRect();
+      setPixels((old) => (old && old.width === width && old.height === height ? old : { width, height }));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const scale = pixels && pixels.width > 0 && pixels.height > 0 ? Math.min(pixels.width / view.width, pixels.height / view.height) : 1;
+  const growth = Math.min(MAX_TEXT_GROWTH, Math.max(1, MIN_TEXT_PX / (NAME_SIZE * scale)));
+  const nameSize = NAME_SIZE * growth;
+  const linkSize = LINK_SIZE * growth;
+  const zoneSize = ZONE_SIZE * growth;
 
   const shown = new Map(live.nodes.filter((n) => !n.hidden).map((n) => [n.key, n]));
   const where = (key: string): Point | undefined => {
@@ -261,12 +299,21 @@ export function MapCanvas({
           .filter((z): z is { site: { id: string; name: string }; box: Box } => !!z)
       : [];
 
+  const zones = live.zones
+    .map((zone) => ({
+      zone,
+      box: drag?.kind === "zone" && drag.id === zone.id ? drag.box : zone,
+      color: `var(--zone-${zoneColor(zone.color)})`,
+      isSelected: selected?.kind === "zone" && selected.id === zone.id,
+    }))
+    .sort((a, b) => Number(a.isSelected) - Number(b.isSelected));
+
   const linkLine = (link: MapLink) => {
     const a = where(link.from);
     const b = where(link.to);
     if (!a || !b || !shown.has(link.from) || !shown.has(link.to)) return null;
     const isSelected = selected?.kind === "link" && selected.id === link.id;
-    const text = [link.label, trafficText(link)].filter(Boolean).join("  ");
+    const traffic = trafficText(link);
     const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const title = [shown.get(link.from)?.name, shown.get(link.to)?.name].join(" – ");
     return (
@@ -293,9 +340,11 @@ export function MapCanvas({
           data-state={link.state}
         />
         {editing && link.source === "manual" && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={styles.linkHit} />}
-        {text && (
-          <text x={middle.x} y={middle.y - 8} className={styles.linkText} textAnchor="middle">
-            {text}
+        {(link.label || traffic) && (
+          <text x={middle.x} y={middle.y - 8} fontSize={linkSize} className={styles.linkText} textAnchor="middle">
+            {link.label && <tspan className={styles.linkLabel}>{link.label}</tspan>}
+            {link.label && traffic && "  "}
+            {traffic && <tspan className={styles.linkTraffic}>{traffic}</tspan>}
           </text>
         )}
       </g>
@@ -333,48 +382,47 @@ export function MapCanvas({
         {siteZones.map(({ site, box }) => (
           <g key={`site-${site.id}`} className={styles.siteZone}>
             <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={18} />
-            <text x={box.x + 16} y={box.y + 26}>
+            <text x={box.x + 16} y={box.y + 8 + zoneSize} fontSize={zoneSize}>
               {site.name}
             </text>
           </g>
         ))}
-        {live.zones.map((zone) => {
-          const box = drag?.kind === "zone" && drag.id === zone.id ? drag.box : zone;
-          const isSelected = selected?.kind === "zone" && selected.id === zone.id;
-          const color = `var(--series-${zone.color})`;
-          return (
-            <g key={`zone-${zone.id}`} className={`${styles.zone} ${editing ? styles.movable : ""}`}>
+        {zones.map(({ zone, box, color, isSelected }) => (
+          <rect
+            key={`zone-${zone.id}`}
+            x={box.x}
+            y={box.y}
+            width={box.width}
+            height={box.height}
+            rx={12}
+            fill={color}
+            stroke={color}
+            className={`${styles.zone} ${editing ? styles.movable : ""} ${isSelected ? styles.selectedZone : ""}`}
+            onPointerDown={(e) => startZone(e, zone.id, box, false)}
+          />
+        ))}
+        {zones.map(({ zone, box, isSelected }) => (
+          <g key={`zone-title-${zone.id}`} className={editing ? styles.movable : undefined} onPointerDown={(e) => startZone(e, zone.id, box, false)}>
+            {editing && <rect x={box.x} y={box.y} width={box.width} height={Math.min(box.height, TITLE_BAR * growth)} className={styles.titleBar} />}
+            {zone.label && (
+              <text x={box.x + 14} y={box.y + 10 + zoneSize} fontSize={zoneSize} className={styles.zoneLabel}>
+                {zone.label}
+              </text>
+            )}
+            {editing && isSelected && (
               <rect
-                x={box.x}
-                y={box.y}
-                width={box.width}
-                height={box.height}
-                rx={12}
-                fill={color}
-                stroke={color}
-                className={isSelected ? styles.selectedZone : undefined}
-                onPointerDown={(e) => startZone(e, zone.id, box, false)}
-              />
-              {zone.label && (
-                <text x={box.x + 14} y={box.y + 28} className={styles.zoneLabel}>
-                  {zone.label}
-                </text>
-              )}
-              {editing && isSelected && (
-                <rect
-                  className={styles.handle}
-                  x={box.x + box.width - 10}
-                  y={box.y + box.height - 10}
-                  width={20}
-                  height={20}
-                  onPointerDown={(e) => startZone(e, zone.id, box, true)}
-                >
-                  <title>{t("maps.edit.resize")}</title>
-                </rect>
-              )}
-            </g>
-          );
-        })}
+                className={styles.handle}
+                x={box.x + box.width - 10}
+                y={box.y + box.height - 10}
+                width={20}
+                height={20}
+                onPointerDown={(e) => startZone(e, zone.id, box, true)}
+              >
+                <title>{t("maps.edit.resize")}</title>
+              </rect>
+            )}
+          </g>
+        ))}
         {live.links.map(linkLine)}
         {[...shown.values()].map((node) => {
           const p = where(node.key);
@@ -397,7 +445,7 @@ export function MapCanvas({
               <title>{nodeTitle(node)}</title>
               {isSelected && <circle r={NODE_RADIUS + 7} className={styles.selectedNode} />}
               <NodeShape node={node} />
-              <text y={NODE_RADIUS + 18} textAnchor="middle" className={styles.nodeName}>
+              <text y={NODE_RADIUS + 4 + nameSize} fontSize={nameSize} textAnchor="middle" className={styles.nodeName}>
                 {node.name.length > 28 ? `${node.name.slice(0, 27)}…` : node.name}
               </text>
             </g>
@@ -411,7 +459,7 @@ export function MapCanvas({
               key={`label-${text.id}`}
               x={p.x}
               y={p.y}
-              fontSize={LABEL_SIZES[text.size]}
+              fontSize={LABEL_SIZES[text.size] * growth}
               className={`${styles.mapLabel} ${editing ? styles.movable : ""} ${isSelected ? styles.selectedLabel : ""}`}
               onPointerDown={(e) => startLabel(e, text.id, p)}
             >

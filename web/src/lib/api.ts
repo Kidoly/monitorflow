@@ -589,7 +589,7 @@ export interface MapZone {
   y: number;
   width: number;
   height: number;
-  /** 1 to 8, a colour of the palette. */
+  /** 1 to 8, a colour of the zone palette (`ZONE_COLORS` in `maps.ts`). */
   color: number;
 }
 

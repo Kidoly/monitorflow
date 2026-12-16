@@ -195,6 +195,31 @@ export function bounds(points: Point[], pad: number): Box | null {
   return { x, y, width: Math.max(...xs) + pad - x, height: Math.max(...ys) + pad - y };
 }
 
+function overlaps(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+/**
+ * Where a new box of `size` goes in `view`: in the middle when nothing of
+ * `taken` is there, else on the free spot of the view nearest the middle,
+ * else in the middle shifted by how many boxes there are, so that titles
+ * never stack.
+ */
+export function freeSpot(view: Box, size: { width: number; height: number }, taken: Box[]): Box {
+  const middle = { x: view.x + (view.width - size.width) / 2, y: view.y + (view.height - size.height) / 2 };
+  const step = Math.max(10, Math.min(view.width, view.height) / 20);
+  const spots: Point[] = [];
+  for (let x = view.x; x + size.width <= view.x + view.width; x += step) {
+    for (let y = view.y; y + size.height <= view.y + view.height; y += step) spots.push({ x, y });
+  }
+  const away = (p: Point) => Math.hypot(p.x - middle.x, p.y - middle.y);
+  spots.sort((a, b) => away(a) - away(b) || a.y - b.y || a.x - b.x);
+  const free = [middle, ...spots].find((p) => !taken.some((box) => overlaps({ ...p, ...size }, box)));
+  const shift = 30 * (taken.length % 8);
+  const at = free ?? { x: middle.x + shift, y: middle.y + shift };
+  return { x: Math.round(at.x), y: Math.round(at.y), ...size };
+}
+
 /** The union of `boxes`; null when there are none. */
 export function union(boxes: (Box | null | undefined)[]): Box | null {
   const present = boxes.filter((b): b is Box => !!b);
