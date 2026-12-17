@@ -89,6 +89,7 @@ const READ_POSTS = new Set([
   "/api/settings/ai/models",
   "/api/network-scans/preview",
   "/api/campaigns/next-window",
+  "/api/acknowledge-link",
 ]);
 
 /**
@@ -338,6 +339,19 @@ const ROUTES: [RegExp, Handler][] = [
   // Incidents
   [/^\/api\/incidents$/, (_, q) => incidents(q)],
   [/^\/api\/incidents\/([^/]+)$/, ([id]) => found(INCIDENTS.find((i) => i.id === id))],
+  // What the link of a personal notification acknowledges: the open critical alerts nobody took.
+  [/^\/api\/acknowledge-link$/, () => ({
+    username: DEMO_USER.username,
+    expires_at: later(24 * 60),
+    used_at: null,
+    incidents: INCIDENTS.filter((i) => i.state === "open" && i.severity === "critical").map((i) => ({
+      id: i.id,
+      text: `Critical: ${i.hostname} (${i.site_name}): ${i.reason}`,
+      state: i.state,
+      acknowledged_by: i.acknowledged_by,
+      acknowledged_at: i.acknowledged_at,
+    })),
+  })],
   [/^\/api\/follow-up\/policies$/, () => followUp()],
 
   // AI remediation and its audit log
