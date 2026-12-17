@@ -74,7 +74,7 @@ import {
   serverRow,
   summary,
 } from "./fleet";
-import { SCANS, probesOf, scanResults } from "./scans";
+import { SCANS, networksOf, probesOf, scanResults } from "./scans";
 import { baseKind } from "../dashboards";
 import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
 import { DAY, HOUR, ago, later } from "./time";
@@ -220,6 +220,7 @@ const ROUTES: [RegExp, Handler][] = [
     servers: SERVERS.filter((s) => s.site_id === site(id!).id).map((s) => ({ ...sourcesOf(s), id: s.id, hostname: s.hostname, os_family: s.os_family })),
   })],
   [/^\/api\/sites\/([^/]+)\/probes$/, ([id]) => ({ probes: probesOf(site(id!).id) })],
+  [/^\/api\/sites\/([^/]+)\/networks$/, ([id]) => ({ networks: networksOf(site(id!).id) })],
   // Network scans (ADR-0154): one done, one running.
   [/^\/api\/network-scans$/, (_, q) => {
     const siteId = q.get("site_id");

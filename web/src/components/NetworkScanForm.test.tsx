@@ -195,4 +195,34 @@ describe("NetworkScanForm", () => {
       ["Campus (2 of 2)", ["10.1.4.0/22"]],
     ]);
   });
+
+  it("suggests the site's networks, before typing and in place of a block too large", async () => {
+    stubFetch({
+      "GET /api/sites": { status: 200, body: { sites: [site] } },
+      "GET /api/sites/site-1/probes": { status: 200, body: probes },
+      "GET /api/network-scans": { status: 200, body: { scans: [] } },
+      "GET /api/sites/site-1/networks": {
+        status: 200,
+        body: { networks: [{ network: "10.1.10.0/24", servers: 6, devices: 2, names: ["db-01", "web-01", "web-02"], assumed: false }] },
+      },
+    });
+    render(
+      <As user={operator}>
+        <NewNetworkScanPage />
+      </As>,
+    );
+    const user = userEvent.setup();
+    const addresses = (await screen.findByLabelText(/^Addresses/)) as HTMLTextAreaElement;
+    expect(await screen.findByText("Networks of this site:")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "10.1.10.0/24 network of db-01 and 7 more" }));
+    expect(addresses.value).toBe("10.1.10.0/24");
+    expect(screen.queryByText("Networks of this site:")).toBeNull();
+    await user.clear(addresses);
+    await user.type(addresses, "10.0.0.0/8");
+    // The /22 offered is the one around the site's network, not the block's first.
+    expect(screen.getByRole("button", { name: "10.1.10.0/24 network of db-01 and 7 more" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "10.0.0.0/22" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "10.1.8.0/22" }));
+    expect(addresses.value).toBe("10.1.8.0/22");
+  });
 });

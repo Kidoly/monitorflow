@@ -9,6 +9,7 @@
 //! found is kept per address ([`results`]); proposals are computed when
 //! read ([`proposals`]).
 
+pub mod networks;
 pub mod proposals;
 pub mod results;
 pub mod targets;

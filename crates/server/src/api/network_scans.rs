@@ -187,6 +187,14 @@ pub struct ScanList {
     pub scans: Vec<ScanView>,
 }
 
+/// Body of `GET /api/sites/{id}/networks`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = SiteNetworkList)]
+pub struct NetworkList {
+    /// Those with the most servers and devices first, at most 20.
+    pub networks: Vec<netscan::networks::Network>,
+}
+
 /// Query of `GET /api/network-scans`.
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -854,6 +862,49 @@ pub(super) async fn known(db: &mut PgConnection, site: Uuid) -> Result<Vec<Known
             macs,
         })
         .collect())
+}
+
+/// `GET /api/sites/{id}/networks`: the private IPv4 networks the site's
+/// agents have an interface on and its devices are in, to suggest what a
+/// scan could cover.
+pub async fn site_networks(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<Json<NetworkList>, ApiError> {
+    let id = parse_id(&id)?;
+    let exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM sites WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?;
+    let site = authorize(&user, exists, false)?;
+    type Row = (String, bool, Option<String>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT s.hostname, false, i.key, i.fields->>'addresses'
+           FROM servers s
+           JOIN server_inventory_items i ON i.server_id = s.id AND i.kind = 'nic'
+          WHERE s.site_id = $1 AND s.revoked_at IS NULL AND s.kind = 'agent'
+         UNION ALL
+         SELECT hostname, true, NULL, address FROM servers
+          WHERE site_id = $1 AND revoked_at IS NULL AND kind = 'device' AND address IS NOT NULL",
+    )
+    .bind(site)
+    .fetch_all(&state.pool)
+    .await?;
+    let seen: Vec<netscan::networks::Seen> = rows
+        .into_iter()
+        .filter_map(|(name, device, interface, addresses)| {
+            Some(netscan::networks::Seen {
+                name,
+                device,
+                interface,
+                addresses: addresses?,
+            })
+        })
+        .collect();
+    Ok(Json(NetworkList {
+        networks: netscan::networks::networks(&seen),
+    }))
 }
 
 pub(super) async fn dismissed(

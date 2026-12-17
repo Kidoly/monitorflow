@@ -945,6 +945,18 @@ export interface NetworkScanSnmp {
   priv_protocol: string | null;
 }
 
+/** A private IPv4 network of a site's servers and devices (ADR-0154). */
+export interface SiteNetwork {
+  /** A block one scan covers, like `192.0.2.0/24`. */
+  network: string;
+  servers: number;
+  devices: number;
+  /** Up to three of their names, servers first. */
+  names: string[];
+  /** A /24 taken around addresses reported without their prefix. */
+  assumed: boolean;
+}
+
 /** One run of a network scan. */
 export interface NetworkScanRun {
   id: string;
@@ -6225,6 +6237,10 @@ export const api = {
 
   restoreScanAddress: (id: string, address: string) =>
     request<void>(`/api/network-scans/${encodeURIComponent(id)}/restore`, { method: "POST", body: { address } }),
+
+  /** The private networks of a site's servers and devices, to suggest what a scan covers. */
+  siteNetworks: (siteId: string, signal?: AbortSignal) =>
+    request<{ networks: SiteNetwork[] }>(`/api/sites/${encodeURIComponent(siteId)}/networks`, { signal }),
 
   siteProbes: (siteId: string, signal?: AbortSignal) =>
     request<{ probes: Probe[] }>(`/api/sites/${encodeURIComponent(siteId)}/probes`, { signal }),

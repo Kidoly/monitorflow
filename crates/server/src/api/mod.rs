@@ -71,6 +71,7 @@
 //! | POST | `/api/devices/{id}/snmp/read` | modify | body [`snmp_checks::ReadRequest`]; [`snmp_checks::ReadResult`]: Test and Browse from the device's probe |
 //! | POST | `/api/devices/{id}/snmp/test` | modify | body [`snmp_checks::CheckRequest`]; [`snmp_checks::Tested`]: what each channel would write |
 //! | GET | `/api/sites/{id}/probes` | read | [`devices::ProbeList`]: the central server and the site's relays, and the default |
+//! | GET | `/api/sites/{id}/networks` | read | [`network_scans::NetworkList`]: the private IPv4 networks of the site's agents and devices, for a scan (ADR-0154) |
 //! | GET, POST | `/api/network-scans` | read, modify | [`network_scans::ScanList`] (`?site_id=`); body [`network_scans::ScanRequest`], 201 [`network_scans::ScanView`], queued at once; audited (ADR-0154) |
 //! | GET, PUT, DELETE | `/api/network-scans/{id}` | read, modify | [`network_scans::ScanView`]; body [`network_scans::ScanUpdate`]; 204; audited |
 //! | POST | `/api/network-scans/{id}/run` | modify | 202 [`network_scans::RunView`]; 409 when one waits or runs; audited |
@@ -1521,6 +1522,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/devices/{id}/snmp/read", post(snmp_checks::read))
         .route("/api/devices/{id}/snmp/test", post(snmp_checks::test))
         .route("/api/sites/{id}/probes", get(devices::probes))
+        .route(
+            "/api/sites/{id}/networks",
+            get(network_scans::site_networks),
+        )
         .route(
             "/api/network-scans",
             get(network_scans::list).post(network_scans::create),

@@ -13,11 +13,11 @@ use super::openapi_core::ex;
 #[derive(OpenApi)]
 #[openapi(
     paths(list_scans, create_scan, get_scan, update_scan, delete_scan, run_scan, scan_runs,
-          scan_results, add_from_scan, dismiss_address, restore_address),
+          scan_results, add_from_scan, dismiss_address, restore_address, site_networks),
     components(schemas(ErrorBody, scans::SnmpView, scans::RunView, scans::HostView,
                        scans::AddDevice, scans::Added, scans::Skipped,
                        crate::netscan::proposals::Proposal, crate::netscan::proposals::MonitoredBy,
-                       crate::netscan::proposals::ProposedCheck)),
+                       crate::netscan::proposals::ProposedCheck, crate::netscan::networks::Network)),
     modifiers(&Common),
     tags((name = "network-scans", description = "Network scans: a range of a site's IP addresses \
 tried from the central server or a relay of the site (ping, a few TCP ports, SNMP with the credentials \
@@ -269,3 +269,25 @@ fn dismiss_address() {}
         (status = 404, description = "No such scan, or outside the key's reach: `not_found`", body = ErrorBody),
     ))]
 fn restore_address() {}
+
+#[utoipa::path(get, path = "/api/v1/sites/{id}/networks", tag = "network-scans",
+    summary = "List the networks of a site",
+    description = "The private IPv4 networks the site's servers and devices are on, to choose what a scan \
+covers: the blocks of the addresses agents report for their interfaces in their inventory, and a /24 around \
+each device's address. Blocks larger than a /22 come as the /22 around the addresses, as a scan covers at \
+most 1,024 addresses. Container and virtual bridge interfaces (`docker0`, `br-...`, `veth...`), /31 and /32 \
+links, IPv6 and public addresses are left out. A Windows agent reports its addresses without their prefix: \
+its network is then a /24, with `assumed` true unless another address of it came with its prefix. The \
+networks with the most servers and devices come first, at most 20.\n\n\
+**Who**: any role on the site. **Area**: `servers`.",
+    params(("id" = uuid::Uuid, Path, description = "The site")),
+    responses(
+        (status = 200, description = "The networks", body = scans::NetworkList, example = json!({
+            "networks": [
+                {"network": "10.1.10.0/24", "servers": 6, "devices": 2,
+                 "names": ["db-01", "web-01", "web-02"], "assumed": false},
+                {"network": "10.1.20.0/24", "servers": 0, "devices": 1, "names": ["printer-2f"], "assumed": true}
+            ]})),
+        (status = 404, description = "No such site, or outside the key's reach: `not_found`", body = ErrorBody),
+    ))]
+fn site_networks() {}

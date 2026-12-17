@@ -52131,6 +52131,132 @@
         }
       }
     },
+    "/api/v1/sites/{id}/networks": {
+      "get": {
+        "tags": [
+          "network-scans"
+        ],
+        "summary": "List the networks of a site",
+        "description": "The private IPv4 networks the site's servers and devices are on, to choose what a scan covers: the blocks of the addresses agents report for their interfaces in their inventory, and a /24 around each device's address. Blocks larger than a /22 come as the /22 around the addresses, as a scan covers at most 1,024 addresses. Container and virtual bridge interfaces (`docker0`, `br-...`, `veth...`), /31 and /32 links, IPv6 and public addresses are left out. A Windows agent reports its addresses without their prefix: its network is then a /24, with `assumed` true unless another address of it came with its prefix. The networks with the most servers and devices come first, at most 20.\n\n**Who**: any role on the site. **Area**: `servers`.",
+        "operationId": "site_networks",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The networks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteNetworkList"
+                },
+                "example": {
+                  "networks": [
+                    {
+                      "assumed": false,
+                      "devices": 2,
+                      "names": [
+                        "db-01",
+                        "web-01",
+                        "web-02"
+                      ],
+                      "network": "10.1.10.0/24",
+                      "servers": 6
+                    },
+                    {
+                      "assumed": true,
+                      "devices": 1,
+                      "names": [
+                        "printer-2f"
+                      ],
+                      "network": "10.1.20.0/24",
+                      "servers": 0
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such site, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sites/{id}/offline-alerts": {
       "put": {
         "tags": [
@@ -79032,6 +79158,61 @@
               "$ref": "#/components/schemas/SiteView"
             },
             "description": "By name."
+          }
+        }
+      },
+      "SiteNetwork": {
+        "type": "object",
+        "description": "A network of the site.",
+        "required": [
+          "network",
+          "servers",
+          "devices",
+          "names",
+          "assumed"
+        ],
+        "properties": {
+          "assumed": {
+            "type": "boolean",
+            "description": "Whether the block is a /24 taken around the addresses, as no\nprefix was reported for any of them (Windows agents, devices)."
+          },
+          "devices": {
+            "type": "integer",
+            "description": "Devices with an address in it.",
+            "minimum": 0
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to three of their names, servers first, each kind by name."
+          },
+          "network": {
+            "type": "string",
+            "description": "An IPv4 block one scan covers, like `192.0.2.0/24`.",
+            "example": "192.0.2.0/24"
+          },
+          "servers": {
+            "type": "integer",
+            "description": "Servers with an agent that have an interface on it.",
+            "minimum": 0
+          }
+        }
+      },
+      "SiteNetworkList": {
+        "type": "object",
+        "description": "Body of `GET /api/sites/{id}/networks`.",
+        "required": [
+          "networks"
+        ],
+        "properties": {
+          "networks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SiteNetwork"
+            },
+            "description": "Those with the most servers and devices first, at most 20."
           }
         }
       },

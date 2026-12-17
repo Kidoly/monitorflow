@@ -67,6 +67,12 @@
   font-family: var(--mono);
 }
 
+/* Whose network a suggestion is, after its block. */
+.whose {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 .divider {
   display: flex;
   flex-direction: column;

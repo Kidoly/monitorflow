@@ -9,9 +9,10 @@ import type {
   NetworkScanResults,
   NetworkScanRun,
   Probe,
+  SiteNetwork,
 } from "../api";
 
-import { BRANCH, DATACENTER, RELAY, demoId, serverByName } from "./fleet";
+import { BRANCH, DATACENTER, RELAY, SERVERS, demoId, serverByName } from "./fleet";
 import { DAY, HOUR, ago } from "./time";
 
 const DEFAULT_PORTS = [22, 23, 80, 135, 139, 443, 445, 3389, 5985, 8080, 8443];
@@ -239,4 +240,17 @@ export function probesOf(id: string): Probe[] {
     { ...central, default: false },
     { probe: "relay", relay_id: RELAY.id, key: RELAY.peer_id, name: RELAY.name, online: true, default: true },
   ];
+}
+
+/**
+ * The networks of site `id`'s servers: one /24 per site. The demo's are
+ * documentation ranges, which a real central server would leave out as
+ * not private.
+ */
+export function networksOf(id: string): SiteNetwork[] {
+  const servers = SERVERS.filter((s) => s.site_id === id);
+  if (servers.length === 0) return [];
+  const network = id === BRANCH.id ? "198.51.100.0/24" : "192.0.2.0/24";
+  const names = servers.map((s) => s.hostname).sort();
+  return [{ network, servers: servers.length, devices: 0, names: names.slice(0, 3), assumed: false }];
 }

@@ -30,7 +30,14 @@ import admin from "./AdminPages.module.css";
 import { ProbeSelect } from "./AddDevice";
 import { LoadState } from "./LoadState";
 import styles from "./NetworkScanForm.module.css";
-import { TooManyAddresses, checkAddresses, countWords, useScanRoom } from "./ScanAddresses";
+import {
+  NetworkSuggestions,
+  TooManyAddresses,
+  checkAddresses,
+  countWords,
+  useScanRoom,
+  useSiteNetworks,
+} from "./ScanAddresses";
 import { ScanPorts, addPorts } from "./ScanPorts";
 import { NEW_CREDENTIALS, SnmpFields, snmpProblem, snmpRequest } from "./SnmpCredentials";
 
@@ -99,6 +106,7 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
   const bad = entries.find((entry) => !validTarget(entry));
   // Only a new scan splits: changing one into several is another thing.
   const room = useScanRoom(siteId, !scan);
+  const networks = useSiteNetworks(siteId);
   const check = bad || entries.length === 0 ? null : checkAddresses(entries, room);
   const plan = split ? (check?.plan ?? null) : null;
   // A port still being typed counts, as the field adds it when left.
@@ -207,10 +215,12 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
               !check?.tooMany && <span className={admin.fieldNote}>{t("discovery.form.targetsHint")}</span>
             )}
           </label>
+          {entries.length === 0 && <NetworkSuggestions networks={networks} onPick={setTargets} />}
           {check && (
             <TooManyAddresses
               entries={entries}
               check={check}
+              networks={networks}
               split={split}
               onSplit={setSplit}
               onReplace={(entry, by) => {

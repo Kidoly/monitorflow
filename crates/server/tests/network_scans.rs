@@ -355,4 +355,51 @@ db_tests! {
             .fetch_all(&pool).await.unwrap();
         assert_eq!(errors, ["interrupted", "relay_removed"]);
     }
+
+    #[sqlx::test]
+    async fn a_site_lists_the_networks_of_its_servers_and_devices(pool: PgPool) {
+        let paris = site(&pool, "paris").await;
+        let lyon = site(&pool, "lyon").await;
+        let viewer = login(&pool, "viewer", Role::Viewer, GrantScope::Site(paris)).await;
+        let agent = |peer: &'static str, site: Uuid, os: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, Uuid>(
+                    "INSERT INTO servers (peer_id, site_id, hostname, os_family) VALUES ($1, $2, $1, $3) RETURNING id",
+                )
+                .bind(peer).bind(site).bind(os).fetch_one(&pool).await.unwrap()
+            }
+        };
+        let nic = |server: Uuid, key: &'static str, addresses: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query("INSERT INTO server_inventory_items (server_id, kind, key, fields) VALUES ($1, 'nic', $2, $3)")
+                    .bind(server).bind(key).bind(json!({"mac": "", "addresses": addresses}))
+                    .execute(&pool).await.unwrap();
+            }
+        };
+        let web = agent("web-01", paris, "debian").await;
+        nic(web, "eno1", "10.1.10.16/24, fe80::1/64").await;
+        nic(web, "docker0", "172.17.0.1/16").await;
+        let dc = agent("dc-01", paris, "windows").await;
+        nic(dc, "Ethernet", "10.1.10.20, fe80::2").await;
+        // Another site's server and a removed one are not this site's.
+        let other = agent("web-09", lyon, "debian").await;
+        nic(other, "eno1", "10.1.10.99/24").await;
+        let gone = agent("old-01", paris, "debian").await;
+        nic(gone, "eno1", "10.1.30.5/24").await;
+        sqlx::query("UPDATE servers SET revoked_at = now() WHERE id = $1").bind(gone).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO servers (peer_id, site_id, hostname, os_family, kind, address, package_updates)
+                     VALUES ('device-printer', $1, 'printer-2f', 'device', 'device', '10.1.20.5', false)")
+            .bind(paris).execute(&pool).await.unwrap();
+
+        let (status, body) = send(&pool, "GET", &format!("/api/sites/{paris}/networks"), &viewer, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body, json!({"networks": [
+            {"network": "10.1.10.0/24", "servers": 2, "devices": 0, "names": ["dc-01", "web-01"], "assumed": false},
+            {"network": "10.1.20.0/24", "servers": 0, "devices": 1, "names": ["printer-2f"], "assumed": true},
+        ]}));
+        let (status, _) = send(&pool, "GET", &format!("/api/sites/{lyon}/networks"), &viewer, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
 }
