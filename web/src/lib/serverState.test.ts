@@ -60,6 +60,6 @@ describe("presence", () => {
     expect(isPresence("offline")).toBe(true);
     expect(isPresence("critical")).toBe(false);
     expect(isPresence(null)).toBe(false);
-    expect(presenceHref("offline")).toBe("/?status=offline");
+    expect(presenceHref("offline")).toBe("/?show=offline");
   });
 });

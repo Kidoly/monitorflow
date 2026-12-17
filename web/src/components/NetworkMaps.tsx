@@ -18,6 +18,7 @@ import { EmptyState, ErrorState, LoadingBlock, PageHeader, RefreshLine, StaleBan
 import { RelativeTime } from "@/components/ui/RelativeTime";
 
 import styles from "./AdminPages.module.css";
+import mapStyles from "./Maps.module.css";
 
 /** A place a map can belong to, with its words. */
 interface PlaceChoice {
@@ -166,7 +167,7 @@ export function NetworkMapsPage() {
   return (
     <Page>
       <PageHeader title={t("maps.title")} meta={<RefreshLine updatedAt={updatedAt} stale={stale} />} actions={newButton} />
-      <p className={styles.sectionNote}>{t("maps.list.note")}</p>
+      <p className={mapStyles.intro}>{t("maps.list.note")}</p>
       {creating && places && <NewMapForm places={places} onCancel={() => setCreating(false)} />}
       {stale && updatedAt && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
       {error !== undefined && error !== null && !data ? (

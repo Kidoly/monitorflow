@@ -141,10 +141,10 @@ describe("SensorPage", () => {
     const fetchMock = stub();
     render(<SensorPage id={ID} sensor="disk_used_ratio" instance="/var" />);
     await screen.findByRole("figure", { name: "History" });
-    await userEvent.click(screen.getByRole("button", { name: "7 d" }));
+    await userEvent.click(screen.getByRole("radio", { name: "7 d" }));
     expect(window.location.search).toContain("range=7d");
     await vi.waitFor(() => expect(rangeCalls(fetchMock).at(-1)).toMatchObject({ step: "1800", rollup: "max" }));
-    expect(screen.getByRole("button", { name: "7 d" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("radio", { name: "7 d" })).toBeChecked();
   });
 
   it("explains a metrics backend failure and a sensor without thresholds", async () => {

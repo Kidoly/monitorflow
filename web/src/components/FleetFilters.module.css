@@ -1,0 +1,140 @@
+/* Quick filters at the left, the search pushed to the right; on a phone the
+   search takes a line of its own. The fallbacks are today's tokens until
+   the shared tokens (`--chip-h`, `--primary`…) land. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* `.chip` of the mockup: round, the chosen one filled like the primary button. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--chip-h, 36px);
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-2, var(--text));
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip:hover:not([aria-pressed="true"]) {
+  border-color: var(--muted);
+  color: var(--text);
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--primary, var(--text));
+  border-color: var(--primary, var(--text));
+  color: var(--on-primary, var(--surface));
+}
+
+.count {
+  color: var(--muted);
+}
+
+.count.bad {
+  color: var(--bad);
+}
+
+.count.warn {
+  color: var(--warn);
+}
+
+.count.ok {
+  color: var(--ok);
+}
+
+.count.info {
+  color: var(--info);
+}
+
+[aria-pressed="true"] > .count {
+  color: inherit;
+  opacity: 0.6;
+}
+
+.select {
+  appearance: auto;
+  padding-right: 10px;
+}
+
+/* A chosen site: the selection tint. */
+.select.set {
+  background: var(--selected-bg, var(--hl));
+  border-color: var(--accent);
+  color: var(--selected-text, var(--text));
+}
+
+.clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The search box of the mockup: the magnifier inside a 40 px field. */
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 280px;
+  height: var(--control-h);
+  margin-left: auto;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--field, var(--surface));
+  color: var(--muted);
+}
+
+.search:focus-within {
+  border-color: var(--accent);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.search input::placeholder {
+  color: var(--placeholder, var(--muted));
+}
+
+@media (max-width: 720px) {
+  .search {
+    width: 100%;
+    margin-left: 0;
+  }
+}

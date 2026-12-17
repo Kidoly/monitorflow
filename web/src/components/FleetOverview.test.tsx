@@ -12,7 +12,7 @@ import { stubFetch } from "@/test/fetch";
 import { setUrl } from "@/test/navigation";
 
 import { FleetOverview, REFRESH_MS } from "./FleetOverview";
-import { GROUP_PAGE } from "./FleetTree";
+import { GROUP_PAGE } from "./FleetTable";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
@@ -85,9 +85,9 @@ const reply = (servers: Server[]) => ({ [SERVERS]: { status: 200, body: { server
 const table = () => screen.findByRole("table", { name: "Servers", busy: false });
 /** Server rows, without group lines. */
 const rows = async () => [...(await table()).querySelectorAll<HTMLElement>("tbody tr[data-row]")];
-/** Group lines: "paris  3 servers  1 offline …". */
+/** Group lines: "Needs a look · 1". */
 const groups = async () => [...(await table()).querySelectorAll<HTMLElement>("tbody th[scope=rowgroup]")];
-/** The status of each row shown, after the checkbox and the host. */
+/** The status of each row shown, after the checkbox and the server. */
 const statuses = async () => (await rows()).map((r) => within(r).getAllByRole("cell")[2]!.textContent);
 
 describe("FleetOverview", () => {
@@ -98,29 +98,34 @@ describe("FleetOverview", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("lists servers offline first, then by name, each one online or offline", async () => {
+  it("lists the servers that need a look first, then those online, each one online or offline", async () => {
     const fetchMock = stubFetch(reply([web1, mail, db1]));
     render(<FleetOverview />);
     const [first, second, third] = await rows();
-    expect(first).toHaveTextContent(/^db-1RHEL 9 · agent unknown\s*Offline\s*41 min ago/);
+    expect(first).toHaveTextContent(/^db-1RHEL 9\s*Offline\s*Unknown\s*parisacme\s*41 min ago/);
     // Its critical incident and its late certificate are on the Incidents page and its own page (ADR-0197).
-    expect(second).toHaveTextContent(/^mail-1Debian 12 · agent 0\.1\.0\s*Online\s*12 s ago/);
-    expect(third).toHaveTextContent(/^web-1Debian 12 · agent 0\.1\.0 · via relay-paris-1\s*Online\s*12 s ago/);
+    expect(second).toHaveTextContent(/^mail-1Debian 12\s*Online\s*0\.1\.0\s*parisacme\s*12 s ago/);
+    expect(third).toHaveTextContent(/^web-1Debian 12 · via relay-paris-1\s*Online\s*0\.1\.0/);
     expect(within(third!).getByRole("link", { name: "web-1" })).toHaveAttribute("href", expect.stringMatching(/^\/servers\/view\/?\?id=s1$/));
-    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["", "Server", "Status", "Last seen"]);
+    expect((await groups()).map((g) => g.textContent)).toEqual(["Needs a look · 1", "Online · 2"]);
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["", "Server", "Status", "Agent", "Site", "Last contact"]);
     expect(screen.queryByRole("button", { name: "Has incidents" })).toBeNull();
     // The fleet reads no incidents.
-    expect(new Set(fetchMock.mock.calls.map(([url]) => url))).toEqual(new Set(["/api/servers"]));
+    expect(new Set(fetchMock.mock.calls.map(([url]) => url))).toEqual(new Set(["/api/servers", "/api/agent-releases"]));
   });
 
   it("speaks French when that is the language", async () => {
     setActiveLocale("fr");
     stubFetch(reply([db1, web1]));
     render(<FleetOverview />);
-    const [db, web] = [...(await screen.findByRole("table", { name: "Serveurs", busy: false })).querySelectorAll("tbody tr[data-row]")];
-    expect(db).toHaveTextContent(/agent inconnu\s*Hors ligne/);
-    expect(web).toHaveTextContent(/web-1Debian 12 · agent 0\.1\.0 · via relay-paris-1\s*En ligne/);
+    const table = await screen.findByRole("table", { name: "Serveurs", busy: false });
+    const [db, web] = [...table.querySelectorAll("tbody tr[data-row]")];
+    expect(db).toHaveTextContent(/Hors ligne\s*Inconnu/);
+    expect(web).toHaveTextContent(/web-1Debian 12 · via relay-paris-1\s*En ligne/);
+    expect([...table.querySelectorAll("th[scope=rowgroup]")].map((g) => g.textContent)).toEqual(["À regarder · 1", "En ligne · 1"]);
     expect(screen.getByRole("columnheader", { name: "État" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Dernier contact" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tous 2" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("columnheader", { name: "Problème" })).toBeNull();
   });
 
@@ -134,11 +139,12 @@ describe("FleetOverview", () => {
     expect(await statuses()).toEqual(["Offline", "Offline", "Unreachable", "Waiting for agent", "Online", "Online"]);
     const [db, sw] = await rows();
     expect(db).toHaveTextContent("db-1");
-    // A device has no agent to hear from: no last seen.
-    expect(sw).toHaveTextContent(/^switch-2Device · 192\.0\.2\.10\s*Offline$/);
+    // A device has no agent to hear from: no last contact.
+    expect(sw).toHaveTextContent(/^switch-2Device · 192\.0\.2\.10\s*Offline\s*No agent\s*parisacme$/);
+    expect((await groups()).map((g) => g.textContent)).toEqual(["Needs a look · 4", "Online · 2"]);
   });
 
-  it("filters by the status strip's state, and by status", async () => {
+  it("filters by the status strip's state, and with the quick filters", async () => {
     setUrl("/?state=critical");
     stubFetch(reply([web1, db1, mail]));
     render(<FleetOverview />);
@@ -148,13 +154,34 @@ describe("FleetOverview", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(await rows()).toHaveLength(3);
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Status" }), "offline");
-    expect(window.location.search).toBe("?status=offline");
+    const quick = screen.getByRole("group", { name: "Quick filters" });
+    expect(within(quick).getAllByRole("button").map((b) => b.textContent)).toEqual(["All 3", "Offline 1"]);
+    await userEvent.click(within(quick).getByRole("button", { name: "Offline 1" }));
+    expect(window.location.search).toBe("?show=offline");
     expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("db-1")]);
+    await userEvent.click(within(quick).getByRole("button", { name: "All 3" }));
+    expect(window.location.search).toBe("");
+  });
+
+  it("marks agents a newer release waits for, and filters them and by system", async () => {
+    const win = server({ id: "s8", hostname: "dc-1", os_family: "windows", os_version: "Windows Server 2022", agent_version: "0.2.0" });
+    const old = server({ id: "s9", hostname: "old-1", agent_version: "0.1.0" });
+    stubFetch({ ...reply([win, old]), "GET /api/agent-releases": { status: 200, body: { versions: ["0.2.0", "0.1.0"], latest: "0.2.0" } } });
+    render(<FleetOverview />);
+    const quick = await screen.findByRole("group", { name: "Quick filters" });
+    await vi.waitFor(() => expect(within(quick).getByRole("button", { name: "Agent out of date 1" })).toBeInTheDocument());
+    expect(within(quick).getAllByRole("button").map((b) => b.textContent)).toEqual(["All 2", "Agent out of date 1", "Linux 1", "Windows 1"]);
+    const row = screen.getByRole("link", { name: "old-1" }).closest("tr")!;
+    expect(within(row).getByTitle("0.2.0 available")).toHaveTextContent("0.1.0 ↑, 0.2.0 available");
+    await userEvent.click(within(quick).getByRole("button", { name: "Agent out of date 1" }));
+    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("old-1")]);
+    await userEvent.click(within(quick).getByRole("button", { name: "Windows 1" }));
+    expect(window.location.search).toBe("?show=windows");
+    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("dc-1")]);
   });
 
   it("filters from the URL and keeps the scope", async () => {
-    setUrl("/?customer=0b8f3c4e-1a2b-4c3d-8e9f-000000000001&status=offline");
+    setUrl("/?customer=0b8f3c4e-1a2b-4c3d-8e9f-000000000001&show=offline");
     stubFetch(reply([web1, db1, server({ id: "s9", hostname: "other", customer_id: "0b8f3c4e-1a2b-4c3d-8e9f-000000000002" }), { ...db1, id: "s5", hostname: "db-2", customer_id: "0b8f3c4e-1a2b-4c3d-8e9f-000000000001" }]));
     render(<FleetOverview />);
     const shown = await rows();
@@ -166,90 +193,50 @@ describe("FleetOverview", () => {
     expect(await rows()).toHaveLength(1);
   });
 
-  it("searches hosts", async () => {
-    stubFetch(reply([web1, db1, mail]));
+  it("searches names, systems and sites, and filters by site", async () => {
+    const berlin = server({ id: "s5", hostname: "web-9", site_id: "site-2", site_name: "berlin" });
+    stubFetch(reply([web1, db1, mail, berlin]));
     render(<FleetOverview />);
     await rows();
     await userEvent.type(screen.getByRole("searchbox", { name: "Search" }), "db");
-    const shown = await rows();
-    expect(shown).toHaveLength(1);
-    expect(shown[0]).toHaveTextContent("db-1");
+    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("db-1")]);
+    await userEvent.clear(screen.getByRole("searchbox", { name: "Search" }));
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search" }), "rhel");
+    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("db-1")]);
+    await userEvent.clear(screen.getByRole("searchbox", { name: "Search" }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Site" }), "site-2");
+    expect(window.location.search).toBe("?site=site-2");
+    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("web-9")]);
+    // The quick filters count what the site leaves.
+    expect(screen.getByRole("button", { name: "All 1" })).toBeInTheDocument();
   });
 
-  it("groups servers by site, folds sites all online and names a lone server that cannot be reached", async () => {
-    const at = (site: string, n: number) => ({ site_id: site, site_name: site, id: `${site}-${n}`, hostname: `${site}-web-${n}` });
-    const fine = Array.from({ length: 3 }, (_, n) => server(at("lyon", n)));
-    const busy = [
-      { ...web1, site_id: "berlin", site_name: "berlin" },
-      server({ ...at("berlin", 2), status: "offline", state: "offline" }),
-      server({ ...at("berlin", 3), status: "offline", state: "offline" }),
-      server({ ...at("berlin", 4), status: "offline", state: "unreachable" }),
-    ];
-    stubFetch(reply([...fine, ...busy]));
-    render(
-      <As user={oneCustomer(viewer)}>
-        <FleetOverview />
-      </As>,
-    );
-    const [first, second] = await groups();
-    // Offline first; the site all online is one line.
-    expect(first).toHaveTextContent(/^berlin4 servers\s*2 offline\s*berlin-web-4 unreachable\s*1 online$/);
-    expect(second).toHaveTextContent(/^lyon3 servers\s*3 online$/);
-    expect(within(first!).getByRole("link", { name: "berlin-web-4 unreachable" })).toHaveAttribute(
-      "href",
-      expect.stringMatching(/^\/servers\/view\/?\?id=berlin-4$/),
-    );
-    expect(within(first!).getByRole("link", { name: "2 offline" })).toHaveAttribute("href", "/?status=offline&site=berlin");
-    // A small site lists its online server too.
-    expect(await rows()).toHaveLength(4);
-    expect(screen.queryByRole("button", { name: "Show 1 online server of berlin" })).toBeNull();
-
-    const lyon = within(second!).getByRole("button", { name: /lyon/ });
-    expect(lyon).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(lyon);
-    expect(lyon).toHaveAttribute("aria-expanded", "true");
-    expect(await rows()).toHaveLength(7);
-    await userEvent.click(within(first!).getByRole("button", { name: /berlin/ }));
-    expect(await rows()).toHaveLength(3);
-
-    // A filter opens every group it leaves.
-    await userEvent.type(screen.getByRole("searchbox", { name: "Search" }), "lyon-web-1");
-    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("lyon-web-1")]);
-
-    // A sort orders the servers within each site.
-    await userEvent.clear(screen.getByRole("searchbox", { name: "Search" }));
+  it("sorts within each group, then goes back to offline first", async () => {
+    const at = (n: number) => server({ id: `m${n}`, hostname: `node-${n}` });
+    stubFetch(reply([at(2), down(at(3)), at(1), down(at(4))]));
+    render(<FleetOverview />);
+    const names = async () => (await rows()).map((r) => within(r).getAllByRole("link")[0]!.textContent);
+    expect(await names()).toEqual(["node-3", "node-4", "node-1", "node-2"]);
     await userEvent.click(screen.getByRole("button", { name: "Server" }));
     expect(window.location.search).toBe("?sort=host");
     await userEvent.click(screen.getByRole("button", { name: "Server" }));
     expect(window.location.search).toBe("?sort=-host");
+    expect(await names()).toEqual(["node-4", "node-3", "node-2", "node-1"]);
     // A third click goes back to offline first.
     await userEvent.click(screen.getByRole("button", { name: "Server" }));
     expect(window.location.search).toBe("");
   });
 
-  it("shows customers above sites only to someone who sees two", async () => {
-    const other = server({ id: "s8", hostname: "shop-1", customer_id: "c2", customer_name: "globex", site_id: "site-9", site_name: "rome" });
-    stubFetch(reply([web1, other]));
-    render(<FleetOverview />);
-    const lines = (await groups()).map((g) => g.textContent);
-    expect(lines).toEqual([
-      expect.stringMatching(/^acme1 server\s*1 online$/),
-      expect.stringMatching(/^globex1 server\s*1 online$/),
-    ]);
-    expect(screen.getAllByRole("link", { name: "1 online" })[1]).toHaveAttribute("href", "/?status=online&customer=c2");
-  });
-
-  it("lists one site without a group line, its online servers included", async () => {
-    stubFetch(reply([web1, mail, db1]));
+  it("names whose site it is only to someone who sees two customers", async () => {
+    stubFetch(reply([web1]));
     render(
       <As user={oneCustomer(viewer)}>
         <FleetOverview />
       </As>,
     );
-    expect(await rows()).toHaveLength(3);
-    expect(await groups()).toHaveLength(0);
-    expect(screen.getByRole("columnheader", { name: "Site" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Show 2 online servers" })).toBeNull();
+    const [row] = await rows();
+    expect(row).toHaveTextContent(/Online\s*0\.1\.0\s*paris\s*12 s ago/);
+    expect(row).not.toHaveTextContent("acme");
   });
 
   it("names no site while there is only one", async () => {
@@ -265,17 +252,17 @@ describe("FleetOverview", () => {
     expect(screen.queryByText("paris")).toBeNull();
   });
 
-  it("shows a large site 50 servers at a time", async () => {
+  it("shows a large group 50 servers at a time", async () => {
     const many = Array.from({ length: GROUP_PAGE + 5 }, (_, i) => server({ id: `m${i}`, hostname: `node-${i}`, status: "offline", state: "offline" }));
-    stubFetch(reply([...many, server({ id: "o1", site_id: "other", site_name: "other" })]));
+    stubFetch(reply([...many, server({ id: "o1", hostname: "up-1" })]));
     render(
       <As user={oneCustomer(viewer)}>
         <FleetOverview />
       </As>,
     );
-    expect(await rows()).toHaveLength(GROUP_PAGE);
-    await userEvent.click(screen.getByRole("button", { name: "Show 5 more of paris" }));
-    expect(await rows()).toHaveLength(GROUP_PAGE + 5);
+    expect(await rows()).toHaveLength(GROUP_PAGE + 1);
+    await userEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
+    expect(await rows()).toHaveLength(GROUP_PAGE + 6);
   });
 
   // Every state the central server sends, and one a newer server might add,
@@ -291,7 +278,6 @@ describe("FleetOverview", () => {
     const { container } = render(<FleetOverview />);
     await screen.findByRole("table", { busy: false });
     expect(container.textContent).not.toMatch(CATALOG_KEY);
-    // A search opens every group, online servers included.
     await userEvent.type(screen.getByRole("searchbox"), "host-");
     for (const s of servers) {
       const row = screen.getByRole("link", { name: s.hostname }).closest("tr")!;
@@ -310,7 +296,8 @@ describe("FleetOverview", () => {
       </As>,
     );
     await table();
-    // paris shows its three servers, online web-2 included; berlin is folded and not checked.
+    // A search leaves berlin out: it is not checked.
+    await user.type(screen.getByRole("searchbox", { name: "Search" }), "paris");
     await user.click(screen.getByRole("checkbox", { name: "Select every row shown" }));
     const bar = screen.getByRole("region", { name: "Bulk actions" });
     expect(within(bar).getByText("3 selected")).toBeInTheDocument();
@@ -417,7 +404,10 @@ describe("FleetOverview", () => {
       </As>,
     );
     expect(await screen.findByText("No servers yet")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Add servers" })[0]).toHaveAttribute("href", expect.stringMatching(/^\/settings\/add-servers\/?$/));
+    // Servers and devices: one "+ Add" menu.
+    await userEvent.click(screen.getAllByRole("button", { name: "Add servers or a device" })[0]!);
+    expect(screen.getByRole("menuitem", { name: "Add servers" })).toHaveAttribute("href", expect.stringMatching(/^\/settings\/add-servers\/?$/));
+    expect(screen.getByRole("menuitem", { name: "Add a device" })).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     unmount();
 
@@ -428,6 +418,7 @@ describe("FleetOverview", () => {
     );
     expect(await screen.findByText("No servers yet")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Add servers" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add servers or a device" })).not.toBeInTheDocument();
   });
 
   it("explains a 403", async () => {

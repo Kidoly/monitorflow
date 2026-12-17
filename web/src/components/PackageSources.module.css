@@ -10,6 +10,11 @@
   color: var(--muted);
 }
 
+/* The gap spaces the lines: "2 servers use their own sources…". */
+.body > p {
+  margin: 0;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -21,8 +26,10 @@
   color: var(--muted);
 }
 
-.reason {
+/* Above the table's own nowrap: the details wrap rather than scroll the table. */
+tr > td.reason {
   white-space: normal;
+  overflow-wrap: anywhere;
   min-width: 200px;
 }
 
