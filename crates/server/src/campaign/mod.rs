@@ -17,6 +17,8 @@
 
 mod major_sources;
 mod model;
+mod next_window;
+mod offline;
 mod pin;
 pub mod query;
 mod runner;
@@ -29,6 +31,7 @@ pub use model::{
     MAX_PACKAGES, MAX_TARGETS, MAX_WAVES, MAX_WINDOWS, MSI, MSI_TOO_OLD, NO_APPROVALS, NO_MSI_URL,
     NO_SOFTWARE_FOR, NO_THIRD_PARTY,
 };
+pub use next_window::{next_window, NextWindow};
 pub use pin::write_pins;
 pub use runner::{Runner, Step, MIN_WINDOW_LEFT, POLL};
 pub use store::{

@@ -20,6 +20,7 @@ use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::access::Scope;
 use super::auth::CurrentUser;
 use super::commands::{DEFAULT_LIMIT, DEFAULT_TTL_S, MAX_LIMIT, MAX_TTL_S, MIN_TTL_S};
 use super::customers::validate_name;
@@ -29,9 +30,9 @@ use super::software::{resolve, SoftwareRequest};
 use super::{ApiError, ApiState};
 use crate::campaign::query::{self, ListFilter, Listed, TargetRow, WaveCounts, WaveRow};
 use crate::campaign::{
-    Action, CampaignError, CampaignState, CampaignStore, FailureThreshold, MajorUpgradeSpec,
-    NewCampaign, PinnedMirror, RunSettings, SoftwareSpec, SourcesMode, SourcesPin, ThirdPartySpec,
-    UpdateSpec, WaveSpec, Window,
+    next_window, Action, CampaignError, CampaignState, CampaignStore, FailureThreshold,
+    MajorUpgradeSpec, NewCampaign, NextWindow, PinnedMirror, RunSettings, SoftwareSpec,
+    SourcesMode, SourcesPin, ThirdPartySpec, UpdateSpec, WaveSpec, Window, MAX_WINDOWS,
 };
 use crate::commands::sources::{self, KeyLookupError};
 
@@ -116,10 +117,19 @@ pub struct CreateRequest {
     /// ends it until someone runs the campaign again.
     #[serde(default)]
     pub recurring: bool,
+    /// Set aside the servers its commands never reached (offline for the
+    /// whole window) and try them again at each following window of the
+    /// run, rather than count them as failed; not for major upgrades
+    /// (ADR-0200). `false` by default.
+    #[serde(default)]
+    pub retry_offline: bool,
 }
 
 /// Servers by status; `failed` includes expired commands and skipped
-/// servers, `in_progress` queued, sent and running commands.
+/// servers, `in_progress` queued, sent and running commands. `expired`
+/// says how many of `failed` never started their command: it did not
+/// reach them before it expired, at the latest at the end of the window,
+/// so nothing was installed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[schema(as = CampaignProgress)]
 pub struct Progress {
@@ -130,6 +140,11 @@ pub struct Progress {
     pub succeeded: i64,
     pub failed: i64,
     pub cancelled: i64,
+    /// Of `failed`, the servers whose command expired before it started.
+    pub expired: i64,
+    /// Servers set aside because no command reached them, waiting for
+    /// another window (ADR-0200); counted in `pending` or `in_progress`.
+    pub set_aside: i64,
 }
 
 impl Progress {
@@ -140,6 +155,8 @@ impl Progress {
         self.succeeded += c.succeeded;
         self.failed += c.failed;
         self.cancelled += c.cancelled;
+        self.expired += c.expired;
+        self.set_aside += c.set_aside;
     }
 }
 
@@ -173,6 +190,9 @@ pub struct CampaignView {
     pub software: Option<SoftwareSpec>,
     /// Run again by itself at each window once a run completed (ADR-0188).
     pub recurring: bool,
+    /// Sets aside the servers it never reached and tries them again at the
+    /// following windows, rather than count them as failed (ADR-0200).
+    pub retry_offline: bool,
     /// The `server_ids` of the request, as last written; `null` for a
     /// campaign made before they were kept (ADR-0179).
     pub server_ids: Option<Vec<Uuid>>,
@@ -191,8 +211,16 @@ pub struct CampaignView {
     /// The user who made it; `null` once that user is deleted.
     pub created_by: Option<Uuid>,
     pub created_at: Timestamp,
+    /// When its start was asked; the first batch may wait for a window.
     pub started_at: Option<Timestamp>,
+    /// When the first batch of its current or last run was queued; `null`
+    /// before any was.
+    pub first_batch_at: Option<Timestamp>,
     pub finished_at: Option<Timestamp>,
+    /// The maintenance window open now or the next to open (ADR-0199);
+    /// `null` without windows (it may run at any time) or when none comes.
+    /// Shown, not obeyed: the runner decides with the windows themselves.
+    pub next_window: Option<NextWindow>,
 }
 
 /// Body of `GET /api/campaigns`.
@@ -217,7 +245,9 @@ pub struct TargetView {
     /// `pending` (no command yet), `skipped` (no command, `error` says
     /// why), or the command's state: `queued`, `sent`, `running`,
     /// `succeeded`, `failed`, `expired`, `cancelled`. A failed restore of
-    /// pinned sources makes it `failed`.
+    /// pinned sources makes it `failed`. With `retry_offline`, a server no
+    /// command reached is `set_aside` until one does at a later window,
+    /// and `expired` once given up (ADR-0200).
     pub status: &'static str,
     /// The update command, see `/commands/{id}`; `null` before it is
     /// queued.
@@ -329,6 +359,11 @@ async fn views(state: &ApiState, rows: Vec<Listed>) -> Result<Vec<CampaignView>,
         .await?
         .into_iter()
         .collect();
+    let first: HashMap<Uuid, Timestamp> = query::first_batches(&state.pool, &ids)
+        .await?
+        .into_iter()
+        .collect();
+    let now = Timestamp::now();
     let mut counts: HashMap<Uuid, (Progress, usize)> = HashMap::new();
     for wave in query::counts(&state.pool, &ids).await? {
         let entry = counts.entry(wave.campaign_id).or_default();
@@ -343,16 +378,21 @@ async fn views(state: &ApiState, rows: Vec<Listed>) -> Result<Vec<CampaignView>,
                  customer_name,
              }| {
                 let (progress, wave_count) = counts.remove(&c.id).unwrap_or_default();
+                let windows = windows.remove(&c.id).unwrap_or_default();
+                // Saved windows have known time zones; an error is no window.
+                let next_window = next_window(&windows, now).ok().flatten();
                 CampaignView {
                     spec: c.spec(),
                     failure_threshold: c.threshold(),
-                    windows: windows.remove(&c.id).unwrap_or_default(),
+                    windows,
+                    next_window,
                     sources: c.sources_mode.map(|mode| SourcesPin {
                         mode,
                         mirrors: pins.remove(&c.id).unwrap_or_default(),
                     }),
                     software: c.software().cloned(),
                     recurring: c.recurring,
+                    retry_offline: c.retry_offline,
                     agent_version: c.agent_version,
                     major_upgrade: c.major_upgrade.map(|m| m.0),
                     server_ids: c.requested_server_ids,
@@ -372,6 +412,7 @@ async fn views(state: &ApiState, rows: Vec<Listed>) -> Result<Vec<CampaignView>,
                     created_by: c.created_by,
                     created_at: c.created_at,
                     started_at: c.started_at,
+                    first_batch_at: first.get(&c.id).copied(),
                     finished_at: c.finished_at,
                 }
             },
@@ -539,6 +580,7 @@ async fn new_campaign(
         major_upgrade: request.major_upgrade,
         software,
         recurring: request.recurring,
+        retry_offline: request.retry_offline,
         created_by: Some(user.id),
     })
 }
@@ -700,6 +742,45 @@ pub async fn delete(
         .await?;
     tracing::info!(user = %user.id, campaign = %id, "campaign deleted");
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Body of `POST /api/campaigns/next-window`: windows as a campaign's
+/// request writes them.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = CampaignWindowsRequest)]
+#[serde(deny_unknown_fields)]
+pub struct WindowsRequest {
+    pub windows: Vec<Window>,
+}
+
+/// Answer of `POST /api/campaigns/next-window`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = CampaignNextWindowAnswer)]
+pub struct NextWindowAnswer {
+    /// `null` without windows, or when none comes.
+    pub next_window: Option<NextWindow>,
+}
+
+/// `POST /api/campaigns/next-window`: when windows not saved yet would
+/// next open, for the form (ADR-0199). Checked as a campaign's windows
+/// are; reads and stores nothing.
+pub async fn next_window_of(
+    user: CurrentUser,
+    request: Result<Json<WindowsRequest>, JsonRejection>,
+) -> Result<Json<NextWindowAnswer>, ApiError> {
+    // Who reads campaigns: a role on a customer as a whole (ADR-0033).
+    if matches!(user.visible_customers(), Scope::Only(ids) if ids.is_empty()) {
+        return Err(ApiError::Forbidden);
+    }
+    let WindowsRequest { mut windows } = body(request)?;
+    if windows.len() > MAX_WINDOWS {
+        return Err(ApiError::Invalid(format!("at most {MAX_WINDOWS} windows")));
+    }
+    for window in &mut windows {
+        window.validate().map_err(ApiError::Invalid)?;
+    }
+    let next_window = next_window(&windows, Timestamp::now()).map_err(ApiError::Invalid)?;
+    Ok(Json(NextWindowAnswer { next_window }))
 }
 
 /// Which servers `POST /api/campaigns/{id}/relaunch` runs again.
@@ -974,14 +1055,19 @@ mod tests {
     fn progress_adds_waves() {
         let mut p = Progress::default();
         let wave = WaveCounts {
-            total: 3,
+            total: 4,
             pending: 1,
             in_progress: 1,
             succeeded: 1,
+            failed: 1,
+            expired: 1,
             ..WaveCounts::default()
         };
         p.add(&wave);
         p.add(&wave);
-        assert_eq!((p.total, p.pending, p.succeeded, p.failed), (6, 2, 2, 0));
+        assert_eq!(
+            (p.total, p.pending, p.succeeded, p.failed, p.expired),
+            (8, 2, 2, 2, 2)
+        );
     }
 }
