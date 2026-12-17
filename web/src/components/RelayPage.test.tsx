@@ -125,7 +125,7 @@ describe("RelayPage", () => {
     render(<RelayPage id={ID} me={single(siteAdmin)} />);
     expect(await screen.findByRole("heading", { level: 1, name: "relay-1" })).toBeInTheDocument();
     expect(screen.getByText("Numéro de série du certificat").nextElementSibling).toHaveTextContent("0a1b2c");
-    const attached = screen.getByRole("region", { name: "Serveurs connectés par relay-1" });
+    const attached = screen.getByRole("region", { name: /^Serveurs connectés par relay-1/ });
     expect(attached).toHaveTextContent("2 serveurs, 1 en ligne maintenant");
   });
 
@@ -143,7 +143,7 @@ describe("RelayPage", () => {
     expect(screen.getByText("Site").nextElementSibling).toHaveTextContent(/^paris$/);
     expect(screen.getByText("Certificate serial").nextElementSibling).toHaveTextContent("0a1b2c");
 
-    const attached = screen.getByRole("region", { name: "Servers connecting through relay-1" });
+    const attached = screen.getByRole("region", { name: /^Servers connecting through relay-1/ });
     expect(attached).toHaveTextContent("2 servers, 1 connected now");
     expect(within(attached).getByRole("link", { name: "web-1" })).toHaveAttribute(
       "href",
@@ -165,7 +165,7 @@ describe("RelayPage", () => {
       "GET /api/incidents?state=open&limit=500": { status: 200, body: { incidents: [offline], next_cursor: null } },
     });
     render(<RelayPage id={ID} me={siteAdmin} />);
-    const attached = await screen.findByRole("region", { name: "Servers connecting through relay-1" });
+    const attached = await screen.findByRole("region", { name: /^Servers connecting through relay-1/ });
     const [, , db] = within(attached).getAllByRole("row");
     // "Offline" in words and no value, not the raw metric and a number.
     expect(db).toHaveTextContent(/Critical\s+Offline\s+\d+ d ago/);
@@ -317,7 +317,7 @@ describe("RelayPage", () => {
         <RelayPage id={ID} me={customerAdmin} />
       </As>,
     );
-    expect(await screen.findByRole("form", { name: "Confirm relay-1" })).toBeInTheDocument();
+    expect(await screen.findByRole("form", { name: "New relay “relay-1” to confirm" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "relay1.lan" })).toBeChecked();
     expect(screen.queryByRole("button", { name: "Add servers behind this relay" })).not.toBeInTheDocument();
   });

@@ -1,0 +1,9 @@
+/* The relay page: blocks inside the flush card of its servers keep its margins. */
+.inset {
+  margin: 0;
+  padding: 0 20px 16px;
+}
+
+.empty {
+  color: var(--muted);
+}
