@@ -1,7 +1,7 @@
 # ADR-0201: The Settings page says first what needs someone, and sums up the server
 
 Date: 2026-12-17
-Status: accepted; amends ADR-0133
+Status: accepted; amends ADR-0133; the sidebar inside a settings page shows only that page since ADR-0203
 
 ## Context
 

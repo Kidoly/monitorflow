@@ -1,4 +1,12 @@
+/*
+ * The page chrome, after the redesign mockup (ADR-0203): a 240 px sidebar
+ * with a hairline on its right, the product's name in 16 px bold, section
+ * headings in 12 px muted, items of 10 px by 8 px with an 8 px radius, the
+ * current one on a raised tone in 500. Colours are tokens only.
+ */
 .app {
+  /* Inactive items: a step softer than the text, a step brighter than muted. */
+  --nav-text: color-mix(in srgb, var(--text) 70%, var(--muted));
   /* The static demo's banner sits above (docs/demo.md); 0 otherwise. */
   min-height: calc(100vh - var(--demo-banner-h));
   display: flex;
@@ -12,7 +20,7 @@
   background: var(--surface);
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: 8px;
   z-index: 9;
 }
 
@@ -23,22 +31,25 @@
 .side {
   flex: 0 0 var(--sidebar-w);
   width: var(--sidebar-w);
-  padding: 16px 12px;
+  padding: 24px 16px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+  font-size: 14px;
   border-right: 1px solid var(--border);
   background: var(--sidebar);
   position: sticky;
   top: var(--demo-banner-h);
   height: calc(100vh - var(--demo-banner-h));
+  /* Only on a screen too short for the whole list. */
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .main {
   flex: 1 1 560px;
   min-width: 0;
-  padding: 24px 28px;
+  padding: 32px 40px 56px;
 }
 
 .notice {
@@ -50,68 +61,88 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
-  border-radius: var(--radius-control);
-  color: var(--text);
+  padding: 10px 8px;
+  border-radius: 8px;
+  color: var(--nav-text);
   position: relative;
 }
 
 .brand {
-  font-weight: 600;
-  font-size: 14px;
-  padding: 6px 10px;
-  margin-bottom: 8px;
+  gap: 8px;
+  padding: 0 8px 20px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.brand:hover {
+  text-decoration: none;
+}
+
+.item {
+  line-height: 20px;
+}
+
+/* Icons stay quiet beside their label; the current item's take its colour. */
+.item svg {
+  flex: none;
+  color: var(--muted);
 }
 
 .item:hover {
   background: var(--hl);
+  color: var(--text);
   text-decoration: none;
 }
 
-/* The current page: a raised surface on the sidebar's tone, not a coloured pill. */
+/* The current page: a raised tone, its text bright and in 500. */
 .item[aria-current="page"],
 .item[aria-current="page"]:hover {
   background: var(--nav-active);
   box-shadow: var(--shadow-nav);
+  color: var(--text);
   font-weight: 500;
+}
+
+.item[aria-current="page"] svg {
+  color: var(--text);
 }
 
 .heading {
   font-size: 12px;
+  line-height: 16px;
   color: var(--muted);
-  padding: 16px 10px 4px;
-  font-weight: 500;
+  padding: 8px;
 }
 
-/* The Settings sidebar: its title, a full-size search, and the line when nothing matches. */
-.settingsTitle {
-  padding: 12px 10px 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
+/* A second section steps away from the first; small enough that the whole
+   sidebar of a global administrator fits a 900 px high window. */
+.heading ~ .heading {
+  margin-top: 8px;
 }
 
-.settingsSearch {
+.ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flag {
+  margin-left: auto;
   flex: none;
-  width: 100%;
-  height: var(--control-h);
-  margin-bottom: 4px;
-}
-
-.noMatch {
-  margin: 8px 10px;
-  color: var(--muted);
-  font-size: 13px;
 }
 
 .count {
   margin-left: auto;
   font-size: 12px;
+  line-height: 18px;
   font-weight: 600;
-  padding: 1px 7px;
+  padding: 0 8px;
   border-radius: 999px;
   background: var(--bad-bg);
   color: var(--bad);
+  font-variant-numeric: tabular-nums;
 }
 
 .countWarn {
@@ -119,7 +150,8 @@
   color: var(--warn);
 }
 
-.item:focus-visible {
+.item:focus-visible,
+.brand:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }
@@ -131,8 +163,8 @@
 }
 
 /* The foot: the person's button, which leads to Preferences, and a small
-   collapse toggle next to it. At the bottom on its own in the settings
-   list, right under Settings elsewhere. */
+   collapse toggle next to it. At the bottom on its own inside a settings
+   page, right under Settings elsewhere. */
 .foot {
   margin-top: auto;
   padding-top: 8px;
@@ -152,20 +184,22 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 10px;
-  border-radius: var(--radius-control);
-  color: var(--text);
+  padding: 8px;
+  border-radius: 8px;
+  color: var(--nav-text);
   position: relative;
 }
 
 .user:hover {
   background: var(--hl);
+  color: var(--text);
   text-decoration: none;
 }
 
 .user[aria-current="page"] {
   background: var(--nav-active);
   box-shadow: var(--shadow-nav);
+  color: var(--text);
 }
 
 .user:focus-visible {
@@ -180,11 +214,10 @@
   display: inline-grid;
   place-items: center;
   border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--muted);
+  background: var(--info-bg);
+  color: var(--info);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1;
 }
 
@@ -196,16 +229,20 @@
   font-weight: 500;
 }
 
-/* Scope switcher */
+/* Scope switcher: a field-like button the width of the sidebar. */
 .scope {
   position: relative;
-  margin-bottom: 6px;
+  margin-bottom: 12px;
 }
 
 .scopeButton {
   width: 100%;
+  min-height: 40px;
   justify-content: space-between;
   position: relative;
+  border-radius: 8px;
+  background: var(--surface);
+  border-color: var(--border-strong);
 }
 
 .scopeIcon {
@@ -230,7 +267,7 @@
   list-style: none;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border-radius: 10px;
   box-shadow: var(--shadow-menu);
 }
 
@@ -241,8 +278,8 @@
 }
 
 .option {
-  padding: 6px 10px;
-  border-radius: var(--radius-control);
+  padding: 8px 10px;
+  border-radius: 6px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -267,11 +304,11 @@
   flex: 0 0 auto;
   display: inline-grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: 8px;
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -296,15 +333,15 @@
    default between 800 and 1099 px. The text stays in the DOM (opacity, not
    display), so every link keeps its accessible name. */
 .rail {
-  flex-basis: 64px;
-  width: 64px;
-  padding: 16px 12px;
+  flex-basis: 68px;
+  width: 68px;
+  padding: 24px 12px;
   overflow: visible;
 }
 
 .rail .brand {
   justify-content: center;
-  padding: 6px 0;
+  padding: 0 0 20px;
 }
 
 .rail .brandFull {
@@ -313,14 +350,19 @@
 
 .rail .item {
   justify-content: center;
-  padding: 10px;
+  padding: 12px 10px;
 }
 
 .rail .heading {
   font-size: 0;
+  line-height: 0;
   padding: 0;
-  margin: 8px 4px;
+  margin: 8px 6px;
   border-top: 1px solid var(--border);
+}
+
+.rail .heading ~ .heading {
+  margin-top: 8px;
 }
 
 .rail .text,
@@ -331,7 +373,7 @@
   transform: translateY(-50%);
   z-index: 30;
   padding: 4px 8px;
-  border-radius: var(--radius-control);
+  border-radius: 6px;
   background: var(--text);
   color: var(--bg);
   font-size: 12px;
@@ -352,9 +394,6 @@
   opacity: 1;
 }
 
-.rail .settingsTitle,
-.rail .settingsSearch,
-.rail .noMatch,
 .rail .flag {
   display: none;
 }
@@ -365,7 +404,6 @@
   right: -4px;
   margin: 0;
   padding: 0 5px;
-  font-size: 12px;
 }
 
 .rail .scopeButton {
@@ -402,6 +440,13 @@
   overflow: visible;
 }
 
+/* A tablet: the page keeps its gutters, a little narrower. */
+@media (max-width: 1099px) {
+  .main {
+    padding: 28px 28px 48px;
+  }
+}
+
 /* Phone: a top bar with a menu button; the sidebar opens under it. */
 @media (max-width: 799px) {
   .app {
@@ -411,23 +456,36 @@
   .topBar {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 14px;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 16px;
     border-bottom: 1px solid var(--border);
     background: var(--sidebar);
   }
 
   .menuButton {
-    padding: 0 10px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 8px;
   }
 
   .topTitle {
-    font-size: 14px;
-    font-weight: 600;
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .topTitle:hover {
+    text-decoration: none;
   }
 
   .topCount {
     margin-left: auto;
+  }
+
+  .topCount:hover {
+    text-decoration: none;
   }
 
   .side {
@@ -436,8 +494,10 @@
     width: auto;
     height: auto;
     flex-basis: auto;
+    padding: 12px 16px 16px;
     border-right: 0;
     border-bottom: 1px solid var(--border);
+    overflow: visible;
   }
 
   .side.open {
@@ -449,11 +509,16 @@
     display: none;
   }
 
+  /* Items as tall as a finger. */
+  .item {
+    min-height: 44px;
+  }
+
   .foot {
     padding-top: 12px;
   }
 
   .main {
-    padding: 14px;
+    padding: 20px 16px 40px;
   }
 }

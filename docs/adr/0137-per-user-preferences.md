@@ -1,7 +1,7 @@
 # ADR-0137: Per-user preferences kept by the server
 
 Date: 2026-11-16
-Status: accepted; changes the storage of the language and theme choices of ADR-0136
+Status: accepted; changes the storage of the language and theme choices of ADR-0136; Inventory and Reports left the sidebar's items with ADR-0203
 
 ## Context
 
