@@ -30,7 +30,7 @@
 .heading h1 {
   display: inline;
   margin: 0;
-  font-size: 1.5em;
+  font-size: 1.3em;
   font-weight: 600;
 }
 
@@ -62,26 +62,28 @@
   font-weight: 600;
 }
 
+/* Panels close together, as in the mockup's screen (8 px on a 1080p screen). */
 .grid {
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-gap: 1.2vmin;
+  grid-gap: 0.8vmin;
 }
 
 .grid[data-stale] {
   opacity: 0.45;
 }
 
+/* A panel of the mockup's screen: a small radius, a quiet title, the value large. */
 .panel {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 0.6em 0.8em;
+  padding: 0.5em 0.65em 0.6em;
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border-radius: 0.2em;
   background: var(--surface);
   overflow: hidden;
   box-shadow: var(--shadow-panel);
@@ -102,10 +104,10 @@
 .title {
   /* A tall panel never squeezes its title away. */
   flex: none;
-  margin: 0 0 0.3em;
-  font-size: 1em;
+  margin: 0 0 0.4em;
+  font-size: 0.85em;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--text-2, var(--text));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -114,13 +116,16 @@
 .figure {
   margin: auto 0 0;
   font-size: 4.2em;
-  font-weight: 600;
-  line-height: 1;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
 .figure + .muted {
   margin-bottom: auto;
+  font-size: 0.85em;
+  text-align: center;
 }
 
 .muted {
@@ -150,8 +155,12 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  padding: 0.15em 0;
-  border-bottom: 1px solid var(--border);
+  padding: 0.3em 0;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+
+.rows li:last-child {
+  border-bottom: 0;
 }
 
 .rows b {
@@ -168,11 +177,11 @@
 }
 
 .critical b {
-  color: var(--bad);
+  color: var(--threshold-crit);
 }
 
 .warning b {
-  color: var(--warn);
+  color: var(--threshold-warn);
 }
 
 .plot {
@@ -201,7 +210,7 @@
 
 .line {
   fill: none;
-  stroke-width: 3;
+  stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
@@ -217,14 +226,16 @@
 
 .legend li {
   margin-right: 1.2em;
+  color: var(--text-2, var(--text));
   white-space: nowrap;
 }
 
 .swatch {
   display: inline-block;
   width: 0.8em;
-  height: 0.25em;
-  margin-right: 0.35em;
+  height: 0.2em;
+  margin-right: 0.4em;
+  border-radius: 0.1em;
   vertical-align: middle;
 }
 
@@ -255,8 +266,8 @@
   margin-left: 0.6em;
   padding: 0.4em 0.9em;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--hl);
+  border-radius: 0.2em;
+  background: var(--surface);
   color: var(--text);
   font: inherit;
   text-decoration: none;
@@ -287,8 +298,8 @@
 
 .table th,
 .table td {
-  padding: 0.15em 0.4em;
-  border-bottom: 1px solid var(--border);
+  padding: 0.25em 0.4em;
+  border-bottom: 1px solid var(--border-soft, var(--border));
   text-align: right;
   white-space: nowrap;
 }

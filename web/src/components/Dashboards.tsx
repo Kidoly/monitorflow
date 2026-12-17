@@ -47,13 +47,13 @@ import { scopedHref, useScope } from "@/lib/scope";
 import { usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
-import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
 import { InfoTip } from "@/components/ui/Hint";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { Page } from "@/components/ui/Page";
 import { Banner, EmptyState, ErrorState, LoadingBlock, NotFound, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { Label } from "@/components/ui/StatusLabel";
+import { TableBox } from "@/components/ui/TableBox";
 import { formatDay } from "@/components/ui/time";
 
 import admin from "./AdminPages.module.css";
@@ -110,9 +110,9 @@ export function DashboardsPage() {
         }
       />
       {stale && updatedAt && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
-      <section className={admin.section} aria-labelledby="ready-made">
-        <div className={admin.sectionHead}>
-          <h2 id="ready-made" className={admin.sectionTitle}>
+      <section className={styles.section} aria-labelledby="ready-made">
+        <div className={styles.boxHead}>
+          <h2 id="ready-made" className={styles.sectionTitle}>
             {t("dashboards.list.readyMade")}
           </h2>
           <InfoTip label={t("dashboards.list.about")}>{t("dashboards.list.readyNote")}</InfoTip>
@@ -122,7 +122,7 @@ export function DashboardsPage() {
             <li key={d.id}>
               <Link href={scopedHref(readyMadeHref(d.id), scope)} className={styles.card}>
                 <b>{d.name}</b>
-                <span className={admin.dim}>{d.description}</span>
+                <span className={styles.cardNote}>{d.description}</span>
               </Link>
             </li>
           ))}
@@ -146,7 +146,9 @@ export function DashboardsPage() {
           {t("dashboards.list.noneText")}
         </EmptyState>
       ) : (
-        <DataTable label={t("dashboards.list.title")} columns={columns} rows={data.dashboards} rowKey={(d) => d.id} />
+        <TableBox title={t("dashboards.list.mine")} meta={data.dashboards.length}>
+          <DataTable bare label={t("dashboards.list.mine")} columns={columns} rows={data.dashboards} rowKey={(d) => d.id} />
+        </TableBox>
       )}
     </Page>
   );
@@ -362,7 +364,7 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
   const rangeButtons = (
     <div className={styles.ranges} role="group" aria-label={t("dashboards.view.range")}>
       {RANGES.map((r) => (
-        <Button key={r} size="small" active={r === range} aria-pressed={r === range} onClick={() => setParams({ range: r === shown.spec.range ? null : r })}>
+        <Button key={r} size="small" aria-pressed={r === range} onClick={() => setParams({ range: r === shown.spec.range ? null : r })}>
           {rangeLabel(r)}
         </Button>
       ))}
@@ -419,7 +421,7 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
         <Button type="submit" variant="k" disabled={busy || editing !== null}>
           {busy ? t("dashboards.view.saving") : t("dashboards.view.save")}
         </Button>
-        <Button onClick={cancel} disabled={busy}>
+        <Button variant="ghost" onClick={cancel} disabled={busy}>
           {t("dashboards.view.cancel")}
         </Button>
       </div>
@@ -428,190 +430,193 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
 
   return (
     <Page>
-      <Breadcrumb
-        parents={[{ label: t("dashboards.list.title"), href: scopedHref(DASHBOARDS_PATH, scope) }]}
-      />
-      <PageHeader
-        detail
-        title={shown.name || t("dashboards.view.new")}
-        status={
-          // While editing, the Shared with field says it.
-          !draft && (
-            <Label tone="neutral">
-              {builtIn ? t("dashboards.view.readyMade") : sharingLabel(saved?.shared_with ?? shown.shared_with, multiCustomer(me))}
-            </Label>
-          )
-        }
-        meta={panels.length > 0 ? <RefreshLine updatedAt={updatedAt} stale={stale} intervalMs={DASHBOARD_REFRESH_MS} /> : undefined}
-        actions={
-          !draft && (
-            <>
-              {panels.length > 0 && (saved || builtIn) && (
-                <ButtonLink href={scopedHref(displayHref(saved ? { id: saved.id } : { ready: builtIn!.id }), scope)}>
-                  {t("dashboards.view.show")}
-                </ButtonLink>
-              )}
-              {canEdit && <Button onClick={startEditing}>{t("dashboards.view.edit")}</Button>}
-              <Button onClick={() => void copy()} disabled={busy}>
-                {t("dashboards.view.copy")}
-              </Button>
-              {canEdit && saved && !confirmDelete && (
-                <Button variant="danger" onClick={() => setConfirmDelete(true)}>
-                  {t("dashboards.view.delete")}
-                </Button>
-              )}
-            </>
-          )
-        }
-      />
-      {confirmDelete && saved && (
-        <div className={styles.confirm} role="group" aria-label={t("dashboards.view.deleteGroup")}>
-          <span>{t("dashboards.view.deleteText", { name: saved.name })}</span>
-          <Button onClick={() => setConfirmDelete(false)} disabled={busy}>
-            {t("dashboards.view.cancel")}
-          </Button>
-          <Button variant="danger" onClick={() => void remove()} disabled={busy}>
-            {t("dashboards.view.deleteNamed", { name: saved.name })}
-          </Button>
-        </div>
-      )}
-      {header}
-      {message && <Banner tone={message.tone}>{message.text}</Banner>}
-      {cleaned && cleaned.dropped > 0 && (
-        <Banner tone="info">
-          {t("dashboards.view.dropped", { count: cleaned.dropped })}
-        </Banner>
-      )}
-      {stale && updatedAt && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
-      {!data && error !== null && !isUnauthorized(error) && <Banner tone="bad">{t("dashboards.view.panelsFailed", { error: describeError(error) })}</Banner>}
-      {panels.length > 0 && rangeButtons}
-
-      {draft && editing !== null && servers && (
-        <PanelForm
-          key={editing}
-          initial={editing === "new" ? newPanel(panels.map((p) => p.id)) : panels[editing]!}
-          isNew={editing === "new"}
-          servers={choosable}
-          within={within}
-          range={range}
-          onCancel={() => setEditing(null)}
-          onDone={(panel) => {
-            setPanels(editing === "new" ? [...panels, panel] : panels.map((p, i) => (i === editing ? panel : p)));
-            setEditing(null);
-          }}
-        />
-      )}
-
-      {draft && panels.length === 0 && editing === null && (
-        <section className={admin.section} aria-labelledby="start-from">
-          <div className={admin.sectionHead}>
-            <h2 id="start-from" className={admin.sectionTitle}>
-              {t("dashboards.view.startFrom")}
-            </h2>
-            <InfoTip label={t("dashboards.list.about")}>{t("dashboards.view.startNote")}</InfoTip>
-          </div>
-          <ul className={styles.cards}>
-            {readyMades().map((d) => (
-              <li key={d.id}>
-                <button
-                  type="button"
-                  className={styles.card}
-                  onClick={() => editDraft && setDraft({ ...editDraft, name: editDraft.name || d.name, spec: d.spec })}
-                >
-                  <b>{d.name}</b>
-                  <span className={admin.dim}>{d.description}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {panels.length === 0 ? (
-        <EmptyState
-          title={t("dashboards.view.noPanels")}
-          actions={
-            draft ? (
-              <Button variant="k" onClick={() => setEditing("new")} disabled={!servers}>
-                {isNew ? t("dashboards.view.orAdd") : t("dashboards.view.addPanel")}
-              </Button>
-            ) : (
-              canEdit && <Button onClick={startEditing}>{t("dashboards.view.edit")}</Button>
+      <div className={`${styles.contents} ${styles.palette}`}>
+        <Link href={scopedHref(DASHBOARDS_PATH, scope)} className={styles.back}>
+          ← {t("dashboards.list.title")}
+        </Link>
+        <PageHeader
+          title={shown.name || t("dashboards.view.new")}
+          status={
+            // While editing, the Shared with field says it.
+            !draft && (
+              <Label tone="neutral">
+                {builtIn ? t("dashboards.view.readyMade") : sharingLabel(saved?.shared_with ?? shown.shared_with, multiCustomer(me))}
+              </Label>
             )
           }
-        >
-          {t("dashboards.view.noPanelsText")}
-        </EmptyState>
-      ) : (
-        <div className={styles.grid}>
-          {panels.map((panel, index) => (
-            <div
-              key={panel.id}
-              className={styles[`w${panel.width}`]}
-              draggable={draft !== null && editing === null}
-              onDragStart={() => setDragged(index)}
-              onDragOver={(e) => draft && e.preventDefault()}
-              onDrop={(e) => onDrop(e, index)}
-              data-dragging={dragged === index || undefined}
-            >
-              <DashboardPanel panel={panel} data={byId.get(panel.id)} window={data} scope={scope} />
-              {draft && (
-                <div className={styles.tools} role="group" aria-label={t("dashboards.view.arrange", { title: panel.title })}>
-                  <Button
-                    size="small"
-                    onClick={() => setEditing(index)}
-                    disabled={!servers || editing !== null}
-                    aria-label={t("dashboards.view.editPanel", { title: panel.title })}
-                  >
-                    {t("dashboards.view.edit")}
+          meta={panels.length > 0 ? <RefreshLine updatedAt={updatedAt} stale={stale} intervalMs={DASHBOARD_REFRESH_MS} /> : undefined}
+          actions={
+            <>
+              {panels.length > 0 && rangeButtons}
+              {!draft && (
+                <>
+                  {panels.length > 0 && (saved || builtIn) && (
+                    <ButtonLink href={scopedHref(displayHref(saved ? { id: saved.id } : { ready: builtIn!.id }), scope)}>
+                      {t("dashboards.view.show")}
+                    </ButtonLink>
+                  )}
+                  {canEdit && <Button onClick={startEditing}>{t("dashboards.view.edit")}</Button>}
+                  <Button onClick={() => void copy()} disabled={busy}>
+                    {t("dashboards.view.copy")}
                   </Button>
-                  <Button
-                    size="small"
-                    onClick={() => setPanels(movePanel(panels, index, -1))}
-                    disabled={index === 0}
-                    aria-label={t("dashboards.view.moveEarlier", { title: panel.title })}
-                  >
-                    {t("dashboards.view.earlier")}
-                  </Button>
-                  <Button
-                    size="small"
-                    onClick={() => setPanels(movePanel(panels, index, 1))}
-                    disabled={index === panels.length - 1}
-                    aria-label={t("dashboards.view.moveLater", { title: panel.title })}
-                  >
-                    {t("dashboards.view.later")}
-                  </Button>
-                  <select
-                    className={fieldClass}
-                    aria-label={t("dashboards.view.widthOf", { title: panel.title })}
-                    value={panel.width}
-                    onChange={(e) => setPanels(panels.map((p, i) => (i === index ? { ...p, width: Number(e.target.value) as Panel["width"] } : p)))}
-                  >
-                    {([1, 2, 3] as const).map((w) => (
-                      <option key={w} value={w}>
-                        {widthLabel(w)}
-                      </option>
-                    ))}
-                  </select>
-                  <Button size="small" variant="danger" onClick={() => setPanels(panels.filter((_, i) => i !== index))} aria-label={t("dashboards.view.removePanel", { title: panel.title })}
-                  >
-                    {t("dashboards.view.remove")}
-                  </Button>
-                </div>
+                  {canEdit && saved && !confirmDelete && (
+                    <Button variant="danger" onClick={() => setConfirmDelete(true)}>
+                      {t("dashboards.view.delete")}
+                    </Button>
+                  )}
+                </>
               )}
+            </>
+          }
+        />
+        {confirmDelete && saved && (
+          <div className={styles.confirm} role="group" aria-label={t("dashboards.view.deleteGroup")}>
+            <span>{t("dashboards.view.deleteText", { name: saved.name })}</span>
+            <Button onClick={() => setConfirmDelete(false)} disabled={busy}>
+              {t("dashboards.view.cancel")}
+            </Button>
+            <Button variant="danger" onClick={() => void remove()} disabled={busy}>
+              {t("dashboards.view.deleteNamed", { name: saved.name })}
+            </Button>
+          </div>
+        )}
+        {header}
+        {message && <Banner tone={message.tone}>{message.text}</Banner>}
+        {cleaned && cleaned.dropped > 0 && (
+          <Banner tone="info">
+            {t("dashboards.view.dropped", { count: cleaned.dropped })}
+          </Banner>
+        )}
+        {stale && updatedAt && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
+        {!data && error !== null && !isUnauthorized(error) && <Banner tone="bad">{t("dashboards.view.panelsFailed", { error: describeError(error) })}</Banner>}
+
+        {draft && editing !== null && servers && (
+          <PanelForm
+            key={editing}
+            initial={editing === "new" ? newPanel(panels.map((p) => p.id)) : panels[editing]!}
+            isNew={editing === "new"}
+            servers={choosable}
+            within={within}
+            range={range}
+            onCancel={() => setEditing(null)}
+            onDone={(panel) => {
+              setPanels(editing === "new" ? [...panels, panel] : panels.map((p, i) => (i === editing ? panel : p)));
+              setEditing(null);
+            }}
+          />
+        )}
+
+        {draft && panels.length === 0 && editing === null && (
+          <section className={styles.section} aria-labelledby="start-from">
+            <div className={styles.boxHead}>
+              <h2 id="start-from" className={styles.sectionTitle}>
+                {t("dashboards.view.startFrom")}
+              </h2>
+              <InfoTip label={t("dashboards.list.about")}>{t("dashboards.view.startNote")}</InfoTip>
             </div>
-          ))}
-        </div>
-      )}
-      {draft && panels.length > 0 && (
-        <div>
-          <Button variant="k" onClick={() => setEditing("new")} disabled={!servers || editing !== null || panels.length >= MAX_PANELS}>
-            {t("dashboards.view.addPanel")}
-          </Button>
-          {panels.length >= MAX_PANELS && <span className={admin.dim}> {t("dashboards.view.maxPanels", { max: MAX_PANELS })}</span>}
-        </div>
-      )}
-      {draft && panels.length > 1 && <p className={admin.footnote}>{t("dashboards.view.footnote")}</p>}
-      {!draft && saved?.can_link && <DisplayLinks dashboard={saved} />}
+            <ul className={styles.cards}>
+              {readyMades().map((d) => (
+                <li key={d.id}>
+                  <button
+                    type="button"
+                    className={styles.card}
+                    onClick={() => editDraft && setDraft({ ...editDraft, name: editDraft.name || d.name, spec: d.spec })}
+                  >
+                    <b>{d.name}</b>
+                    <span className={styles.cardNote}>{d.description}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {panels.length === 0 ? (
+          <EmptyState
+            title={t("dashboards.view.noPanels")}
+            actions={
+              draft ? (
+                <Button variant="k" onClick={() => setEditing("new")} disabled={!servers}>
+                  {isNew ? t("dashboards.view.orAdd") : t("dashboards.view.addPanel")}
+                </Button>
+              ) : (
+                canEdit && <Button onClick={startEditing}>{t("dashboards.view.edit")}</Button>
+              )
+            }
+          >
+            {t("dashboards.view.noPanelsText")}
+          </EmptyState>
+        ) : (
+          <div className={styles.grid}>
+            {panels.map((panel, index) => (
+              <div
+                key={panel.id}
+                className={styles[`w${panel.width}`]}
+                draggable={draft !== null && editing === null}
+                onDragStart={() => setDragged(index)}
+                onDragOver={(e) => draft && e.preventDefault()}
+                onDrop={(e) => onDrop(e, index)}
+                data-dragging={dragged === index || undefined}
+              >
+                <DashboardPanel panel={panel} data={byId.get(panel.id)} window={data} scope={scope} />
+                {draft && (
+                  <div className={styles.tools} role="group" aria-label={t("dashboards.view.arrange", { title: panel.title })}>
+                    <Button
+                      size="small"
+                      onClick={() => setEditing(index)}
+                      disabled={!servers || editing !== null}
+                      aria-label={t("dashboards.view.editPanel", { title: panel.title })}
+                    >
+                      {t("dashboards.view.edit")}
+                    </Button>
+                    <Button
+                      size="small"
+                      onClick={() => setPanels(movePanel(panels, index, -1))}
+                      disabled={index === 0}
+                      aria-label={t("dashboards.view.moveEarlier", { title: panel.title })}
+                    >
+                      {t("dashboards.view.earlier")}
+                    </Button>
+                    <Button
+                      size="small"
+                      onClick={() => setPanels(movePanel(panels, index, 1))}
+                      disabled={index === panels.length - 1}
+                      aria-label={t("dashboards.view.moveLater", { title: panel.title })}
+                    >
+                      {t("dashboards.view.later")}
+                    </Button>
+                    <select
+                      className={fieldClass}
+                      aria-label={t("dashboards.view.widthOf", { title: panel.title })}
+                      value={panel.width}
+                      onChange={(e) => setPanels(panels.map((p, i) => (i === index ? { ...p, width: Number(e.target.value) as Panel["width"] } : p)))}
+                    >
+                      {([1, 2, 3] as const).map((w) => (
+                        <option key={w} value={w}>
+                          {widthLabel(w)}
+                        </option>
+                      ))}
+                    </select>
+                    <Button size="small" variant="danger" onClick={() => setPanels(panels.filter((_, i) => i !== index))} aria-label={t("dashboards.view.removePanel", { title: panel.title })}
+                    >
+                      {t("dashboards.view.remove")}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {draft && panels.length > 0 && (
+          <div className={styles.addRow}>
+            <Button variant="k" onClick={() => setEditing("new")} disabled={!servers || editing !== null || panels.length >= MAX_PANELS}>
+              {t("dashboards.view.addPanel")}
+            </Button>
+            {panels.length >= MAX_PANELS && <span className={styles.muted}>{t("dashboards.view.maxPanels", { max: MAX_PANELS })}</span>}
+          </div>
+        )}
+        {draft && panels.length > 1 && <p className={admin.footnote}>{t("dashboards.view.footnote")}</p>}
+        {!draft && saved?.can_link && <DisplayLinks dashboard={saved} />}
+      </div>
     </Page>
   );
 }

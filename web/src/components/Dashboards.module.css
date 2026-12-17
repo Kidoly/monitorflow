@@ -1,9 +1,61 @@
-/* Dashboards (ADR-0095): a grid of three columns, one on narrow screens. */
+/*
+ * Dashboards (ADR-0095), after the "Health at a glance" mockup: panels are
+ * cards on a grid of three columns, two on a tablet, one on a phone.
+ *
+ * Tokens of the design foundation (--text-2, --border-soft, --*-border,
+ * --*-solid) are read with today's tokens as fallbacks, until it merges.
+ */
+
+/* Back to the list, above the title (the foundation's BackLink). */
+.back {
+  align-self: flex-start;
+  margin-bottom: -14px;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--text);
+}
+
+/* Around a dashboard's blocks: its children stay the page's. */
+.contents {
+  display: contents;
+}
+
+/*
+ * The chart colours of the mockup in the dark theme. Local until the
+ * foundation has dark series tokens; light keeps the shared ones.
+ */
+:global(:root[data-theme="dark"]) .palette {
+  --series-1: #5794f2;
+  --series-2: #ff9830;
+  --series-3: #73bf69;
+  --series-4: #fade2a;
+  --series-5: #ff7383;
+  --series-6: #56a64b;
+  --series-7: #b877d9;
+  --series-8: #f2495c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme="light"])) .palette {
+    --series-1: #5794f2;
+    --series-2: #ff9830;
+    --series-3: #73bf69;
+    --series-4: #fade2a;
+    --series-5: #ff7383;
+    --series-6: #56a64b;
+    --series-7: #b877d9;
+    --series-8: #f2495c;
+  }
+}
 
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 20px;
   align-items: start;
 }
 
@@ -45,6 +97,7 @@
 @media (max-width: 800px) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
   }
 
   .w1,
@@ -54,30 +107,63 @@
   }
 }
 
-/* A figure, top list or alerts panel; charts bring their own box. */
-.box {
-  padding: 18px 20px;
+/* A card of the mockup (the foundation's Card): every panel sits in one. */
+.box,
+.section {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
+  min-width: 0;
+  padding: 20px 22px;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--surface);
-  min-height: 120px;
   box-shadow: var(--shadow-panel);
+}
+
+.box {
+  min-height: 120px;
+}
+
+@media (max-width: 640px) {
+  .box,
+  .section {
+    padding: 16px;
+  }
+}
+
+.boxHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
 }
 
 .boxTitle {
   margin: 0;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
+}
+
+.meta {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .figure {
   margin: 0;
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1.2;
+  padding-top: 4px;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
@@ -111,6 +197,7 @@
   list-style: none;
   display: flex;
   flex-direction: column;
+  font-size: 13px;
 }
 
 .row {
@@ -118,7 +205,7 @@
   align-items: center;
   gap: 8px;
   min-height: 36px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-soft, var(--border));
   overflow: hidden;
   white-space: nowrap;
 }
@@ -151,6 +238,168 @@
   gap: 4px;
 }
 
+/* The chosen range is filled like the primary button, as in the mockup. */
+.ranges > button[aria-pressed="true"],
+.ranges > button[aria-pressed="true"]:hover:not(:disabled) {
+  border-color: var(--primary, var(--text));
+  background: var(--primary, var(--text));
+  color: var(--on-primary, var(--bg));
+}
+
+/* Open alerts: the table of the mockup, its last column a button. */
+.alerts {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+
+.alerts th {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.alerts td {
+  padding: 12px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+  vertical-align: middle;
+}
+
+.alerts tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.alerts th:first-child,
+.alerts td:first-child {
+  padding-left: 0;
+}
+
+.alerts th:last-child,
+.alerts td:last-child {
+  padding-right: 0;
+  text-align: right;
+}
+
+.alertTitle {
+  font-weight: 500;
+}
+
+.alerts a {
+  color: inherit;
+}
+
+.sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The server under the alert, only in a narrow card. */
+.alerts .narrow {
+  display: none;
+}
+
+/*
+ * A narrow card keeps severity, alert and how long, the server under the
+ * alert; the opening time and the button are on the alert's page.
+ */
+@container (max-width: 560px) {
+  .alerts .wide {
+    display: none;
+  }
+
+  .alerts .narrow {
+    display: block;
+  }
+
+  .alerts td,
+  .alerts th {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .alerts td:last-child,
+  .alerts th:last-child {
+    padding-right: 0;
+  }
+}
+
+/* Servers: a tile per server, tinted by its state, the problems first. */
+.tiles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
+  gap: 8px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--neutral-border, var(--border));
+  border-radius: var(--radius-control);
+  background: var(--neutral-bg);
+  color: var(--neutral);
+  text-decoration: none;
+}
+
+a.tile:hover {
+  border-color: var(--border-strong);
+}
+
+.tileName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.tileState {
+  font-size: 11px;
+}
+
+.tile[data-tone="bad"] {
+  border-color: var(--bad-border, var(--bad-bg));
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.tile[data-tone="warn"] {
+  border-color: var(--warn-border, var(--warn-bg));
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.tile[data-tone="info"] {
+  border-color: var(--info-border, var(--info-bg));
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.tile[data-tone="ok"] {
+  border-color: var(--ok-border, var(--ok-bg));
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+/* Offline stands out from the quiet greys: a stronger grey, as in the mockup. */
+.tile[data-tone="off"] {
+  border-color: var(--border-strong);
+  background: var(--hl);
+  color: var(--text-2, var(--text));
+}
+
 /* Editing: the toolbar under each panel, the header form and the panel form. */
 .tools {
   display: flex;
@@ -161,7 +410,6 @@
 
 .tools select {
   width: auto;
-  height: 28px;
 }
 
 .editHead,
@@ -169,7 +417,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 20px;
+  padding: 20px 22px;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--surface);
@@ -180,6 +428,13 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   align-items: end;
+}
+
+@media (max-width: 640px) {
+  .editHead,
+  .form {
+    padding: 16px;
+  }
 }
 
 .choices {
@@ -195,12 +450,11 @@
   align-items: center;
 }
 
+/* No scroll box of its own: the form shows at most a hundred servers and says how many more match. */
 .serverList {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 240px;
-  overflow-y: auto;
   padding: 8px 0;
 }
 
@@ -209,20 +463,20 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding: 14px 20px;
-  border: 1px solid var(--bad);
+  padding: 16px 22px;
+  border: 1px solid var(--bad-border, var(--bad));
   border-radius: var(--radius-panel);
-  background: var(--surface);
+  background: var(--bad-bg);
 }
 
 .confirm > span {
   flex: 1 1 320px;
 }
 
-/* Ready-made dashboards on the list page. */
+/* Ready-made dashboards: link tiles on the list, buttons for a new one (the foundation's LinkTiles). */
 .cards {
   margin: 0;
-  padding: 14px 20px;
+  padding: 0;
   list-style: none;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
@@ -231,24 +485,34 @@
 
 .card {
   width: 100%;
-  font: inherit;
-  text-align: left;
-  background: transparent;
-  cursor: pointer;
+  height: 100%;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  height: 100%;
   padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-tile, var(--radius-panel));
+  background: var(--sunken, var(--bg));
   color: inherit;
+  font: inherit;
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
 }
 
 .card:hover,
 .card:focus-visible {
-  border-color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.card b {
+  font-weight: 600;
+}
+
+.cardNote {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
 }
 
 /* A gauge keeps a readable size in a wide panel. */
@@ -258,11 +522,7 @@
   margin: 0 auto;
 }
 
-/* A table panel scrolls sideways inside its box on a narrow screen. */
-.tableBox {
-  overflow-x: auto;
-}
-
+/* A table panel: cells wrap on a narrow screen rather than scroll. */
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -272,21 +532,33 @@
 
 .table th,
 .table td {
-  padding: 6px 8px;
-  border-top: 1px solid var(--border);
+  padding: 8px;
+  border-top: 1px solid var(--border-soft, var(--border));
   text-align: right;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .table thead th {
   border-top: 0;
+  border-bottom: 1px solid var(--border);
   color: var(--muted);
+  font-size: 12px;
   font-weight: 500;
 }
 
+.table tbody tr:first-child > * {
+  border-top: 0;
+}
+
 .table th:first-child {
+  padding-left: 0;
   text-align: left;
   font-weight: 500;
+}
+
+.table td:last-child,
+.table th:last-child {
+  padding-right: 0;
 }
 
 /* The panel form: choices beside a live preview, the rest under Advanced (ADR-0178). */
@@ -324,8 +596,9 @@
 }
 
 .advanced {
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
+  padding: 14px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-box, var(--radius-panel));
 }
 
 .advanced > summary {
@@ -400,4 +673,66 @@
   display: flex;
   gap: 6px;
   align-items: center;
+}
+
+/* A section of the list page and of the editor (the foundation's Card). */
+.sectionTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.sectionNote {
+  margin: -8px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.addRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Display links of a dashboard: a row each, Turn off at the right. */
+.links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-soft, var(--border));
+  font-size: 14px;
+}
+
+.link:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.linkText {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.linkText .muted {
+  font-size: 14px;
+}
+
+/* A form inside a card: the quiet dashed box. */
+.subForm {
+  padding: 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-box, var(--radius-panel));
 }
