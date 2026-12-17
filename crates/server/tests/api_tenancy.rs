@@ -1204,6 +1204,41 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     .unwrap();
             assert_eq!(closed, None, "A cannot close B's session");
         }
+        // Files (ADR-0198): B's server does not exist for A, and no files
+        // session starts.
+        ("GET", "/api/servers/{id}/files")
+        | ("DELETE", "/api/servers/{id}/files")
+        | ("GET", "/api/servers/{id}/files/roots")
+        | ("GET", "/api/servers/{id}/files/preview")
+        | ("GET", "/api/servers/{id}/files/content")
+        | ("PUT", "/api/servers/{id}/files/content")
+        | ("POST", "/api/servers/{id}/files/move")
+        | ("POST", "/api/servers/{id}/files/folders") => {
+            let uri = format!(
+                "{}?path=/etc/hosts",
+                path.replace("{id}", &b.server.to_string())
+            );
+            let body = method
+                .eq("POST")
+                .then(|| json!({ "path": "/srv/new", "from": "/a", "to": "/b" }));
+            let body = match path {
+                "/api/servers/{id}/files/move" => Some(json!({ "from": "/a", "to": "/b" })),
+                "/api/servers/{id}/files/folders" => Some(json!({ "path": "/srv/new" })),
+                _ => body,
+            };
+            let uri = if method == "POST" {
+                path.replace("{id}", &b.server.to_string())
+            } else {
+                uri
+            };
+            assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
+            let started: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM remote_sessions WHERE kind = 'files'")
+                    .fetch_one(&ctx.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(started, 0);
+        }
         // Not a WebSocket request: refused before any session is touched.
         ("GET", "/api/remote-sessions/{id}/socket") => {
             let uri = path.replace("{id}", &uuid::Uuid::new_v4().to_string());

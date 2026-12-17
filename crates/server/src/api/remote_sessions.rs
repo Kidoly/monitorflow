@@ -23,6 +23,9 @@ use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use jiff::SignedDuration;
 use monitorflow_common::command::{REMOTE_DESKTOP, REMOTE_SESSION};
+use monitorflow_common::remote_files::{
+    DEFAULT_TRANSFER_BYTES, MAX_TRANSFER_BYTES, MIN_TRANSFER_BYTES,
+};
 use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use serde::{Deserialize, Serialize};
@@ -69,10 +72,18 @@ pub struct RemoteAccessSettings {
     /// ways. Off when left out.
     #[serde(default)]
     pub desktop_files: bool,
+    /// The largest file one transfer of the Files tab moves, in bytes,
+    /// from 1 MiB to 16 GiB (ADR-0198). 1 GiB when left out.
+    #[serde(default = "files_max_bytes")]
+    pub files_max_bytes: i64,
 }
 
 fn yes() -> bool {
     true
+}
+
+fn files_max_bytes() -> i64 {
+    DEFAULT_TRANSFER_BYTES as i64
 }
 
 #[derive(sqlx::FromRow)]
@@ -83,12 +94,13 @@ struct SettingsRow {
     retention_days: i32,
     desktop_clipboard: bool,
     desktop_files: bool,
+    files_max_bytes: i64,
 }
 
 pub(super) async fn settings(pool: &sqlx::PgPool) -> Result<RemoteAccessSettings, ApiError> {
     let row: Option<SettingsRow> = sqlx::query_as(
         "SELECT min_role, record, idle_timeout_minutes, retention_days, desktop_clipboard,
-                desktop_files
+                desktop_files, files_max_bytes
          FROM remote_access_settings",
     )
     .fetch_optional(pool)
@@ -101,6 +113,7 @@ pub(super) async fn settings(pool: &sqlx::PgPool) -> Result<RemoteAccessSettings
             retention_days: row.retention_days,
             desktop_clipboard: row.desktop_clipboard,
             desktop_files: row.desktop_files,
+            files_max_bytes: row.files_max_bytes,
         },
         None => RemoteAccessSettings {
             min_role: None,
@@ -109,12 +122,14 @@ pub(super) async fn settings(pool: &sqlx::PgPool) -> Result<RemoteAccessSettings
             retention_days: 90,
             desktop_clipboard: true,
             desktop_files: false,
+            files_max_bytes: files_max_bytes(),
         },
     })
 }
 
-/// Whether `user` may open a terminal on a server of `site`.
-fn may_open(user: &CurrentUser, site: Uuid, settings: &RemoteAccessSettings) -> bool {
+/// Whether `user` may open a terminal on a server of `site`, or use its
+/// files (ADR-0198).
+pub(super) fn may_open(user: &CurrentUser, site: Uuid, settings: &RemoteAccessSettings) -> bool {
     settings
         .min_role
         .is_some_and(|role| role > Role::Viewer && user.sites_with(role).contains(site))
@@ -158,13 +173,19 @@ pub async fn set_settings(
             "retention_days must be between 1 and 3650".into(),
         ));
     }
+    if !(MIN_TRANSFER_BYTES as i64..=MAX_TRANSFER_BYTES as i64).contains(&request.files_max_bytes) {
+        return Err(ApiError::Invalid(format!(
+            "files_max_bytes must be between {MIN_TRANSFER_BYTES} (1 MiB) and {MAX_TRANSFER_BYTES} (16 GiB)"
+        )));
+    }
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO remote_access_settings (id, min_role, record, idle_timeout_minutes, retention_days,
-             desktop_clipboard, desktop_files)
-         VALUES (true, $1, $2, $3, $4, $5, $6)
+             desktop_clipboard, desktop_files, files_max_bytes)
+         VALUES (true, $1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (id) DO UPDATE SET min_role = $1, record = $2, idle_timeout_minutes = $3,
-             retention_days = $4, desktop_clipboard = $5, desktop_files = $6, updated_at = now()",
+             retention_days = $4, desktop_clipboard = $5, desktop_files = $6,
+             files_max_bytes = $7, updated_at = now()",
     )
     .bind(request.min_role.map(Role::as_str))
     .bind(request.record)
@@ -172,6 +193,7 @@ pub async fn set_settings(
     .bind(request.retention_days)
     .bind(request.desktop_clipboard)
     .bind(request.desktop_files)
+    .bind(request.files_max_bytes)
     .execute(&mut *tx)
     .await?;
     let actor = user.id.to_string();
@@ -189,6 +211,7 @@ pub async fn set_settings(
                 "retention_days": request.retention_days,
                 "desktop_clipboard": request.desktop_clipboard,
                 "desktop_files": request.desktop_files,
+                "files_max_bytes": request.files_max_bytes,
             }),
         },
     )
@@ -214,6 +237,10 @@ pub struct RemoteTerminalAccess {
     pub desktop_clipboard: bool,
     /// Whether new desktops copy files.
     pub desktop_files: bool,
+    /// The largest file one transfer of the Files tab moves, in bytes
+    /// (ADR-0198). The Files tab follows `can_open` too, and the agent's
+    /// `command_kinds.remote_files`.
+    pub files_max_bytes: i64,
 }
 
 pub(super) async fn access(
@@ -229,6 +256,7 @@ pub(super) async fn access(
         idle_timeout_minutes: settings.idle_timeout_minutes,
         desktop_clipboard: settings.desktop_clipboard,
         desktop_files: settings.desktop_files,
+        files_max_bytes: settings.files_max_bytes,
     })
 }
 
@@ -238,7 +266,7 @@ pub struct RemoteSession {
     pub id: Uuid,
     pub server_id: Uuid,
     pub hostname: String,
-    /// `terminal` or `desktop`.
+    /// `terminal`, `desktop` or `files` (ADR-0198).
     pub kind: String,
     /// The username of who opened it, kept when the account goes.
     pub requested_by: String,

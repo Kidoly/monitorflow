@@ -27,7 +27,7 @@ use monitorflow_common::remote_files::{code, MAX_REQUESTS};
 
 #[cfg(test)]
 pub use spawn::in_process;
-pub use spawn::spawner;
+pub use spawn::{spawner, worker_at};
 use transfer::{Flow, Pipe, Sink, Upload};
 
 /// The worker: answers requests from `input` on `output` until the agent

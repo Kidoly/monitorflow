@@ -88,6 +88,7 @@ pub fn build() -> Document {
     doc.merge(super::openapi_psa::Doc::openapi());
     doc.merge(super::openapi_scripts::Doc::openapi());
     doc.merge(super::openapi_remote::Doc::openapi());
+    doc.merge(super::openapi_files::Doc::openapi());
     doc
 }
 
@@ -349,7 +350,8 @@ its history.\n\n\
                 "ai_commands_change": null,
                 "software_off_change": null,
                 "remote_terminal": {"can_open": true, "can_review": true, "recorded": true,
-                                    "idle_timeout_minutes": 15}
+                                    "idle_timeout_minutes": 15, "desktop_clipboard": true,
+                                    "desktop_files": false, "files_max_bytes": 1_073_741_824}
             })))),
         (status = 404, description = "No such server, or outside the key's reach: `not_found`",
             body = ErrorBody),
