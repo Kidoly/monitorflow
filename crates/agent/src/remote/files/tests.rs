@@ -106,7 +106,10 @@ fn refuses_paths_that_are_not_plain() {
     assert_eq!(code_of(ops::list("relative")), code::INVALID);
     assert_eq!(code_of(ops::list("/tmp/../etc")), code::INVALID);
     assert_eq!(code_of(ops::delete("/", true)), code::INVALID);
-    assert_eq!(code_of(ops::list("/nowhere-at-all-mf")), code::NOT_FOUND);
+    // An absolute path on every system: `/nowhere` has no drive on Windows.
+    let dir = tempfile::tempdir().unwrap();
+    let missing = s(&dir.path().join("nowhere-at-all-mf"));
+    assert_eq!(code_of(ops::list(&missing)), code::NOT_FOUND);
 }
 
 #[test]
