@@ -319,14 +319,16 @@ export function NetworkScanView() {
             {proposed.length === 0 ? (
               <p className={o.note}>{t("discovery.section.nothing")}</p>
             ) : (
-              <DataTable
-                bare
-                label={t("discovery.section.proposed")}
-                columns={columns}
-                rows={proposed}
-                rowKey={(h) => h.address}
-                rowActions={actions}
-              />
+              <div className={o.phoneStack}>
+                <DataTable
+                  bare
+                  label={t("discovery.section.proposed")}
+                  columns={columns}
+                  rows={proposed}
+                  rowKey={(h) => h.address}
+                  rowActions={actions}
+                />
+              </div>
             )}
           </section>
           {monitored.length > 0 && (
@@ -334,13 +336,15 @@ export function NetworkScanView() {
               <h2 id="scan-monitored" className={o.cardTitle}>
                 {t("discovery.section.monitored")} <span className={o.count}>{monitored.length}</span>
               </h2>
-              <DataTable
-                bare
-                label={t("discovery.section.monitored")}
-                columns={columns}
-                rows={monitored}
-                rowKey={(h) => h.address}
-              />
+              <div className={o.phoneStack}>
+                <DataTable
+                  bare
+                  label={t("discovery.section.monitored")}
+                  columns={columns}
+                  rows={monitored}
+                  rowKey={(h) => h.address}
+                />
+              </div>
             </section>
           )}
           {dismissed.length > 0 && (
@@ -354,15 +358,17 @@ export function NetworkScanView() {
                 </Button>
               </div>
               {showDismissed && (
-                <DataTable
-                  bare
-                  label={t("discovery.section.dismissed")}
-                  columns={columns}
-                  rows={dismissed}
-                  rowKey={(h) => h.address}
-                  rowActions={actions}
-                  rowMuted={() => true}
-                />
+                <div className={o.phoneStack}>
+                  <DataTable
+                    bare
+                    label={t("discovery.section.dismissed")}
+                    columns={columns}
+                    rows={dismissed}
+                    rowKey={(h) => h.address}
+                    rowActions={actions}
+                    rowMuted={() => true}
+                  />
+                </div>
               )}
             </section>
           )}

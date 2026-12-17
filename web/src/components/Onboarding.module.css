@@ -695,3 +695,60 @@ fieldset.options {
     position: static;
   }
 }
+
+/* Tables that would scroll sideways on a phone. The scan list keeps the
+   name, the last run and what it found: the addresses and the repetition
+   are on the scan's own page. Scan results turn each address into a block
+   of its cells, so the template choice and the buttons stay in reach. */
+@media (max-width: 640px) {
+  .phoneList :is(th, td):is(:nth-child(2), :nth-child(3)) {
+    display: none;
+  }
+
+  .phoneList.phoneList :is(th, td) {
+    white-space: normal;
+  }
+
+  .phoneStack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .phoneStack :is(table, tbody, tr) {
+    display: block;
+  }
+
+  .phoneStack tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .phoneStack tbody tr:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .phoneStack.phoneStack td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    text-align: left;
+    background: none;
+  }
+
+  .phoneStack.phoneStack td > span,
+  .phoneStack.phoneStack td > span > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}

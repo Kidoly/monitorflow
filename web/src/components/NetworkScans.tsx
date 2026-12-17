@@ -101,7 +101,9 @@ export function NetworkScansPage() {
           {t("discovery.list.empty")}
         </EmptyState>
       ) : (
-        <DataTable label={t("discovery.list.label")} columns={columns} rows={scans} rowKey={(s) => s.id} />
+        <div className={o.phoneList}>
+          <DataTable label={t("discovery.list.label")} columns={columns} rows={scans} rowKey={(s) => s.id} />
+        </div>
       )}
     </div>
   );
