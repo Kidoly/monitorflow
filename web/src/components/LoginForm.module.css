@@ -1,3 +1,9 @@
+/*
+ * The pages before signing in (sign-in, setup, welcome, acknowledge),
+ * drawn like the forms of the redesign mockup (ADR-0203): the name in 16 px
+ * bold above a card with a 14 px radius, 40 px fields and buttons with an
+ * 8 px radius, the fields a step darker than the card.
+ */
 .page {
   min-height: 100vh;
   display: flex;
@@ -9,26 +15,28 @@
 
 .main {
   width: 100%;
-  max-width: 400px;
+  max-width: 420px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: 0 4px;
   font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .box {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--surface);
-  padding: 28px;
+  box-shadow: var(--shadow-panel);
+  padding: 28px 28px 32px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -36,8 +44,8 @@
 
 .title {
   font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .label {
@@ -46,14 +54,15 @@
   gap: 6px;
   font-size: 13px;
   font-weight: 500;
+  color: color-mix(in srgb, var(--text) 80%, var(--muted));
 }
 
 .input {
   height: 40px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 60%, var(--surface));
   color: var(--text);
   font: inherit;
   font-size: 14px;
@@ -61,8 +70,18 @@
   width: 100%;
 }
 
+.input:hover {
+  border-color: color-mix(in srgb, var(--text) 30%, var(--border-strong));
+}
+
 .input:focus {
   border-color: var(--text);
+  outline: none;
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
 }
 
 .input[aria-invalid="true"] {
@@ -71,6 +90,8 @@
 
 .submit {
   margin-top: 4px;
+  min-height: 40px;
+  border-radius: 8px;
 }
 
 .foot {
@@ -84,6 +105,7 @@
   margin: 0;
   font-size: 14px;
   line-height: 1.5;
+  color: color-mix(in srgb, var(--text) 80%, var(--muted));
 }
 
 .command {
@@ -95,9 +117,10 @@
 .command code {
   flex: 1;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 9px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 60%, var(--surface));
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -105,7 +128,7 @@
 .hint {
   margin: -8px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
 }
 

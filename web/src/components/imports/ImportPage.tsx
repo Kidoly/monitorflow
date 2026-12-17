@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
-import { t } from "@/i18n";
+import { rich, t } from "@/i18n";
 import {
   ApiError,
   type ImportItem,
@@ -37,7 +37,6 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Button, fieldClass } from "../ui/Button";
 import { cx } from "../ui/cx";
 import { InlineConfirm } from "../ui/InlineConfirm";
-import { Page } from "../ui/Page";
 import {
   Banner,
   ErrorState,
@@ -47,6 +46,7 @@ import {
 } from "../ui/PageState";
 import { Label } from "../ui/StatusLabel";
 import type { Tone } from "../ui/tone";
+import o from "../Onboarding.module.css";
 import styles from "./Imports.module.css";
 
 const LIST_TONES: Record<ImportList, Tone> = {
@@ -72,9 +72,11 @@ function Imports() {
   const [params, setParams] = useUrlParams();
   const id = params.get("id");
   return (
-    <Page>
-      <PageHeader title={t("imports.title")} />
-      <p className={styles.intro}>{t("imports.intro")}</p>
+    <div className={cx(o.column, id ? undefined : o.narrow)}>
+      <div className={o.head}>
+        <PageHeader title={t("imports.title")} />
+        <p className={o.lead}>{t("imports.intro")}</p>
+      </div>
       {id ? (
         <RunView id={id} onClose={() => setParams({ id: null })} />
       ) : (
@@ -83,7 +85,7 @@ function Imports() {
           <History onOpen={(run) => setParams({ id: run.id })} />
         </>
       )}
-    </Page>
+    </div>
   );
 }
 
@@ -120,6 +122,7 @@ function StartForm({ onPreview }: { onPreview: (run: ImportRun) => void }) {
   const [siteId, setSiteId] = useState("");
   const [zone, setZone] = useState(browserTimeZone);
   const [mode, setMode] = useState<"files" | "connect">("files");
+  const [editing, setEditing] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -208,23 +211,18 @@ function StartForm({ onPreview }: { onPreview: (run: ImportRun) => void }) {
       : source?.connect.every(
           (f) => f.optional || (fields[f.key] ?? "").trim() !== "",
         );
+  const siteName = (sites.find((site) => site.id === siteId) ?? sites[0])?.name;
+  const extensions = source?.extensions.map((e) => `.${e}`) ?? [];
 
   return (
-    <section className={styles.box} aria-labelledby={`${formId}-title`}>
-      <h2 id={`${formId}-title`} className={styles.title}>
-        {t("imports.start.title")}
-      </h2>
-      <fieldset className={styles.fieldset}>
-        <legend className={styles.legend}>{t("imports.start.source")}</legend>
-        <div className={styles.sources}>
+    <>
+      <section className={o.card} aria-labelledby={`${formId}-title`}>
+        <h2 id={`${formId}-title`} className={o.cardTitle}>
+          {t("imports.start.which")}
+        </h2>
+        <div className={o.tiles} role="radiogroup" aria-labelledby={`${formId}-title`}>
           {sources.map((s) => (
-            <label
-              key={s.id}
-              className={cx(
-                styles.source,
-                s.id === sourceId && styles.sourceChosen,
-              )}
-            >
+            <label key={s.id} className={cx(o.tile, s.id === sourceId && o.tileOn)}>
               <input
                 type="radio"
                 name={`${formId}-source`}
@@ -236,100 +234,131 @@ function StartForm({ onPreview }: { onPreview: (run: ImportRun) => void }) {
             </label>
           ))}
         </div>
-      </fieldset>
-      {multiSite(me) && (
-        <label className={styles.field}>
-          <span>{t("imports.start.site")}</span>
-          <select
-            className={fieldClass}
-            value={siteId}
-            onChange={(e) => setSiteId(e.target.value)}
-          >
-            {sites.map((site) => (
-              <option key={site.id} value={site.id}>
-                {site.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <label className={styles.field}>
-        <span>{t("imports.start.zone")}</span>
-        <select className={fieldClass} value={zone} onChange={(e) => setZone(e.target.value)}>
-          {timeZones(zone).map((z) => (
-            <option key={z} value={z}>
-              {z.replaceAll("_", " ")}
-            </option>
-          ))}
-        </select>
-        <span className={styles.note}>{t("imports.start.zoneNote")}</span>
-      </label>
-      {source && source.extensions.length > 0 && source.connect.length > 0 && (
-        <SegmentedControl
-          className={styles.modes}
-          label={t("imports.start.how")}
-          options={[
-            { value: "files", label: t("imports.start.files") },
-            { value: "connect", label: t("imports.start.connect") },
-          ]}
-          value={mode}
-          onChange={setMode}
-        />
-      )}
-      {source && shownMode === "files" && (
-        <label className={styles.field}>
-          <span>
-            {t("imports.start.chooseFiles")}{" "}
-            <span className={styles.note}>
-              {source.extensions.map((e) => `.${e}`).join(", ")}
-              {source.many_files ? ` · ${t("imports.start.many")}` : ""}
-            </span>
-          </span>
-          <input
-            type="file"
+        <div className={cx(o.row, o.divider)}>
+          <h3 id={`${formId}-config`} className={o.cardTitle}>
+            {t("imports.start.yours")}
+          </h3>
+          {source && source.extensions.length > 0 && source.connect.length > 0 && (
+            <SegmentedControl
+              label={t("imports.start.how")}
+              options={[
+                { value: "files", label: t("imports.start.filesShort") },
+                { value: "connect", label: t("imports.start.apiShort") },
+              ]}
+              value={mode}
+              onChange={setMode}
+            />
+          )}
+        </div>
+        {source && shownMode === "files" && (
+          <DropZone
+            label={t("imports.start.chooseFiles")}
+            hint={[
+              t("imports.start.dropHint"),
+              extensions.join(", "),
+              ...(source.many_files ? [t("imports.start.many")] : []),
+            ].join(" · ")}
+            accept={extensions.join(",")}
             multiple={source.many_files}
-            accept={source.extensions.map((e) => `.${e}`).join(",")}
-            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+            files={files}
+            onFiles={setFiles}
           />
-        </label>
-      )}
-      {source && shownMode === "connect" && (
-        <>
-          {source.connect.map((field) => (
-            <label key={field.key} className={styles.field}>
-              <span>
-                {fieldLabel(field.key)}{" "}
-                {field.optional && (
-                  <span className={styles.note}>
-                    {t("imports.start.optional")}
-                  </span>
-                )}
-              </span>
-              <input
-                className={fieldClass}
-                type={field.secret ? "password" : "text"}
-                autoComplete={field.secret ? "new-password" : "off"}
-                spellCheck={false}
-                placeholder={field.placeholder}
-                value={fields[field.key] ?? ""}
-                onChange={(e) =>
-                  setFields((current) => ({
-                    ...current,
-                    [field.key]: e.target.value,
-                  }))
-                }
-              />
-            </label>
-          ))}
-          <p className={styles.note}>{t("imports.start.readOnly")}</p>
-        </>
-      )}
-      {error && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      )}
-      <div className={styles.buttons}>
+        )}
+        {source && shownMode === "connect" && (
+          <>
+            {source.connect.map((field) => (
+              <label key={field.key} className={o.field}>
+                <span className={o.label}>
+                  {fieldLabel(field.key)}{" "}
+                  {field.optional && (
+                    <span className={o.count}>
+                      {t("imports.start.optional")}
+                    </span>
+                  )}
+                </span>
+                <input
+                  className={cx(fieldClass, o.input)}
+                  type={field.secret ? "password" : "text"}
+                  autoComplete={field.secret ? "new-password" : "off"}
+                  spellCheck={false}
+                  placeholder={field.placeholder}
+                  value={fields[field.key] ?? ""}
+                  onChange={(e) =>
+                    setFields((current) => ({
+                      ...current,
+                      [field.key]: e.target.value,
+                    }))
+                  }
+                />
+              </label>
+            ))}
+            <p className={o.hint}>{t("imports.start.readOnly")}</p>
+          </>
+        )}
+        <div className={o.row}>
+          <span className={o.muted}>
+            {siteName
+              ? rich("imports.start.where", {
+                  site: <strong className={o.strong}>{siteName}</strong>,
+                  zone: <strong className={o.strong}>{zone.replaceAll("_", " ")}</strong>,
+                })
+              : rich("imports.start.whereZone", {
+                  zone: <strong className={o.strong}>{zone.replaceAll("_", " ")}</strong>,
+                })}
+          </span>
+          <Button
+            size="small"
+            aria-expanded={editing}
+            aria-controls={`${formId}-where`}
+            onClick={() => setEditing(!editing)}
+          >
+            {t("imports.start.change")}
+          </Button>
+        </div>
+        {editing && (
+          <div id={`${formId}-where`} className={o.options}>
+            <div className={multiSite(me) ? o.grid : undefined}>
+              {multiSite(me) && (
+                <label className={o.field}>
+                  <span className={o.label}>{t("imports.start.site")}</span>
+                  <select
+                    className={cx(fieldClass, o.input)}
+                    value={siteId}
+                    onChange={(e) => setSiteId(e.target.value)}
+                  >
+                    {sites.map((site) => (
+                      <option key={site.id} value={site.id}>
+                        {site.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className={o.field}>
+                <span className={o.label}>{t("imports.start.zone")}</span>
+                <select
+                  className={cx(fieldClass, o.input)}
+                  value={zone}
+                  onChange={(e) => setZone(e.target.value)}
+                >
+                  {timeZones(zone).map((z) => (
+                    <option key={z} value={z}>
+                      {z.replaceAll("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className={o.hint}>{t("imports.start.zoneNote")}</p>
+          </div>
+        )}
+        {error && (
+          <p className={o.error} role="alert">
+            {error}
+          </p>
+        )}
+      </section>
+      <div className={cx(o.actions, o.end)}>
         <Button
           variant="k"
           disabled={!ready || busy}
@@ -338,7 +367,79 @@ function StartForm({ onPreview }: { onPreview: (run: ImportRun) => void }) {
           {busy ? t("imports.start.reading") : t("imports.start.read")}
         </Button>
       </div>
-    </section>
+    </>
+  );
+}
+
+/**
+ * The export files, dropped or chosen: a dashed zone that is the file
+ * input's label, then the names of those chosen.
+ */
+function DropZone({
+  label,
+  hint,
+  accept,
+  multiple,
+  files,
+  onFiles,
+}: {
+  label: string;
+  hint: string;
+  accept: string;
+  multiple: boolean;
+  files: File[];
+  onFiles: (files: File[]) => void;
+}) {
+  const [over, setOver] = useState(false);
+  return (
+    <div className={o.field}>
+    <label
+      className={cx(o.drop, over && o.dropOver)}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        const dropped = Array.from(e.dataTransfer.files);
+        if (dropped.length > 0) onFiles(multiple ? dropped : dropped.slice(0, 1));
+      }}
+    >
+      <svg
+        className={o.dropIcon}
+        width="28"
+        height="28"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        aria-hidden="true"
+      >
+        <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+      </svg>
+      <span className={o.dropTitle}>{t("imports.start.drop")}</span>
+      <span className={o.muted}>{hint}</span>
+      <input
+        type="file"
+        aria-label={label}
+        multiple={multiple}
+        accept={accept}
+        onChange={(e) => onFiles(Array.from(e.target.files ?? []))}
+      />
+    </label>
+    {files.length > 0 && (
+      <ul className={o.files} aria-label={t("imports.start.chosen", { count: files.length })}>
+        {files.map((file) => (
+          <li key={`${file.name}-${file.size}`} className={cx(o.tag, o.tagNeutral)}>
+            {file.name}
+          </li>
+        ))}
+      </ul>
+    )}
+    </div>
   );
 }
 

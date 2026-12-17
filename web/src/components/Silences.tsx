@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useCallback, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useId, useState } from "react";
 
 import { t } from "@/i18n";
 import { type Silence, type SilenceRequest, type SilenceScope, type SilencedCheck, api, describeError, isUnauthorized } from "@/lib/api";
@@ -11,11 +11,9 @@ import { checkName } from "@/lib/maintenance";
 import { MAX_DAYS, defaultReason, fromLocalInput, inOneHour, silenceTitle, tomorrowMorning } from "@/lib/silences";
 import { usePolledData } from "@/lib/usePolledData";
 import { Button, fieldClass } from "@/components/ui/Button";
-import { type Column, DataTable } from "@/components/ui/DataTable";
+import { cx } from "@/components/ui/cx";
 import { Page } from "@/components/ui/Page";
-import { Banner, EmptyState, ErrorState, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
-import { Label } from "@/components/ui/StatusLabel";
-import { InfoTip } from "@/components/ui/Hint";
+import { Banner, EmptyState, ErrorState, LoadingBlock, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { RowMenu } from "@/components/ui/RowMenu";
 import { formatDay } from "@/components/ui/time";
 
@@ -370,10 +368,49 @@ function NewSilence({ onCreated, onCancel }: { onCreated: () => void; onCancel: 
 
 const load = (signal: AbortSignal) => api.silences({}, signal);
 
+/** Silenced now, or planned: a box with a row per silence. */
+function SilenceSection({ title, silences, active, now, onEnded }: { title: string; silences: Silence[]; active: boolean; now: Date; onEnded: () => void }) {
+  const multiCustomer = useMultiCustomer();
+  const id = useId();
+  if (silences.length === 0) return null;
+  return (
+    <section className={styles.box} aria-labelledby={id}>
+      <div className={styles.head}>
+        <h2 id={id} className={styles.headTitle}>
+          {title}
+        </h2>
+        <span className={styles.headCount}>{silences.length}</span>
+      </div>
+      <ul className={styles.rows}>
+        {silences.map((s) => (
+          <li key={s.id} className={styles.row}>
+            <span className={cx(styles.dot, active && styles.dotActive)} aria-hidden="true" />
+            <span className={styles.what}>
+              {s.checks?.length
+                ? t("maintenance.what.checks", { what: silenceTitle(s, multiCustomer), checks: s.checks.map(checkName).join(", ") })
+                : silenceTitle(s, multiCustomer)}
+            </span>
+            <span className={styles.period}>
+              {t("silences.list.period", { from: formatDay(new Date(s.starts_at), now), until: formatDay(new Date(s.ends_at), now) })}
+            </span>
+            <span className={styles.why}>
+              {s.reason} · {s.created_by_username ?? t("silences.removedUserCell")}
+            </span>
+            {s.can_end && (
+              <span className={styles.end}>
+                <EndSilence silence={s} onEnded={onEnded} />
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** `/silences/`: what is silenced now and what is planned, for the sites the user sees. */
 export function SilencesPage() {
   const me = useMe();
-  const multiCustomer = useMultiCustomer();
   const scope = useScope();
   const { data, error, stale, failures, updatedAt, refresh } = usePolledData(load);
   const [adding, setAdding] = useState(false);
@@ -387,56 +424,51 @@ export function SilencesPage() {
       (!scope.siteId || !s.site_id || s.site_id === scope.siteId),
   );
   const canSilence = me?.roles.some((grant) => grant.role !== "viewer") ?? false;
-  const columns: Column<Silence>[] = [
-    {
-      key: "what",
-      header: t("silences.column.what"),
-      cell: (s) =>
-        s.checks?.length
-          ? t("maintenance.what.checks", { what: silenceTitle(s, multiCustomer), checks: s.checks.map(checkName).join(", ") })
-          : silenceTitle(s, multiCustomer),
-    },
-    {
-      key: "state",
-      header: t("silences.column.state"),
-      cell: (s) => <Label tone={s.active ? "warn" : "neutral"}>{s.active ? t("silences.active") : t("silences.upcoming")}</Label>,
-    },
-    { key: "from", header: t("silences.column.from"), cell: (s) => formatDay(new Date(s.starts_at), now) },
-    { key: "until", header: t("silences.column.until"), cell: (s) => formatDay(new Date(s.ends_at), now) },
-    { key: "why", header: t("silences.column.why"), cell: (s) => s.reason },
-    { key: "by", header: t("silences.column.by"), cell: (s) => s.created_by_username ?? t("silences.removedUserCell") },
-    { key: "end", header: "", cell: (s) => s.can_end && <EndSilence silence={s} onEnded={refresh} /> },
-  ];
   return (
     <Page>
       <PageHeader
-        title={t("silences.title")}
-        status={<InfoTip label={t("silences.about")}>{t("silences.intro")}</InfoTip>}
+        title={
+          <>
+            {t("silences.title")}
+            {data && <span className={styles.titleCount}> {silences.length}</span>}
+          </>
+        }
         meta={<RefreshLine updatedAt={updatedAt} stale={stale} />}
         actions={
           canSilence && (
             <Button variant="k" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+              <span aria-hidden="true">+ </span>
               {t("silences.add")}
             </Button>
           )
         }
+        sub={<p className={styles.lead}>{t("silences.intro")}</p>}
       />
       {adding && (
-        <NewSilence
-          onCancel={() => setAdding(false)}
-          onCreated={() => {
-            setAdding(false);
-            refresh();
-          }}
-        />
+        <section className={styles.card} aria-label={t("silences.add")}>
+          <NewSilence
+            onCancel={() => setAdding(false)}
+            onCreated={() => {
+              setAdding(false);
+              refresh();
+            }}
+          />
+        </section>
       )}
       {stale && updatedAt && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
-      {!data && error !== null && !isUnauthorized(error) ? (
-        <ErrorState what={t("silences.load")} error={describeError(error)} onRetry={refresh} />
-      ) : data && silences.length === 0 ? (
+      {!data ? (
+        error !== null && !isUnauthorized(error) ? (
+          <ErrorState what={t("silences.load")} error={describeError(error)} onRetry={refresh} />
+        ) : (
+          <LoadingBlock />
+        )
+      ) : silences.length === 0 ? (
         <EmptyState>{t("silences.empty")}</EmptyState>
       ) : (
-        <DataTable label={t("silences.title")} columns={columns} rows={silences} rowKey={(s) => s.id} loading={!data} />
+        <>
+          <SilenceSection title={t("silences.list.active")} silences={silences.filter((s) => s.active)} active now={now} onEnded={refresh} />
+          <SilenceSection title={t("silences.list.upcoming")} silences={silences.filter((s) => !s.active)} active={false} now={now} onEnded={refresh} />
+        </>
       )}
       <MaintenanceWindowsSection />
     </Page>

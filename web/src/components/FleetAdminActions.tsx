@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { t } from "@/i18n";
 import { type Server, api } from "@/lib/api";
@@ -24,25 +24,20 @@ type Open = "update" | "window" | "remove" | null;
  */
 export function FleetAdminActions({
   servers,
+  latest,
   bulk,
   onChanged,
 }: {
   servers: Server[];
+  /** The release to update to, as a server's page shows it; null while unknown. */
+  latest: string | null;
   bulk: BulkRunner<Server>;
   onChanged: () => void;
 }) {
   const me = useMe();
   const [open, setOpen] = useState<Open>(null);
-  const [latest, setLatest] = useState<string | null>(null);
+  // Only administrators update.
   const administers = administersCustomer(me);
-
-  // The release to update to, as a server's page shows it; only administrators update.
-  useEffect(() => {
-    if (!administers) return;
-    const controller = new AbortController();
-    api.agentReleases(controller.signal).then((r) => setLatest(r.latest), () => {});
-    return () => controller.abort();
-  }, [administers]);
 
   const count = servers.length;
   const owned = (s: Server) => administersCustomer(me, s.customer_id);

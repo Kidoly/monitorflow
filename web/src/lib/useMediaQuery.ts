@@ -19,3 +19,6 @@ export function useMediaQuery(query: string, fallback: boolean): boolean {
   const read = () => (typeof window.matchMedia === "function" ? window.matchMedia(query).matches : fallback);
   return useSyncExternalStore(subscribe, read, () => fallback);
 }
+
+/** A phone's width, where a table keeps its main columns rather than scroll inside its box. */
+export const PHONE = "(max-width: 720px)";

@@ -13,6 +13,7 @@ import { SecretField } from "@/components/ui/SecretField";
 import { formatDay, formatDuration } from "@/components/ui/time";
 
 import admin from "./AdminPages.module.css";
+import styles from "./Dashboards.module.css";
 
 const EXPIRIES = [
   { value: "1y", label: "display.links.inAYear" },
@@ -50,13 +51,13 @@ export function DisplayLinks({ dashboard }: { dashboard: { id: string; name: str
   const now = new Date();
 
   return (
-    <section className={admin.section} aria-labelledby="display-links">
-      <div className={admin.sectionHead}>
-        <h2 id="display-links" className={admin.sectionTitle}>
+    <section className={styles.section} aria-labelledby="display-links">
+      <div className={styles.boxHead}>
+        <h2 id="display-links" className={styles.sectionTitle}>
           {t("display.links.title")}
         </h2>
-        <span className={admin.dim}>{t("display.links.note")}</span>
       </div>
+      <p className={styles.sectionNote}>{t("display.links.note")}</p>
       {created && (
         <>
           <Banner tone="warn">{t("display.links.created", { name: created.name })}</Banner>
@@ -69,19 +70,21 @@ export function DisplayLinks({ dashboard }: { dashboard: { id: string; name: str
       )}
       {error !== null && !data && <Banner tone="bad">{t("display.links.failed", { error: describeError(error) })}</Banner>}
       {data && data.links.length > 0 && (
-        <ul className={admin.linkList}>
+        <ul className={styles.links}>
           {data.links.map((link) => (
-            <li key={link.id}>
-              <b>{link.name}</b> <span className={admin.dim}>{linkSummary(link)}.</span>{" "}
-              <span className={admin.dim}>
-                {t("display.links.madeBy", { name: link.created_by_username })}{" "}
-                {link.expires_at
-                  ? t("display.links.expires", { day: formatDay(new Date(link.expires_at), now) })
-                  : t("display.links.neverExpires")}{" "}
-                {link.last_used_at
-                  ? t("display.links.lastUsed", { day: formatDay(new Date(link.last_used_at), now) })
-                  : t("display.links.notUsed")}
-              </span>{" "}
+            <li key={link.id} className={styles.link}>
+              <div className={styles.linkText}>
+                <b>{link.name}</b> <span className={styles.muted}>{linkSummary(link)}.</span>
+                <div className={styles.sub}>
+                  {t("display.links.madeBy", { name: link.created_by_username })}{" "}
+                  {link.expires_at
+                    ? t("display.links.expires", { day: formatDay(new Date(link.expires_at), now) })
+                    : t("display.links.neverExpires")}{" "}
+                  {link.last_used_at
+                    ? t("display.links.lastUsed", { day: formatDay(new Date(link.last_used_at), now) })
+                    : t("display.links.notUsed")}
+                </div>
+              </div>
               <InlineConfirm
                 layout="row"
                 trigger={t("display.links.turnOff")}
@@ -167,7 +170,7 @@ function NewLink({
   }
 
   return (
-    <form className={`${admin.panel} ${admin.stack}`} onSubmit={(e) => void submit(e)} aria-label={t("display.links.new")}
+    <form className={`${styles.subForm} ${admin.stack}`} onSubmit={(e) => void submit(e)} aria-label={t("display.links.new")}
     >
       <label className={admin.field}>
         {t("display.links.where")}
@@ -224,7 +227,7 @@ function NewLink({
         <Button type="submit" variant="k" disabled={busy}>
           {busy ? t("display.links.making") : t("display.links.make")}
         </Button>
-        <Button onClick={onCancel} disabled={busy}>
+        <Button variant="ghost" onClick={onCancel} disabled={busy}>
           {t("display.links.cancel")}
         </Button>
       </div>

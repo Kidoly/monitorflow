@@ -92,11 +92,17 @@ describe("OnCallPage", () => {
     expect(within(card).getByText("On call now").nextSibling).toHaveTextContent("alice");
     expect(within(card).getByText("Next").nextSibling).toHaveTextContent("bob");
     expect(within(card).getByText(`from ${formatWhen(new Date(NEXT_TURN.starts_at))}`)).toBeInTheDocument();
-    const table = within(card).getByRole("table", { name: "Coming weeks of Ops" });
-    expect(within(table).getAllByRole("row")).toHaveLength(3);
-    expect(within(table).getByText("Now")).toBeInTheDocument();
+    const turns = within(card).getByRole("list", { name: "Coming weeks of Ops" });
+    expect(within(turns).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(turns).getAllByRole("listitem")[0]).toHaveTextContent(new RegExp(`^Now → ${formatWhen(new Date(NOW_TURN.ends_at))}alice`));
+    expect(within(card).getByRole("group", { name: "The next two weeks of Ops" })).toHaveTextContent(/alice · .+ → .+bob · /);
     expect(within(card).queryByText(/nobody can be told/)).not.toBeInTheDocument();
-    expect(screen.getByText("alice@example.com")).toBeInTheDocument();
+    // The banner says it first, and nothing is left to set up.
+    const now = screen.getByRole("region", { name: "On call now" });
+    expect(now).toHaveTextContent(`On call nowaliceUntil ${formatWhen(new Date(NOW_TURN.ends_at))}.`);
+    expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveValue("alice@example.com");
+    expect(screen.getByText("By alice@example.com.")).toBeInTheDocument();
   });
 
   it("speaks French when that is the language", async () => {
@@ -113,8 +119,9 @@ describe("OnCallPage", () => {
     const card = await screen.findByRole("region", { name: "Ops" });
     expect(within(card).getByText("Tout acme · Relève chaque lundi à 09:00, heure de Europe/Paris")).toBeInTheDocument();
     expect(within(card).getByText("D’astreinte maintenant").nextSibling).toHaveTextContent("alice");
-    const table = within(card).getByRole("table", { name: "Semaines à venir de Ops" });
-    expect(within(table).getByText("Maintenant")).toBeInTheDocument();
+    const turns = within(card).getByRole("list", { name: "Semaines à venir de Ops" });
+    expect(within(turns).getAllByRole("listitem")[0]).toHaveTextContent(/^Maintenant → /);
+    expect(screen.getByText("Qui est prévenu en personne quand une alerte tombe, et qui prend le relais.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Astreinte" })).toBeInTheDocument();
     expect(screen.getByText("Comment vous joindre")).toBeInTheDocument();
   });
@@ -180,7 +187,7 @@ describe("OnCallPage", () => {
       </As>,
     );
     // The intro just above already says alerts go to the channels besides.
-    expect(await screen.findByText(/^No schedule yet\.$/)).toBeInTheDocument();
+    expect(await screen.findByText("No schedule. Here is what a simple rotation between your 3 users would look like.")).toBeInTheDocument();
     expect(screen.queryByText(/Times are shown in your time zone/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "New schedule" }));
     const form = screen.getByRole("form", { name: "New schedule" });
@@ -309,6 +316,61 @@ describe("OnCallPage", () => {
     expect(saved.people_per_turn).toBe(3);
   });
 
+  it("says nobody is on call yet, and makes the rotation it shows in one click", async () => {
+    const fetchMock = stubFetch({
+      "GET /api/on-call/schedules": { status: 200, body: { schedules: [] } },
+      "GET /api/on-call/contact": { status: 200, body: contact },
+      "GET /api/customers": { status: 200, body: { customers: [{ id: "c1", name: "acme", site_count: 1 }] } },
+      "GET /api/sites": { status: 200, body: { sites: [] } },
+      "GET /api/on-call/people?customer_id=c1": people,
+      "GET /api/follow-up/policies": {
+        status: 200,
+        body: { policies: [], default_steps: [{ after_minutes: 15, on_call: [], users: [], channels: [], administrators: true }], schedules: [], channels: [] },
+      },
+      "POST /api/on-call/schedules": { status: 201, body: schedule() },
+    });
+    render(
+      <As user={customerAdmin}>
+        <OnCallPage />
+      </As>,
+    );
+    const now = await screen.findByRole("region", { name: "On call now" });
+    await vi.waitFor(() =>
+      expect(now).toHaveTextContent(
+        "NobodyA critical alert reaches nobody in person, only the channels. The administrators are told after 15 minutes, if nobody acknowledges.",
+      ),
+    );
+    expect(within(now).getByRole("link", { name: "Create a schedule" })).toHaveAttribute("href", "#planning");
+    const steps = screen.getByRole("list", { name: "Steps to set up on call" });
+    expect(within(steps).getAllByRole("listitem").map((step) => step.textContent)).toEqual([
+      "1Done: How you are reachedBy alice@example.com.Done",
+      "2To do: A scheduleWho is on call, and when it hands off.To do",
+      "3Done: The follow-upThe default is on.Default",
+    ]);
+    const planning = await screen.findByRole("region", { name: "Schedule" });
+    expect(await within(planning).findByRole("group", { name: "Preview" })).toHaveTextContent(/alice · .+ → Mon 09:00bob · Mon 09:00 → Mon 09:00/);
+    // The follow-up starts from the default: the alert, then the administrators.
+    const chain = await screen.findByRole("list", { name: "Steps of Default" });
+    expect(within(chain).getAllByRole("listitem").map((step) => step.textContent)).toEqual([
+      "Critical alertRight awayThe person on call and the channels",
+      "→Without acknowledgementAfter 15 minutesthe administrators of the place",
+      "→+ Add a step",
+    ]);
+    await userEvent.click(within(planning).getByRole("button", { name: "Create this rotation" }));
+    const body = bodyOf(fetchMock.mock.calls.find((c) => c[1]?.method === "POST"));
+    expect(body).toMatchObject({
+      name: "All of acme",
+      customer_id: "c1",
+      site_id: null,
+      rotation: "weekly",
+      handoff_day: 1,
+      handoff_time: "09:00",
+      members: ["id-alice", "id-bob", "id-carol"],
+      people_per_turn: 1,
+      follow_up_only: false,
+    });
+  });
+
   it("lets a member look without managing, and asks how to reach them", async () => {
     const fetchMock = stubFetch({
       "GET /api/on-call/schedules": { status: 200, body: { schedules: [schedule({ can_manage: false, fallback: [], mail_host: null })] } },
@@ -323,11 +385,19 @@ describe("OnCallPage", () => {
     const card = await screen.findByRole("region", { name: "Ops" });
     expect(within(card).queryByRole("button", { name: /Cover|Edit|Delete/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New schedule" })).not.toBeInTheDocument();
-    expect(screen.getByText("When you are on call, alerts come to you here.")).toBeInTheDocument();
+    expect(screen.getByText("When you are on call, alerts come to you here, besides the team's channels.")).toBeInTheDocument();
+    // What is left to set up, the email first.
+    const steps = screen.getByRole("list", { name: "Steps to set up on call" });
+    expect(within(steps).getAllByRole("listitem").map((step) => step.textContent)).toEqual([
+      "1To do: How you are reachedYour email address is not set.To do",
+      "2Done: A schedule1 schedule.Done",
+    ]);
+    expect(screen.getByRole("button", { name: "Send a test alert" })).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Email"), "alice@example.com");
-    // Not "Email only" right under the Email field.
-    expect(within(screen.getByLabelText("Also by")).getByRole("option", { name: "Nothing else" })).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText("Also by"), "Slack");
+    const also = screen.getByRole("group", { name: "Also by" });
+    expect(within(also).getByRole("link", { name: /^Phone/ })).toHaveAttribute("href", expect.stringMatching(/^\/mobile\//));
+    await userEvent.click(within(also).getByRole("button", { name: "Slack" }));
+    expect(within(also).getByRole("button", { name: "Slack" })).toHaveAttribute("aria-pressed", "true");
     await userEvent.type(screen.getByLabelText(/Slack webhook URL/), "https://hooks.slack.com/services/T/B/X");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     const body = bodyOf(fetchMock.mock.calls.find((c) => c[1]?.method === "PUT"));

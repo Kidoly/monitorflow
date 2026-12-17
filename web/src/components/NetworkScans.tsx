@@ -12,11 +12,11 @@ import { usePolledData } from "@/lib/usePolledData";
 import { ButtonLink } from "@/components/ui/Button";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { Missing } from "@/components/ui/Missing";
-import { Page } from "@/components/ui/Page";
+import { cx } from "@/components/ui/cx";
 import { EmptyState, ErrorState, LoadingBlock, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 
-import styles from "./AdminPages.module.css";
+import o from "./Onboarding.module.css";
 import { useScannableSites } from "./NetworkScanForm";
 
 /** Fleet › Network scans (ADR-0154). */
@@ -65,19 +65,21 @@ export function NetworkScansPage() {
   ];
 
   return (
-    <Page>
-      <PageHeader
-        title={t("discovery.title")}
-        meta={<RefreshLine updatedAt={updatedAt} stale={stale} />}
-        actions={
-          canScan && (
-            <ButtonLink variant="k" href={scopedHref(NEW_SCAN_PATH, scope)}>
-              {t("discovery.list.new")}
-            </ButtonLink>
-          )
-        }
-      />
-      <p className={styles.sectionNote}>{t("discovery.list.note")}</p>
+    <div className={cx(o.column, o.wide)}>
+      <div className={o.head}>
+        <PageHeader
+          title={t("discovery.title")}
+          meta={<RefreshLine updatedAt={updatedAt} stale={stale} />}
+          actions={
+            canScan && (
+              <ButtonLink variant="k" href={scopedHref(NEW_SCAN_PATH, scope)}>
+                {t("discovery.list.new")}
+              </ButtonLink>
+            )
+          }
+        />
+        <p className={o.lead}>{t("discovery.list.note")}</p>
+      </div>
       {stale && updatedAt && (
         <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />
       )}
@@ -99,8 +101,10 @@ export function NetworkScansPage() {
           {t("discovery.list.empty")}
         </EmptyState>
       ) : (
-        <DataTable label={t("discovery.list.label")} columns={columns} rows={scans} rowKey={(s) => s.id} />
+        <div className={o.phoneList}>
+          <DataTable label={t("discovery.list.label")} columns={columns} rows={scans} rowKey={(s) => s.id} />
+        </div>
       )}
-    </Page>
+    </div>
   );
 }

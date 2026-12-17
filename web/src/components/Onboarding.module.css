@@ -1,0 +1,754 @@
+/*
+ * Adding servers, moving from another tool and network scans, as in the
+ * redesign mockup. Local stand-ins for the shared pieces of the design
+ * foundation, to replace once it lands:
+ *   .card, .dashed, .cardTitle        -> ui/Card (look="dashed")
+ *   .back, .field, .label, .hint,
+ *   .error, .grid, .actions            -> ui/Form (BackLink, Field, FieldRow, FormActions)
+ *   .tiles, .tile                      -> ui/ChoiceTiles
+ *   .drop                              -> ui/DropZone
+ *   .pills, .pill, .tag                -> ui/Pill (Pills, Pill, Tag)
+ *   .stepNumber                        -> ui/Steps
+ * Tokens the foundation adds (--field, --code-bg, --radius-pill,
+ * --radius-tile, --radius-box) fall back to today's.
+ */
+
+/* The page's column, centred as in the mockup. */
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 860px;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.narrow {
+  max-width: 760px;
+}
+
+.wide {
+  max-width: 1120px;
+}
+
+/* Title and the sentence under it, 6 px apart. */
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lead {
+  margin: 0;
+  max-width: 80ch;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.back {
+  align-self: flex-start;
+  font-size: 14px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.back + .head {
+  margin-top: -6px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+/* The quiet box of advanced options. */
+.dashed {
+  padding: 16px 24px;
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.count {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* A line of the card: words at the left, a button or a choice at the right. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.row > :first-child {
+  min-width: 0;
+}
+
+.divider {
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
+/* The install command, with Copy at its right. It wraps instead of scrolling. */
+.command {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-box, 10px);
+  background: var(--code-bg, var(--bg));
+}
+
+.commandText {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 16px 18px;
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.commandEmpty {
+  font-family: inherit;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.command .commandButton.commandButton {
+  flex: none;
+  justify-content: center;
+  min-width: 110px;
+  height: auto;
+  min-height: 40px;
+  border: 0;
+  border-left: 1px solid var(--border-strong);
+  border-radius: 0;
+}
+
+.command .commandButton.quiet {
+  background: var(--hl);
+}
+
+/* Rows of a list inside a card: "Site main · 16 servers", then Revoke. */
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.itemMain {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.itemTitle {
+  font-weight: 500;
+}
+
+.itemSub {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.itemMuted {
+  opacity: 0.6;
+}
+
+.itemActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A word in a soft pill after a title: "with approval". */
+.tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--info-bg);
+  color: var(--info);
+  font-size: 12px;
+  font-weight: 400;
+  vertical-align: 1px;
+}
+
+.tagNeutral {
+  background: var(--neutral-bg);
+  color: var(--neutral);
+}
+
+/* Form fields: label above, hint or error below. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.label {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.error {
+  margin: 0;
+  color: var(--bad);
+  font-size: 13px;
+}
+
+.input {
+  width: 100%;
+  max-width: none;
+  background: var(--field, var(--bg));
+}
+
+.textarea {
+  height: auto;
+  min-height: var(--control-h);
+  padding-block: 10px;
+  font-family: var(--mono);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* Two fields side by side, one under the other on a phone. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.grid3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Buttons at the end of a form or a card. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.end {
+  justify-content: flex-end;
+}
+
+/* Options under a toggle, inside a card. */
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+/* Choice tiles: the tool to move from. */
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.tile {
+  position: relative;
+  flex: 1 1 140px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-tile, 12px);
+  background: var(--field, var(--bg));
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tile input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tile:has(input:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.tileOn {
+  border-color: var(--accent);
+  background: var(--info-bg);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* The drop zone of export files. */
+.drop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 150px;
+  padding: 20px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-tile, 12px);
+  background: var(--field, var(--bg));
+  text-align: center;
+  cursor: pointer;
+}
+
+.drop:has(input:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.dropOver {
+  border-color: var(--accent);
+  background: var(--info-bg);
+}
+
+.drop input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.dropIcon {
+  color: var(--muted);
+}
+
+.dropTitle {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Pills: presets, frequencies and suggestions. */
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--field, var(--bg));
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pill:hover:not(:disabled) {
+  background: var(--hl);
+}
+
+.pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pill[aria-pressed="true"],
+.pill[aria-checked="true"] {
+  border-color: var(--accent);
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.pillNote {
+  font-family: var(--font);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* The numbered circle of a form step. */
+.stepTitle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.stepNumber {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--neutral-bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* A sentence that is the only content of a card ("No servers wait"). */
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 18px 16px;
+  }
+
+  .dashed {
+    padding: 14px 16px;
+  }
+
+  .grid,
+  .grid3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .command {
+    flex-direction: column;
+  }
+
+  .command .commandButton.commandButton {
+    border-left: 0;
+    border-top: 1px solid var(--border-strong);
+  }
+}
+
+/* A card that is a list of rows: the title, then rows with their own borders. */
+.cardList {
+  gap: 6px;
+}
+
+.cardList > .list {
+  margin-top: 4px;
+}
+
+/* "Site paris" beside the system choice. */
+.inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.inline select {
+  width: auto;
+  min-width: 140px;
+  background: var(--field, var(--bg));
+}
+
+/* A part of an opened box (a form, a table), under a rule. */
+.subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* Cards one under the other, as a page's blocks. */
+.stack20 {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+fieldset.options {
+  margin: 0;
+  padding-inline: 0;
+  padding-bottom: 0;
+  border-width: 1px 0 0;
+}
+
+/* A one-choice group drawn as pills (presets, how often): a SegmentedControl, restyled. */
+.pillGroup.pillGroup {
+  display: flex;
+  gap: 8px;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.pillGroup > button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--field, var(--bg));
+  color: var(--text);
+}
+
+.pillGroup > button[aria-checked="true"] {
+  border-color: var(--accent);
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+/* Why the addresses do not fit one scan, then what to try instead. */
+.problem {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent);
+  border-radius: var(--radius-box, 10px);
+  background: var(--bad-bg);
+  color: var(--bad);
+  font-size: 14px;
+}
+
+.problemInfo {
+  border-color: color-mix(in srgb, var(--info) 35%, transparent);
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.problem .pills > span {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.textarea[aria-invalid="true"],
+.input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+/* The form's steps at the left, what will happen at the right. */
+.formLayout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.formSteps {
+  flex: 999 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.aside {
+  position: sticky;
+  top: 24px;
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.asideActions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.asideActions > a,
+.asideActions > button {
+  justify-content: center;
+}
+
+.reason {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 900px) {
+  .aside {
+    position: static;
+  }
+}
+
+/* Tables that would scroll sideways on a phone. The scan list keeps the
+   name, the last run and what it found: the addresses and the repetition
+   are on the scan's own page. Scan results turn each address into a block
+   of its cells, so the template choice and the buttons stay in reach. */
+@media (max-width: 640px) {
+  .phoneList :is(th, td):is(:nth-child(2), :nth-child(3)) {
+    display: none;
+  }
+
+  .phoneList.phoneList :is(th, td) {
+    white-space: normal;
+  }
+
+  .phoneStack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .phoneStack :is(table, tbody, tr) {
+    display: block;
+  }
+
+  .phoneStack tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .phoneStack tbody tr:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .phoneStack.phoneStack td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    text-align: left;
+    background: none;
+  }
+
+  .phoneStack.phoneStack td > span,
+  .phoneStack.phoneStack td > span > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}

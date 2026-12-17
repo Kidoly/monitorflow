@@ -1,0 +1,183 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.caps {
+  font-size: 13px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.flush > .head:has(.caps) {
+  padding: 16px 20px 10px;
+}
+
+.meta {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.description {
+  margin: -8px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.head + .description {
+  margin-top: -10px;
+}
+
+.warn {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+
+.bad {
+  border-color: var(--bad-border);
+  background: var(--bad-bg);
+}
+
+.info {
+  border-color: var(--info-border);
+  background: var(--info-bg);
+}
+
+.ok {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+}
+
+.dashed {
+  padding-block: 16px;
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Rows and tables run edge to edge; the title keeps its margins. */
+.flush {
+  gap: 0;
+  padding: 0;
+  overflow: clip;
+}
+
+.flush > .head {
+  padding: 16px 20px 12px;
+}
+
+.flush > .description {
+  margin: -6px 0 0;
+  padding: 0 20px 12px;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows > li + li,
+.head ~ .rows > li:first-child,
+.description ~ .rows > li:first-child {
+  border-top: 1px solid var(--border-soft);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 12px 20px;
+  color: var(--text);
+}
+
+.link:hover {
+  background: var(--hl);
+  text-decoration: none;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.row-warn,
+.row-warn:hover {
+  background: color-mix(in srgb, var(--warn-bg) 60%, var(--surface));
+}
+
+.row-bad,
+.row-bad:hover {
+  background: color-mix(in srgb, var(--bad-bg) 60%, var(--surface));
+}
+
+.rowText {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rowTitle {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.rowDescription {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* At the right, a few words that may break on a phone. */
+.rowStatus {
+  flex: 0 1 auto;
+  max-width: 40%;
+  font-size: 13px;
+  text-align: right;
+  color: var(--text-2);
+}
+
+.rowActions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chevron {
+  flex: none;
+  color: var(--faint);
+  font-size: 18px;
+}

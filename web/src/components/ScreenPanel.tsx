@@ -410,7 +410,10 @@ export function ScreenPanel({
               {data.alerts.map((alert) => (
                 <li key={alert.id} className={alert.severity === "critical" ? styles.critical : styles.warning}>
                   <span className={styles.name}>
-                    <b>{alert.severity === "critical" ? t("display.panel.critical") : t("display.panel.warning")}</b>{" "}
+                    <b>
+                      <span aria-hidden="true">● </span>
+                      {alert.severity === "critical" ? t("display.panel.critical") : t("display.panel.warning")}
+                    </b>{" "}
                     {incidentTitle(alert)}{" "}
                     <span className={styles.muted}>{t("display.panel.on", { hostname: alert.hostname })}</span>
                   </span>

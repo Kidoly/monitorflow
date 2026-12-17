@@ -4,12 +4,11 @@ import Link from "next/link";
 import { type FormEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 
 import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
-import { InfoTip } from "@/components/ui/Hint";
 import { cx } from "@/components/ui/cx";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Banner, EmptyState, ErrorState, NoPermission, PageHeader, StaleBanner } from "@/components/ui/PageState";
-import { SecretField } from "@/components/ui/SecretField";
+import { CopyButton, SecretField } from "@/components/ui/SecretField";
 import { Label, StatusLabel } from "@/components/ui/StatusLabel";
 import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -19,6 +18,7 @@ import {
   type CreatedInstallKey,
   type CreatedToken,
   type EnrollmentToken,
+  type InstallKey,
   type InstallSource,
   type Me,
   type PublicAddress,
@@ -47,7 +47,8 @@ import { AdminLayout } from "./AdminLayout";
 import { SERVER_UPDATE_PATH, SITES_PATH } from "@/lib/routes";
 import styles from "./AdminPages.module.css";
 import { CopySnippet } from "./adminParts";
-import { CreateInstallKey, InstallKeyTable, PendingHosts, createdCell, expiresCell } from "./InstallKeys";
+import { DAY, InstallKeyTable, PendingHosts, VALIDITY, createdCell, expiresCell } from "./InstallKeys";
+import o from "./Onboarding.module.css";
 
 /** Validity choices; the API takes 60 s to 7 days. */
 const TTLS = [
@@ -59,10 +60,14 @@ const TTLS = [
 
 const roleWord = (role: TokenRole) => t(`install.role.${role}`);
 
+type Os = "linux" | "windows";
+
+const OS_NAMES: Record<Os, string> = { linux: "Linux", windows: "Windows" };
+
 /**
  * `/settings/add-servers/`: the site's reusable install command first, with hosts
- * waiting for approval (ADR-0073); single-use tokens under Advanced
- * (ADR-0029).
+ * waiting for approval (ADR-0073) and the commands still working; single-use
+ * tokens and the default source under Advanced options (ADR-0029).
  */
 export function TokensAdminPage() {
   return <AdminLayout>{(me) => <TokensAdmin me={me} />}</AdminLayout>;
@@ -76,12 +81,6 @@ async function load(signal: AbortSignal) {
 export function TokensAdmin({ me }: { me: Me }) {
   const allowed = administersCustomer(me);
   const { data, error, stale, failures, updatedAt, refresh } = usePolledData(load, { enabled: allowed });
-  // Held in memory only, until dismissed or the page is left: the API never returns them again.
-  const [created, setCreated] = useState<CreatedToken | null>(null);
-  const [createdKey, setCreatedKey] = useState<CreatedInstallKey | null>(null);
-  const [advanced, setAdvanced] = useState(false);
-  const peerRef = useRef<HTMLInputElement>(null);
-  const advancedId = useId();
 
   if (!allowed) {
     return (
@@ -94,11 +93,11 @@ export function TokensAdmin({ me }: { me: Me }) {
   }
   const administered = data?.sites.filter((site) => administersCustomer(me, site.customer_id)) ?? [];
   return (
-    <div className={styles.page}>
-      <PageHeader
-        title={t("install.title")}
-        status={<InfoTip label={t("install.about")}>{t("install.meta")}</InfoTip>}
-      />
+    <div className={o.column}>
+      <div className={o.head}>
+        <PageHeader title={t("install.title")} />
+        <p className={o.lead}>{t("install.lead")}</p>
+      </div>
       {stale && updatedAt && (
         <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />
       )}
@@ -117,71 +116,363 @@ export function TokensAdmin({ me }: { me: Me }) {
             >
               {t("install.noSite.note")}
             </EmptyState>
-          ) : createdKey ? (
-            <NewInstallKey
-              installKey={createdKey}
-              editable={administersEverything(me)}
-              onDone={() => setCreatedKey(null)}
-            />
           ) : (
-            <CreateInstallKey
-              sites={administered}
-              onCreated={(key) => {
-                setCreatedKey(key);
-                refresh();
-              }}
-            />
+            <CommandCard me={me} sites={administered} onCreated={refresh} />
           )}
           <PendingHosts hosts={data?.pending_hosts ?? []} now={updatedAt ?? new Date()} onChange={refresh} />
           <InstallKeyTable keys={data?.keys} now={updatedAt ?? new Date()} onChange={refresh} />
-          <section className={styles.section} aria-labelledby={advancedId}>
-            <div className={styles.sectionHead}>
-              <h2 id={advancedId} className={styles.sectionTitle}>
-                {t("install.advanced")}
-              </h2>
-              <InfoTip label={t("install.about")}>{t("install.tokens.note")}</InfoTip>
-              <Button size="small" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
-                {advanced ? t("install.tokens.hide") : t("install.tokens.show")}
-              </Button>
-            </div>
-          </section>
-          {advanced && (
-            <>
-              {data && administered.length > 0 && (
-                <CreateToken
-                  me={me}
-                  sites={administered}
-                  peerRef={peerRef}
-                  onCreated={(token) => {
-                    setCreated(token);
-                    refresh();
-                  }}
-                />
-              )}
-              {created && (
-                <NewToken
-                  token={created}
-                  editable={administersEverything(me)}
-                  onDone={() => setCreated(null)}
-                  onAnother={() => {
-                    setCreated(null);
-                    peerRef.current?.focus();
-                  }}
-                />
-              )}
-              <TokenTable
-                tokens={data?.tokens}
-                more={data?.more ?? false}
-                now={updatedAt ?? new Date()}
-                onChange={refresh}
-              />
-            </>
-          )}
-          <DefaultInstallSource editable={administersEverything(me)} />
+          <AdvancedOptions
+            me={me}
+            sites={data ? administered : null}
+            tokens={data?.tokens}
+            more={data?.more ?? false}
+            now={updatedAt ?? new Date()}
+            onChange={refresh}
+          />
         </>
       )}
     </div>
   );
+}
+
+/** "Valid for 30 days · any number of servers · without approval": what a command allows, in one line. */
+function allowsWords(validity: string, key: Pick<InstallKey, "max_hosts" | "require_approval">): string {
+  return [
+    validity,
+    key.max_hosts === null ? t("install.card.anyNumber") : t("install.card.upTo", { count: key.max_hosts }),
+    key.require_approval ? t("install.card.approval") : t("install.card.noApproval"),
+  ].join(" · ");
+}
+
+/** Linux or Windows: which command the card shows. */
+function OsChoice({ value, onChange }: { value: Os; onChange: (os: Os) => void }) {
+  return (
+    <SegmentedControl
+      label={t("install.card.system")}
+      options={(["linux", "windows"] as const).map((os) => ({ value: os, label: OS_NAMES[os] }))}
+      value={value}
+      onChange={onChange}
+    />
+  );
+}
+
+/**
+ * The install command of a site, as the mockup's first card: the system and
+ * the site, the command with Copy, then what it allows. A command is created
+ * on demand, since its key is shown once; before that, the box says so and
+ * holds the button that creates it, and Change opens its validity, host limit
+ * and approval (ADR-0073).
+ */
+function CommandCard({ me, sites, onCreated }: { me: Me; sites: Site[]; onCreated: () => void }) {
+  const formId = useId();
+  const [os, setOs] = useState<Os>("linux");
+  const [siteId, setSiteId] = useState("");
+  const [ttl, setTtl] = useState(30 * DAY);
+  const [limit, setLimit] = useState("");
+  const [approval, setApproval] = useState(false);
+  const [editing, setEditing] = useState(false);
+  // Held in memory only, until Done or the page is left: the API never returns it again.
+  const [created, setCreated] = useState<CreatedInstallKey | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (created) {
+    return (
+      <CreatedCommand
+        installKey={created}
+        editable={administersEverything(me)}
+        os={os}
+        onOs={setOs}
+        onDone={() => setCreated(null)}
+      />
+    );
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const max = Number.parseInt(limit, 10);
+      setCreated(
+        await api.createInstallKey({
+          site_id: siteId || (sites[0]?.id ?? ""),
+          ttl_s: ttl,
+          ...(max > 0 ? { max_hosts: max } : {}),
+          require_approval: approval,
+        }),
+      );
+      setLimit("");
+      setEditing(false);
+      onCreated();
+    } catch (e) {
+      setError(t("install.key.createFailed", { error: describeError(e) }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const max = Number.parseInt(limit, 10);
+  const validity = t(VALIDITY.find(([seconds]) => seconds === ttl)?.[1] ?? "install.validity.30d");
+  return (
+    <form className={o.card} onSubmit={(e) => void submit(e)} aria-label={t("install.key.title")}>
+      <div className={o.row}>
+        <OsChoice value={os} onChange={setOs} />
+        <label className={o.inline}>
+          {t("install.key.site")}
+          <select className={fieldClass} value={siteId || sites[0]?.id} onChange={(e) => setSiteId(e.target.value)}>
+            {sites.map((site) => (
+              <option key={site.id} value={site.id}>
+                {placeLabel(site.customer_name, site.name, multiCustomer(me))}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className={o.command}>
+        <p className={cx(o.commandText, o.commandEmpty)}>{t("install.card.empty", { system: OS_NAMES[os] })}</p>
+        <Button variant="k" type="submit" className={o.commandButton} disabled={busy || sites.length === 0}>
+          {busy ? t("install.card.creating") : t("install.key.create")}
+        </Button>
+      </div>
+      <div className={o.row}>
+        <span className={o.muted}>
+          {allowsWords(t("install.card.validFor", { validity }), {
+            max_hosts: max > 0 ? max : null,
+            require_approval: approval,
+          })}
+        </span>
+        <Button size="small" aria-expanded={editing} aria-controls={`${formId}-options`} onClick={() => setEditing(!editing)}>
+          {t("install.card.change")}
+        </Button>
+      </div>
+      {editing && (
+        <div id={`${formId}-options`} className={o.options}>
+          <div className={o.grid}>
+            <label className={o.field}>
+              <span className={o.label}>{t("install.key.worksFor")}</span>
+              <select className={cx(fieldClass, o.input)} value={ttl} onChange={(e) => setTtl(Number(e.target.value))}>
+                {VALIDITY.map(([seconds, label]) => (
+                  <option key={seconds} value={seconds}>
+                    {t(label)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={o.field}>
+              <span className={o.label}>
+                {t("install.key.upTo")} <span className={o.count}>{t("install.key.upToNote")}</span>
+              </span>
+              <input
+                className={cx(fieldClass, o.input)}
+                type="number"
+                min={1}
+                max={100_000}
+                value={limit}
+                onChange={(e) => setLimit(e.target.value)}
+                placeholder={t("install.key.anyNumber")}
+              />
+            </label>
+          </div>
+          <Switch checked={approval} onChange={setApproval} label={t("install.key.approval")} />
+        </div>
+      )}
+      {error && (
+        <p className={o.error} role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** The command for `command`'s system, with Copy, or why there is none. */
+function CommandBox({ os, command }: { os: Os; command: Command }) {
+  const name = OS_NAMES[os];
+  if ("unavailable" in command) {
+    return <Banner tone="warn">{t("install.command.unavailable", { name, reason: command.unavailable })}</Banner>;
+  }
+  return (
+    <div className={o.command}>
+      <pre className={o.commandText} aria-label={`${name} (${t(`install.${os}.note`)})`}>
+        {command.text}
+      </pre>
+      <CopyButton
+        text={command.text}
+        name={t("install.command.copy", { name })}
+        className={cx(o.commandButton, o.quiet)}
+      />
+    </div>
+  );
+}
+
+/**
+ * A command just created, shown once in the same card: the system to show it
+ * for, the command, what it allows, and its options (the address agents
+ * reach, where they download from, a relay and what the host allows).
+ */
+function CreatedCommand({
+  installKey: created,
+  editable,
+  os,
+  onOs,
+  onDone,
+}: {
+  installKey: CreatedInstallKey;
+  editable: boolean;
+  os: Os;
+  onOs: (os: Os) => void;
+  onDone: () => void;
+}) {
+  const optionsId = useId();
+  const [key, address, setAddress] = useChosenAddress(created);
+  const agent = useAgentCommands(key);
+  // Open at once when agents would refuse the address, so the warning shows.
+  const [options, setOptions] = useState(!created.address.certified);
+  const until = formatWhen(new Date(key.expires_at), new Date());
+  return (
+    <section
+      className={o.card}
+      aria-label={t("install.newKey.title", { site: key.site_name, when: until })}
+      aria-live="polite"
+    >
+      <Banner tone="warn" role="alert">
+        <strong>{t("install.newKey.once")}</strong>{" "}
+        {key.max_hosts === null
+          ? key.require_approval
+            ? t("install.newKey.anyApproval")
+            : t("install.newKey.any")
+          : key.require_approval
+            ? t("install.newKey.upToApproval", { count: key.max_hosts })
+            : t("install.newKey.upTo", { count: key.max_hosts })}
+      </Banner>
+      <div className={o.row}>
+        <OsChoice value={os} onChange={onOs} />
+        <span className={o.inline}>
+          {t("install.key.site")} <span className={o.strong}>{key.site_name}</span>
+        </span>
+      </div>
+      {agent.shared ? <Banner tone="warn">{agent.shared}</Banner> : <CommandBox os={os} command={agent.commands[os]} />}
+      <div className={o.row}>
+        <span className={o.muted}>{allowsWords(t("install.card.validUntil", { when: until }), key)}</span>
+        <div className={o.actions}>
+          <Button size="small" aria-expanded={options} aria-controls={optionsId} onClick={() => setOptions(!options)}>
+            {t("install.card.options")}
+          </Button>
+          <Button size="small" onClick={onDone}>
+            {t("install.done")}
+          </Button>
+        </div>
+      </div>
+      {options && (
+        <div id={optionsId} className={o.options} role="group" aria-label={t("install.card.options")}>
+          <ServerAddress value={address} editable={editable} onChange={setAddress} />
+          <AgentOptions agent={agent} os={os} central={key.install.central} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The quiet box at the end: single-use tokens and the server-wide default
+ * source, closed until asked; its line says what it holds.
+ */
+function AdvancedOptions({
+  me,
+  sites,
+  tokens,
+  more,
+  now,
+  onChange,
+}: {
+  me: Me;
+  sites: Site[] | null;
+  tokens: EnrollmentToken[] | undefined;
+  more: boolean;
+  now: Date;
+  onChange: () => void;
+}) {
+  const titleId = useId();
+  const bodyId = useId();
+  const [open, setOpen] = useState(false);
+  // Held in memory only, until dismissed or the page is left: the API never returns them again.
+  const [created, setCreated] = useState<CreatedToken | null>(null);
+  const peerRef = useRef<HTMLInputElement>(null);
+  const [install, setInstall, installError] = useAgentInstall();
+  const source = install
+    ? install.source === "central" && install.central
+      ? t("install.advancedSource.central", { version: install.central.version })
+      : sourceWord(install.source)
+    : null;
+  return (
+    <section className={cx(o.card, o.dashed)} aria-labelledby={titleId}>
+      <div className={o.row}>
+        <div>
+          <h2 id={titleId} className={o.cardTitle}>
+            {t("install.advanced")}
+          </h2>
+          <p className={o.muted}>
+            {source ? t("install.advancedNote", { source }) : t("install.advancedNoteShort")}
+          </p>
+        </div>
+        <Button size="small" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
+          {open ? t("install.advancedHide") : t("install.advancedShow")}
+        </Button>
+      </div>
+      {open && (
+        <div id={bodyId} className={o.options}>
+          <p className={o.muted}>{t("install.tokens.note")}</p>
+          {sites && sites.length > 0 && (
+            <CreateToken
+              me={me}
+              sites={sites}
+              peerRef={peerRef}
+              onCreated={(token) => {
+                setCreated(token);
+                onChange();
+              }}
+            />
+          )}
+          {created && (
+            <NewToken
+              token={created}
+              editable={administersEverything(me)}
+              onDone={() => setCreated(null)}
+              onAnother={() => {
+                setCreated(null);
+                peerRef.current?.focus();
+              }}
+            />
+          )}
+          <TokenTable tokens={tokens} more={more} now={now} onChange={onChange} />
+          <DefaultInstallSource
+            editable={administersEverything(me)}
+            current={install}
+            loadError={installError}
+            onSaved={setInstall}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The server-wide install settings, read once; `null` while loading. */
+function useAgentInstall() {
+  const [install, setInstall] = useState<AgentInstall | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .agentInstall(controller.signal)
+      .then(setInstall)
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) setError(t("install.source.loadFailed", { error: describeError(e) }));
+      });
+    return () => controller.abort();
+  }, []);
+  return [install, setInstall, error] as const;
 }
 
 function CreateToken({
@@ -227,11 +518,11 @@ function CreateToken({
   }
 
   return (
-    <form className={styles.panel} onSubmit={submit} aria-labelledby={titleId}>
-      <h2 id={titleId} className={styles.sectionTitle}>
+    <form className={o.subsection} onSubmit={submit} aria-labelledby={titleId}>
+      <h3 id={titleId} className={o.cardTitle}>
         {t("install.token.new")}
-      </h2>
-      <div className={styles.formGrid}>
+      </h3>
+      <div className={o.grid}>
         <fieldset className={styles.fieldset}>
           <legend className={styles.legend}>{t("install.token.role")}</legend>
           <SegmentedControl
@@ -241,11 +532,11 @@ function CreateToken({
             onChange={setRole}
           />
         </fieldset>
-        <label className={styles.field}>
-          {t("install.token.name")}
+        <label className={o.field}>
+          <span className={o.label}>{t("install.token.name")}</span>
           <input
             ref={peerRef}
-            className={fieldClass}
+            className={cx(fieldClass, o.input)}
             value={peerId}
             onChange={(e) => setPeerId(e.target.value)}
             placeholder={t("install.token.namePlaceholder")}
@@ -256,9 +547,9 @@ function CreateToken({
             autoCapitalize="none"
           />
         </label>
-        <label className={styles.field}>
-          {t("install.token.site")}
-          <select className={fieldClass} value={siteId || sites[0]?.id} onChange={(e) => setSiteId(e.target.value)}>
+        <label className={o.field}>
+          <span className={o.label}>{t("install.token.site")}</span>
+          <select className={cx(fieldClass, o.input)} value={siteId || sites[0]?.id} onChange={(e) => setSiteId(e.target.value)}>
             {sites.map((site) => (
               <option key={site.id} value={site.id}>
                 {placeLabel(site.customer_name, site.name, multiCustomer(me))}
@@ -266,9 +557,9 @@ function CreateToken({
             ))}
           </select>
         </label>
-        <label className={styles.field}>
-          {t("install.token.expiresIn")}
-          <select className={fieldClass} value={ttl} onChange={(e) => setTtl(Number(e.target.value))}>
+        <label className={o.field}>
+          <span className={o.label}>{t("install.token.expiresIn")}</span>
+          <select className={cx(fieldClass, o.input)} value={ttl} onChange={(e) => setTtl(Number(e.target.value))}>
             {TTLS.map(([seconds, label]) => (
               <option key={seconds} value={seconds}>
                 {t(label)}
@@ -277,12 +568,12 @@ function CreateToken({
           </select>
         </label>
       </div>
-      <label className={styles.field}>
-        <span>
-          {t("install.token.addresses")} <span className={styles.fieldNote}>{t("install.token.addressesNote")}</span>
+      <label className={o.field}>
+        <span className={o.label}>
+          {t("install.token.addresses")} <span className={o.count}>{t("install.token.addressesNote")}</span>
         </span>
         <input
-          className={fieldClass}
+          className={cx(fieldClass, o.input)}
           value={role === "relay" ? names : ""}
           onChange={(e) => setNames(e.target.value)}
           placeholder="relay1.paris.example 10.0.0.5"
@@ -292,13 +583,13 @@ function CreateToken({
           autoCapitalize="none"
         />
       </label>
-      <div className={styles.formFoot}>
+      <div className={o.actions}>
         <Button variant="k" type="submit" disabled={busy || sites.length === 0}>
           {t("install.token.create")}
         </Button>
       </div>
       {error && (
-        <p className={styles.formError} role="alert">
+        <p className={o.error} role="alert">
           {error}
         </p>
       )}
@@ -657,11 +948,11 @@ function SourceChoice({
 }
 
 /**
- * Ready-to-paste install commands for an agent token or install key
- * (ADR-0052, ADR-0073), from a chosen source (ADR-0054), through `initialRelay` if given.
+ * The choices that shape an agent's commands (ADR-0052, ADR-0073), from a
+ * chosen source (ADR-0054), through `initialRelay` if given, and the Linux
+ * and Windows commands they give.
  */
-function InstallCommands({ token, relay: initialRelay = "" }: { token: InstallTarget; relay?: string }) {
-  const titleId = useId();
+function useAgentCommands(token: InstallTarget, initialRelay = "") {
   const [source, setSource] = useState<InstallSource>(token.install.source);
   const [relay, setRelay] = useState(initialRelay);
   // Ticked by default (ADR-0175): the server's page can then turn AI
@@ -684,57 +975,70 @@ function InstallCommands({ token, relay: initialRelay = "" }: { token: InstallTa
   const valid = relay.trim() === "" || isServerAddress(relay);
   const through = valid ? relay : "";
   const origin = pageOrigin();
-  const commands: { name: string; note: string; command: Command }[] = [
-    {
-      name: "Linux",
-      note: t("install.linux.note"),
-      command: linuxInstallCommand(
-        token,
-        source,
-        origin,
-        through,
-        aiFromWeb,
-        scripts,
-        majorFromWeb,
-        remoteTerminal,
-        softwareFromWeb,
-        remoteFiles,
-      ),
-    },
-    {
-      name: "Windows",
-      note: t("install.windows.note"),
-      command: windowsInstallCommand(
-        token,
-        source,
-        origin,
-        through,
-        aiFromWeb,
-        scripts,
-        remoteTerminal,
-        softwareFromWeb,
-        remoteDesktop,
-        remoteFiles,
-      ),
-    },
-  ];
+  const commands: Record<Os, Command> = {
+    linux: linuxInstallCommand(
+      token,
+      source,
+      origin,
+      through,
+      aiFromWeb,
+      scripts,
+      majorFromWeb,
+      remoteTerminal,
+      softwareFromWeb,
+      remoteFiles,
+    ),
+    windows: windowsInstallCommand(
+      token,
+      source,
+      origin,
+      through,
+      aiFromWeb,
+      scripts,
+      remoteTerminal,
+      softwareFromWeb,
+      remoteDesktop,
+      remoteFiles,
+    ),
+  };
   // One note when both commands are missing for the same reason.
-  const reasons = commands.flatMap(({ command }) => ("unavailable" in command ? [command.unavailable] : []));
-  const shared = reasons.length === 2 && reasons[0] === reasons[1] ? reasons[0] : null;
-  const central = token.install.central;
+  const reasons = Object.values(commands).flatMap((command) => ("unavailable" in command ? [command.unavailable] : []));
+  const shared = reasons.length === 2 && reasons[0] === reasons[1] ? reasons[0]! : null;
+  const switches = [
+    { os: null, checked: aiFromWeb, onChange: setAiFromWeb, label: "agent.aiFromWeb", note: "agent.aiFromWebNote" },
+    { os: null, checked: scripts, onChange: setScripts, label: "agent.scripts", note: "agent.scriptsNote" },
+    { os: "linux", checked: majorFromWeb, onChange: setMajorFromWeb, label: "agent.majorFromWeb", note: "agent.majorFromWebNote" },
+    { os: null, checked: remoteTerminal, onChange: setRemoteTerminal, label: "agent.remoteTerminal", note: "agent.remoteTerminalNote" },
+    { os: null, checked: remoteFiles, onChange: setRemoteFiles, label: "agent.remoteFiles", note: "agent.remoteFilesNote" },
+    { os: "windows", checked: remoteDesktop, onChange: setRemoteDesktop, label: "agent.remoteDesktop", note: "agent.remoteDesktopNote" },
+    { os: null, checked: softwareFromWeb, onChange: setSoftwareFromWeb, label: "agent.softwareFromWeb", note: "agent.softwareFromWebNote" },
+  ] as const;
+  return { source, setSource, relay, setRelay, valid, switches, commands, shared };
+}
+
+type AgentCommands = ReturnType<typeof useAgentCommands>;
+
+/**
+ * Where agents download from, a relay, and what the host allows; with `os`,
+ * only the switches that apply to that system.
+ */
+function AgentOptions({
+  agent,
+  os,
+  central,
+}: {
+  agent: AgentCommands;
+  os?: Os;
+  central: InstallTarget["install"]["central"];
+}) {
   return (
-    <div className={styles.stack} role="group" aria-labelledby={titleId}>
-      <h3 id={titleId} className={styles.sectionTitle}>
-        {t("install.agent.title")}
-      </h3>
+    <>
       <fieldset className={styles.fieldset}>
         <legend className={styles.legend}>{t("install.downloadFrom")}</legend>
-        <SourceChoice label={t("install.downloadFrom")} value={source} onChange={setSource} />
+        <SourceChoice label={t("install.downloadFrom")} value={agent.source} onChange={agent.setSource} />
       </fieldset>
-      {source === "central" && central && !shared && (
-        <p className={styles.fieldNote}>
-          {t("install.agent.central", { version: central.version })}
-        </p>
+      {agent.source === "central" && central && !agent.shared && (
+        <p className={styles.fieldNote}>{t("install.agent.central", { version: central.version })}</p>
       )}
       <label className={styles.field}>
         <span>
@@ -742,63 +1046,61 @@ function InstallCommands({ token, relay: initialRelay = "" }: { token: InstallTa
         </span>
         <input
           className={fieldClass}
-          value={relay}
-          onChange={(e) => setRelay(e.target.value)}
+          value={agent.relay}
+          onChange={(e) => agent.setRelay(e.target.value)}
           placeholder="relay1.paris.example:7443"
-          aria-invalid={!valid}
+          aria-invalid={!agent.valid}
           spellCheck={false}
           autoCapitalize="none"
         />
       </label>
-      {!valid && (
+      {!agent.valid && (
         <p className={styles.formError} role="alert">
           {t("install.agent.relayInvalid")}
         </p>
       )}
-      <Switch checked={aiFromWeb} onChange={setAiFromWeb} label={t("install.agent.aiFromWeb")} note={t("install.agent.aiFromWebNote")} />
-      <Switch checked={scripts} onChange={setScripts} label={t("install.agent.scripts")} note={t("install.agent.scriptsNote")} />
-      <Switch
-        checked={majorFromWeb}
-        onChange={setMajorFromWeb}
-        label={t("install.agent.majorFromWeb")}
-        note={t("install.agent.majorFromWebNote")}
-      />
-      <Switch
-        checked={remoteTerminal}
-        onChange={setRemoteTerminal}
-        label={t("install.agent.remoteTerminal")}
-        note={t("install.agent.remoteTerminalNote")}
-      />
-      <Switch
-        checked={remoteFiles}
-        onChange={setRemoteFiles}
-        label={t("install.agent.remoteFiles")}
-        note={t("install.agent.remoteFilesNote")}
-      />
-      <Switch
-        checked={remoteDesktop}
-        onChange={setRemoteDesktop}
-        label={t("install.agent.remoteDesktop")}
-        note={t("install.agent.remoteDesktopNote")}
-      />
-      <Switch
-        checked={softwareFromWeb}
-        onChange={setSoftwareFromWeb}
-        label={t("install.agent.softwareFromWeb")}
-        note={t("install.agent.softwareFromWebNote")}
-      />
-      {shared ? (
-        <Banner tone="warn">{shared}</Banner>
+      {agent.switches
+        .filter((s) => !os || s.os === null || s.os === os)
+        .map((s) => (
+          <Switch
+            key={s.label}
+            checked={s.checked}
+            onChange={s.onChange}
+            label={t(`install.${s.label}`)}
+            note={t(`install.${s.note}`)}
+          />
+        ))}
+    </>
+  );
+}
+
+/**
+ * Ready-to-paste install commands for an agent token or install key, both
+ * systems one under the other, through `initialRelay` if given.
+ */
+function InstallCommands({ token, relay: initialRelay = "" }: { token: InstallTarget; relay?: string }) {
+  const titleId = useId();
+  const agent = useAgentCommands(token, initialRelay);
+  return (
+    <div className={styles.stack} role="group" aria-labelledby={titleId}>
+      <h3 id={titleId} className={styles.sectionTitle}>
+        {t("install.agent.title")}
+      </h3>
+      <AgentOptions agent={agent} central={token.install.central} />
+      {agent.shared ? (
+        <Banner tone="warn">{agent.shared}</Banner>
       ) : (
-        commands.map(({ name, note, command }) =>
-          "text" in command ? (
-            <InstallCommand key={name} name={name} note={note} text={command.text} />
+        (["linux", "windows"] as const).map((os) => {
+          const command = agent.commands[os];
+          const name = OS_NAMES[os];
+          return "text" in command ? (
+            <InstallCommand key={os} name={name} note={t(`install.${os}.note`)} text={command.text} />
           ) : (
-            <Banner key={name} tone="warn">
+            <Banner key={os} tone="warn">
               {t("install.command.unavailable", { name, reason: command.unavailable })}
             </Banner>
-          ),
-        )
+          );
+        })
       )}
     </div>
   );
@@ -840,31 +1142,31 @@ function RelayInstallCommand({ target }: { target: InstallTarget }) {
 }
 
 /** The server-wide default source (ADR-0054); global administrators change it. */
-function DefaultInstallSource({ editable }: { editable: boolean }) {
+function DefaultInstallSource({
+  editable,
+  current,
+  loadError,
+  onSaved,
+}: {
+  editable: boolean;
+  current: AgentInstall | null;
+  loadError: string | null;
+  onSaved: (install: AgentInstall) => void;
+}) {
   const titleId = useId();
-  const [current, setCurrent] = useState<AgentInstall | null>(null);
-  const [source, setSource] = useState<InstallSource>("github");
-  const [customUrl, setCustomUrl] = useState("");
+  const [source, setSource] = useState<InstallSource>(current?.source ?? "github");
+  const [customUrl, setCustomUrl] = useState(current?.custom_url ?? "");
+  const [shown, setShown] = useState(current);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  function show(install: AgentInstall) {
-    setCurrent(install);
-    setSource(install.source);
-    setCustomUrl(install.custom_url ?? "");
+  // The settings once read, or as saved: the form starts from them.
+  if (current !== shown) {
+    setShown(current);
+    setSource(current?.source ?? "github");
+    setCustomUrl(current?.custom_url ?? "");
   }
-
-  useEffect(() => {
-    const controller = new AbortController();
-    api
-      .agentInstall(controller.signal)
-      .then(show)
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) setError(t("install.source.loadFailed", { error: describeError(e) }));
-      });
-    return () => controller.abort();
-  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -872,7 +1174,7 @@ function DefaultInstallSource({ editable }: { editable: boolean }) {
     setError(null);
     setSaved(false);
     try {
-      show(await api.setAgentInstall({ source, custom_url: customUrl.trim() || null }));
+      onSaved(await api.setAgentInstall({ source, custom_url: customUrl.trim() || null }));
       setSaved(true);
     } catch (e) {
       setError(t("install.source.saveFailed", { error: describeError(e) }));
@@ -883,15 +1185,14 @@ function DefaultInstallSource({ editable }: { editable: boolean }) {
 
   const url = customUrl.trim();
   const urlValid = url === "" || isSafeUrl(url);
+  const shownError = error ?? loadError;
   return (
-    <form className={styles.section} onSubmit={submit} aria-labelledby={titleId}>
-      <div className={styles.sectionHead}>
-        <h2 id={titleId} className={styles.sectionTitle}>
-          {t("install.source.title")}
-        </h2>
-      </div>
-      {!editable && <p className={styles.sectionNote}>{t("install.source.readOnly")}</p>}
-      <div className={styles.sectionBody}>
+    <form className={o.subsection} onSubmit={submit} aria-labelledby={titleId}>
+      <h3 id={titleId} className={o.cardTitle}>
+        {t("install.source.title")}
+      </h3>
+      {!editable && <p className={o.muted}>{t("install.source.readOnly")}</p>}
+      <div className={o.stack}>
         {current && (
           <>
             <fieldset className={styles.fieldset} disabled={!editable || current.source_from_config}>
@@ -943,9 +1244,9 @@ function DefaultInstallSource({ editable }: { editable: boolean }) {
             )}
           </>
         )}
-        {error && (
+        {shownError && (
           <p className={styles.formError} role="alert">
-            {error}
+            {shownError}
           </p>
         )}
       </div>
@@ -1002,16 +1303,16 @@ function TokenTable({
   ];
 
   return (
-    <section className={styles.section} aria-labelledby={titleId}>
-      <div className={styles.sectionHead}>
-        <h2 id={titleId} className={styles.sectionTitle}>
-          {t("install.tokens.title")}
-        </h2>
-        <span className={styles.dim}>{t("install.tokens.pending", { count: pending })}</span>
-        <Switch rowClassName={styles.check} checked={hideDone} onChange={setHideDone} label={t("install.tokens.hideDone")} />
+    <section className={o.subsection} aria-labelledby={titleId}>
+      <div className={o.row}>
+        <h3 className={o.cardTitle}>
+          <span id={titleId}>{t("install.tokens.title")}</span>{" "}
+          <span className={o.count}>{t("install.tokens.pending", { count: pending })}</span>
+        </h3>
+        <Switch checked={hideDone} onChange={setHideDone} label={t("install.tokens.hideDone")} />
       </div>
       {tokens && rows.length === 0 ? (
-        <p className={styles.sectionNote}>{tokens.length === 0 ? t("install.tokens.none") : t("install.tokens.nonePending")}</p>
+        <p className={o.note}>{tokens.length === 0 ? t("install.tokens.none") : t("install.tokens.nonePending")}</p>
       ) : (
         <DataTable
           bare
@@ -1042,7 +1343,7 @@ function TokenTable({
           }
         />
       )}
-      {more && <p className={styles.sectionNote}>{t("install.tokens.newest", { count: tokens?.length ?? 0 })}</p>}
+      {more && <p className={o.note}>{t("install.tokens.newest", { count: tokens?.length ?? 0 })}</p>}
     </section>
   );
 }

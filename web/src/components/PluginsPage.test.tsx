@@ -86,33 +86,43 @@ describe("PluginsPage", () => {
     expect(screen.getByText("Plugins need a global administrator")).toBeInTheDocument();
   });
 
-  it("says only that no plugin is installed, the upload box being just above", async () => {
+  it("offers to drop a file when no plugin is installed", async () => {
     stubFetch(routes([]));
     renderPage();
-    expect(await screen.findByText("No plugin installed")).toBeInTheDocument();
-    expect(screen.queryByText(/Upload a .mfplugin file above/)).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No plugin installed" })).toBeInTheDocument();
+    expect(screen.getByText(/You will see what it asks for before anything is installed/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose a file" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Installed plugins" })).not.toBeInTheDocument();
+    // MonitorFlow's own publisher is always there, built in.
+    const publishers = screen.getByRole("list", { name: "Trusted publishers" });
+    expect(within(publishers).getByText("MonitorFlow")).toBeInTheDocument();
+    expect(within(publishers).getByText("Built in")).toBeInTheDocument();
   });
 
   it("lists installed plugins with what they ask for and where they run", async () => {
     stubFetch(routes([plugin()]));
     renderPage();
-    const table = await screen.findByRole("table", { name: "Installed plugins" });
-    expect(within(table).getByText(/signed by Acme IT/)).toBeInTheDocument();
-    expect(within(table).getByText("Connects to the address in its Server setting")).toBeInTheDocument();
-    expect(within(table).getByText("Everywhere")).toBeInTheDocument();
-    expect(within(table).getByText("2 channel(s)")).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Installed plugins" });
+    expect(within(list).getByText(/signed by Acme IT/)).toBeInTheDocument();
+    expect(within(list).getByText("Asks for: Connects to the address in its Server setting")).toBeInTheDocument();
+    expect(within(list).getByText("Used where: Everywhere")).toBeInTheDocument();
+    expect(within(list).getByText("2 channel(s)")).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Remove ntfy" })).toBeInTheDocument();
+    // Another file still drops under the list.
+    expect(screen.getByText(/Drop another plugin file here/)).toBeInTheDocument();
   });
 
   it("speaks French, what plugins ask for staying as the server says it", async () => {
     setActiveLocale("fr");
     stubFetch(routes([plugin()]));
     renderPage();
-    const table = await screen.findByRole("table", { name: "Plugins installés" });
-    expect(within(table).getByText(/Canal de notification · signé par Acme IT/)).toBeInTheDocument();
-    expect(within(table).getByText("Connects to the address in its Server setting")).toBeInTheDocument();
-    expect(within(table).getByText("Partout")).toBeInTheDocument();
-    expect(within(table).getByText("2 canaux")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Éditeurs" })).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Plugins installés" });
+    expect(within(list).getByText(/Canal de notification · signé par Acme IT/)).toBeInTheDocument();
+    expect(within(list).getByText(/^Demande\s: Connects to the address in its Server setting$/)).toBeInTheDocument();
+    expect(within(list).getByText(/^Utilisable sur\s: Partout$/)).toBeInTheDocument();
+    expect(within(list).getByText("2 canaux")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Éditeurs approuvés" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Approuver un éditeur" })).toBeInTheDocument();
   });
 
   it("shows what a file asks for before installing it, then asks where to use it", async () => {
@@ -124,6 +134,7 @@ describe("PluginsPage", () => {
     await user.upload(await screen.findByLabelText(/Plugin file/), file);
     const asks = await screen.findByRole("list", { name: "What it asks for" });
     expect(within(asks).getByText("Connects to the address in its Address setting")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Web address 1.0.0" })).toBeInTheDocument();
     expect(screen.getByText(/Signed by Acme IT, key fedcba9876543210/)).toBeInTheDocument();
     // Installed: the list now has it.
     stubFetch(
@@ -172,22 +183,41 @@ describe("PluginsPage", () => {
     expect(screen.getByRole("button", { name: "Update to 1.1.0" })).toBeInTheDocument();
   });
 
-  it("trusts a publisher's key", async () => {
+  it("trusts a publisher's key on a page of its own, then lists it", async () => {
     const user = userEvent.setup();
+    const acme = { id: "k1", name: "Acme IT", public_key: "AAAA", fingerprint: "00ff", plugins: [], created_at: "" };
+    stubFetch(routes([]));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "+ Trust a publisher" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Trust a publisher" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "No plugin installed" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Name"), "Acme IT");
+    await user.type(screen.getByLabelText("Public key"), "MCowBQYDK2VwAyEA");
     const fetchMock = stubFetch(
       routes([], {
-        "POST /api/plugins/publishers": {
-          status: 201,
-          body: { id: "k1", name: "Acme IT", public_key: "AAAA", fingerprint: "00", plugins: [], created_at: "" },
-        },
+        "POST /api/plugins/publishers": { status: 201, body: acme },
+        "GET /api/plugins/publishers": { status: 200, body: { publishers: [acme], official: [] } },
       }),
     );
-    renderPage();
-    await user.type(await screen.findByLabelText("Name"), "Acme IT");
-    await user.type(screen.getByLabelText("Public key"), "MCowBQYDK2VwAyEA");
-    await user.click(screen.getByRole("button", { name: "Trust this publisher" }));
+    await user.click(screen.getByRole("button", { name: "Trust" }));
     const call = fetchMock.mock.calls.find(([url, init]) => url === "/api/plugins/publishers" && init?.method === "POST");
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ name: "Acme IT", public_key: "MCowBQYDK2VwAyEA" });
+    // Back on the page, the publisher is listed with its key.
+    const publishers = await screen.findByRole("list", { name: "Trusted publishers" });
+    expect(await within(publishers).findByText("Acme IT")).toBeInTheDocument();
+    expect(within(publishers).getByText("00ff")).toBeInTheDocument();
+  });
+
+  it("leaves the publisher form with Cancel or the link back", async () => {
+    const user = userEvent.setup();
+    stubFetch(routes([]));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "+ Trust a publisher" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("heading", { name: "No plugin installed" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "+ Trust a publisher" }));
+    await user.click(screen.getByRole("button", { name: "← Plugins" }));
+    expect(await screen.findByRole("heading", { name: "Plugins" })).toBeInTheDocument();
   });
 });
 

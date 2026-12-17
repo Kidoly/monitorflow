@@ -6,7 +6,7 @@ import { t } from "@/i18n";
 import { MAX_PORTS, PORT_PRESETS, type PortPreset, parsePorts, presetOf, serviceName } from "@/lib/discovery";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
-import admin from "./AdminPages.module.css";
+import o from "./Onboarding.module.css";
 import styles from "./ScanPorts.module.css";
 
 const PRESETS = [...(Object.keys(PORT_PRESETS) as PortPreset[]), "custom"] as const;
@@ -64,9 +64,12 @@ export function ScanPorts({
   }
 
   return (
-    <div className={admin.field}>
-      <span id="scan-ports">{t("discovery.form.ports")}</span>
+    <div className={o.field}>
+      <span id="scan-ports" className={o.label}>
+        {t("discovery.form.ports")}
+      </span>
       <SegmentedControl
+        className={o.pillGroup}
         label={t("discovery.ports.presets")}
         value={preset}
         onChange={(value) => {
@@ -118,11 +121,11 @@ export function ScanPorts({
         />
       </div>
       {problem ? (
-        <span role="alert" className={admin.formError}>
+        <span role="alert" className={o.error}>
           {problem}
         </span>
       ) : (
-        <span className={admin.fieldNote}>{t("discovery.form.portsHint", { max: MAX_PORTS })}</span>
+        <span className={o.hint}>{t("discovery.form.portsHint", { max: MAX_PORTS })}</span>
       )}
     </div>
   );

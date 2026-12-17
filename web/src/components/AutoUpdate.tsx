@@ -86,25 +86,38 @@ function AutoUpdate() {
   const agentListId = useId();
   const relayListId = useId();
 
+  const [explained, setExplained] = useState(false);
+  const explainId = useId();
+
   const header = (
-    <PageHeader
-      title={t("autoUpdate.title")}
-      meta={updatedAt !== null || error !== null ? <RefreshLine updatedAt={updatedAt} stale={stale} /> : undefined}
-      actions={data && <AutomaticState settings={data.settings} busy={busy} onPause={pause} />}
-      sub={
-        <div className={local.intro}>
-          {t("autoUpdate.intro")}{" "}
-          <details>
-            <summary>{t("autoUpdate.howItWorks")}</summary>
-            <p>{t("autoUpdate.explainMore")}</p>
-          </details>
-        </div>
-      }
-    />
+    <>
+      <PageHeader
+        title={t("autoUpdate.title")}
+        meta={updatedAt !== null || error !== null ? <RefreshLine updatedAt={updatedAt} stale={stale} /> : undefined}
+        actions={
+          <div className={local.headActions}>
+            {data && <AutomaticState settings={data.settings} busy={busy} onPause={pause} />}
+            <Button
+              size="small"
+              className={local.quiet}
+              aria-expanded={explained}
+              aria-controls={explainId}
+              onClick={() => setExplained((open) => !open)}
+            >
+              {t("autoUpdate.howItWorks")}
+            </Button>
+          </div>
+        }
+        sub={<p className={local.intro}>{t("autoUpdate.intro")}</p>}
+      />
+      <p id={explainId} className={local.explain} hidden={!explained}>
+        {t("autoUpdate.explainMore")}
+      </p>
+    </>
   );
   if (error instanceof ApiError && error.status === 403) {
     return (
-      <div className={styles.page}>
+      <div className={local.page}>
         {header}
         <NoPermission title={t("autoUpdate.role.title")} />
       </div>
@@ -112,7 +125,7 @@ function AutoUpdate() {
   }
   if (!data || !updatedAt) {
     return (
-      <div className={styles.page}>
+      <div className={local.page}>
         {header}
         {error ? <ErrorState what={t("autoUpdate.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
       </div>
@@ -134,7 +147,7 @@ function AutoUpdate() {
     onToggle: (relays, state) => (relays ? relayList : agentList).toggle(state),
   };
   return (
-    <div className={styles.page}>
+    <div className={local.page}>
       {header}
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
       {actionError && <Banner tone="bad">{actionError}</Banner>}
@@ -297,7 +310,7 @@ function Peers({
         {
           key: "version",
           header: t("autoUpdate.column.version"),
-          cell: (p) => p.version ?? <span className={styles.dim}>{t("autoUpdate.list.noVersion")}</span>,
+          cell: (p) => p.version ?? <span className={local.dim}>{t("autoUpdate.list.noVersion")}</span>,
         },
         {
           key: "details",
@@ -325,6 +338,7 @@ function PeerList<P extends { id: string; name: string; site_name: string; custo
   fetcher,
   columns,
   action,
+  nested,
 }: {
   id: string;
   relays: boolean;
@@ -332,6 +346,8 @@ function PeerList<P extends { id: string; name: string; site_name: string; custo
   fetcher: (signal: AbortSignal) => Promise<{ peers: P[]; total: number }>;
   columns: (now: Date) => Column<P>[];
   action?: ReactNode;
+  /** Inside the card of the versions in use, without a card of its own. */
+  nested?: boolean;
 }) {
   const { data, error, updatedAt, refresh } = usePolledData(fetcher);
   const multiCustomer = useMultiCustomer();
@@ -359,7 +375,7 @@ function PeerList<P extends { id: string; name: string; site_name: string; custo
         header: t("autoUpdate.column.site"),
         cell: (p) => (
           <>
-            {p.site_name} {multiCustomer && <span className={styles.dim}>· {p.customer_name}</span>}
+            {p.site_name} {multiCustomer && <span className={local.dim}>· {p.customer_name}</span>}
           </>
         ),
       },
@@ -369,7 +385,7 @@ function PeerList<P extends { id: string; name: string; site_name: string; custo
       <>
         <DataTable bare label={label} columns={all} rows={data.peers} rowKey={(p) => p.id} />
         {data.total > data.peers.length && (
-          <p className={styles.sectionNote}>
+          <p className={local.sectionNote}>
             {t("autoUpdate.list.more", { shown: data.peers.length, total: data.total })}
           </p>
         )}
@@ -377,12 +393,12 @@ function PeerList<P extends { id: string; name: string; site_name: string; custo
     );
   }
   return (
-    <div id={id} role="region" aria-label={label}>
-      <div className={styles.sectionHead}>
-        <h3 className={styles.sectionTitle}>{label}</h3>
+    <div id={id} role="region" aria-label={label} className={nested ? local.nested : local.card}>
+      <div className={local.cardHead}>
+        <h3>{label}</h3>
         {action}
       </div>
-      {body}
+      <div className={local.stack}>{body}</div>
     </div>
   );
 }
@@ -394,7 +410,7 @@ function PeerDetails({ peer, now }: { peer: AutoUpdatePeer; now: Date }) {
         {/* The peer's own words (ADR-0136). */}
         {peer.error ?? t("autoUpdate.list.noError")}
         {peer.finished_at && (
-          <span className={styles.dim}>
+          <span className={local.dim}>
             {" · "}
             <RelativeTime value={peer.finished_at} now={now} />
           </span>
@@ -420,10 +436,8 @@ function VersionsInUse({
   const relaysId = useId();
   if (status.agents.versions.length + status.relays.versions.length === 0) return null;
   return (
-    <section className={styles.section} aria-label={t("autoUpdate.versions.title")}>
-      <div className={styles.sectionHead}>
-        <h2 className={styles.sectionTitle}>{t("autoUpdate.versions.title")}</h2>
-      </div>
+    <section className={local.card} aria-label={t("autoUpdate.versions.title")}>
+      <h2 className={local.cardTitle}>{t("autoUpdate.versions.title")}</h2>
       {(
         [
           [false, status.agents, agents, agentsId],
@@ -448,7 +462,7 @@ function VersionsInUse({
 
 /** "0.9.1", or "Not reported" for those that reported no version. */
 function versionText(version: string | null) {
-  return version ?? <span className={styles.dim}>{t("autoUpdate.list.noVersion")}</span>;
+  return version ?? <span className={local.dim}>{t("autoUpdate.list.noVersion")}</span>;
 }
 
 /** The versions agents or relays run, each opening the list of who runs it. */
@@ -500,10 +514,12 @@ function Versions({
   ];
   return (
     <>
-      <div className={styles.sectionHead}>
-        <h3 className={styles.sectionTitle}>{label}</h3>
+      <div className={local.cardHead}>
+        <h3>{label}</h3>
       </div>
-      <DataTable bare label={label} columns={columns} rows={versions} rowKey={(v) => v.version ?? NO_VERSION} />
+      <div className={local.stack}>
+        <DataTable bare label={label} columns={columns} rows={versions} rowKey={(v) => v.version ?? NO_VERSION} />
+      </div>
     </>
   );
 }
@@ -523,6 +539,7 @@ function VersionPeers({ id, relays, version }: { id: string; relays: boolean; ve
         : t("autoUpdate.versions.agentsOn", { version });
   return (
     <PeerList<AutoUpdateVersionPeer>
+      nested
       id={id}
       relays={relays}
       label={label}

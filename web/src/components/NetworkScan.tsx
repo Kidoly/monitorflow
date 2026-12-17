@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 
@@ -9,8 +10,8 @@ import { active, checksWords, failureText, probeWords, sections } from "@/lib/di
 import { DISCOVERY_PATH, TOKENS_PATH, discoveryEditHref, serverHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
 import { usePolledData } from "@/lib/usePolledData";
-import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
+import { cx } from "@/components/ui/cx";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Page } from "@/components/ui/Page";
@@ -19,6 +20,7 @@ import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Label } from "@/components/ui/StatusLabel";
 
 import styles from "./AdminPages.module.css";
+import o from "./Onboarding.module.css";
 import { useScannableSites } from "./NetworkScanForm";
 import { LoadState } from "./LoadState";
 
@@ -246,32 +248,33 @@ export function NetworkScanView() {
     );
 
   return (
-    <Page>
-      <Breadcrumb parents={[{ label: t("discovery.title"), href: scopedHref(DISCOVERY_PATH, scope) }]} />
-      <PageHeader
-        detail
-        title={scan.name}
-        meta={<RefreshLine updatedAt={updatedAt} stale={stale} />}
-        sub={
-          <>
-            {scan.targets.join(", ")} · {t("discovery.view.from", { probe: probeWords(scan) })}
-          </>
-        }
-        actions={
-          canModify && (
-            <>
-              <Button
-                variant="k"
-                disabled={current !== null || busy !== null}
-                onClick={() => void act("run", async () => void (await api.runNetworkScan(scan.id)))}
-              >
-                {t("discovery.view.scanNow")}
-              </Button>
-              <ButtonLink href={scopedHref(discoveryEditHref(scan.id), scope)}>{t("discovery.view.edit")}</ButtonLink>
-            </>
-          )
-        }
-      />
+    <div className={cx(o.column, o.wide)}>
+      <Link className={o.back} href={scopedHref(DISCOVERY_PATH, scope)}>
+        {t("discovery.back")}
+      </Link>
+      <div className={o.head}>
+        <PageHeader
+          title={scan.name}
+          meta={<RefreshLine updatedAt={updatedAt} stale={stale} />}
+          actions={
+            canModify && (
+              <>
+                <Button
+                  variant="k"
+                  disabled={current !== null || busy !== null}
+                  onClick={() => void act("run", async () => void (await api.runNetworkScan(scan.id)))}
+                >
+                  {t("discovery.view.scanNow")}
+                </Button>
+                <ButtonLink href={scopedHref(discoveryEditHref(scan.id), scope)}>{t("discovery.view.edit")}</ButtonLink>
+              </>
+            )
+          }
+        />
+        <p className={o.lead}>
+          <span className={o.mono}>{scan.targets.join(", ")}</span> · {t("discovery.view.from", { probe: probeWords(scan) })}
+        </p>
+      </div>
       {status}
       {message && (
         <Banner tone={message.tone} role="status">
@@ -281,88 +284,110 @@ export function NetworkScanView() {
         </Banner>
       )}
       {!run ? (
-        !current && <p className={styles.sectionNote}>{t("discovery.view.never")}</p>
+        !current && <p className={o.note}>{t("discovery.view.never")}</p>
       ) : (
         <>
-          <p className={styles.sectionNote}>
-            {run.finished_at && (
-              <>
-                {rich("discovery.view.lastRun", { when: <RelativeTime value={run.finished_at} now={now} /> })}{" "}
-              </>
+          <div className={o.stack}>
+            <p className={o.note}>
+              {run.finished_at && (
+                <>
+                  {rich("discovery.view.lastRun", { when: <RelativeTime value={run.finished_at} now={now} /> })}{" "}
+                </>
+              )}
+              {t("discovery.view.answered", { count: run.answered })}{" "}
+              {run.compared && t("discovery.view.changes", { new: run.new, gone: run.gone.length })}
+            </p>
+            {run.gone.length > 0 && (
+              <p className={o.note}>{t("discovery.view.gone", { addresses: run.gone.join(", ") })}</p>
             )}
-            {t("discovery.view.answered", { count: run.answered })}{" "}
-            {run.compared && t("discovery.view.changes", { new: run.new, gone: run.gone.length })}
-          </p>
-          {run.gone.length > 0 && (
-            <p className={styles.sectionNote}>{t("discovery.view.gone", { addresses: run.gone.join(", ") })}</p>
-          )}
+            {run.dropped > 0 && <p className={o.note}>{t("discovery.view.dropped", { count: run.dropped })}</p>}
+          </div>
           {run.ping_error && (
             <Banner tone="warn">{t("discovery.view.pingError", { probe: probeWords(scan), error: run.ping_error })}</Banner>
           )}
-          {run.dropped > 0 && <p className={styles.sectionNote}>{t("discovery.view.dropped", { count: run.dropped })}</p>}
-          <section className={styles.section} aria-label={t("discovery.section.proposed")}>
-            <div className={styles.sectionHead}>
-              <h2 className={styles.sectionTitle}>{t("discovery.section.proposed")}</h2>
+          <section className={o.card} aria-labelledby="scan-proposed">
+            <div className={o.row}>
+              <h2 id="scan-proposed" className={o.cardTitle}>
+                {t("discovery.section.proposed")} <span className={o.count}>{proposed.length}</span>
+              </h2>
               {canModify && addable.length > 0 && (
-                <Button variant="k" disabled={busy !== null} onClick={() => void add(addable, true)}>
+                <Button variant="k" size="small" disabled={busy !== null} onClick={() => void add(addable, true)}>
                   {busy === "all" ? t("discovery.adding") : t("discovery.addAll", { count: addable.length })}
                 </Button>
               )}
             </div>
             {proposed.length === 0 ? (
-              <p className={styles.sectionNote}>{t("discovery.section.nothing")}</p>
+              <p className={o.note}>{t("discovery.section.nothing")}</p>
             ) : (
-              <DataTable
-                label={t("discovery.section.proposed")}
-                columns={columns}
-                rows={proposed}
-                rowKey={(h) => h.address}
-                rowActions={actions}
-              />
+              <div className={o.phoneStack}>
+                <DataTable
+                  bare
+                  label={t("discovery.section.proposed")}
+                  columns={columns}
+                  rows={proposed}
+                  rowKey={(h) => h.address}
+                  rowActions={actions}
+                />
+              </div>
             )}
           </section>
           {monitored.length > 0 && (
-            <section className={styles.section} aria-label={t("discovery.section.monitored")}>
-              <h2 className={styles.sectionTitle}>{t("discovery.section.monitored")}</h2>
-              <DataTable
-                label={t("discovery.section.monitored")}
-                columns={columns}
-                rows={monitored}
-                rowKey={(h) => h.address}
-              />
+            <section className={o.card} aria-labelledby="scan-monitored">
+              <h2 id="scan-monitored" className={o.cardTitle}>
+                {t("discovery.section.monitored")} <span className={o.count}>{monitored.length}</span>
+              </h2>
+              <div className={o.phoneStack}>
+                <DataTable
+                  bare
+                  label={t("discovery.section.monitored")}
+                  columns={columns}
+                  rows={monitored}
+                  rowKey={(h) => h.address}
+                />
+              </div>
             </section>
           )}
           {dismissed.length > 0 && (
-            <section className={styles.section} aria-label={t("discovery.section.dismissed")}>
-              <Button variant="ghost" onClick={() => setShowDismissed(!showDismissed)}>
-                {showDismissed ? t("discovery.hideDismissed") : t("discovery.showDismissed", { count: dismissed.length })}
-              </Button>
+            <section className={cx(o.card, o.dashed)} aria-label={t("discovery.section.dismissed")}>
+              <div className={o.row}>
+                <h2 className={o.cardTitle}>
+                  {t("discovery.section.dismissed")} <span className={o.count}>{dismissed.length}</span>
+                </h2>
+                <Button size="small" aria-expanded={showDismissed} onClick={() => setShowDismissed(!showDismissed)}>
+                  {showDismissed ? t("discovery.hideDismissed") : t("discovery.showDismissed", { count: dismissed.length })}
+                </Button>
+              </div>
               {showDismissed && (
-                <DataTable
-                  label={t("discovery.section.dismissed")}
-                  columns={columns}
-                  rows={dismissed}
-                  rowKey={(h) => h.address}
-                  rowActions={actions}
-                  rowMuted={() => true}
-                />
+                <div className={o.phoneStack}>
+                  <DataTable
+                    bare
+                    label={t("discovery.section.dismissed")}
+                    columns={columns}
+                    rows={dismissed}
+                    rowKey={(h) => h.address}
+                    rowActions={actions}
+                    rowMuted={() => true}
+                  />
+                </div>
               )}
             </section>
           )}
         </>
       )}
       {canModify && (
-        <InlineConfirm
-          trigger={t("discovery.view.delete")}
-          title={t("discovery.view.deleteConfirm", { name: scan.name })}
-          consequence=""
-          confirmLabel={t("discovery.view.delete")}
-          onConfirm={async () => {
-            await api.deleteNetworkScan(scan.id);
-            router.push(scopedHref(DISCOVERY_PATH, scope));
-          }}
-        />
+        <div className={o.actions}>
+          <InlineConfirm
+            trigger={t("discovery.view.delete")}
+            title={t("discovery.view.deleteConfirm", { name: scan.name })}
+            consequence=""
+            confirmLabel={t("discovery.view.delete")}
+            onConfirm={async () => {
+              await api.deleteNetworkScan(scan.id);
+              router.push(scopedHref(DISCOVERY_PATH, scope));
+            }}
+          />
+        </div>
       )}
-    </Page>
+    </div>
   );
 }

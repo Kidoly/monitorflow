@@ -8,11 +8,9 @@ import {
   AUTOMATION_PATH,
   CAMPAIGNS_PATH,
   DASHBOARDS_PATH,
-  INVENTORY_PATH,
   MAPS_PATH,
   MIRRORS_PATH,
   ON_CALL_PATH,
-  REPORTS_PATH,
   SCRIPTS_PATH,
   SETTINGS_PATH,
 } from "@/lib/routes";
@@ -46,6 +44,9 @@ export interface NavSection {
  * interface does not have yet are null and hidden until their page lands.
  * Administration pages are under Settings, pinned at the bottom (ADR-0133).
  * Silences has no item: the Silenced count of the status strip opens it.
+ * Inventory and Reports have none either: they open by their address
+ * (ADR-0203). A stored preference naming them (`inventory`, `reports`) is
+ * ignored like any identifier the sidebar no longer knows.
  */
 export const NAVIGATION: NavSection[] = [
   {
@@ -56,8 +57,6 @@ export const NAVIGATION: NavSection[] = [
       { id: "maps", label: "shell.nav.maps", href: MAPS_PATH, icon: "maps" },
       { id: "incidents", label: "shell.nav.incidents", href: "/incidents/", icon: "incidents", incidentCount: true },
       { id: "onCall", label: "shell.nav.onCall", href: ON_CALL_PATH, icon: "users" },
-      { id: "inventory", label: "shell.nav.inventory", href: INVENTORY_PATH, icon: "inventory" },
-      { id: "reports", label: "shell.nav.reports", href: REPORTS_PATH, icon: "reports" },
     ],
   },
   {

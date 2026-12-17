@@ -84,4 +84,4 @@ export function presence(
 }
 
 /** Link to the fleet showing the servers in `presence`. */
-export const presenceHref = (presence: Presence) => `/?status=${presence}`;
+export const presenceHref = (presence: Presence) => `/?show=${presence}`;

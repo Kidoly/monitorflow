@@ -68,9 +68,10 @@ describe("BackupsPage", () => {
     setActiveLocale("fr");
     stubFetch({ "GET /api/backups": { status: 200, body: view() } });
     renderPage({ ...globalAdmin, multi_customer: false });
-    expect(await screen.findByText("Sauvegardé.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Dernière sauvegarde il y a 1 h/ })).toBeInTheDocument();
+    expect(screen.getByText(/Chaque jour et avant chaque mise à jour · les 7 plus récentes sont gardées/)).toBeInTheDocument();
     expect(screen.getAllByText("3 Mio").length).toBe(1);
-    const table = screen.getByRole("table", { name: "Sauvegardes" });
+    const table = screen.getByRole("list", { name: "Sauvegardes" });
     expect(within(table).getByText("Quotidienne")).toBeInTheDocument();
     await userEvent.click(within(table).getByRole("button", { name: "Télécharger" }));
     expect(within(table).getByText(/Quiconque a le fichier peut lire toutes les données/)).toBeInTheDocument();
@@ -79,14 +80,13 @@ describe("BackupsPage", () => {
   it("shows the last backup, and warns about secrets before a download", async () => {
     stubFetch({ "GET /api/backups": { status: 200, body: view() } });
     renderPage();
-    // "Backed up." stays for screen readers only: the last backup time says it.
-    expect(await screen.findByText("Backed up.")).toHaveClass("visually-hidden");
+    // The last backup time says it is backed up: no "Backed up." besides.
+    const status = await screen.findByRole("heading", { name: /^Last backup 1 h ago/ });
+    expect(screen.queryByText("Backed up.")).not.toBeInTheDocument();
+    expect(status.parentElement).toHaveTextContent(/Next in 20 h,.* on .+ at \d\d:\d\d/);
     expect(screen.queryByText(/Anyone with the file can read every customer's data/)).not.toBeInTheDocument();
-    // The newest file in the table tells the last backup and its size: the facts keep what it does not.
     expect(screen.getAllByText("3 MiB").length).toBe(1);
-    expect(screen.queryByText("Last backup")).not.toBeInTheDocument();
-    expect(screen.getByText("Next automatic backup")).toBeInTheDocument();
-    const table = screen.getByRole("table", { name: "Backups" });
+    const table = screen.getByRole("list", { name: "Backups" });
     expect(within(table).getByText("Daily")).toBeInTheDocument();
     await userEvent.click(within(table).getByRole("button", { name: "Download" }));
     expect(within(table).getByText(/Anyone with the file can read every customer's data/)).toBeInTheDocument();
@@ -94,12 +94,23 @@ describe("BackupsPage", () => {
     expect(download).toHaveAttribute("href", `/api/backups/${NAME}`);
     expect(download).toHaveAttribute("download", NAME);
     expect(screen.getByText(`deploy/restore.sh ${NAME}`)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy the restore command" })).toBeInTheDocument();
+  });
+
+  it("tells an update's backup from a daily one", async () => {
+    const update = { name: "monitorflow-backup-20261029T040000Z-update.tar.gz", size: 1024, created_at: new Date().toISOString(), kind: "update" as const };
+    stubFetch({ "GET /api/backups": { status: 200, body: view({ files: [update, ...view().files] }) } });
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Backups" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getByText("Before an update")).toBeInTheDocument();
+    expect(screen.getByText(`deploy/restore.sh ${update.name}`)).toBeInTheDocument();
   });
 
   it("points to BACKUP_DIR when only root can read the backups", async () => {
     stubFetch({ "GET /api/backups": { status: 200, body: view({ downloads: false, host_dir: true }) } });
     renderPage();
-    const table = await screen.findByRole("table", { name: "Backups" });
+    const table = await screen.findByRole("list", { name: "Backups" });
     expect(within(table).queryByRole("button", { name: "Download" })).toBeNull();
     expect(within(table).getByText("In BACKUP_DIR on the server")).toBeInTheDocument();
   });
@@ -127,7 +138,7 @@ describe("BackupsPage", () => {
       },
     });
     renderPage();
-    expect(await screen.findByText("The last backup failed: database dump failed: refused")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "The last backup failed: database dump failed: refused" })).toBeInTheDocument();
     expect(screen.getByText(/The updater is not running/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back up now" })).toBeDisabled();
   });

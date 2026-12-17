@@ -93,3 +93,84 @@ export function durationText(ms: number): string {
 export function syncHint(mirror: Pick<Mirror, "auto_snapshot">): string {
   return mirror.auto_snapshot ? t("mirrors.syncNow.hint") : t("mirrors.syncNow.hintManual");
 }
+
+/** The catalog's repositories of a distribution: its ID, then one of these suffixes (`mirror/catalog.rs`). */
+const ROLES = [
+  ["", "main"],
+  ["-security", "security"],
+  ["-updates", "updates"],
+  ["-baseos", "baseos"],
+  ["-appstream", "appstream"],
+] as const;
+
+export type MirrorRole = (typeof ROLES)[number][1];
+
+/** `debian-13-security` is the security repository of `debian-13`; a name without a known suffix is a main one. */
+export function mirrorRole(name: string): { distribution: string; role: MirrorRole } {
+  for (const [suffix, role] of ROLES) {
+    if (suffix && name.endsWith(suffix) && name.length > suffix.length) {
+      return { distribution: name.slice(0, -suffix.length), role };
+    }
+  }
+  return { distribution: name, role: "main" };
+}
+
+/** The mirrors of one distribution, as the Linux mirrors page shows them together. */
+export interface MirrorGroup<M extends Mirror = Mirror> {
+  /** The catalog's distribution ID, or the mirror's name outside the catalog. */
+  id: string;
+  /** "Debian 13" */
+  title: string;
+  /** "trixie", when the catalog's name has one. */
+  codename: string | null;
+  mirrors: M[];
+}
+
+/**
+ * Mirrors by distribution, named after `catalog` ("Debian 13 (trixie)")
+ * when it knows them, main repository first in each.
+ */
+export function groupMirrors<M extends Mirror>(
+  mirrors: readonly M[],
+  catalog: readonly { id: string; name: string }[] = [],
+): MirrorGroup<M>[] {
+  const groups = new Map<string, MirrorGroup<M>>();
+  for (const mirror of mirrors) {
+    const { distribution } = mirrorRole(mirror.name);
+    let group = groups.get(distribution);
+    if (!group) {
+      const name = catalog.find((d) => d.id === distribution)?.name;
+      const parts = name?.match(/^(.*) \((.*)\)$/);
+      group = { id: distribution, title: parts?.[1] ?? name ?? distribution, codename: parts?.[2] ?? null, mirrors: [] };
+      groups.set(distribution, group);
+    }
+    group.mirrors.push(mirror);
+  }
+  const rank = (m: Mirror) => ROLES.findIndex(([, role]) => role === mirrorRole(m.name).role);
+  for (const group of groups.values()) group.mirrors.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  return [...groups.values()];
+}
+
+/** "apt · amd64 · main non-free-firmware": what a group's mirrors copy. */
+export function describeGroup(mirrors: readonly Mirror[]): string {
+  const union = (pick: (m: Mirror) => string[]) => [...new Set(mirrors.flatMap(pick))];
+  const families = union((m) => [m.family]);
+  // One mirror copying every architecture makes the group copy them all.
+  const architectures = mirrors.some((m) => m.architectures.length === 0) ? [] : union((m) => m.architectures);
+  return [
+    families.join(" "),
+    architectures.length > 0 ? architectures.join(" ") : t("mirrors.allArchitectures"),
+    union((m) => m.components).join(" "),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** When a snapshot with the default name (`20261023T090000Z`, UTC) was made; null for any other name. */
+export function snapshotTime(name: string): Date | null {
+  const parts = name.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+  if (!parts) return null;
+  const [, y, mo, d, h, mi, s] = parts.map(Number) as [number, number, number, number, number, number, number];
+  const date = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  return Number.isNaN(date.getTime()) ? null : date;
+}

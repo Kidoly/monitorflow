@@ -1,26 +1,25 @@
 "use client";
 
-import { type FormEvent, useId, useState } from "react";
+import { useId, useState } from "react";
 
-import { Button, fieldClass } from "@/components/ui/Button";
-import { type Column, DataTable } from "@/components/ui/DataTable";
+import { Button } from "@/components/ui/Button";
+import { cx } from "@/components/ui/cx";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
-import { Missing } from "@/components/ui/Missing";
 import { StatusLabel } from "@/components/ui/StatusLabel";
 import { formatAgo } from "@/components/ui/time";
-import { Switch } from "@/components/ui/Switch";
 import { t } from "@/i18n";
-import { type CreatedInstallKey, type InstallKey, type PendingHost, type Site, api, describeError } from "@/lib/api";
+import { type InstallKey, type PendingHost, api, describeError } from "@/lib/api";
 import { formatWhen } from "@/lib/clock";
 import { placeLabel } from "@/lib/customers";
 import { useMultiCustomer } from "@/lib/me";
 
 import styles from "./AdminPages.module.css";
+import o from "./Onboarding.module.css";
 
-const DAY = 86_400;
+export const DAY = 86_400;
 
 /** Validity choices; the API takes one hour to one year, 30 days by default. */
-const VALIDITY = [
+export const VALIDITY = [
   [DAY, "install.validity.1d"],
   [7 * DAY, "install.validity.7d"],
   [30 * DAY, "install.validity.30d"],
@@ -59,101 +58,6 @@ export function expiresCell(expiresAt: string, live: boolean, now: Date) {
   );
 }
 
-/** The form that creates a site's install command (ADR-0073); every field has a default. */
-export function CreateInstallKey({
-  sites,
-  onCreated,
-}: {
-  sites: Site[];
-  onCreated: (key: CreatedInstallKey) => void;
-}) {
-  const titleId = useId();
-  const multiCustomer = useMultiCustomer();
-  const [siteId, setSiteId] = useState("");
-  const [ttl, setTtl] = useState(30 * DAY);
-  const [limit, setLimit] = useState("");
-  const [approval, setApproval] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const max = Number.parseInt(limit, 10);
-      onCreated(
-        await api.createInstallKey({
-          site_id: siteId || (sites[0]?.id ?? ""),
-          ttl_s: ttl,
-          ...(max > 0 ? { max_hosts: max } : {}),
-          require_approval: approval,
-        }),
-      );
-      setLimit("");
-    } catch (e) {
-      setError(t("install.key.createFailed", { error: describeError(e) }));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form className={styles.panel} onSubmit={submit} aria-labelledby={titleId}>
-      <h2 id={titleId} className={styles.sectionTitle}>
-        {t("install.key.title")}
-      </h2>
-      <div className={styles.formGrid}>
-        <label className={styles.field}>
-          {t("install.key.site")}
-          <select className={fieldClass} value={siteId || sites[0]?.id} onChange={(e) => setSiteId(e.target.value)}>
-            {sites.map((site) => (
-              <option key={site.id} value={site.id}>
-                {placeLabel(site.customer_name, site.name, multiCustomer)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={styles.field}>
-          {t("install.key.worksFor")}
-          <select className={fieldClass} value={ttl} onChange={(e) => setTtl(Number(e.target.value))}>
-            {VALIDITY.map(([seconds, label]) => (
-              <option key={seconds} value={seconds}>
-                {t(label)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={styles.field}>
-          <span>
-            {t("install.key.upTo")} <span className={styles.fieldNote}>{t("install.key.upToNote")}</span>
-          </span>
-          <input
-            className={fieldClass}
-            type="number"
-            min={1}
-            max={100_000}
-            value={limit}
-            onChange={(e) => setLimit(e.target.value)}
-            placeholder={t("install.key.anyNumber")}
-          />
-        </label>
-      </div>
-      <Switch checked={approval} onChange={setApproval} label={t("install.key.approval")} />
-      <div className={styles.formFoot}>
-        <Button variant="k" type="submit" disabled={busy || sites.length === 0}>
-          {t("install.key.create")}
-        </Button>
-      </div>
-      {error && (
-        <p className={styles.formError} role="alert">
-          {error}
-        </p>
-      )}
-    </form>
-  );
-}
-
 /** Hosts enrolled by a key that asks for approval: they connect once approved. */
 export function PendingHosts({ hosts, now, onChange }: { hosts: PendingHost[]; now: Date; onChange: () => void }) {
   const titleId = useId();
@@ -170,63 +74,64 @@ export function PendingHosts({ hosts, now, onChange }: { hosts: PendingHost[]; n
     }
   }
 
-  const columns: Column<PendingHost>[] = [
-    {
-      key: "host",
-      header: t("install.pending.column.server"),
-      cell: (host) => (
-        <>
-          <span className={styles.peer}>{host.hostname}</span>
-          {host.peer_id !== host.hostname && (
-            <span className={styles.dim}>{t("install.pending.named", { name: host.peer_id })}</span>
-          )}
-        </>
-      ),
-    },
-    { key: "site", header: t("install.pending.column.site"), cell: (host) => host.site_name },
-    { key: "source", header: t("install.pending.column.from"), cell: (host) => (host.source ? <span className={styles.mono}>{host.source}</span> : <Missing word="unknown" className={styles.dim} />) },
-    { key: "when", header: t("install.pending.column.installed"), cell: (host) => formatWhen(new Date(host.created_at), now) },
-  ];
   return (
-    <section className={styles.section} aria-labelledby={titleId}>
-      <div className={styles.sectionHead}>
-        <h2 id={titleId} className={styles.sectionTitle}>
-          {t("install.pending.title")}
+    <section className={cx(o.card, o.cardList)} aria-labelledby={titleId}>
+      <div>
+        <h2 className={o.cardTitle}>
+          <span id={titleId}>{t("install.pending.title")}</span> <span className={o.count}>{hosts.length}</span>
         </h2>
-        <span className={styles.dim}>{hosts.length}</span>
+        <p className={o.muted}>{t("install.pending.note")}</p>
       </div>
-      <p className={styles.sectionNote}>{t("install.pending.note")}</p>
-      <DataTable
-        bare
-        label={t("install.pending.label")}
-        columns={columns}
-        rows={hosts}
-        rowKey={(host) => host.peer_id}
-        rowActions={(host) => (
-          <div className={styles.buttons}>
-            <Button variant="k" onClick={() => void approve(host)} aria-label={t("install.pending.approveName", { name: host.hostname })}>
-              {t("install.pending.approve")}
-            </Button>
-            <InlineConfirm
-              layout="row"
-              trigger={t("install.pending.reject")}
-              triggerVariant="default"
-              triggerName={t("install.pending.rejectName", { name: host.hostname })}
-              title={t("install.pending.rejectTitle")}
-              consequence={t("install.pending.rejectConsequence", { name: host.peer_id })}
-              confirmLabel={t("install.pending.rejectConfirm")}
-              pendingLabel={t("install.pending.rejecting")}
-              onConfirm={async () => {
-                await api.decidePendingHost(host.peer_id, "reject");
-                onChange();
-              }}
-              describeError={(e) => t("install.pending.rejectFailed", { error: describeError(e) })}
-            />
-          </div>
-        )}
-      />
+      <ul className={o.list} aria-label={t("install.pending.label")}>
+        {hosts.map((host) => (
+          <li key={host.peer_id} className={o.item} aria-label={host.hostname}>
+            <div className={o.itemMain}>
+              <div className={o.itemTitle}>
+                <span className={o.mono}>{host.hostname}</span>
+                {host.peer_id !== host.hostname && (
+                  <span className={o.count}>{t("install.pending.named", { name: host.peer_id })}</span>
+                )}
+              </div>
+              <div className={o.itemSub}>
+                {[
+                  host.site_name,
+                  host.source ? t("install.pending.fromAddress", { address: host.source }) : null,
+                  t("install.pending.installedWhen", { when: formatWhen(new Date(host.created_at), now) }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            </div>
+            <div className={o.itemActions}>
+              <Button
+                variant="k"
+                size="small"
+                onClick={() => void approve(host)}
+                aria-label={t("install.pending.approveName", { name: host.hostname })}
+              >
+                {t("install.pending.approve")}
+              </Button>
+              <InlineConfirm
+                layout="row"
+                trigger={t("install.pending.reject")}
+                triggerVariant="default"
+                triggerName={t("install.pending.rejectName", { name: host.hostname })}
+                title={t("install.pending.rejectTitle")}
+                consequence={t("install.pending.rejectConsequence", { name: host.peer_id })}
+                confirmLabel={t("install.pending.rejectConfirm")}
+                pendingLabel={t("install.pending.rejecting")}
+                onConfirm={async () => {
+                  await api.decidePendingHost(host.peer_id, "reject");
+                  onChange();
+                }}
+                describeError={(e) => t("install.pending.rejectFailed", { error: describeError(e) })}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
       {error && (
-        <p className={styles.formError} role="alert">
+        <p className={o.error} role="alert">
           {error}
         </p>
       )}
@@ -234,7 +139,10 @@ export function PendingHosts({ hosts, now, onChange }: { hosts: PendingHost[]; n
   );
 }
 
-/** The install commands created so far, without their secret; an active one can be revoked. */
+/**
+ * The install commands still working, without their secret, each with
+ * Revoke; expired and revoked ones open on demand.
+ */
 export function InstallKeyTable({
   keys,
   now,
@@ -246,68 +154,76 @@ export function InstallKeyTable({
 }) {
   const titleId = useId();
   const multiCustomer = useMultiCustomer();
-  const columns: Column<InstallKey>[] = [
-    { key: "site", header: t("install.keys.column.site"), cell: (key) => placeLabel(key.customer_name, key.site_name, multiCustomer) },
-    {
-      key: "hosts",
-      header: t("install.keys.column.installedOn"),
-      cell: (key) => (
-        <>
-          {hostsWords(key)}
-          {key.role === "relay" && <span className={styles.dim}>{t("install.keys.relay")}</span>}
-          {key.require_approval && <span className={styles.dim}>{t("install.keys.withApproval")}</span>}
-        </>
-      ),
-    },
-    { key: "state", header: t("install.keys.column.state"), cell: (key) => <StatusLabel kind="installKey" value={key.state} /> },
-    { key: "created", header: t("install.keys.column.created"), cell: (key) => createdCell(key, now) },
-    {
-      key: "expires",
-      header: t("install.keys.column.expires"),
-      cell: (key) => expiresCell(key.expires_at, key.state === "active", now),
-    },
-  ];
+  const [showAll, setShowAll] = useState(false);
+  const active = keys?.filter((key) => key.state === "active") ?? [];
+  const inactive = (keys?.length ?? 0) - active.length;
+  const rows = showAll ? (keys ?? []) : active;
   return (
-    <section className={styles.section} aria-labelledby={titleId}>
-      <div className={styles.sectionHead}>
-        <h2 id={titleId} className={styles.sectionTitle}>
-          {t("install.keys.title")}
+    <section className={cx(o.card, o.cardList)} aria-labelledby={titleId}>
+      <div className={o.row}>
+        <h2 className={o.cardTitle}>
+          <span id={titleId}>{t("install.keys.activeTitle")}</span> <span className={o.count}>{keys ? active.length : ""}</span>
         </h2>
-        <span className={styles.dim}>
-          {t("install.keys.active", { count: keys?.filter((key) => key.state === "active").length ?? 0 })}
-        </span>
+        {inactive > 0 && (
+          <Button size="small" variant="ghost" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+            {showAll ? t("install.keys.hideInactive") : t("install.keys.showInactive", { count: inactive })}
+          </Button>
+        )}
       </div>
       {keys && keys.length === 0 ? (
-        <p className={styles.sectionNote}>{t("install.keys.none")}</p>
+        <p className={o.note}>{t("install.keys.none")}</p>
+      ) : keys && rows.length === 0 ? (
+        <p className={o.note}>{t("install.keys.noneActive")}</p>
       ) : (
-        <DataTable
-          bare
-          label={t("install.keys.title")}
-          columns={columns}
-          rows={keys ?? []}
-          rowKey={(key) => key.id}
-          rowMuted={(key) => key.state !== "active"}
-          loading={!keys}
-          rowActions={(key) =>
-            key.state === "active" ? (
-              <InlineConfirm
-                layout="row"
-                trigger={t("install.tokens.revoke")}
-                triggerVariant="default"
-                triggerName={t("install.keys.revokeName", { site: key.site_name })}
-                title={t("install.keys.revokeTitle")}
-                consequence={t("install.keys.revokeConsequence")}
-                confirmLabel={t("install.keys.revokeConfirm")}
-                pendingLabel={t("install.revoking")}
-                onConfirm={async () => {
-                  await api.revokeInstallKey(key.id);
-                  onChange();
-                }}
-                describeError={(e) => t("install.keys.revokeFailed", { error: describeError(e) })}
-              />
-            ) : null
-          }
-        />
+        <ul className={o.list} aria-label={t("install.keys.activeTitle")} aria-busy={!keys}>
+          {rows.map((key) => {
+            const live = key.state === "active";
+            const expires = new Date(key.expires_at);
+            return (
+              <li key={key.id} className={o.item} aria-label={placeLabel(key.customer_name, key.site_name, multiCustomer)}>
+                <div className={cx(o.itemMain, !live && o.itemMuted)}>
+                  <div className={o.itemTitle}>
+                    {t("install.keys.line", {
+                      site: placeLabel(key.customer_name, key.site_name, multiCustomer),
+                      hosts: hostsWords(key),
+                    })}
+                    {key.role === "relay" && <span className={cx(o.tag, o.tagNeutral)}>{t("install.keys.relayTag")}</span>}
+                    {key.require_approval && <span className={o.tag}>{t("install.keys.approvalTag")}</span>}
+                  </div>
+                  <div className={o.itemSub}>
+                    {live
+                      ? t("install.keys.expiresIn", { in: formatAgo(expires, now) })
+                      : t("install.keys.expiredOn", { when: formatWhen(expires, now) })}
+                    {" · "}
+                    {t("install.keys.createdBy", {
+                      when: formatWhen(new Date(key.created_at), now),
+                      name: key.created_by_username ?? t("install.tokens.byUnknown"),
+                    })}
+                  </div>
+                </div>
+                {live ? (
+                  <InlineConfirm
+                    layout="row"
+                    trigger={t("install.tokens.revoke")}
+                    triggerVariant="default"
+                    triggerName={t("install.keys.revokeName", { site: key.site_name })}
+                    title={t("install.keys.revokeTitle")}
+                    consequence={t("install.keys.revokeConsequence")}
+                    confirmLabel={t("install.keys.revokeConfirm")}
+                    pendingLabel={t("install.revoking")}
+                    onConfirm={async () => {
+                      await api.revokeInstallKey(key.id);
+                      onChange();
+                    }}
+                    describeError={(e) => t("install.keys.revokeFailed", { error: describeError(e) })}
+                  />
+                ) : (
+                  <StatusLabel kind="installKey" value={key.state} />
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
     </section>
   );

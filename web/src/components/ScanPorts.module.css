@@ -4,12 +4,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-height: var(--control-h);
-  padding: 6px;
+  margin-top: 4px;
+  padding: 10px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  border-radius: var(--radius-box, 10px);
+  background: var(--field, var(--bg));
   cursor: text;
 }
 
@@ -23,9 +24,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 2px 2px 8px;
+  padding: 3px 4px 3px 10px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-label);
+  border-radius: 6px;
   background: var(--hl);
   font-size: 13px;
   font-weight: 400;
@@ -35,6 +36,7 @@
 .number {
   font-family: var(--mono);
   font-weight: 500;
+  color: var(--text);
 }
 
 .service {
@@ -59,13 +61,12 @@
 }
 
 .input {
-  flex: 1 0 80px;
-  min-width: 80px;
+  flex: 1 0 70px;
+  min-width: 70px;
   min-height: 26px;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--text);
-  font-family: var(--mono);
   font-size: 13px;
 }

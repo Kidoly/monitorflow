@@ -1,130 +1,116 @@
 /*
- * One line of counts above every page. Each count is a light pane of its
- * state's colour: a faint tint and a hairline of the same hue, never a
- * solid fill or a contrasting frame, so no count stands out but by its
- * colour. A zero count has no colour at all. On a narrow screen the line
- * scrolls sideways instead of wrapping.
+ * One line of counts above every page, after the redesign mockup
+ * (ADR-0203): small panes with a 7 px radius. A count above zero is a pane
+ * of its state's colour, its tint and hairline of the same hue, its text in
+ * the tone's readable shade (ADR-0174). A zero count is a plain pane, its
+ * word muted. The line wraps on a wide screen; on a phone it stays one line
+ * and slides sideways, its scrollbar hidden (ADR-0174).
  */
 .strip {
-  margin: 0 0 20px;
+  margin: 0 0 24px;
 }
 
 .list {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .item {
-  /* The hue of the count; a plain count takes the text's. */
-  --hue: var(--text);
-  --tint: 4%;
-  --edge: 10%;
+  /* The tone's tint and text; a plain count is a surface pane. */
+  --pane: var(--surface);
+  --ink: var(--muted);
+  --edge: var(--border);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--hue) var(--edge), transparent);
-  border-radius: var(--radius-label);
-  background: color-mix(in srgb, var(--hue) var(--tint), transparent);
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--pane);
   font-size: 14px;
-  color: var(--muted);
+  line-height: 20px;
+  color: var(--ink);
   white-space: nowrap;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .item:hover {
-  --tint: 9%;
-  --edge: 22%;
+  --edge: var(--border-strong);
   text-decoration: none;
 }
 
-/* A count that needs a look, or OK, in its state's colour. The hue is a
-   vivid one for the pane, the text keeps the tone's readable shade. */
-.tinted {
-  --tint: 13%;
-  --edge: 24%;
-}
-
-.tinted:hover {
-  --tint: 19%;
-  --edge: 36%;
-}
-
 .bad {
-  --hue: var(--threshold-crit);
-  color: var(--bad);
+  --pane: color-mix(in srgb, var(--bad-bg) 70%, var(--surface));
+  --ink: var(--bad);
 }
 
 .warn {
-  --hue: var(--threshold-warn);
-  color: var(--warn);
+  --pane: color-mix(in srgb, var(--warn-bg) 70%, var(--surface));
+  --ink: var(--warn);
 }
 
 .ok {
-  --hue: var(--series-3);
-  color: var(--ok);
+  --pane: color-mix(in srgb, var(--ok-bg) 70%, var(--surface));
+  --ink: var(--ok);
 }
 
 .info {
-  --hue: var(--accent);
-  color: var(--info);
+  --pane: color-mix(in srgb, var(--info-bg) 70%, var(--surface));
+  --ink: var(--info);
 }
 
+/* Silenced and the like are calm states: a grey pane, the word in text colour. */
 .neutral {
-  --hue: var(--muted);
-  color: var(--text);
+  --pane: var(--neutral-bg);
+  --ink: var(--neutral);
 }
 
-/* Silenced and the like are calm states: barely a tint, no grey slab. */
-.neutral.tinted {
-  --tint: 6%;
-  --edge: 16%;
+/* A tinted pane's hairline is its own hue, firmer on hover. */
+.tinted {
+  --edge: color-mix(in srgb, var(--ink) 28%, var(--pane));
 }
 
-.neutral.tinted:hover {
-  --tint: 10%;
-  --edge: 26%;
+.tinted:hover {
+  --edge: color-mix(in srgb, var(--ink) 48%, var(--pane));
 }
 
-/* The state the page shows: its hairline a little firmer, nothing more. */
+/* The state the page shows: its hairline firmer, nothing more. */
 .active {
-  --edge: 34%;
+  --edge: color-mix(in srgb, var(--text) 45%, var(--pane));
 }
 
 .tinted.active {
-  --edge: 48%;
+  --edge: color-mix(in srgb, var(--ink) 70%, var(--pane));
 }
 
 .count {
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-}
-
-.tinted .count {
-  color: inherit;
 }
 
 .item:not(.tinted) .count {
   color: var(--text);
 }
 
-/* A phone: one line that scrolls sideways, its scrollbar hidden, a fade
-   at the right edge saying more is there. */
+/* A phone: one line that slides sideways, its scrollbar hidden, a fade
+   at the right edge saying more is there (ADR-0174). */
 @media (max-width: 640px) {
   .strip {
     margin-bottom: 16px;
   }
 
   .list {
-    gap: 4px;
+    flex-wrap: nowrap;
+    gap: 6px;
     overflow-x: auto;
     scrollbar-width: none;
     padding-right: 20px;
-    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    /* A mask reads only the alpha: any opaque token does. */
+    mask-image: linear-gradient(to right, var(--text) calc(100% - 20px), transparent);
   }
 
   .list::-webkit-scrollbar {
@@ -132,8 +118,8 @@
   }
 
   .item {
-    height: 26px;
-    padding: 0 8px;
+    min-height: 30px;
+    padding: 4px 9px;
     font-size: 13px;
   }
 }

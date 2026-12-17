@@ -5,12 +5,14 @@ import { type ReactNode, useState } from "react";
 import { t } from "@/i18n";
 import { type ParamChanges, useUrlParams } from "@/lib/urlState";
 
-import { Button, buttonClass, fieldClass } from "./Button";
+import { Button } from "./Button";
 import { cx } from "./cx";
 import styles from "./FilterBar.module.css";
 import { EmptyState } from "./PageState";
+import { SearchField } from "./SearchField";
+import type { Tone } from "./tone";
 
-/** A 36 px control backed by a native `<select>`; the empty choice is "any". */
+/** A 36 px pill backed by a native `<select>`; the empty choice is "any". */
 export interface SelectFilter {
   kind?: "select";
   /** Query parameter, e.g. `status`. */
@@ -20,7 +22,7 @@ export interface SelectFilter {
   options: { value: string; label: string }[];
 }
 
-/** A button that sets `name=value` when pressed ("Has incidents ×"). */
+/** A pill that sets `name=value` when pressed ("Has incidents ×"). */
 export interface ToggleFilter {
   kind: "toggle";
   name: string;
@@ -29,18 +31,34 @@ export interface ToggleFilter {
   value?: string;
 }
 
-export type Filter = SelectFilter | ToggleFilter;
+/**
+ * Round pills with a count, one of them chosen ("All 16", "Offline 1",
+ * "Linux 15"): the quick filters of the fleet and incident lists. The
+ * first pill, `all`, removes `name`; the others set it to their value.
+ */
+export interface ChipFilter {
+  kind: "chips";
+  name: string;
+  /** Accessible name of the group ("Quick filters"). */
+  label: string;
+  all: { label: string; count?: number };
+  options: { value: string; label: string; count?: number; tone?: Tone }[];
+}
 
-export interface SearchField {
+export type Filter = SelectFilter | ToggleFilter | ChipFilter;
+
+export interface SearchFilter {
   name: string;
   /** Accessible name of the input. */
   label: string;
   placeholder?: string;
+  /** Width in pixels, 280 by default. */
   width?: number;
 }
 
 /**
- * The filter row of a list page. Every change goes into the URL with
+ * The filter row of a list page: pills at the left, the search at the
+ * right (`chip` and the search box of the mockup's fleet). Every change goes into the URL with
  * `history.replaceState` (shareable, no history entry), then `onChange` gets
  * the new query so the page can refetch. "Clear" removes only the keys this
  * bar owns, so the scope (`?customer=`) and page keys (`?id=`) stay.
@@ -56,7 +74,7 @@ export function FilterBar({
   filters: Filter[];
   /** Keys set elsewhere on the page (the status bar's `state`) that "Clear" removes too. */
   clears?: string[];
-  search?: SearchField;
+  search?: SearchFilter;
   onChange?: (params: URLSearchParams) => void;
   /** Controls at the right end, like a sort toggle. */
   trailing?: ReactNode;
@@ -83,34 +101,41 @@ export function FilterBar({
 
   return (
     <form className={styles.bar} aria-label={label} onSubmit={(e) => e.preventDefault()}>
-      {search && (
-        <input
-          className={cx(fieldClass, styles.search)}
-          style={search.width ? { width: search.width } : undefined}
-          type="search"
-          aria-label={search.label}
-          placeholder={search.placeholder}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            update({ [search.name]: e.target.value });
-          }}
-        />
-      )}
       {filters.map((filter) => {
         const current = params.get(filter.name);
+        if (filter.kind === "chips") {
+          const chosen = filter.options.some((o) => o.value === current) ? current : null;
+          return (
+            <div key={filter.name} className={styles.chips} role="group" aria-label={filter.label}>
+              {[{ value: null, label: filter.all.label, count: filter.all.count, tone: undefined }, ...filter.options].map((option) => (
+                <button
+                  key={option.value ?? ""}
+                  type="button"
+                  className={styles.chip}
+                  aria-pressed={option.value === chosen}
+                  onClick={() => option.value !== chosen && update({ [filter.name]: option.value })}
+                >
+                  {option.label}
+                  {option.count !== undefined && (
+                    <span className={cx(styles.count, option.tone && styles[option.tone])}>{option.count}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          );
+        }
         if (filter.kind === "toggle") {
           const on = current === (filter.value ?? "1");
           return (
             <button
               key={filter.name}
               type="button"
-              className={buttonClass({ active: on })}
+              className={styles.chip}
               aria-pressed={on}
               onClick={() => update({ [filter.name]: on ? null : (filter.value ?? "1") })}
             >
               {filter.label}
-              {on && <span aria-hidden="true"> ×</span>}
+              {on && <span aria-hidden="true">×</span>}
             </button>
           );
         }
@@ -118,7 +143,7 @@ export function FilterBar({
         return (
           <select
             key={filter.name}
-            className={cx(buttonClass({ active: known }), styles.select)}
+            className={cx(styles.chip, styles.select, known && styles.set)}
             aria-label={filter.label}
             value={known ? current! : ""}
             onChange={(e) => update({ [filter.name]: e.target.value })}
@@ -140,7 +165,23 @@ export function FilterBar({
           {t("ui.filters.clearShort")}
         </button>
       )}
-      {trailing && <span className={styles.trailing}>{trailing}</span>}
+      {(search || trailing) && (
+        <span className={styles.trailing}>
+          {search && (
+            <SearchField
+              label={search.label}
+              placeholder={search.placeholder}
+              width={search.width}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                update({ [search.name]: e.target.value });
+              }}
+            />
+          )}
+          {trailing}
+        </span>
+      )}
     </form>
   );
 }

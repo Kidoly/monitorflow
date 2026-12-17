@@ -1,0 +1,100 @@
+/* The AI page (IA.dc.html), next to settings/System.module.css. */
+
+/* The switch of the page header, its word before it, green while AI is on. */
+.headerSwitch {
+  flex-direction: row-reverse;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.on {
+  color: var(--ok);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* → Field: the mockup's AI form puts a 14 px label above its control. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.field > input,
+.field > select {
+  width: 100%;
+}
+
+.label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.hint code,
+.text code {
+  font-family: var(--mono);
+}
+
+.text {
+  margin: 0;
+}
+
+/* A stored key: the look of a field, its dots and Replace inside. */
+.stored {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: var(--control-h);
+  padding: 3px 4px 3px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--field, var(--bg));
+  color: var(--muted);
+}
+
+/* Remove key and the test's words, at the left of the card's foot. */
+.footStart {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.count {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+/* The servers that do not run AI's commands, by what stops them. */
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2, var(--text));
+}
+
+.groups p {
+  margin: 0;
+}
+
+.groups p:first-child {
+  color: var(--muted);
+}

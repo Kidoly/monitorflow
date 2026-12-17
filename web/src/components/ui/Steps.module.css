@@ -1,0 +1,100 @@
+.checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-soft);
+  font-size: 14px;
+}
+
+.checkLabel {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.mark,
+.number {
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mark {
+  width: 22px;
+  height: 22px;
+}
+
+.number {
+  width: 26px;
+  height: 26px;
+}
+
+.done {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.partial {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.todo {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-box);
+  background: var(--sunken);
+}
+
+.stepText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.stepTitle {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.stepDescription {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tag {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  white-space: nowrap;
+}

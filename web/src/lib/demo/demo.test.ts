@@ -25,6 +25,12 @@ describe("static demo", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("answers the software catalogue of the campaigns, shared entries included", async () => {
+    const { software } = await api.softwareCatalog();
+    expect(software.map((e) => e.name)).toEqual(["7-Zip", "nginx", "Firefox"]);
+    expect(software.some((e) => e.customer_id === null)).toBe(true);
+  });
+
   it("keeps endpoints consistent: the open incidents match the fleet's states", async () => {
     const { incidents } = await api.incidents({ state: "open" });
     const summary = await api.serverSummary({ customerId: null, siteId: null });
@@ -66,6 +72,26 @@ describe("static demo", () => {
       expect((error as ApiError).message).toBe(DEMO_REFUSAL);
       expect(describeError(error)).toBe("This is a demo: changes are not saved.");
     }
+  });
+
+  it("makes up an install command for the example address, and keeps nothing", async () => {
+    const { keys, pending_hosts } = await api.installKeys();
+    expect(keys.filter((k) => k.state === "active")).toHaveLength(2);
+    expect(pending_hosts[0]?.source).toBe("192.0.2.47");
+    const key = await api.createInstallKey({ site_id: keys[0]!.site_id, ttl_s: 7 * 86_400, require_approval: true });
+    expect(key.upstream_url).toBe("https://monitorflow.example.com:7443");
+    expect(key.require_approval).toBe(true);
+    const days = (Date.parse(key.expires_at) - Date.parse(key.created_at)) / 86_400_000;
+    expect(days).toBe(7);
+    // No release files in a static demo: the command downloads from GitHub.
+    expect(key.install.source).toBe("github");
+    expect((await api.installKeys()).keys).toHaveLength(keys.length);
+  });
+
+  it("lists the tools an import reads", async () => {
+    const { sources } = await api.importSources();
+    expect(sources.map((s) => s.name)).toEqual(["Zabbix", "Prometheus", "PRTG"]);
+    expect((await api.imports()).imports).toEqual([]);
   });
 
   it("answers an unknown read with a 404 rather than a wrong shape", async () => {

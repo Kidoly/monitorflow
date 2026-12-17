@@ -33,15 +33,42 @@
   align-items: center;
 }
 
+/* The page's list after the Incidents screen: a box per state, rows of 46 px. */
+.titleCount {
+  color: var(--faint, var(--muted));
+  font-weight: 500;
+}
+
+.lead {
+  margin: 0;
+  max-width: 72ch;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* A card (the foundation's `Card` once it lands): the new silence form,
+   the maintenance windows. */
+.card,
 .section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 28px;
+  gap: 16px;
+  min-width: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.section > p {
+  margin: -10px 0 0;
+  font-size: 13px;
 }
 
 .sectionHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -49,5 +76,118 @@
 
 .sectionTitle {
   margin: 0;
-  font-size: 16px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.box {
+  overflow: clip;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.headTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.headCount {
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 6px 16px;
+  border-top: 1px solid var(--border-soft, var(--border));
+  font-size: 14px;
+}
+
+.row:hover {
+  background: var(--hl);
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faint, var(--border-strong));
+}
+
+.dotActive {
+  background: var(--warn-solid, var(--threshold-warn));
+}
+
+.what {
+  flex: 2 1 200px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.period {
+  flex: 1.5 1 220px;
+  color: var(--text-2, var(--text));
+}
+
+.why {
+  flex: 1.5 1 180px;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.end {
+  flex: none;
+  margin-left: auto;
+}
+
+/* A list without a head line of its own: no rule above its first row. */
+.box > .rows:first-child > .row:first-child {
+  border-top: none;
+}
+
+/* "Remove the maintenance window?", confirmed under its row. */
+.detail {
+  flex: 1 1 100%;
+  padding-bottom: 6px;
+}
+
+@media (max-width: 640px) {
+  .card,
+  .section {
+    padding: 18px 16px;
+  }
+
+  .row {
+    padding-left: 34px;
+    position: relative;
+  }
+
+  .dot {
+    position: absolute;
+    left: 16px;
+    top: 19px;
+  }
 }

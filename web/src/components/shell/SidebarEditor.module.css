@@ -1,57 +1,72 @@
+/*
+ * "Personalize the sidebar", after the redesign mockup (ADR-0203): the
+ * labels choice, then the sections side by side, each item a 44 px row
+ * with its name, its switch at the right and the arrows that move it.
+ */
 .editor {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
+}
+
+.labels {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.legend {
+  float: left;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* The items' title and hint on the left, Reset on the right. */
+.itemsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+/* Floats only as a legend; here the hint goes under it. */
+.itemsHead .legend {
+  float: none;
+}
+
+.hint {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* The sidebar's sections side by side, as many as the width holds. */
 .sections {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   align-items: start;
-  gap: 8px 24px;
+  gap: 16px;
 }
 
-.labels {
-  border: 0;
-  margin: 0 0 12px;
-  padding: 0;
+.section {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.legend {
-  font-weight: 600;
-  padding: 0;
-  margin-bottom: 4px;
-}
-
-/* A sidebar item's switch takes the free width, so the arrows line up on the right. */
-.check {
-  flex: 1;
-  width: auto;
-  align-items: center;
-}
-
-.item {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.hint {
-  margin: 0;
-  color: var(--muted);
-}
-
-.section {
-  margin-top: 4px;
-}
-
 .heading {
-  margin: 8px 0 4px;
-  font-size: 11px;
+  margin: 0;
+  padding: 0 4px 4px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -64,29 +79,56 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 6px 0 10px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg) 50%, var(--surface));
+  font-size: 14px;
 }
 
+/* The switch's row takes the free width: the name first, the switch at
+   its right, so the arrows line up after it. Only the order on screen
+   changes: the label still names the switch. */
 .check {
   flex: 1;
   min-width: 0;
+  width: auto;
+  align-items: center;
+  margin-right: 4px;
+}
+
+.check > :last-child {
+  order: -1;
+  flex: 1;
+  min-width: 0;
+}
+
+.item {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.item svg {
+  flex: none;
+  color: var(--muted);
 }
 
 .always {
   color: var(--muted);
   font-size: 13px;
+  padding-right: 6px;
 }
 
-.actions {
-  margin-top: 8px;
+/* Settings, a cell of its own: its row lines up with the first rows. */
+.settings {
+  margin-top: 26px;
 }

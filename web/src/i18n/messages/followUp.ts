@@ -52,7 +52,14 @@ export const en = {
   "useDefault.title": "Use the default for {place}?",
   "useDefault.consequence": "Critical alerts nobody acknowledges go to the nearest administrators after {minutes}.",
   "useDefault.confirm": "Use the default",
-  set: "Set a follow-up…",
+  "chain.first": "Critical alert",
+  "chain.now": "Right away",
+  "chain.firstWho": "The person on call and the channels",
+  "chain.without": "Without acknowledgement",
+  "chain.after": "After {minutes}",
+  "chain.later": "{minutes} later",
+  "chain.label": "Steps of {place}",
+  "chain.add": "+ Add a step",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -107,5 +114,12 @@ export const fr: Translation<typeof en> = {
   "useDefault.consequence":
     "Les alertes critiques que personne ne prend en charge vont aux administrateurs les plus proches après {minutes}.",
   "useDefault.confirm": "Utiliser le défaut",
-  set: "Définir une relance…",
+  "chain.first": "Alerte critique",
+  "chain.now": "Tout de suite",
+  "chain.firstWho": "La personne d’astreinte et les canaux",
+  "chain.without": "Sans prise en charge",
+  "chain.after": "Après {minutes}",
+  "chain.later": "{minutes} plus tard",
+  "chain.label": "Étapes de {place}",
+  "chain.add": "+ Ajouter une étape",
 };

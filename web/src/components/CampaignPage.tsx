@@ -44,10 +44,11 @@ import { CAMPAIGNS_PATH, copyCampaignHref, editCampaignHref, serverHref } from "
 import { usePolling } from "@/lib/usePolling";
 import { UUID } from "@/lib/uuid";
 
-import { CampaignBar, CampaignStateLabel, RunStateLabel, ServerStatusLabel, StartMajor, WarnIcon } from "./CampaignList";
+import { CampaignBar, CampaignStateTag, RunStateLabel, ServerStatusLabel, StartMajor, WarnIcon } from "./CampaignList";
 import own from "./Campaigns.module.css";
+import { BackLink } from "./CampaignUi";
 import { REFRESH_MS } from "./FleetOverview";
-import { Breadcrumb } from "./ui/Breadcrumb";
+import { cx } from "./ui/cx";
 import { Button, ButtonLink } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { FactsBox } from "./ui/FactsBox";
@@ -152,17 +153,16 @@ export function CampaignPage({ id, me }: { id: string | null; me: Me }) {
 
   return (
     <div className={own.page}>
-      <Breadcrumb parents={[{ label: t("campaigns.label"), href: CAMPAIGNS_PATH }]} />
+      <BackLink href={CAMPAIGNS_PATH}>{t("campaigns.label")}</BackLink>
       <PageHeader
         detail
         title={campaign.name}
         status={
-          <>
-            <CampaignStateLabel campaign={campaign} />
-            {needsAttention(campaign) && toRunAgain > 0 && (
-              <Label tone="warn">{t("campaigns.toRunAgain", { count: toRunAgain })}</Label>
-            )}
-          </>
+          <CampaignStateTag
+            campaign={campaign}
+            large
+            extra={needsAttention(campaign) && toRunAgain > 0 ? t("campaigns.toRunAgain", { count: toRunAgain }) : null}
+          />
         }
         sub={<p className={own.intro}>{summary.join(" · ")}</p>}
         actions={
@@ -217,6 +217,7 @@ function Progress({ campaign }: { campaign: CampaignDetail }) {
   const expired = serversIn(campaign, ["expired"]);
   const failed = failedServers(campaign) - expired - cancelled;
   const final = isFinal(campaign.state);
+  // The class of the dot, the words, and whether the line shows.
   const legend: [string | undefined, string, number][] = [
     [own.barOk, t("campaigns.legend.succeeded", { count: succeeded }), succeeded],
     [own.barFailed, t("campaigns.legend.expired", { count: expired }), expired],
@@ -228,12 +229,12 @@ function Progress({ campaign }: { campaign: CampaignDetail }) {
     [own.dotMuted, t("campaigns.legend.pending", { count: pending }), final ? 0 : pending],
   ];
   return (
-    <section className={own.panel} aria-label={t("campaigns.progressLabel")}>
+    <section className={cx(own.panel, own.progressPanel)} aria-label={t("campaigns.progressLabel")}>
       <div className={own.progressMain}>
         <p className={own.figure}>
           <span className={own.big}>
             {succeeded}
-            <span className={own.dim}> / {total}</span>
+            <span className={own.total}> / {total}</span>
           </span>
           <span>{t(campaign.software ? "campaigns.detail.done" : "campaigns.detail.updated", { count: total })}</span>
         </p>
@@ -242,8 +243,9 @@ function Progress({ campaign }: { campaign: CampaignDetail }) {
           {legend
             .filter(([, , shown], i) => i === 0 || shown > 0)
             .map(([className, text]) => (
-              <li key={text}>
-                <span className={`${own.dot} ${className}`} aria-hidden="true" />
+              // A line that says nothing happened (no dot of its own) reads greyer.
+              <li key={text} className={className === own.dotMuted ? own.quiet : undefined}>
+                <span className={cx(own.dot, className)} aria-hidden="true" />
                 {text}
               </li>
             ))}
@@ -360,25 +362,29 @@ function ToRunAgain({
   return (
     <section className={own.again} aria-labelledby="campaign-again">
       <div className={own.againHead}>
-        <WarnIcon />
-        <div className={own.attentionText}>
-          <h2 id="campaign-again" className={own.panelTitle}>
-            {t("campaigns.toRunAgain", { count })}
-          </h2>
-          <p className={own.note}>{reason}</p>
+        <div className={own.againText}>
+          <div className={own.againTitle}>
+            <WarnIcon />
+            <h2 id="campaign-again" className={own.panelTitle}>
+              {t("campaigns.toRunAgain", { count })}
+            </h2>
+          </div>
+          <p className={own.attentionNote}>{reason}</p>
         </div>
         {admin && canRelaunch(campaign) && (
-          <InlineConfirm
-            trigger={t("campaigns.again.run", { count })}
-            title={t("campaigns.relaunchFailed.title", { name: campaign.name })}
-            consequence={t("campaigns.relaunchFailed.consequence")}
-            confirmLabel={t("campaigns.relaunchFailed.confirm")}
-            triggerVariant="k"
-            confirmVariant="k"
-            pendingLabel={t("campaigns.relaunch.pending")}
-            onConfirm={async () => onChange(await api.relaunchCampaign(campaign.id, "failed"))}
-            describeError={(e) => t("campaigns.relaunch.failed", { error: describeError(e) })}
-          />
+          <div className={own.solidWarn}>
+            <InlineConfirm
+              trigger={t("campaigns.again.run", { count })}
+              title={t("campaigns.relaunchFailed.title", { name: campaign.name })}
+              consequence={t("campaigns.relaunchFailed.consequence")}
+              confirmLabel={t("campaigns.relaunchFailed.confirm")}
+              triggerVariant="k"
+              confirmVariant="k"
+              pendingLabel={t("campaigns.relaunch.pending")}
+              onConfirm={async () => onChange(await api.relaunchCampaign(campaign.id, "failed"))}
+              describeError={(e) => t("campaigns.relaunch.failed", { error: describeError(e) })}
+            />
+          </div>
         )}
       </div>
       <table className={own.againTable}>
@@ -404,7 +410,7 @@ function ToRunAgain({
                   </Link>
                 </td>
                 <td>
-                  <Label tone={what.tone}>{what.word}</Label>
+                  <span className={cx(own.what, own[`what-${what.tone}`])}>{what.word}</span>
                   {what.detail && <div className={own.note}>{what.detail}</div>}
                 </td>
                 <td>
@@ -425,7 +431,7 @@ function ToRunAgain({
                   )}
                 </td>
                 <td className={own.againView}>
-                  <ButtonLink variant="ghost" size="small" href={serverHref(s.server_id)}>
+                  <ButtonLink size="small" href={serverHref(s.server_id)}>
                     {t("campaigns.again.view")}{" "}
                     <span className="visually-hidden">{s.hostname}</span>
                   </ButtonLink>
@@ -451,6 +457,9 @@ function Succeeded({ campaign }: { campaign: CampaignDetail }) {
     <section className={own.panel} aria-labelledby="campaign-succeeded">
       <div className={own.panelHead}>
         <h2 id="campaign-succeeded" className={own.panelTitle}>
+          <span className={own.okMark} aria-hidden="true">
+            ✓
+          </span>{" "}
           {t("campaigns.succeeded.title", { count: servers.length })}
         </h2>
         <span className={own.note}>

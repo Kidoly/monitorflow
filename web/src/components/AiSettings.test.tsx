@@ -68,14 +68,15 @@ describe("AiSettingsPage", () => {
     const user = userEvent.setup();
     stubFetch({ [`GET ${AI}`]: ok(settings()) });
     page();
-    expect(await screen.findByText("L’IA est désactivée.")).toBeInTheDocument();
-    // The model's note comes from the server in English, as a code too.
-    expect(screen.getByText(/^Recommandé\s: les meilleurs diagnostics$/)).toBeInTheDocument();
-    // The option label already names the vendor: the note says only where the data goes.
-    expect(screen.getByText(/^Les données des incidents, sans les secrets, sont envoyées à Anthropic\.$/)).toBeInTheDocument();
+    expect(await screen.findByText("Inactive")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "IA" })).not.toBeChecked();
+    // The model's fit comes from the server as a code: the page words it.
+    expect(screen.getByRole("option", { name: "Claude Opus 5.5 · recommandé" })).toBeInTheDocument();
+    // The segment already names the vendor: the note says only where the data goes.
+    expect(screen.getByText(/^Les incidents sont envoyés à Anthropic, sans les secrets\.$/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Activer l’IA" })).toBeDisabled();
-    expect(screen.getByLabelText(/^Clé d’API Anthropic/)).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Un autre modèle ou un modèle local" }));
+    expect(screen.getByLabelText(/^Clé d’API/)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Autre ou local" }));
     expect(screen.getByText(/pour que rien n’en sorte/)).toBeInTheDocument();
     expect(screen.getByText(/un contexte de 32\s000 jetons/)).toBeInTheDocument();
   });
@@ -93,12 +94,14 @@ describe("AiSettingsPage", () => {
       "GET /api/settings/public-address": address,
     });
     page();
-    expect(await screen.findByText("AI is off.")).toBeInTheDocument();
+    expect(await screen.findByRole("switch", { name: "AI" })).not.toBeChecked();
+    // Without a key, the switch cannot turn AI on: the form does.
+    expect(screen.getByRole("switch", { name: "AI" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Enable AI" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Test" })).toBeDisabled();
-    expect(screen.getByText("Recommended: the best diagnoses")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Claude Opus 5.5 · recommended" })).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText(/Anthropic API key/), "sk-ant-1");
+    await user.type(screen.getByLabelText(/^API key/), "sk-ant-1");
     await user.selectOptions(screen.getByLabelText(/Model/), "claude-sonnet-5-5");
     await user.click(screen.getByRole("button", { name: "Test" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Anthropic refused this API key.");
@@ -107,9 +110,8 @@ describe("AiSettingsPage", () => {
     expect(sent(fetchMock, "POST")).toEqual({ provider: "anthropic", api_key: "sk-ant-1", base_url: null, model: "claude-sonnet-5-5" });
 
     await user.click(screen.getByRole("button", { name: "Enable AI" }));
-    // The banner says only that AI is on: the subtitle says what it does, the form names the model.
-    expect(await screen.findByText("AI is on.")).toBeInTheDocument();
-    expect(screen.queryByText(/with Claude/)).not.toBeInTheDocument();
+    expect(await screen.findByRole("switch", { name: "AI" })).toBeChecked();
+    expect(screen.getByText("On")).toBeInTheDocument();
     expect(sent(fetchMock, "PUT")).toEqual({
       provider: "anthropic",
       api_key: "sk-ant-1",
@@ -117,10 +119,14 @@ describe("AiSettingsPage", () => {
       model: "claude-sonnet-5-5",
       enabled: true,
     });
-    expect(screen.getByLabelText(/Anthropic API key/)).toHaveValue("");
-    expect(screen.getByLabelText(/Anthropic API key/)).toHaveAttribute("placeholder", "Saved; leave empty to keep it");
+    // The stored key shows as dots; Replace opens the field, empty to keep it.
+    expect(screen.queryByPlaceholderText("Saved; leave empty to keep it")).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "API key" })).toHaveTextContent("saved");
+    await user.click(screen.getByRole("button", { name: "Replace" }));
+    expect(screen.getByLabelText(/^API key/)).toHaveValue("");
+    expect(screen.getByLabelText(/^API key/)).toHaveAttribute("placeholder", "Saved; leave empty to keep it");
     // AI commands are turned on from each server's page now (ADR-0098).
-    expect(await screen.findByText(/Turn them on for every server at once below/)).toBeInTheDocument();
+    expect(await screen.findByText("The AI checks by itself, read only. Its fixes always wait for an approval.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Command that allows AI commands")).not.toBeInTheDocument();
   });
 
@@ -145,7 +151,11 @@ describe("AiSettingsPage", () => {
       },
     });
     page();
-    expect(await screen.findByText("1 of 5 servers accept AI commands.")).toBeInTheDocument();
+    expect(await screen.findByText(/of 5 servers accepts AI commands/)).toHaveTextContent(/^1 of 5 servers accepts AI commands$/);
+    // The others are behind a button, by what stops them.
+    expect(screen.queryByText(/^Off:/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "See the 4 that do not" }));
+    expect(screen.getByText(/Turn them on for every server at once/)).toBeInTheDocument();
     expect(screen.getByText(/^Off:/)).toHaveTextContent(/web-2$/);
     expect(screen.getByRole("link", { name: "web-2" })).toHaveAttribute("href", expect.stringContaining("id=2&tab=commands"));
     // Not reporting is its own group, even from an agent that reports other kinds.
@@ -194,6 +204,7 @@ describe("AiSettingsPage", () => {
     expect(await screen.findByText("No server accepts AI commands yet: the AI diagnoses their alerts without running anything.")).toBeInTheDocument();
     expect(screen.queryByText(/^Off:/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "web-1" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^See the/ })).not.toBeInTheDocument();
   });
 
   it("falls back to the server's note for a model it does not know", async () => {
@@ -212,8 +223,8 @@ describe("AiSettingsPage", () => {
       "GET /api/servers": { status: 500, body: { error: "database unavailable" } },
     });
     page();
-    expect(await screen.findByText(/Turn them on for every server at once below/)).toBeInTheDocument();
-    expect(screen.queryByText(/accept AI commands\./)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Its fixes always wait for an approval/)).toBeInTheDocument();
+    expect(screen.queryByText(/accepts? AI commands/)).not.toBeInTheDocument();
   });
 
   it("shows why enabling failed", async () => {
@@ -237,8 +248,9 @@ describe("AiSettingsPage", () => {
       "GET /api/settings/public-address": address,
     });
     page();
-    await user.click(await screen.findByRole("button", { name: "Turn off AI" }));
-    expect(await screen.findByText("AI is off.")).toBeInTheDocument();
+    await user.click(await screen.findByRole("switch", { name: "AI" }));
+    expect(await screen.findByText("Off")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "AI" })).not.toBeChecked();
     expect(sent(fetchMock, "PUT")).toEqual({
       provider: "anthropic",
       api_key: null,
@@ -286,8 +298,9 @@ describe("AiSettingsPage", () => {
     expect(await screen.findByText(/takes precedence over this page/)).toBeInTheDocument();
     // No form to show the model: the configuration's panel names it.
     expect(screen.getByText("Model: claude-custom")).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Anthropic API key/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Turn off AI" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^API key/)).not.toBeInTheDocument();
+    // The configuration turns AI on or off, not the switch.
+    expect(screen.getByRole("switch", { name: "AI" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Test" }));
     expect(await screen.findByText("The model answered.")).toBeInTheDocument();
   });
@@ -304,7 +317,7 @@ describe("AiSettingsPage", () => {
       "GET /api/settings/public-address": address,
     });
     page();
-    await user.click(await screen.findByRole("radio", { name: "Another or a local model" }));
+    await user.click(await screen.findByRole("radio", { name: "Other or local" }));
     expect(screen.getByText(/nothing leaves it/)).toBeInTheDocument();
     expect(screen.getByText(/Small local models diagnose less well/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Enable AI" })).toBeDisabled();
@@ -320,7 +333,7 @@ describe("AiSettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "Test" }));
     expect(await screen.findByText("The model answered.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Enable AI" }));
-    expect(await screen.findByText("AI is on.")).toBeInTheDocument();
+    expect(await screen.findByRole("switch", { name: "AI" })).toBeChecked();
     expect(screen.getByLabelText(/^Model/)).toHaveValue("llama3.1:8b");
     expect(sent(fetchMock, "PUT")).toEqual({
       provider: "openai_compatible",
@@ -339,15 +352,14 @@ describe("AiSettingsPage", () => {
       [`POST ${AI}/models`]: { status: 200, body: { models: ["qwen3:8b"], error: null } },
     });
     page();
-    const key = await screen.findByLabelText(/only if the server asks/);
-    expect(key).toHaveAttribute("placeholder", "Saved; leave empty to keep it");
+    expect(await screen.findByRole("group", { name: /only if the server asks/ })).toHaveTextContent("saved");
     const addressField = screen.getByLabelText(/^Address/);
     // A trailing slash is the same address.
     await user.type(addressField, "/");
-    expect(key).toHaveAttribute("placeholder", "Saved; leave empty to keep it");
+    expect(screen.getByRole("group", { name: /only if the server asks/ })).toBeInTheDocument();
     await user.clear(addressField);
     await user.type(addressField, "https://elsewhere.example/v1");
-    expect(key).toHaveAttribute("placeholder", "Enter it again for the new address");
+    expect(screen.getByLabelText(/only if the server asks/)).toHaveAttribute("placeholder", "Enter it again for the new address");
   });
 
   it("asks OpenAI for a key, and does not reuse another provider's", async () => {
@@ -358,7 +370,7 @@ describe("AiSettingsPage", () => {
     });
     page();
     await user.click(await screen.findByRole("radio", { name: "OpenAI" }));
-    const key = screen.getByLabelText(/OpenAI API key/);
+    const key = screen.getByLabelText(/^API key/);
     expect(key).toHaveAttribute("placeholder", "sk-…");
     expect(screen.getByLabelText(/^Model/)).toHaveValue("gpt-5.1");
     expect(screen.getByRole("button", { name: "Enable AI" })).toBeDisabled();

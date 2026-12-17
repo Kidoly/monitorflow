@@ -36,8 +36,30 @@ import { FilterBar, NoMatches } from "@/components/ui/FilterBar";
 import { Page } from "@/components/ui/Page";
 import { Banner, EmptyState, ErrorState, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { formatDay, formatExact } from "@/components/ui/time";
+import type { Tone } from "@/components/ui/tone";
 
 import styles from "./Remediation.module.css";
+import { Dot, PhoneRows } from "./RemediationUi";
+
+/** The dot of an event: what a person decided, what failed or escalated, the rest quiet. */
+function eventTone(kind: RemediationEvent["kind"]): Tone {
+  switch (kind) {
+    case "approval":
+      return "ok";
+    case "rejection":
+    case "escalation":
+      return "bad";
+    case "ai_proposal":
+    case "edit":
+      return "warn";
+    case "command_queued":
+    case "command_result":
+    case "snapshot":
+      return "info";
+    default:
+      return "neutral";
+  }
+}
 
 /** Events per "Load more". */
 export const PAGE_SIZE = 50;
@@ -116,7 +138,16 @@ export function RemediationAudit({ filters }: { filters: AuditFilters }) {
       ),
     },
     { key: "actor", header: t("remediation.audit.actor"), cell: (e) => <strong>{actorLabel(e)}</strong> },
-    { key: "event", header: t("remediation.audit.event"), cell: (e) => eventKindLabel(e.kind) },
+    {
+      key: "event",
+      header: t("remediation.audit.event"),
+      cell: (e) => (
+        <span className={styles.event}>
+          <Dot tone={eventTone(e.kind)} />
+          {eventKindLabel(e.kind)}
+        </span>
+      ),
+    },
     {
       key: "target",
       header: t("remediation.audit.target"),
@@ -144,6 +175,7 @@ export function RemediationAudit({ filters }: { filters: AuditFilters }) {
       <PageHeader
         title={t("remediation.audit.title")}
         meta={<RefreshLine updatedAt={updatedAt} stale={stale} />}
+        sub={<p className={styles.intro}>{t("remediation.audit.intro")}</p>}
       />
       <FilterBar
         filters={[
@@ -172,11 +204,7 @@ export function RemediationAudit({ filters }: { filters: AuditFilters }) {
             </Banner>
           )
         )
-      ) : (
-        <Banner tone="plain">
-          {t("remediation.audit.chained")}
-        </Banner>
-      )}
+      ) : null}
       {stale && updatedAt && (
         <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />
       )}
@@ -194,16 +222,18 @@ export function RemediationAudit({ filters }: { filters: AuditFilters }) {
         )
       ) : (
         <div className={styles.page}>
-          <DataTable
-            label={t("remediation.audit.label")}
-            columns={columns}
-            rows={data?.events ?? []}
-            rowKey={(e) => `${e.incident_id}:${e.seq}`}
-            loading={!data}
-            hasMore={Boolean(data?.more) && limit < MAX_LIMIT}
-            onLoadMore={() => setLimit((n) => Math.min(MAX_LIMIT, n + PAGE_SIZE))}
-            summary={(shown) => t("remediation.audit.showing", { count: shown, size: PAGE_SIZE })}
-          />
+          <PhoneRows>
+            <DataTable
+              label={t("remediation.audit.label")}
+              columns={columns}
+              rows={data?.events ?? []}
+              rowKey={(e) => `${e.incident_id}:${e.seq}`}
+              loading={!data}
+              hasMore={Boolean(data?.more) && limit < MAX_LIMIT}
+              onLoadMore={() => setLimit((n) => Math.min(MAX_LIMIT, n + PAGE_SIZE))}
+              summary={(shown) => t("remediation.audit.showing", { count: shown, size: PAGE_SIZE })}
+            />
+          </PhoneRows>
         </div>
       )}
     </Page>

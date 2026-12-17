@@ -96,6 +96,9 @@ export const en = {
   "check.queryNote": "Without an answer to expect, a UDP port is up as long as the device does not refuse it. A port that stays silent and one blocked by a firewall look the same.",
   "check.host": "Address to check",
   "check.hostHint": "Leave empty to check the device's own address.",
+  "add.back": "← Fleet",
+  "add.identity": "The device",
+  "add.watch": "What to watch",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -193,4 +196,7 @@ export const fr: Translation<typeof en> = {
   "check.queryNote": "Sans réponse à attendre, un port UDP est disponible tant que l’équipement ne le refuse pas. Un port qui reste muet et un port bloqué par un pare-feu se ressemblent.",
   "check.host": "Adresse à vérifier",
   "check.hostHint": "Laissez vide pour vérifier l’adresse de l’équipement.",
+  "add.back": "← Parc",
+  "add.identity": "L’équipement",
+  "add.watch": "Que surveiller",
 };

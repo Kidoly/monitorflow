@@ -1,9 +1,9 @@
 "use client";
 
-import { type ChangeEvent, type FormEvent, useCallback, useState } from "react";
+import { type DragEvent, type FormEvent, type ReactNode, useCallback, useRef, useState } from "react";
 
 import { t } from "@/i18n";
-import { type AddedServer, ApiError, type LicenseView, api, describeError } from "@/lib/api";
+import { type AddedServer, ApiError, type LicenseState, type LicenseView, api, describeError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import {
   addsCentralServers,
@@ -19,10 +19,10 @@ import {
 import { administersEverything, useMe } from "@/lib/me";
 import { usePolledData } from "@/lib/usePolledData";
 
-import styles from "./AdminPages.module.css";
 import own from "./License.module.css";
-import { Button } from "./ui/Button";
-import { FactsBox } from "./ui/FactsBox";
+import sys from "./settings/System.module.css";
+import { Button, buttonClass } from "./ui/Button";
+import { cx } from "./ui/cx";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import { Banner, NoPermission, PageHeader } from "./ui/PageState";
 import { missingText } from "./ui/Missing";
@@ -44,10 +44,37 @@ const ABOUT_SUBSCRIPTIONS = "https://github.com/Kidoly/monitorflow#licence";
 function LicenseAdmin() {
   const fetcher = useCallback((signal: AbortSignal) => api.license(signal), []);
   const { data, error, refresh } = usePolledData(fetcher);
-  const header = <PageHeader title={t("license.title")} meta={t("license.meta")} />;
+  // Installing a key is a form page of its own, opened in place.
+  const [installing, setInstalling] = useState(false);
+
+  const keyless = !data?.state || data.state === "none";
+  if (data?.available && installing) {
+    return (
+      <InstallForm
+        replacing={!keyless}
+        onClose={() => setInstalling(false)}
+        onInstalled={() => {
+          setInstalling(false);
+          refresh();
+        }}
+      />
+    );
+  }
+  const header = (
+    <PageHeader
+      title={t("license.title")}
+      actions={
+        data?.available && (
+          <Button onClick={() => setInstalling(true)}>
+            {keyless ? t("license.install.open") : t("license.install.openReplace")}
+          </Button>
+        )
+      }
+    />
+  );
   if (!data) {
     return (
-      <div className={styles.page}>
+      <div className={sys.page}>
         {header}
         <LoadState what={t("license.what")} error={error} onRetry={refresh} />
       </div>
@@ -55,101 +82,151 @@ function LicenseAdmin() {
   }
   if (!data.available) {
     return (
-      <div className={styles.page}>
+      <div className={sys.page}>
         {header}
-        <Banner tone="neutral">
-          {t("license.notIncluded")}
-        </Banner>
+        <Banner tone="neutral">{t("license.notIncluded")}</Banner>
       </div>
     );
   }
   return (
-    <div className={styles.page}>
+    <div className={sys.page}>
       {header}
-      <Status view={data} onRemoved={refresh} />
+      {keyless ? <Community /> : <Subscription view={data} onRemoved={refresh} />}
       {(data.added?.length ?? 0) > 0 && <AddedServers view={data} onRemoved={refresh} />}
-      <InstallForm replacing={data.state !== "none"} onInstalled={refresh} />
     </div>
   );
 }
 
-function Status({ view, onRemoved }: { view: LicenseView; onRemoved: () => void }) {
-  const [summary, tone] = licenseSummary(view);
-  const license = view.license;
-  if (view.state === "none") {
-    return (
-      <section className={styles.section} aria-labelledby="license-status">
-        <div className={styles.sectionHead}>
-          <h2 id="license-status" className={styles.sectionTitle}>
-            {summary}
-          </h2>
-        </div>
-        <p className={styles.sectionNote}>
-          {t("license.noneNote")}{" "}
-          <a href={ABOUT_SUBSCRIPTIONS} target="_blank" rel="noreferrer">
-            {t("license.none.about")}
-          </a>
-        </p>
-      </section>
-    );
-  }
-  const note = coverageNote(view);
+/** A list of what a plan gives, each line opened by its mark. */
+function Lines({ mark, lines, label }: { mark: string; lines: string[]; label?: string }) {
+  return (
+    <ul className={sys.checks} aria-label={label}>
+      {lines.map((line) => (
+        <li key={line}>
+          <b aria-hidden="true">{mark}</b>
+          {line}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** No key: the free edition this server runs, then what a subscription adds (ADR-0147). */
+function Community() {
   return (
     <>
-      <section className={styles.section} aria-labelledby="license-status">
-        <div className={styles.sectionHead}>
-          <h2 id="license-status" className={styles.sectionTitle}>
-            <Label tone={tone}>{summary}</Label>
+      <section className={cx(sys.card, own.plan)} aria-labelledby="license-status">
+        <div className={own.planHead}>
+          <h2 id="license-status" className={own.planName}>
+            {t("license.summary.none")}
           </h2>
+          <span className={cx(sys.tag, sys.ok)}>{t("license.community.tag")}</span>
         </div>
+        <Lines
+          mark="✓"
+          lines={[t("license.community.everything"), t("license.community.unlimited"), t("license.community.help")]}
+        />
+      </section>
+      <div className={sys.pair}>
+        <section className={cx(sys.card, own.plan)} aria-labelledby="plan-subscription">
+          <h2 id="plan-subscription" className={sys.title}>
+            {t("license.plans.subscription")}
+          </h2>
+          <Lines mark="+" lines={[t("license.plans.tested"), t("license.plans.support")]} />
+        </section>
+        <section className={cx(sys.card, own.plan)} aria-labelledby="plan-enterprise">
+          <h2 id="plan-enterprise" className={sys.title}>
+            {tierName("enterprise")}
+          </h2>
+          <Lines mark="+" lines={[t("license.plans.everything"), t("license.plans.central")]} />
+        </section>
+      </div>
+      <div>
+        <a className={buttonClass()} href={ABOUT_SUBSCRIPTIONS} target="_blank" rel="noreferrer">
+          {t("license.none.about")}
+        </a>
+      </div>
+    </>
+  );
+}
+
+/** The few words of a key's state next to its plan. */
+function stateWord(state: LicenseState | undefined): string | null {
+  switch (state) {
+    case "valid":
+      return t("license.state.valid");
+    case "expires_soon":
+      return t("license.state.expiresSoon");
+    case "expired":
+      return t("license.state.expired");
+    case "invalid":
+      return t("license.state.invalid");
+    default:
+      return null;
+  }
+}
+
+/** A key is installed: its plan and state, what it includes, its facts, and removing it. */
+function Subscription({ view, onRemoved }: { view: LicenseView; onRemoved: () => void }) {
+  const [summary, tone] = licenseSummary(view);
+  const license = view.license;
+  const note = coverageNote(view);
+  const current = view.state === "valid" || view.state === "expires_soon";
+  const word = stateWord(view.state);
+  return (
+    <>
+      <section className={cx(sys.card, own.plan)} aria-labelledby="license-status">
+        <div className={own.planHead}>
+          <h2 id="license-status" className={own.planName}>
+            {license ? tierName(tierOf(license)) : t("license.facts.title")}
+          </h2>
+          {word && <Label tone={tone}>{word}</Label>}
+        </div>
+        <p className={own.summary}>{summary}</p>
+        {license && (
+          <Lines mark="✓" lines={tierIncludes(tierOf(license))} label={t("license.includes.title")} />
+        )}
+        {license && !current && <p className={sys.lede}>{t("license.includes.lapsed")}</p>}
       </section>
       {note && <Banner tone="neutral">{note}</Banner>}
       {license && (
-        <FactsBox
-          title={t("license.facts.title")}
-          facts={[
-            { label: t("license.facts.tier"), value: tierName(tierOf(license)) },
-            { label: t("license.facts.for"), value: license.customer },
-            ...(license.managed_servers != null
-              ? [
-                  {
-                    label: t("license.facts.managed"),
-                    value: t("license.facts.managedValue", {
-                      inUse: view.managed_servers_in_use ?? 0,
-                      covered: license.managed_servers,
-                    }),
-                  },
-                ]
-              : []),
-            ...(addsCentralServers(license)
-              ? [
-                  {
-                    label: t("license.facts.allows"),
-                    value: t("license.facts.allowsValue", { servers: centralServers(license.server_instances) }),
-                  },
-                ]
-              : []),
-            { label: t("license.facts.validUntil"), value: formatDay(license.expires) },
-            { label: t("license.facts.support"), value: <Support contact={license.support} /> },
-            {
-              label: t("license.facts.installed"),
-              value: view.installed_by
-                ? t("license.facts.installedBy", {
-                    when: view.installed_at ? formatDateTime(view.installed_at) : missingText("unknown"),
-                    name: view.installed_by,
-                  })
-                : view.installed_at
-                  ? formatDateTime(view.installed_at)
-                  : missingText("unknown"),
-            },
-          ]}
-          details={[
-            { label: t("license.facts.id"), value: license.id, mono: true },
-            { label: t("license.facts.issued"), value: formatDay(license.issued) },
-          ]}
-        />
+        <section className={cx(sys.card, sys.rows)} aria-labelledby="license-facts">
+          <div className={sys.head}>
+            <h2 id="license-facts" className={sys.title}>
+              {t("license.facts.title")}
+            </h2>
+          </div>
+          <Fact label={t("license.facts.for")}>{license.customer}</Fact>
+          {license.managed_servers != null && (
+            <Fact label={t("license.facts.managed")}>
+              {t("license.facts.managedValue", { inUse: view.managed_servers_in_use ?? 0, covered: license.managed_servers })}
+            </Fact>
+          )}
+          {addsCentralServers(license) && (
+            <Fact label={t("license.facts.allows")}>
+              {t("license.facts.allowsValue", { servers: centralServers(license.server_instances) })}
+            </Fact>
+          )}
+          <Fact label={t("license.facts.validUntil")}>{formatDay(license.expires)}</Fact>
+          <Fact label={t("license.facts.support")}>
+            <Support contact={license.support} />
+          </Fact>
+          <Fact label={t("license.facts.installed")}>
+            {view.installed_by
+              ? t("license.facts.installedBy", {
+                  when: view.installed_at ? formatDateTime(view.installed_at) : missingText("unknown"),
+                  name: view.installed_by,
+                })
+              : view.installed_at
+                ? formatDateTime(view.installed_at)
+                : missingText("unknown")}
+          </Fact>
+          <Fact label={t("license.facts.issued")}>{formatDay(license.issued)}</Fact>
+          <Fact label={t("license.facts.id")} mono>
+            {license.id}
+          </Fact>
+        </section>
       )}
-      <Includes view={view} />
       <div>
         <InlineConfirm
           trigger={t("license.remove.trigger")}
@@ -167,33 +244,21 @@ function Status({ view, onRemoved }: { view: LicenseView; onRemoved: () => void 
   );
 }
 
-/** Where to ask for support, as a link only when it is an email or `https://` address. */
-function Support({ contact }: { contact?: string | null }) {
-  if (!contact) return <span className={styles.dim}>{missingText("notSet")}</span>;
-  const href = supportHref(contact);
-  return href ? <a href={href}>{contact}</a> : <>{contact}</>;
+/** One fact of the key: its name at the left, its value at the right. */
+function Fact({ label, mono, children }: { label: string; mono?: boolean; children: ReactNode }) {
+  return (
+    <div className={sys.row}>
+      <div className={cx(sys.rowText, sys.rowLabel)}>{label}</div>
+      <div className={cx(own.value, mono && own.mono)}>{children}</div>
+    </div>
+  );
 }
 
-/** What the plan includes, in plain words, and what lapses with the key (ADR-0147). */
-function Includes({ view }: { view: LicenseView }) {
-  const license = view.license;
-  if (!license) return null;
-  const current = view.state === "valid" || view.state === "expires_soon";
-  return (
-    <section className={styles.section} aria-labelledby="license-includes">
-      <div className={styles.sectionHead}>
-        <h2 id="license-includes" className={styles.sectionTitle}>
-          {t("license.includes.title")}
-        </h2>
-      </div>
-      <ul className={own.includes}>
-        {tierIncludes(tierOf(license)).map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-      {!current && <p className={styles.sectionNote}>{t("license.includes.lapsed")}</p>}
-    </section>
-  );
+/** Where to ask for support, as a link only when it is an email or `https://` address. */
+function Support({ contact }: { contact?: string | null }) {
+  if (!contact) return <span className={sys.dim}>{missingText("notSet")}</span>;
+  const href = supportHref(contact);
+  return href ? <a href={href}>{contact}</a> : <>{contact}</>;
 }
 
 /** The central servers added with `install-server.sh --join`, and freeing a place. */
@@ -201,12 +266,12 @@ function AddedServers({ view, onRemoved }: { view: LicenseView; onRemoved: () =>
   const added: AddedServer[] = view.added ?? [];
   const allowed = view.license?.server_instances;
   return (
-    <section className={styles.section} aria-labelledby="license-added">
-      <div className={styles.sectionHead}>
-        <h2 id="license-added" className={styles.sectionTitle}>
+    <section className={sys.card} aria-labelledby="license-added">
+      <div className={sys.head}>
+        <h2 id="license-added" className={sys.title}>
           {t("license.added.title")}
         </h2>
-        <span className={styles.dim}>
+        <span className={sys.dim}>
           {allowed
             ? t("license.added.countOf", { count: added.length + 1, allowed })
             : t("license.added.count", { count: added.length + 1 })}
@@ -214,12 +279,12 @@ function AddedServers({ view, onRemoved }: { view: LicenseView; onRemoved: () =>
       </div>
       <ul className={own.added}>
         {added.map((server) => (
-          <li key={server.name} className={own.addedRow}>
-            <strong>{server.name}</strong>
+          <li key={server.name} className={sys.item}>
+            <span className={sys.itemName}>{server.name}</span>
             <Label tone={server.running ? "ok" : "neutral"} small>
               {server.running ? t("license.added.running") : t("license.added.notRunning")}
             </Label>
-            <span className={styles.dim}>{t("license.added.when", { when: formatDateTime(server.admitted_at) })}</span>
+            <span className={sys.dim}>{t("license.added.when", { when: formatDateTime(server.admitted_at) })}</span>
             <InlineConfirm
               layout="row"
               trigger={t("license.added.removeTrigger")}
@@ -240,14 +305,30 @@ function AddedServers({ view, onRemoved }: { view: LicenseView; onRemoved: () =>
   );
 }
 
-function InstallForm({ replacing, onInstalled }: { replacing: boolean; onInstalled: () => void }) {
+/** The form page to install or replace a key: a file dropped or chosen, or the key pasted. */
+function InstallForm({
+  replacing,
+  onClose,
+  onInstalled,
+}: {
+  replacing: boolean;
+  onClose: () => void;
+  onInstalled: () => void;
+}) {
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  async function readFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+  async function read(file: File | undefined) {
     if (file) setText(await file.text());
+  }
+
+  function drop(event: DragEvent) {
+    event.preventDefault();
+    setOver(false);
+    void read(event.dataTransfer.files[0]);
   }
 
   async function install(event: FormEvent) {
@@ -266,38 +347,57 @@ function InstallForm({ replacing, onInstalled }: { replacing: boolean; onInstall
   }
 
   return (
-    <section className={styles.section} aria-labelledby="license-install">
-      <div className={styles.sectionHead}>
-        <h2 id="license-install" className={styles.sectionTitle}>
+    <div className={sys.page}>
+      <button type="button" className={sys.back} onClick={onClose}>
+        ← {t("license.title")}
+      </button>
+      <form className={cx(sys.card, sys.formCard)} onSubmit={(e) => void install(e)} aria-labelledby="license-install">
+        <h1 id="license-install" className={sys.formTitle}>
           {replacing ? t("license.install.replaceTitle") : t("license.install.title")}
-        </h2>
-      </div>
-      <form className={own.form} onSubmit={(e) => void install(e)}>
-        <label className={styles.field}>
-          {t("license.install.key")}
-          <textarea
-            className={own.textarea}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="-----BEGIN MONITORFLOW LICENSE-----"
-            spellCheck={false}
+        </h1>
+        <div
+          className={cx(sys.drop, over && sys.over)}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={drop}
+        >
+          {t("license.install.drop")}
+          <Button onClick={() => fileRef.current?.click()}>{t("license.install.choose")}</Button>
+          <input
+            ref={fileRef}
+            type="file"
+            hidden
+            aria-label={t("license.install.file")}
+            accept=".txt,.lic,.license,text/plain"
+            onChange={(e) => void read(e.target.files?.[0])}
           />
-        </label>
-        <label className={styles.field}>
-          {t("license.install.file")}
-          <input type="file" accept=".txt,.lic,.license,text/plain" onChange={(e) => void readFile(e)} />
-        </label>
+        </div>
+        <p className={sys.or}>{t("license.install.or")}</p>
+        <textarea
+          className={own.textarea}
+          aria-label={t("license.install.key")}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="-----BEGIN MONITORFLOW LICENSE-----"
+          spellCheck={false}
+        />
         {failure && (
-          <p className={own.error} role="alert">
+          <p className={sys.error} role="alert">
             {failure}
           </p>
         )}
-        <div className={own.actions}>
+        <div className={sys.formActions}>
           <Button type="submit" variant="k" disabled={saving || !text.trim()}>
             {saving ? t("license.install.checking") : replacing ? t("license.install.replace") : t("license.install.install")}
           </Button>
+          <Button onClick={onClose} disabled={saving}>
+            {t("license.install.cancel")}
+          </Button>
         </div>
       </form>
-    </section>
+    </div>
   );
 }

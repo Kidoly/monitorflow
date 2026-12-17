@@ -1,16 +1,82 @@
+/* Pills at the left, the search and `trailing` pushed to the right; on a
+   phone the search takes a line of its own. */
 .bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
 }
 
-.search {
-  width: 240px;
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* `.chip` in the mockup: 36 px, round, the chosen one filled like a primary button. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--chip-h);
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip:hover:not([aria-pressed="true"]) {
+  border-color: var(--faint);
+  color: var(--text);
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.count {
+  color: var(--muted);
+}
+
+.count.bad {
+  color: var(--bad);
+}
+
+.count.warn {
+  color: var(--warn);
+}
+
+.count.ok {
+  color: var(--ok);
+}
+
+.count.info {
+  color: var(--info);
+}
+
+[aria-pressed="true"] > .count {
+  color: inherit;
+  opacity: 0.6;
 }
 
 .select {
   appearance: auto;
+  padding-right: 10px;
+}
+
+/* A select with a value: the selection tint, like a chosen option. */
+.select.set {
+  background: var(--selected-bg);
+  border-color: var(--accent);
+  color: var(--selected-text);
 }
 
 .clear {
@@ -25,6 +91,15 @@
 
 .trailing {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-left: auto;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .trailing {
+    flex: 1 1 100%;
+  }
 }

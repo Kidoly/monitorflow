@@ -1,7 +1,7 @@
 # ADR-0174: Status strip colors
 
 Date: 2026-11-22
-Status: accepted
+Status: accepted; the panes' shape (7 px radius, a plain pane for zero) from ADR-0203
 
 ## Context
 

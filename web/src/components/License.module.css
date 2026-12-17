@@ -1,59 +1,75 @@
-/* Administration › License (ADR-0100). */
+/* Settings › License (ADR-0100, ADR-0147): what the shared system classes do not say. */
 
-.form {
-  display: flex;
-  flex-direction: column;
+/* A plan's card: its lines closer together than a card's blocks. */
+.plan {
   gap: 12px;
-  padding: 16px 20px;
 }
 
-.textarea {
-  min-height: 160px;
-  padding: 8px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text);
-  font-family: var(--mono);
-  font-size: 12px;
-  resize: vertical;
-}
-
-.actions {
+.planHead {
   display: flex;
-  align-items: center;
-  gap: 12px;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
-.error {
+.planName {
   margin: 0;
-  color: var(--bad);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.summary {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2, var(--text));
+}
+
+/* A fact's value, at the right of its row. */
+.value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  text-align: right;
+  font-size: 14px;
+  color: var(--text-2, var(--text));
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 12.5px;
 }
 
 .added {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.addedRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 10px 20px;
-  border-top: 1px solid var(--border);
-}
-
-.addedRow:first-child {
-  border-top: none;
-}
-
-.includes {
-  margin: 0;
-  padding: 12px 20px 12px 40px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+}
+
+.textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 120px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--field, var(--bg));
+  color: var(--text);
+  font: 400 12.5px var(--mono);
+  resize: vertical;
+}
+
+.textarea::placeholder {
+  color: var(--placeholder, var(--muted));
+}
+
+@media (max-width: 640px) {
+  .value {
+    max-width: none;
+    text-align: left;
+    flex-basis: 100%;
+  }
 }

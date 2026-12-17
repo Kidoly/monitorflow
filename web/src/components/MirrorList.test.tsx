@@ -42,40 +42,88 @@ describe("MirrorListPage", () => {
         <MirrorListPage />
       </As>,
     );
-    const table = await screen.findByRole("table", { name: "Miroirs Linux" });
+    const table = await screen.findByRole("table", { name: "debian-bookworm" });
     expect(within(table).getByRole("columnheader", { name: /Prochaine synchro/ })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: /Dépôt/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ajouter un miroir" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tout synchroniser" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Résumé" })).toHaveTextContent("1 miroir en échec");
     // Retention is told on each mirror's page, not repeated under the list.
     expect(screen.queryByText(/Chaque miroir garde/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Ouvrez un miroir/)).not.toBeInTheDocument();
   });
 
-  it("lists mirrors problems first with their last run and counters", async () => {
+  it("lists distributions problems first, each repository with its last run and served snapshot", async () => {
     stubFetch({ "GET /api/mirrors": { status: 200, body: { mirrors: mirrors(), keep_snapshots: 7 } } });
     render(
       <As user={globalAdmin}>
         <MirrorListPage />
       </As>,
     );
-    const table = await screen.findByRole("table", { name: "Linux mirrors" });
-    const rows = within(table).getAllByRole("row").slice(1);
-    expect(rows[0]).toHaveTextContent("rocky-9");
-    expect(rows[0]).toHaveTextContent("dnf · dl.rockylinux.org/pub/rocky/9/BaseOS/x86_64/os · x86_64");
-    expect(within(rows[0]!).getByText("Failed")).toBeInTheDocument();
-    expect(rows[1]).toHaveTextContent("apt · deb.debian.org/debian · main contrib · amd64 arm64");
-    expect(rows[1]).toHaveTextContent("bookworm");
-    expect(rows[1]).toHaveTextContent("20261022T143000Z");
-    expect(within(rows[1]!).getByRole("link", { name: "debian-bookworm" })).toHaveAttribute(
+    await screen.findByRole("table", { name: "rocky-9" });
+    const tables = screen.getAllByRole("table");
+    expect(tables.map((table) => table.getAttribute("aria-label"))).toEqual(["rocky-9", "debian-bookworm"]);
+    const rocky = screen.getByRole("region", { name: "rocky-9" });
+    expect(rocky).toHaveTextContent("dnf · x86_64 · 1 repository");
+    const [rockyRow] = within(tables[0]!).getAllByRole("row").slice(1);
+    expect(rockyRow).toHaveTextContent("dl.rockylinux.org/pub/rocky/9/BaseOS/x86_64/os");
+    expect(within(rockyRow!).getByText("Failed")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "debian-bookworm" })).toHaveTextContent("apt · amd64 arm64 · main contrib · 1 repository");
+    const [debianRow] = within(tables[1]!).getAllByRole("row").slice(1);
+    expect(debianRow).toHaveTextContent("deb.debian.org/debian · bookworm");
+    expect(debianRow).toHaveTextContent("20261022T143000Z");
+    expect(within(debianRow!).getByRole("link", { name: /^Main/ })).toHaveAttribute(
       "href",
       expect.stringContaining(`id=${MIRROR_ID}`),
     );
-
-    const tiles = screen.getByRole("group", { name: "Summary, click to filter" });
-    expect(within(tiles).getByRole("link", { name: /Failed/ })).toHaveTextContent("Failed1");
-    expect(within(tiles).getByRole("link", { name: /Never run/ })).toHaveTextContent("Never run0");
+    expect(screen.getByRole("region", { name: "Summary" })).toHaveTextContent("1 mirror failed its last run");
   });
 
-  it("filters by last run with the counters, not a second dropdown", async () => {
+  it("groups the repositories of a distribution under the catalog's name and syncs them together", async () => {
+    const user = userEvent.setup();
+    const repo = (n: number, name: string, distribution: string) =>
+      mirror({ id: `0000000${n}-0000-4000-8000-000000000000`, name, distribution, components: ["main"] });
+    const fetchMock = stubFetch({
+      "GET /api/mirrors": {
+        status: 200,
+        body: {
+          mirrors: [
+            repo(1, "debian-13-updates", "trixie-updates"),
+            repo(2, "debian-13", "trixie"),
+            repo(3, "debian-13-security", "trixie-security"),
+          ],
+          keep_snapshots: 7,
+        },
+      },
+      "GET /api/mirrors/catalog": {
+        status: 200,
+        body: { tools: { available: true, problem: null }, disk: null, distributions: [{ id: "debian-13", name: "Debian 13 (trixie)" }] },
+      },
+      "POST /api/mirrors/00000001-0000-4000-8000-000000000000/sync": { status: 202, body: mirror().last_run },
+      "POST /api/mirrors/00000002-0000-4000-8000-000000000000/sync": { status: 202, body: mirror().last_run },
+      "POST /api/mirrors/00000003-0000-4000-8000-000000000000/sync": { status: 202, body: mirror().last_run },
+    });
+    render(
+      <As user={globalAdmin}>
+        <MirrorListPage />
+      </As>,
+    );
+    const heading = await screen.findByRole("heading", { name: /^Debian 13/ });
+    expect(heading).toHaveTextContent("Debian 13 · trixie");
+    const rows = within(screen.getByRole("table", { name: "Debian 13" })).getAllByRole("row").slice(1);
+    expect(rows.map((r) => within(r).getAllByRole("cell")[0]!.textContent)).toEqual([
+      "Main (debian-13)deb.debian.org/debian · trixie",
+      "Security (debian-13-security)deb.debian.org/debian · trixie-security",
+      "Updates (debian-13-updates)deb.debian.org/debian · trixie-updates",
+    ]);
+    expect(screen.getByRole("region", { name: "Summary" })).toHaveTextContent("The 3 mirrors are up to date");
+    await user.click(screen.getByRole("button", { name: "Sync Debian 13" }));
+    const syncs = fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/sync"));
+    expect(syncs).toHaveLength(3);
+  });
+
+  it("filters by last run and family in the URL", async () => {
+    const user = userEvent.setup();
     setUrl("/admin/mirrors/?run=failed");
     stubFetch({ "GET /api/mirrors": { status: 200, body: { mirrors: mirrors(), keep_snapshots: 7 } } });
     render(
@@ -83,29 +131,14 @@ describe("MirrorListPage", () => {
         <MirrorListPage />
       </As>,
     );
-    const tiles = await screen.findByRole("group", { name: "Summary, click to filter" });
-    expect(screen.queryByRole("combobox", { name: "Last run" })).not.toBeInTheDocument();
-    const failed = within(tiles).getByRole("link", { name: /Failed/ });
-    expect(failed).toHaveAttribute("aria-current", "true");
-    // A second click on the active counter clears the filter.
-    expect(failed).toHaveAttribute("href", "/admin/mirrors");
-    expect(within(tiles).getByRole("link", { name: /Succeeded/ })).toHaveAttribute("href", "/admin/mirrors?run=succeeded");
-    expect(screen.getByRole("link", { name: "rocky-9" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "debian-bookworm" })).not.toBeInTheDocument();
-  });
-
-  it("filters by family in the URL", async () => {
-    const user = userEvent.setup();
-    stubFetch({ "GET /api/mirrors": { status: 200, body: { mirrors: mirrors(), keep_snapshots: 7 } } });
-    render(
-      <As user={globalAdmin}>
-        <MirrorListPage />
-      </As>,
-    );
-    await user.selectOptions(await screen.findByRole("combobox", { name: "Family" }), "dnf");
-    expect(window.location.search).toBe("?family=dnf");
-    expect(screen.queryByRole("link", { name: "debian-bookworm" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "rocky-9" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Last run" })).toHaveValue("failed");
+    expect(screen.getByRole("region", { name: "rocky-9" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "debian-bookworm" })).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Last run" }), "");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Family" }), "apt");
+    expect(window.location.search).toBe("?family=apt");
+    expect(screen.queryByRole("region", { name: "rocky-9" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "debian-bookworm" })).toBeInTheDocument();
   });
 
   it("starts a sync and says why one is refused", async () => {
@@ -122,20 +155,20 @@ describe("MirrorListPage", () => {
         <MirrorListPage />
       </As>,
     );
-    await screen.findByRole("table");
-    const sync = await screen.findByRole("button", { name: "Sync now debian-bookworm" });
+    const sync = await screen.findByRole("button", { name: "Sync repository debian-bookworm" });
+    expect(sync).toHaveTextContent("Sync");
     // A sync publishes the snapshot: no second button to tell apart.
     expect(screen.queryByRole("button", { name: /Snapshot/ })).not.toBeInTheDocument();
     expect(sync).toHaveAttribute("title", expect.stringMatching(/then publishes a snapshot/));
     await user.click(sync);
     expect(fetchMock).toHaveBeenCalledWith(`/api/mirrors/${MIRROR_ID}/sync`, expect.objectContaining({ method: "POST" }));
-    await user.click(await screen.findByRole("button", { name: "Sync now debian-bookworm" }));
+    await user.click(await screen.findByRole("button", { name: "Sync repository debian-bookworm" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Cannot start a sync of debian-bookworm: a job of this mirror is already running.",
     );
   });
 
-  it("disables Sync now while a run is going", async () => {
+  it("disables Sync while a run is going", async () => {
     const running = mirror({ last_run: { ...mirror().last_run!, state: "running", finished_at: null } });
     stubFetch({ "GET /api/mirrors": { status: 200, body: { mirrors: [running] } } });
     render(
@@ -143,8 +176,11 @@ describe("MirrorListPage", () => {
         <MirrorListPage />
       </As>,
     );
-    expect(await screen.findByRole("button", { name: "Sync now debian-bookworm" })).toBeDisabled();
-    expect(screen.getByRole("table")).toHaveTextContent(/Running since (\d+ \w{3} )?\d\d:\d\d/);
+    expect(await screen.findByRole("button", { name: "Sync repository debian-bookworm" })).toBeDisabled();
+    // Nothing else to start: no button for the distribution or for every mirror.
+    expect(screen.queryByRole("button", { name: "Sync all" })).not.toBeInTheDocument();
+    expect(screen.getByRole("table")).toHaveTextContent(/Running\s*since (\d+ \w{3} )?\d\d:\d\d/);
+    expect(screen.getByRole("region", { name: "Summary" })).toHaveTextContent("1 mirror is syncing");
   });
 
   describe("adding a mirror", () => {
@@ -343,10 +379,11 @@ describe("MirrorListPage", () => {
         <MirrorListPage />
       </As>,
     );
-    const section = await screen.findByRole("region", { name: "On-demand storage" });
-    expect(section).toHaveTextContent("12.5 GiB of 100 GiB used. 2,817 packages kept.");
-    expect(section).toHaveTextContent("used in the last 14 days");
-    const field = within(section).getByRole("textbox", { name: "Cap (GiB)" });
+    const section = await screen.findByRole("region", { name: "Storage" });
+    expect(section).toHaveTextContent("Used now: 12.5 GiB (12.5%). 2,817 packages kept.");
+    expect(section).toHaveTextContent("served in the last 14 days");
+    expect(screen.getByRole("region", { name: "Summary" })).toHaveTextContent("Storage: 12.5 GiB of 100 GiB2,817 packages");
+    const field = within(section).getByRole("textbox", { name: "Cap" });
     await user.clear(field);
     await user.type(field, "0.5");
     expect(within(section).getByRole("button", { name: "Save the cap" })).toBeDisabled();
@@ -376,7 +413,7 @@ describe("MirrorListPage", () => {
       </As>,
     );
     const row = (await screen.findByText("Being removed")).closest("tr")!;
-    expect(within(row).getByRole("button", { name: "Sync now debian-bookworm" })).toBeDisabled();
+    expect(within(row).getByRole("button", { name: "Sync repository debian-bookworm" })).toBeDisabled();
   });
 
   it("is for global administrators only", () => {
