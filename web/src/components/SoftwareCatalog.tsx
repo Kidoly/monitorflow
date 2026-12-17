@@ -22,7 +22,7 @@ import { administersCustomer, administersEverything, multiCustomer, useMe } from
 import { CAMPAIGNS_PATH } from "@/lib/routes";
 
 import own from "./Campaigns.module.css";
-import { Breadcrumb } from "./ui/Breadcrumb";
+import { BackLink } from "./CampaignUi";
 import { Button, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { InlineConfirm } from "./ui/InlineConfirm";
@@ -181,8 +181,8 @@ export function SoftwareCatalog() {
 
   const header = (
     <>
-      <Breadcrumb parents={[{ label: t("campaigns.label"), href: CAMPAIGNS_PATH }]} />
-      <PageHeader detail title={t("campaigns.software.title")} meta={t("campaigns.software.intro")} />
+      <BackLink href={CAMPAIGNS_PATH}>{t("campaigns.label")}</BackLink>
+      <PageHeader detail title={t("campaigns.software.title")} sub={<p className={own.intro}>{t("campaigns.software.intro")}</p>} />
     </>
   );
   if (!entries) {
@@ -351,7 +351,9 @@ function Catalog({
   return (
     <>
       {entries.length === 0 ? (
-        <p className={own.note}>{t("campaigns.software.empty")}</p>
+        <div className={own.nextHint}>
+          <p className={own.note}>{t("campaigns.software.empty")}</p>
+        </div>
       ) : (
         <DataTable
           label={t("campaigns.software.table")}
@@ -392,7 +394,9 @@ function Catalog({
           noValidate
         >
           <div className={own.fields}>
-            <strong>{editing ? t("campaigns.software.editTitle", { name: draft.name }) : t("campaigns.software.addTitle")}</strong>
+            <h2 className={own.fieldsTitle}>
+              {editing ? t("campaigns.software.editTitle", { name: draft.name }) : t("campaigns.software.addTitle")}
+            </h2>
             <div className={own.row}>
               <label className={own.fld}>
                 {t("campaigns.software.column.name")}
