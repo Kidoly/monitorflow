@@ -113,8 +113,8 @@ describe("maintenance windows", () => {
         <SilencesPage />
       </As>,
     );
-    const table = await screen.findByRole("table", { name: "Maintenance windows" });
-    const [, weekly, monthly] = within(table).getAllByRole("row");
+    const list = await screen.findByRole("list", { name: "Maintenance windows" });
+    const [weekly, monthly] = within(list).getAllByRole("listitem");
     expect(weekly).toHaveTextContent("All of site paris");
     expect(weekly).toHaveTextContent("Every Sunday, 02:00 to 04:00 (Europe/Paris)");
     expect(weekly).toHaveTextContent("Next: Sunday 22 November, 02:00 to 04:00");
@@ -209,9 +209,9 @@ describe("maintenance windows", () => {
         <SilencesPage />
       </As>,
     );
-    const table = await screen.findByRole("table", { name: "Fenêtres de maintenance" });
-    expect(table).toHaveTextContent("Chaque dimanche, de 02:00 à 04:00 (Europe/Paris)");
-    expect(table).toHaveTextContent(/Prochaine\s*:\s*dimanche 22 novembre, de 02:00 à 04:00/);
+    const list = await screen.findByRole("list", { name: "Fenêtres de maintenance" });
+    expect(list).toHaveTextContent("Chaque dimanche, de 02:00 à 04:00 (Europe/Paris)");
+    expect(list).toHaveTextContent(/Prochaine\s*:\s*dimanche 22 novembre, de 02:00 à 04:00/);
   });
 
   it("refuses a window without length or over a week before asking the server", () => {

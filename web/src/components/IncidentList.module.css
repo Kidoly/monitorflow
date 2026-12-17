@@ -1,28 +1,348 @@
+/*
+ * The incidents list after the mockup's Incidents screen: a box per
+ * severity, rows of 46 px, groups of one kind, the selection bar floating
+ * at the bottom. Tokens of the design foundation come with a fallback on
+ * today's until it lands (`--bad-border`, `--border-soft`, `--faint`...).
+ */
+
 .small {
   color: var(--muted);
   font-size: 12px;
 }
 
-.strong {
-  font-weight: 600;
+.titleCount {
+  color: var(--faint, var(--muted));
+  font-weight: 500;
 }
 
-/* State, duration, silence and acknowledgement: wraps rather than widening the table. */
-td.state.state {
-  white-space: normal;
-  min-width: 180px;
-  max-width: 300px;
-}
-
-.peak {
-  display: block;
-  font-size: 12px;
+/* The search at the right of the title, 280 px, the whole line on a phone. */
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 280px;
+  max-width: 100%;
+  margin-left: auto;
+  min-height: var(--control-h);
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
   color: var(--muted);
 }
 
-/* The tab's filters, banners and table, spaced like the page. */
+.search:focus-within {
+  border-color: var(--accent);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.search input::placeholder {
+  color: var(--placeholder, var(--muted));
+}
+
+/* The tab's filters, banners and list, spaced like the page. */
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.box {
+  overflow: clip;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.box-critical {
+  border-color: var(--bad-border, color-mix(in srgb, var(--bad) 35%, var(--border)));
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.headTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.headCount {
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.text-critical {
+  color: var(--bad);
+}
+
+.text-warning {
+  color: var(--warn);
+}
+
+.text-resolved {
+  color: var(--text);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row,
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border-soft, var(--border));
+  font-size: 14px;
+}
+
+.row:hover,
+.groupHead:hover {
+  background: var(--hl);
+}
+
+.selected,
+.selected:hover {
+  background: var(--selected-bg, var(--info-bg));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.resolved .title,
+.resolved .value {
+  color: var(--muted);
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dot-critical {
+  background: var(--bad-solid, var(--threshold-crit));
+}
+
+.dot-warning {
+  background: var(--warn-solid, var(--threshold-warn));
+}
+
+.dotResolved {
+  background: var(--faint, var(--border-strong));
+}
+
+.title {
+  flex: 2 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.titleLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.titleLink:hover {
+  text-decoration: underline;
+}
+
+.tag {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--neutral-bg);
+  color: var(--neutral);
+  font-size: 12px;
+}
+
+.server {
+  flex: 1.5 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.server a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.server a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.value {
+  flex: 0 0 110px;
+  color: var(--text-2, var(--text));
+  white-space: nowrap;
+}
+
+.age {
+  flex: 0 0 140px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  color: var(--faint, var(--muted));
+  white-space: nowrap;
+}
+
+/* Who acknowledged it. */
+.owner {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--info-bg);
+  color: var(--info);
+  font-size: 12px;
+}
+
+/* A group's line: its box, a chevron, its name and how many. */
+.groupToggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.groupToggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.chevron {
+  width: 12px;
+  color: var(--faint, var(--muted));
+  font-size: 12px;
+}
+
+.groupName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.groupCount {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.more {
+  display: block;
+  width: 100%;
+  padding: 10px 16px 12px 64px;
+  border: 0;
+  border-top: 1px solid var(--border-soft, var(--border));
+  background: none;
+  color: var(--faint, var(--muted));
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.more:hover {
+  color: var(--text);
+}
+
+/* The selection's actions float at the bottom of the screen over the list. */
+.bulk {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+}
+
+/* On a phone: the title and how long on the first line, where and the
+   value under them. */
+@media (max-width: 640px) {
+  .search {
+    width: 100%;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "box dot title age"
+      ". . server value";
+    gap: 2px 12px;
+    padding-block: 8px;
+  }
+
+  .row > input {
+    grid-area: box;
+  }
+
+  .row > .dot {
+    grid-area: dot;
+  }
+
+  .row > .title {
+    grid-area: title;
+  }
+
+  .row > .server {
+    grid-area: server;
+    font-size: 13px;
+  }
+
+  .row > .value {
+    grid-area: value;
+    font-size: 13px;
+    text-align: right;
+  }
+
+  .row > .age {
+    grid-area: age;
+  }
+
+  .more {
+    padding-left: 48px;
+  }
 }
