@@ -1,8 +1,31 @@
+/* The approval queue and the audit log (ADR-0045), after the redesign mockup. */
+
+/* Approvals is a column of cards: 760 px at most, centred. */
+.narrow {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+/* The grey count after a title: "Approvals 2". */
+.count {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* The grey sentence under a page's title. */
+.intro {
+  margin: -6px 0 0;
+  max-width: 760px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
 .dim {
   color: var(--muted);
 }
 
-.note {
+.muted {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
@@ -14,26 +37,84 @@
   font-size: 13px;
 }
 
-/* Commands are shown exactly, and may be long: they wrap anywhere. */
-.command {
+.spacer {
+  flex: 1 1 0;
+}
+
+.cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* One waiting item (`.card` of the mockup's Approvals): 18 x 20 px inside, 12 px between its lines. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.cardTitle {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.quietLink {
+  color: inherit;
+}
+
+/* A command, shown exactly: it wraps anywhere, never scrolls. */
+.code {
+  display: block;
+  padding: 10px 14px;
+  border: 1px solid var(--neutral-border, var(--border));
+  border-radius: var(--radius-control);
+  background: var(--bg);
   font-family: var(--mono);
   font-size: 13px;
+  font-weight: 500;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.page td.wrap {
-  white-space: normal;
+/* "The AI: …", its words drawn from their Markdown (ADR-0181); the first paragraph follows the label. */
+.ai {
+  font-size: 13px;
+  color: var(--muted);
   overflow-wrap: anywhere;
-  min-width: 200px;
 }
 
-.detail {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  max-width: 1100px;
-  white-space: normal;
+.ai > span {
+  margin-right: 4px;
+}
+
+.ai > .aiText,
+.ai > .aiText > p:first-child {
+  display: inline;
+}
+
+.aiText > * {
+  margin: 0 0 4px;
+}
+
+.aiText > :last-child {
+  margin-bottom: 0;
 }
 
 .facts {
@@ -41,6 +122,9 @@
   grid-template-columns: max-content 1fr;
   gap: 8px 20px;
   margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft, var(--border));
+  font-size: 13px;
 }
 
 .facts dt {
@@ -49,17 +133,19 @@
 
 .facts dd {
   margin: 0;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-/* The AI's words keep their line breaks; they are data, not markup. */
-/* The AI's diagnosis and reasoning, drawn from their Markdown (ADR-0181). */
-.aiText > * {
-  margin: 0 0 4px;
-}
+@media (max-width: 560px) {
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
 
-.aiText > :last-child {
-  margin-bottom: 0;
+  .facts dd + dt {
+    margin-top: 8px;
+  }
 }
 
 .actions {
@@ -73,13 +159,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: 800px;
 }
 
 .form label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   font-weight: 500;
 }
 
@@ -88,7 +170,7 @@
   padding: 8px 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background: var(--field, var(--bg));
   color: var(--text);
   font: inherit;
   resize: vertical;
@@ -104,16 +186,65 @@
   font-weight: 600;
 }
 
-.emptyText {
-  margin: 0;
-  max-width: 560px;
+/* Nothing to approve: a quiet check mark in a centred card. */
+.nothing {
+  align-items: center;
+  gap: 6px;
+  padding: 28px 24px;
+  text-align: center;
 }
 
-.howList {
-  margin: 0;
-  padding-left: 20px;
-  max-width: 560px;
-  text-align: left;
+.bigCheck {
   display: grid;
-  gap: 4px;
+  place-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.nothingTitle {
+  margin-top: 6px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* The checklist card: its rows run to the bottom edge. */
+.ready {
+  gap: 8px;
+  padding: 18px 20px 6px;
+}
+
+.ready h2 {
+  font-size: 15px;
+}
+
+/* Script runs waiting, under the AI's commands. */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.groupTitle {
+  margin: 8px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* Audit log: the kind of an event after its dot. */
+.event {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Audit log: a long detail wraps rather than widening the table. */
+.page td.wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 200px;
 }

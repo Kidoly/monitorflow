@@ -27,6 +27,16 @@ export function tierName(tier: RiskTier): string {
   return t(`remediation.tier.${tier}`);
 }
 
+/** The dot before a waiting item: red for high impact, amber for low impact. */
+export function tierDot(tier: RiskTier): "bad" | "warn" | "info" {
+  return tier === "high_impact" || tier === "forbidden" ? "bad" : tier === "low_impact" ? "warn" : "info";
+}
+
+/** The tag of a tier on a waiting item: red for high impact, blue for low impact. */
+export function tierTag(tier: RiskTier): "bad" | "info" | "neutral" {
+  return tier === "high_impact" || tier === "forbidden" ? "bad" : tier === "low_impact" ? "info" : "neutral";
+}
+
 function stateName(state: unknown): string | null {
   return STATES.includes(state as RemediationState) ? t(`remediation.state.${state as RemediationState}`) : null;
 }
