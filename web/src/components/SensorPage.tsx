@@ -35,7 +35,8 @@ import { usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
-import { Button, ButtonLink } from "@/components/ui/Button";
+import { ButtonLink } from "@/components/ui/Button";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { Page } from "@/components/ui/Page";
 import { Banner, ErrorState, LoadingBlock, NotFound, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
@@ -306,17 +307,12 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
                 })
           }
           actions={
-            <div role="group" aria-label={t("sensors.page.range")} className={styles.segments}>
-              {RANGES.map((r) => (
-                <Button
-                  key={r.label}
-                  aria-pressed={r === range}
-                  onClick={() => setParams({ range: r === RANGES[1] ? null : r.label.replace(" ", "") })}
-                >
-                  {r.label}
-                </Button>
-              ))}
-            </div>
+            <SegmentedControl
+              label={t("sensors.page.range")}
+              options={RANGES.map((r) => ({ value: r.label, label: r.label }))}
+              value={range.label}
+              onChange={(label) => setParams({ range: label === RANGES[1].label ? null : label.replace(" ", "") })}
+            />
           }
           series={series.map((s) => ({ label: s.labels.instance ? seriesTitle(effective, metric, s.labels.instance) : title, points: s.points }))}
           start={chart.start}
