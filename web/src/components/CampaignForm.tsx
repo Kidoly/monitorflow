@@ -10,8 +10,10 @@ import {
   type CampaignDetail,
   type CampaignRequest,
   type CampaignSoftware,
+  type CampaignWindow,
   type Customer,
   type Me,
+  type NextWindow,
   type Server,
   type ServerUpgrade,
   type Site,
@@ -46,12 +48,14 @@ import {
   MAJOR_UPGRADES,
   MAX_PARALLEL,
   majorConfirmText,
+  nextWindowText,
   releaseLabel,
   runsRelease,
   shortWindow,
   softwareFamilies,
 } from "@/lib/campaigns";
 import { formatDuration, formatOs } from "@/lib/format";
+import { shortTime } from "@/lib/mirrors";
 import { administersCustomer, multiCustomer, multiSite, useMe } from "@/lib/me";
 import { CAMPAIGNS_PATH, SOFTWARE_CATALOG_PATH, campaignHref } from "@/lib/routes";
 import { UUID } from "@/lib/uuid";
@@ -166,6 +170,25 @@ export function CampaignForm({
   const [error, setError] = useState<string | null>(null);
   // Saved, but the start that followed was refused.
   const [startFailed, setStartFailed] = useState<{ id: string; error: string } | null>(null);
+  // When the windows typed would next open, as the server works it out (ADR-0199).
+  const [next, setNext] = useState<{ key: string; window: NextWindow | null } | null>(null);
+  const windowsKey = JSON.stringify(toRequest(draft).windows);
+  useEffect(() => {
+    const windows = JSON.parse(windowsKey) as CampaignWindow[];
+    if (windows.length === 0) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      api.campaignNextWindow(windows, controller.signal).then(
+        (answer) => setNext({ key: windowsKey, window: answer.next_window }),
+        // Windows not finished typing: say nothing until they are.
+        () => setNext({ key: windowsKey, window: null }),
+      );
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [windowsKey]);
   // The software catalogue of the customer, read once a software campaign is chosen (ADR-0188).
   const [catalog, setCatalog] = useState<{ customerId: string; software: SoftwareEntry[] } | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -269,8 +292,11 @@ export function CampaignForm({
           name: draft.name,
           windows: toRequest(draft).windows,
           failure_threshold: toRequest(draft).failure_threshold,
-          // Changes while a run is under way, like the windows (ADR-0188).
+          // Changes while a run is under way, like the windows (ADR-0188, ADR-0200).
           ...((draft.recurring || source.recurring) && { recurring: draft.recurring && !source.major_upgrade }),
+          ...((draft.retryOffline || source.retry_offline) && {
+            retry_offline: draft.retryOffline && !source.major_upgrade,
+          }),
         }
       : toRequest(draft);
   // Locked, the batches stay those frozen: check them against the servers they hold.
@@ -455,7 +481,6 @@ export function CampaignForm({
               {what === "os" && (
                 <div className={own.subchoice}>
                   <Switch
-                    rowClassName={own.inline}
                     checked={major}
                     onChange={(on) => set({ update: on ? "major" : "all", ...(on && { sources: "os" as const }) })}
                     label={t("campaigns.what.major")}
@@ -521,27 +546,6 @@ export function CampaignForm({
                   apps={wingetApps}
                 />
               )}
-              <div className={own.row}>
-                {!wholeSystem && (
-                  <Switch
-                    rowClassName={own.inline}
-                    checked={draft.allowReboot}
-                    onChange={(allowReboot) => set({ allowReboot })}
-                    label={t("campaigns.form.reboot")}
-                  />
-                )}
-                <label className={own.fld}>
-                  {t("campaigns.form.ttl")}
-                  <select className={fieldClass} value={draft.ttl} onChange={(e) => set({ ttl: Number(e.target.value) })}>
-                    {[...new Set([...TTLS, draft.ttl])].sort((a, b) => a - b).map((seconds) => (
-                      <option key={seconds} value={seconds}>
-                        {formatDuration(seconds)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <p className={own.note}>{t("campaigns.form.ttlNote")}</p>
             </Locked>
           </Step>
 
@@ -556,48 +560,90 @@ export function CampaignForm({
                 onRemove={() => set({ windows: draft.windows.filter((_, j) => j !== i) })}
               />
             ))}
-            <div className={own.row}>
-              <Button onClick={() => set({ windows: [...draft.windows, newWindow("weekly")] })}>
-                {t("campaigns.form.addWindow")}
+            <div>
+              <Button
+                variant={draft.windows.length === 0 ? "default" : "ghost"}
+                onClick={() => set({ windows: [...draft.windows, newWindow("weekly")] })}
+              >
+                {draft.windows.length === 0 ? t("campaigns.form.addWindow") : t("campaigns.form.otherWindow")}
               </Button>
             </div>
             {!major && (
-              <>
+              <div className={own.stepPart}>
                 <Switch
-                  rowClassName={own.inline}
                   checked={draft.recurring}
                   onChange={(recurring) => set({ recurring })}
                   label={t("campaigns.form.recurring")}
+                  note={t("campaigns.form.recurringNote")}
                 />
-                <p className={own.note}>{t("campaigns.form.recurringNote")}</p>
-              </>
+              </div>
             )}
           </Step>
 
           <Step number={4} title={t("campaigns.step.safety")}>
-            <div className={admin.formGrid}>
-              <label className={admin.field}>
-                {t("campaigns.form.stopWhen")}
-                <input
-                  className={fieldClass}
-                  type="number"
-                  min={0}
-                  value={draft.thresholdValue}
-                  onChange={(e) => set({ thresholdValue: e.target.value })}
+            <Locked locked={locked}>
+              {!wholeSystem && (
+                <Switch
+                  checked={draft.allowReboot}
+                  onChange={(allowReboot) => set({ allowReboot })}
+                  label={t("campaigns.form.reboot")}
+                  note={t("campaigns.form.rebootNote")}
                 />
-              </label>
-              <label className={admin.field}>
-                {t("campaigns.form.unit")}
-                <select
-                  className={fieldClass}
-                  value={draft.thresholdUnit}
-                  onChange={(e) => set({ thresholdUnit: e.target.value as CampaignDraft["thresholdUnit"] })}
-                >
-                  <option value="count">{t("campaigns.form.unitCount")}</option>
-                  <option value="percent">{t("campaigns.form.unitPercent")}</option>
-                </select>
-              </label>
+              )}
+            </Locked>
+            <div className={own.subchoice}>
+              <div className={admin.formGrid}>
+                <label className={admin.field}>
+                  {t("campaigns.form.stopWhen")}
+                  <input
+                    className={fieldClass}
+                    type="number"
+                    min={0}
+                    value={draft.thresholdValue}
+                    onChange={(e) => set({ thresholdValue: e.target.value })}
+                  />
+                </label>
+                <label className={admin.field}>
+                  {t("campaigns.form.unit")}
+                  <select
+                    className={fieldClass}
+                    value={draft.thresholdUnit}
+                    onChange={(e) => set({ thresholdUnit: e.target.value as CampaignDraft["thresholdUnit"] })}
+                  >
+                    <option value="count">{t("campaigns.form.unitCount")}</option>
+                    <option value="percent">{t("campaigns.form.unitPercent")}</option>
+                  </select>
+                </label>
+              </div>
+              <p className={own.note}>{t("campaigns.form.thresholdNote")}</p>
             </div>
+            <Locked locked={locked} quiet={!wholeSystem}>
+              <div className={admin.formGrid}>
+                <label className={admin.field}>
+                  {t("campaigns.form.ttl")}
+                  <select className={fieldClass} value={draft.ttl} onChange={(e) => set({ ttl: Number(e.target.value) })}>
+                    {[...new Set([...TTLS, draft.ttl])].sort((a, b) => a - b).map((seconds) => (
+                      <option key={seconds} value={seconds}>
+                        {formatDuration(seconds)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <p className={own.note}>
+                {t("campaigns.form.ttlNote")} {source && expiredText(source)}
+              </p>
+            </Locked>
+            {!major && (
+              <div className={own.optionBox}>
+                <Switch
+                  checked={draft.retryOffline}
+                  onChange={(retryOffline) => set({ retryOffline })}
+                  label={t("campaigns.form.offline")}
+                  note={t("campaigns.form.offlineNote")}
+                />
+              </div>
+            )}
           </Step>
         </div>
 
@@ -626,10 +672,14 @@ export function CampaignForm({
               <dt>{t("campaigns.summary.when")}</dt>
               <dd>{t(request.recurring ? "campaigns.summary.recurring" : "campaigns.summary.once")}</dd>
               <dd>{request.windows.length === 0 ? t("campaigns.summary.anyTime") : request.windows.map(shortWindow).join(" ; ")}</dd>
+              {request.windows.length > 0 && next?.key === windowsKey && next.window && (
+                <dd className={own.note}>{t("campaigns.summary.next", { when: nextWindowText(next.window) })}</dd>
+              )}
             </div>
             <div>
               <dt>{t("campaigns.summary.stops")}</dt>
               <dd>{stopText(request)}</dd>
+              {request.retry_offline && <dd className={own.note}>{t("campaigns.summary.offline")}</dd>}
             </div>
           </dl>
           {submitted && errors.length > 0 && (
@@ -691,11 +741,11 @@ function Step({ number, title, children }: { number: number; title: string; chil
   );
 }
 
-/** Fields fixed while a run is under way (ADR-0173): disabled, with why. */
-function Locked({ locked, children }: { locked: boolean; children: ReactNode }) {
+/** Fields fixed while a run is under way (ADR-0173): disabled, with why unless `quiet` (said already above). */
+function Locked({ locked, quiet = false, children }: { locked: boolean; quiet?: boolean; children: ReactNode }) {
   return (
     <fieldset className={own.lockable} disabled={locked}>
-      {locked && <p className={own.note}>{t("campaigns.form.locked")}</p>}
+      {locked && !quiet && <p className={own.note}>{t("campaigns.form.locked")}</p>}
       {children}
     </fieldset>
   );
@@ -843,6 +893,20 @@ function BatchChoice({
       )}
     </div>
   );
+}
+
+/** "That is what happened to web-03 and proxy-01 on 13 Nov 21:55": the servers of the campaign's last run that it gave up. */
+function expiredText(campaign: CampaignDetail): string | null {
+  const expired = campaign.waves.flatMap((w) => w.servers).filter((s) => s.status === "expired" && s.finished_at);
+  if (expired.length === 0) return null;
+  const names = expired.slice(0, 3).map((s) => s.hostname);
+  const more = expired.length - names.length;
+  const at = expired.map((s) => s.finished_at!).sort().at(-1)!;
+  return t("campaigns.form.ttlHappened", {
+    count: expired.length,
+    servers: [names.join(", "), more > 0 && t("campaigns.picker.more", { count: more })].filter(Boolean).join(" "),
+    date: shortTime(new Date(at), new Date(0)),
+  });
 }
 
 /** "Every security update, reboot allowed": what the request installs, as the campaign page will say it. */

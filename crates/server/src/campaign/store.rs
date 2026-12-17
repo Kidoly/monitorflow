@@ -30,7 +30,7 @@ pub(super) const COLUMNS: &str =
      command_ttl_s, failure_threshold, failure_threshold_unit, state, current_wave, error,
      created_by, created_at, started_at, finished_at, sources_mode, agent_version, include_os,
      third_party, requested_server_ids, requested_waves, major_upgrade, classifications, hold,
-     software, recurring";
+     software, recurring, retry_offline";
 
 /// Who acts, as `(actor_kind, actor_id)` of the audit log.
 pub type Actor<'a> = (&'a str, &'a str);
@@ -59,6 +59,10 @@ pub struct NewCampaign {
     pub software: Option<SoftwareSpec>,
     /// Run again by itself at each window once a run completed (ADR-0188).
     pub recurring: bool,
+    /// Set aside the servers its commands never reached, and try them
+    /// again at the following windows, rather than count them as failed
+    /// (ADR-0200).
+    pub retry_offline: bool,
     pub created_by: Option<Uuid>,
 }
 
@@ -122,6 +126,8 @@ pub struct CampaignRow {
     pub software: Option<sqlx::types::Json<SoftwareSpec>>,
     /// Run again by itself at each window (ADR-0188).
     pub recurring: bool,
+    /// Set aside the servers it never reached (ADR-0200).
+    pub retry_offline: bool,
 }
 
 impl CampaignRow {
@@ -229,9 +235,9 @@ impl CampaignStore {
                      allow_reboot, command_ttl_s, failure_threshold, failure_threshold_unit,
                      sources_mode, agent_version, include_os, third_party, requested_server_ids,
                      requested_waves, major_upgrade, classifications, hold, software, recurring,
-                     created_by)
+                     retry_offline, created_by)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17, $18, $19, $20, $21)
+                         $17, $18, $19, $20, $21, $22)
                  RETURNING {COLUMNS}"
             ))),
             new,
@@ -603,6 +609,11 @@ fn check(new: &NewCampaign) -> Result<Vec<Window>, CampaignError> {
             ));
         }
     }
+    if new.retry_offline && new.major_upgrade.is_some() {
+        return Err(CampaignError::Invalid(
+            "a major upgrade campaign does not set offline servers aside".into(),
+        ));
+    }
     if new.recurring {
         if new.major_upgrade.is_some() {
             return Err(CampaignError::Invalid(
@@ -651,7 +662,7 @@ async fn plan(
 type RowQuery<'q> =
     sqlx::query::QueryAs<'q, sqlx::Postgres, CampaignRow, sqlx::postgres::PgArguments>;
 
-/// Binds `$1` to `$20` of an insert or update of `campaigns` from `new`.
+/// Binds `$1` to `$21` of an insert or update of `campaigns` from `new`.
 fn bind_fields<'q>(query: RowQuery<'q>, new: &'q NewCampaign) -> RowQuery<'q> {
     query
         .bind(new.customer_id)
@@ -674,6 +685,7 @@ fn bind_fields<'q>(query: RowQuery<'q>, new: &'q NewCampaign) -> RowQuery<'q> {
         .bind(&new.spec.hold)
         .bind(new.software.as_ref().map(sqlx::types::Json))
         .bind(new.recurring)
+        .bind(new.retry_offline)
 }
 
 /// Stores the pins, waves, targets and windows of the campaign `id`.
@@ -748,6 +760,7 @@ fn details(row: &CampaignRow, new: &NewCampaign, plan: &Plan) -> serde_json::Val
         "impact": if new.major_upgrade.is_some() { Some("high_impact") } else { None },
         "software": new.software,
         "recurring": new.recurring,
+        "retry_offline": new.retry_offline,
     })
 }
 
@@ -776,6 +789,9 @@ pub struct RunSettings {
     /// Whether it ran again by itself at each window (ADR-0188).
     #[serde(default)]
     pub recurring: bool,
+    /// Whether it set aside the servers it never reached (ADR-0200).
+    #[serde(default)]
+    pub retry_offline: bool,
 }
 
 impl From<&NewCampaign> for RunSettings {
@@ -794,6 +810,7 @@ impl From<&NewCampaign> for RunSettings {
             sources: new.sources.clone(),
             software: new.software.clone(),
             recurring: new.recurring,
+            retry_offline: new.retry_offline,
         }
     }
 }
@@ -910,6 +927,7 @@ async fn request_of(
         major_upgrade: row.major_upgrade.as_ref().map(|m| m.0.clone()),
         software: row.software().cloned(),
         recurring: row.recurring,
+        retry_offline: row.retry_offline,
         created_by: row.created_by,
     })
 }
@@ -954,11 +972,13 @@ async fn rename(
     let name = new.name.as_str();
     // SQL-safe: interpolates only the constant COLUMNS.
     let renamed: CampaignRow = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "UPDATE campaigns SET name = $2, recurring = $3 WHERE id = $1 RETURNING {COLUMNS}"
+        "UPDATE campaigns SET name = $2, recurring = $3, retry_offline = $4
+         WHERE id = $1 RETURNING {COLUMNS}"
     )))
     .bind(row.id)
     .bind(name)
     .bind(new.recurring)
+    .bind(new.retry_offline)
     .fetch_one(&mut *conn)
     .await?;
     audit::record(
@@ -973,6 +993,7 @@ async fn rename(
                 "previous_name": row.name,
                 "state": row.state.as_str(),
                 "recurring": new.recurring,
+                "retry_offline": new.retry_offline,
             }),
         },
     )
@@ -1000,7 +1021,7 @@ async fn edit_running(
     // SQL-safe: interpolates only the constant COLUMNS.
     let edited: CampaignRow = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE campaigns SET name = $2, failure_threshold = $3, failure_threshold_unit = $4,
-             recurring = $5
+             recurring = $5, retry_offline = $6
          WHERE id = $1 RETURNING {COLUMNS}"
     )))
     .bind(row.id)
@@ -1008,6 +1029,7 @@ async fn edit_running(
     .bind(new.failure_threshold.value as i32)
     .bind(new.failure_threshold.unit)
     .bind(new.recurring)
+    .bind(new.retry_offline)
     .fetch_one(&mut *conn)
     .await?;
     audit::record(
@@ -1023,6 +1045,7 @@ async fn edit_running(
                 "failure_threshold": new.failure_threshold,
                 "windows": windows,
                 "recurring": new.recurring,
+                "retry_offline": new.retry_offline,
             }),
         },
     )
@@ -1071,8 +1094,9 @@ async fn replace(
                  failure_threshold = $8, failure_threshold_unit = $9, sources_mode = $10,
                  agent_version = $11, include_os = $12, third_party = $13,
                  requested_server_ids = $14, requested_waves = $15, major_upgrade = $16,
-                 classifications = $17, hold = $18, software = $19, recurring = $20
-             WHERE id = $21
+                 classifications = $17, hold = $18, software = $19, recurring = $20,
+                 retry_offline = $21
+             WHERE id = $22
              RETURNING {COLUMNS}"
         ))),
         new,
@@ -1135,10 +1159,10 @@ async fn archive(
     sqlx::query(
         "INSERT INTO campaign_run_targets (campaign_id, run, server_id, wave, command_id, error,
              sources_command_id, restore_command_id, snapshot_command_id, vm_snapshot_state,
-             upgraded_at)
+             upgraded_at, aside_window, aside_state)
          SELECT campaign_id, $2, server_id, wave, command_id, error,
              sources_command_id, restore_command_id, snapshot_command_id, vm_snapshot_state,
-             upgraded_at
+             upgraded_at, aside_window, aside_state
          FROM campaign_targets WHERE campaign_id = $1",
     )
     .bind(row.id)
@@ -1611,6 +1635,7 @@ mod tests {
             major_upgrade: None,
             software: None,
             recurring: false,
+            retry_offline: false,
             created_by: None,
         }
     }
