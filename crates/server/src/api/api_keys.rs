@@ -105,7 +105,7 @@ impl Area {
                 "commands" | "packages" | "sources" | "rollback" | "update"
                 | "agent-auto-update" | "software" | "major-upgrade" => Self::Updates,
                 "ai-commands" => Self::Remediation,
-                "probes" => Self::Servers,
+                "probes" | "networks" => Self::Servers,
                 _ if first == "sites" => Self::Administration,
                 _ => Self::Servers,
             },

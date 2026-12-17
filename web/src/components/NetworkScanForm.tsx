@@ -30,7 +30,16 @@ import admin from "./AdminPages.module.css";
 import { ProbeSelect } from "./AddDevice";
 import { LoadState } from "./LoadState";
 import styles from "./NetworkScanForm.module.css";
-import { TooManyAddresses, checkAddresses, countWords, useScanRoom } from "./ScanAddresses";
+import {
+  NetworkSuggestions,
+  TooManyAddresses,
+  checkAddresses,
+  countWords,
+  durationWords,
+  useScanPreview,
+  useScanRoom,
+  useSiteNetworks,
+} from "./ScanAddresses";
 import { ScanPorts, addPorts } from "./ScanPorts";
 import { NEW_CREDENTIALS, SnmpFields, snmpProblem, snmpRequest } from "./SnmpCredentials";
 
@@ -99,11 +108,19 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
   const bad = entries.find((entry) => !validTarget(entry));
   // Only a new scan splits: changing one into several is another thing.
   const room = useScanRoom(siteId, !scan);
+  const networks = useSiteNetworks(siteId);
   const check = bad || entries.length === 0 ? null : checkAddresses(entries, room);
   const plan = split ? (check?.plan ?? null) : null;
   // A port still being typed counts, as the field adds it when left.
   const typed = addPorts(ports, portDraft);
   const portList = "ports" in typed ? typed.ports : null;
+  const ownSnmp = snmp || (scan?.snmp !== null && scan?.snmp !== undefined && !removeSnmp);
+  // How long it takes, once the addresses and ports would be taken: the server knows the pace.
+  const preview = useScanPreview(
+    siteId && check && check.count !== null && !check.tooMany && !check.problem && portList
+      ? { site_id: siteId, targets: entries, ports: portList, snmp: ownSnmp }
+      : null,
+  );
   // Notifications compare a run with the one before: only a scan that runs again has one.
   // A scan saved with them before keeps the switch, to turn them off.
   const notifyAllowed = every !== "" || (scan?.notify === true && scan.every === null);
@@ -207,10 +224,12 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
               !check?.tooMany && <span className={admin.fieldNote}>{t("discovery.form.targetsHint")}</span>
             )}
           </label>
+          {entries.length === 0 && <NetworkSuggestions networks={networks} onPick={setTargets} />}
           {check && (
             <TooManyAddresses
               entries={entries}
               check={check}
+              networks={networks}
               split={split}
               onSplit={setSplit}
               onReplace={(entry, by) => {
@@ -309,6 +328,19 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
                   : t("discovery.summary.portCount", { count: portList.length })}
             </dd>
           </div>
+          {preview && preview.seconds !== null && (
+            <div>
+              <dt>{t("discovery.summary.estimate")}</dt>
+              <dd>
+                {t("discovery.summary.estimateText", {
+                  addresses: preview.addresses,
+                  per: preview.tries_per_address,
+                  tries: preview.tries,
+                  duration: durationWords(preview.seconds),
+                })}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>{t("discovery.summary.pace")}</dt>
             <dd>{t("discovery.summary.paceText")}</dd>

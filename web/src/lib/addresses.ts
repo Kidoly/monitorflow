@@ -217,3 +217,17 @@ export function splitPlan(entries: string[], limit: number): string[][] | null {
   }
   return scans.length > 1 ? scans.map((s) => s.entries) : null;
 }
+
+/** Whether every address of `inner` is one of `outer`'s, both entries; `false` when one is not. */
+export function within(inner: string, outer: string): boolean {
+  const [a, b] = [spanOf(inner), spanOf(outer)];
+  return !!a && !!b && a.v6 === b.v6 && b.n <= a.n && a.to <= b.to;
+}
+
+/** The widest block one scan covers around the block `network`: "10.1.8.0/22" for "10.1.10.0/24"; `null` when it is that wide already. */
+export function widestAround(network: string): string | null {
+  const span = spanOf(network);
+  if (!span || span.prefix === undefined || span.prefix <= widest(span.v6)) return null;
+  const size = 1n << BigInt(bits(span.v6) - widest(span.v6));
+  return `${formatIp(span.v6, span.n - (span.n % size))}/${widest(span.v6)}`;
+}

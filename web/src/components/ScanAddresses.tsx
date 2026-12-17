@@ -3,10 +3,20 @@
 import { useEffect, useState } from "react";
 
 import { activeLocale, t } from "@/i18n";
-import { MAX_ADDRESSES, MAX_ENTRIES, MAX_SCANS, countAddresses, firstPart, splitPlan } from "@/lib/addresses";
-import { api } from "@/lib/api";
+import {
+  MAX_ADDRESSES,
+  MAX_ENTRIES,
+  MAX_SCANS,
+  countAddresses,
+  firstPart,
+  splitPlan,
+  widestAround,
+  within,
+} from "@/lib/addresses";
+import { type NetworkScanPreview, type NetworkScanPreviewRequest, type SiteNetwork, api } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/PageState";
+import { formatDuration } from "@/components/ui/time";
 
 import styles from "./NetworkScanForm.module.css";
 
@@ -63,6 +73,88 @@ export function useScanRoom(siteId: string, enabled: boolean): number | null {
 }
 
 /**
+ * What the server says a scan of `request` would do, asked once typing
+ * pauses; `null` while unknown, or when `request` is.
+ */
+export function useScanPreview(request: NetworkScanPreviewRequest | null): NetworkScanPreview | null {
+  const key = request && JSON.stringify(request);
+  const [preview, setPreview] = useState<{ key: string; value: NetworkScanPreview } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      api
+        .previewNetworkScan(JSON.parse(key) as NetworkScanPreviewRequest, controller.signal)
+        .then((value) => setPreview({ key, value }))
+        .catch(() => {});
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [key]);
+  return preview && preview.key === key ? preview.value : null;
+}
+
+/** "about 2 min", "under a minute": how long a run takes, rounded up to the minute. */
+export function durationWords(seconds: number): string {
+  return seconds < 60
+    ? t("discovery.summary.underMinute")
+    : t("discovery.summary.about", { duration: formatDuration(Math.ceil(seconds / 60) * 60) });
+}
+
+/** The private networks of the site `siteId`'s servers and devices, read once per site; none while unknown. */
+export function useSiteNetworks(siteId: string): SiteNetwork[] {
+  const [networks, setNetworks] = useState<{ siteId: string; list: SiteNetwork[] } | null>(null);
+  useEffect(() => {
+    if (!siteId) return;
+    const controller = new AbortController();
+    api
+      .siteNetworks(siteId, controller.signal)
+      .then(({ networks }) => setNetworks({ siteId, list: networks }))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [siteId]);
+  return networks?.siteId === siteId ? networks.list : [];
+}
+
+/** "network of web-01 and 5 more": whose network it is. */
+function networkWords(network: SiteNetwork): string {
+  const others = network.servers + network.devices - 1;
+  const name = network.names[0] ?? "";
+  return others > 0 ? t("discovery.networks.ofMany", { name, count: others }) : t("discovery.networks.of", { name });
+}
+
+/** A network to pick: its block, then whose it is. */
+function NetworkChoice({ network, onPick }: { network: SiteNetwork; onPick: (network: string) => void }) {
+  return (
+    <Button size="small" onClick={() => onPick(network.network)}>
+      <span className={styles.mono}>{network.network}</span>{" "}
+      <span className={styles.whose}>{networkWords(network)}</span>
+    </Button>
+  );
+}
+
+/** The site's networks to start from, while no address is typed. */
+export function NetworkSuggestions({
+  networks,
+  onPick,
+}: {
+  networks: SiteNetwork[];
+  onPick: (network: string) => void;
+}) {
+  if (networks.length === 0) return null;
+  return (
+    <div className={styles.choices}>
+      <span className={styles.whose}>{t("discovery.networks.suggest")}</span>
+      {networks.slice(0, 3).map((network) => (
+        <NetworkChoice key={network.network} network={network} onPick={onPick} />
+      ))}
+    </div>
+  );
+}
+
+/**
  * Why `entries` do not fit one scan, and what to do instead: the first
  * part of the entry too large, or, for a new scan, several scans when the
  * site has room for them.
@@ -70,12 +162,15 @@ export function useScanRoom(siteId: string, enabled: boolean): number | null {
 export function TooManyAddresses({
   entries,
   check,
+  networks,
   split,
   onReplace,
   onSplit,
 }: {
   entries: string[];
   check: AddressCheck;
+  /** The site's networks: those inside the entry too large come first. */
+  networks: SiteNetwork[];
   split: boolean;
   onReplace: (entry: string, by: string) => void;
   onSplit: (split: boolean) => void;
@@ -96,7 +191,10 @@ export function TooManyAddresses({
     );
   }
   const large = entries.find((entry) => firstPart(entry) !== null);
-  const part = large && firstPart(large);
+  const inside = large ? networks.filter((n) => within(n.network, large)).slice(0, 2) : [];
+  // The widest block around the site's first network, else the entry's first one.
+  const around = inside[0] && widestAround(inside[0].network);
+  const part = large && (around && within(around, large) ? around : inside[0] ? null : firstPart(large));
   const count = countWords(check.count);
   return (
     <Banner tone="bad">
@@ -109,9 +207,13 @@ export function TooManyAddresses({
           </strong>{" "}
           {t("discovery.range.max", { max: MAX_ADDRESSES })}
         </span>
-        {(part || check.plan) && (
+        {(part || inside.length > 0 || check.plan) && (
           <div className={styles.choices}>
             <span>{t("discovery.range.instead")}</span>
+            {large &&
+              inside.map((network) => (
+                <NetworkChoice key={network.network} network={network} onPick={(by) => onReplace(large, by)} />
+              ))}
             {large && part && (
               <Button size="small" className={styles.mono} onClick={() => onReplace(large, part)}>
                 {part}

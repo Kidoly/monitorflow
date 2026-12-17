@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { countAddresses, firstPart, formatIp, splitPlan } from "./addresses";
+import { countAddresses, firstPart, formatIp, splitPlan, widestAround, within } from "./addresses";
 
 const count = (...entries: string[]) => countAddresses(entries)?.count;
 
@@ -58,5 +58,14 @@ describe("scan addresses", () => {
     expect(splitPlan(["10.1.0.0/20"], 3)).toBeNull();
     expect(splitPlan(["10.0.0.0/8"], 50)).toBeNull();
     expect(splitPlan(["192.0.2.0/24"], 50)).toBeNull();
+  });
+
+  it("places a network inside a range and gives the widest block around it", () => {
+    expect(within("10.1.10.0/24", "10.0.0.0/8")).toBe(true);
+    expect(within("10.1.10.0/24", "192.168.0.0/16")).toBe(false);
+    expect(within("10.1.10.0/24", "10.1.10.1-10.1.10.200")).toBe(false);
+    expect(within("printer.lan", "10.0.0.0/8")).toBe(false);
+    expect(widestAround("10.1.10.0/24")).toBe("10.1.8.0/22");
+    expect(widestAround("10.1.8.0/22")).toBeNull();
   });
 });
