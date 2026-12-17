@@ -134,6 +134,8 @@ describe("toRequest", () => {
       command_ttl_s: 3600,
       failure_threshold: { value: 10, unit: "percent" },
       windows: [{ kind: "weekly", weekdays: [6, 7], start: "22:00", end: "04:00", timezone: "UTC" }],
+      // New campaigns set offline servers aside (ADR-0200).
+      retry_offline: true,
     });
     expect(toRequest({ ...emptyDraft("c1"), update: "security", packages: "ignored" })).toMatchObject({
       packages: [],
@@ -221,6 +223,18 @@ describe("third-party apps (ADR-0138)", () => {
     expect(campaignSubline(campaign({ spec: { ...spec, include_os: false, third_party: [{ manager: "flatpak", packages: [] }] } }))).toBe(
       "2 batches · apps: Flatpak",
     );
+  });
+});
+
+describe("offline servers (ADR-0200)", () => {
+  it("are set aside by default in new campaigns, never in a major upgrade", () => {
+    expect(toRequest({ ...emptyDraft("c1"), name: "x" }).retry_offline).toBe(true);
+    expect(toRequest({ ...emptyDraft("c1"), retryOffline: false }).retry_offline).toBeUndefined();
+    expect(toRequest({ ...emptyDraft("c1"), update: "major" }).retry_offline).toBeUndefined();
+    // A campaign keeps what it had; one made before the option has none.
+    expect(draftFromCampaign(detail()).retryOffline).toBe(false);
+    expect(draftFromCampaign(detail({ retry_offline: true })).retryOffline).toBe(true);
+    expect(requestFromCampaign(detail({ retry_offline: true }), emptyDraft("c1")).retry_offline).toBe(true);
   });
 });
 

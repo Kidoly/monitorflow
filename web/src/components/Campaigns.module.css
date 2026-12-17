@@ -612,6 +612,85 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* What to install: four cards, the chosen one outlined; its own fields under them. */
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 10px;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-panel);
+  cursor: pointer;
+}
+
+.choice:hover {
+  border-color: var(--text);
+}
+
+.choice:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--info-bg) 45%, var(--surface));
+}
+
+.choice input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.choice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.subchoice {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.subLabel {
+  margin-bottom: -6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.windowsSettings {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+
+.windowsSettings summary {
+  padding: 12px 16px;
+  cursor: pointer;
+}
+
+.windowsBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+
+/* An option set apart, like not counting offline servers as failures. */
+.optionBox {
+  padding: 12px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-panel);
+}
+
+/* A part of a step under a line, like "Run again at each window". */
+.stepPart {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
 /* Fields a running campaign keeps as they are. */
 .lockable {
   margin: 0;
@@ -782,20 +861,6 @@
   min-height: 28px;
 }
 
-/* Windows Update approvals inside the Update fieldset. */
-.subgroup {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-
-.subtitle {
-  font-size: 13px;
-  font-weight: 600;
-}
-
 /* The server picker: a search, a page of results, the chosen servers. */
 .picker {
   display: flex;
@@ -911,10 +976,6 @@
 .pill:focus-visible {
   outline: 2px solid var(--info);
   outline-offset: 2px;
-}
-
-.short {
-  width: 6em;
 }
 
 .errors {

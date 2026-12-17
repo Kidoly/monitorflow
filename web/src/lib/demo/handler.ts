@@ -5,6 +5,7 @@
 // pages show as an error rather than crashing on a wrong shape.
 
 import {
+  type CampaignWindow,
   ApiError,
   DEMO_REFUSAL,
   type AgentInstall,
@@ -79,7 +80,43 @@ import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt
 import { DAY, HOUR, ago, later } from "./time";
 
 /** Writes that only read, answered like a GET. */
-const READ_POSTS = new Set(["/api/dashboard-data", "/api/display/data", "/api/settings/ai/models"]);
+const READ_POSTS = new Set([
+  "/api/dashboard-data",
+  "/api/display/data",
+  "/api/settings/ai/models",
+  "/api/campaigns/next-window",
+]);
+
+/**
+ * The campaign form's next window, roughly: the next day a weekly window opens, at its start
+ * in the browser's time zone, or a one-off window still to come. The server follows each
+ * window's own time zone and rule (ADR-0199).
+ */
+function demoNextWindow(body: unknown): { next_window: { starts_at: string; ends_at: string } | null } {
+  const windows = (body as { windows?: CampaignWindow[] } | undefined)?.windows ?? [];
+  const now = new Date();
+  const found: { starts_at: string; ends_at: string }[] = [];
+  for (const w of windows) {
+    if (w.kind === "once") {
+      if (new Date(w.ends_at) > now) found.push({ starts_at: w.starts_at, ends_at: w.ends_at });
+      continue;
+    }
+    const [h, m] = w.start.split(":").map(Number);
+    const [eh, em] = w.end.split(":").map(Number);
+    for (let day = 0; day < 31; day++) {
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, h, m);
+      const iso = ((start.getDay() + 6) % 7) + 1;
+      const opens = w.kind === "weekly" ? w.weekdays.includes(iso) : w.month_day ? start.getDate() === w.month_day : iso === w.weekday;
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + (eh! * 60 + em! <= h! * 60 + m! ? 1 : 0), eh, em);
+      if (opens && end > now) {
+        found.push({ starts_at: start.toISOString(), ends_at: end.toISOString() });
+        break;
+      }
+    }
+  }
+  found.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  return { next_window: found[0] ?? null };
+}
 
 /** The person's preferences, kept for the tab's life so the theme and language switch. */
 let preferences: Preferences = {};
@@ -322,6 +359,7 @@ const ROUTES: [RegExp, Handler][] = [
 
   // Updates
   [/^\/api\/campaigns$/, () => ({ campaigns: CAMPAIGNS.map(campaignRow), next_cursor: null })],
+  [/^\/api\/campaigns\/next-window$/, (_m, _q, body) => demoNextWindow(body)],
   [/^\/api\/campaigns\/([^/]+)$/, ([id]) => found(CAMPAIGNS.find((c) => c.id === id))],
   [/^\/api\/mirrors$/, () => ({ mirrors: MIRRORS, keep_snapshots: 5 })],
   [/^\/api\/mirrors\/catalog$/, () => ({

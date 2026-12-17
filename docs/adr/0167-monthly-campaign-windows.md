@@ -1,7 +1,7 @@
 # ADR-0167: Monthly and yearly campaign windows
 
 Date: 2026-11-22
-Status: accepted; amends ADR-0033
+Status: accepted; amends ADR-0033; the next window of these rules is worked out by ADR-0199
 
 ## Context
 

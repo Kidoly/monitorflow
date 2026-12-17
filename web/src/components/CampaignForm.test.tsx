@@ -7,6 +7,7 @@ import { customerAdmin } from "@/test/admin";
 import { CAMPAIGN_ID, WEB1, WEB2, detail, server } from "@/test/campaigns";
 import { stubFetch } from "@/test/fetch";
 
+import type { CampaignServerStatus } from "@/lib/api";
 import { draftFromCampaign } from "@/lib/campaigns";
 
 import { CampaignForm } from "./CampaignForm";
@@ -52,7 +53,7 @@ describe("CampaignForm", () => {
     await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
     expect(screen.getByRole("status")).toHaveTextContent("1 serveur · 1 Debian");
     expect(screen.getByText(/^1 laissé de côté/)).toHaveTextContent("les mises à jour de paquets n’y sont pas disponibles.");
-    expect(within(form).getByLabelText("Une commande non démarrée expire après")).toHaveTextContent("1 heure");
+    expect(within(form).getByLabelText("Abandonner un serveur qui n’a pas démarré après")).toHaveTextContent("1 heure");
   });
 
   it("leaves out hosts that take no package updates, and says so", async () => {
@@ -110,13 +111,13 @@ describe("CampaignForm", () => {
     expect(screen.getByText(/Everything goes in one batch of 2 servers/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Split into batches" }));
     expect(screen.getByText(/Servers per batch: batch 1: 1, batch 2: 1/)).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Security updates only" }));
+    await user.click(screen.getByRole("radio", { name: "Security only" }));
     await user.click(screen.getByRole("button", { name: "Add window" }));
     const window = screen.getByRole("group", { name: "Window 1" });
     await user.clear(within(window).getByLabelText("Time zone"));
     await user.type(within(window).getByLabelText("Time zone"), "Europe/Paris");
-    await user.clear(screen.getByLabelText("Stop when more than"));
-    await user.type(screen.getByLabelText("Stop when more than"), "1");
+    await user.clear(screen.getByLabelText("Stop a batch when more than"));
+    await user.type(screen.getByLabelText("Stop a batch when more than"), "1");
     await user.click(screen.getByRole("button", { name: "Save as draft" }));
 
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
@@ -132,6 +133,7 @@ describe("CampaignForm", () => {
       command_ttl_s: 3600,
       failure_threshold: { value: 1, unit: "count" },
       windows: [{ kind: "weekly", weekdays: [6, 7], start: "22:00", end: "04:00", timezone: "Europe/Paris" }],
+      retry_offline: true,
     });
     expect(push).toHaveBeenCalledWith(expect.stringContaining(`id=${CAMPAIGN_ID}`));
   });
@@ -175,6 +177,42 @@ describe("CampaignForm", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("does not count offline servers as failures unless unticked", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch({ ...inventory, "POST /api/campaigns": { status: 201, body: detail() } });
+    render(<CampaignForm me={customerAdmin} />);
+    const form = await screen.findByRole("form", { name: "New campaign" });
+    const option = within(form).getByRole("switch", { name: /^Do not count offline servers as failures/ });
+    expect(option).toBeChecked();
+    const summary = screen.getByRole("complementary", { name: "What will happen" });
+    expect(summary).toHaveTextContent("Offline servers are set aside, not failed");
+    await user.type(within(form).getByLabelText("Name"), "Strict");
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
+    await user.click(option);
+    expect(summary).not.toHaveTextContent("set aside");
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
+    const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(call?.[1]?.body as string)).not.toHaveProperty("retry_offline");
+  });
+
+  it("says when the windows typed next open, as the server works it out", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch({
+      ...inventory,
+      "POST /api/campaigns/next-window": {
+        status: 200,
+        body: { next_window: { starts_at: "2099-01-03T21:00:00Z", ends_at: "2099-01-04T03:00:00Z" } },
+      },
+    });
+    render(<CampaignForm me={customerAdmin} />);
+    const summary = await screen.findByRole("complementary", { name: "What will happen" });
+    expect(summary).not.toHaveTextContent("Next window");
+    await user.click(screen.getByRole("button", { name: "Add window" }));
+    expect(await within(summary).findByText(/^Next window: .*Jan 3/)).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/next-window"));
+    expect(JSON.parse(call?.[1]?.body as string).windows).toHaveLength(1);
+  });
+
   it("runs a campaign again at each window when asked, which needs a recurring window", async () => {
     const user = userEvent.setup();
     const fetchMock = stubFetch({ ...inventory, "POST /api/campaigns": { status: 201, body: detail() } });
@@ -182,7 +220,7 @@ describe("CampaignForm", () => {
     const form = await screen.findByRole("form", { name: "New campaign" });
     await user.type(within(form).getByLabelText("Name"), "Nightly");
     await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
-    await user.click(within(form).getByRole("switch", { name: "Run again at each window" }));
+    await user.click(within(form).getByRole("switch", { name: /^Run again at each window/ }));
     await user.click(screen.getByRole("button", { name: "Save as draft" }));
     expect(screen.getByText("A campaign that runs again at each window needs a weekly, monthly or yearly window.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add window" }));
@@ -227,9 +265,9 @@ describe("CampaignForm", () => {
     const form = await screen.findByRole("form", { name: "New campaign" });
     await user.type(within(form).getByLabelText("Name"), "Agents 0.3.0");
     await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
-    await user.click(await screen.findByRole("radio", { name: "The MonitorFlow agent" }));
+    await user.click(await screen.findByRole("radio", { name: /^MonitorFlow agent/ }));
     expect(screen.getByLabelText("Agent version")).toHaveValue("0.3.0");
-    expect(screen.queryByRole("checkbox", { name: "Allow reboot" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /^Allow reboot/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save as draft" }));
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(call?.[1]?.body as string)).toMatchObject({
@@ -247,18 +285,15 @@ describe("CampaignForm", () => {
     const form = await screen.findByRole("form", { name: "New campaign" });
     await user.type(within(form).getByLabelText("Name"), "Apps");
     await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
-    expect(screen.getByRole("switch", { name: "Operating system" })).toBeChecked();
-    expect(screen.getByRole("switch", { name: "Third-party apps" })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: /^OS updates/ })).toBeChecked();
     expect(screen.queryByRole("group", { name: "App managers" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Security updates only" }));
-    await user.click(screen.getByRole("switch", { name: "Third-party apps" }));
-    await user.click(screen.getByRole("switch", { name: "Operating system" }));
-    // Neither: the form asks for one.
-    await user.click(screen.getByRole("switch", { name: "Third-party apps" }));
-    await user.click(screen.getByRole("button", { name: "Save as draft" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Choose operating system updates, third-party apps or both.");
-    await user.click(screen.getByRole("switch", { name: "Third-party apps" }));
-    expect(screen.queryByRole("radio", { name: "Security updates only" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Security only" }));
+    // OS updates and apps together, then apps alone.
+    await user.click(screen.getByRole("switch", { name: "And third-party apps" }));
+    expect(screen.getByRole("group", { name: "App managers" })).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /^Third-party apps/ }));
+    expect(screen.queryByRole("radio", { name: "Security only" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /^Allow a major upgrade/ })).not.toBeInTheDocument();
     expect(screen.getByText(/no security classification/)).toBeInTheDocument();
     const managers = screen.getByRole("group", { name: "App managers" });
     await user.click(within(managers).getByRole("checkbox", { name: "winget" }));
@@ -273,11 +308,38 @@ describe("CampaignForm", () => {
     });
   });
 
+  it("folds the Windows settings and makes a major upgrade an option of OS updates", async () => {
+    const user = userEvent.setup();
+    stubFetch({
+      ...inventory,
+      "GET /api/servers": {
+        status: 200,
+        body: { servers: [server(), server({ id: WEB2, peer_id: "win-1", hostname: "win-1", os_family: "windows" })], next_cursor: null },
+      },
+      "GET /api/major-upgrades?customer_id=c1": { status: 200, body: { servers: [] } },
+    });
+    render(<CampaignForm me={customerAdmin} />);
+    const form = await screen.findByRole("form", { name: "New campaign" });
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
+    const windows = within(form).getByText("Windows settings").closest("details")!;
+    expect(windows).not.toHaveAttribute("open");
+    expect(windows).toHaveTextContent("Windows settings · 1 server concerned · every classification but Upgrades");
+    await user.click(within(windows).getByRole("checkbox", { name: "Security updates" }));
+    expect(windows).toHaveTextContent("1 classification approved");
+
+    await user.click(within(form).getByRole("switch", { name: /^Allow a major upgrade/ }));
+    expect(within(form).queryByRole("radio", { name: "Security only" })).not.toBeInTheDocument();
+    expect(within(form).getByLabelText("Upgrade")).toBeInTheDocument();
+    expect(within(form).queryByText("Windows settings")).not.toBeInTheDocument();
+    await user.click(within(form).getByRole("switch", { name: /^Allow a major upgrade/ }));
+    expect(within(form).getByRole("radio", { name: "All" })).toBeChecked();
+  });
+
   it("offers no agent update without releases", async () => {
     stubFetch({ ...inventory, "GET /api/agent-releases": { status: 200, body: { versions: [], latest: null } } });
     render(<CampaignForm me={customerAdmin} />);
     await screen.findByRole("form", { name: "New campaign" });
-    expect(screen.queryByRole("radio", { name: "The MonitorFlow agent" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /^MonitorFlow agent/ })).not.toBeInTheDocument();
   });
 
   it("saves an edited campaign as a whole, with its batches as they were written", async () => {
@@ -321,11 +383,14 @@ describe("CampaignForm", () => {
     render(<CampaignForm me={customerAdmin} initial={draftFromCampaign(source)} source={source} edit />);
     const form = await screen.findByRole("form", { name: "Edit October updates" });
     expect(screen.getByText(/A run is under way/)).toBeInTheDocument();
-    expect(within(form).getAllByText("Fixed while the campaign runs.")).toHaveLength(2);
+    expect(within(form).getAllByText("Fixed while the campaign runs.")).toHaveLength(3);
     expect(within(form).getByLabelText("Site")).toBeDisabled();
     // A run under way is only saved: it neither starts nor becomes a draft.
     expect(screen.queryByRole("button", { name: "Save and start" })).not.toBeInTheDocument();
-    expect(within(form).getByLabelText("Allow reboot")).toBeDisabled();
+    expect(within(form).getByRole("switch", { name: /^Allow reboot/ })).toBeDisabled();
+    expect(within(form).getByLabelText("Give up a server that has not started after")).toBeDisabled();
+    // The failure threshold changes during a run.
+    expect(within(form).getByLabelText("Stop a batch when more than")).toBeEnabled();
     await user.clear(within(form).getByLabelText("Name"));
     await user.type(within(form).getByLabelText("Name"), "Renamed");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -352,6 +417,22 @@ describe("CampaignForm", () => {
     render(<CampaignForm me={customerAdmin} initial={draftFromCampaign(source)} source={source} edit />);
     expect(await screen.findByText(/is over\. Saving keeps its last run/)).toBeInTheDocument();
     expect(screen.queryByText("Fixed while the campaign runs.")).not.toBeInTheDocument();
+    // Saving makes it a draft, which can start at once.
+    expect(screen.getByRole("button", { name: "Save and start" })).toBeInTheDocument();
+
+  });
+
+  it("names the servers the last run gave up, under when to give up", async () => {
+    const waves = detail().waves.map((w) => ({
+      ...w,
+      servers: w.servers.map((s) => ({ ...s, status: "expired" as CampaignServerStatus, finished_at: "2026-11-17T04:00:00Z" })),
+    }));
+    const idle = { total: 2, pending: 0, in_progress: 0, succeeded: 0, failed: 2, cancelled: 0 };
+    const source = detail({ state: "completed", finished_at: "2026-11-17T04:00:00Z", progress: idle, waves });
+    stubFetch(inventory);
+    render(<CampaignForm me={customerAdmin} initial={draftFromCampaign(source)} source={source} edit />);
+    expect(await screen.findByText(/That is what happened to web-1, web-2 on 17 Nov/)).toBeInTheDocument();
+    expect(screen.getByText(/With 0, the batch stops at the first failure/)).toBeInTheDocument();
   });
 
   it("searches servers, pages through them, chooses all results and removes one", async () => {
@@ -399,7 +480,7 @@ describe("CampaignForm", () => {
     await user.type(await screen.findByLabelText("Name"), "Patch Tuesday");
     await user.selectOptions(screen.getByLabelText("Site"), "site-1");
     await user.click(screen.getByRole("button", { name: "Add window" }));
-    await user.click(screen.getByRole("button", { name: "Add window" }));
+    await user.click(screen.getByRole("button", { name: "+ Other window" }));
     const first = screen.getByRole("group", { name: "Window 1" });
     const days = within(first).getByRole("group", { name: "Days" });
     expect(within(days).getByRole("button", { name: "Sat" })).toHaveAttribute("aria-pressed", "true");
@@ -416,7 +497,7 @@ describe("CampaignForm", () => {
     await user.click(within(within(second).getByRole("group", { name: "Months" })).getByRole("button", { name: "Feb" }));
     expect(within(second).getByText(/^Second Tuesday of Jan, Mar,/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Add window" }));
+    await user.click(screen.getByRole("button", { name: "+ Other window" }));
     const third = screen.getByRole("group", { name: "Window 3" });
     await user.selectOptions(within(third).getByLabelText("Repeats"), "yearly");
     await user.selectOptions(within(third).getByLabelText("Month"), "12");
@@ -469,7 +550,7 @@ describe("CampaignForm", () => {
     // Windows Update approvals show for OS updates.
     expect(within(form).getByRole("group", { name: "Windows Update" })).toBeInTheDocument();
     expect(within(form).getByText("None ticked: every classification but Upgrades.")).toBeInTheDocument();
-    await user.click(within(form).getByRole("radio", { name: "Install or remove software" }));
+    await user.click(within(form).getByRole("radio", { name: /^Install or remove/ }));
     expect(within(form).queryByRole("group", { name: "Windows Update" })).not.toBeInTheDocument();
     expect(within(form).queryByRole("group", { name: "Updates from" })).not.toBeInTheDocument();
     // Nothing chosen yet: every system can take some software.
