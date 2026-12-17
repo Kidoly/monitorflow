@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import type { NetworkScanHost } from "./api";
-import { checksWords, failureText, parsePorts, sections, splitTargets, validTarget } from "./discovery";
+import {
+  DEFAULT_PORTS,
+  PORT_PRESETS,
+  checksWords,
+  failureText,
+  parsePorts,
+  presetOf,
+  sections,
+  serviceName,
+  splitTargets,
+  validTarget,
+} from "./discovery";
 
 const host = (address: string, action: NetworkScanHost["proposal"]["action"], isNew = false): NetworkScanHost => ({
   address,
@@ -64,5 +75,17 @@ describe("discovery helpers", () => {
     expect(proposed.map((h) => h.address)).toEqual(["c", "d", "b"]);
     expect(monitored.map((h) => h.address)).toEqual(["a"]);
     expect(dismissed.map((h) => h.address)).toEqual(["e"]);
+  });
+
+  it("names presets and services of ports", () => {
+    expect(presetOf(DEFAULT_PORTS)).toBe("common");
+    expect(presetOf([...PORT_PRESETS.windows])).toBe("windows");
+    expect(presetOf([22, 443])).toBeNull();
+    for (const ports of Object.values(PORT_PRESETS)) {
+      expect([...ports].sort((a, b) => a - b)).toEqual([...ports]);
+      expect(ports.every((p) => serviceName(p) !== null)).toBe(true);
+    }
+    expect(serviceName(3389)).toBe("RDP");
+    expect(serviceName(4242)).toBeNull();
   });
 });

@@ -54,8 +54,37 @@ fn too_many() -> String {
     format!("a scan tries at most {MAX_ADDRESSES} addresses, a /22")
 }
 
-/// Adds the addresses of one entry to `out`.
-fn expand_one(entry: &str, out: &mut BTreeSet<IpAddr>) -> Result<(), String> {
+/// The hosts one entry stands for, whatever their number.
+struct Span {
+    v4: bool,
+    /// The first and last host, as integers.
+    first: u128,
+    last: u128,
+    /// For a block: its base and how many bits its addresses take.
+    block: Option<(IpAddr, u32)>,
+    /// A lone address, neither block nor range.
+    single: bool,
+}
+
+const fn number(ip: IpAddr) -> u128 {
+    match ip {
+        IpAddr::V4(v4) => v4.to_bits() as u128,
+        IpAddr::V6(v6) => v6.to_bits(),
+    }
+}
+
+fn address(v4: bool, n: u128) -> IpAddr {
+    if v4 {
+        // A v4 span never holds more than 32 bits.
+        IpAddr::V4(Ipv4Addr::from(n as u32))
+    } else {
+        IpAddr::V6(Ipv6Addr::from(n))
+    }
+}
+
+/// Reads one entry: a block, a range or an address. The error is for the
+/// client.
+fn span(entry: &str) -> Result<Span, String> {
     let quoted = entry.escape_debug();
     if let Some((base, prefix)) = entry.split_once('/') {
         let base: IpAddr = base
@@ -70,50 +99,18 @@ fn expand_one(entry: &str, out: &mut BTreeSet<IpAddr>) -> Result<(), String> {
             .filter(|p| *p <= bits)
             .ok_or_else(|| format!("`{quoted}`: the prefix must be 0 to {bits}"))?;
         let size_bits = bits - prefix;
-        if size_bits > 10 {
-            return Err(too_many());
-        }
-        if let Some(why) = refused(base) {
-            return Err(format!("`{quoted}` is {why}, which is never scanned"));
-        }
-        let mut block = Vec::new();
-        match base {
-            IpAddr::V4(v4) => {
-                let mask = if prefix == 0 {
-                    0
-                } else {
-                    u32::MAX << size_bits
-                };
-                let first = u32::from(v4) & mask;
-                let count = 1u32 << size_bits;
-                // Network and broadcast addresses are not hosts.
-                let (from, to) = if prefix < 31 {
-                    (first + 1, first + (count - 2))
-                } else {
-                    (first, first + (count - 1))
-                };
-                for n in from..=to {
-                    block.push(IpAddr::V4(Ipv4Addr::from(n)));
-                }
-            }
-            IpAddr::V6(v6) => {
-                let mask = if prefix == 0 {
-                    0
-                } else {
-                    u128::MAX << size_bits
-                };
-                let first = u128::from(v6) & mask;
-                for n in 0..(1u128 << size_bits) {
-                    block.push(IpAddr::V6(Ipv6Addr::from(first + n)));
-                }
-            }
-        }
-        // The base alone is not enough: `0.0.0.1/31` holds 0.0.0.0.
-        if let Some(why) = block.iter().find_map(|ip| refused(*ip)) {
-            return Err(format!("`{quoted}` holds {why}, which is never scanned"));
-        }
-        out.extend(block);
-        return Ok(());
+        // The offsets inside the block: all ones over its size.
+        let inside = u128::MAX.checked_shr(128 - size_bits).unwrap_or(0);
+        let first = number(base) & !inside;
+        // Network and broadcast addresses of IPv4 blocks are not hosts.
+        let edges = u128::from(base.is_ipv4() && prefix < 31);
+        return Ok(Span {
+            v4: base.is_ipv4(),
+            first: first + edges,
+            last: first + inside - edges,
+            block: Some((base, size_bits)),
+            single: false,
+        });
     }
     if let Some((from, to)) = entry.split_once('-') {
         let start: IpAddr = from
@@ -130,29 +127,20 @@ fn expand_one(entry: &str, out: &mut BTreeSet<IpAddr>) -> Result<(), String> {
                 .parse()
                 .map_err(|_| format!("`{quoted}` is not a range like 192.168.1.10-50"))?,
         };
-        let (a, b) = match (start, end) {
-            (IpAddr::V4(a), IpAddr::V4(b)) => (u128::from(u32::from(a)), u128::from(u32::from(b))),
-            (IpAddr::V6(a), IpAddr::V6(b)) => (u128::from(a), u128::from(b)),
-            _ => return Err(format!("`{quoted}` mixes IPv4 and IPv6")),
-        };
+        if start.is_ipv4() != end.is_ipv4() {
+            return Err(format!("`{quoted}` mixes IPv4 and IPv6"));
+        }
+        let (a, b) = (number(start), number(end));
         if b < a {
             return Err(format!("`{quoted}` ends before it starts"));
         }
-        if b - a >= MAX_ADDRESSES as u128 {
-            return Err(too_many());
-        }
-        for n in a..=b {
-            let ip = if start.is_ipv4() {
-                IpAddr::V4(Ipv4Addr::from(n as u32))
-            } else {
-                IpAddr::V6(Ipv6Addr::from(n))
-            };
-            if let Some(why) = refused(ip) {
-                return Err(format!("`{quoted}` holds {why}, which is never scanned"));
-            }
-            out.insert(ip);
-        }
-        return Ok(());
+        return Ok(Span {
+            v4: start.is_ipv4(),
+            first: a,
+            last: b,
+            block: None,
+            single: false,
+        });
     }
     let ip: IpAddr = entry
         .trim_start_matches('[')
@@ -161,11 +149,75 @@ fn expand_one(entry: &str, out: &mut BTreeSet<IpAddr>) -> Result<(), String> {
         .map_err(|_| {
             format!("`{quoted}` is not an IP address: a scan takes addresses, blocks and ranges, never names")
         })?;
-    if let Some(why) = refused(ip) {
-        return Err(format!("`{quoted}` is {why}, which is never scanned"));
+    Ok(Span {
+        v4: ip.is_ipv4(),
+        first: number(ip),
+        last: number(ip),
+        block: None,
+        single: true,
+    })
+}
+
+/// Adds the addresses of one entry to `out`.
+fn expand_one(entry: &str, out: &mut BTreeSet<IpAddr>) -> Result<(), String> {
+    let quoted = entry.escape_debug();
+    let span = span(entry)?;
+    match span.block {
+        Some((_, size_bits)) if size_bits > 10 => return Err(too_many()),
+        Some((base, _)) => {
+            if let Some(why) = refused(base) {
+                return Err(format!("`{quoted}` is {why}, which is never scanned"));
+            }
+        }
+        None if span.single => {
+            let ip = address(span.v4, span.first);
+            if let Some(why) = refused(ip) {
+                return Err(format!("`{quoted}` is {why}, which is never scanned"));
+            }
+            out.insert(ip);
+            return Ok(());
+        }
+        None if span.last - span.first >= MAX_ADDRESSES as u128 => return Err(too_many()),
+        None => {}
     }
-    out.insert(ip);
+    let hosts: Vec<IpAddr> = (span.first..=span.last)
+        .map(|n| address(span.v4, n))
+        .collect();
+    // The base alone is not enough: `0.0.0.1/31` holds 0.0.0.0.
+    if let Some(why) = hosts.iter().find_map(|ip| refused(*ip)) {
+        return Err(format!("`{quoted}` holds {why}, which is never scanned"));
+    }
+    out.extend(hosts);
     Ok(())
+}
+
+/// How many addresses `entries` stand for, overlaps counted once, past
+/// [`MAX_ADDRESSES`] too: what [`expand`] would return were there no
+/// limit. `None` when an entry does not read.
+pub fn count(entries: &[String]) -> Option<u128> {
+    let mut spans = entries
+        .iter()
+        .map(|e| e.trim())
+        .filter(|e| !e.is_empty())
+        .map(|e| span(e).ok().map(|s| (s.v4, s.first, s.last)))
+        .collect::<Option<Vec<_>>>()?;
+    spans.sort_unstable();
+    let mut total: u128 = 0;
+    let mut end: Option<(bool, u128)> = None;
+    for (v4, first, last) in spans {
+        let from = match end {
+            Some((family, e)) if family == v4 && first <= e => {
+                if last <= e {
+                    continue;
+                }
+                e + 1
+            }
+            _ => first,
+        };
+        total = total.saturating_add(last - from).saturating_add(1);
+        end = Some((v4, last));
+    }
+    Some(total)
 }
 
 /// Checks `entries` and returns them trimmed, with every address they
@@ -301,6 +353,28 @@ mod tests {
         }
         let many: Vec<String> = (0..65).map(|i| format!("192.0.2.{i}")).collect();
         assert!(expand(&many).is_err());
+    }
+
+    #[test]
+    fn counts_past_the_limit_and_overlaps_once() {
+        let n =
+            |entries: &[&str]| count(&entries.iter().map(|e| (*e).to_owned()).collect::<Vec<_>>());
+        assert_eq!(n(&["192.0.2.0/24"]), Some(254));
+        assert_eq!(n(&["10.0.0.0/8"]), Some(16_777_214));
+        assert_eq!(
+            n(&["192.0.2.0/24", "192.0.2.10-20", " 192.0.2.5 "]),
+            Some(254)
+        );
+        assert_eq!(n(&["192.0.2.0/31", "2001:db8::/126"]), Some(6));
+        assert_eq!(n(&["2001:db8::/64"]), Some(1 << 64));
+        assert_eq!(n(&["::/0", "2001:db8::1"]), Some(u128::MAX));
+        assert_eq!(n(&["printer.lan"]), None);
+        // What expand takes, it counts the same.
+        let entries = vec!["192.0.2.0/28".to_owned(), "192.0.2.10-40".to_owned()];
+        assert_eq!(
+            count(&entries),
+            Some(expand(&entries).unwrap().1.len() as u128)
+        );
     }
 
     #[test]

@@ -13,11 +13,11 @@ use super::openapi_core::ex;
 #[derive(OpenApi)]
 #[openapi(
     paths(list_scans, create_scan, get_scan, update_scan, delete_scan, run_scan, scan_runs,
-          scan_results, add_from_scan, dismiss_address, restore_address),
+          scan_results, add_from_scan, dismiss_address, restore_address, site_networks, preview_scan),
     components(schemas(ErrorBody, scans::SnmpView, scans::RunView, scans::HostView,
                        scans::AddDevice, scans::Added, scans::Skipped,
                        crate::netscan::proposals::Proposal, crate::netscan::proposals::MonitoredBy,
-                       crate::netscan::proposals::ProposedCheck)),
+                       crate::netscan::proposals::ProposedCheck, crate::netscan::networks::Network)),
     modifiers(&Common),
     tags((name = "network-scans", description = "Network scans: a range of a site's IP addresses \
 tried from the central server or a relay of the site (ping, a few TCP ports, SNMP with the credentials \
@@ -269,3 +269,57 @@ fn dismiss_address() {}
         (status = 404, description = "No such scan, or outside the key's reach: `not_found`", body = ErrorBody),
     ))]
 fn restore_address() {}
+
+#[utoipa::path(get, path = "/api/v1/sites/{id}/networks", tag = "network-scans",
+    summary = "List the networks of a site",
+    description = "The private IPv4 networks the site's servers and devices are on, to choose what a scan \
+covers: the blocks of the addresses agents report for their interfaces in their inventory, and a /24 around \
+each device's address. Blocks larger than a /22 come as the /22 around the addresses, as a scan covers at \
+most 1,024 addresses. Container and virtual bridge interfaces (`docker0`, `br-...`, `veth...`), /31 and /32 \
+links, IPv6 and public addresses are left out. A Windows agent reports its addresses without their prefix: \
+its network is then a /24, with `assumed` true unless another address of it came with its prefix. The \
+networks with the most servers and devices come first, at most 20.\n\n\
+**Who**: any role on the site. **Area**: `servers`.",
+    params(("id" = uuid::Uuid, Path, description = "The site")),
+    responses(
+        (status = 200, description = "The networks", body = scans::NetworkList, example = json!({
+            "networks": [
+                {"network": "10.1.10.0/24", "servers": 6, "devices": 2,
+                 "names": ["db-01", "web-01", "web-02"], "assumed": false},
+                {"network": "10.1.20.0/24", "servers": 0, "devices": 1, "names": ["printer-2f"], "assumed": true}
+            ]})),
+        (status = 404, description = "No such site, or outside the key's reach: `not_found`", body = ErrorBody),
+    ))]
+fn site_networks() {}
+
+#[utoipa::path(post, path = "/api/v1/network-scans/preview", tag = "network-scans",
+    summary = "Preview a network scan",
+    description = "What a scan of these addresses would do, without saving anything: how many addresses they \
+stand for (counted past the limit too, overlaps once), the tries on each (one ping, one connection per port \
+and, on an address that does not answer SNMP, one request per set of credentials: the scan's own, then each \
+distinct set of the site's devices, at most 4), and about how long one run takes at 50 tries a second, \
+chunk after chunk of 16 addresses. When `POST /api/v1/network-scans` would refuse the addresses or ports, \
+`problem` says why in its words and `seconds` is null; the answer is still 200.\n\n\
+**Who**: any role on the site. **Area**: `servers`. Not audited: it changes nothing.",
+    request_body(content = scans::PreviewRequest, examples(
+        ("office" = (summary = "An office network with the default ports",
+            value = json!({"site_id": ex::SITE, "targets": ["192.0.2.0/24"]}))),
+        ("too_large" = (summary = "A block larger than one scan covers",
+            value = json!({"site_id": ex::SITE, "targets": ["10.0.0.0/8"], "ports": [22, 3389]}))),
+    )),
+    responses(
+        (status = 200, description = "What the scan would do", body = scans::Preview, examples(
+            ("office" = (summary = "A /24, with one set of SNMP credentials on the site", value = json!({
+                "addresses": 254, "max_addresses": 1024,
+                "ports": [22, 23, 80, 135, 139, 443, 445, 3389, 5985, 8080, 8443],
+                "snmp_sets": 1, "tries_per_address": 13, "tries": 3302, "rate": 50, "seconds": 83,
+                "problem": null}))),
+            ("too_large" = (summary = "Past the limit", value = json!({
+                "addresses": 16777214, "max_addresses": 1024, "ports": [22, 3389], "snmp_sets": 1,
+                "tries_per_address": 4, "tries": 67108856, "rate": 50, "seconds": null,
+                "problem": "a scan tries at most 1024 addresses, a /22"}))),
+        )),
+        (status = 400, description = "A body that does not read: `invalid`", body = ErrorBody),
+        (status = 404, description = "No such site, or outside the key's reach: `not_found`", body = ErrorBody),
+    ))]
+fn preview_scan() {}

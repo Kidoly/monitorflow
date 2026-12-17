@@ -13,8 +13,9 @@ import {
   api,
   describeError,
 } from "@/lib/api";
+import { MAX_ADDRESSES } from "@/lib/addresses";
 import { placeLabel } from "@/lib/customers";
-import { DEFAULT_PORTS, parsePorts, splitTargets, validTarget } from "@/lib/discovery";
+import { DEFAULT_PORTS, splitTargets, validTarget } from "@/lib/discovery";
 import { modifiesSite, multiCustomer, multiSite, useMe } from "@/lib/me";
 import { DISCOVERY_PATH, discoveryHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
@@ -29,6 +30,17 @@ import admin from "./AdminPages.module.css";
 import { ProbeSelect } from "./AddDevice";
 import { LoadState } from "./LoadState";
 import styles from "./NetworkScanForm.module.css";
+import {
+  NetworkSuggestions,
+  TooManyAddresses,
+  checkAddresses,
+  countWords,
+  durationWords,
+  useScanPreview,
+  useScanRoom,
+  useSiteNetworks,
+} from "./ScanAddresses";
+import { ScanPorts, addPorts } from "./ScanPorts";
 import { NEW_CREDENTIALS, SnmpFields, snmpProblem, snmpRequest } from "./SnmpCredentials";
 
 /** The sites the user may scan, read once. */
@@ -78,19 +90,37 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
   const [siteId, setSiteId] = useState(scan?.site_id ?? scope.siteId ?? sites[0]?.id ?? "");
   const [name, setName] = useState(scan?.name ?? "");
   const [targets, setTargets] = useState(scan?.targets.join("\n") ?? "");
-  const [ports, setPorts] = useState((scan?.ports ?? DEFAULT_PORTS).join(", "));
+  const [ports, setPorts] = useState<number[]>(scan?.ports ?? DEFAULT_PORTS);
+  const [portDraft, setPortDraft] = useState("");
   const [probe, setProbe] = useState(scan ? (scan.probe_relay_id ?? "central") : "");
   const [every, setEvery] = useState<ScanEvery | "">(scan?.every ?? "");
   const [notify, setNotify] = useState(scan?.notify ?? false);
   const [snmp, setSnmp] = useState(false);
   const [removeSnmp, setRemoveSnmp] = useState(false);
   const [credentials, setCredentials] = useState<SnmpCredentialsRequest>(NEW_CREDENTIALS);
+  const [split, setSplit] = useState(false);
+  // The parts of a split already created, so a retry after a failure skips them.
+  const [created, setCreated] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const entries = splitTargets(targets);
   const bad = entries.find((entry) => !validTarget(entry));
-  const portList = parsePorts(ports);
+  // Only a new scan splits: changing one into several is another thing.
+  const room = useScanRoom(siteId, !scan);
+  const networks = useSiteNetworks(siteId);
+  const check = bad || entries.length === 0 ? null : checkAddresses(entries, room);
+  const plan = split ? (check?.plan ?? null) : null;
+  // A port still being typed counts, as the field adds it when left.
+  const typed = addPorts(ports, portDraft);
+  const portList = "ports" in typed ? typed.ports : null;
+  const ownSnmp = snmp || (scan?.snmp !== null && scan?.snmp !== undefined && !removeSnmp);
+  // How long it takes, once the addresses and ports would be taken: the server knows the pace.
+  const preview = useScanPreview(
+    siteId && check && check.count !== null && !check.tooMany && !check.problem && portList
+      ? { site_id: siteId, targets: entries, ports: portList, snmp: ownSnmp }
+      : null,
+  );
   // Notifications compare a run with the one before: only a scan that runs again has one.
   // A scan saved with them before keeps the switch, to turn them off.
   const notifyAllowed = every !== "" || (scan?.notify === true && scan.every === null);
@@ -100,9 +130,11 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
       ? t("discovery.why.name")
       : entries.length === 0
         ? t("discovery.why.targets")
-        : bad
+        : bad || check?.problem
           ? t("discovery.why.fixTargets")
-          : portList === null
+          : check?.tooMany && !plan
+            ? t("discovery.why.tooMany")
+            : portList === null
             ? t("discovery.why.fixPorts")
             : snmp
               ? snmpProblem(credentials, false)
@@ -123,6 +155,27 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
     };
     setBusy(true);
     setError(null);
+    if (plan) {
+      const done = [...created];
+      try {
+        for (const [i, part] of plan.entries()) {
+          if (done.includes(part.join(","))) continue;
+          const partName = t("discovery.split.name", {
+            name: body.name.slice(0, 110),
+            n: String(i + 1),
+            total: String(plan.length),
+          });
+          await api.createNetworkScan({ ...body, site_id: siteId, name: partName, targets: part });
+          done.push(part.join(","));
+        }
+        router.push(scopedHref(DISCOVERY_PATH, scope));
+      } catch (e) {
+        setCreated(done);
+        setError(t("discovery.split.failed", { done: done.length, total: plan.length, error: describeError(e) }));
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const saved = scan
         ? await api.updateNetworkScan(scan.id, body)
@@ -134,7 +187,6 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
     }
   }
 
-  const portCount = portList?.length ?? 0;
   return (
     <form
       className={styles.layout}
@@ -164,14 +216,28 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
               onChange={(e) => setTargets(e.target.value)}
               aria-invalid={bad ? true : undefined}
             />
-            {bad ? (
+            {bad || check?.problem ? (
               <span role="alert" className={admin.formError}>
-                {t("discovery.error.target", { entry: bad })}
+                {bad ? t("discovery.error.target", { entry: bad }) : check?.problem}
               </span>
             ) : (
-              <span className={admin.fieldNote}>{t("discovery.form.targetsHint")}</span>
+              !check?.tooMany && <span className={admin.fieldNote}>{t("discovery.form.targetsHint")}</span>
             )}
           </label>
+          {entries.length === 0 && <NetworkSuggestions networks={networks} onPick={setTargets} />}
+          {check && (
+            <TooManyAddresses
+              entries={entries}
+              check={check}
+              networks={networks}
+              split={split}
+              onSplit={setSplit}
+              onReplace={(entry, by) => {
+                setTargets(entries.map((e) => (e === entry ? by : e)).join("\n"));
+                setSplit(false);
+              }}
+            />
+          )}
           <div className={admin.formGrid}>
             {!scan && multiSite(me) && (
               <label className={admin.field}>
@@ -198,23 +264,7 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
           </div>
         </Step>
         <Step n={2} title={t("discovery.step.what")}>
-          <label className={admin.field}>
-            {t("discovery.form.ports")}
-            <input
-              className={`${fieldClass} ${styles.mono}`}
-              value={ports}
-              spellCheck={false}
-              onChange={(e) => setPorts(e.target.value)}
-              aria-invalid={portList === null ? true : undefined}
-            />
-            {portList === null ? (
-              <span role="alert" className={admin.formError}>
-                {t("discovery.error.ports")}
-              </span>
-            ) : (
-              <span className={admin.fieldNote}>{t("discovery.form.portsHint")}</span>
-            )}
-          </label>
+          <ScanPorts ports={ports} onChange={setPorts} draft={portDraft} onDraft={setPortDraft} />
           <div className={styles.divider}>
             <Switch checked={snmp} onChange={setSnmp} label={t("discovery.form.snmp")} note={t("discovery.form.snmpHint")} />
             {snmp && (
@@ -256,14 +306,41 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
         <dl className={styles.facts}>
           <div>
             <dt>{t("discovery.summary.addresses")}</dt>
-            <dd className={bad ? styles.bad : undefined}>
-              {entries.length > 0 ? entries.join(", ") : t("discovery.summary.noAddresses")}
+            <dd className={bad || check?.problem || (check?.tooMany && !plan) ? styles.bad : undefined}>
+              {entries.length === 0
+                ? t("discovery.summary.noAddresses")
+                : !check || check.count === null
+                  ? entries.join(", ")
+                  : plan
+                    ? t("discovery.summary.inScans", { count: countWords(check.count), scans: plan.length })
+                    : check.tooMany
+                      ? t("discovery.summary.tooMany", { count: countWords(check.count), max: MAX_ADDRESSES })
+                      : t("discovery.summary.count", { count: countWords(check.count) })}
             </dd>
           </div>
           <div>
             <dt>{t("discovery.summary.ports")}</dt>
-            <dd>{portList === null ? t("discovery.summary.badPorts") : t("discovery.summary.portCount", { count: portCount })}</dd>
+            <dd>
+              {portList === null
+                ? t("discovery.summary.badPorts")
+                : portList.length === 0
+                  ? t("discovery.summary.noPorts")
+                  : t("discovery.summary.portCount", { count: portList.length })}
+            </dd>
           </div>
+          {preview && preview.seconds !== null && (
+            <div>
+              <dt>{t("discovery.summary.estimate")}</dt>
+              <dd>
+                {t("discovery.summary.estimateText", {
+                  addresses: preview.addresses,
+                  per: preview.tries_per_address,
+                  tries: preview.tries,
+                  duration: durationWords(preview.seconds),
+                })}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>{t("discovery.summary.pace")}</dt>
             <dd>{t("discovery.summary.paceText")}</dd>
@@ -275,7 +352,13 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
         </dl>
         <div className={styles.actions}>
           <Button variant="k" type="submit" disabled={busy || reason !== null} aria-describedby={reason ? "scan-reason" : undefined}>
-            {busy ? t("discovery.form.saving") : scan ? t("discovery.form.save") : t("discovery.form.create")}
+            {busy
+              ? t("discovery.form.saving")
+              : scan
+                ? t("discovery.form.save")
+                : plan
+                  ? t("discovery.split.create", { count: plan.length })
+                  : t("discovery.form.create")}
           </Button>
           {reason && (
             <p id="scan-reason" className={styles.reason}>

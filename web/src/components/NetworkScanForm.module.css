@@ -37,7 +37,6 @@
   font-weight: 600;
 }
 
-.mono,
 .addresses {
   font-family: var(--mono);
 }
@@ -48,6 +47,30 @@
   min-height: var(--control-h);
   padding-block: 8px;
   resize: vertical;
+}
+
+/* Why the addresses do not fit one scan, then what to do instead. */
+.problem {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
+/* Whose network a suggestion is, after its block. */
+.whose {
+  color: var(--muted);
+  font-weight: 400;
 }
 
 .divider {
