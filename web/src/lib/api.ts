@@ -3533,6 +3533,14 @@ export interface Campaign {
   /** When the first batch of its current or last run was queued; absent from older servers. */
   first_batch_at?: string | null;
   finished_at: string | null;
+  /** The window open now or the next to open (ADR-0199); null without windows. Absent from older servers. */
+  next_window?: NextWindow | null;
+}
+
+/** A maintenance window to come, or open now: start included, end excluded. */
+export interface NextWindow {
+  starts_at: string;
+  ends_at: string;
 }
 
 /** The settings a past run ran with: its request (ADR-0173). */
@@ -6309,6 +6317,14 @@ export const api = {
     request<CampaignDetail>(`/api/campaigns/${encodeURIComponent(id)}/relaunch`, {
       method: "POST",
       body: { servers },
+    }),
+
+  /** When windows not saved yet would next open (ADR-0199), as the campaign form types them. */
+  campaignNextWindow: (windows: CampaignWindow[], signal?: AbortSignal) =>
+    request<{ next_window: NextWindow | null }>("/api/campaigns/next-window", {
+      method: "POST",
+      body: { windows },
+      signal,
     }),
 
   /** The past runs of a campaign, newest first (ADR-0173). */

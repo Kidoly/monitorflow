@@ -176,6 +176,24 @@ describe("CampaignForm", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("says when the windows typed next open, as the server works it out", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch({
+      ...inventory,
+      "POST /api/campaigns/next-window": {
+        status: 200,
+        body: { next_window: { starts_at: "2099-01-03T21:00:00Z", ends_at: "2099-01-04T03:00:00Z" } },
+      },
+    });
+    render(<CampaignForm me={customerAdmin} />);
+    const summary = await screen.findByRole("complementary", { name: "What will happen" });
+    expect(summary).not.toHaveTextContent("Next window");
+    await user.click(screen.getByRole("button", { name: "Add window" }));
+    expect(await within(summary).findByText(/^Next window: .*Jan 3/)).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/next-window"));
+    expect(JSON.parse(call?.[1]?.body as string).windows).toHaveLength(1);
+  });
+
   it("runs a campaign again at each window when asked, which needs a recurring window", async () => {
     const user = userEvent.setup();
     const fetchMock = stubFetch({ ...inventory, "POST /api/campaigns": { status: 201, body: detail() } });

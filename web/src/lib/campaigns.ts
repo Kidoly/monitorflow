@@ -3,7 +3,7 @@
 // state machine for the action buttons; and display strings.
 
 import { compareVersions } from "./agentVersion";
-import { browserTimeZone, localToIso, toLocalInput } from "./clock";
+import { browserTimeZone, formatHourMinute, localToIso, toLocalInput } from "./clock";
 import type { Tone } from "@/components/ui/tone";
 import { type PlainKey, t } from "@/i18n";
 import { activeLocale } from "@/i18n/locale";
@@ -20,6 +20,7 @@ import type {
   CampaignWindow,
   FailureThreshold,
   MajorUpgradeSpec,
+  NextWindow,
   Server,
   SoftwareAction,
   SoftwareManager,
@@ -912,6 +913,17 @@ export function describeWindow(window: CampaignWindow): string {
     return t("campaigns.window.once", { start: formatDateTime(window.starts_at), end: formatDateTime(window.ends_at) });
   }
   return `${recurrenceText(window)} ${window.start}–${window.end} (${window.timezone})`;
+}
+
+/**
+ * When a window opens, as the summary and cards say it: "Open now, until 05:00" while
+ * it is, else "Tue, Dec 17, 04:00" (ADR-0199).
+ */
+export function nextWindowText(window: NextWindow, now: Date = new Date()): string {
+  const start = new Date(window.starts_at);
+  const end = new Date(window.ends_at);
+  if (start <= now) return t("campaigns.window.openUntil", { time: formatHourMinute(end) });
+  return start.toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 /** Tints of campaign states; their words come from `campaignStateWord`. */

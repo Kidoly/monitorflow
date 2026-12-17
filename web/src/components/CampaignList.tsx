@@ -28,6 +28,7 @@ import {
   inGroup,
   isFinal,
   needsAttention,
+  nextWindowText,
   serverStatusWord,
   shortWindow,
   majorConfirmText,
@@ -492,7 +493,7 @@ function when(c: Campaign, now: Date, window: string): [string, string] {
     case "paused":
       return [campaignStateWord(c.state), waveText(c)];
     case "scheduled":
-      return [t("campaigns.card.starts"), window];
+      return [t("campaigns.card.starts"), c.next_window ? nextWindowText(c.next_window, now) : window];
     case "draft":
       return [t("campaigns.card.notStarted"), window];
     default:

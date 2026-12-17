@@ -10,8 +10,10 @@ import {
   type CampaignDetail,
   type CampaignRequest,
   type CampaignSoftware,
+  type CampaignWindow,
   type Customer,
   type Me,
+  type NextWindow,
   type Server,
   type ServerUpgrade,
   type Site,
@@ -46,6 +48,7 @@ import {
   MAJOR_UPGRADES,
   MAX_PARALLEL,
   majorConfirmText,
+  nextWindowText,
   releaseLabel,
   runsRelease,
   shortWindow,
@@ -167,6 +170,25 @@ export function CampaignForm({
   const [error, setError] = useState<string | null>(null);
   // Saved, but the start that followed was refused.
   const [startFailed, setStartFailed] = useState<{ id: string; error: string } | null>(null);
+  // When the windows typed would next open, as the server works it out (ADR-0199).
+  const [next, setNext] = useState<{ key: string; window: NextWindow | null } | null>(null);
+  const windowsKey = JSON.stringify(toRequest(draft).windows);
+  useEffect(() => {
+    const windows = JSON.parse(windowsKey) as CampaignWindow[];
+    if (windows.length === 0) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      api.campaignNextWindow(windows, controller.signal).then(
+        (answer) => setNext({ key: windowsKey, window: answer.next_window }),
+        // Windows not finished typing: say nothing until they are.
+        () => setNext({ key: windowsKey, window: null }),
+      );
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [windowsKey]);
   // The software catalogue of the customer, read once a software campaign is chosen (ADR-0188).
   const [catalog, setCatalog] = useState<{ customerId: string; software: SoftwareEntry[] } | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -640,6 +662,9 @@ export function CampaignForm({
               <dt>{t("campaigns.summary.when")}</dt>
               <dd>{t(request.recurring ? "campaigns.summary.recurring" : "campaigns.summary.once")}</dd>
               <dd>{request.windows.length === 0 ? t("campaigns.summary.anyTime") : request.windows.map(shortWindow).join(" ; ")}</dd>
+              {request.windows.length > 0 && next?.key === windowsKey && next.window && (
+                <dd className={own.note}>{t("campaigns.summary.next", { when: nextWindowText(next.window) })}</dd>
+              )}
             </div>
             <div>
               <dt>{t("campaigns.summary.stops")}</dt>

@@ -114,6 +114,18 @@ describe("CampaignPage", () => {
     expect(within(progress).getByRole("list", { name: "History" })).toHaveTextContent(/Finished.*2 did not get the update/);
   });
 
+  it("says when the next window opens, while the campaign is to run", async () => {
+    stubFetch({
+      [`GET ${PATH}`]: {
+        status: 200,
+        body: detail({ next_window: { starts_at: "2099-01-03T21:00:00Z", ends_at: "2099-01-04T03:00:00Z" } }),
+      },
+    });
+    render(<CampaignPage id={CAMPAIGN_ID} me={customerAdmin} />);
+    const config = await screen.findByRole("region", { name: "Configuration" });
+    expect(config).toHaveTextContent(/WhenSat, Sun 22:00–04:00Europe\/ParisNext window: .*Jan 3/);
+  });
+
   it("says a scheduled campaign's start was only requested", async () => {
     stubFetch({
       [`GET ${PATH}`]: {

@@ -20,6 +20,7 @@ use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::access::Scope;
 use super::auth::CurrentUser;
 use super::commands::{DEFAULT_LIMIT, DEFAULT_TTL_S, MAX_LIMIT, MAX_TTL_S, MIN_TTL_S};
 use super::customers::validate_name;
@@ -29,9 +30,9 @@ use super::software::{resolve, SoftwareRequest};
 use super::{ApiError, ApiState};
 use crate::campaign::query::{self, ListFilter, Listed, TargetRow, WaveCounts, WaveRow};
 use crate::campaign::{
-    Action, CampaignError, CampaignState, CampaignStore, FailureThreshold, MajorUpgradeSpec,
-    NewCampaign, PinnedMirror, RunSettings, SoftwareSpec, SourcesMode, SourcesPin, ThirdPartySpec,
-    UpdateSpec, WaveSpec, Window,
+    next_window, Action, CampaignError, CampaignState, CampaignStore, FailureThreshold,
+    MajorUpgradeSpec, NewCampaign, NextWindow, PinnedMirror, RunSettings, SoftwareSpec,
+    SourcesMode, SourcesPin, ThirdPartySpec, UpdateSpec, WaveSpec, Window, MAX_WINDOWS,
 };
 use crate::commands::sources::{self, KeyLookupError};
 
@@ -203,6 +204,10 @@ pub struct CampaignView {
     /// before any was.
     pub first_batch_at: Option<Timestamp>,
     pub finished_at: Option<Timestamp>,
+    /// The maintenance window open now or the next to open (ADR-0199);
+    /// `null` without windows (it may run at any time) or when none comes.
+    /// Shown, not obeyed: the runner decides with the windows themselves.
+    pub next_window: Option<NextWindow>,
 }
 
 /// Body of `GET /api/campaigns`.
@@ -343,6 +348,7 @@ async fn views(state: &ApiState, rows: Vec<Listed>) -> Result<Vec<CampaignView>,
         .await?
         .into_iter()
         .collect();
+    let now = Timestamp::now();
     let mut counts: HashMap<Uuid, (Progress, usize)> = HashMap::new();
     for wave in query::counts(&state.pool, &ids).await? {
         let entry = counts.entry(wave.campaign_id).or_default();
@@ -357,10 +363,14 @@ async fn views(state: &ApiState, rows: Vec<Listed>) -> Result<Vec<CampaignView>,
                  customer_name,
              }| {
                 let (progress, wave_count) = counts.remove(&c.id).unwrap_or_default();
+                let windows = windows.remove(&c.id).unwrap_or_default();
+                // Saved windows have known time zones; an error is no window.
+                let next_window = next_window(&windows, now).ok().flatten();
                 CampaignView {
                     spec: c.spec(),
                     failure_threshold: c.threshold(),
-                    windows: windows.remove(&c.id).unwrap_or_default(),
+                    windows,
+                    next_window,
                     sources: c.sources_mode.map(|mode| SourcesPin {
                         mode,
                         mirrors: pins.remove(&c.id).unwrap_or_default(),
@@ -715,6 +725,45 @@ pub async fn delete(
         .await?;
     tracing::info!(user = %user.id, campaign = %id, "campaign deleted");
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Body of `POST /api/campaigns/next-window`: windows as a campaign's
+/// request writes them.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = CampaignWindowsRequest)]
+#[serde(deny_unknown_fields)]
+pub struct WindowsRequest {
+    pub windows: Vec<Window>,
+}
+
+/// Answer of `POST /api/campaigns/next-window`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = CampaignNextWindowAnswer)]
+pub struct NextWindowAnswer {
+    /// `null` without windows, or when none comes.
+    pub next_window: Option<NextWindow>,
+}
+
+/// `POST /api/campaigns/next-window`: when windows not saved yet would
+/// next open, for the form (ADR-0199). Checked as a campaign's windows
+/// are; reads and stores nothing.
+pub async fn next_window_of(
+    user: CurrentUser,
+    request: Result<Json<WindowsRequest>, JsonRejection>,
+) -> Result<Json<NextWindowAnswer>, ApiError> {
+    // Who reads campaigns: a role on a customer as a whole (ADR-0033).
+    if matches!(user.visible_customers(), Scope::Only(ids) if ids.is_empty()) {
+        return Err(ApiError::Forbidden);
+    }
+    let WindowsRequest { mut windows } = body(request)?;
+    if windows.len() > MAX_WINDOWS {
+        return Err(ApiError::Invalid(format!("at most {MAX_WINDOWS} windows")));
+    }
+    for window in &mut windows {
+        window.validate().map_err(ApiError::Invalid)?;
+    }
+    let next_window = next_window(&windows, Timestamp::now()).map_err(ApiError::Invalid)?;
+    Ok(Json(NextWindowAnswer { next_window }))
 }
 
 /// Which servers `POST /api/campaigns/{id}/relaunch` runs again.

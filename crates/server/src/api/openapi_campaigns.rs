@@ -10,8 +10,8 @@ use super::openapi::{Common, ErrorBody};
 use super::{campaigns, commands, major_upgrades};
 use crate::campaign::{
     CampaignState, FailureThreshold, FailureUnit, MajorUpgradeSpec, MsiItem, MsiPropertyItem,
-    PinnedMirror, RunSettings, SoftwareItem, SoftwareSpec, SourcesMode, SourcesPin, UpdateSpec,
-    WaveSpec, Window,
+    NextWindow, PinnedMirror, RunSettings, SoftwareItem, SoftwareSpec, SourcesMode, SourcesPin,
+    UpdateSpec, WaveSpec, Window,
 };
 use crate::commands::major_upgrade::{Check, Progress};
 
@@ -20,14 +20,15 @@ use crate::commands::major_upgrade::{Check, Progress};
     paths(
         list_campaigns, create_campaign, campaign, update_campaign, delete_campaign,
         start_campaign, pause_campaign, resume_campaign, stop_campaign, relaunch_campaign,
-        campaign_runs, list_major_upgrades, leapp_preupgrade,
+        campaign_runs, campaign_next_window, list_major_upgrades, leapp_preupgrade,
     ),
     components(schemas(
         CampaignState, FailureThreshold, FailureUnit, PinnedMirror, SourcesMode, SourcesPin,
         UpdateSpec, WaveSpec, Window, campaigns::Progress, campaigns::TargetView,
         campaigns::WaveView, campaigns::RelaunchServers, RunSettings, MajorUpgradeSpec, Check,
         Progress, major_upgrades::ServerUpgrade, major_upgrades::MajorUpgradeList, SoftwareSpec,
-        SoftwareItem, MsiItem, MsiPropertyItem,
+        SoftwareItem, MsiItem, MsiPropertyItem, NextWindow, campaigns::WindowsRequest,
+        campaigns::NextWindowAnswer,
     )),
     modifiers(&Common),
     tags(
@@ -78,6 +79,12 @@ fn campaign_in(state: &str) -> serde_json::Value {
         _ => "pending",
     };
     let count = |status: &str| -> u32 { u32::from(first == status) };
+    // Its weekend window: the one open, or once stopped the next Saturday's.
+    let next_window = if done {
+        serde_json::json!({"starts_at": "2026-11-14T21:00:00Z", "ends_at": "2026-11-15T03:00:00Z"})
+    } else {
+        serde_json::json!({"starts_at": "2026-11-08T21:00:00Z", "ends_at": "2026-11-09T03:00:00Z"})
+    };
     let server = |id: &str, name: &str, status: &str, command: Option<&str>| {
         serde_json::json!({
             "server_id": id,
@@ -102,7 +109,8 @@ fn campaign_in(state: &str) -> serde_json::Value {
     );
     second["exit_code"] = serde_json::Value::Null;
     second["finished_at"] = serde_json::Value::Null;
-    serde_json::json!({
+    // Set after: one more field would pass `json!`'s recursion limit.
+    let mut campaign = serde_json::json!({
         "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
         "customer_id": "0b8e6f3a-1c2d-4e5f-9a8b-7c6d5e4f3a2b",
         "customer_name": "acme",
@@ -162,7 +170,9 @@ fn campaign_in(state: &str) -> serde_json::Value {
             },
             "servers": [second]
         }]
-    })
+    });
+    campaign["next_window"] = next_window;
+    campaign
 }
 
 fn draft() -> serde_json::Value {
@@ -540,6 +550,36 @@ campaign still has commands in flight: relaunch it once they end`, or `the packa
 servers are not restored yet`"),
     ))]
 fn relaunch_campaign() {}
+
+/// When windows would next open
+///
+/// The maintenance window that `windows`, written as in a campaign's
+/// request, have open now, or the next one to open: windows that overlap
+/// or touch are one, as the runner counts them. Every campaign answers the
+/// same for its own windows as `next_window`; this is for windows not saved
+/// yet, as the campaign form types them. Nothing is read or stored.
+///
+/// Recurring windows follow the rule of maintenance windows (ADR-0151,
+/// ADR-0167), in their time zone, daylight saving included; the answer
+/// looks four years ahead and is `null` beyond, or without windows (a
+/// campaign without them may run at any time). It is shown, not obeyed:
+/// the runner decides with the windows themselves (ADR-0199).
+///
+/// Needs any role on a customer as a whole and the key area "updates".
+#[utoipa::path(post, path = "/api/v1/campaigns/next-window", tag = "campaigns",
+    request_body(content = campaigns::WindowsRequest, example = json!({"windows": [
+        {"kind": "weekly", "weekdays": [6, 7], "start": "22:00", "end": "04:00", "timezone": "Europe/Paris"}
+    ]})),
+    responses(
+        (status = 200, description = "The window open now or the next to open",
+            body = campaigns::NextWindowAnswer,
+            example = json!({"next_window": {"starts_at": "2026-12-19T21:00:00Z", "ends_at": "2026-12-20T03:00:00Z"}})),
+        (status = 400, body = ErrorBody, description = "`invalid`: a window is not one a campaign \
+takes (its days, hours or kind), its time zone is unknown, or there are more than 32"),
+        (status = 403, body = ErrorBody, description = "`forbidden`: the caller reads no customer as \
+a whole. `api_key_scope`: the key lacks the area"),
+    ))]
+fn campaign_next_window() {}
 
 /// List a campaign's past runs
 ///

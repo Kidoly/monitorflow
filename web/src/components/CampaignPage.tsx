@@ -30,6 +30,7 @@ import {
   failedServers,
   isFinal,
   needsAttention,
+  nextWindowText,
   serverStatusWord,
   shortWindow,
   stateLabel,
@@ -495,7 +496,14 @@ function Configuration({ campaign, site }: { campaign: CampaignDetail; site: str
     [
       t("campaigns.config.when"),
       windowsText(campaign),
-      [zones.join(", "), campaign.recurring === true && t("campaigns.fact.recurring")],
+      [
+        zones.join(", "),
+        campaign.recurring === true && t("campaigns.fact.recurring"),
+        // When it will run: not for a run that is over and will not come back.
+        !!campaign.next_window &&
+          (!isFinal(campaign.state) || campaign.recurring === true) &&
+          t("campaigns.summary.next", { when: nextWindowText(campaign.next_window) }),
+      ],
     ],
     [
       t("campaigns.config.safety"),

@@ -127,8 +127,8 @@ db_tests! {
             keys(&created),
             [
                 "agent_version", "command_ttl_s", "created_at", "created_by", "current_wave", "customer_id",
-                "customer_name", "error", "failure_threshold", "finished_at", "first_batch_at", "id", "major_upgrade", "name", "previous_runs",
-                "progress", "recurring", "server_ids", "site_id", "software", "sources", "spec", "started_at", "state",
+                "customer_name", "error", "failure_threshold", "finished_at", "first_batch_at", "id", "major_upgrade", "name", "next_window",
+                "previous_runs", "progress", "recurring", "server_ids", "site_id", "software", "sources", "spec", "started_at", "state",
                 "wave_count", "wave_specs", "waves", "windows"
             ]
         );
@@ -149,6 +149,11 @@ db_tests! {
             json!({"total": 2, "pending": 2, "in_progress": 0, "succeeded": 0, "failed": 0, "cancelled": 0, "expired": 0})
         );
         assert_eq!(created["first_batch_at"], Value::Null);
+        // Its weekend window: open now, or the next to open.
+        let next = &created["next_window"];
+        let (starts, ends): (Timestamp, Timestamp) =
+            (next["starts_at"].as_str().unwrap().parse().unwrap(), next["ends_at"].as_str().unwrap().parse().unwrap());
+        assert!(ends > Timestamp::now() && starts < ends, "{next}");
         let wave = &created["waves"][0];
         assert_eq!(keys(wave), ["finished_at", "index", "progress", "servers", "started_at", "state"]);
         assert_eq!((wave["index"].clone(), wave["state"].clone()), (json!(0), json!("pending")));
@@ -208,6 +213,35 @@ db_tests! {
         let (_, list) = h.send("GET", "/api/campaigns", &admin, None).await;
         assert_eq!(list["campaigns"][0]["progress"]["expired"], 1);
         assert_eq!(list["campaigns"][0]["first_batch_at"], detail["first_batch_at"]);
+    }
+
+    #[sqlx::test]
+    async fn windows_not_saved_yet_say_when_they_open(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let viewer = h.login("viewer", Role::Viewer, GrantScope::Customer(h.customer)).await;
+        let path = "/api/campaigns/next-window";
+        let once = json!({"kind": "once", "starts_at": "2099-01-02T03:00:00Z", "ends_at": "2099-01-02T05:00:00Z"});
+        let (status, answer) = h.send("POST", path, &viewer, Some(json!({"windows": [once]}))).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer, json!({"next_window": {"starts_at": "2099-01-02T03:00:00Z", "ends_at": "2099-01-02T05:00:00Z"}}));
+        let (_, answer) = h.send("POST", path, &viewer, Some(json!({"windows": []}))).await;
+        assert_eq!(answer, json!({"next_window": null}));
+        let daily = json!({"kind": "weekly", "weekdays": [1, 2, 3, 4, 5, 6, 7], "start": "04:00", "end": "05:00", "timezone": "UTC"});
+        let (_, answer) = h.send("POST", path, &viewer, Some(json!({"windows": [daily]}))).await;
+        // Today's or tomorrow's, at 04:00 UTC.
+        let starts = answer["next_window"]["starts_at"].as_str().unwrap();
+        assert!(starts.ends_with("T04:00:00Z"), "{answer}");
+        // Checked as a campaign's windows are.
+        for bad in [
+            json!({"windows": [{"kind": "weekly", "weekdays": [], "start": "04:00", "end": "05:00", "timezone": "UTC"}]}),
+            json!({"windows": [{"kind": "weekly", "weekdays": [1], "start": "04:00", "end": "05:00", "timezone": "Mars/Base"}]}),
+            json!({"windows": [], "extra": true}),
+        ] {
+            let (status, answer) = h.send("POST", path, &viewer, Some(bad.clone())).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad} {answer}");
+        }
+        let site = h.login("site", Role::Viewer, GrantScope::Site(h.site)).await;
+        assert_eq!(h.send("POST", path, &site, Some(json!({"windows": []}))).await.0, StatusCode::FORBIDDEN);
     }
 
     #[sqlx::test]

@@ -15,6 +15,14 @@ vi.mock("next/navigation", () => import("@/test/navigation"));
 const LIST = "GET /api/campaigns?limit=500";
 const SITES = { "GET /api/sites": { status: 200, body: { sites: [{ id: "site-1", name: "paris-dc1" }] } } };
 
+const TONIGHT = campaign({
+  id: "c-6",
+  name: "Tonight",
+  state: "scheduled",
+  current_wave: null,
+  next_window: { starts_at: "2099-01-03T21:00:00Z", ends_at: "2099-01-04T03:00:00Z" },
+});
+
 function routes(campaigns = [campaign(), campaign({ id: "c-2", name: "Draft", state: "draft", current_wave: null })], more = false) {
   return {
     ...SITES,
@@ -51,6 +59,19 @@ describe("CampaignListPage", () => {
     // Nothing is scheduled: the page says so, with the way to plan one.
     expect(screen.getByText("No campaign scheduled")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Schedule a campaign" })).toBeInTheDocument();
+  });
+
+  it("says when a scheduled campaign's next window opens", async () => {
+    stubFetch(routes([TONIGHT]));
+    render(
+      <As user={customerAdmin}>
+        <CampaignListPage />
+      </As>,
+    );
+    const list = await screen.findByRole("list", { name: "Campaigns" });
+    expect(within(list).getByRole("link", { name: "Tonight" }).closest("li")).toHaveTextContent(/Next window.*Jan 3/);
+    // One is scheduled: no hint to plan one.
+    expect(screen.queryByText("No campaign scheduled")).not.toBeInTheDocument();
   });
 
   it("speaks French when that is the language", async () => {

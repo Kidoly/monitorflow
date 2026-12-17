@@ -2726,6 +2726,10 @@
                       "first_batch_at": "2026-11-08T22:00:04Z",
                       "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                       "name": "November updates",
+                      "next_window": {
+                        "ends_at": "2026-11-09T03:00:00Z",
+                        "starts_at": "2026-11-08T21:00:00Z"
+                      },
                       "previous_runs": 0,
                       "progress": {
                         "cancelled": 0,
@@ -2923,6 +2927,10 @@
                   "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
@@ -3125,6 +3133,159 @@
         }
       }
     },
+    "/api/v1/campaigns/next-window": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "When windows would next open",
+        "description": "The maintenance window that `windows`, written as in a campaign's\nrequest, have open now, or the next one to open: windows that overlap\nor touch are one, as the runner counts them. Every campaign answers the\nsame for its own windows as `next_window`; this is for windows not saved\nyet, as the campaign form types them. Nothing is read or stored.\n\nRecurring windows follow the rule of maintenance windows (ADR-0151,\nADR-0167), in their time zone, daylight saving included; the answer\nlooks four years ahead and is `null` beyond, or without windows (a\ncampaign without them may run at any time). It is shown, not obeyed:\nthe runner decides with the windows themselves (ADR-0199).\n\nNeeds any role on a customer as a whole and the key area \"updates\".",
+        "operationId": "campaign_next_window",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignWindowsRequest"
+              },
+              "example": {
+                "windows": [
+                  {
+                    "end": "04:00",
+                    "kind": "weekly",
+                    "start": "22:00",
+                    "timezone": "Europe/Paris",
+                    "weekdays": [
+                      6,
+                      7
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The window open now or the next to open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignNextWindowAnswer"
+                },
+                "example": {
+                  "next_window": {
+                    "ends_at": "2026-12-20T03:00:00Z",
+                    "starts_at": "2026-12-19T21:00:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: a window is not one a campaign takes (its days, hours or kind), its time zone is unknown, or there are more than 32",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: the caller reads no customer as a whole. `api_key_scope`: the key lacks the area",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/campaigns/{id}": {
       "get": {
         "tags": [
@@ -3170,6 +3331,10 @@
                   "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
@@ -3438,6 +3603,10 @@
                   "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
@@ -3820,6 +3989,10 @@
                   "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
@@ -4091,6 +4264,10 @@
                   "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 1,
                   "progress": {
                     "cancelled": 0,
@@ -4349,6 +4526,10 @@
                   "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
@@ -4830,6 +5011,10 @@
                   "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
@@ -5088,6 +5273,10 @@
                   "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-15T03:00:00Z",
+                    "starts_at": "2026-11-14T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
@@ -60708,6 +60897,17 @@
           "name": {
             "type": "string"
           },
+          "next_window": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CampaignNextWindow",
+                "description": "The maintenance window open now or the next to open (ADR-0199);\n`null` without windows (it may run at any time) or when none comes.\nShown, not obeyed: the runner decides with the windows themselves."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "previous_runs": {
             "type": "integer",
             "format": "int64",
@@ -60901,6 +61101,41 @@
           }
         },
         "additionalProperties": false
+      },
+      "CampaignNextWindow": {
+        "type": "object",
+        "description": "The window open now or the next to open, from its start, included, to\nits end, excluded.",
+        "required": [
+          "starts_at",
+          "ends_at"
+        ],
+        "properties": {
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CampaignNextWindowAnswer": {
+        "type": "object",
+        "description": "Answer of `POST /api/campaigns/next-window`.",
+        "properties": {
+          "next_window": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CampaignNextWindow",
+                "description": "`null` without windows, or when none comes."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "CampaignPinnedMirror": {
         "type": "object",
@@ -61716,6 +61951,22 @@
           }
         ],
         "description": "When a campaign may queue commands. With no window, at any time; with\nseveral, whenever one is open. At most 32."
+      },
+      "CampaignWindowsRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/campaigns/next-window`: windows as a campaign's\nrequest writes them.",
+        "required": [
+          "windows"
+        ],
+        "properties": {
+          "windows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignWindow"
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "CatalogDistribution": {
         "type": "object",
