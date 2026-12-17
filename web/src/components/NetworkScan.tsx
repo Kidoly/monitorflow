@@ -6,7 +6,7 @@ import { useCallback, useState } from "react";
 import { rich, t } from "@/i18n";
 import { type NetworkScanAddResult, type NetworkScanHost, api, describeError } from "@/lib/api";
 import { active, checksWords, failureText, probeWords, sections } from "@/lib/discovery";
-import { DISCOVERY_PATH, TOKENS_PATH, serverHref } from "@/lib/routes";
+import { DISCOVERY_PATH, TOKENS_PATH, discoveryEditHref, serverHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
 import { usePolledData } from "@/lib/usePolledData";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
@@ -19,7 +19,7 @@ import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Label } from "@/components/ui/StatusLabel";
 
 import styles from "./AdminPages.module.css";
-import { ScanForm, useScannableSites } from "./NetworkScans";
+import { useScannableSites } from "./NetworkScanForm";
 import { LoadState } from "./LoadState";
 
 const TEMPLATES = ["switch", "router", "firewall", "printer", "ups", "nas", "generic"] as const;
@@ -65,7 +65,6 @@ export function NetworkScanView() {
   const scope = useScope();
   const router = useRouter();
   const sites = useScannableSites();
-  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "bad"; lines: string[] } | null>(null);
   const [templates, setTemplates] = useState<Record<string, string>>({});
@@ -171,10 +170,11 @@ export function NetworkScanView() {
         />
       ),
     },
-    { key: "what", header: t("discovery.column.what"), cell: (h) => answeredWords(h) },
+    { key: "what", header: t("discovery.column.what"), className: styles.wrap, cell: (h) => answeredWords(h) },
     {
       key: "proposal",
       header: t("discovery.column.proposal"),
+      className: styles.wrap,
       cell: (h) => (
         <>
           {h.proposal.monitored_by ? (
@@ -183,7 +183,7 @@ export function NetworkScanView() {
             proposalWords(h)
           )}
           {h.proposal.checks.length > 0 && h.proposal.action !== "monitored" && (
-            <span className={styles.sectionNote}>
+            <span className={styles.dim}>
               <br />
               {t("discovery.checks", { checks: checksWords(h) })}
             </span>
@@ -267,22 +267,11 @@ export function NetworkScanView() {
               >
                 {t("discovery.view.scanNow")}
               </Button>
-              <Button onClick={() => setEditing(!editing)}>{t("discovery.view.edit")}</Button>
+              <ButtonLink href={scopedHref(discoveryEditHref(scan.id), scope)}>{t("discovery.view.edit")}</ButtonLink>
             </>
           )
         }
       />
-      {editing && sites && (
-        <ScanForm
-          scan={scan}
-          sites={sites}
-          onSaved={() => {
-            setEditing(false);
-            refresh();
-          }}
-          onCancel={() => setEditing(false)}
-        />
-      )}
       {status}
       {message && (
         <Banner tone={message.tone} role="status">

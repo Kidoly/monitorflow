@@ -107,3 +107,39 @@ describe("static demo uptime", () => {
     expect(web.days.every((d) => d.down_seconds === 0)).toBe(true);
   });
 });
+
+describe("static demo network scans", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_MONITORFLOW_DEMO", "1");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("lists the scans, their results and where they run from", async () => {
+    const { scans } = await api.networkScans();
+    expect(scans.map((s) => s.name)).toEqual(["Datacenter network", "Branch office network"]);
+    const [datacenter, branch] = scans;
+    const done = await api.networkScanResults(datacenter!.id);
+    expect(done.current).toBeNull();
+    expect(done.run?.answered).toBe(done.hosts.length);
+    expect(new Set(done.hosts.map((h) => h.proposal.action))).toEqual(
+      new Set(["agent", "snmp_device", "device", "monitored", "dismissed"]),
+    );
+    const running = await api.networkScanResults(branch!.id);
+    expect(running.current?.state).toBe("running");
+    const { probes } = await api.siteProbes(branch!.site_id);
+    expect(probes.find((p) => p.default)?.relay_id).toBe(branch!.probe_relay_id);
+    await expect(api.networkScan("nope")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("previews a scan as the server would, and lists a site's networks", async () => {
+    const { scans } = await api.networkScans();
+    const preview = await api.previewNetworkScan({ site_id: scans[0]!.site_id, targets: ["192.0.2.0/24"] });
+    expect([preview.addresses, preview.tries_per_address, preview.seconds]).toEqual([254, 12, 77]);
+    const tooMany = await api.previewNetworkScan({ site_id: scans[0]!.site_id, targets: ["10.0.0.0/8"] });
+    expect(tooMany.seconds).toBeNull();
+    const { networks } = await api.siteNetworks(scans[0]!.site_id);
+    expect(networks[0]?.network).toBe("192.0.2.0/24");
+  });
+});

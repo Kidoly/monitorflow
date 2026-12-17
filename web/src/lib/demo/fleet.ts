@@ -46,7 +46,8 @@ export const SITES: Site[] = [BRANCH, DATACENTER];
 
 export const RELAY: Relay = {
   id: demoId(3, 1),
-  peer_id: demoId(4, 1),
+  // A relay's peer ID is the name it connected with, shown as is.
+  peer_id: "relay-01",
   name: "relay-01",
   site_id: BRANCH.id,
   site_name: BRANCH.name,

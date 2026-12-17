@@ -117,6 +117,14 @@ export const DISCOVERY_PATH = "/discovery/";
 export function discoveryHref(id: string): string {
   return `/discovery/view/?id=${encodeURIComponent(id)}`;
 }
+
+/** The form of a new network scan. */
+export const NEW_SCAN_PATH = "/discovery/new/";
+
+/** The form changing the network scan `id`. */
+export function discoveryEditHref(id: string): string {
+  return `/discovery/edit/?id=${encodeURIComponent(id)}`;
+}
 /** Moving from another monitoring tool (ADR-0146). */
 export const IMPORT_PATH = "/settings/import/";
 export const USERS_PATH = "/settings/users/";

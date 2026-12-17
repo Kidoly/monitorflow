@@ -23,7 +23,7 @@ To look at it, serve `web/out` with any static file server, for example `python3
 ## How it works
 
 - `request` in `web/src/lib/api.ts` hands every call to `web/src/lib/demo/handler.ts` when the flag is on. Pages are not changed, so a new page works in the demo as soon as its reads are answered there.
-- The data is in `web/src/lib/demo/`: about thirty servers on two sites with one relay, a few open incidents, an AI proposal waiting for approval, the audit log, an update campaign in its second wave, mirrors, notification channels, an on-call rotation and a dashboard. Times are relative to when the page loads, and metric curves are worked out from the time (a daily cycle plus noise), so the demo never looks stale.
+- The data is in `web/src/lib/demo/`: about thirty servers on two sites with one relay, a few open incidents, an AI proposal waiting for approval, the audit log, an update campaign in its second wave, mirrors, notification channels, an on-call rotation, a dashboard and two network scans, one done and one running from the relay. Times are relative to when the page loads, and metric curves are worked out from the time (a daily cycle plus noise), so the demo never looks stale.
 - Two servers, web-01 (Debian) and files-01 (Windows), allow remote terminals and files: their Files tab browses made-up folders and reads a few text files; downloads and every change are refused like other writes.
 - Addresses are in documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) and names under `example.com`.
 - The visitor is signed in as `demo`, an administrator of everything. Sign-in, setup and password pages send to the fleet.
