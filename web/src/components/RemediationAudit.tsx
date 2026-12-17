@@ -39,7 +39,7 @@ import { formatDay, formatExact } from "@/components/ui/time";
 import type { Tone } from "@/components/ui/tone";
 
 import styles from "./Remediation.module.css";
-import { Dot } from "./RemediationUi";
+import { Dot, PhoneRows } from "./RemediationUi";
 
 /** The dot of an event: what a person decided, what failed or escalated, the rest quiet. */
 function eventTone(kind: RemediationEvent["kind"]): Tone {
@@ -222,16 +222,18 @@ export function RemediationAudit({ filters }: { filters: AuditFilters }) {
         )
       ) : (
         <div className={styles.page}>
-          <DataTable
-            label={t("remediation.audit.label")}
-            columns={columns}
-            rows={data?.events ?? []}
-            rowKey={(e) => `${e.incident_id}:${e.seq}`}
-            loading={!data}
-            hasMore={Boolean(data?.more) && limit < MAX_LIMIT}
-            onLoadMore={() => setLimit((n) => Math.min(MAX_LIMIT, n + PAGE_SIZE))}
-            summary={(shown) => t("remediation.audit.showing", { count: shown, size: PAGE_SIZE })}
-          />
+          <PhoneRows>
+            <DataTable
+              label={t("remediation.audit.label")}
+              columns={columns}
+              rows={data?.events ?? []}
+              rowKey={(e) => `${e.incident_id}:${e.seq}`}
+              loading={!data}
+              hasMore={Boolean(data?.more) && limit < MAX_LIMIT}
+              onLoadMore={() => setLimit((n) => Math.min(MAX_LIMIT, n + PAGE_SIZE))}
+              summary={(shown) => t("remediation.audit.showing", { count: shown, size: PAGE_SIZE })}
+            />
+          </PhoneRows>
         </div>
       )}
     </Page>

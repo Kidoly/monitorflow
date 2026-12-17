@@ -22,7 +22,7 @@ import { StatusLabel, type StatusValue } from "@/components/ui/StatusLabel";
 import { TableBox } from "@/components/ui/TableBox";
 
 import admin from "./AdminPages.module.css";
-import { Card } from "./RemediationUi";
+import { Card, PhoneRows } from "./RemediationUi";
 import { requester } from "./ScriptLibrary";
 import styles from "./Scripts.module.css";
 
@@ -118,15 +118,17 @@ export function ScriptRunPage({ id }: { id: string | null }) {
       )}
       <FactsBox facts={facts} />
       <TableBox title={t("scripts.runPage.serversTitle")} meta={detail.servers.length}>
-        <DataTable
-          bare
-          label={t("scripts.runPage.serversTitle")}
-          columns={columns}
-          rows={detail.servers}
-          rowKey={(s) => s.server_id}
-          detailInset
-          rowDetail={(s) => <ServerOutput server={s} />}
-        />
+        <PhoneRows>
+          <DataTable
+            bare
+            label={t("scripts.runPage.serversTitle")}
+            columns={columns}
+            rows={detail.servers}
+            rowKey={(s) => s.server_id}
+            detailInset
+            rowDetail={(s) => <ServerOutput server={s} />}
+          />
+        </PhoneRows>
       </TableBox>
       <Card title={t("scripts.runPage.body")} meta={t(`scripts.interpreter.${run.interpreter}`)}>
         <pre className={styles.pre}>{detail.body}</pre>

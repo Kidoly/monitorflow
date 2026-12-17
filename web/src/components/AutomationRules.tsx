@@ -30,7 +30,7 @@ import { Label } from "@/components/ui/StatusLabel";
 import { Switch } from "@/components/ui/Switch";
 
 import admin from "./AdminPages.module.css";
-import { Card } from "./RemediationUi";
+import { Card, PhoneRows } from "./RemediationUi";
 import styles from "./Scripts.module.css";
 
 interface Places {
@@ -312,47 +312,49 @@ export function AutomationRules() {
           {t("scripts.rules.empty")}
         </EmptyState>
       ) : (
-        <DataTable
-          label={t("scripts.rules.title")}
-          columns={columns}
-          rows={data?.rules ?? []}
-          rowKey={(r) => r.id}
-          loading={!data}
-          rowActions={(r) => (
-            <RowMenu
-              label={t("scripts.rules.actions", { name: r.name })}
-              items={[
-                { label: showing === r.id ? t("scripts.rules.hideFirings") : t("scripts.rules.showFirings"), onSelect: () => setShowing(showing === r.id ? null : r.id) },
-                ...(r.can_manage
-                  ? [
-                      { label: t("scripts.rules.change"), onSelect: () => open(r) },
-                      { label: t("scripts.rules.remove"), onSelect: () => setRemoving(r.id), danger: true },
-                    ]
-                  : []),
-              ]}
-            />
-          )}
-          rowDetail={(r) =>
-            removing === r.id ? (
-              <InlineConfirm
-                layout="row"
-                trigger={t("scripts.rules.remove")}
-                title={t("scripts.rules.removeTitle", { name: r.name })}
-                consequence={t("scripts.rules.removeConsequence")}
-                confirmLabel={t("scripts.rules.remove")}
-                describeError={describeError}
-                onClose={() => setRemoving(null)}
-                onConfirm={async () => {
-                  await api.deleteAutomationRule(r.id);
-                  setRemoving(null);
-                  refresh();
-                }}
+        <PhoneRows>
+          <DataTable
+            label={t("scripts.rules.title")}
+            columns={columns}
+            rows={data?.rules ?? []}
+            rowKey={(r) => r.id}
+            loading={!data}
+            rowActions={(r) => (
+              <RowMenu
+                label={t("scripts.rules.actions", { name: r.name })}
+                items={[
+                  { label: showing === r.id ? t("scripts.rules.hideFirings") : t("scripts.rules.showFirings"), onSelect: () => setShowing(showing === r.id ? null : r.id) },
+                  ...(r.can_manage
+                    ? [
+                        { label: t("scripts.rules.change"), onSelect: () => open(r) },
+                        { label: t("scripts.rules.remove"), onSelect: () => setRemoving(r.id), danger: true },
+                      ]
+                    : []),
+                ]}
               />
-            ) : showing === r.id ? (
-              <Firings rule={r} />
-            ) : null
-          }
-        />
+            )}
+            rowDetail={(r) =>
+              removing === r.id ? (
+                <InlineConfirm
+                  layout="row"
+                  trigger={t("scripts.rules.remove")}
+                  title={t("scripts.rules.removeTitle", { name: r.name })}
+                  consequence={t("scripts.rules.removeConsequence")}
+                  confirmLabel={t("scripts.rules.remove")}
+                  describeError={describeError}
+                  onClose={() => setRemoving(null)}
+                  onConfirm={async () => {
+                    await api.deleteAutomationRule(r.id);
+                    setRemoving(null);
+                    refresh();
+                  }}
+                />
+              ) : showing === r.id ? (
+                <Firings rule={r} />
+              ) : null
+            }
+          />
+        </PhoneRows>
       )}
     </Page>
   );

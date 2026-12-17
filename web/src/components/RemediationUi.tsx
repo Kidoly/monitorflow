@@ -89,3 +89,8 @@ export function Checklist({ items }: { items: readonly ChecklistItem[] }) {
     </ul>
   );
 }
+
+/** Wraps a `DataTable` so that, on a phone, its rows stack rather than scroll sideways. */
+export function PhoneRows({ children }: { children: ReactNode }) {
+  return <div className={styles.stack}>{children}</div>;
+}

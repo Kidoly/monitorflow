@@ -42,7 +42,7 @@ import { Switch } from "@/components/ui/Switch";
 import { TableBox } from "@/components/ui/TableBox";
 
 import admin from "./AdminPages.module.css";
-import { Card, Tag } from "./RemediationUi";
+import { Card, PhoneRows, Tag } from "./RemediationUi";
 import styles from "./Scripts.module.css";
 
 interface Draft {
@@ -426,7 +426,9 @@ export function ScriptLibrary() {
           {t("scripts.empty")}
         </EmptyState>
       ) : (
-        <DataTable label={t("scripts.title")} columns={columns} rows={shown} rowKey={(s) => s.id} loading={!scripts.data} />
+        <PhoneRows>
+          <DataTable label={t("scripts.title")} columns={columns} rows={shown} rowKey={(s) => s.id} loading={!scripts.data} />
+        </PhoneRows>
       )}
       <RunsTable title={t("scripts.runs.latest")} runs={runs.data?.runs ?? null} />
     </Page>
@@ -466,7 +468,9 @@ export function RunsTable({ title, runs, empty }: { title: string; runs: ScriptR
       {runs && runs.length === 0 ? (
         <p>{empty}</p>
       ) : (
-        <DataTable bare label={title} columns={columns} rows={runs ?? []} rowKey={(r) => r.id} loading={runs === null} />
+        <PhoneRows>
+          <DataTable bare label={title} columns={columns} rows={runs ?? []} rowKey={(r) => r.id} loading={runs === null} />
+        </PhoneRows>
       )}
     </TableBox>
   );

@@ -37,7 +37,7 @@ import { Label } from "@/components/ui/StatusLabel";
 import { TableBox } from "@/components/ui/TableBox";
 
 import admin from "./AdminPages.module.css";
-import { Card } from "./RemediationUi";
+import { Card, PhoneRows } from "./RemediationUi";
 import { RunsTable, ScriptForm } from "./ScriptLibrary";
 import styles from "./Scripts.module.css";
 
@@ -202,22 +202,24 @@ export function ScriptPage({ id }: { id: string | null }) {
       </Card>
       <RunsTable title={t("scripts.runs.title")} runs={runs} empty={t("scripts.runs.none")} />
       <TableBox title={t("scripts.versions.title")} meta={detail.versions.length}>
-        <DataTable
-          bare
-          label={t("scripts.versions.title")}
-          columns={versionColumns}
-          rows={detail.versions}
-          rowKey={(v) => String(v.version)}
-          detailInset
-          rowDetail={(v) =>
-            v.version !== script.version ? (
-              <details>
-                <summary>{t("scripts.versions.show", { version: v.version })}</summary>
-                <pre className={styles.pre}>{v.body}</pre>
-              </details>
-            ) : null
-          }
-        />
+        <PhoneRows>
+          <DataTable
+            bare
+            label={t("scripts.versions.title")}
+            columns={versionColumns}
+            rows={detail.versions}
+            rowKey={(v) => String(v.version)}
+            detailInset
+            rowDetail={(v) =>
+              v.version !== script.version ? (
+                <details>
+                  <summary>{t("scripts.versions.show", { version: v.version })}</summary>
+                  <pre className={styles.pre}>{v.body}</pre>
+                </details>
+              ) : null
+            }
+          />
+        </PhoneRows>
       </TableBox>
     </Page>
   );

@@ -169,3 +169,48 @@
   background: var(--bad-bg);
   color: var(--bad);
 }
+
+/*
+ * A table that does not fit a phone: each row becomes a block, its name
+ * then its other cells side by side, instead of a box that scrolls
+ * sideways (as the campaign page's servers). Local until the shared
+ * table does it.
+ */
+@media (max-width: 640px) {
+  .stack table thead {
+    display: none;
+  }
+
+  /* The first cell (the name) on its own line, the others side by side under it. */
+  .stack table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-soft, var(--border));
+  }
+
+  .stack table tbody td {
+    display: block;
+  }
+
+  .stack table tbody td:first-child {
+    flex-basis: 100%;
+  }
+
+  .stack table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .stack table tbody td,
+  .stack table tbody tr:hover td {
+    height: auto;
+    padding: 2px 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
