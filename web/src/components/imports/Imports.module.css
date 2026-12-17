@@ -1,17 +1,13 @@
-.intro {
-  margin: 0;
-  color: var(--muted);
-  max-width: 72ch;
-}
-
+/* A card of the redesign (ui/Card once the foundation lands). */
 .box {
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border-radius: 14px;
   background: var(--surface);
-  padding: 18px 20px;
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
+  min-width: 0;
   box-shadow: var(--shadow-panel);
 }
 
@@ -24,7 +20,7 @@
 }
 
 .title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   margin: 0;
 }
@@ -39,61 +35,8 @@
   color: var(--bad);
 }
 
-.fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.legend {
-  padding: 0;
-  margin-bottom: 6px;
-}
-
-.sources {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.source {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  padding: 8px 14px;
-  cursor: pointer;
-}
-
-.sourceChosen {
-  border-color: var(--text);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 560px;
-}
-
 .mono {
   font-family: var(--mono);
-}
-
-.modes {
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .buttons {
@@ -132,7 +75,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
 
@@ -201,4 +146,14 @@
 
 .more[open] > summary {
   margin-bottom: 8px;
+}
+
+@media (max-width: 640px) {
+  .box {
+    padding: 18px 16px;
+  }
+}
+
+.history {
+  gap: 0;
 }
