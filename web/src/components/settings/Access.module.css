@@ -390,6 +390,7 @@
 .advanced > summary {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 12px;
   padding: 10px 12px;
   color: var(--text);
@@ -413,6 +414,10 @@
 
 .advanced[open] .arrow {
   transform: rotate(90deg);
+}
+
+.advanced > summary > span:first-child {
+  white-space: nowrap;
 }
 
 .advancedNote {

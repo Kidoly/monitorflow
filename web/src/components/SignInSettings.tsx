@@ -301,6 +301,7 @@ function ProviderForm({
   onCancel: () => void;
 }) {
   const titleId = useId();
+  const namePlaceholder = kind === "oidc" ? "Keycloak" : t("signIn.ldapNamePlaceholder");
   const [name, setName] = useState(provider?.name ?? "");
   const [settings, setSettings] = useState<IdentityProviderSettings>(
     provider?.settings ?? (kind === "oidc" ? OIDC_DEFAULTS : LDAP_DEFAULTS),
@@ -447,13 +448,13 @@ function ProviderForm({
           value={name}
           required
           maxLength={64}
-          placeholder={kind === "oidc" ? "Keycloak" : t("signIn.ldapNamePlaceholder")}
+          placeholder={namePlaceholder}
           onChange={(e) => {
             setName(e.target.value);
             changed();
           }}
         />
-        <span className={s.hint}>{t("signIn.nameNote", { name: name.trim() || "Keycloak" })}</span>
+        <span className={s.hint}>{t("signIn.nameNote", { name: name.trim() || namePlaceholder })}</span>
       </label>
       {settings.kind === "oidc" ? (
         <OidcFields settings={settings} update={update} list={list} secretField={secretField} />
