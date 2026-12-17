@@ -51,7 +51,12 @@ const resolved = incident({
   peak_value: 2_147_483_648,
 });
 
-const table = () => screen.findByRole("table", { name: "Incidents" });
+/** The incident rows shown, in order, across the sections. */
+async function rows(name = /^Select .+ on /): Promise<HTMLElement[]> {
+  const boxes = await screen.findAllByRole("checkbox", { name });
+  return boxes.map((box) => box.closest("li")!);
+}
+const section = (name: string) => screen.findByRole("region", { name });
 
 describe("IncidentList", () => {
   beforeEach(() => {
@@ -67,15 +72,25 @@ describe("IncidentList", () => {
       [`GET /api/incidents?state=open&limit=${PAGE_SIZE}`]: { status: 200, body: { incidents: [open, resolved], next_cursor: null } },
     });
     render(<IncidentList filters={NO_FILTERS} />);
-    const rows = within(await table()).getAllByRole("row");
-    expect(rows).toHaveLength(3);
-    expect(rows[1]).toHaveTextContent(/^Critical\s*Disk used \/varweb-1 · paris · Acme Hosting\s*09:40 today\s*Open · 4 h 20 min\s*96\.2%\s*peak 97\.1%$/);
-    expect(rows[2]).toHaveTextContent(/^was Warning\s*Memory useddb-1 · berlin · Northwind\s*Yesterday 23:10\s*Resolved 01:42 · 2 h 32 min\s*1\.5 GiB\s*peak 2 GiB$/);
-    expect(within(rows[1]!).getByRole("link", { name: "web-1" })).toHaveAttribute(
+    const shown = await rows();
+    expect(shown).toHaveLength(2);
+    // Open ones by severity, then the resolved, each in its box.
+    expect(await section("Critical")).toContainElement(shown[0]!);
+    expect(await section("Resolved")).toContainElement(shown[1]!);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Incidents 2");
+    expect(shown[0]).toHaveTextContent(
+      /^Disk used \/varweb-1 · paris · Acme Hosting96\.2% \(peak 97\.1%\)4 hOpened 09:40 today, open for 4 h 20 min$/,
+    );
+    expect(within(shown[0]!).getByRole("img", { name: "Critical" })).toBeInTheDocument();
+    expect(shown[1]).toHaveTextContent(
+      /^Memory useddb-1 · berlin · Northwind1\.5 GiB \(peak 2 GiB\)01:42Opened Yesterday 23:10, resolved 01:42, after 2 h 32 min$/,
+    );
+    expect(within(shown[1]!).getByRole("img", { name: "was Warning" })).toBeInTheDocument();
+    expect(within(shown[0]!).getByRole("link", { name: "web-1" })).toHaveAttribute(
       "href",
       expect.stringMatching(new RegExp(`^/servers/view/?\\?id=${SERVER_ID}$`)),
     );
-    expect(within(rows[1]!).getByRole("link", { name: "Disk used /var" })).toHaveAttribute(
+    expect(within(shown[0]!).getByRole("link", { name: "Disk used /var" })).toHaveAttribute(
       "href",
       expect.stringMatching(new RegExp(`^/incidents/view/?\\?id=${open.id}$`)),
     );
@@ -91,9 +106,9 @@ describe("IncidentList", () => {
       [`GET /api/incidents?state=open&limit=${PAGE_SIZE}`]: { status: 200, body: { incidents: [quiet, hushed], next_cursor: null } },
     });
     render(<IncidentList filters={NO_FILTERS} />);
-    const rows = within(await table()).getAllByRole("row");
-    expect(rows[1]).toHaveTextContent(/In maintenance\s*until 16:00 today/);
-    expect(rows[2]).toHaveTextContent(/Silenced\s*until 16:00 today/);
+    const shown = await rows();
+    expect(shown[0]).toHaveTextContent(/In maintenance\s*until 16:00 today/);
+    expect(shown[1]).toHaveTextContent(/Silenced\s*until 16:00 today/);
   });
 
   it("names no site while there is only one", async () => {
@@ -106,8 +121,8 @@ describe("IncidentList", () => {
         <IncidentList filters={NO_FILTERS} />
       </As>,
     );
-    const rows = within(await table()).getAllByRole("row");
-    expect(rows[1]).toHaveTextContent(/Disk used \/varweb-1\s*09:40 today/);
+    const shown = await rows();
+    expect(shown[0]).toHaveTextContent(/^Disk used \/varweb-1\s*96\.2%/);
     expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull();
   });
 
@@ -118,12 +133,13 @@ describe("IncidentList", () => {
       [`GET /api/incidents?state=open&limit=${PAGE_SIZE}`]: { status: 200, body: { incidents: [open, resolved], next_cursor: null } },
     });
     render(<IncidentList filters={NO_FILTERS} />);
-    const rows = within(await screen.findByRole("table", { name: "Incidents" })).getAllByRole("row");
-    expect(rows[0]).toHaveTextContent(/Gravité\s*Incident\s*Début\s*État\s*Dernière valeur/);
-    expect(rows[1]).toHaveTextContent(/aujourd’hui 09:40\s*Ouvert · 4 h 20 min\s*96,2 %\s*pic 97,1 %/);
-    expect(rows[2]).toHaveTextContent(/^était Avertissement/);
-    expect(rows[2]!.textContent!.match(/Résolu/g)).toHaveLength(1);
-    expect(rows[2]).toHaveTextContent(/Résolu 01:42/);
+    const shown = await rows(/^Sélectionner .+ sur /);
+    expect(await section("Critiques")).toContainElement(shown[0]!);
+    expect(await section("Résolus")).toContainElement(shown[1]!);
+    expect(shown[0]).toHaveTextContent(/96,2 % \(pic 97,1 %\)4 hOuvert aujourd’hui 09:40, depuis 4 h 20 min$/);
+    expect(within(shown[1]!).getByRole("img", { name: "était Avertissement" })).toBeInTheDocument();
+    expect(shown[1]).toHaveTextContent(/résolu 01:42, au bout de 2 h 32 min$/);
+    expect(screen.getByRole("searchbox", { name: "Rechercher un incident" })).toHaveAttribute("placeholder", "Rechercher un serveur, une alerte…");
   });
 
   it("loads 50 more and keeps every loaded incident on refresh", async () => {
@@ -134,13 +150,17 @@ describe("IncidentList", () => {
       [`GET /api/incidents?state=open&limit=${2 * PAGE_SIZE}`]: { status: 200, body: { incidents: page(PAGE_SIZE + 10), next_cursor: null } },
     });
     render(<IncidentList filters={NO_FILTERS} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
-    await vi.waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(PAGE_SIZE + 11));
+    // Fifty of one kind: one line for them all, closed.
+    const group = await screen.findByRole("button", { name: `Disk used ${PAGE_SIZE}` });
+    expect(group).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(`Incidents ${PAGE_SIZE}+`);
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByRole("button", { name: `Disk used ${PAGE_SIZE + 10}` })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
 
     await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
     expect(fetchMock.mock.calls.filter(([url]) => url === `/api/incidents?state=open&limit=${2 * PAGE_SIZE}`).length).toBeGreaterThan(1);
-    expect(screen.getAllByRole("row")).toHaveLength(PAGE_SIZE + 11);
+    expect(screen.getByRole("button", { name: `Disk used ${PAGE_SIZE + 10}` })).toBeInTheDocument();
   });
 
   it("passes filters to the API and writes changes to the URL", async () => {
@@ -171,7 +191,7 @@ describe("IncidentList", () => {
       [`GET /api/incidents?group=${GROUP}&limit=${PAGE_SIZE}`]: { status: 200, body: { incidents: [open, resolved], next_cursor: null } },
     });
     render(<IncidentList filters={{ ...NO_FILTERS, state: "all", groupId: GROUP }} />);
-    await vi.waitFor(async () => expect(within(await table()).getAllByRole("row")).toHaveLength(3));
+    expect(await rows()).toHaveLength(2);
     expect(screen.getByText(/Sent together in one notification/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Show all incidents" })).toHaveAttribute("href", expect.stringMatching(/^\/incidents\/?$/));
   });
@@ -195,7 +215,7 @@ describe("IncidentList", () => {
     });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<IncidentList filters={{ ...NO_FILTERS, state: "all", groupId: GROUP }} />);
-    await vi.waitFor(async () => expect(within(await table()).getAllByRole("row")).toHaveLength(4));
+    expect(await rows()).toHaveLength(3);
     expect(screen.getByText(/Acknowledged by bob 13:50: swapping the disk/)).toBeInTheDocument();
     // No button per row: the checkbox and the bulk bar acknowledge (ADR-0177).
     expect(screen.queryByRole("button", { name: "Acknowledge web-2" })).not.toBeInTheDocument();
@@ -239,13 +259,13 @@ describe("IncidentList", () => {
     });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<IncidentList filters={NO_FILTERS} />);
-    await vi.waitFor(async () => expect(within(await table()).getAllByRole("row")).toHaveLength(5));
+    expect(await rows()).toHaveLength(4);
     const bar = screen.getByRole("region", { name: "Bulk actions" });
     expect(within(bar).queryByRole("button")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("checkbox", { name: "Select Disk used /var on web-a" }));
     expect(within(bar).getByText("1 selected")).toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: "Select every row shown" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select the critical incidents" }));
     expect(within(bar).getByText("4 selected")).toBeInTheDocument();
 
     await user.click(within(bar).getByRole("button", { name: "Acknowledge the 4 selected incidents" }));
@@ -265,7 +285,7 @@ describe("IncidentList", () => {
     expect(screen.getByRole("checkbox", { name: "Select Disk used /var on web-b" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Select Disk used /var on web-a" })).not.toBeChecked();
     await user.click(within(bar).getByRole("button", { name: "Deselect" }));
-    expect(screen.getByRole("checkbox", { name: "Select every row shown" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select the critical incidents" })).not.toBeChecked();
     await user.click(within(bar).getByRole("button", { name: "Hide" }));
     expect(within(bar).getByRole("status")).toBeEmptyDOMElement();
   });
@@ -289,8 +309,9 @@ describe("IncidentList", () => {
         <IncidentList filters={NO_FILTERS} />
       </As>,
     );
-    await vi.waitFor(async () => expect(within(await table()).getAllByRole("row")).toHaveLength(6));
-    await user.click(screen.getByRole("checkbox", { name: "Select every row shown" }));
+    expect(await rows()).toHaveLength(5);
+    await user.click(screen.getByRole("checkbox", { name: "Select the critical incidents" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select the resolved incidents" }));
     const bar = screen.getByRole("region", { name: "Bulk actions" });
     await user.click(within(bar).getByRole("button", { name: "More actions for the 5 selected incidents" }));
     await user.click(screen.getByRole("menuitem", { name: "Silence their servers: 1 hour" }));
@@ -326,8 +347,8 @@ describe("IncidentList", () => {
         <IncidentList filters={NO_FILTERS} />
       </As>,
     );
-    await vi.waitFor(async () => expect(within(await table()).getAllByRole("row")).toHaveLength(4));
-    await user.click(screen.getByRole("checkbox", { name: "Select every row shown" }));
+    expect(await rows()).toHaveLength(3);
+    await user.click(screen.getByRole("checkbox", { name: "Select the critical incidents" }));
     const bar = screen.getByRole("region", { name: "Bulk actions" });
     // Acknowledge first, then Pause, then the rest.
     expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual(["Acknowledge", "Pause", "⋯", "Deselect"]);
@@ -385,8 +406,50 @@ describe("IncidentList", () => {
       [`GET /api/incidents?state=open&limit=${PAGE_SIZE}`]: { status: 200, body: { incidents: [open, resolved], next_cursor: null } },
     });
     render(<IncidentList filters={NO_FILTERS} />);
-    await vi.waitFor(async () => expect(within(await table()).getAllByRole("row")).toHaveLength(2));
+    await vi.waitFor(async () => expect(await rows()).toHaveLength(1));
     expect(screen.getByRole("link", { name: "web-1" })).toHaveAttribute("href", expect.stringContaining(`customer=${ACME}`));
+  });
+
+  it("gathers a long section's incidents of one kind under one line", async () => {
+    const disk = (n: number) => incident({ id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, severity: "warning", hostname: `web-${n}` });
+    const memory = (n: number) =>
+      incident({ id: `00000000-0000-4000-9000-${String(n).padStart(12, "0")}`, severity: "warning", hostname: `db-${n}`, metric: "monitorflow_memory_used_bytes", instance: "" });
+    const many = [...Array.from({ length: 9 }, (_, i) => disk(i)), memory(1), memory(2), open];
+    stubFetch({
+      ...options,
+      [`GET /api/incidents?state=open&limit=${PAGE_SIZE}`]: { status: 200, body: { incidents: many, next_cursor: null } },
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<IncidentList filters={NO_FILTERS} />);
+    const warnings = await section("Warnings");
+    // Two of a kind stay rows; nine make a group, closed at first.
+    const group = within(warnings).getByRole("button", { name: "Disk used 9" });
+    expect(within(warnings).getAllByRole("checkbox", { name: /^Select .+ on / })).toHaveLength(2);
+    await user.click(group);
+    expect(group).toHaveAttribute("aria-expanded", "true");
+    expect(within(warnings).getAllByRole("checkbox", { name: /^Select .+ on / })).toHaveLength(7);
+    await user.click(within(warnings).getByRole("button", { name: "+ 4 others" }));
+    expect(within(warnings).getAllByRole("checkbox", { name: /^Select .+ on / })).toHaveLength(11);
+    await user.click(within(warnings).getByRole("checkbox", { name: "Select the 9 incidents Disk used" }));
+    expect(within(screen.getByRole("region", { name: "Bulk actions" })).getByText("9 selected")).toBeInTheDocument();
+    expect(within(warnings).getByRole("checkbox", { name: "Select the warnings" })).toBePartiallyChecked();
+  });
+
+  it("searches the loaded incidents by title, server or place", async () => {
+    stubFetch({
+      ...options,
+      [`GET /api/incidents?state=open&limit=${PAGE_SIZE}`]: { status: 200, body: { incidents: [open, resolved], next_cursor: null } },
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<IncidentList filters={NO_FILTERS} />);
+    expect(await rows()).toHaveLength(2);
+    await user.type(screen.getByRole("searchbox", { name: "Search incidents" }), "BERLIN");
+    expect(await rows()).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: "Critical" })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox", { name: "Search incidents" }), "x");
+    expect(screen.getByText("No loaded incident matches “BERLINx”.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear the search" }));
+    expect(await rows()).toHaveLength(2);
   });
 
   it("says when there are no incidents at all", async () => {
@@ -407,10 +470,10 @@ describe("IncidentList", () => {
     render(<IncidentList filters={NO_FILTERS} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("could not handle the request");
     await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
-    expect(await table()).toBeInTheDocument();
+    expect(await rows()).toHaveLength(1);
     await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
     expect((await screen.findByText(/Refresh failed/)).closest("[role=status]")).toHaveTextContent(/Showing the last data received/);
-    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(await rows()).toHaveLength(1);
   });
 });
 
@@ -422,7 +485,7 @@ describe("IncidentsView", () => {
       [`GET /api/incidents?state=resolved&severity=warning&limit=${PAGE_SIZE}`]: { status: 200, body: { incidents: [resolved], next_cursor: null } },
     });
     render(<IncidentsView />);
-    expect(await table()).toBeInTheDocument();
+    expect(await section("Resolved")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("combobox", { name: "Severity" })).toHaveValue("warning");
   });
@@ -438,7 +501,7 @@ describe("IncidentsView", () => {
     const user = userEvent.setup();
     render(<IncidentsView />);
     expect(await screen.findByRole("tab", { name: "Open" })).toHaveAttribute("aria-selected", "true");
-    expect(await table()).toBeInTheDocument();
+    expect(await section("Critical")).toBeInTheDocument();
     screen.getByRole("tab", { name: "Open" }).focus();
     await user.keyboard("{ArrowRight}");
     expect(window.location.search).toBe("?severity=warning&state=resolved");

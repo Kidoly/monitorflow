@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import { t } from "@/i18n";
 import { type EffectiveSensor, type Incident, type Server, type Site, api, describeError, isUnauthorized } from "@/lib/api";
@@ -11,19 +11,18 @@ import { administersEverything, modifiesSite, multiCustomer, multiSite, useMe } 
 import { NOTIFICATIONS_PATH, incidentHref, incidentPeerHref, incidentsHref } from "@/lib/routes";
 import { type Scope, scopedHref, useScope } from "@/lib/scope";
 import { incidentValue } from "@/lib/rules";
-import { sensorOf } from "@/lib/sensors";
+import { seriesTitle, sensorOf } from "@/lib/sensors";
 import { RowMenu } from "@/components/ui/RowMenu";
-import { oncePer, useBulkRunner, useSelection } from "@/lib/bulk";
+import { type Selection, oncePer, useBulkRunner, useSelection } from "@/lib/bulk";
 import { usePolledData } from "@/lib/usePolledData";
 import { replaceParams } from "@/lib/urlState";
-import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
-import { ButtonLink } from "@/components/ui/Button";
-import { BulkBar } from "@/components/ui/BulkBar";
+import { Button, ButtonLink } from "@/components/ui/Button";
+import { BulkBar, SelectBox } from "@/components/ui/BulkBar";
+import { cx } from "@/components/ui/cx";
 import { FilterBar, NoMatches } from "@/components/ui/FilterBar";
 import { Page } from "@/components/ui/Page";
 import { TabPanel, Tabs } from "@/components/ui/Tabs";
-import { Banner, EmptyState, ErrorState, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
-import { Label, StatusLabel } from "@/components/ui/StatusLabel";
+import { Banner, EmptyState, ErrorState, LoadingBlock, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { formatDay, formatDuration, formatExact, formatSince } from "@/components/ui/time";
 
 import { AcknowledgeButton } from "./AcknowledgeButton";
@@ -34,38 +33,21 @@ import styles from "./IncidentList.module.css";
 /** A threshold incident's value; offline ones have none. */
 const value = (i: Incident, v: number) => (isOffline(i) ? "" : incidentValue(i, v));
 
-/** Whether a silence keeps this incident quiet now, or did. */
-function SilencedSign({ incident, now }: { incident: Incident; now: Date }) {
-  if (incident.silenced_until) {
-    return (
-      <>
-        {" "}
-        <Label tone="neutral">{incident.in_maintenance ? t("incidents.inMaintenance") : t("incidents.silenced")}</Label>{" "}
-        <span className={styles.small}>{t("incidents.silencedUntil", { when: formatDay(new Date(incident.silenced_until), now) })}</span>
-      </>
-    );
-  }
-  return incident.silenced ? <span className={styles.small}>{t("incidents.wasSilencedShort")}</span> : null;
-}
-
-/** Who said they are on it (ADR-0082); the checkboxes and the bulk bar acknowledge (ADR-0177). */
-function Acknowledged({ incident, now }: { incident: Incident; now: Date }) {
-  if (incident.state !== "open" || !incident.acknowledged_at) return null;
-  return (
-    <span className={styles.small}>
-      {t("incidents.acknowledgedBy", {
-        name: incident.acknowledged_by ?? t("incidents.someone"),
-        when: formatSince(new Date(incident.acknowledged_at), now),
-      })}
-      {incident.acknowledged_note && `: ${incident.acknowledged_note}`}
-    </span>
-  );
+/** The first unit of a duration, as the list's last column: "10 d", "4 h", "20 min". */
+export function shortDuration(seconds: number): string {
+  return formatDuration(seconds).split(" ").slice(0, 2).join(" ");
 }
 
 /** Incidents per "Load more". */
 export const PAGE_SIZE = 50;
 /** The API's largest page, which caps how far "Load more" goes. */
 const MAX_LIMIT = 500;
+/** A section longer than this gathers incidents of one kind under a line each. */
+export const GROUP_FROM = 10;
+/** Incidents of one kind that make a group. */
+const GROUP_MIN = 3;
+/** Rows an opened group shows before "+ 12 others". */
+const GROUP_PREVIEW = 5;
 
 /** The incidents list for the page's query string, which holds its filters. */
 export function IncidentsView() {
@@ -87,11 +69,50 @@ function scopeSites(scope: Scope, sites: Site[]): Set<string> | null {
   return new Set(sites.filter((s) => s.customer_id === scope.customerId).map((s) => s.id));
 }
 
+type SectionKey = "critical" | "warning" | "resolved";
+
+const SECTIONS = [
+  { key: "critical", title: "incidents.list.critical", select: "incidents.list.selectCritical", holds: (i: Incident) => i.state === "open" && i.severity === "critical" },
+  { key: "warning", title: "incidents.list.warning", select: "incidents.list.selectWarning", holds: (i: Incident) => i.state === "open" && i.severity === "warning" },
+  { key: "resolved", title: "incidents.list.resolved", select: "incidents.list.selectResolved", holds: (i: Incident) => i.state === "resolved" },
+] as const;
+
+/** One incident, or several of one kind under one line. */
+type Item = { kind: "row"; incident: Incident } | { kind: "group"; key: string; name: string; incidents: Incident[] };
+
+/** The kind of check an incident is about, without its instance: "Disk used", "Offline". */
+const kindOf = (i: Incident) => (isOffline(i) ? "offline" : i.metric);
+const kindName = (i: Incident) => (isOffline(i) ? t("incidents.offline") : seriesTitle(undefined, i.metric, ""));
+
+/**
+ * A short section lists its incidents one by one; a long one gathers
+ * three or more of a kind under one line, in the order the first of each
+ * came (the API's: newest first).
+ */
+export function itemsOf(incidents: Incident[]): Item[] {
+  if (incidents.length <= GROUP_FROM) return incidents.map((incident) => ({ kind: "row", incident }));
+  const byKind = new Map<string, Incident[]>();
+  for (const i of incidents) byKind.set(kindOf(i), [...(byKind.get(kindOf(i)) ?? []), i]);
+  const items: Item[] = [];
+  const done = new Set<string>();
+  for (const i of incidents) {
+    const key = kindOf(i);
+    const same = byKind.get(key) ?? [];
+    if (same.length < GROUP_MIN) items.push({ kind: "row", incident: i });
+    else if (!done.has(key)) {
+      done.add(key);
+      items.push({ kind: "group", key, name: kindName(i), incidents: same });
+    }
+  }
+  return items;
+}
+
 export function IncidentList({ filters }: { filters: IncidentFilters }) {
   const scope = useScope();
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [sites, setSites] = useState<Site[]>([]);
   const [servers, setServers] = useState<Server[]>([]);
+  const [search, setSearch] = useState("");
 
   // Filter choices and customer names load once; a failure leaves the choices in the URL.
   useEffect(() => {
@@ -120,9 +141,15 @@ export function IncidentList({ filters }: { filters: IncidentFilters }) {
   const me = useMe();
   const inScope = scopeSites(scope, sites);
   const visible = (i: Incident) => !inScope || inScope.has(i.site_id);
-  const incidents = data?.incidents.filter(visible) ?? [];
   const customers = new Map(sites.map((s) => [s.id, s.customer_name]));
   const customerIds = new Map(sites.map((s) => [s.id, s.customer_id]));
+  const place = (i: Incident) => [multiSite(me) && i.site_name, multiCustomer(me) && customers.get(i.site_id)].filter(Boolean).join(" · ");
+  const words = search.trim().toLocaleLowerCase();
+  // The search looks through the incidents loaded: the API has no text search.
+  const found = (i: Incident) =>
+    !words || [incidentTitle(i), i.hostname, place(i)].some((text) => text.toLocaleLowerCase().includes(words));
+  const all = data?.incidents.filter(visible) ?? [];
+  const incidents = all.filter(found);
   const now = updatedAt ?? new Date();
   const filtered = Boolean(
     filters.severity || filters.serverId || filters.groupId || (filters.siteId && !scope.siteId),
@@ -134,73 +161,6 @@ export function IncidentList({ filters }: { filters: IncidentFilters }) {
   const serverChoices = servers
     .filter((s) => (!scope.customerId || s.customer_id === scope.customerId) && (!filters.siteId || s.site_id === filters.siteId))
     .sort((a, b) => a.hostname.localeCompare(b.hostname, "en", { numeric: true }));
-
-  const columns: Column<Incident>[] = [
-    {
-      key: "severity",
-      header: t("incidents.column.severity"),
-      cell: (i) =>
-        i.state === "open" ? (
-          <StatusLabel kind="severity" value={i.severity} />
-        ) : (
-          // The State column says Resolved.
-          <span className={styles.small}>{t("incidents.was", { severity: t(`sensors.severity.${i.severity}`) })}</span>
-        ),
-    },
-    {
-      key: "incident",
-      header: t("incidents.column.incident"),
-      cell: (i) => (
-        <PrimaryCell
-          title={incidentTitle(i)}
-          href={scopedHref(incidentHref(i.id), scope)}
-          sub={
-            <>
-              <Link href={scopedHref(incidentPeerHref(i), scope)}>{i.hostname}</Link>
-              {[" ", multiSite(me) && i.site_name, multiCustomer(me) && customers.get(i.site_id)].filter(Boolean).join(" · ")}
-            </>
-          }
-        />
-      ),
-    },
-    {
-      key: "opened",
-      header: t("incidents.column.opened"),
-      cell: (i) => (
-        <time dateTime={i.opened_at} title={formatExact(new Date(i.opened_at))}>
-          {formatDay(new Date(i.opened_at), now)}
-        </time>
-      ),
-    },
-    {
-      key: "state",
-      header: t("incidents.column.state"),
-      className: styles.state,
-      cell: (i) => (
-        <>
-          {i.resolved_at ? t("incidents.resolvedSince", { when: formatSince(new Date(i.resolved_at), now) }) : t("incidents.open")}
-          <span className={styles.small}>
-            {" · "}
-            {formatDuration(((i.resolved_at ? Date.parse(i.resolved_at) : now.getTime()) - Date.parse(i.opened_at)) / 1000)}
-          </span>
-          <SilencedSign incident={i} now={now} />
-          <Acknowledged incident={i} now={now} />
-        </>
-      ),
-    },
-    {
-      key: "last",
-      header: t("incidents.column.last"),
-      cell: (i) => (
-        <>
-          <span className={i.state === "open" ? styles.strong : undefined}>{value(i, i.last_value)}</span>
-          {i.peak_value !== null && i.peak_value !== i.last_value && (
-            <span className={styles.peak}>{t("incidents.peak", { value: value(i, i.peak_value) })}</span>
-          )}
-        </>
-      ),
-    },
-  ];
 
   // Checked rows a filter or a refresh took away are out of reach.
   const chosen = incidents.filter((i) => selection.selected.has(i.id));
@@ -279,8 +239,19 @@ export function IncidentList({ filters }: { filters: IncidentFilters }) {
     });
   }
 
+  const row = (i: Incident) => (
+    <IncidentRow
+      key={i.id}
+      incident={i}
+      now={now}
+      place={place(i)}
+      scope={scope}
+      label={t("ui.bulk.selectRow", { name: rowName(i) })}
+      selection={selection}
+    />
+  );
 
-  const acknowledgeable = incidents.filter((i) => i.state === "open" && i.can_acknowledge && !i.acknowledged_at);
+  const acknowledgeable = all.filter((i) => i.state === "open" && i.can_acknowledge && !i.acknowledged_at);
   const body = (
     <>
       <FilterBar
@@ -320,9 +291,13 @@ export function IncidentList({ filters }: { filters: IncidentFilters }) {
           )}
         </Banner>
       )}
-      {!data && error !== null && !isUnauthorized(error) ? (
-        <ErrorState what={t("incidents.load.list")} error={describeError(error)} onRetry={refresh} />
-      ) : data && incidents.length === 0 ? (
+      {!data ? (
+        error !== null && !isUnauthorized(error) ? (
+          <ErrorState what={t("incidents.load.list")} error={describeError(error)} onRetry={refresh} />
+        ) : (
+          <LoadingBlock label={t("incidents.loading")} />
+        )
+      ) : all.length === 0 ? (
         filtered ? (
           <NoMatches names={["severity", "server", "group", ...(scope.siteId ? [] : ["site"])]}>
             {t("incidents.noMatch")}
@@ -340,38 +315,54 @@ export function IncidentList({ filters }: { filters: IncidentFilters }) {
             {history ? t("incidents.history.empty") : t("incidents.empty")}
           </EmptyState>
         )
+      ) : incidents.length === 0 ? (
+        <EmptyState actions={<Button onClick={() => setSearch("")}>{t("incidents.list.clearSearch")}</Button>}>
+          {t("incidents.list.noSearchMatch", { text: search.trim() })}
+        </EmptyState>
       ) : (
-        // One block, so the bar takes no gap of the page while it is empty.
-        <div>
-          <BulkBar count={chosen.length} onClear={selection.clear} summary={bulk.summary} onDismiss={bulk.dismiss}>
-            <AcknowledgeButton
-              size="small"
-              variant="k"
-              name={t("incidents.bulk.acknowledgeName", { count: chosen.length })}
-              disabled={bulk.busy}
-              onAcknowledge={acknowledgeChosen}
-              describeError={describeError}
-            />
-            <PauseButton
-              name={t("incidents.bulk.pauseName", { count: chosen.length })}
-              disabled={bulk.busy}
-              onPause={pauseChosen}
-              describeError={describeError}
-            />
-            <RowMenu label={t("incidents.bulk.moreName", { count: chosen.length })} disabled={bulk.busy} items={silenceMenu.items} />
-            {silenceMenu.form}
-          </BulkBar>
-          <DataTable
-            label={t("incidents.title")}
-            columns={columns}
-            rows={incidents}
-            rowKey={(i) => i.id}
-            rowMuted={(i) => i.state === "resolved"}
-            loading={!data}
-            hasMore={Boolean(data?.more) && limit < MAX_LIMIT}
-            onLoadMore={() => setLimit((n) => Math.min(MAX_LIMIT, n + PAGE_SIZE))}
-            selection={{ selected: selection.selected, onChange: selection.change, rowLabel: rowName }}
-          />
+        // One block, so the bar floats over the sections only.
+        <div className={styles.list}>
+          {SECTIONS.map((section) => {
+            const held = incidents.filter(section.holds);
+            return (
+              held.length > 0 && (
+                <IncidentSection
+                  key={section.key}
+                  tone={section.key}
+                  title={t(section.title)}
+                  selectLabel={t(section.select)}
+                  incidents={held}
+                  selection={selection}
+                  row={row}
+                />
+              )
+            );
+          })}
+          {data.more && limit < MAX_LIMIT && (
+            <div>
+              <Button onClick={() => setLimit((n) => Math.min(MAX_LIMIT, n + PAGE_SIZE))}>{t("ui.table.loadMore")}</Button>
+            </div>
+          )}
+          <div className={styles.bulk}>
+            <BulkBar count={chosen.length} onClear={selection.clear} summary={bulk.summary} onDismiss={bulk.dismiss}>
+              <AcknowledgeButton
+                size="small"
+                variant="k"
+                name={t("incidents.bulk.acknowledgeName", { count: chosen.length })}
+                disabled={bulk.busy}
+                onAcknowledge={acknowledgeChosen}
+                describeError={describeError}
+              />
+              <PauseButton
+                name={t("incidents.bulk.pauseName", { count: chosen.length })}
+                disabled={bulk.busy}
+                onPause={pauseChosen}
+                describeError={describeError}
+              />
+              <RowMenu label={t("incidents.bulk.moreName", { count: chosen.length })} disabled={bulk.busy} items={silenceMenu.items} />
+              {silenceMenu.form}
+            </BulkBar>
+          </div>
         </div>
       )}
     </>
@@ -379,11 +370,39 @@ export function IncidentList({ filters }: { filters: IncidentFilters }) {
   return (
     <Page>
       <PageHeader
-        title={t("incidents.title")}
+        title={
+          <>
+            {t("incidents.title")}
+            {data && (
+              <span className={styles.titleCount}>
+                {" "}
+                {all.length}
+                {data.more ? "+" : ""}
+              </span>
+            )}
+          </>
+        }
+        // The search sits in the header's own row, not in `actions`, so
+        // that a phone gives it the whole width under the title.
+        status={
+          <label className={styles.search}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              type="search"
+              aria-label={t("incidents.list.search")}
+              placeholder={t("incidents.list.searchPlaceholder")}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+        }
         meta={<RefreshLine updatedAt={updatedAt} stale={stale} />}
       />
       {history === null ? (
-        <div className={styles.panel}>{body}</div>
+        body
       ) : (
         <>
           <Tabs
@@ -402,5 +421,174 @@ export function IncidentList({ filters }: { filters: IncidentFilters }) {
         </>
       )}
     </Page>
+  );
+}
+
+/** Critical, Warnings or Resolved: a box with a line to check them all, then rows and groups. */
+function IncidentSection({
+  tone,
+  title,
+  selectLabel,
+  incidents,
+  selection,
+  row,
+}: {
+  tone: SectionKey;
+  title: string;
+  selectLabel: string;
+  incidents: Incident[];
+  selection: Selection;
+  row: (i: Incident) => ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section className={cx(styles.box, styles[`box-${tone}`])} aria-labelledby={id}>
+      <div className={styles.head}>
+        <SelectBox label={selectLabel} keys={incidents.map((i) => i.id)} selected={selection.selected} onChange={selection.change} />
+        <h2 id={id} className={cx(styles.headTitle, styles[`text-${tone}`])}>
+          {title}
+        </h2>
+        <span className={styles.headCount}>{incidents.length}</span>
+      </div>
+      <ul className={styles.rows}>
+        {itemsOf(incidents).map((item) =>
+          item.kind === "row" ? row(item.incident) : <IncidentGroup key={item.key} name={item.name} incidents={item.incidents} tone={tone} selection={selection} row={row} />,
+        )}
+      </ul>
+    </section>
+  );
+}
+
+/** Incidents of one kind under one line: closed at first, then the first five, then all. */
+function IncidentGroup({
+  name,
+  incidents,
+  tone,
+  selection,
+  row,
+}: {
+  name: string;
+  incidents: Incident[];
+  tone: SectionKey;
+  selection: Selection;
+  row: (i: Incident) => ReactNode;
+}) {
+  const [shown, setShown] = useState<"none" | "some" | "all">("none");
+  const listId = useId();
+  const rows = shown === "all" ? incidents : shown === "some" ? incidents.slice(0, GROUP_PREVIEW) : [];
+  const rest = incidents.length - rows.length;
+  return (
+    <li className={styles.group}>
+      <div className={styles.groupHead}>
+        <SelectBox
+          label={t("incidents.list.selectGroup", { count: incidents.length, name })}
+          keys={incidents.map((i) => i.id)}
+          selected={selection.selected}
+          onChange={selection.change}
+        />
+        <button
+          type="button"
+          className={styles.groupToggle}
+          aria-expanded={shown !== "none"}
+          aria-controls={listId}
+          onClick={() => setShown(shown === "none" ? "some" : "none")}
+        >
+          <span className={styles.chevron} aria-hidden="true">
+            {shown === "none" ? "▸" : "▾"}
+          </span>
+          <span className={styles.groupName}>{name}</span>{" "}
+          <span className={cx(styles.groupCount, styles[`text-${tone}`])}>{incidents.length}</span>
+        </button>
+      </div>
+      <ul id={listId} className={styles.rows}>
+        {rows.map(row)}
+      </ul>
+      {shown !== "none" && rest > 0 && (
+        <button type="button" className={styles.more} onClick={() => setShown("all")}>
+          {t("incidents.list.others", { count: rest })}
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** One incident: its box, tone, title, where, last value, how long, and who is on it. */
+function IncidentRow({
+  incident: i,
+  now,
+  place,
+  scope,
+  label,
+  selection,
+}: {
+  incident: Incident;
+  now: Date;
+  place: string;
+  scope: Scope;
+  label: string;
+  selection: Selection;
+}) {
+  const open = i.state === "open";
+  const opened = new Date(i.opened_at);
+  const lasted = ((i.resolved_at ? Date.parse(i.resolved_at) : now.getTime()) - opened.getTime()) / 1000;
+  const severity = t(`sensors.severity.${i.severity}`);
+  const when = formatDay(opened, now);
+  const age = open
+    ? t("incidents.list.openFor", { when, duration: formatDuration(lasted) })
+    : t("incidents.list.lasted", { when, resolved: formatSince(new Date(i.resolved_at ?? i.opened_at), now), duration: formatDuration(lasted) });
+  const peak = i.peak_value !== null && i.peak_value !== i.last_value ? t("incidents.peak", { value: value(i, i.peak_value) }) : null;
+  const acknowledged = open && i.acknowledged_at;
+  return (
+    <li className={cx(styles.row, !open && styles.resolved, selection.selected.has(i.id) && styles.selected)}>
+      <SelectBox label={label} keys={[i.id]} selected={selection.selected} onChange={selection.change} />
+      <span className={cx(styles.dot, open ? styles[`dot-${i.severity}`] : styles.dotResolved)} role="img" aria-label={open ? severity : t("incidents.was", { severity })} />
+      <span className={styles.title}>
+        <Link href={scopedHref(incidentHref(i.id), scope)} className={styles.titleLink}>
+          {incidentTitle(i)}
+        </Link>
+        {i.silenced_until ? (
+          <>
+            {" "}
+            <span className={styles.tag}>{i.in_maintenance ? t("incidents.inMaintenance") : t("incidents.silenced")}</span>{" "}
+            <span className={styles.small}>{t("incidents.silencedUntil", { when: formatDay(new Date(i.silenced_until), now) })}</span>
+          </>
+        ) : (
+          !open && i.silenced && (
+            <>
+              {" "}
+              <span className={styles.tag}>{t("incidents.wasSilenced")}</span>
+            </>
+          )
+        )}
+      </span>
+      <span className={styles.server}>
+        <Link href={scopedHref(incidentPeerHref(i), scope)}>{i.hostname}</Link>
+        {place && <span className={styles.small}> · {place}</span>}
+      </span>
+      <span className={styles.value} title={peak ?? undefined}>
+        {value(i, i.last_value)}
+        {peak && <span className="visually-hidden"> ({peak})</span>}
+      </span>
+      <span className={styles.age}>
+        <time dateTime={i.opened_at} title={`${formatExact(opened)} · ${age}`}>
+          {open ? shortDuration(lasted) : formatSince(new Date(i.resolved_at ?? i.opened_at), now)}
+        </time>
+        <span className="visually-hidden">{age}</span>
+        {acknowledged && (
+          <>
+            <span className={styles.owner} aria-hidden="true" title={i.acknowledged_note ?? undefined}>
+              {i.acknowledged_by ?? t("incidents.someone")}
+            </span>
+            <span className="visually-hidden">
+              {t("incidents.acknowledgedBy", {
+                name: i.acknowledged_by ?? t("incidents.someone"),
+                when: formatSince(new Date(i.acknowledged_at!), now),
+              }).replace(/^ · /, "")}
+              {i.acknowledged_note && `: ${i.acknowledged_note}`}
+            </span>
+          </>
+        )}
+      </span>
+    </li>
   );
 }

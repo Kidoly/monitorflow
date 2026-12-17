@@ -195,6 +195,13 @@ describe("IncidentPage", () => {
     expect(screen.queryByText(/Sent together/)).not.toBeInTheDocument();
   });
 
+  it("says nothing of a notification whose other incidents the user does not see", async () => {
+    stubIncident({ ...resolved, notification_groups: [{ id: "11111111-2222-4333-8444-555555555555", incidents: 1, created_at: "2026-10-19T11:00:30Z" }] });
+    render(<IncidentPage id={ID} />);
+    expect(await screen.findByText("Timeline")).toBeInTheDocument();
+    expect(screen.queryByText(/Sent together/)).not.toBeInTheDocument();
+  });
+
   it("widens the window through the URL", async () => {
     const fetchMock = stubIncident(resolved);
     render(<IncidentPage id={ID} />);
@@ -536,8 +543,7 @@ describe("IncidentPage acknowledgement", () => {
     expect(confirm).toBeEnabled();
     await user.type(field(), "  Replacing the disk ");
     await user.click(confirm);
-    expect(await screen.findByText(/from the notification link/)).toBeInTheDocument();
-    expect(screen.getByText("alice")).toBeInTheDocument();
+    expect(await screen.findByText(/from the notification link/)).toHaveTextContent(/^Acknowledged by alice .+, from the notification link\.$/);
     expect(screen.queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument();
     expect(screen.getByText("Acknowledged by alice")).toBeInTheDocument();
     expect(screen.getByText("Not acknowledged after 15 minutes: told bob and Slack #ops")).toBeInTheDocument();

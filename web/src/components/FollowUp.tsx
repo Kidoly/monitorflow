@@ -9,16 +9,18 @@ import {
   type FollowUpPolicy,
   type FollowUpPolicyList,
   type FollowUpStep,
+  type FollowUpStepView,
   type OnCallPerson,
   api,
   describeError,
 } from "@/lib/api";
-import { covers, minutesText, stepRequest, stepSentence } from "@/lib/followUp";
+import { covers, minutesText, stepRequest, stepTargets } from "@/lib/followUp";
 import { useMe, useMultiCustomer } from "@/lib/me";
 import { channelScopes, scopeValue } from "@/lib/notifications";
 import { move, placeName } from "@/lib/onCall";
 import { usePolledData } from "@/lib/usePolledData";
 import { Button, fieldClass } from "@/components/ui/Button";
+import { cx } from "@/components/ui/cx";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Switch } from "@/components/ui/Switch";
 
@@ -28,6 +30,13 @@ import { apiMessage } from "./apiMessage";
 import styles from "./OnCall.module.css";
 
 const loadPolicies = (signal: AbortSignal) => api.followUpPolicies(signal);
+
+/** Minutes until a follow-up tells the administrators: each step's wait adds up; the first step's when none does. */
+export function administratorsWait(steps: Pick<FollowUpStep, "after_minutes" | "administrators">[]): number | null {
+  const last = steps.findIndex((s) => s.administrators);
+  const counted = steps.slice(0, last < 0 ? 1 : last + 1);
+  return counted.length ? counted.reduce((sum, s) => sum + s.after_minutes, 0) : null;
+}
 
 
 const NEW_STEP: FollowUpStep = { after_minutes: 15, on_call: [], users: [], channels: [], administrators: true };
@@ -66,11 +75,14 @@ function Checks({
 function FollowUpForm({
   policy,
   list,
+  start,
   onSaved,
   onCancel,
 }: {
   policy?: FollowUpPolicy;
   list: FollowUpPolicyList;
+  /** The steps a new follow-up starts with. */
+  start?: FollowUpStep[];
   onSaved: () => void;
   onCancel: () => void;
 }) {
@@ -79,7 +91,7 @@ function FollowUpForm({
   const scopes = channelScopes(me, places?.customers ?? [], places?.sites ?? [], policy);
   const [scope, setScope] = useState(policy ? scopeValue(policy) : "");
   const chosen = scopes.find((s) => s.value === scope) ?? (scopes.length === 1 ? scopes[0] : undefined);
-  const [steps, setSteps] = useState<FollowUpStep[]>(policy ? policy.steps.map(stepRequest) : [{ ...NEW_STEP }]);
+  const [steps, setSteps] = useState<FollowUpStep[]>(policy ? policy.steps.map(stepRequest) : (start ?? [{ ...NEW_STEP }]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const peopleFetcher = useCallback(
@@ -209,13 +221,58 @@ function FollowUpForm({
   );
 }
 
-function Steps({ policy }: { policy: Pick<FollowUpPolicy, "steps"> }) {
-  if (policy.steps.length === 0) return <p className={admin.dim}>{t("followUp.nobodyAfter")}</p>;
+/**
+ * A follow-up as a chain of tiles: the alert itself, then each step with
+ * its wait and who it tells, and "+ Add a step" at the end when given.
+ */
+function Chain({ label, steps, onAdd }: { label: string; steps: FollowUpStepView[]; onAdd?: () => void }) {
   return (
-    <ol className={styles.stepList}>
-      {policy.steps.map((s, i) => (
-        <li key={i}>{stepSentence(s)}</li>
+    <ol className={styles.chain} aria-label={label}>
+      <li className={styles.chainItem}>
+        <div className={styles.link}>
+          <span className={cx(styles.kicker, styles.bad)}>{t("followUp.chain.first")}</span>
+          <strong>{t("followUp.chain.now")}</strong>
+          <span className={styles.help}>{t("followUp.chain.firstWho")}</span>
+        </div>
+      </li>
+      {steps.length === 0 && (
+        <li className={styles.chainItem}>
+          <span className={styles.arrow} aria-hidden="true">
+            →
+          </span>
+          <div className={styles.link}>
+            <span className={styles.help}>{t("followUp.nobodyAfter")}</span>
+          </div>
+        </li>
+      )}
+      {steps.map((step, i) => (
+        <li key={i} className={styles.chainItem}>
+          <span className={styles.arrow} aria-hidden="true">
+            →
+          </span>
+          <div className={styles.link}>
+            <span className={styles.kicker}>{t("followUp.chain.without")}</span>
+            <strong>
+              {step.after_minutes === 0
+                ? t("followUp.chain.now")
+                : i === 0
+                ? t("followUp.chain.after", { minutes: minutesText(step.after_minutes) })
+                : t("followUp.chain.later", { minutes: minutesText(step.after_minutes) })}
+            </strong>
+            <span className={styles.help}>{stepTargets(step)}</span>
+          </div>
+        </li>
       ))}
+      {onAdd && (
+        <li className={styles.chainItem}>
+          <span className={styles.arrow} aria-hidden="true">
+            →
+          </span>
+          <button type="button" className={cx(styles.link, styles.linkAdd)} onClick={onAdd}>
+            {t("followUp.chain.add")}
+          </button>
+        </li>
+      )}
     </ol>
   );
 }
@@ -230,80 +287,68 @@ export function FollowUpSection({ enabled }: { enabled: boolean }) {
   const [editing, setEditing] = useState<FollowUpPolicy | null | undefined>(undefined);
   if (!enabled || (error instanceof ApiError && error.status === 403)) return null;
   const several = multi && new Set((data?.policies ?? []).map((p) => p.customer_id).filter(Boolean)).size > 1;
-  const wait = data?.default_steps[0]?.after_minutes ?? 15;
+  const wait = administratorsWait(data?.default_steps ?? []) ?? 15;
+  const saved = () => {
+    setEditing(undefined);
+    refresh();
+  };
   return (
-    <section className={admin.section} aria-labelledby="follow-up-title">
-      <div className={admin.sectionHead}>
-        <span id="follow-up-title" className={admin.sectionTitle}>
+    <section className={styles.card} aria-labelledby="follow-up-title">
+      <div>
+        <h2 id="follow-up-title" className={styles.cardTitle}>
           {t("followUp.title")}
-        </span>
-        <span className={admin.dim}>{t("followUp.intro")}</span>
+        </h2>
+        <p className={styles.help}>{t("followUp.intro")}</p>
       </div>
-      <div className={styles.body}>
-        {!data && error !== null ? (
-          <p role="alert">{describeError(error)}</p>
-        ) : data ? (
-          <>
-            {/* A new follow-up's form starts from the default and shows it. */}
-            {editing !== null && (
-              <div>
-                <strong>{t("followUp.default")}</strong>
-                <p className={styles.stepText}>{t("followUp.defaultText", { minutes: minutesText(wait) })}</p>
-              </div>
-            )}
-            {data.policies.map((p) =>
-              editing?.id === p.id ? (
-                <FollowUpForm
-                  key={p.id}
-                  policy={p}
-                  list={data}
-                  onCancel={() => setEditing(undefined)}
-                  onSaved={() => {
-                    setEditing(undefined);
-                    refresh();
-                  }}
-                />
-              ) : (
-                <div key={p.id} aria-label={t("followUp.forPlace", { place: placeName(p, several, multi) })} role="group">
-                  <strong>{placeName(p, several, multi)}</strong>
-                  <Steps policy={p} />
-                  <div className={styles.actions}>
-                    <Button size="small" onClick={() => setEditing(p)}>
-                      {t("onCall.edit")}
-                    </Button>
-                    <InlineConfirm
-                      trigger={t("followUp.backToDefault")}
-                      triggerVariant="default"
-                      title={t("followUp.useDefault.title", { place: placeName(p, several, multi) })}
-                      consequence={t("followUp.useDefault.consequence", { minutes: minutesText(wait) })}
-                      confirmLabel={t("followUp.useDefault.confirm")}
-                      onConfirm={async () => {
-                        await api.deleteFollowUpPolicy(p.id);
-                        refresh();
-                      }}
-                      describeError={describeError}
-                    />
-                  </div>
-                </div>
-              ),
-            )}
-            {editing === null ? (
-              <FollowUpForm
-                list={data}
-                onCancel={() => setEditing(undefined)}
-                onSaved={() => {
-                  setEditing(undefined);
-                  refresh();
-                }}
-              />
+      {!data && error !== null ? (
+        <p role="alert">{describeError(error)}</p>
+      ) : data ? (
+        <>
+          {/* A new follow-up's form starts from the default and shows it. */}
+          {editing !== null && (
+            <div className={styles.place} role="group" aria-label={t("followUp.default")}>
+              <strong>{t("followUp.default")}</strong>
+              <p className={styles.help}>{t("followUp.defaultText", { minutes: minutesText(wait) })}</p>
+              <Chain label={t("followUp.chain.label", { place: t("followUp.default") })} steps={data.default_steps} onAdd={() => setEditing(null)} />
+            </div>
+          )}
+          {editing === null && (
+            <FollowUpForm
+              list={data}
+              start={[...data.default_steps.map(stepRequest), { ...NEW_STEP, administrators: false }]}
+              onCancel={() => setEditing(undefined)}
+              onSaved={saved}
+            />
+          )}
+          {data.policies.map((p) =>
+            editing?.id === p.id ? (
+              <FollowUpForm key={p.id} policy={p} list={data} onCancel={() => setEditing(undefined)} onSaved={saved} />
             ) : (
-              <div>
-                <Button onClick={() => setEditing(null)}>{t("followUp.set")}</Button>
+              <div key={p.id} className={styles.place} aria-label={t("followUp.forPlace", { place: placeName(p, several, multi) })} role="group">
+                <strong>{placeName(p, several, multi)}</strong>
+                <Chain label={t("followUp.chain.label", { place: placeName(p, several, multi) })} steps={p.steps} />
+                <div className={styles.buttons}>
+                  <Button size="small" onClick={() => setEditing(p)}>
+                    {t("onCall.edit")}
+                  </Button>
+                  <InlineConfirm
+                    trigger={t("followUp.backToDefault")}
+                    triggerVariant="default"
+                    title={t("followUp.useDefault.title", { place: placeName(p, several, multi) })}
+                    consequence={t("followUp.useDefault.consequence", { minutes: minutesText(wait) })}
+                    confirmLabel={t("followUp.useDefault.confirm")}
+                    onConfirm={async () => {
+                      await api.deleteFollowUpPolicy(p.id);
+                      refresh();
+                    }}
+                    describeError={describeError}
+                  />
+                </div>
               </div>
-            )}
-          </>
-        ) : null}
-      </div>
+            ),
+          )}
+        </>
+      ) : null}
     </section>
   );
 }
