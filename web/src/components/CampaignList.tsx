@@ -42,7 +42,9 @@ import { usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 
 import own from "./Campaigns.module.css";
-import { Button, ButtonLink, buttonClass } from "./ui/Button";
+import { Tag } from "./CampaignUi";
+import { Button, ButtonLink } from "./ui/Button";
+import { cx } from "./ui/cx";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import { type Column, DataTable, PrimaryCell } from "./ui/DataTable";
 import { FilterBar, NoMatches } from "./ui/FilterBar";
@@ -87,10 +89,23 @@ export function waveText(campaign: Pick<Campaign, "current_wave" | "wave_count">
   return t("campaigns.batchOf", { current: campaign.current_wave + 1, total: campaign.wave_count });
 }
 
-/** A campaign state as a tinted word; "Finished" when servers are left to run again. */
-export function CampaignStateLabel({ campaign }: { campaign: Pick<Campaign, "state" | "progress"> }) {
+/** A campaign's state as a small round word, beside its name on its card and its page; "Finished" when servers are left to run again. */
+export function CampaignStateTag({
+  campaign,
+  extra,
+  large = false,
+}: {
+  campaign: Pick<Campaign, "state" | "progress">;
+  /** Words after the state: "2 servers to run again". */
+  extra?: string | null;
+  large?: boolean;
+}) {
   const { word, tone } = stateLabel(campaign);
-  return <Label tone={tone}>{word}</Label>;
+  return (
+    <Tag tone={extra ? "warn" : tone} large={large}>
+      {extra ? `${word} · ${extra}` : word}
+    </Tag>
+  );
 }
 
 /** A plain campaign state as a tinted word, for earlier runs. */
@@ -290,7 +305,7 @@ function CampaignList() {
                 <button
                   key={g ?? "all"}
                   type="button"
-                  className={buttonClass({ active: group === g })}
+                  className={cx(own.chip, (g ? count(g) : inScope.length) > 0 && own.chipFull)}
                   aria-pressed={group === g}
                   onClick={() => setParams({ state: g })}
                 >
@@ -356,7 +371,7 @@ function CampaignList() {
           {nothingPlanned && (
             <div className={own.nextHint}>
               <div>
-                <strong>{t("campaigns.noScheduled.title")}</strong>
+                <strong className={own.nextHintTitle}>{t("campaigns.noScheduled.title")}</strong>
                 <p className={own.note}>{t("campaigns.noScheduled.text")}</p>
               </div>
               <ButtonLink href={NEW_CAMPAIGN_PATH}>{t("campaigns.noScheduled.action")}</ButtonLink>
@@ -378,8 +393,10 @@ function AttentionBanner({ campaigns, filtered, onFilter }: { campaigns: Campaig
     <section className={own.attention} aria-labelledby="campaigns-attention">
       <WarnIcon />
       <div className={own.attentionText}>
-        <strong id="campaigns-attention">{t("campaigns.attention.title", { count: campaigns.length })}</strong>
-        <p className={own.note}>
+        <strong id="campaigns-attention" className={own.attentionTitle}>
+          {t("campaigns.attention.title", { count: campaigns.length })}
+        </strong>
+        <p className={own.attentionNote}>
           {campaigns.length === 1
             ? t("campaigns.attention.one", { name: one!.name, what: attentionText(one!) })
             : [shown.join(", "), campaigns.length > shown.length && t("campaigns.picker.more", { count: campaigns.length - shown.length })]
@@ -388,9 +405,15 @@ function AttentionBanner({ campaigns, filtered, onFilter }: { campaigns: Campaig
         </p>
       </div>
       {campaigns.length === 1 ? (
-        <ButtonLink href={campaignHref(one!.id)}>{t("campaigns.attention.open")}</ButtonLink>
+        <ButtonLink className={own.attnButton} href={campaignHref(one!.id)}>
+          {t("campaigns.attention.open")}
+        </ButtonLink>
       ) : (
-        !filtered && <Button onClick={onFilter}>{t("campaigns.attention.show")}</Button>
+        !filtered && (
+          <Button className={own.attnButton} onClick={onFilter}>
+            {t("campaigns.attention.show")}
+          </Button>
+        )
       )}
     </section>
   );
@@ -443,8 +466,12 @@ function CampaignCard({
           <Link className={own.cardLink} href={campaignHref(c.id)}>
             {c.name}
           </Link>
-          <CampaignStateLabel campaign={c} />
-          {needsAttention(c) && toRunAgain > 0 && <Label tone="warn">{t("campaigns.toRunAgain", { count: toRunAgain })}</Label>}
+          {/* A campaign waiting for someone says why rather than its state, which the filters tell. */}
+          {needsAttention(c) && toRunAgain > 0 ? (
+            <Tag tone="warn">{t("campaigns.toRunAgain", { count: toRunAgain })}</Tag>
+          ) : (
+            <CampaignStateTag campaign={c} />
+          )}
         </div>
         <p className={own.note}>{line.join(" · ")}</p>
         {c.state === "failed" && c.error && <p className={own.note}>{c.error}</p>}
@@ -452,7 +479,7 @@ function CampaignCard({
       <div className={own.cardProgress}>
         <p className={own.cardCounts}>
           <span>
-            {t(c.software ? "campaigns.card.done" : "campaigns.card.upToDate", { succeeded, total })}
+            <strong>{succeeded}</strong> {t(c.software ? "campaigns.card.done" : "campaigns.card.upToDate", { total })}
           </span>
           {toRunAgain > 0 ? (
             <span className={own.warnText}>

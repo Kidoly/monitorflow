@@ -25,6 +25,12 @@ describe("static demo", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("answers the software catalogue of the campaigns, shared entries included", async () => {
+    const { software } = await api.softwareCatalog();
+    expect(software.map((e) => e.name)).toEqual(["7-Zip", "nginx", "Firefox"]);
+    expect(software.some((e) => e.customer_id === null)).toBe(true);
+  });
+
   it("keeps endpoints consistent: the open incidents match the fleet's states", async () => {
     const { incidents } = await api.incidents({ state: "open" });
     const summary = await api.serverSummary({ customerId: null, siteId: null });

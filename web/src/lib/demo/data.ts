@@ -28,6 +28,7 @@ import type {
   ActorKind,
   MaintenanceWindow,
   Silence,
+  SoftwareEntry,
   ThresholdSnapshot,
 } from "../api";
 import type { InventoryItem, ServerInventory } from "../inventory";
@@ -470,6 +471,22 @@ export const CAMPAIGNS: CampaignDetail[] = [
     started_at: ago(LAST_RUN + 16 * HOUR),
     finished_at: ago(LAST_RUN - 60),
     waves: lastMonthWaves,
+  },
+];
+
+// The software catalogue software campaigns install from (ADR-0188): one entry shared by every customer, two of the customer.
+export const SOFTWARE: SoftwareEntry[] = [
+  {
+    id: demoId(15, 1), customer_id: null, name: "7-Zip", manager: "winget", package_id: "7zip.7zip", source: "winget",
+    mirror: null, file: null, properties: [], description: "File archiver", created_by: "alex", created_at: ago(40 * DAY), updated_at: ago(40 * DAY),
+  },
+  {
+    id: demoId(15, 2), customer_id: CUSTOMER.id, name: "nginx", manager: "apt", package_id: "nginx", source: "",
+    mirror: null, file: null, properties: [], description: "Web server of the front servers", created_by: "alex", created_at: ago(20 * DAY), updated_at: ago(20 * DAY),
+  },
+  {
+    id: demoId(15, 3), customer_id: CUSTOMER.id, name: "Firefox", manager: "winget", package_id: "Mozilla.Firefox", source: "winget",
+    mirror: null, file: null, properties: [], description: "", created_by: "alex", created_at: ago(12 * DAY), updated_at: ago(12 * DAY),
   },
 ];
 

@@ -49,6 +49,7 @@ import {
   MIRRORS,
   REMEDIATIONS,
   SILENCES,
+  SOFTWARE,
   campaignRow,
   commandsOf,
   fakeHash,
@@ -384,6 +385,7 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/campaigns$/, () => ({ campaigns: CAMPAIGNS.map(campaignRow), next_cursor: null })],
   [/^\/api\/campaigns\/next-window$/, (_m, _q, body) => demoNextWindow(body)],
   [/^\/api\/campaigns\/([^/]+)$/, ([id]) => found(CAMPAIGNS.find((c) => c.id === id))],
+  [/^\/api\/software$/, () => ({ software: SOFTWARE })],
   [/^\/api\/mirrors$/, () => ({ mirrors: MIRRORS, keep_snapshots: 5 })],
   [/^\/api\/mirrors\/catalog$/, () => ({
     tools: { available: true, problem: null },

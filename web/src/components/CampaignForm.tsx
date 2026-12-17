@@ -62,13 +62,13 @@ import { UUID } from "@/lib/uuid";
 import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
-import admin from "./AdminPages.module.css";
 import { CampaignServerPicker } from "./CampaignServerPicker";
+import { BackLink } from "./CampaignUi";
 import { MajorUpgradeChecks } from "./MajorUpgrade";
 import { CampaignWindowCard } from "./CampaignWindowCard";
 import own from "./Campaigns.module.css";
-import { Breadcrumb } from "./ui/Breadcrumb";
 import { Button, ButtonLink, fieldClass } from "./ui/Button";
+import { cx } from "./ui/cx";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import { Banner, EmptyState, LoadingBlock, NoPermission, NotFound, PageHeader } from "./ui/PageState";
 
@@ -337,7 +337,9 @@ export function CampaignForm({
     void save(false);
   }
 
+  // The form is named after the campaign; the heading leaves the name to the link above it.
   const title = edit && source ? t("campaigns.form.editTitle", { name: source.name }) : t("campaigns.newCampaign");
+  const heading = edit && source ? t("campaigns.form.editHeading") : title;
   const meta = edit
     ? mode === "running"
       ? t("campaigns.form.runningMeta")
@@ -350,6 +352,14 @@ export function CampaignForm({
   const siteName = sites.find((s) => s.id === draft.siteId)?.name ?? null;
   const plan = targets.length > 0 ? planWaves(targets.map((s) => s.id), toRequest(draft).waves) : null;
   const batches = plan && "waves" in plan ? plan.waves.length : 1;
+  const addWindow = (
+    <Button
+      size={draft.windows.length === 0 ? undefined : "small"}
+      onClick={() => set({ windows: [...draft.windows, newWindow("weekly")] })}
+    >
+      {draft.windows.length === 0 ? t("campaigns.form.addWindow") : t("campaigns.form.otherWindow")}
+    </Button>
+  );
   const saveStart = major ? (
     <InlineConfirm
       trigger={t("campaigns.form.saveStart")}
@@ -367,20 +377,15 @@ export function CampaignForm({
   );
 
   return (
-    <div className={own.page}>
-      <Breadcrumb
-        parents={[
-          { label: t("campaigns.label"), href: CAMPAIGNS_PATH },
-          ...(source ? [{ label: source.name, href: campaignHref(source.id) }] : []),
-        ]}
-      />
-      <PageHeader detail title={title} />
+    <div className={cx(own.page, own.formPage)}>
+      <BackLink href={source ? campaignHref(source.id) : CAMPAIGNS_PATH}>{source ? source.name : t("campaigns.label")}</BackLink>
+      <PageHeader detail title={heading} />
       <Banner tone="info">{meta}</Banner>
       <form className={own.formLayout} onSubmit={submit} aria-label={title} noValidate>
         <div className={own.steps}>
           <Step number={1} title={t("campaigns.step.target")}>
-            <div className={admin.formGrid}>
-              <label className={admin.field}>
+            <div className={own.fieldRow}>
+              <label className={own.field}>
                 {t("campaigns.form.name")}
                 <input
                   className={fieldClass}
@@ -391,7 +396,7 @@ export function CampaignForm({
                 />
               </label>
               {multiCustomer(me) && (
-                <label className={admin.field}>
+                <label className={own.field}>
                   {t("campaigns.fact.customer")}
                   <select
                     className={fieldClass}
@@ -449,6 +454,7 @@ export function CampaignForm({
                     {t("campaigns.what.which")}
                   </span>
                   <SegmentedControl
+                    className={own.pillChoice}
                     labelledBy="campaign-which"
                     options={[
                       { value: "all" as const, label: t("campaigns.what.all") },
@@ -459,7 +465,7 @@ export function CampaignForm({
                     onChange={(update) => set({ update })}
                   />
                   {draft.update === "packages" && (
-                    <label className={admin.field}>
+                    <label className={own.field}>
                       {t("campaigns.form.packageList")}
                       <textarea
                         className={own.textarea}
@@ -524,8 +530,8 @@ export function CampaignForm({
                 />
               )}
               {draft.update === "agent" && (
-                <div className={admin.formGrid}>
-                  <label className={admin.field}>
+                <div className={own.fieldRow}>
+                  <label className={own.field}>
                     {t("campaigns.form.agentVersion")}
                     <select className={fieldClass} value={draft.agentVersion} onChange={(e) => set({ agentVersion: e.target.value })}>
                       {agentVersions.map((v) => (
@@ -556,18 +562,14 @@ export function CampaignForm({
                 key={i}
                 index={i}
                 window={window}
+                bare={draft.windows.length === 1}
                 onChange={(w) => set({ windows: replace(draft.windows, i, w) })}
                 onRemove={() => set({ windows: draft.windows.filter((_, j) => j !== i) })}
+                // "+ Other window" ends the last window's hours, as in the mockup.
+                trailing={i === draft.windows.length - 1 ? addWindow : undefined}
               />
             ))}
-            <div>
-              <Button
-                variant={draft.windows.length === 0 ? "default" : "ghost"}
-                onClick={() => set({ windows: [...draft.windows, newWindow("weekly")] })}
-              >
-                {draft.windows.length === 0 ? t("campaigns.form.addWindow") : t("campaigns.form.otherWindow")}
-              </Button>
-            </div>
+            {draft.windows.length === 0 && <div>{addWindow}</div>}
             {!major && (
               <div className={own.stepPart}>
                 <Switch
@@ -591,35 +593,33 @@ export function CampaignForm({
                 />
               )}
             </Locked>
-            <div className={own.subchoice}>
-              <div className={admin.formGrid}>
-                <label className={admin.field}>
-                  {t("campaigns.form.stopWhen")}
-                  <input
-                    className={fieldClass}
-                    type="number"
-                    min={0}
-                    value={draft.thresholdValue}
-                    onChange={(e) => set({ thresholdValue: e.target.value })}
-                  />
-                </label>
-                <label className={admin.field}>
-                  {t("campaigns.form.unit")}
-                  <select
-                    className={fieldClass}
-                    value={draft.thresholdUnit}
-                    onChange={(e) => set({ thresholdUnit: e.target.value as CampaignDraft["thresholdUnit"] })}
-                  >
-                    <option value="count">{t("campaigns.form.unitCount")}</option>
-                    <option value="percent">{t("campaigns.form.unitPercent")}</option>
-                  </select>
-                </label>
+            {/* "Stop a batch when more than [0] [servers of a batch fail]": the fields inside the sentence. */}
+            <div className={own.sentenceBlock}>
+              <div className={own.sentence}>
+                <span id="campaign-stop">{t("campaigns.form.stopWhen")}</span>
+                <input
+                  className={fieldClass}
+                  type="number"
+                  min={0}
+                  aria-labelledby="campaign-stop"
+                  value={draft.thresholdValue}
+                  onChange={(e) => set({ thresholdValue: e.target.value })}
+                />
+                <select
+                  className={fieldClass}
+                  aria-label={t("campaigns.form.unit")}
+                  value={draft.thresholdUnit}
+                  onChange={(e) => set({ thresholdUnit: e.target.value as CampaignDraft["thresholdUnit"] })}
+                >
+                  <option value="count">{t("campaigns.form.unitCount")}</option>
+                  <option value="percent">{t("campaigns.form.unitPercent")}</option>
+                </select>
               </div>
               <p className={own.note}>{t("campaigns.form.thresholdNote")}</p>
             </div>
             <Locked locked={locked} quiet={!wholeSystem}>
-              <div className={admin.formGrid}>
-                <label className={admin.field}>
+              <div className={own.sentenceBlock}>
+                <label className={own.sentence}>
                   {t("campaigns.form.ttl")}
                   <select className={fieldClass} value={draft.ttl} onChange={(e) => set({ ttl: Number(e.target.value) })}>
                     {[...new Set([...TTLS, draft.ttl])].sort((a, b) => a - b).map((seconds) => (
@@ -629,10 +629,10 @@ export function CampaignForm({
                     ))}
                   </select>
                 </label>
+                <p className={own.note}>
+                  {t("campaigns.form.ttlNote")} {source && expiredText(source)}
+                </p>
               </div>
-              <p className={own.note}>
-                {t("campaigns.form.ttlNote")} {source && expiredText(source)}
-              </p>
             </Locked>
             {!major && (
               <div className={own.optionBox}>
@@ -648,7 +648,7 @@ export function CampaignForm({
         </div>
 
         <aside className={own.aside} aria-labelledby="campaign-summary">
-          <h2 id="campaign-summary" className={own.panelTitle}>
+          <h2 id="campaign-summary" className={own.asideTitle}>
             {t("campaigns.summary.title")}
           </h2>
           <dl className={own.summary}>
@@ -794,24 +794,34 @@ function TargetChoice({
   );
   return (
     <>
-      <SegmentedControl
-        label={t("campaigns.form.targetMode")}
-        options={[
-          { value: "site" as const, label: t("campaigns.form.wholeSite") },
-          { value: "servers" as const, label: t("campaigns.form.chosenServers") },
-        ]}
-        value={bySite ? "site" : "servers"}
-        onChange={(mode) => {
-          setBySite(mode === "site");
-          if (mode === "servers") set({ siteId: "" });
-          else if (!draft.siteId && sites[0]) set({ siteId: sites[0].id });
-        }}
-      />
-      {bySite && (
-        <div className={admin.formGrid}>
-          <label className={admin.field}>
-            {t("campaigns.form.siteLabel")}
-            <select className={fieldClass} value={draft.siteId} onChange={(e) => set({ siteId: e.target.value })}>
+      <div className={own.subchoice}>
+        <span id="campaign-target-mode" className={own.subLabel}>
+          {t("campaigns.form.targetMode")}
+        </span>
+        <SegmentedControl
+          className={own.pillChoice}
+          labelledBy="campaign-target-mode"
+          options={[
+            { value: "site" as const, label: t("campaigns.form.wholeSite") },
+            { value: "servers" as const, label: t("campaigns.form.chosenServers") },
+          ]}
+          value={bySite ? "site" : "servers"}
+          onChange={(mode) => {
+            setBySite(mode === "site");
+            if (mode === "servers") set({ siteId: "" });
+            else if (!draft.siteId && sites[0]) set({ siteId: sites[0].id });
+          }}
+        />
+        {!bySite && picker}
+        {/* The site, how many servers it gives by system, and their list: one line. */}
+        <div className={own.targetRow}>
+          {bySite && (
+            <select
+              className={fieldClass}
+              aria-label={t("campaigns.form.siteLabel")}
+              value={draft.siteId}
+              onChange={(e) => set({ siteId: e.target.value })}
+            >
               {!draft.siteId && <option value="">{t("campaigns.form.chooseSite")}</option>}
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -819,19 +829,20 @@ function TargetChoice({
                 </option>
               ))}
             </select>
-          </label>
+          )}
+          <p className={own.targetLine} role="status">
+            <span>
+              <strong>{t("campaigns.servers", { count: targets.length })}</strong>
+              {[...families].map(([name, count]) => ` · ${count} ${name}`).join("")}
+            </span>
+          </p>
+          {targets.length > 0 && (
+            <Button size="small" aria-expanded={list} onClick={() => setList(!list)}>
+              {list ? t("campaigns.form.hideList") : t("campaigns.form.seeList")}
+            </Button>
+          )}
         </div>
-      )}
-      {!bySite && picker}
-      <p className={own.targetLine} role="status">
-        <strong>{t("campaigns.servers", { count: targets.length })}</strong>
-        {[...families].map(([name, count]) => ` · ${count} ${name}`).join("")}
-        {targets.length > 0 && (
-          <Button variant="ghost" size="small" aria-expanded={list} onClick={() => setList(!list)}>
-            {list ? t("campaigns.form.hideList") : t("campaigns.form.seeList")}
-          </Button>
-        )}
-      </p>
+      </div>
       {list && <p className={own.note}>{targets.map((s) => s.hostname).join(", ")}</p>}
       {leftOut && <p className={own.note}>{leftOut}</p>}
       {bySite &&
