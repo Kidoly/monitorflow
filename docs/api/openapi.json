@@ -2723,18 +2723,26 @@
                         "value": 0
                       },
                       "finished_at": null,
+                      "first_batch_at": "2026-11-08T22:00:04Z",
                       "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                       "name": "November updates",
+                      "next_window": {
+                        "ends_at": "2026-11-09T03:00:00Z",
+                        "starts_at": "2026-11-08T21:00:00Z"
+                      },
                       "previous_runs": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 2
                       },
                       "recurring": false,
+                      "retry_offline": false,
                       "server_ids": [],
                       "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                       "software": null,
@@ -2918,18 +2926,26 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -2957,9 +2973,11 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -2987,9 +3005,11 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -3029,7 +3049,7 @@
             }
           },
           "400": {
-            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id` nor `server_ids`, `unknown site <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade",
+            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id` nor `server_ids`, `unknown site <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
             "content": {
               "application/json": {
                 "schema": {
@@ -3070,6 +3090,159 @@
           },
           "409": {
             "description": "`conflict`, with `sources` only: `mirror_public_url is not configured`, `mirrors are not enabled on this server`, or the mirrors' signing key cannot be used; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/next-window": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "When windows would next open",
+        "description": "The maintenance window that `windows`, written as in a campaign's\nrequest, have open now, or the next one to open: windows that overlap\nor touch are one, as the runner counts them. Every campaign answers the\nsame for its own windows as `next_window`; this is for windows not saved\nyet, as the campaign form types them. Nothing is read or stored.\n\nRecurring windows follow the rule of maintenance windows (ADR-0151,\nADR-0167), in their time zone, daylight saving included; the answer\nlooks four years ahead and is `null` beyond, or without windows (a\ncampaign without them may run at any time). It is shown, not obeyed:\nthe runner decides with the windows themselves (ADR-0199).\n\nNeeds any role on a customer as a whole and the key area \"updates\".",
+        "operationId": "campaign_next_window",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignWindowsRequest"
+              },
+              "example": {
+                "windows": [
+                  {
+                    "end": "04:00",
+                    "kind": "weekly",
+                    "start": "22:00",
+                    "timezone": "Europe/Paris",
+                    "weekdays": [
+                      6,
+                      7
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The window open now or the next to open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignNextWindowAnswer"
+                },
+                "example": {
+                  "next_window": {
+                    "ends_at": "2026-12-20T03:00:00Z",
+                    "starts_at": "2026-12-19T21:00:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: a window is not one a campaign takes (its days, hours or kind), its time zone is unknown, or there are more than 32",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: the caller reads no customer as a whole. `api_key_scope`: the key lacks the area",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
             "content": {
               "application/json": {
                 "schema": {
@@ -3161,18 +3334,26 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 1,
                     "pending": 1,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -3200,9 +3381,11 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 0,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -3230,9 +3413,11 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -3425,18 +3610,26 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -3464,9 +3657,11 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -3494,9 +3689,11 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -3803,18 +4000,26 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 1,
                     "pending": 1,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -3842,9 +4047,11 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 0,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -3872,9 +4079,11 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4070,18 +4279,26 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 1,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -4109,9 +4326,11 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4139,9 +4358,11 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4324,18 +4545,26 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 1,
                     "pending": 1,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -4363,9 +4592,11 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 0,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4393,9 +4624,11 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4561,9 +4794,11 @@
                       "number": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 1,
                         "total": 2
                       },
@@ -4612,9 +4847,11 @@
                           "index": 0,
                           "progress": {
                             "cancelled": 0,
+                            "expired": 0,
                             "failed": 0,
                             "in_progress": 0,
                             "pending": 0,
+                            "set_aside": 0,
                             "succeeded": 1,
                             "total": 1
                           },
@@ -4642,9 +4879,11 @@
                           "index": 1,
                           "progress": {
                             "cancelled": 0,
+                            "expired": 0,
                             "failed": 0,
                             "in_progress": 0,
                             "pending": 1,
+                            "set_aside": 0,
                             "succeeded": 0,
                             "total": 1
                           },
@@ -4798,18 +5037,26 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-09T03:00:00Z",
+                    "starts_at": "2026-11-08T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -4837,9 +5084,11 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4867,9 +5116,11 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -5052,18 +5303,26 @@
                     "value": 0
                   },
                   "finished_at": "2026-11-08T22:20:31Z",
+                  "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
+                  "next_window": {
+                    "ends_at": "2026-11-15T03:00:00Z",
+                    "starts_at": "2026-11-14T21:00:00Z"
+                  },
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 1,
+                    "set_aside": 0,
                     "succeeded": 1,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -5091,9 +5350,11 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 0,
+                        "set_aside": 0,
                         "succeeded": 1,
                         "total": 1
                       },
@@ -5121,9 +5382,11 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -62280,6 +62543,7 @@
           "failure_threshold",
           "windows",
           "recurring",
+          "retry_offline",
           "wave_count",
           "progress",
           "previous_runs",
@@ -62342,6 +62606,14 @@
             ],
             "format": "date-time"
           },
+          "first_batch_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the first batch of its current or last run was queued; `null`\nbefore any was."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -62360,6 +62632,17 @@
           "name": {
             "type": "string"
           },
+          "next_window": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CampaignNextWindow",
+                "description": "The maintenance window open now or the next to open (ADR-0199);\n`null` without windows (it may run at any time) or when none comes.\nShown, not obeyed: the runner decides with the windows themselves."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "previous_runs": {
             "type": "integer",
             "format": "int64",
@@ -62371,6 +62654,10 @@
           "recurring": {
             "type": "boolean",
             "description": "Run again by itself at each window once a run completed (ADR-0188)."
+          },
+          "retry_offline": {
+            "type": "boolean",
+            "description": "Sets aside the servers it never reached and tries them again at the\nfollowing windows, rather than count them as failed (ADR-0200)."
           },
           "server_ids": {
             "type": [
@@ -62422,7 +62709,8 @@
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When its start was asked; the first batch may wait for a window."
           },
           "state": {
             "$ref": "#/components/schemas/CampaignState"
@@ -62553,6 +62841,41 @@
         },
         "additionalProperties": false
       },
+      "CampaignNextWindow": {
+        "type": "object",
+        "description": "The window open now or the next to open, from its start, included, to\nits end, excluded.",
+        "required": [
+          "starts_at",
+          "ends_at"
+        ],
+        "properties": {
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CampaignNextWindowAnswer": {
+        "type": "object",
+        "description": "Answer of `POST /api/campaigns/next-window`.",
+        "properties": {
+          "next_window": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CampaignNextWindow",
+                "description": "`null` without windows, or when none comes."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "CampaignPinnedMirror": {
         "type": "object",
         "description": "A mirror and the published snapshot a campaign pins it to.",
@@ -62574,19 +62897,26 @@
       },
       "CampaignProgress": {
         "type": "object",
-        "description": "Servers by status; `failed` includes expired commands and skipped\nservers, `in_progress` queued, sent and running commands.",
+        "description": "Servers by status; `failed` includes expired commands and skipped\nservers, `in_progress` queued, sent and running commands. `expired`\nsays how many of `failed` never started their command: it did not\nreach them before it expired, at the latest at the end of the window,\nso nothing was installed.",
         "required": [
           "total",
           "pending",
           "in_progress",
           "succeeded",
           "failed",
-          "cancelled"
+          "cancelled",
+          "expired",
+          "set_aside"
         ],
         "properties": {
           "cancelled": {
             "type": "integer",
             "format": "int64"
+          },
+          "expired": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of `failed`, the servers whose command expired before it started."
           },
           "failed": {
             "type": "integer",
@@ -62600,6 +62930,11 @@
             "type": "integer",
             "format": "int64",
             "description": "Servers without a command yet."
+          },
+          "set_aside": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Servers set aside because no command reached them, waiting for\nanother window (ADR-0200); counted in `pending` or `in_progress`."
           },
           "succeeded": {
             "type": "integer",
@@ -62710,6 +63045,10 @@
           "recurring": {
             "type": "boolean",
             "description": "Run again by itself at the first window that opens after each run\ncompletes, as \"Run again\" does (ADR-0188). Needs a weekly, monthly\nor yearly window; not for major upgrades. A failed or stopped run\nends it until someone runs the campaign again."
+          },
+          "retry_offline": {
+            "type": "boolean",
+            "description": "Set aside the servers its commands never reached (offline for the\nwhole window) and try them again at each following window of the\nrun, rather than count them as failed; not for major upgrades\n(ADR-0200). `false` by default."
           },
           "security_only": {
             "type": "boolean",
@@ -62877,6 +63216,10 @@
             "type": "boolean",
             "description": "Whether it ran again by itself at each window (ADR-0188)."
           },
+          "retry_offline": {
+            "type": "boolean",
+            "description": "Whether it set aside the servers it never reached (ADR-0200)."
+          },
           "server_ids": {
             "type": "array",
             "items": {
@@ -63025,7 +63368,7 @@
           },
           "status": {
             "type": "string",
-            "description": "`pending` (no command yet), `skipped` (no command, `error` says\nwhy), or the command's state: `queued`, `sent`, `running`,\n`succeeded`, `failed`, `expired`, `cancelled`. A failed restore of\npinned sources makes it `failed`."
+            "description": "`pending` (no command yet), `skipped` (no command, `error` says\nwhy), or the command's state: `queued`, `sent`, `running`,\n`succeeded`, `failed`, `expired`, `cancelled`. A failed restore of\npinned sources makes it `failed`. With `retry_offline`, a server no\ncommand reached is `set_aside` until one does at a later window,\nand `expired` once given up (ADR-0200)."
           },
           "upgrade_phase": {
             "type": [
@@ -63361,6 +63704,22 @@
           }
         ],
         "description": "When a campaign may queue commands. With no window, at any time; with\nseveral, whenever one is open. At most 32."
+      },
+      "CampaignWindowsRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/campaigns/next-window`: windows as a campaign's\nrequest writes them.",
+        "required": [
+          "windows"
+        ],
+        "properties": {
+          "windows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignWindow"
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "CatalogDistribution": {
         "type": "object",
@@ -85544,7 +85903,7 @@
     },
     {
       "name": "campaigns",
-      "description": "Package or agent updates sent to many servers of one customer, in batches (`waves`), inside maintenance windows, stopping when a batch fails more than its failure threshold. Targets are frozen when the campaign is made; nothing is sent before it is started. A campaign is edited at any time: fully before its first batch, only its name, windows and failure threshold while a run is under way, and fully once finished, for its next run. A finished campaign runs again, all its servers or only those that failed, and keeps each past run under `/campaigns/{id}/runs`. It is deleted as a draft or once finished. Every server gets a signed command of its own, `apply_updates` (or `self_update` for an agent update campaign, or `software` for a software campaign), queued behind any other command of that server and checked by its agent, which runs package updates only when its administrator allowed them. On Windows servers an update approves Windows Update classifications (`classifications`) and holds updates (`hold`) and apps (`third_party[].hold`). A software campaign (`software`) installs or removes software of the catalogue (`/software`): each server gets the packages of its own manager (winget on Windows, apt on Debian and Ubuntu, dnf on RHEL and its derivatives), where its administrator allowed it (`monitorflow-agent software on`); the others are skipped with why. Packages that install from a mirror of the central server get it added to the servers' sources first and removed after (`sources` in `add` mode, pinned to the mirror's newest published snapshot when the campaign is saved). A `recurring` campaign runs again by itself at the first window that opens after each completed run, as \"run again\" does; a failed or stopped run ends the recurrence. Campaign commands are made by an administrator, not the AI: the risk rules and the approval queue do not apply to them. Reading needs a role on the customer as a whole (everything or the customer); creating and acting need an administrator role on it. Needs the key area \"updates\".\n\nA major upgrade campaign (`major_upgrade`, ADR-0182) moves servers to the next release of their distribution, Debian 12 to 13 for now: each server gets a Proxmox or local snapshot first (or none, only with `accept_limited_rollback`), then a signed `major_upgrade` command, which its agent runs only where the server allowed major upgrades from the web interface. A server is `upgrading` until it rebooted, its agent reports the new release and its checks are back to what they were. `/major-upgrades` shows the checks of each server beforehand."
+      "description": "Package or agent updates sent to many servers of one customer, in batches (`waves`), inside maintenance windows, stopping when a batch fails more than its failure threshold. Targets are frozen when the campaign is made; nothing is sent before it is started. A campaign is edited at any time: fully before its first batch, only its name, windows and failure threshold while a run is under way, and fully once finished, for its next run. A finished campaign runs again, all its servers or only those that failed, and keeps each past run under `/campaigns/{id}/runs`. It is deleted as a draft or once finished. Every server gets a signed command of its own, `apply_updates` (or `self_update` for an agent update campaign, or `software` for a software campaign), queued behind any other command of that server and checked by its agent, which runs package updates only when its administrator allowed them. On Windows servers an update approves Windows Update classifications (`classifications`) and holds updates (`hold`) and apps (`third_party[].hold`). A software campaign (`software`) installs or removes software of the catalogue (`/software`): each server gets the packages of its own manager (winget on Windows, apt on Debian and Ubuntu, dnf on RHEL and its derivatives), where its administrator allowed it (`monitorflow-agent software on`); the others are skipped with why. Packages that install from a mirror of the central server get it added to the servers' sources first and removed after (`sources` in `add` mode, pinned to the mirror's newest published snapshot when the campaign is saved). A `recurring` campaign runs again by itself at the first window that opens after each completed run, as \"run again\" does; a failed or stopped run ends the recurrence. With `retry_offline`, servers its commands never reached (offline for the whole window) are set aside, status `set_aside`, rather than counted as failed, tried again at each window that opens until one more window did not reach them either, and given up then as `expired` without failing the campaign (ADR-0200). Campaign commands are made by an administrator, not the AI: the risk rules and the approval queue do not apply to them. Reading needs a role on the customer as a whole (everything or the customer); creating and acting need an administrator role on it. Needs the key area \"updates\".\n\nA major upgrade campaign (`major_upgrade`, ADR-0182) moves servers to the next release of their distribution, Debian 12 to 13 for now: each server gets a Proxmox or local snapshot first (or none, only with `accept_limited_rollback`), then a signed `major_upgrade` command, which its agent runs only where the server allowed major upgrades from the web interface. A server is `upgrading` until it rebooted, its agent reports the new release and its checks are back to what they were. `/major-upgrades` shows the checks of each server beforehand."
     },
     {
       "name": "software",

@@ -127,8 +127,8 @@ db_tests! {
             keys(&created),
             [
                 "agent_version", "command_ttl_s", "created_at", "created_by", "current_wave", "customer_id",
-                "customer_name", "error", "failure_threshold", "finished_at", "id", "major_upgrade", "name", "previous_runs",
-                "progress", "recurring", "server_ids", "site_id", "software", "sources", "spec", "started_at", "state",
+                "customer_name", "error", "failure_threshold", "finished_at", "first_batch_at", "id", "major_upgrade", "name", "next_window",
+                "previous_runs", "progress", "recurring", "retry_offline", "server_ids", "site_id", "software", "sources", "spec", "started_at", "state",
                 "wave_count", "wave_specs", "waves", "windows"
             ]
         );
@@ -146,8 +146,16 @@ db_tests! {
         assert_eq!(created["current_wave"], Value::Null);
         assert_eq!(
             created["progress"],
-            json!({"total": 2, "pending": 2, "in_progress": 0, "succeeded": 0, "failed": 0, "cancelled": 0})
+            json!({"total": 2, "pending": 2, "in_progress": 0, "succeeded": 0, "failed": 0, "cancelled": 0, "expired": 0, "set_aside": 0})
         );
+        // Off unless asked (ADR-0200).
+        assert_eq!(created["retry_offline"], false);
+        assert_eq!(created["first_batch_at"], Value::Null);
+        // Its weekend window: open now, or the next to open.
+        let next = &created["next_window"];
+        let (starts, ends): (Timestamp, Timestamp) =
+            (next["starts_at"].as_str().unwrap().parse().unwrap(), next["ends_at"].as_str().unwrap().parse().unwrap());
+        assert!(ends > Timestamp::now() && starts < ends, "{next}");
         let wave = &created["waves"][0];
         assert_eq!(keys(wave), ["finished_at", "index", "progress", "servers", "started_at", "state"]);
         assert_eq!((wave["index"].clone(), wave["state"].clone()), (json!(0), json!("pending")));
@@ -181,6 +189,9 @@ db_tests! {
         assert!(detail["waves"][0]["servers"][0]["command_id"].is_string());
         assert_eq!(detail["progress"]["in_progress"], 1);
         assert_eq!(detail["progress"]["pending"], 1);
+        // The start was asked before the first batch was queued.
+        assert_eq!(detail["first_batch_at"], detail["waves"][0]["started_at"]);
+        assert!(detail["first_batch_at"].as_str() >= detail["started_at"].as_str());
 
         let (status, list) = h.send("GET", "/api/campaigns?state=running", &admin, None).await;
         assert_eq!(status, StatusCode::OK);
@@ -190,6 +201,58 @@ db_tests! {
         assert_eq!(list["next_cursor"], Value::Null);
         let (_, list) = h.send("GET", "/api/campaigns?state=draft", &admin, None).await;
         assert_eq!(list["campaigns"], json!([]));
+
+        // During a run, setting offline servers aside changes, as the threshold does.
+        let mut edit = h.body();
+        edit["retry_offline"] = json!(true);
+        edit["server_ids"] = created["server_ids"].clone();
+        edit["waves"] = created["wave_specs"].clone();
+        let (status, edited) = h.send("PUT", &format!("/api/campaigns/{id}"), &admin, Some(edit)).await;
+        assert_eq!(status, StatusCode::OK, "{edited}");
+        assert_eq!(edited["retry_offline"], true);
+
+        // A command that expired before it started counts as failed, and as expired.
+        sqlx::query("UPDATE commands SET state = 'expired', finished_at = now() WHERE campaign_id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (_, detail) = h.send("GET", &format!("/api/campaigns/{id}"), &admin, None).await;
+        assert_eq!((detail["progress"]["failed"].as_i64(), detail["progress"]["expired"].as_i64()), (Some(1), Some(1)));
+        assert_eq!(detail["waves"][0]["progress"]["expired"], 1);
+        assert_eq!(detail["waves"][0]["servers"][0]["status"], "expired");
+        let (_, list) = h.send("GET", "/api/campaigns", &admin, None).await;
+        assert_eq!(list["campaigns"][0]["progress"]["expired"], 1);
+        assert_eq!(list["campaigns"][0]["first_batch_at"], detail["first_batch_at"]);
+    }
+
+    #[sqlx::test]
+    async fn windows_not_saved_yet_say_when_they_open(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let viewer = h.login("viewer", Role::Viewer, GrantScope::Customer(h.customer)).await;
+        let path = "/api/campaigns/next-window";
+        let once = json!({"kind": "once", "starts_at": "2099-01-02T03:00:00Z", "ends_at": "2099-01-02T05:00:00Z"});
+        let (status, answer) = h.send("POST", path, &viewer, Some(json!({"windows": [once]}))).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer, json!({"next_window": {"starts_at": "2099-01-02T03:00:00Z", "ends_at": "2099-01-02T05:00:00Z"}}));
+        let (_, answer) = h.send("POST", path, &viewer, Some(json!({"windows": []}))).await;
+        assert_eq!(answer, json!({"next_window": null}));
+        let daily = json!({"kind": "weekly", "weekdays": [1, 2, 3, 4, 5, 6, 7], "start": "04:00", "end": "05:00", "timezone": "UTC"});
+        let (_, answer) = h.send("POST", path, &viewer, Some(json!({"windows": [daily]}))).await;
+        // Today's or tomorrow's, at 04:00 UTC.
+        let starts = answer["next_window"]["starts_at"].as_str().unwrap();
+        assert!(starts.ends_with("T04:00:00Z"), "{answer}");
+        // Checked as a campaign's windows are.
+        for bad in [
+            json!({"windows": [{"kind": "weekly", "weekdays": [], "start": "04:00", "end": "05:00", "timezone": "UTC"}]}),
+            json!({"windows": [{"kind": "weekly", "weekdays": [1], "start": "04:00", "end": "05:00", "timezone": "Mars/Base"}]}),
+            json!({"windows": [], "extra": true}),
+        ] {
+            let (status, answer) = h.send("POST", path, &viewer, Some(bad.clone())).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad} {answer}");
+        }
+        let site = h.login("site", Role::Viewer, GrantScope::Site(h.site)).await;
+        assert_eq!(h.send("POST", path, &site, Some(json!({"windows": []}))).await.0, StatusCode::FORBIDDEN);
     }
 
     #[sqlx::test]

@@ -3,7 +3,7 @@
 // state machine for the action buttons; and display strings.
 
 import { compareVersions } from "./agentVersion";
-import { browserTimeZone, localToIso, toLocalInput } from "./clock";
+import { browserTimeZone, formatHourMinute, localToIso, toLocalInput } from "./clock";
 import type { Tone } from "@/components/ui/tone";
 import { type PlainKey, t } from "@/i18n";
 import { activeLocale } from "@/i18n/locale";
@@ -20,6 +20,7 @@ import type {
   CampaignWindow,
   FailureThreshold,
   MajorUpgradeSpec,
+  NextWindow,
   Server,
   SoftwareAction,
   SoftwareManager,
@@ -234,6 +235,8 @@ export interface CampaignDraft {
   pin?: SourcesPin;
   /** Run again by itself at each window (ADR-0188). */
   recurring: boolean;
+  /** Set aside the servers never reached rather than fail them (ADR-0200). */
+  retryOffline: boolean;
 }
 
 export function newWindow(kind: WindowDraft["kind"] = "weekly"): WindowDraft {
@@ -313,6 +316,8 @@ export function emptyDraft(customerId = ""): CampaignDraft {
     thresholdUnit: "count",
     windows: [],
     recurring: false,
+    // An offline server should not fail a new campaign (ADR-0200).
+    retryOffline: true,
   };
 }
 
@@ -339,8 +344,9 @@ export function toRequest(draft: CampaignDraft): CampaignRequest {
     command_ttl_s: draft.ttl,
     failure_threshold: { value: Number(draft.thresholdValue), unit: draft.thresholdUnit },
     windows,
-    // A major upgrade runs once (ADR-0188).
+    // A major upgrade runs once (ADR-0188), and sets no server aside (ADR-0200).
     ...(draft.recurring && draft.update !== "major" && { recurring: true }),
+    ...(draft.retryOffline && draft.update !== "major" && { retry_offline: true }),
   };
   if (draft.update === "software") {
     // A software campaign takes no packages, apps, approvals nor snapshots (ADR-0188).
@@ -417,6 +423,43 @@ export function failedServers(campaign: Pick<Campaign, "progress">): number {
 }
 
 /**
+ * Whether `campaign` waits for someone: it failed, it completed with servers that
+ * "Run again" on the failed ones would take, or it stopped running again at each
+ * window (its error says why). A stopped campaign was ended on purpose.
+ */
+export function needsAttention(campaign: Pick<Campaign, "state" | "progress" | "error">): boolean {
+  if (campaign.state === "failed") return true;
+  return campaign.state === "completed" && (failedServers(campaign) > 0 || campaign.error !== null);
+}
+
+/** The filters of the campaign list, beside "All". */
+export const CAMPAIGN_GROUPS = ["attention", "active", "scheduled", "draft", "finished"] as const;
+export type CampaignGroup = (typeof CAMPAIGN_GROUPS)[number];
+
+export function inGroup(campaign: Pick<Campaign, "state" | "progress" | "error">, group: CampaignGroup): boolean {
+  switch (group) {
+    case "attention":
+      return needsAttention(campaign);
+    case "active":
+      return campaign.state === "running" || campaign.state === "paused";
+    case "scheduled":
+      return campaign.state === "scheduled";
+    case "draft":
+      return campaign.state === "draft";
+    case "finished":
+      return isFinal(campaign.state);
+  }
+}
+
+/** A campaign's state as a word and tint: "Finished" rather than "Succeeded" when servers are left to run again. */
+export function stateLabel(campaign: Pick<Campaign, "state" | "progress">): { word: string; tone: Tone } {
+  if (campaign.state === "completed" && failedServers(campaign) > 0) {
+    return { word: t("campaigns.state.finished"), tone: "warn" };
+  }
+  return { word: campaignStateWord(campaign.state), tone: CAMPAIGN_STATES[campaign.state] };
+}
+
+/**
  * The request `campaign` holds, field for field, so that a run under way can be edited without
  * the API seeing a change of what it holds fixed. `draft` gives the servers of a campaign made
  * before its request was kept, which the API does not compare.
@@ -445,6 +488,7 @@ export function requestFromCampaign(campaign: CampaignDetail, draft: CampaignDra
     ...(spec.hold?.length && { hold: spec.hold }),
     ...(campaign.software && { software: softwareSelection(campaign.software) }),
     ...(campaign.recurring && { recurring: true }),
+    ...(campaign.retry_offline && { retry_offline: true }),
   };
 }
 
@@ -523,6 +567,7 @@ export function draftFromCampaign(campaign: CampaignDetail): CampaignDraft {
     windows: campaign.windows.map(windowDraft),
     ...(campaign.sources && { pin: campaign.sources }),
     recurring: campaign.recurring ?? false,
+    retryOffline: campaign.retry_offline ?? false,
   };
 }
 
@@ -877,6 +922,17 @@ export function describeWindow(window: CampaignWindow): string {
   return `${recurrenceText(window)} ${window.start}–${window.end} (${window.timezone})`;
 }
 
+/**
+ * When a window opens, as the summary and cards say it: "Open now, until 05:00" while
+ * it is, else "Tue, Dec 17, 04:00" (ADR-0199).
+ */
+export function nextWindowText(window: NextWindow, now: Date = new Date()): string {
+  const start = new Date(window.starts_at);
+  const end = new Date(window.ends_at);
+  if (start <= now) return t("campaigns.window.openUntil", { time: formatHourMinute(end) });
+  return start.toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
 /** Tints of campaign states; their words come from `campaignStateWord`. */
 export const CAMPAIGN_STATES: Record<CampaignState, Tone> = {
   draft: "neutral",
@@ -903,6 +959,7 @@ export const SERVER_STATUSES: Record<CampaignServerStatus, Tone> = {
   cancelled: "neutral",
   skipped: "bad",
   upgrading: "info",
+  set_aside: "warn",
 };
 
 /** What a server of a major upgrade is doing, from its agent's phase and its Proxmox snapshot (ADR-0182). */

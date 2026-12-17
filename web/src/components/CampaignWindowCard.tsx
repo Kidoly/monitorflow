@@ -15,6 +15,7 @@ import {
   weekdayName,
 } from "@/lib/campaigns";
 
+import admin from "./AdminPages.module.css";
 import own from "./Campaigns.module.css";
 import { Button, fieldClass } from "./ui/Button";
 
@@ -61,7 +62,7 @@ export function CampaignWindowCard({
             ))}
           </select>
         </label>
-        <Button size="small" onClick={onRemove} aria-label={t("campaigns.form.removeWindow", { number })}>
+        <Button variant="ghost" size="small" onClick={onRemove} aria-label={t("campaigns.form.removeWindow", { number })}>
           {t("campaigns.form.remove")}
         </Button>
       </div>
@@ -78,9 +79,9 @@ export function CampaignWindowCard({
       )}
 
       {monthly && (
-        <div className={own.row}>
+        <div className={admin.formGrid}>
           {window.kind === "yearly" && (
-            <label className={own.fld}>
+            <label className={admin.field}>
               {t("campaigns.form.month")}
               <select
                 className={fieldClass}
@@ -95,7 +96,7 @@ export function CampaignWindowCard({
               </select>
             </label>
           )}
-          <label className={own.fld}>
+          <label className={admin.field}>
             {t("campaigns.form.monthMode")}
             <select
               className={fieldClass}
@@ -107,10 +108,10 @@ export function CampaignWindowCard({
             </select>
           </label>
           {window.monthMode === "day" ? (
-            <label className={own.fld}>
+            <label className={admin.field}>
               {t("campaigns.form.monthDay")}
               <input
-                className={`${fieldClass} ${own.short}`}
+                className={fieldClass}
                 type="number"
                 min={1}
                 max={31}
@@ -120,7 +121,7 @@ export function CampaignWindowCard({
             </label>
           ) : (
             <>
-              <label className={own.fld}>
+              <label className={admin.field}>
                 {t("campaigns.form.week")}
                 <select
                   className={fieldClass}
@@ -134,7 +135,7 @@ export function CampaignWindowCard({
                   ))}
                 </select>
               </label>
-              <label className={own.fld}>
+              <label className={admin.field}>
                 {t("campaigns.form.weekday")}
                 <select
                   className={fieldClass}
@@ -167,8 +168,8 @@ export function CampaignWindowCard({
       )}
 
       {window.kind === "once" ? (
-        <div className={own.row}>
-          <label className={own.fld}>
+        <div className={admin.formGrid}>
+          <label className={admin.field}>
             {t("campaigns.form.starts")}
             <input
               className={fieldClass}
@@ -177,7 +178,7 @@ export function CampaignWindowCard({
               onChange={(e) => set({ startsAt: e.target.value })}
             />
           </label>
-          <label className={own.fld}>
+          <label className={admin.field}>
             {t("campaigns.form.ends")}
             <input
               className={fieldClass}
@@ -189,16 +190,16 @@ export function CampaignWindowCard({
         </div>
       ) : (
         <>
-          <div className={own.row}>
-            <label className={own.fld}>
+          <div className={admin.formGrid}>
+            <label className={admin.field}>
               {t("campaigns.form.from")}
               <input className={fieldClass} type="time" value={window.start} onChange={(e) => set({ start: e.target.value })} />
             </label>
-            <label className={own.fld}>
+            <label className={admin.field}>
               {t("campaigns.form.to")}
               <input className={fieldClass} type="time" value={window.end} onChange={(e) => set({ end: e.target.value })} />
             </label>
-            <label className={own.fld}>
+            <label className={admin.field}>
               {t("campaigns.form.timezone")}
               <input className={fieldClass} value={window.timezone} onChange={(e) => set({ timezone: e.target.value })} />
             </label>

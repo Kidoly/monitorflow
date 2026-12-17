@@ -17,18 +17,21 @@ export type RowMenuItem =
  * Space or ↓, focuses the first item, moves with ↑ ↓ Home End, and closes on
  * Escape (focus back on the button), Tab, a choice or a click elsewhere.
  * `label` names the row: "Actions for Disk used /var". With `trigger`, the
- * button is a small labelled one ("Silence ▾") instead of `⋯`.
+ * button is a small labelled one ("Silence ▾") instead of `⋯`; `size="default"`
+ * makes it as tall as a page header's buttons ("More ▾").
  */
 export function RowMenu({
   label,
   items,
   trigger,
   disabled,
+  size = "small",
 }: {
   label: string;
   items: RowMenuItem[];
   trigger?: ReactNode;
   disabled?: boolean;
+  size?: "small" | "default";
 }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<CSSProperties>();
@@ -93,7 +96,7 @@ export function RowMenu({
       <button
         ref={buttonRef}
         type="button"
-        className={trigger ? buttonClass({ size: "small" }) : styles.button}
+        className={trigger ? buttonClass({ size }) : styles.button}
         aria-label={label}
         disabled={disabled}
         aria-haspopup="menu"
