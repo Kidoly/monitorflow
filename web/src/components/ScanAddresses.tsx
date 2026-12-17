@@ -14,11 +14,10 @@ import {
   within,
 } from "@/lib/addresses";
 import { type NetworkScanPreview, type NetworkScanPreviewRequest, type SiteNetwork, api } from "@/lib/api";
-import { Button } from "@/components/ui/Button";
-import { Banner } from "@/components/ui/PageState";
+import { cx } from "@/components/ui/cx";
 import { formatDuration } from "@/components/ui/time";
 
-import styles from "./NetworkScanForm.module.css";
+import o from "./Onboarding.module.css";
 
 /** A count of addresses for the reader: "16,777,216", "16 777 216". */
 export const countWords = (count: bigint): string => new Intl.NumberFormat(activeLocale()).format(count);
@@ -125,13 +124,13 @@ function networkWords(network: SiteNetwork): string {
   return others > 0 ? t("discovery.networks.ofMany", { name, count: others }) : t("discovery.networks.of", { name });
 }
 
-/** A network to pick: its block, then whose it is. */
+/** A network to pick, as a pill: its block, then whose it is. */
 function NetworkChoice({ network, onPick }: { network: SiteNetwork; onPick: (network: string) => void }) {
   return (
-    <Button size="small" onClick={() => onPick(network.network)}>
-      <span className={styles.mono}>{network.network}</span>{" "}
-      <span className={styles.whose}>{networkWords(network)}</span>
-    </Button>
+    <button type="button" className={o.pill} onClick={() => onPick(network.network)}>
+      <span className={o.mono}>{network.network}</span>{" "}
+      <span className={o.pillNote}>{networkWords(network)}</span>
+    </button>
   );
 }
 
@@ -145,8 +144,8 @@ export function NetworkSuggestions({
 }) {
   if (networks.length === 0) return null;
   return (
-    <div className={styles.choices}>
-      <span className={styles.whose}>{t("discovery.networks.suggest")}</span>
+    <div className={o.pills}>
+      <span className={o.muted}>{t("discovery.networks.suggest")}</span>
       {networks.slice(0, 3).map((network) => (
         <NetworkChoice key={network.network} network={network} onPick={onPick} />
       ))}
@@ -178,16 +177,14 @@ export function TooManyAddresses({
   if (!check.tooMany || check.count === null) return null;
   if (split && check.plan) {
     return (
-      <Banner tone="info" role="status">
-        <div className={styles.problem}>
-          <span>{t("discovery.range.splitNote", { count: check.plan.length, max: MAX_ADDRESSES })}</span>
-          <div className={styles.choices}>
-            <Button size="small" onClick={() => onSplit(false)}>
-              {t("discovery.range.keepOne")}
-            </Button>
-          </div>
+      <div className={cx(o.problem, o.problemInfo)} role="status">
+        <span>{t("discovery.range.splitNote", { count: check.plan.length, max: MAX_ADDRESSES })}</span>
+        <div className={o.pills}>
+          <button type="button" className={o.pill} onClick={() => onSplit(false)}>
+            {t("discovery.range.keepOne")}
+          </button>
         </div>
-      </Banner>
+      </div>
     );
   }
   const large = entries.find((entry) => firstPart(entry) !== null);
@@ -197,36 +194,34 @@ export function TooManyAddresses({
   const part = large && (around && within(around, large) ? around : inside[0] ? null : firstPart(large));
   const count = countWords(check.count);
   return (
-    <Banner tone="bad">
-      <div className={styles.problem}>
-        <span>
-          <strong>
-            {entries.length === 1
-              ? t("discovery.range.holds", { entry: entries[0]!, count })
-              : t("discovery.range.together", { count })}
-          </strong>{" "}
-          {t("discovery.range.max", { max: MAX_ADDRESSES })}
-        </span>
-        {(part || inside.length > 0 || check.plan) && (
-          <div className={styles.choices}>
-            <span>{t("discovery.range.instead")}</span>
-            {large &&
-              inside.map((network) => (
-                <NetworkChoice key={network.network} network={network} onPick={(by) => onReplace(large, by)} />
-              ))}
-            {large && part && (
-              <Button size="small" className={styles.mono} onClick={() => onReplace(large, part)}>
-                {part}
-              </Button>
-            )}
-            {check.plan && (
-              <Button size="small" onClick={() => onSplit(true)}>
-                {t("discovery.range.split", { count: check.plan.length })}
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-    </Banner>
+    <div className={o.problem} role="alert">
+      <span>
+        <strong>
+          {entries.length === 1
+            ? t("discovery.range.holds", { entry: entries[0]!, count })
+            : t("discovery.range.together", { count })}
+        </strong>{" "}
+        {t("discovery.range.max", { max: MAX_ADDRESSES })}
+      </span>
+      {(part || inside.length > 0 || check.plan) && (
+        <div className={o.pills}>
+          <span>{t("discovery.range.instead")}</span>
+          {large &&
+            inside.map((network) => (
+              <NetworkChoice key={network.network} network={network} onPick={(by) => onReplace(large, by)} />
+            ))}
+          {large && part && (
+            <button type="button" className={cx(o.pill, o.mono)} onClick={() => onReplace(large, part)}>
+              {part}
+            </button>
+          )}
+          {check.plan && (
+            <button type="button" className={o.pill} onClick={() => onSplit(true)}>
+              {t("discovery.range.split", { count: check.plan.length })}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 
@@ -19,17 +20,16 @@ import { DEFAULT_PORTS, splitTargets, validTarget } from "@/lib/discovery";
 import { modifiesSite, multiCustomer, multiSite, useMe } from "@/lib/me";
 import { DISCOVERY_PATH, discoveryHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
-import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
+import { cx } from "@/components/ui/cx";
 import { Page } from "@/components/ui/Page";
 import { LoadingBlock, NotFound, PageHeader } from "@/components/ui/PageState";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Switch } from "@/components/ui/Switch";
 
-import admin from "./AdminPages.module.css";
 import { ProbeSelect } from "./AddDevice";
 import { LoadState } from "./LoadState";
-import styles from "./NetworkScanForm.module.css";
+import o from "./Onboarding.module.css";
 import {
   NetworkSuggestions,
   TooManyAddresses,
@@ -66,9 +66,9 @@ const EVERY = ["", "hour", "day", "week"] as const;
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   const id = `scan-step-${n}`;
   return (
-    <section className={admin.panel} aria-labelledby={id}>
-      <h2 id={id} className={styles.stepTitle}>
-        <span className={styles.stepNumber} aria-hidden="true">
+    <section className={o.card} aria-labelledby={id}>
+      <h2 id={id} className={o.stepTitle}>
+        <span className={o.stepNumber} aria-hidden="true">
           {n}
         </span>
         {title}
@@ -77,6 +77,8 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
     </section>
   );
 }
+
+const input = cx(fieldClass, o.input);
 
 /**
  * A new scan, or the change of `scan`, in three steps (where to look, what
@@ -187,88 +189,105 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
     }
   }
 
+  const invalid = Boolean(bad || check?.problem || (check?.tooMany && !plan));
   return (
     <form
-      className={styles.layout}
+      className={o.formLayout}
       onSubmit={(e) => void submit(e)}
       aria-label={scan ? t("discovery.form.editTitle", { name: scan.name }) : t("discovery.form.newTitle")}
       noValidate
     >
-      <div className={styles.steps}>
+      <div className={o.formSteps}>
         <Step n={1} title={t("discovery.step.where")}>
-          <label className={admin.field}>
-            {t("discovery.form.name")}
+          <label className={o.field}>
+            <span className={o.label}>{t("discovery.form.name")}</span>
             <input
-              className={fieldClass}
+              className={input}
               value={name}
               placeholder={t("discovery.form.namePlaceholder")}
               onChange={(e) => setName(e.target.value)}
             />
           </label>
-          <label className={admin.field}>
-            {t("discovery.form.targets")}
+          <div className={o.field}>
+            <label htmlFor="scan-targets" className={o.label}>
+              {t("discovery.form.targets")}
+            </label>
             <textarea
-              className={`${fieldClass} ${styles.addresses}`}
+              id="scan-targets"
+              className={cx(input, o.textarea)}
               rows={Math.min(Math.max(targets.split("\n").length, 2), 16)}
               value={targets}
               placeholder={t("discovery.form.targetsPlaceholder")}
               spellCheck={false}
               onChange={(e) => setTargets(e.target.value)}
-              aria-invalid={bad ? true : undefined}
+              aria-invalid={invalid ? true : undefined}
+              aria-describedby="scan-targets-help"
             />
-            {bad || check?.problem ? (
-              <span role="alert" className={admin.formError}>
+            {(bad || check?.problem) && (
+              <span role="alert" className={o.error}>
                 {bad ? t("discovery.error.target", { entry: bad }) : check?.problem}
               </span>
-            ) : (
-              !check?.tooMany && <span className={admin.fieldNote}>{t("discovery.form.targetsHint")}</span>
             )}
-          </label>
-          {entries.length === 0 && <NetworkSuggestions networks={networks} onPick={setTargets} />}
-          {check && (
-            <TooManyAddresses
-              entries={entries}
-              check={check}
-              networks={networks}
-              split={split}
-              onSplit={setSplit}
-              onReplace={(entry, by) => {
-                setTargets(entries.map((e) => (e === entry ? by : e)).join("\n"));
-                setSplit(false);
-              }}
-            />
-          )}
-          <div className={admin.formGrid}>
-            {!scan && multiSite(me) && (
-              <label className={admin.field}>
-                {t("discovery.form.site")}
-                <select
-                  className={fieldClass}
-                  value={siteId}
-                  onChange={(e) => {
-                    setSiteId(e.target.value);
-                    setProbe("");
-                  }}
-                >
-                  {sites.map((site) => (
-                    <option key={site.id} value={site.id}>
-                      {placeLabel(site.customer_name, site.name, multiCustomer(me))}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            {entries.length === 0 && <NetworkSuggestions networks={networks} onPick={setTargets} />}
+            {check && (
+              <TooManyAddresses
+                entries={entries}
+                check={check}
+                networks={networks}
+                split={split}
+                onSplit={setSplit}
+                onReplace={(entry, by) => {
+                  setTargets(entries.map((e) => (e === entry ? by : e)).join("\n"));
+                  setSplit(false);
+                }}
+              />
             )}
-            {siteId && (
-              <ProbeSelect key={siteId} siteId={siteId} value={probe} onChange={setProbe} label={t("discovery.form.from")} />
-            )}
+            <p id="scan-targets-help" className={o.hint}>
+              {t("discovery.form.targetsHint")}
+            </p>
           </div>
+          {((!scan && multiSite(me)) || siteId) && (
+            <div className={o.grid}>
+              {!scan && multiSite(me) && (
+                <label className={o.field}>
+                  <span className={o.label}>{t("discovery.form.site")}</span>
+                  <select
+                    className={input}
+                    value={siteId}
+                    onChange={(e) => {
+                      setSiteId(e.target.value);
+                      setProbe("");
+                    }}
+                  >
+                    {sites.map((site) => (
+                      <option key={site.id} value={site.id}>
+                        {placeLabel(site.customer_name, site.name, multiCustomer(me))}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {siteId && (
+                <ProbeSelect
+                  key={siteId}
+                  siteId={siteId}
+                  value={probe}
+                  onChange={setProbe}
+                  label={t("discovery.form.from")}
+                  className={o.field}
+                  labelClassName={o.label}
+                  selectClassName={input}
+                />
+              )}
+            </div>
+          )}
         </Step>
         <Step n={2} title={t("discovery.step.what")}>
           <ScanPorts ports={ports} onChange={setPorts} draft={portDraft} onDraft={setPortDraft} />
-          <div className={styles.divider}>
+          <div className={o.options}>
             <Switch checked={snmp} onChange={setSnmp} label={t("discovery.form.snmp")} note={t("discovery.form.snmpHint")} />
             {snmp && (
-              <fieldset className={admin.panel} aria-label={t("discovery.form.snmp")}>
+              <fieldset className={o.options} aria-label={t("discovery.form.snmp")}>
                 <SnmpFields value={credentials} onChange={setCredentials} />
               </fieldset>
             )}
@@ -278,9 +297,12 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
           </div>
         </Step>
         <Step n={3} title={t("discovery.step.then")}>
-          <div className={admin.field}>
-            <span id="scan-every">{t("discovery.form.every")}</span>
+          <div className={o.field}>
+            <span id="scan-every" className={o.label}>
+              {t("discovery.form.every")}
+            </span>
             <SegmentedControl
+              className={o.pillGroup}
               labelledBy="scan-every"
               value={every}
               onChange={setEvery}
@@ -299,14 +321,14 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
           />
         </Step>
       </div>
-      <aside className={`${admin.panel} ${styles.summary}`} aria-labelledby="scan-summary">
-        <h2 id="scan-summary" className={styles.summaryTitle}>
+      <aside className={o.aside} aria-labelledby="scan-summary">
+        <h2 id="scan-summary" className={o.cardTitle}>
           {t("discovery.summary.title")}
         </h2>
-        <dl className={styles.facts}>
+        <dl className={o.facts}>
           <div>
             <dt>{t("discovery.summary.addresses")}</dt>
-            <dd className={bad || check?.problem || (check?.tooMany && !plan) ? styles.bad : undefined}>
+            <dd className={invalid ? o.bad : undefined}>
               {entries.length === 0
                 ? t("discovery.summary.noAddresses")
                 : !check || check.count === null
@@ -350,7 +372,7 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
             <dd>{t("discovery.summary.afterText")}</dd>
           </div>
         </dl>
-        <div className={styles.actions}>
+        <div className={o.asideActions}>
           <Button variant="k" type="submit" disabled={busy || reason !== null} aria-describedby={reason ? "scan-reason" : undefined}>
             {busy
               ? t("discovery.form.saving")
@@ -361,12 +383,12 @@ export function ScanForm({ scan, sites }: { scan?: NetworkScan; sites: Site[] })
                   : t("discovery.form.create")}
           </Button>
           {reason && (
-            <p id="scan-reason" className={styles.reason}>
+            <p id="scan-reason" className={o.reason}>
               {reason}
             </p>
           )}
           {error && (
-            <p className={admin.formError} role="alert">
+            <p className={o.error} role="alert">
               {error}
             </p>
           )}
@@ -384,17 +406,22 @@ export function NewNetworkScanPage() {
   const scope = useScope();
   const sites = useScannableSites();
   return (
-    <Page>
-      <Breadcrumb parents={[{ label: t("discovery.title"), href: scopedHref(DISCOVERY_PATH, scope) }]} />
-      <PageHeader detail title={t("discovery.form.newTitle")} sub={t("discovery.form.intro")} />
+    <div className={cx(o.column, o.wide)}>
+      <Link className={o.back} href={scopedHref(DISCOVERY_PATH, scope)}>
+        {t("discovery.back")}
+      </Link>
+      <div className={o.head}>
+        <PageHeader title={t("discovery.form.newTitle")} />
+        <p className={o.lead}>{t("discovery.form.intro")}</p>
+      </div>
       {!sites ? (
         <LoadingBlock />
       ) : sites.length === 0 ? (
-        <p className={admin.sectionNote}>{t("discovery.form.noSite")}</p>
+        <p className={o.note}>{t("discovery.form.noSite")}</p>
       ) : (
         <ScanForm sites={sites} />
       )}
-    </Page>
+    </div>
   );
 }
 
@@ -438,21 +465,20 @@ export function EditNetworkScanPage() {
   }
   const allowed = sites?.some((s) => s.id === scan.site_id);
   return (
-    <Page>
-      <Breadcrumb
-        parents={[
-          { label: t("discovery.title"), href: scopedHref(DISCOVERY_PATH, scope) },
-          { label: scan.name, href: scopedHref(discoveryHref(scan.id), scope) },
-        ]}
-      />
-      <PageHeader detail title={t("discovery.form.editTitle", { name: scan.name })} />
+    <div className={cx(o.column, o.wide)}>
+      <Link className={o.back} href={scopedHref(discoveryHref(scan.id), scope)}>
+        {t("discovery.backTo", { name: scan.name })}
+      </Link>
+      <div className={o.head}>
+        <PageHeader title={t("discovery.form.editTitle", { name: scan.name })} />
+      </div>
       {!sites ? (
         <LoadingBlock />
       ) : allowed ? (
         <ScanForm scan={scan} sites={sites} />
       ) : (
-        <p className={admin.sectionNote}>{t("discovery.form.noSite")}</p>
+        <p className={o.note}>{t("discovery.form.noSite")}</p>
       )}
-    </Page>
+    </div>
   );
 }
