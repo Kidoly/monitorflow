@@ -678,6 +678,13 @@
   padding: 0 16px 16px;
 }
 
+/* An option set apart, like not counting offline servers as failures. */
+.optionBox {
+  padding: 12px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-panel);
+}
+
 /* A part of a step under a line, like "Run again at each window". */
 .stepPart {
   padding-top: 16px;

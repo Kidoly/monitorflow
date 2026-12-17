@@ -292,8 +292,11 @@ export function CampaignForm({
           name: draft.name,
           windows: toRequest(draft).windows,
           failure_threshold: toRequest(draft).failure_threshold,
-          // Changes while a run is under way, like the windows (ADR-0188).
+          // Changes while a run is under way, like the windows (ADR-0188, ADR-0200).
           ...((draft.recurring || source.recurring) && { recurring: draft.recurring && !source.major_upgrade }),
+          ...((draft.retryOffline || source.retry_offline) && {
+            retry_offline: draft.retryOffline && !source.major_upgrade,
+          }),
         }
       : toRequest(draft);
   // Locked, the batches stay those frozen: check them against the servers they hold.
@@ -478,7 +481,6 @@ export function CampaignForm({
               {what === "os" && (
                 <div className={own.subchoice}>
                   <Switch
-                    rowClassName={own.inline}
                     checked={major}
                     onChange={(on) => set({ update: on ? "major" : "all", ...(on && { sources: "os" as const }) })}
                     label={t("campaigns.what.major")}
@@ -569,7 +571,6 @@ export function CampaignForm({
             {!major && (
               <div className={own.stepPart}>
                 <Switch
-                  rowClassName={own.inline}
                   checked={draft.recurring}
                   onChange={(recurring) => set({ recurring })}
                   label={t("campaigns.form.recurring")}
@@ -583,7 +584,6 @@ export function CampaignForm({
             <Locked locked={locked}>
               {!wholeSystem && (
                 <Switch
-                  rowClassName={own.inline}
                   checked={draft.allowReboot}
                   onChange={(allowReboot) => set({ allowReboot })}
                   label={t("campaigns.form.reboot")}
@@ -634,6 +634,16 @@ export function CampaignForm({
                 {t("campaigns.form.ttlNote")} {source && expiredText(source)}
               </p>
             </Locked>
+            {!major && (
+              <div className={own.optionBox}>
+                <Switch
+                  checked={draft.retryOffline}
+                  onChange={(retryOffline) => set({ retryOffline })}
+                  label={t("campaigns.form.offline")}
+                  note={t("campaigns.form.offlineNote")}
+                />
+              </div>
+            )}
           </Step>
         </div>
 
@@ -669,6 +679,7 @@ export function CampaignForm({
             <div>
               <dt>{t("campaigns.summary.stops")}</dt>
               <dd>{stopText(request)}</dd>
+              {request.retry_offline && <dd className={own.note}>{t("campaigns.summary.offline")}</dd>}
             </div>
           </dl>
           {submitted && errors.length > 0 && (
