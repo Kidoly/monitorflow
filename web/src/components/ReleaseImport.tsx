@@ -9,6 +9,7 @@ import { usePolledData } from "@/lib/usePolledData";
 
 import { externalHref } from "./externalHref";
 import styles from "./ServerUpdate.module.css";
+import sys from "./settings/System.module.css";
 import { Button, fieldClass } from "./ui/Button";
 import { cx } from "./ui/cx";
 import { Banner } from "./ui/PageState";
@@ -59,9 +60,9 @@ export function ReleaseImport({ source }: { source: string }) {
   const page = externalHref(releasesPage(source));
   const versions = held.data?.versions ?? [];
   return (
-    <section className={styles.box} aria-labelledby="import-title">
-      <div className={styles.boxHeader}>
-        <h2 id="import-title" className={styles.title}>
+    <section className={sys.card} aria-labelledby="import-title">
+      <div className={sys.head}>
+        <h2 id="import-title" className={sys.title}>
           {t("serverUpdate.import.title")}
         </h2>
       </div>

@@ -49,17 +49,37 @@ describe("LicensePage", () => {
   });
 
   it("says a single central server needs no license key", async () => {
+    const user = userEvent.setup();
     stubFetch({ "GET /api/license": { status: 200, body: none } });
     renderPage();
-    expect(await screen.findByText("Community edition")).toBeInTheDocument();
-    expect(screen.getByText(/Every feature, for any number of servers and users, free/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "About subscriptions" })).toHaveAttribute(
+    expect(await screen.findByRole("heading", { name: "Community edition" })).toBeInTheDocument();
+    expect(screen.getByText("Free · current")).toBeInTheDocument();
+    expect(screen.getByText("Unlimited servers and users")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Subscription" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Enterprise" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See subscriptions" })).toHaveAttribute(
       "href",
       "https://github.com/Kidoly/monitorflow#licence",
     );
-    // The form's own labels say where the key goes: no sentence repeats them.
-    expect(screen.queryByText(/goes here|Paste the text you received/)).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Install a license key" })).toBeInTheDocument();
+    // The form is a page of its own, opened by the header's button and closed by Cancel.
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Install a key" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Install a license key" })).toBeInTheDocument();
+    expect(screen.getByText("Drop the license file")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("heading", { name: "Community edition" })).toBeInTheDocument();
+  });
+
+  it("reads a chosen license file into the form", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/license": { status: 200, body: none } });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Install a key" }));
+    const file = new File(["-----BEGIN MONITORFLOW LICENSE-----"], "key.lic", { type: "text/plain" });
+    await user.upload(screen.getByLabelText("File"), file);
+    expect(await screen.findByDisplayValue("-----BEGIN MONITORFLOW LICENSE-----")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install" })).toBeEnabled();
   });
 
   it("installs a pasted license key", async () => {
@@ -72,9 +92,12 @@ describe("LicensePage", () => {
       "PUT /api/license": { status: 200, body: valid },
     });
     renderPage();
-    await user.type(await screen.findByRole("textbox", { name: /License key/ }), "-----BEGIN MONITORFLOW LICENSE-----");
+    await user.click(await screen.findByRole("button", { name: "Install a key" }));
+    await user.type(screen.getByRole("textbox", { name: /License key/ }), "-----BEGIN MONITORFLOW LICENSE-----");
     await user.click(screen.getByRole("button", { name: "Install" }));
     expect(await screen.findByText("Enterprise subscription, valid until 30 November 2027, for 3 central servers.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace the key" })).toBeInTheDocument();
     const put = fetch.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PUT");
     expect(JSON.parse(String((put?.[1] as RequestInit).body))).toEqual({ text: "-----BEGIN MONITORFLOW LICENSE-----" });
     expect(screen.getByText("Example Corp")).toBeInTheDocument();
@@ -99,13 +122,13 @@ describe("LicensePage", () => {
     stubFetch({ "GET /api/license": { status: 200, body: standard } });
     renderPage();
     expect(await screen.findByText("Standard subscription, valid until 30 November 2027.")).toBeInTheDocument();
-    expect(screen.getByText("Plan")).toBeInTheDocument();
-    expect(screen.getByText("Standard")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Standard" })).toBeInTheDocument();
+    expect(screen.getByText("Valid")).toBeInTheDocument();
     expect(screen.getByText("112 of 100 covered")).toBeInTheDocument();
     expect(screen.getByText(/MonitorFlow manages 112 servers and the subscription covers 100\. Everything keeps working/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "support@example.com" })).toHaveAttribute("href", "mailto:support@example.com");
-    expect(screen.getByRole("heading", { name: "What it includes" })).toBeInTheDocument();
-    expect(screen.getByText("Unlimited support tickets in business hours, with a faster response")).toBeInTheDocument();
+    const includes = screen.getByRole("list", { name: "What it includes" });
+    expect(includes).toHaveTextContent("Unlimited support tickets in business hours, with a faster response");
     // No central servers to speak of without Enterprise.
     expect(screen.queryByText(/central servers/i)).not.toBeInTheDocument();
   });
@@ -117,7 +140,8 @@ describe("LicensePage", () => {
       "PUT /api/license": { status: 400, body: { error: "This license expired on 2020-01-01" } },
     });
     renderPage();
-    await user.type(await screen.findByRole("textbox", { name: /License key/ }), "old");
+    await user.click(await screen.findByRole("button", { name: "Install a key" }));
+    await user.type(screen.getByRole("textbox", { name: /License key/ }), "old");
     await user.click(screen.getByRole("button", { name: "Install" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("This license expired on 2020-01-01.");
   });
@@ -135,7 +159,7 @@ describe("LicensePage", () => {
     await user.click(await screen.findByRole("button", { name: "Remove the license key…" }));
     expect(screen.getByText(/Monitoring goes on and central servers already added keep running/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove the license key" }));
-    expect(await screen.findByText("Community edition")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Community edition" })).toBeInTheDocument();
   });
 
   it("never says customer, whoever reads it (ADR-0104)", async () => {
@@ -179,5 +203,6 @@ describe("LicensePage", () => {
     renderPage();
     expect(await screen.findByText(/does not include the Enterprise edition/)).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Install a key" })).not.toBeInTheDocument();
   });
 });
