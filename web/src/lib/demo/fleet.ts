@@ -22,9 +22,9 @@ export function demoId(prefix: number, n: number): string {
   return `00000000-0000-4000-8${prefix.toString(16).padStart(3, "0")}-${n.toString(16).padStart(12, "0")}`;
 }
 
-export const AGENT_VERSION = "0.6.0";
-export const PREVIOUS_AGENT_VERSION = "0.5.2";
-export const SERVER_VERSION = "0.6.0";
+export const AGENT_VERSION = "0.15.0";
+export const PREVIOUS_AGENT_VERSION = "0.14.0";
+export const SERVER_VERSION = "0.15.0";
 
 export const CUSTOMER: Customer = { id: demoId(1, 1), name: "Demo Company", site_count: 2 };
 

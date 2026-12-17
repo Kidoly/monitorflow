@@ -402,7 +402,7 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/auto-update\/(agent|relay)\/versions\/peers$/, ([kind], q) => versionPeers(kind!, q)],
   // No server of the demo runs a release with a known next one (ADR-0182).
   [/^\/api\/major-upgrades$/, () => ({ servers: [] })],
-  [/^\/api\/agent-releases$/, () => ({ versions: [AGENT_VERSION, "0.5.2", "0.5.1"], latest: AGENT_VERSION })],
+  [/^\/api\/agent-releases$/, () => ({ versions: [AGENT_VERSION, PREVIOUS_AGENT_VERSION, "0.13.2"], latest: AGENT_VERSION })],
 
   // Alerting
   [/^\/api\/notifications\/channels$/, () => ({ channels: CHANNELS })],
@@ -487,11 +487,15 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/server-update$/, () => SERVER_UPDATE],
   [/^\/api\/server-update\/history$/, () => ({
     updates: [{
-      id: SERVER_UPDATE.update!.id, from: "0.5.2", to: SERVER_VERSION, requested_by: "alex", started_at: ago(10 * DAY + 10),
+      id: SERVER_UPDATE.update!.id, from: PREVIOUS_AGENT_VERSION, to: SERVER_VERSION, requested_by: "alex", started_at: ago(10 * DAY + 10),
       finished_at: ago(10 * DAY + 3), result: "succeeded", error: null, inferred: false,
     }],
   })],
-  [/^\/api\/license$/, () => ({ available: false })],
+  // A Community server: no license key, nothing added (ADR-0147).
+  [/^\/api\/license$/, () => ({
+    available: true, state: "none", license: null, problem: null, installed_at: null, installed_by: null, added: [],
+    managed_servers_in_use: SERVERS.length,
+  })],
   [/^\/api\/backups$/, () => BACKUPS],
   [/^\/api\/certificate-authority$/, () => CERTIFICATE_AUTHORITY],
 ];
@@ -743,17 +747,17 @@ const SERVER_UPDATE: ServerUpdateView = {
     running: { version: SERVER_VERSION, server_image: null, web_image: null, updater_image: null, database: "19.0" },
   },
   update: {
-    id: "00000000-0000-4000-801a-000000000001", from: "0.5.2", to: SERVER_VERSION, requested_by: "alex", state: "succeeded",
+    id: "00000000-0000-4000-801a-000000000001", from: PREVIOUS_AGENT_VERSION, to: SERVER_VERSION, requested_by: "alex", state: "succeeded",
     steps: [
       { at: ago(10 * DAY + 10), message: `release ${SERVER_VERSION} verified: server, web and updater images` },
       { at: ago(10 * DAY + 9), message: "images pulled" },
-      { at: ago(10 * DAY + 8), message: "database and server data saved to monitorflow-update-0.5.2.dump" },
+      { at: ago(10 * DAY + 8), message: `database and server data saved to monitorflow-update-${PREVIOUS_AGENT_VERSION}.dump` },
       { at: ago(10 * DAY + 7), message: "new images pinned; migrating the database" },
       { at: ago(10 * DAY + 6), message: "recreating server and web" },
       { at: ago(10 * DAY + 4), message: `server ${SERVER_VERSION} is healthy` },
       { at: ago(10 * DAY + 3), message: `agent release ${SERVER_VERSION} cached for agents` },
     ],
-    error: null, backup: "monitorflow-update-0.5.2.dump", migrated: true, started_at: ago(10 * DAY + 10), finished_at: ago(10 * DAY + 3),
+    error: null, backup: `monitorflow-update-${PREVIOUS_AGENT_VERSION}.dump`, migrated: true, started_at: ago(10 * DAY + 10), finished_at: ago(10 * DAY + 3),
   },
   milestones: [
     { kind: "verified", done_at: ago(10 * DAY + 10) },
