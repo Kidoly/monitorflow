@@ -1330,6 +1330,20 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 .unwrap();
             assert_eq!(count, 2, "only the fixtures");
         }
+        // Works out a window from the body alone (ADR-0199): it reads no
+        // campaign, server or site, so nothing of B's can show in it.
+        ("POST", "/api/campaigns/next-window") => {
+            let window = json!({ "kind": "weekly", "weekdays": [1, 2, 3, 4, 5, 6, 7],
+                "start": "04:00", "end": "05:00", "timezone": "UTC" });
+            let body = json!({ "windows": [window] });
+            let (status, answer) = ctx.call(method, path, Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert!(answer["next_window"]["starts_at"].is_string(), "{answer}");
+            assert!(
+                !Ctx::mentions(&answer, b.customer) && !Ctx::mentions(&answer, b.site),
+                "{answer}"
+            );
+        }
         ("GET", "/api/campaigns/{id}") => {
             let uri = format!("/api/campaigns/{}", b.campaign);
             assert_eq!(ctx.status(method, &uri, None).await, not_found);
