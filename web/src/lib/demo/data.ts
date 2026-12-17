@@ -348,16 +348,18 @@ function campaignServer(hostname: string, status: CampaignServerStatus, n: numbe
 
 const progress = (servers: CampaignServer[]) => ({
   total: servers.length,
-  pending: servers.filter((s) => s.status === "pending").length,
+  pending: servers.filter((s) => s.status === "pending" || s.status === "set_aside").length,
   in_progress: servers.filter((s) => ["queued", "sent", "running"].includes(s.status)).length,
   succeeded: servers.filter((s) => s.status === "succeeded").length,
   failed: servers.filter((s) => ["failed", "expired", "skipped"].includes(s.status)).length,
   cancelled: servers.filter((s) => s.status === "cancelled").length,
+  expired: servers.filter((s) => s.status === "expired").length,
+  set_aside: servers.filter((s) => s.status === "set_aside").length,
 });
 
 const WAVE_STATUS: CampaignServerStatus[][] = [
   ["succeeded", "succeeded", "succeeded"],
-  ["succeeded", "succeeded", "succeeded", "succeeded", "running", "running", "queued", "queued"],
+  ["succeeded", "succeeded", "succeeded", "succeeded", "running", "running", "queued", "set_aside"],
   WAVES[2]!.map(() => "pending"),
 ];
 
@@ -408,6 +410,8 @@ export const CAMPAIGNS: CampaignDetail[] = [
     name: "Security updates",
     site_id: DATACENTER.id,
     state: "running",
+    // vpn-01 was off for the last window: set aside, tried again at the next (ADR-0200).
+    retry_offline: true,
     spec: { packages: [], security_only: true, allow_reboot: false, include_os: true, third_party: [] },
     windows: [{ kind: "weekly", weekdays: [1, 2, 3, 4, 5, 6, 7], start: "00:00", end: "23:59", timezone: "Europe/Paris" }],
     wave_count: 3,
@@ -470,9 +474,9 @@ export const CAMPAIGNS: CampaignDetail[] = [
 ];
 
 export function campaignRow(detail: CampaignDetail): Campaign {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { waves: _waves, ...row } = detail;
-  return row;
+  const { waves, ...row } = detail;
+  const first = waves.map((w) => w.started_at).filter((at) => at !== null).sort()[0] ?? null;
+  return { ...row, first_batch_at: first };
 }
 
 // Commands, packages and logs of one server -------------------------------------
@@ -484,7 +488,7 @@ export function commandsOf(server: DemoServer): Command[] {
     out.push({
       id: inCampaign.command_id!, server_id: server.id, kind: "apply_updates",
       parameters: { packages: [], security_only: true, allow_reboot: false },
-      state: inCampaign.status === "pending" ? "queued" : (inCampaign.status as Command["state"]),
+      state: inCampaign.status === "pending" || inCampaign.status === "set_aside" ? "queued" : (inCampaign.status as Command["state"]),
       issued_at: ago(40), expires_at: later(3 * HOUR), sent_at: ago(39), started_at: inCampaign.status === "queued" ? null : ago(38),
       finished_at: inCampaign.finished_at, exit_code: inCampaign.exit_code, error: null, requested_by: "alex", campaign_id: CAMPAIGNS[0]!.id,
     });

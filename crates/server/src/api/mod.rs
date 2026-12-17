@@ -1786,6 +1786,10 @@ pub fn router(state: ApiState) -> Router {
             get(campaigns::list).post(campaigns::create),
         )
         .route(
+            "/api/campaigns/next-window",
+            post(campaigns::next_window_of),
+        )
+        .route(
             "/api/campaigns/{id}",
             get(campaigns::detail)
                 .put(campaigns::update)

@@ -114,6 +114,37 @@ describe("CampaignPage", () => {
     expect(within(progress).getByRole("list", { name: "History" })).toHaveTextContent(/Finished.*2 did not get the update/);
   });
 
+  it("says when the next window opens, while the campaign is to run", async () => {
+    stubFetch({
+      [`GET ${PATH}`]: {
+        status: 200,
+        body: detail({ next_window: { starts_at: "2099-01-03T21:00:00Z", ends_at: "2099-01-04T03:00:00Z" } }),
+      },
+    });
+    render(<CampaignPage id={CAMPAIGN_ID} me={customerAdmin} />);
+    const config = await screen.findByRole("region", { name: "Configuration" });
+    expect(config).toHaveTextContent(/WhenSat, Sun 22:00–04:00Europe\/ParisNext window: .*Jan 3/);
+  });
+
+  it("tells the servers set aside, offline for their window (ADR-0200)", async () => {
+    const waves = detail().waves;
+    waves[0]!.servers[0] = { ...waves[0]!.servers[0]!, status: "set_aside", command_id: null };
+    stubFetch({
+      [`GET ${PATH}`]: {
+        status: 200,
+        body: detail({ waves, retry_offline: true, progress: { ...detail().progress, set_aside: 1 } }),
+      },
+    });
+    render(<CampaignPage id={CAMPAIGN_ID} me={customerAdmin} />);
+    const progress = await screen.findByRole("region", { name: "Progress" });
+    expect(progress).toHaveTextContent("1 set aside, tried at the next window");
+    expect(screen.getByRole("region", { name: "Configuration" })).toHaveTextContent("Offline servers set aside");
+    const row = within(screen.getByRole("region", { name: "Batch 1" })).getByRole("link", { name: "web-1" }).closest("tr")!;
+    expect(row).toHaveTextContent("Set aside");
+    // Being taken up again by itself, not a server to run again.
+    expect(screen.queryByText(/to run again/)).not.toBeInTheDocument();
+  });
+
   it("says a scheduled campaign's start was only requested", async () => {
     stubFetch({
       [`GET ${PATH}`]: {
