@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { type ComponentProps, type CSSProperties, type ReactNode, useId } from "react";
+import { type ComponentProps, type CSSProperties, type ReactNode, cloneElement, isValidElement, useId } from "react";
 
 import { cx } from "./cx";
 import styles from "./Form.module.css";
@@ -56,26 +56,40 @@ interface FieldProps {
 
 /**
  * A label above its control (`.f`): 13 px medium in the secondary text,
- * 6 px above the 40 px field, a grey hint or a red error under it. A
- * `<label>`, so a click on the words reaches the control; give a group
- * (a `SegmentedControl`, radios) a `FieldGroup` instead.
+ * 6 px above the 40 px field, a grey hint or a red error under it. The
+ * label wraps the words and the control, so a click on the words reaches
+ * it; the hint or error sits outside it and describes the control
+ * (`aria-describedby`) when `children` is one element. Give a group (a
+ * `SegmentedControl`, radios) a `FieldGroup` instead.
  */
 export function Field({ label, hint, error, optional, children, className }: FieldProps) {
+  const noteId = useId();
+  const hasNote = error !== undefined || hint !== undefined;
+  const control =
+    hasNote && isValidElement<{ "aria-describedby"?: string }>(children)
+      ? cloneElement(children, { "aria-describedby": cx(children.props["aria-describedby"], noteId) })
+      : children;
   return (
-    <label className={cx(styles.field, className)}>
-      <span className={styles.label}>
-        {label}
-        {optional !== undefined && <span className={styles.optional}> {optional}</span>}
-      </span>
-      {children}
+    <div className={cx(styles.field, className)}>
+      <label className={styles.labelled}>
+        <span className={styles.label}>
+          {label}
+          {optional !== undefined && <span className={styles.optional}> {optional}</span>}
+        </span>
+        {control}
+      </label>
       {error !== undefined ? (
-        <span className={styles.error} role="alert">
+        <span id={noteId} className={styles.error} role="alert">
           {error}
         </span>
       ) : (
-        hint !== undefined && <span className={styles.hint}>{hint}</span>
+        hint !== undefined && (
+          <span id={noteId} className={styles.hint}>
+            {hint}
+          </span>
+        )
       )}
-    </label>
+    </div>
   );
 }
 

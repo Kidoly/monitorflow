@@ -28,14 +28,14 @@
   font-weight: 500;
   color: var(--muted);
   font-size: 12px;
-  padding: 0 16px;
+  padding: 0 14px;
   height: var(--thead-h);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 
 .table td {
-  padding: 11px 16px;
+  padding: 11px 14px;
   height: var(--row-h);
   border-bottom: 1px solid var(--border-soft);
   white-space: nowrap;
@@ -45,6 +45,17 @@
 .dense td {
   padding-block: 8px;
   height: 40px;
+}
+
+/* The outer cells line up with a card's 16 px edge; inner ones keep 14 px so wide tables fit. */
+.table th:first-child,
+.table td:first-child {
+  padding-left: 16px;
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: 16px;
 }
 
 /* A group's line ("Needs a look · 1"): small capitals on the sunken tone. */

@@ -76,8 +76,16 @@
   color: var(--bad);
 }
 
+/* The words and the control of a `Field`. */
+.labelled {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
 /* Controls fill their field; a 20-character text box would spill over its neighbour. */
-.field > :is(input, select, textarea) {
+:is(.field, .labelled) > :is(input, select, textarea) {
   width: 100%;
   min-width: 0;
 }
