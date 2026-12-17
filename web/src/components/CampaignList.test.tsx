@@ -15,6 +15,14 @@ vi.mock("next/navigation", () => import("@/test/navigation"));
 const LIST = "GET /api/campaigns?limit=500";
 const SITES = { "GET /api/sites": { status: 200, body: { sites: [{ id: "site-1", name: "paris-dc1" }] } } };
 
+const TONIGHT = campaign({
+  id: "c-6",
+  name: "Tonight",
+  state: "scheduled",
+  current_wave: null,
+  next_window: { starts_at: "2099-01-03T21:00:00Z", ends_at: "2099-01-04T03:00:00Z" },
+});
+
 function routes(campaigns = [campaign(), campaign({ id: "c-2", name: "Draft", state: "draft", current_wave: null })], more = false) {
   return {
     ...SITES,
@@ -53,6 +61,19 @@ describe("CampaignListPage", () => {
     expect(screen.getByRole("link", { name: "Schedule a campaign" })).toBeInTheDocument();
   });
 
+  it("says when a scheduled campaign's next window opens", async () => {
+    stubFetch(routes([TONIGHT]));
+    render(
+      <As user={customerAdmin}>
+        <CampaignListPage />
+      </As>,
+    );
+    const list = await screen.findByRole("list", { name: "Campaigns" });
+    expect(within(list).getByRole("link", { name: "Tonight" }).closest("li")).toHaveTextContent(/Next window.*Jan 3/);
+    // One is scheduled: no hint to plan one.
+    expect(screen.queryByText("No campaign scheduled")).not.toBeInTheDocument();
+  });
+
   it("speaks French when that is the language", async () => {
     setActiveLocale("fr");
     stubFetch(routes());
@@ -80,8 +101,9 @@ describe("CampaignListPage", () => {
       current_wave: 0,
       wave_count: 1,
       site_id: "site-1",
-      progress: { total: 16, pending: 0, in_progress: 0, succeeded: 14, failed: 2, cancelled: 0 },
-      finished_at: "2026-11-17T04:00:00Z",
+      progress: { total: 16, pending: 0, in_progress: 0, succeeded: 14, failed: 2, cancelled: 0, expired: 2 },
+      first_batch_at: new Date(2026, 10, 17, 4, 0).toISOString(),
+      finished_at: new Date(2026, 10, 17, 5, 0).toISOString(),
     });
     const stopped = campaign({
       id: "c-5",
@@ -96,7 +118,8 @@ describe("CampaignListPage", () => {
       </As>,
     );
     const banner = await screen.findByRole("region", { name: "1 campaign to look at" });
-    expect(banner).toHaveTextContent("November updates: 2 servers to run again");
+    // Every server left did not get the command: the banner says so.
+    expect(banner).toHaveTextContent("November updates: 2 servers did not get the update");
     expect(within(banner).getByRole("link", { name: "View and run again" })).toHaveAttribute(
       "href",
       expect.stringContaining("id=c-4"),
@@ -106,8 +129,8 @@ describe("CampaignListPage", () => {
     // Completed with servers left: finished, not succeeded.
     expect(cards[0]).toHaveTextContent("Finished2 servers to run again");
     expect(cards[0]).toHaveTextContent("site paris-dc1 (16 servers)");
-    expect(cards[0]).toHaveTextContent("14 / 16 up to date2 to run again");
-    expect(cards[0]).toHaveTextContent("Last run");
+    expect(cards[0]).toHaveTextContent("14 / 16 up to date2 not received");
+    expect(cards[0]).toHaveTextContent("Last run17 Nov 04:00–05:00");
 
     // A campaign stopped on purpose is not one to look at.
     await user.click(screen.getByRole("button", { name: "To look at 1" }));

@@ -45,6 +45,7 @@ use uuid::Uuid;
 
 use super::major_sources;
 use super::model::{software_refusal, MajorUpgradeSpec, MsiSources, SourcesMode};
+use super::offline;
 use super::pin::{self, Configurer, Next, Pending, PinSources};
 use super::store::{
     cancel_queued, close_waves, Actor, CampaignError, CampaignRow, CampaignStore, COLUMNS,
@@ -418,6 +419,34 @@ async fn step(
     row: &CampaignRow,
     mut context: Context<'_>,
 ) -> Result<Step, sqlx::Error> {
+    let mut retried = Vec::new();
+    if row.retry_offline {
+        offline::set_aside(conn, row).await?;
+        if let Some(current) = row.current_wave {
+            for wave in offline::waiting_waves(conn, row.id, current).await? {
+                if let Step::Queued(peers) = queue(conn, row, wave, &mut context).await? {
+                    retried.extend(peers);
+                }
+            }
+        }
+    }
+    let step = step_waves(conn, row, context).await?;
+    Ok(match step {
+        Step::Queued(mut peers) => {
+            peers.extend(retried);
+            Step::Queued(peers)
+        }
+        Step::Idle if !retried.is_empty() => Step::Queued(retried),
+        step => step,
+    })
+}
+
+/// The step of the current batch: judge it, queue it, or start the next.
+async fn step_waves(
+    conn: &mut PgConnection,
+    row: &CampaignRow,
+    mut context: Context<'_>,
+) -> Result<Step, sqlx::Error> {
     let next = match row.current_wave {
         None => 0,
         Some(wave) => {
@@ -425,16 +454,18 @@ async fn step(
             // and failed if that failed after its update.
             let tally: Tally = sqlx::query_as(
                 "SELECT count(*) AS size,
-                     count(*) FILTER (WHERE t.error IS NOT NULL
-                                      OR c.state IN ('failed', 'expired', 'cancelled')
-                                      OR (c.id IS NOT NULL
-                                          AND r.state IN ('failed', 'expired', 'cancelled'))) AS failed,
-                     count(*) FILTER (WHERE (t.error IS NOT NULL
-                                             OR c.state IN ('succeeded', 'failed', 'expired', 'cancelled'))
-                                        AND (cfg.sent_at IS NULL OR s.revoked_at IS NOT NULL
-                                             OR r.state IN ('succeeded', 'failed', 'expired', 'cancelled'))
-                                        AND (c.kind IS DISTINCT FROM 'major_upgrade' OR c.state <> 'succeeded'
-                                             OR t.error IS NOT NULL OR t.upgraded_at IS NOT NULL)) AS done
+                     count(*) FILTER (WHERE t.aside_state IS NULL
+                                      AND (t.error IS NOT NULL
+                                           OR c.state IN ('failed', 'expired', 'cancelled')
+                                           OR (c.id IS NOT NULL
+                                               AND r.state IN ('failed', 'expired', 'cancelled')))) AS failed,
+                     count(*) FILTER (WHERE t.aside_state IS NOT NULL
+                                      OR ((t.error IS NOT NULL
+                                           OR c.state IN ('succeeded', 'failed', 'expired', 'cancelled'))
+                                          AND (cfg.sent_at IS NULL OR s.revoked_at IS NOT NULL
+                                               OR r.state IN ('succeeded', 'failed', 'expired', 'cancelled'))
+                                          AND (c.kind IS DISTINCT FROM 'major_upgrade' OR c.state <> 'succeeded'
+                                               OR t.error IS NOT NULL OR t.upgraded_at IS NOT NULL))) AS done
                  FROM campaign_targets t
                  JOIN servers s ON s.id = t.server_id
                  LEFT JOIN commands c ON c.id = t.command_id
@@ -466,6 +497,10 @@ async fn step(
             .fetch_one(&mut *conn)
             .await?;
     if i64::from(next) >= waves {
+        // The servers set aside get their windows first (ADR-0200).
+        if row.retry_offline && offline::pending(conn, row.id).await? {
+            return Ok(Step::Idle);
+        }
         complete(conn, row.id).await?;
         return Ok(Step::Completed);
     }
