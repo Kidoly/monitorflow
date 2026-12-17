@@ -3,29 +3,41 @@
   border-radius: var(--radius-panel);
   background: var(--surface);
   min-width: 0;
+  overflow: clip;
   box-shadow: var(--shadow-panel);
 }
 
+/* `.bh` in the mockup: the title, its count, then actions at the right. */
 .head {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
-  padding: 14px 20px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 52px;
+  padding: 10px 16px 10px 20px;
   border-bottom: 1px solid var(--border);
 }
 
 .title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 
 .meta {
   color: var(--muted);
+  font-weight: 500;
+}
+
+.headActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
 }
 
 /* An empty note inside the box. */
 .box > p {
   margin: 0;
-  padding: 14px 20px;
+  padding: 16px 20px;
   color: var(--muted);
 }

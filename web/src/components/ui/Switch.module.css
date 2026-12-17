@@ -21,6 +21,7 @@
   color: var(--muted);
 }
 
+/* `.sw` in the mockup: a 36 x 20 track, a 14 px knob 3 px from the edge. */
 .switch {
   position: relative;
   flex: none;
@@ -29,7 +30,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--switch-off);
   cursor: pointer;
   transition: background-color 0.15s ease;
@@ -37,14 +38,15 @@
 
 .knob {
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-  transition: transform 0.15s ease;
+  background: var(--switch-knob-off);
+  transition:
+    transform 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .switch[aria-checked="true"] {
@@ -53,6 +55,21 @@
 
 .switch[aria-checked="true"] .knob {
   transform: translateX(16px);
+  background: var(--on-accent);
+}
+
+/* `end`: the words at the left across the row, the switch at the right (`.tg`). */
+.row.end {
+  width: 100%;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.end .note {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
 }
 
 .switch:focus-visible {

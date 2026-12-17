@@ -1,0 +1,74 @@
+/* The box draws the field; the input inside it has no border of its own. */
+.box {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 var(--search-w, 280px);
+  width: var(--search-w, 280px);
+  max-width: 100%;
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.box:hover {
+  border-color: var(--faint);
+}
+
+.box:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+}
+
+.input:focus-visible {
+  outline: none;
+}
+
+.key {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+/* No key to press on a touch screen. */
+@media (hover: none) {
+  .key {
+    display: none;
+  }
+}
+
+/* A phone: the search takes its own line. */
+@media (max-width: 640px) {
+  .box {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}

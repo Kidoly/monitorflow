@@ -1,12 +1,11 @@
 .box {
-  /* Positioned, so visually hidden text in cells scrolls with the table instead of widening the page. */
+  /* Positioned: contains visually hidden text (RelativeTime) in cells, which
+     would otherwise widen the page past the scroll box. */
   position: relative;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--surface);
   overflow: auto;
-  /* Contains visually hidden text (RelativeTime), which would otherwise widen the page past the scroll box. */
-  position: relative;
   box-shadow: var(--shadow-panel);
 }
 
@@ -17,32 +16,48 @@
   box-shadow: none;
 }
 
+/* `.t` in the mockup: 12 px grey headers, 11 px x 16 px cells, soft row rules. */
 .table {
   width: 100%;
   border-collapse: collapse;
+  font-size: 14px;
 }
 
 .table th {
   text-align: left;
   font-weight: 500;
   color: var(--muted);
-  font-size: 13px;
-  padding: 0 14px;
+  font-size: 12px;
+  padding: 0 16px;
   height: var(--thead-h);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 
 .table td {
-  padding: 0 14px;
+  padding: 11px 16px;
   height: var(--row-h);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-soft);
   white-space: nowrap;
   vertical-align: middle;
 }
 
 .dense td {
-  height: 48px;
+  padding-block: 8px;
+  height: 40px;
+}
+
+/* A group's line ("Needs a look · 1"): small capitals on the sunken tone. */
+.table tr.group > th,
+.table tbody tr.group:hover > th {
+  height: auto;
+  padding: 10px 16px;
+  background: var(--sunken);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 
 .table tbody tr:last-child td {
@@ -88,7 +103,7 @@
 /* Output or reasoning expanded under its row. */
 .table tr.detail td {
   height: auto;
-  padding: 0 14px 14px;
+  padding: 0 16px 14px;
   white-space: normal;
   background: none;
 }
@@ -96,19 +111,20 @@
 /* Command output and run logs (03d, 10b): a grey inset across the row. */
 .table tr.detail.inset td {
   padding: 12px 20px;
-  background: var(--hl);
+  background: var(--sunken);
 }
 
+/* The row's name (`.nm`): a link in the text colour, bolder. */
 .title {
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .sub {
   display: block;
   font-size: 12px;
   color: var(--muted);
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 .skel {
@@ -148,6 +164,11 @@
   padding-right: 0;
 }
 
+/* A picked row: the selection tint with the accent's bar at the left. */
 .table tbody tr.picked td {
-  background: var(--hl);
+  background: var(--selected-bg);
+}
+
+.table tbody tr.picked td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
 }

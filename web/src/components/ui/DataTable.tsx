@@ -131,6 +131,7 @@ export function DataTable<T>({
   rowActions,
   rowMuted,
   rowDetail,
+  rowGroup,
   detailInset,
   pageSize = 50,
   hasMore,
@@ -155,6 +156,11 @@ export function DataTable<T>({
   rowMuted?: (row: T) => boolean;
   /** Content under the row across all columns, like command output; null for none. */
   rowDetail?: (row: T) => ReactNode;
+  /**
+   * The group of a row ("Needs a look · 1"): a line in small capitals opens
+   * each run of rows with the same group, in the order the rows come.
+   */
+  rowGroup?: (row: T) => string;
   /** Draws `rowDetail` in the grey inset of command output and run logs. */
   detailInset?: boolean;
   pageSize?: number;
@@ -249,10 +255,19 @@ export function DataTable<T>({
                     ))}
                   </tr>
                 ))
-              : shown.map((row) => {
+              : shown.map((row, index) => {
                   const detail = rowDetail?.(row);
+                  const group = rowGroup?.(row);
+                  const opensGroup = group !== undefined && (index === 0 || rowGroup!(shown[index - 1]!) !== group);
                   return (
                     <Fragment key={rowKey(row)}>
+                      {opensGroup && (
+                        <tr className={styles.group}>
+                          <th scope="rowgroup" colSpan={span}>
+                            {group}
+                          </th>
+                        </tr>
+                      )}
                       <tr data-row="" className={cx(rowMuted?.(row) && styles.muted, selection?.selected.has(rowKey(row)) && styles.picked)}>
                         {selection && (
                           <td className={styles.select}>
