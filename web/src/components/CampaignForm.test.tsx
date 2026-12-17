@@ -110,7 +110,7 @@ describe("CampaignForm", () => {
     expect(screen.getByText(/Everything goes in one batch of 2 servers/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Split into batches" }));
     expect(screen.getByText(/Servers per batch: batch 1: 1, batch 2: 1/)).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Security updates only" }));
+    await user.click(screen.getByRole("radio", { name: "Security only" }));
     await user.click(screen.getByRole("button", { name: "Add window" }));
     const window = screen.getByRole("group", { name: "Window 1" });
     await user.clear(within(window).getByLabelText("Time zone"));
@@ -227,7 +227,7 @@ describe("CampaignForm", () => {
     const form = await screen.findByRole("form", { name: "New campaign" });
     await user.type(within(form).getByLabelText("Name"), "Agents 0.3.0");
     await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
-    await user.click(await screen.findByRole("radio", { name: "The MonitorFlow agent" }));
+    await user.click(await screen.findByRole("radio", { name: /^MonitorFlow agent/ }));
     expect(screen.getByLabelText("Agent version")).toHaveValue("0.3.0");
     expect(screen.queryByRole("checkbox", { name: "Allow reboot" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save as draft" }));
@@ -247,18 +247,15 @@ describe("CampaignForm", () => {
     const form = await screen.findByRole("form", { name: "New campaign" });
     await user.type(within(form).getByLabelText("Name"), "Apps");
     await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
-    expect(screen.getByRole("switch", { name: "Operating system" })).toBeChecked();
-    expect(screen.getByRole("switch", { name: "Third-party apps" })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: /^OS updates/ })).toBeChecked();
     expect(screen.queryByRole("group", { name: "App managers" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Security updates only" }));
-    await user.click(screen.getByRole("switch", { name: "Third-party apps" }));
-    await user.click(screen.getByRole("switch", { name: "Operating system" }));
-    // Neither: the form asks for one.
-    await user.click(screen.getByRole("switch", { name: "Third-party apps" }));
-    await user.click(screen.getByRole("button", { name: "Save as draft" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Choose operating system updates, third-party apps or both.");
-    await user.click(screen.getByRole("switch", { name: "Third-party apps" }));
-    expect(screen.queryByRole("radio", { name: "Security updates only" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Security only" }));
+    // OS updates and apps together, then apps alone.
+    await user.click(screen.getByRole("switch", { name: "And third-party apps" }));
+    expect(screen.getByRole("group", { name: "App managers" })).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /^Third-party apps/ }));
+    expect(screen.queryByRole("radio", { name: "Security only" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /^Allow a major upgrade/ })).not.toBeInTheDocument();
     expect(screen.getByText(/no security classification/)).toBeInTheDocument();
     const managers = screen.getByRole("group", { name: "App managers" });
     await user.click(within(managers).getByRole("checkbox", { name: "winget" }));
@@ -273,11 +270,38 @@ describe("CampaignForm", () => {
     });
   });
 
+  it("folds the Windows settings and makes a major upgrade an option of OS updates", async () => {
+    const user = userEvent.setup();
+    stubFetch({
+      ...inventory,
+      "GET /api/servers": {
+        status: 200,
+        body: { servers: [server(), server({ id: WEB2, peer_id: "win-1", hostname: "win-1", os_family: "windows" })], next_cursor: null },
+      },
+      "GET /api/major-upgrades?customer_id=c1": { status: 200, body: { servers: [] } },
+    });
+    render(<CampaignForm me={customerAdmin} />);
+    const form = await screen.findByRole("form", { name: "New campaign" });
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
+    const windows = within(form).getByText("Windows settings").closest("details")!;
+    expect(windows).not.toHaveAttribute("open");
+    expect(windows).toHaveTextContent("Windows settings · 1 server concerned · every classification but Upgrades");
+    await user.click(within(windows).getByRole("checkbox", { name: "Security updates" }));
+    expect(windows).toHaveTextContent("1 classification approved");
+
+    await user.click(within(form).getByRole("switch", { name: /^Allow a major upgrade/ }));
+    expect(within(form).queryByRole("radio", { name: "Security only" })).not.toBeInTheDocument();
+    expect(within(form).getByLabelText("Upgrade")).toBeInTheDocument();
+    expect(within(form).queryByText("Windows settings")).not.toBeInTheDocument();
+    await user.click(within(form).getByRole("switch", { name: /^Allow a major upgrade/ }));
+    expect(within(form).getByRole("radio", { name: "All" })).toBeChecked();
+  });
+
   it("offers no agent update without releases", async () => {
     stubFetch({ ...inventory, "GET /api/agent-releases": { status: 200, body: { versions: [], latest: null } } });
     render(<CampaignForm me={customerAdmin} />);
     await screen.findByRole("form", { name: "New campaign" });
-    expect(screen.queryByRole("radio", { name: "The MonitorFlow agent" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /^MonitorFlow agent/ })).not.toBeInTheDocument();
   });
 
   it("saves an edited campaign as a whole, with its batches as they were written", async () => {
@@ -469,7 +493,7 @@ describe("CampaignForm", () => {
     // Windows Update approvals show for OS updates.
     expect(within(form).getByRole("group", { name: "Windows Update" })).toBeInTheDocument();
     expect(within(form).getByText("None ticked: every classification but Upgrades.")).toBeInTheDocument();
-    await user.click(within(form).getByRole("radio", { name: "Install or remove software" }));
+    await user.click(within(form).getByRole("radio", { name: /^Install or remove/ }));
     expect(within(form).queryByRole("group", { name: "Windows Update" })).not.toBeInTheDocument();
     expect(within(form).queryByRole("group", { name: "Updates from" })).not.toBeInTheDocument();
     // Nothing chosen yet: every system can take some software.

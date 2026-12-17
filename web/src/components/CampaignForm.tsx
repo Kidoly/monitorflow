@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 
-import { type PlainKey, t } from "@/i18n";
+import { t } from "@/i18n";
 import {
   ApiError,
   type CampaignDetail,
@@ -23,7 +23,6 @@ import {
 } from "@/lib/api";
 import {
   type CampaignDraft,
-  type UpdateKind,
   type WaveDraft,
   MANAGER_NAMES,
   THIRD_PARTY_MANAGERS,
@@ -71,15 +70,6 @@ import { Banner, EmptyState, LoadingBlock, NoPermission, NotFound, PageHeader } 
 
 /** Command validity choices; the API takes 60 s to 7 days. */
 const TTLS = [900, 3600, 4 * 3600, 86_400, 604_800];
-
-const UPDATE_KINDS: [UpdateKind, PlainKey][] = [
-  ["all", "campaigns.update.all"],
-  ["security", "campaigns.form.security"],
-  ["packages", "campaigns.form.packages"],
-  ["agent", "campaigns.form.agent"],
-  ["major", "campaigns.form.major"],
-  ["software", "campaigns.form.software"],
-];
 
 /** `/campaigns/new/`; `?edit=<id>` edits a campaign, `?from=<id>` starts a copy of one (ADR-0179). */
 export function NewCampaignPage() {
@@ -267,6 +257,7 @@ export function CampaignForm({
         : appsOnly
           ? !appsOnly.some((m) => managerFits(m, s.os_family))
           : !agentUpdate && s.package_updates === false;
+  const what = whatOf(draft);
   // OS updates of Windows servers take approved classifications and held updates (ADR-0188).
   const osUpdate = !wholeSystem && !softwareUpdate && includesOs(draft.sources);
   const wingetApps = !wholeSystem && !softwareUpdate && includesApps(draft.sources) && draft.managers.includes("winget");
@@ -425,26 +416,56 @@ export function CampaignForm({
 
           <Step number={2} title={t("campaigns.step.what")}>
             <Locked locked={locked}>
-              {!wholeSystem && !softwareUpdate && (
-                <div className={own.row} role="group" aria-label={t("campaigns.form.sources")}>
-                  <Switch
-                    checked={includesOs(draft.sources)}
-                    onChange={(checked) => {
-                      const sources = updateSources(checked, includesApps(draft.sources));
-                      // Security updates and package lists are the OS's.
-                      set({ sources, ...(!includesOs(sources) && { update: "all" as const }) });
-                    }}
-                    label={t("campaigns.form.sources.os")}
+              <WhatChoice draft={draft} set={set} agent={agentVersions.length > 0} />
+              {what === "os" && !major && (
+                <div className={own.subchoice}>
+                  <span id="campaign-which" className={own.subLabel}>
+                    {t("campaigns.what.which")}
+                  </span>
+                  <SegmentedControl
+                    labelledBy="campaign-which"
+                    options={[
+                      { value: "all" as const, label: t("campaigns.what.all") },
+                      { value: "security" as const, label: t("campaigns.what.security") },
+                      { value: "packages" as const, label: t("campaigns.what.packages") },
+                    ]}
+                    value={draft.update === "security" || draft.update === "packages" ? draft.update : "all"}
+                    onChange={(update) => set({ update })}
                   />
+                  {draft.update === "packages" && (
+                    <label className={admin.field}>
+                      {t("campaigns.form.packageList")}
+                      <textarea
+                        className={own.textarea}
+                        value={draft.packages}
+                        onChange={(e) => set({ packages: e.target.value })}
+                        rows={2}
+                        placeholder={t("campaigns.form.packagePlaceholder")}
+                      />
+                    </label>
+                  )}
                   <Switch
+                    rowClassName={own.inline}
                     checked={includesApps(draft.sources)}
-                    onChange={(checked) => set({ sources: updateSources(includesOs(draft.sources), checked) })}
-                    label={t("campaigns.form.sources.apps")}
+                    onChange={(apps) => set({ sources: updateSources(true, apps) })}
+                    label={t("campaigns.what.alsoApps")}
                   />
                 </div>
               )}
-              {!wholeSystem && !softwareUpdate && includesApps(draft.sources) && (
-                <>
+              {what === "os" && (
+                <div className={own.subchoice}>
+                  <Switch
+                    rowClassName={own.inline}
+                    checked={major}
+                    onChange={(on) => set({ update: on ? "major" : "all", ...(on && { sources: "os" as const }) })}
+                    label={t("campaigns.what.major")}
+                    note={t("campaigns.what.majorHint")}
+                  />
+                  {major && <MajorFields draft={draft} targets={targets} onChange={set} />}
+                </div>
+              )}
+              {includesApps(draft.sources) && !wholeSystem && !softwareUpdate && (
+                <div className={own.subchoice}>
                   <div className={own.row} role="group" aria-label={t("campaigns.form.managers")}>
                     {THIRD_PARTY_MANAGERS.map((manager) => (
                       <label key={manager} className={own.inline}>
@@ -466,28 +487,8 @@ export function CampaignForm({
                   <p className={own.note}>
                     {t("campaigns.form.appsNote")} {draft.sources === "apps" && t("campaigns.form.appsOnlyNote")}
                   </p>
-                </>
+                </div>
               )}
-              <SegmentedControl
-                label={t("campaigns.form.updateKind")}
-                options={UPDATE_KINDS.filter(([kind]) => kind !== "agent" || agentVersions.length > 0)
-                  .filter(
-                    ([kind]) =>
-                      includesOs(draft.sources) || kind === "all" || kind === "agent" || kind === "major" || kind === "software",
-                  )
-                  .map(([value, label]) => ({ value, label: t(label) }))}
-                value={draft.update}
-                onChange={(update) =>
-                  // A major upgrade is of the OS; back from software, OS updates as by default.
-                  set({
-                    update,
-                    ...((update === "major" || (draft.update === "software" && update !== "software")) && {
-                      sources: "os" as const,
-                    }),
-                  })
-                }
-              />
-              {major && <MajorFields draft={draft} targets={targets} onChange={set} />}
               {softwareUpdate && (
                 <SoftwareChoice
                   draft={draft}
@@ -498,43 +499,28 @@ export function CampaignForm({
                 />
               )}
               {draft.update === "agent" && (
-                <label className={own.fld}>
-                  {t("campaigns.form.agentVersion")}
-                  <select className={fieldClass} value={draft.agentVersion} onChange={(e) => set({ agentVersion: e.target.value })}>
-                    {agentVersions.map((v) => (
-                      <option key={v} value={v}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className={admin.formGrid}>
+                  <label className={admin.field}>
+                    {t("campaigns.form.agentVersion")}
+                    <select className={fieldClass} value={draft.agentVersion} onChange={(e) => set({ agentVersion: e.target.value })}>
+                      {agentVersions.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               )}
-              {draft.update === "packages" && (
-                <label className={own.fld}>
-                  {t("campaigns.form.packageList")}
-                  <textarea
-                    className={own.textarea}
-                    value={draft.packages}
-                    onChange={(e) => set({ packages: e.target.value })}
-                    rows={2}
-                    placeholder={t("campaigns.form.packagePlaceholder")}
-                  />
-                </label>
+              {(osUpdate || wingetApps) && (
+                <WindowsSettings
+                  draft={draft}
+                  set={set}
+                  servers={targets.filter((s) => s.os_family === "windows").length}
+                  os={osUpdate}
+                  apps={wingetApps}
+                />
               )}
-              {wingetApps && (
-                <label className={own.fld}>
-                  {t("campaigns.form.appHold")}
-                  <textarea
-                    className={own.textarea}
-                    value={draft.appHold}
-                    onChange={(e) => set({ appHold: e.target.value })}
-                    rows={1}
-                    placeholder={t("campaigns.form.appHoldPlaceholder")}
-                    spellCheck={false}
-                  />
-                </label>
-              )}
-              {osUpdate && <WindowsApprovals draft={draft} set={set} />}
               <div className={own.row}>
                 {!wholeSystem && (
                   <Switch
@@ -974,52 +960,151 @@ function SoftwareChoice({
   );
 }
 
-/** Approved Windows Update classifications and held updates (ADR-0188); Windows servers only. */
-function WindowsApprovals({ draft, set }: { draft: CampaignDraft; set: (patch: Partial<CampaignDraft>) => void }) {
-  // Classifications narrow all or security updates, not named packages: the API refuses them together.
-  const classifications = draft.update !== "packages";
+/** What a campaign does, as four choices: the OS's updates, third-party apps, the agent, or software. */
+type What = "os" | "apps" | "agent" | "software";
+
+function whatOf(draft: Pick<CampaignDraft, "update" | "sources">): What {
+  if (draft.update === "agent") return "agent";
+  if (draft.update === "software") return "software";
+  return draft.sources === "apps" ? "apps" : "os";
+}
+
+const WHATS: What[] = ["os", "apps", "agent", "software"];
+
+/** The four choices of what to install, as cards with a line on each. */
+function WhatChoice({
+  draft,
+  set,
+  agent,
+}: {
+  draft: CampaignDraft;
+  set: (patch: Partial<CampaignDraft>) => void;
+  /** The server holds agent releases to update to (ADR-0053). */
+  agent: boolean;
+}) {
+  const what = whatOf(draft);
+  const choose = (next: What) => {
+    switch (next) {
+      case "os":
+        // Back from another choice: every OS update, as by default.
+        set({ update: draft.update === "agent" || draft.update === "software" ? "all" : draft.update, sources: draft.sources === "apps" ? "os" : draft.sources });
+        break;
+      case "apps":
+        set({ update: "all", sources: "apps" });
+        break;
+      case "agent":
+        set({ update: "agent", sources: "os" });
+        break;
+      case "software":
+        set({ update: "software", sources: "os" });
+        break;
+    }
+  };
   return (
-    <div className={own.subgroup} role="group" aria-label={t("campaigns.form.windowsUpdate")}>
-      <strong className={own.subtitle}>{t("campaigns.form.windowsUpdate")}</strong>
-      <p className={own.note}>{t("campaigns.form.windowsOnly")}</p>
-      {classifications && (
-        <div className={own.fld} role="group" aria-label={t("campaigns.form.classifications")}>
-          {t("campaigns.form.classifications")}
-          <div className={own.row}>
-            {WINDOWS_CLASSIFICATIONS.map((name) => (
-              <label key={name} className={own.inline}>
-                <input
-                  type="checkbox"
-                  checked={draft.classifications.includes(name)}
-                  onChange={(e) =>
-                    set({
-                      classifications: e.target.checked
-                        ? WINDOWS_CLASSIFICATIONS.filter((c) => c === name || draft.classifications.includes(c))
-                        : draft.classifications.filter((c) => c !== name),
-                    })
-                  }
-                />
-                {classificationName(name)}
-              </label>
-            ))}
-          </div>
-          {draft.classifications.length === 0 && (
-            <span className={own.note}>{t("campaigns.form.everyClassification")}</span>
-          )}
-        </div>
-      )}
-      <label className={own.fld}>
-        {t("campaigns.form.hold")}
-        <textarea
-          className={own.textarea}
-          value={draft.hold}
-          onChange={(e) => set({ hold: e.target.value })}
-          rows={1}
-          placeholder={t("campaigns.form.holdPlaceholder")}
-          spellCheck={false}
-        />
-      </label>
+    <div className={own.choices} role="radiogroup" aria-label={t("campaigns.step.what")}>
+      {WHATS.filter((w) => w !== "agent" || agent).map((w) => (
+        <label key={w} className={own.choice}>
+          <input type="radio" name="campaign-what" checked={what === w} onChange={() => choose(w)} />
+          <span>
+            <strong>{t(`campaigns.what.${w}`)}</strong>
+            <span className={own.note}>{t(`campaigns.what.${w}Help`)}</span>
+          </span>
+        </label>
+      ))}
     </div>
+  );
+}
+
+/**
+ * Windows Update's approved classifications and held updates, and winget's held apps
+ * (ADR-0188), folded under how many Windows servers they concern and what they approve.
+ */
+function WindowsSettings({
+  draft,
+  set,
+  servers,
+  os,
+  apps,
+}: {
+  draft: CampaignDraft;
+  set: (patch: Partial<CampaignDraft>) => void;
+  servers: number;
+  /** OS updates: classifications and held updates. */
+  os: boolean;
+  /** winget apps: held apps. */
+  apps: boolean;
+}) {
+  // Classifications narrow all or security updates, not named packages: the API refuses them together.
+  const classifications = os && draft.update !== "packages";
+  const approved =
+    draft.classifications.length === 0
+      ? t("campaigns.what.windowsAll")
+      : t("campaigns.what.windowsSome", { count: draft.classifications.length });
+  return (
+    <details className={own.windowsSettings}>
+      <summary>
+        <strong>{t("campaigns.what.windows")}</strong>
+        <span className={own.dim}>
+          {" · "}
+          {t("campaigns.what.windowsServers", { count: servers })}
+          {classifications && ` · ${approved}`}
+        </span>
+      </summary>
+      <div className={own.windowsBody} role="group" aria-label={t("campaigns.form.windowsUpdate")}>
+        {classifications && (
+          <div className={own.fld} role="group" aria-label={t("campaigns.form.classifications")}>
+            {t("campaigns.form.classifications")}
+            <div className={own.row}>
+              {WINDOWS_CLASSIFICATIONS.map((name) => (
+                <label key={name} className={own.inline}>
+                  <input
+                    type="checkbox"
+                    checked={draft.classifications.includes(name)}
+                    onChange={(e) =>
+                      set({
+                        classifications: e.target.checked
+                          ? WINDOWS_CLASSIFICATIONS.filter((c) => c === name || draft.classifications.includes(c))
+                          : draft.classifications.filter((c) => c !== name),
+                      })
+                    }
+                  />
+                  {classificationName(name)}
+                </label>
+              ))}
+            </div>
+            {draft.classifications.length === 0 && (
+              <span className={own.note}>{t("campaigns.form.everyClassification")}</span>
+            )}
+          </div>
+        )}
+        {os && (
+          <label className={own.fld}>
+            {t("campaigns.form.hold")}
+            <textarea
+              className={own.textarea}
+              value={draft.hold}
+              onChange={(e) => set({ hold: e.target.value })}
+              rows={1}
+              placeholder={t("campaigns.form.holdPlaceholder")}
+              spellCheck={false}
+            />
+          </label>
+        )}
+        {apps && (
+          <label className={own.fld}>
+            {t("campaigns.form.appHold")}
+            <textarea
+              className={own.textarea}
+              value={draft.appHold}
+              onChange={(e) => set({ appHold: e.target.value })}
+              rows={1}
+              placeholder={t("campaigns.form.appHoldPlaceholder")}
+              spellCheck={false}
+            />
+          </label>
+        )}
+      </div>
+    </details>
   );
 }
 
