@@ -1,0 +1,179 @@
+/* Settings › SNMP (mockup Snmp, FormSnmp). */
+
+/* The grey line opening the lookups card. */
+.note {
+  margin: 0;
+  padding: 12px 20px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.note + * > li:first-child {
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+
+.warn {
+  color: var(--warn);
+}
+
+/* A lookup or MIB: the name at 260 px, its values, then the count and the buttons. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 56px;
+  padding: 14px 20px;
+  font-size: 14px;
+}
+
+.lookupName {
+  flex: 0 0 260px;
+  min-width: 0;
+}
+
+.name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.origin {
+  margin-top: 3px;
+}
+
+.mib {
+  margin-right: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--info);
+}
+
+.small {
+  font-size: 12px;
+  color: var(--faint, var(--muted));
+}
+
+.chips {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip {
+  padding: 3px 8px;
+  border: 1px solid var(--neutral-border, var(--border));
+  border-radius: 6px;
+  background: var(--neutral-bg);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2, var(--text));
+}
+
+.count {
+  flex: 0 0 90px;
+  font-size: 12px;
+  text-align: right;
+  color: var(--faint, var(--muted));
+}
+
+.facts {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* On a phone the name takes its own line, the values and count the next. */
+@media (max-width: 640px) {
+  .lookupName {
+    flex-basis: 100%;
+  }
+
+  .count {
+    flex-basis: auto;
+    text-align: left;
+  }
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* The values of a lookup in the form: what it matches, its name, its state, and ×. */
+.entries {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr) 120px 40px;
+  gap: 8px;
+}
+
+.entry > input,
+.entry > select {
+  width: 100%;
+  min-width: 0;
+}
+
+.drop {
+  padding: 0;
+  justify-content: center;
+}
+
+.addEntry {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+
+.state-ok {
+  color: var(--ok);
+}
+
+.state-warning {
+  color: var(--warn);
+}
+
+.state-critical {
+  color: var(--bad);
+}
+
+/* On a phone the state goes under what the value matches and its name. */
+@media (max-width: 640px) {
+  .entry {
+    grid-template-columns: 80px minmax(0, 1fr) 40px;
+    grid-template-areas: "match name drop" "state state state";
+  }
+
+  .entry > :nth-child(1) {
+    grid-area: match;
+  }
+
+  .entry > :nth-child(2) {
+    grid-area: name;
+  }
+
+  .entry > :nth-child(3) {
+    grid-area: state;
+  }
+
+  .entry > :nth-child(4) {
+    grid-area: drop;
+  }
+}

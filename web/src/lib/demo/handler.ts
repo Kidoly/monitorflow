@@ -77,6 +77,7 @@ import {
   summary,
 } from "./fleet";
 import { SCANS, networksOf, previewOf, probesOf, scanResults } from "./scans";
+import { SNMP_LOOKUPS } from "./snmp";
 import { baseKind } from "../dashboards";
 import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
 import { DAY, HOUR, ago, later } from "./time";
@@ -414,6 +415,9 @@ const ROUTES: [RegExp, Handler][] = [
     email: "demo@example.com", kind: null, settings: null, has_secret: false, last_sent_at: null, last_error: null, last_error_at: null,
   })],
   [/^\/api\/integrations$/, () => INTEGRATIONS],
+  [/^\/api\/snmp-lookups$/, () => ({ lookups: SNMP_LOOKUPS })],
+  [/^\/api\/snmp-mibs$/, () => ({ mibs: [] })],
+  [/^\/api\/psa\/connection$/, () => ({ connection: null })],
   [/^\/api\/integrations\/([^/]+)\/deliveries$/, () => ({
     deliveries: INCIDENTS.slice(0, 4).map((incident, i) => ({
       id: 100 - i, event_id: fakeHash(incident.id).slice(0, 32), event: "incident.opened", occurred_at: incident.opened_at,

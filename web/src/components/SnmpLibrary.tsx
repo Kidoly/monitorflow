@@ -1,7 +1,11 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 
+import { Card, RowList } from "@/components/fleetSettings/ui/Card";
+import { DropZone } from "@/components/fleetSettings/ui/DropZone";
+import { BackButton, Field, FieldGroup, FormActions, FormCard } from "@/components/fleetSettings/ui/Form";
+import fleet from "@/components/fleetSettings/Fleet.module.css";
 import { t } from "@/i18n";
 import {
   type Customer,
@@ -16,32 +20,35 @@ import {
 import { isAdministrator, modifiesCustomer, multiCustomer, useMe } from "@/lib/me";
 import { usePolledData } from "@/lib/usePolledData";
 import { Button, fieldClass } from "@/components/ui/Button";
-import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
+import { cx } from "@/components/ui/cx";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
-import { Page } from "@/components/ui/Page";
 import { Banner, NoPermission, PageHeader } from "@/components/ui/PageState";
 import { Label } from "@/components/ui/StatusLabel";
-import { TableBox } from "@/components/ui/TableBox";
+import { TabPanel, Tabs } from "@/components/ui/Tabs";
 import { formatExact } from "@/components/ui/time";
 
-import admin from "./AdminPages.module.css";
+import styles from "./SnmpLibrary.module.css";
 
 /** Most MIB files one upload takes, as the API does. */
 const MAX_FILES = 20;
 /** Largest MIB file, as the API takes it. */
 const MAX_FILE_BYTES = 1 << 20;
+/** Values shown as chips in a lookup's row; more read "+3". */
+const CHIPS = 5;
 
 const STATES: SnmpState[] = ["ok", "warning", "critical"];
 
 const stateWord = (state: SnmpState) => t(`snmp.state.${state}` as "snmp.state.ok");
 const stateTone = (state: SnmpState) => (state === "ok" ? "ok" : state === "warning" ? "warn" : "bad");
 
+/** What an entry matches: `1`, `10..19` or `“on”`. */
+function matchText(e: SnmpLookupEntry): string {
+  return e.text !== undefined ? `“${e.text}”` : e.max !== undefined ? `${e.value}..${e.max}` : String(e.value);
+}
+
 /** "1 = OK, 2 = Warning, 3 = Failed". */
 export function entriesText(entries: SnmpLookupEntry[]): string {
-  const shown = entries.slice(0, 6).map((e) => {
-    const value = e.text !== undefined ? `“${e.text}”` : e.max !== undefined ? `${e.value}..${e.max}` : String(e.value);
-    return `${value} = ${e.name}`;
-  });
+  const shown = entries.slice(0, 6).map((e) => `${matchText(e)} = ${e.name}`);
   return entries.length > 6 ? `${shown.join(", ")}, …` : shown.join(", ");
 }
 
@@ -84,8 +91,7 @@ function CustomerSelect({
   onChange: (id: string) => void;
 }) {
   return (
-    <label className={admin.field}>
-      {t("snmp.lookups.customer")}
+    <Field label={t("snmp.lookups.customer")}>
       <select className={fieldClass} value={value} onChange={(e) => onChange(e.target.value)}>
         {customers.map((c) => (
           <option key={c.id} value={c.id}>
@@ -93,56 +99,63 @@ function CustomerSelect({
           </option>
         ))}
       </select>
-    </label>
+    </Field>
   );
 }
 
-/** One entry as the form holds it. */
+/** One entry as the form holds it: what it matches as typed, its name and its state. */
 interface EntryForm {
-  kind: "value" | "range" | "text";
-  value: string;
-  max: string;
-  text: string;
+  /** `1`, `10..19`, or a text, in quotes when it looks like a number. */
+  match: string;
   name: string;
   state: SnmpState;
 }
 
-const NEW_ENTRY: EntryForm = { kind: "value", value: "", max: "", text: "", name: "", state: "ok" };
+const NEW_ENTRY: EntryForm = { match: "", name: "", state: "ok" };
 
-function entryForm(e: SnmpLookupEntry): EntryForm {
-  return {
-    kind: e.text !== undefined ? "text" : e.max !== undefined ? "range" : "value",
-    value: e.value !== undefined ? String(e.value) : "",
-    max: e.max !== undefined ? String(e.max) : "",
-    text: e.text ?? "",
-    name: e.name,
-    state: e.state,
-  };
-}
+const entryForm = (e: SnmpLookupEntry): EntryForm => ({ match: matchText(e), name: e.name, state: e.state });
 
 /** The entries of the form, or the number of the first one that does not read. */
 export function entriesOf(forms: EntryForm[]): SnmpLookupEntry[] | number {
   const out: SnmpLookupEntry[] = [];
   for (const [i, f] of forms.entries()) {
-    const integer = (s: string) => (/^-?\d+$/.test(s.trim()) ? Number(s.trim()) : null);
-    if (f.name.trim() === "") return i + 1;
-    if (f.kind === "text") {
-      out.push({ text: f.text, name: f.name.trim(), state: f.state });
-      continue;
-    }
-    const value = integer(f.value);
-    if (value === null) return i + 1;
-    if (f.kind === "range") {
-      const max = integer(f.max);
-      if (max === null || max < value) return i + 1;
-      out.push({ value, max, name: f.name.trim(), state: f.state });
+    const name = f.name.trim();
+    const match = f.match.trim();
+    if (name === "" || match === "") return i + 1;
+    const quoted = /^["“](.*)["”]$/.exec(match);
+    const range = /^(-?\d+)\s*\.\.\s*(-?\d+)$/.exec(match);
+    if (quoted) {
+      out.push({ text: quoted[1]!, name, state: f.state });
+    } else if (/^-?\d+$/.test(match)) {
+      out.push({ value: Number(match), name, state: f.state });
+    } else if (range) {
+      const [value, max] = [Number(range[1]), Number(range[2])];
+      if (max < value) return i + 1;
+      out.push({ value, max, name, state: f.state });
+    } else if (/^-?\d/.test(match)) {
+      // "1.5" or "1..": a number typed wrong, not a text.
+      return i + 1;
     } else {
-      out.push({ value, name: f.name.trim(), state: f.state });
+      out.push({ text: match, name, state: f.state });
     }
   }
   return out;
 }
 
+/** A state select tinted with its state. */
+function StateSelect({ value, onChange, label }: { value: SnmpState; onChange: (state: SnmpState) => void; label: string }) {
+  return (
+    <select className={cx(fieldClass, styles[`state-${value}`])} value={value} aria-label={label} onChange={(e) => onChange(e.target.value as SnmpState)}>
+      {STATES.map((s) => (
+        <option key={s} value={s}>
+          {stateWord(s)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** New lookup or Change, in place of the page (mockup FormSnmp). */
 function LookupForm({
   initial,
   customers,
@@ -154,7 +167,6 @@ function LookupForm({
   onDone: () => void;
   onCancel: () => void;
 }) {
-  const titleId = useId();
   const [name, setName] = useState(initial.name);
   const [entries, setEntries] = useState<EntryForm[]>(initial.entries.length ? initial.entries.map(entryForm) : [NEW_ENTRY]);
   const [otherwise, setOtherwise] = useState<SnmpState>(initial.otherwise);
@@ -182,103 +194,88 @@ function LookupForm({
   }
 
   return (
-    <form className={admin.panel} onSubmit={(e) => void submit(e)} aria-labelledby={titleId} noValidate>
-      <h2 id={titleId} className={admin.sectionTitle}>
-        {initial.id ? t("snmp.lookups.editTitle", { name: initial.name }) : t("snmp.lookups.newTitle")}
-      </h2>
+    <FormCard
+      title={initial.id ? t("snmp.lookups.editTitle", { name: initial.name }) : t("snmp.lookups.newTitle")}
+      onSubmit={(e) => void submit(e)}
+      noValidate
+    >
       {customers && !initial.id && <CustomerSelect customers={customers} value={customer} onChange={setCustomer} />}
-      <label className={admin.field}>
-        {t("snmp.lookups.name")}
-        <input className={fieldClass} value={name} maxLength={64} onChange={(e) => setName(e.target.value)} />
-      </label>
-      {entries.map((entry, i) => (
-        <fieldset key={i} className={admin.panel}>
-          <legend className={admin.sectionTitle}>{t("snmp.lookups.entry", { n: i + 1 })}</legend>
-          <label className={admin.field}>
-            {t("snmp.lookups.kind")}
-            <select className={fieldClass} value={entry.kind} onChange={(e) => setEntry(i, { kind: e.target.value as EntryForm["kind"] })}>
-              <option value="value">{t("snmp.lookups.kind.value")}</option>
-              <option value="range">{t("snmp.lookups.kind.range")}</option>
-              <option value="text">{t("snmp.lookups.kind.text")}</option>
-            </select>
-          </label>
-          {entry.kind === "text" ? (
-            <label className={admin.field}>
-              {t("snmp.lookups.text")}
-              <input className={fieldClass} value={entry.text} onChange={(e) => setEntry(i, { text: e.target.value })} />
-            </label>
-          ) : (
-            <label className={admin.field}>
-              {entry.kind === "range" ? t("snmp.lookups.from") : t("snmp.lookups.value")}
-              <input className={fieldClass} inputMode="numeric" value={entry.value} onChange={(e) => setEntry(i, { value: e.target.value })} />
-            </label>
-          )}
-          {entry.kind === "range" && (
-            <label className={admin.field}>
-              {t("snmp.lookups.to")}
-              <input className={fieldClass} inputMode="numeric" value={entry.max} onChange={(e) => setEntry(i, { max: e.target.value })} />
-            </label>
-          )}
-          <label className={admin.field}>
-            {t("snmp.lookups.entryName")}
-            <input className={fieldClass} value={entry.name} maxLength={64} onChange={(e) => setEntry(i, { name: e.target.value })} />
-          </label>
-          <label className={admin.field}>
-            {t("snmp.column.state")}
-            <select className={fieldClass} value={entry.state} onChange={(e) => setEntry(i, { state: e.target.value as SnmpState })}>
-              {STATES.map((s) => (
-                <option key={s} value={s}>
-                  {stateWord(s)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {entries.length > 1 && (
-            <Button variant="ghost" size="small" onClick={() => setEntries((all) => all.filter((_, j) => j !== i))}>
-              {t("snmp.lookups.removeEntry")}
-            </Button>
-          )}
-        </fieldset>
-      ))}
-      <div className={admin.formFoot}>
-        {entries.length < 100 && <Button onClick={() => setEntries((all) => [...all, NEW_ENTRY])}>{t("snmp.lookups.addEntry")}</Button>}
-      </div>
-      <label className={admin.field}>
-        {t("snmp.lookups.otherwise")}
-        <select className={fieldClass} value={otherwise} onChange={(e) => setOtherwise(e.target.value as SnmpState)}>
-          {STATES.map((s) => (
-            <option key={s} value={s}>
-              {stateWord(s)}
-            </option>
+      <Field label={t("snmp.lookups.name")}>
+        <input
+          className={fieldClass}
+          value={name}
+          maxLength={64}
+          placeholder={t("snmp.lookups.namePlaceholder")}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </Field>
+      <FieldGroup label={t("snmp.lookups.entries")} hint={t("snmp.lookups.matchHint")}>
+        <div className={styles.entries}>
+          {entries.map((entry, i) => (
+            <div key={i} className={styles.entry}>
+              <input
+                className={cx(fieldClass, fleet.mono)}
+                inputMode="text"
+                value={entry.match}
+                aria-label={t("snmp.lookups.entry", { n: i + 1 })}
+                onChange={(e) => setEntry(i, { match: e.target.value })}
+              />
+              <input
+                className={fieldClass}
+                value={entry.name}
+                maxLength={64}
+                aria-label={t("snmp.lookups.entryName", { n: i + 1 })}
+                onChange={(e) => setEntry(i, { name: e.target.value })}
+              />
+              <StateSelect value={entry.state} label={t("snmp.lookups.entryState", { n: i + 1 })} onChange={(state) => setEntry(i, { state })} />
+              {entries.length > 1 ? (
+                <Button
+                  variant="ghost"
+                  className={styles.drop}
+                  aria-label={t("snmp.lookups.removeEntry", { n: i + 1 })}
+                  onClick={() => setEntries((all) => all.filter((_, j) => j !== i))}
+                >
+                  ×
+                </Button>
+              ) : (
+                <span aria-hidden="true" />
+              )}
+            </div>
           ))}
-        </select>
-      </label>
-      <div className={admin.formFoot}>
-        <Button variant="k" type="submit" disabled={busy}>
-          {busy ? t("snmp.saving") : t("snmp.lookups.save")}
-        </Button>
-        <Button onClick={onCancel} disabled={busy}>
-          {t("snmp.cancel")}
-        </Button>
-      </div>
+        </div>
+        {entries.length < 100 && (
+          <Button size="small" className={styles.addEntry} onClick={() => setEntries((all) => [...all, NEW_ENTRY])}>
+            {t("snmp.lookups.addEntry")}
+          </Button>
+        )}
+      </FieldGroup>
+      <Field label={t("snmp.lookups.otherwise")}>
+        <StateSelect value={otherwise} label={t("snmp.lookups.otherwise")} onChange={setOtherwise} />
+      </Field>
       {problem && (
-        <p className={admin.formError} role="alert">
+        <p className={fleet.error} role="alert">
           {problem}
         </p>
       )}
-    </form>
+      <FormActions>
+        <Button variant="k" type="submit" disabled={busy}>
+          {busy ? t("snmp.saving") : t("snmp.lookups.save")}
+        </Button>
+        <Button variant="ghost" onClick={onCancel} disabled={busy}>
+          {t("snmp.cancel")}
+        </Button>
+      </FormActions>
+    </FormCard>
   );
 }
 
+/** The MIB files' drop box, with whose they are when the user sees several customers. */
 function Upload({ customers, onUploaded }: { customers: Customer[] | null; onUploaded: (offered: SnmpOfferedLookup[], added: SnmpMib[]) => void }) {
-  const inputId = useId();
   const [customer, setCustomer] = useState(customers?.[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  async function upload(list: FileList | null) {
-    const files = [...(list ?? [])];
-    if (files.length === 0) return;
+  async function upload(files: File[]) {
     if (files.length > MAX_FILES) return setProblem(t("snmp.mibs.tooMany", { count: MAX_FILES }));
     const big = files.find((f) => f.size > MAX_FILE_BYTES);
     if (big) return setProblem(t("snmp.mibs.tooBig", { name: big.name }));
@@ -296,35 +293,119 @@ function Upload({ customers, onUploaded }: { customers: Customer[] | null; onUpl
   }
 
   return (
-    <div className={admin.panel}>
+    <>
       {customers && <CustomerSelect customers={customers} value={customer} onChange={setCustomer} />}
-      <label className={admin.field} htmlFor={inputId}>
-        {busy ? t("snmp.mibs.uploading") : t("snmp.mibs.upload")}
-        <input
-          id={inputId}
-          type="file"
-          multiple
-          accept=".mib,.my,.txt,.smi,text/plain"
-          disabled={busy}
-          onChange={(e) => {
-            void upload(e.target.files);
-            e.target.value = "";
-          }}
-        />
-        <span className={admin.sectionNote}>{t("snmp.mibs.uploadHint", { count: MAX_FILES })}</span>
-      </label>
+      <DropZone
+        title={busy ? t("snmp.mibs.uploading") : t("snmp.mibs.drop")}
+        hint={t("snmp.mibs.uploadHint", { count: MAX_FILES })}
+        label={t("snmp.mibs.upload")}
+        accept=".mib,.my,.txt,.smi,text/plain"
+        multiple
+        disabled={busy}
+        onFiles={(files) => void upload(files)}
+      />
       {problem && (
-        <p className={admin.formError} role="alert">
+        <p className={fleet.error} role="alert">
           {problem}
         </p>
       )}
-    </div>
+    </>
   );
 }
 
+/** "True or false (TruthValue)": the name, and the MIB type a built-in one comes from. */
+function splitName(lookup: SnmpLookup): { name: string; mib: string | null } {
+  const found = lookup.builtin ? /^(.*) \(([A-Za-z0-9-]+)\)$/.exec(lookup.name) : null;
+  return found ? { name: found[1]!, mib: found[2]! } : { name: lookup.name, mib: null };
+}
+
+/** One lookup: its name, its values as chips, the checks using it and, for one's own, Change and Remove. */
+function LookupRow({ lookup, onEdit, onRemoved }: { lookup: SnmpLookup; onEdit: () => void; onRemoved: () => void }) {
+  const { name, mib } = splitName(lookup);
+  const shown = lookup.entries.length > CHIPS ? lookup.entries.slice(0, CHIPS - 1) : lookup.entries;
+  const more = lookup.entries.length - shown.length;
+  return (
+    <li className={styles.row}>
+      <div className={styles.lookupName}>
+        <div className={styles.name}>{name}</div>
+        {(mib || lookup.builtin) && (
+          <div className={styles.origin}>
+            {mib && <span className={styles.mib}>{mib}</span>}
+            {lookup.builtin && <span className={styles.small}>{t("snmp.lookups.builtinWord")}</span>}
+          </div>
+        )}
+      </div>
+      <div className={styles.chips} aria-label={entriesText(lookup.entries)}>
+        {shown.map((e, i) => (
+          <span key={i} className={styles.chip} aria-hidden="true">
+            {matchText(e)} {e.name}
+          </span>
+        ))}
+        {more > 0 && (
+          <span className={styles.chip} aria-hidden="true">
+            +{more}
+          </span>
+        )}
+        {lookup.otherwise !== "warning" && (
+          <Label tone={stateTone(lookup.otherwise)}>{t("snmp.lookups.otherwiseIs", { state: stateWord(lookup.otherwise) })}</Label>
+        )}
+      </div>
+      <span className={styles.count}>{t("snmp.lookups.checks", { count: lookup.used_by })}</span>
+      {lookup.can_change && (
+        <span className={styles.actions}>
+          <Button variant="ghost" size="small" onClick={onEdit} aria-label={`${t("snmp.edit")} ${lookup.name}`}>
+            {t("snmp.edit")}
+          </Button>
+          <RemoveButton
+            name={lookup.name}
+            title={t("snmp.lookups.removeConfirm", { name: lookup.name })}
+            failed={(error) => t("snmp.lookups.removeFailed", { error })}
+            onConfirm={async () => {
+              await api.deleteSnmpLookup(lookup.id);
+              onRemoved();
+            }}
+          />
+        </span>
+      )}
+    </li>
+  );
+}
+
+/** One MIB module: its file, how many objects it names, when it came, and Remove. */
+function MibRow({ mib, onRemoved }: { mib: SnmpMib; onRemoved: () => void }) {
+  return (
+    <li className={styles.row}>
+      <div className={styles.lookupName}>
+        <div className={cx(styles.name, fleet.mono)}>{mib.module}</div>
+        <div className={styles.origin}>
+          <span className={styles.small}>{mib.file_name}</span>
+        </div>
+      </div>
+      <span className={styles.facts}>
+        {t("snmp.mibs.objectCount", { count: mib.objects })} · {t("snmp.mibs.uploadedOn", { when: formatExact(new Date(mib.uploaded_at)).slice(0, 16) })}
+      </span>
+      {mib.can_change && (
+        <span className={styles.actions}>
+          <RemoveButton
+            name={mib.module}
+            title={t("snmp.mibs.removeConfirm", { module: mib.module })}
+            onConfirm={async () => {
+              await api.deleteSnmpMib(mib.id);
+              onRemoved();
+            }}
+          />
+        </span>
+      )}
+    </li>
+  );
+}
+
+type Editing = { id?: string; name: string; entries: SnmpLookupEntry[]; otherwise: SnmpState };
+
 /**
- * Settings › SNMP lookups and MIBs (ADR-0157): the built-in lookups and
- * the customer's own, and the MIB files that name its devices' objects.
+ * Settings › SNMP (ADR-0157): the built-in lookups and the customer's own,
+ * and the MIB files that name its devices' objects, on two tabs. New lookup
+ * and Change open the form in place of the page.
  */
 export function SnmpLibraryPage() {
   const me = useMe();
@@ -334,8 +415,9 @@ export function SnmpLibraryPage() {
   const mibs = usePolledData(mibsFetcher);
   const several = multiCustomer(me);
   const [customers, setCustomers] = useState<Customer[] | null>(null);
+  const [tab, setTab] = useState<"lookups" | "mibs">("lookups");
   // null: closed; else the lookup to make or change.
-  const [editing, setEditing] = useState<{ id?: string; name: string; entries: SnmpLookupEntry[]; otherwise: SnmpState } | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const [offered, setOffered] = useState<SnmpOfferedLookup[]>([]);
   const [added, setAdded] = useState<SnmpMib[] | null>(null);
   useEffect(() => {
@@ -355,133 +437,119 @@ export function SnmpLibraryPage() {
     mibs.refresh();
   };
 
-  const lookupColumns: Column<SnmpLookup>[] = [
-    {
-      key: "name",
-      header: t("snmp.lookups.name"),
-      cell: (l) => <PrimaryCell title={l.name} sub={l.builtin ? t("snmp.lookups.builtinWord") : undefined} />,
-    },
-    { key: "entries", header: t("snmp.lookups.entries"), cell: (l) => entriesText(l.entries) },
-    {
-      key: "otherwise",
-      header: t("snmp.lookups.otherwise"),
-      cell: (l) => <Label tone={stateTone(l.otherwise)}>{stateWord(l.otherwise)}</Label>,
-    },
-    { key: "used", header: t("snmp.lookups.usedBy"), cell: (l) => t("snmp.lookups.checks", { count: l.used_by }) },
-  ];
-  const mibColumns: Column<SnmpMib>[] = [
-    { key: "module", header: t("snmp.mibs.module"), cell: (m) => <PrimaryCell title={m.module} sub={m.file_name} /> },
-    { key: "objects", header: t("snmp.mibs.objects"), cell: (m) => t("snmp.mibs.objectCount", { count: m.objects }) },
-    { key: "uploaded", header: t("snmp.mibs.uploaded"), cell: (m) => formatExact(new Date(m.uploaded_at)).slice(0, 16) },
-  ];
+  if (editing) {
+    return (
+      <div className={cx(fleet.page, fleet.narrow)}>
+        <BackButton onClick={() => setEditing(null)}>{t("snmp.library.title")}</BackButton>
+        <LookupForm
+          initial={editing}
+          customers={several ? customers : null}
+          onDone={() => {
+            setEditing(null);
+            setTab("lookups");
+            refresh();
+          }}
+          onCancel={() => setEditing(null)}
+        />
+      </div>
+    );
+  }
 
+  const lookupList = lookups.data?.lookups;
+  const mibList = mibs.data?.mibs;
   return (
-    <Page>
-      <PageHeader title={t("snmp.library.title")} />
-      <p className={admin.sectionNote}>{t("snmp.library.note")}</p>
+    <div className={fleet.page}>
+      <PageHeader
+        title={t("snmp.library.title")}
+        actions={
+          <Button variant="k" onClick={() => setEditing({ name: "", entries: [], otherwise: "warning" })}>
+            {t("snmp.lookups.new")}
+          </Button>
+        }
+        sub={<p className={fleet.description}>{t("snmp.library.note")}</p>}
+      />
       {Boolean(lookups.error || mibs.error) && !(lookups.data && mibs.data) && (
         <Banner tone="warn">{t("snmp.library.loadFailed", { error: describeError(lookups.error ?? mibs.error) })}</Banner>
       )}
-      <TableBox title={t("snmp.mibs.title")}>
-        <Upload
-          customers={several ? customers : null}
-          onUploaded={(found, modules) => {
-            setOffered(found);
-            setAdded(modules);
-            refresh();
-          }}
-        />
-        {added && <p className={admin.sectionNote}>{t("snmp.mibs.added", { modules: added.map((m) => m.module).join(", ") })}</p>}
-        {offered.length > 0 && (
-          <div className={admin.panel} role="group" aria-label={t("snmp.mibs.offered")}>
-            <h3 className={admin.sectionTitle}>{t("snmp.mibs.offered")}</h3>
-            <ul>
-              {offered.slice(0, 20).map((o) => (
-                <li key={`${o.module}/${o.name}`}>
-                  {o.name} ({entriesText(o.entries)}){" "}
-                  <Button
-                    size="small"
-                    onClick={() => setEditing({ name: o.name, entries: o.entries, otherwise: "warning" })}
-                    aria-label={t("snmp.mibs.makeLookupOf", { name: o.name })}
-                  >
-                    {t("snmp.mibs.makeLookup")}
-                  </Button>
-                </li>
-              ))}
-            </ul>
+      <Tabs
+        idBase="snmp"
+        label={t("snmp.library.title")}
+        selected={tab}
+        onSelect={(id) => setTab(id as "lookups" | "mibs")}
+        tabs={[
+          { id: "lookups", label: t("snmp.lookups.title"), extra: lookupList?.length },
+          { id: "mibs", label: t("snmp.mibs.title"), extra: mibList?.length },
+        ]}
+      />
+      {tab === "lookups" ? (
+        <TabPanel idBase="snmp" id="lookups">
+          <Card flush aria-label={t("snmp.lookups.title")}>
+            <p className={styles.note}>
+              {t("snmp.lookups.otherwiseNote")} <span className={styles.warn}>{t("snmp.lookups.otherwiseWarning")}</span>.
+            </p>
+            {lookupList && (
+              <RowList>
+                {lookupList.map((l) => (
+                  <LookupRow key={l.id} lookup={l} onEdit={() => setEditing(l)} onRemoved={refresh} />
+                ))}
+              </RowList>
+            )}
+          </Card>
+        </TabPanel>
+      ) : (
+        <TabPanel idBase="snmp" id="mibs">
+          <div className={styles.panel}>
+            <Upload
+              customers={several ? customers : null}
+              onUploaded={(found, modules) => {
+                setOffered(found);
+                setAdded(modules);
+                refresh();
+              }}
+            />
+            {added && (
+              <p className={fleet.status} role="status">
+                {t("snmp.mibs.added", { modules: added.map((m) => m.module).join(", ") })}
+              </p>
+            )}
+            {offered.length > 0 && (
+              <Card flush title={t("snmp.mibs.offered")} level={3}>
+                <RowList>
+                  {offered.slice(0, 20).map((o) => (
+                    <li key={`${o.module}/${o.name}`} className={styles.row}>
+                      <div className={styles.lookupName}>
+                        <div className={styles.name}>{o.name}</div>
+                        <div className={styles.origin}>
+                          <span className={styles.mib}>{o.module}</span>
+                        </div>
+                      </div>
+                      <span className={styles.facts}>{entriesText(o.entries)}</span>
+                      <span className={styles.actions}>
+                        <Button
+                          size="small"
+                          onClick={() => setEditing({ name: o.name, entries: o.entries, otherwise: "warning" })}
+                          aria-label={t("snmp.mibs.makeLookupOf", { name: o.name })}
+                        >
+                          {t("snmp.mibs.makeLookup")}
+                        </Button>
+                      </span>
+                    </li>
+                  ))}
+                </RowList>
+              </Card>
+            )}
+            {mibList && mibList.length > 0 && (
+              <Card flush aria-label={t("snmp.mibs.title")}>
+                <RowList>
+                  {mibList.map((m) => (
+                    <MibRow key={m.id} mib={m} onRemoved={refresh} />
+                  ))}
+                </RowList>
+              </Card>
+            )}
           </div>
-        )}
-        {mibs.data && mibs.data.mibs.length > 0 && (
-          <DataTable
-            bare
-            label={t("snmp.mibs.title")}
-            columns={mibColumns}
-            rows={mibs.data.mibs}
-            rowKey={(m) => m.id}
-            rowActions={(m) =>
-              m.can_change && (
-                <RemoveButton
-                  name={m.module}
-                  title={t("snmp.mibs.removeConfirm", { module: m.module })}
-                  onConfirm={async () => {
-                    await api.deleteSnmpMib(m.id);
-                    refresh();
-                  }}
-                />
-              )
-            }
-          />
-        )}
-      </TableBox>
-      <TableBox
-        title={t("snmp.lookups.title")}
-        meta={
-          !editing && (
-            <Button size="small" onClick={() => setEditing({ name: "", entries: [], otherwise: "warning" })}>
-              {t("snmp.lookups.new")}
-            </Button>
-          )
-        }
-      >
-        {editing && (
-          <LookupForm
-            initial={editing}
-            customers={several ? customers : null}
-            onDone={() => {
-              setEditing(null);
-              refresh();
-            }}
-            onCancel={() => setEditing(null)}
-          />
-        )}
-        {lookups.data && (
-          <DataTable
-            bare
-            label={t("snmp.lookups.title")}
-            columns={lookupColumns}
-            rows={lookups.data.lookups}
-            rowKey={(l) => l.id}
-            rowActions={(l) =>
-              l.can_change && (
-                <>
-                  <Button variant="ghost" size="small" onClick={() => setEditing(l)} aria-label={`${t("snmp.edit")} ${l.name}`}>
-                    {t("snmp.edit")}
-                  </Button>
-                  <RemoveButton
-                    name={l.name}
-                    title={t("snmp.lookups.removeConfirm", { name: l.name })}
-                    failed={(error) => t("snmp.lookups.removeFailed", { error })}
-                    onConfirm={async () => {
-                      await api.deleteSnmpLookup(l.id);
-                      refresh();
-                    }}
-                  />
-                </>
-              )
-            }
-          />
-        )}
-      </TableBox>
-    </Page>
+        </TabPanel>
+      )}
+    </div>
   );
 }
