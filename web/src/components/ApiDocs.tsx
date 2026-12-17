@@ -10,6 +10,8 @@ import { usePolledData } from "@/lib/usePolledData";
 import { buttonClass } from "@/components/ui/Button";
 
 import admin from "./AdminPages.module.css";
+import s from "./settings/Access.module.css";
+import { cx } from "./ui/cx";
 import { ErrorState, LoadingBlock, PageHeader } from "./ui/PageState";
 
 const METHODS = ["get", "post", "put", "patch", "delete"] as const;
@@ -82,12 +84,11 @@ export function ApiDocsPage() {
   const header = (
     <PageHeader
       title={t("apiKeys.docs.title")}
-      meta={
-        <>
+      sub={
+        <p className={s.lead}>
           {rich("apiKeys.docs.version", { path: <code>/api/v1</code> })} ·{" "}
-          <a href="/api/v1/openapi.json">{t("apiKeys.docs.document")}</a> ·{" "}
-          <Link href={API_KEYS_PATH}>{t("apiKeys.title")}</Link>
-        </>
+          <a href="/api/v1/openapi.json">{t("apiKeys.docs.document")}</a>
+        </p>
       }
       actions={
         // Served by the central server, not this app: a plain link (ADR-0135).
@@ -97,9 +98,16 @@ export function ApiDocsPage() {
       }
     />
   );
+  const back = (
+    <Link href={API_KEYS_PATH} className={s.back}>
+      <span aria-hidden="true">← </span>
+      {t("apiKeys.title")}
+    </Link>
+  );
   if (!data) {
     return (
-      <div className={admin.page}>
+      <div className={cx(s.page, s.pageWide)}>
+        {back}
         {header}
         {error ? (
           <ErrorState what={t("apiKeys.docs.what")} error={describeError(error)} onRetry={refresh} />
@@ -111,7 +119,8 @@ export function ApiDocsPage() {
   }
   const schemas = data.components?.schemas ?? {};
   return (
-    <div className={admin.page}>
+    <div className={cx(s.page, s.pageWide)}>
+      {back}
       {header}
       {data.info.description && (
         <p className={admin.footnote}>
@@ -153,16 +162,16 @@ export function ApiDocsPage() {
               )}
               {schema.properties ? (
                 <ul className={admin.linkList}>
-                  {Object.entries(schema.properties).map(([field, s]) => (
+                  {Object.entries(schema.properties).map(([field, property]) => (
                     <li key={field}>
                       <span className={admin.mono}>{field}</span>{" "}
                       <span className={admin.dim}>
-                        {typeWords(s)}
+                        {typeWords(property)}
                         {schema.required?.includes(field) ? "" : t("apiKeys.docs.optional")}
-                        {s.description && (
+                        {property.description && (
                           <>
                             {t("apiKeys.docs.descriptionStart")}
-                            <WithCode text={s.description} />
+                            <WithCode text={property.description} />
                           </>
                         )}
                       </span>

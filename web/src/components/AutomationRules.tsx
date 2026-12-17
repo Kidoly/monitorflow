@@ -30,6 +30,7 @@ import { Label } from "@/components/ui/StatusLabel";
 import { Switch } from "@/components/ui/Switch";
 
 import admin from "./AdminPages.module.css";
+import { Card, PhoneRows } from "./RemediationUi";
 import styles from "./Scripts.module.css";
 
 interface Places {
@@ -206,7 +207,7 @@ function RuleForm({ rule, places, onSaved, onCancel }: { rule: AutomationRule | 
         <Button type="submit" variant="k" disabled={busy}>
           {busy ? t("scripts.form.saving") : rule ? t("scripts.form.save") : t("scripts.rules.form.add")}
         </Button>
-        <Button onClick={onCancel} disabled={busy}>
+        <Button variant="ghost" onClick={onCancel} disabled={busy}>
           {t("scripts.form.cancel")}
         </Button>
         {error && (
@@ -276,8 +277,14 @@ export function AutomationRules() {
   return (
     <Page>
       <PageHeader
-        title={t("scripts.rules.title")}
+        title={
+          <>
+            {t("scripts.rules.title")}
+            {data && data.rules.length > 0 && <span className={styles.count}> {data.rules.length}</span>}
+          </>
+        }
         meta={<RefreshLine updatedAt={updatedAt} stale={stale} intervalMs={60_000} />}
+        sub={<p className={styles.intro}>{t("scripts.rules.intro")}</p>}
         actions={
           <>
             <ButtonLink href={SCRIPTS_PATH}>{t("scripts.rules.toLibrary")}</ButtonLink>
@@ -289,20 +296,14 @@ export function AutomationRules() {
           </>
         }
       />
-      <p className={admin.footnote}>{t("scripts.rules.intro")}</p>
       {editing !== null && (
-        <section className={admin.section} aria-label={editing === "new" ? t("scripts.rules.form.addTitle") : t("scripts.rules.form.changeTitle", { name: editing.name })}>
-          <div className={admin.sectionHead}>
-            <h2 className={admin.sectionTitle}>
-              {editing === "new" ? t("scripts.rules.form.addTitle") : t("scripts.rules.form.changeTitle", { name: editing.name })}
-            </h2>
-          </div>
+        <Card title={editing === "new" ? t("scripts.rules.form.addTitle") : t("scripts.rules.form.changeTitle", { name: editing.name })}>
           {places ? (
             <RuleForm rule={editing === "new" ? null : editing} places={places} onSaved={saved} onCancel={() => setEditing(null)} />
           ) : (
-            <p className={admin.sectionNote}>{t("scripts.loading")}</p>
+            <p className={styles.muted}>{t("scripts.loading")}</p>
           )}
-        </section>
+        </Card>
       )}
       {!data && error !== null && !isUnauthorized(error) ? (
         <ErrorState what={t("scripts.rules.what")} error={describeError(error)} onRetry={refresh} />
@@ -311,47 +312,49 @@ export function AutomationRules() {
           {t("scripts.rules.empty")}
         </EmptyState>
       ) : (
-        <DataTable
-          label={t("scripts.rules.title")}
-          columns={columns}
-          rows={data?.rules ?? []}
-          rowKey={(r) => r.id}
-          loading={!data}
-          rowActions={(r) => (
-            <RowMenu
-              label={t("scripts.rules.actions", { name: r.name })}
-              items={[
-                { label: showing === r.id ? t("scripts.rules.hideFirings") : t("scripts.rules.showFirings"), onSelect: () => setShowing(showing === r.id ? null : r.id) },
-                ...(r.can_manage
-                  ? [
-                      { label: t("scripts.rules.change"), onSelect: () => open(r) },
-                      { label: t("scripts.rules.remove"), onSelect: () => setRemoving(r.id), danger: true },
-                    ]
-                  : []),
-              ]}
-            />
-          )}
-          rowDetail={(r) =>
-            removing === r.id ? (
-              <InlineConfirm
-                layout="row"
-                trigger={t("scripts.rules.remove")}
-                title={t("scripts.rules.removeTitle", { name: r.name })}
-                consequence={t("scripts.rules.removeConsequence")}
-                confirmLabel={t("scripts.rules.remove")}
-                describeError={describeError}
-                onClose={() => setRemoving(null)}
-                onConfirm={async () => {
-                  await api.deleteAutomationRule(r.id);
-                  setRemoving(null);
-                  refresh();
-                }}
+        <PhoneRows>
+          <DataTable
+            label={t("scripts.rules.title")}
+            columns={columns}
+            rows={data?.rules ?? []}
+            rowKey={(r) => r.id}
+            loading={!data}
+            rowActions={(r) => (
+              <RowMenu
+                label={t("scripts.rules.actions", { name: r.name })}
+                items={[
+                  { label: showing === r.id ? t("scripts.rules.hideFirings") : t("scripts.rules.showFirings"), onSelect: () => setShowing(showing === r.id ? null : r.id) },
+                  ...(r.can_manage
+                    ? [
+                        { label: t("scripts.rules.change"), onSelect: () => open(r) },
+                        { label: t("scripts.rules.remove"), onSelect: () => setRemoving(r.id), danger: true },
+                      ]
+                    : []),
+                ]}
               />
-            ) : showing === r.id ? (
-              <Firings rule={r} />
-            ) : null
-          }
-        />
+            )}
+            rowDetail={(r) =>
+              removing === r.id ? (
+                <InlineConfirm
+                  layout="row"
+                  trigger={t("scripts.rules.remove")}
+                  title={t("scripts.rules.removeTitle", { name: r.name })}
+                  consequence={t("scripts.rules.removeConsequence")}
+                  confirmLabel={t("scripts.rules.remove")}
+                  describeError={describeError}
+                  onClose={() => setRemoving(null)}
+                  onConfirm={async () => {
+                    await api.deleteAutomationRule(r.id);
+                    setRemoving(null);
+                    refresh();
+                  }}
+                />
+              ) : showing === r.id ? (
+                <Firings rule={r} />
+              ) : null
+            }
+          />
+        </PhoneRows>
       )}
     </Page>
   );

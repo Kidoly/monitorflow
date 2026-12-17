@@ -19,7 +19,10 @@ import { administersEverything, multiCustomer, useMe } from "@/lib/me";
 import { TOKENS_PATH } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
 
+import s from "./settings/Access.module.css";
 import styles from "./CertificateAuthority.module.css";
+import { Button } from "./ui/Button";
+import { cx } from "./ui/cx";
 import { type Column, DataTable } from "./ui/DataTable";
 import { FactsBox } from "./ui/FactsBox";
 import { InlineConfirm } from "./ui/InlineConfirm";
@@ -54,6 +57,7 @@ function failureText(e: unknown, what: string): string {
 
 function CertificateAuthority() {
   const [active, setActive] = useState(false);
+  const [details, setDetails] = useState(false);
   const fetcher = useCallback(async (signal: AbortSignal) => {
     const view = await api.certificateAuthority(signal);
     setActive(view.rotation !== null);
@@ -66,11 +70,12 @@ function CertificateAuthority() {
     <PageHeader
       title={t("authority.title")}
       meta={updatedAt !== null || error !== null ? <RefreshLine updatedAt={updatedAt} stale={stale} intervalMs={intervalMs} /> : undefined}
+      sub={<p className={s.lead}>{t("authority.lead")}</p>}
     />
   );
   if (!data || isForbidden(error)) {
     return (
-      <div className={styles.page}>
+      <div className={s.page}>
         {header}
         <LoadState what={t("authority.what")} error={error} onRetry={refresh} forbidden={t("authority.noPermission")} />
       </div>
@@ -84,8 +89,10 @@ function CertificateAuthority() {
     setActive(true);
     refresh();
   };
+  // A valid authority reads "Valid", its dates under it, as the mockup; any other state says itself.
+  const valid = tone === "ok";
   return (
-    <div className={styles.page}>
+    <div className={s.page}>
       {header}
       {data.restored_retired_at && (
         <Banner tone="bad">
@@ -93,72 +100,115 @@ function CertificateAuthority() {
         </Banner>
       )}
       {warning && <Banner tone="warn">{warning}</Banner>}
-      <section className={styles.box} aria-labelledby="status-title">
-        <h2 id="status-title" className={styles.title}>
-          <Label tone={tone}>{status}</Label>
-        </h2>
-        <p className={styles.note}>{t("authority.about")}</p>
-        <FactsBox
-          columns={2}
-          // The status above names the expiry date; the facts do not repeat it.
-          facts={[{ label: t("authority.facts.created"), value: formatDate(data.created_at) }]}
-          details={[
-            { label: t("authority.facts.fingerprint"), value: data.fingerprint, mono: true },
-            ...(data.rotation?.other_fingerprint
-              ? [
-                  {
-                    label:
-                      data.rotation.stage === "introduced" ? t("authority.facts.new") : t("authority.facts.old"),
-                    value: data.rotation.other_fingerprint,
-                    mono: true,
-                  },
-                ]
-              : []),
-          ]}
-        />
-        {!data.rotation && <StartChange onChanged={changed} />}
+      <section className={s.card} aria-labelledby="status-title">
+        <div className={s.state}>
+          <div className={s.stateMain}>
+            <span className={cx(s.seal, s[`tone-${tone}`])}>
+              <ShieldIcon />
+            </span>
+            <div>
+              <h2 id="status-title" className={cx(s.stateWord, s.flat)}>
+                {valid ? t("authority.valid") : status}
+              </h2>
+              <div className={s.rowSub}>
+                {valid
+                  ? t("authority.validLine", { date: formatDate(data.expires_at), created: formatDate(data.created_at) })
+                  : t("authority.createdLine", { date: formatDate(data.created_at) })}
+              </div>
+            </div>
+          </div>
+          <Button aria-expanded={details} onClick={() => setDetails(!details)}>
+            {t("authority.details")}
+          </Button>
+        </div>
+        {details && (
+          <>
+            <p className={s.note}>{t("authority.about")}</p>
+            <FactsBox
+              facts={[
+                { label: t("authority.facts.fingerprint"), value: data.fingerprint, mono: true },
+                ...(data.rotation?.other_fingerprint
+                  ? [
+                      {
+                        label:
+                          data.rotation.stage === "introduced" ? t("authority.facts.new") : t("authority.facts.old"),
+                        value: data.rotation.other_fingerprint,
+                        mono: true,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </>
+        )}
       </section>
+      {!data.rotation && <StartChange onChanged={changed} />}
       {data.rotation && <Change rotation={data.rotation} now={now} onChanged={changed} />}
       {data.cut_off.length > 0 && <CutOff peers={data.cut_off} now={now} />}
     </div>
   );
 }
 
-/** The two ways to start a change: planned, or an emergency. */
+function ShieldIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+      <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z" />
+      <path d="m9 12 2 2 4-4" />
+    </svg>
+  );
+}
+
+/** The two ways to start a change, side by side: planned, or an emergency. */
 function StartChange({ onChanged }: { onChanged: () => void }) {
   const start = (emergency: boolean) => async () => {
     await api.startCertificateAuthorityChange(emergency);
     onChanged();
   };
   return (
-    <div className={styles.start}>
-      <h3 className={styles.subtitle}>{t("authority.start.title")}</h3>
-      <p className={styles.note}>{t("authority.start.note")}</p>
-      <div className={styles.actions}>
-        <InlineConfirm
-          trigger={t("authority.start.trigger")}
-          triggerVariant="k"
-          confirmVariant="k"
-          title={t("authority.start.confirmTitle")}
-          consequence={t("authority.start.consequence")}
-          confirmLabel={t("authority.start.confirm")}
-          pendingLabel={t("authority.starting")}
-          onConfirm={start(false)}
-          describeError={(e) => failureText(e, t("authority.start.failed"))}
-        />
-        <InlineConfirm
-          trigger={t("authority.emergency.trigger")}
-          triggerVariant="default"
-          title={t("authority.emergency.title")}
-          consequence={t("authority.emergency.consequence")}
-          acknowledge={t("authority.emergency.acknowledge")}
-          confirmLabel={t("authority.emergency.confirm")}
-          pendingLabel={t("authority.starting")}
-          onConfirm={start(true)}
-          describeError={(e) => failureText(e, t("authority.start.failed"))}
-        />
+    <>
+      <h2 className={s.sectionTitle}>{t("authority.changeTitle")}</h2>
+      <div className={s.twoCards}>
+        <section className={s.card} aria-labelledby="planned-title">
+          <h3 id="planned-title" className={s.cardTitle}>
+            {t("authority.planned.title")}
+          </h3>
+          <p className={s.note}>{t("authority.planned.note")}</p>
+          <div>
+            <InlineConfirm
+              trigger={t("authority.planned.trigger")}
+              triggerVariant="default"
+              confirmVariant="k"
+              title={t("authority.start.confirmTitle")}
+              consequence={t("authority.start.note")}
+              confirmLabel={t("authority.start.confirm")}
+              pendingLabel={t("authority.starting")}
+              onConfirm={start(false)}
+              describeError={(e) => failureText(e, t("authority.start.failed"))}
+            />
+          </div>
+        </section>
+        <section className={cx(s.card, s.cardBad)} aria-labelledby="emergency-title">
+          <h3 id="emergency-title" className={s.cardTitle}>
+            {t("authority.emergency.cardTitle")}
+          </h3>
+          <p className={s.note}>{t("authority.emergency.note")}</p>
+          <div className={s.dangerOutline}>
+            <InlineConfirm
+              trigger={t("authority.emergency.cardTrigger")}
+              triggerVariant="default"
+              title={t("authority.emergency.title")}
+              consequence={t("authority.emergency.consequence")}
+              acknowledge={t("authority.emergency.acknowledge")}
+              confirmLabel={t("authority.emergency.confirm")}
+              pendingLabel={t("authority.starting")}
+              onConfirm={start(true)}
+              describeError={(e) => failureText(e, t("authority.start.failed"))}
+            />
+          </div>
+        </section>
       </div>
-    </div>
+      <p className={s.note}>{t("authority.afterChange")}</p>
+    </>
   );
 }
 
@@ -167,11 +217,11 @@ function Change({ rotation, now, onChanged }: { rotation: CaRotation; now: Date;
   const step = nextStep(rotation);
   const percent = rotation.total > 0 ? Math.floor((rotation.done / rotation.total) * 100) : 100;
   return (
-    <section className={styles.box} aria-labelledby="change-title">
-      <h2 id="change-title" className={styles.title}>
+    <section className={s.card} aria-labelledby="change-title">
+      <h2 id="change-title" className={s.cardTitle}>
         {rotation.emergency ? t("authority.change.emergencyTitle") : t("authority.change.title")}
       </h2>
-      <p className={styles.note}>{stepExplanation(rotation, now)}</p>
+      <p className={s.note}>{stepExplanation(rotation, now)}</p>
       <div className={styles.progress}>
         <progress max={Math.max(rotation.total, 1)} value={rotation.total > 0 ? rotation.done : 1} aria-label={t("authority.change.progress")} />
         <span>{percent}&nbsp;%</span>
@@ -244,11 +294,11 @@ function CutOff({ peers, now }: { peers: CaPeerState[]; now: Date }) {
     { key: "seen", header: t("authority.column.seen"), cell: (p) => lastContact(p, now) },
   ];
   return (
-    <section className={styles.box} aria-labelledby="cutoff-title">
-      <h2 id="cutoff-title" className={styles.title}>
+    <section className={s.card} aria-labelledby="cutoff-title">
+      <h2 id="cutoff-title" className={s.cardTitle}>
         <Label tone="bad">{t("authority.needsInstall")}</Label>
       </h2>
-      <p className={styles.note}>
+      <p className={s.note}>
         {rich("authority.cutOffNote", {
           hint: reinstallHint(),
           link: <Link href={TOKENS_PATH}>{t("authority.addServers")}</Link>,

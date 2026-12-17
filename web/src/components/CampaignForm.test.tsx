@@ -355,6 +355,11 @@ describe("CampaignForm", () => {
     const fetchMock = stubFetch({ ...inventory, [`PUT /api/campaigns/${CAMPAIGN_ID}`]: { status: 200, body: source } });
     render(<CampaignForm me={customerAdmin} initial={draftFromCampaign(source)} source={source} edit />);
     const form = await screen.findByRole("form", { name: "Edit October updates" });
+    // The heading leaves the name to the way back above it.
+    expect(screen.getByRole("heading", { level: 1, name: "Edit the campaign" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "October updates" })).toHaveAttribute("href", expect.stringContaining(CAMPAIGN_ID));
+    // Its only window has its hours on one line, "+ Other window" at their end.
+    expect(within(form).getByRole("button", { name: "+ Other window" })).toBeInTheDocument();
     await user.clear(within(form).getByLabelText("Name"));
     await user.type(within(form).getByLabelText("Name"), "November updates");
     // A draft stays one until started.

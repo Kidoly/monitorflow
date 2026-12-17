@@ -1,13 +1,15 @@
 "use client";
 
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 
 import { Button, fieldClass } from "@/components/ui/Button";
 import { type PlainKey, t } from "@/i18n";
-import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
+import { cx } from "@/components/ui/cx";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Banner, ErrorState, LoadingBlock, PageHeader, StaleBanner } from "@/components/ui/PageState";
+import { RowMenu, type RowMenuItem } from "@/components/ui/RowMenu";
 import { SecretField } from "@/components/ui/SecretField";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Label } from "@/components/ui/StatusLabel";
 import {
   ApiError,
@@ -28,9 +30,9 @@ import { administersEverything, multiCustomer, useMultiCustomer } from "@/lib/me
 import { usePolledData } from "@/lib/usePolledData";
 
 import { AdminLayout } from "./AdminLayout";
-import styles from "./AdminPages.module.css";
 import { loadPlaces } from "./adminParts";
 import { apiMessage, sentence } from "./apiMessage";
+import s from "./settings/Access.module.css";
 
 /**
  * `/settings/users/` (ADR-0059). Administrators of everything invite users by
@@ -73,7 +75,7 @@ function describeScope(
   multiCustomer: boolean,
 ) {
   if (grant.site_id) {
-    const site = names?.sites.find((s) => s.id === grant.site_id);
+    const site = names?.sites.find((one) => one.id === grant.site_id);
     return site ? placeLabel(site.customer_name, site.name, multiCustomer) : t("users.aSite");
   }
   if (grant.customer_id) {
@@ -111,6 +113,11 @@ function toRequest(grant: RoleGrant): GrantRequest {
   return grantOf(grant.role, scopeOption(grant));
 }
 
+/** The first letter of a name, for its round avatar. */
+export function initial(name: string): string {
+  return [...name.trim()][0]?.toUpperCase() ?? "?";
+}
+
 /** Where a role applies: everything, a customer or a site (only sites for a single company, ADR-0104). */
 export function ScopeSelect({
   label,
@@ -133,7 +140,7 @@ export function ScopeSelect({
     </option>
   );
   return (
-    <label className={styles.field}>
+    <label className={s.field}>
       {label}
       <select className={fieldClass} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">{everything}</option>
@@ -150,7 +157,14 @@ export function ScopeSelect({
   );
 }
 
-/** Role and scope selects, shared by the invitation and "Add role". */
+/** Up to this many sites, a single company picks the scope on a segmented control. */
+const FEW_SITES = 4;
+
+/**
+ * Role and scope, shared by the invitation and "Add a role": the role on a
+ * segmented control with what it allows under it, the scope on one too
+ * when there are only a few sites, a select otherwise.
+ */
 function GrantFields({
   names,
   role,
@@ -164,19 +178,36 @@ function GrantFields({
   onRole: (role: Role) => void;
   onScope: (scope: string) => void;
 }) {
+  const multiCustomer = useMultiCustomer();
+  const few = !multiCustomer && names.sites.length <= FEW_SITES;
   return (
     <>
-      <label className={styles.field}>
-        {t("users.roleField")}
-        <select className={fieldClass} value={role} onChange={(e) => onRole(e.target.value as Role)}>
-          {ROLES.map((r) => (
-            <option key={r.role} value={r.role}>
-              {t(r.name)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <ScopeSelect label={t("users.onField")} names={names} value={scope} onChange={onScope} />
+      <fieldset className={s.field}>
+        <legend>{t("users.roleField")}</legend>
+        <SegmentedControl
+          label={t("users.roleField")}
+          options={ROLES.map((r) => ({ value: r.role, label: t(r.name) }))}
+          value={role}
+          onChange={onRole}
+        />
+        <p className={s.hint}>{roleHint(role)}</p>
+      </fieldset>
+      {few ? (
+        <fieldset className={s.field}>
+          <legend>{t("users.onField")}</legend>
+          <SegmentedControl
+            label={t("users.onField")}
+            options={[
+              { value: "all", label: t("users.everythingOption") },
+              ...names.sites.map((site) => ({ value: `s:${site.id}`, label: site.name })),
+            ]}
+            value={scope || "all"}
+            onChange={(value) => onScope(value === "all" ? "" : value)}
+          />
+        </fieldset>
+      ) : (
+        <ScopeSelect label={t("users.onField")} names={names} value={scope} onChange={onScope} />
+      )}
     </>
   );
 }
@@ -184,20 +215,33 @@ function GrantFields({
 /** A password link just issued, with what to do with it. */
 function LinkPanel({ username, link, invite }: { username: string; link: PasswordLink; invite: boolean }) {
   return (
-    <div className={styles.stack}>
+    <>
       <SecretField
         label={invite ? t("users.invitationLink", { username }) : t("users.passwordLink", { username })}
         value={passwordLinkUrl(link)}
         copyName={t("users.copyLink")}
       />
-      <span className={styles.hint}>
+      <p className={s.hint}>
         {invite ? t("users.sendInvitation", { username }) : t("users.sendPasswordLink", { username })}
-      </span>
+      </p>
+    </>
+  );
+}
+
+/** A form on its own, under "← Users and roles", as the mockup's full-page forms. */
+function FormView({ onBack, children }: { onBack: () => void; children: ReactNode }) {
+  return (
+    <div className={s.page}>
+      <button type="button" className={s.back} onClick={onBack}>
+        <span aria-hidden="true">← </span>
+        {t("settings.users.label")}
+      </button>
+      {children}
     </div>
   );
 }
 
-function InviteForm({ names, onInvited }: { names: Names; onInvited: () => void }) {
+function InviteForm({ names, onInvited, onBack }: { names: Names; onInvited: () => void; onBack: () => void }) {
   const titleId = useId();
   const [username, setUsername] = useState("");
   const [role, setRole] = useState<Role>("viewer");
@@ -226,48 +270,62 @@ function InviteForm({ names, onInvited }: { names: Names; onInvited: () => void 
     }
   }
 
-  return (
-    <section className={styles.panel} aria-labelledby={titleId}>
-      <h2 id={titleId} className={styles.sectionTitle}>
-        {t("users.invite")}
-      </h2>
-      {invited ? (
-        <>
+  if (invited) {
+    return (
+      <FormView onBack={onBack}>
+        <section className={s.form} aria-labelledby={titleId}>
+          <h2 id={titleId} className={s.formTitle}>
+            {t("users.inviteTitle")}
+          </h2>
           <LinkPanel username={invited.username} link={invited.link} invite />
-          <div className={styles.buttons}>
-            <Button variant="k" onClick={() => setInvited(null)}>
+          <div className={s.actions}>
+            <Button variant="k" onClick={onBack}>
               {t("users.done")}
             </Button>
+            <Button onClick={() => setInvited(null)}>{t("users.inviteAnother")}</Button>
           </div>
-        </>
-      ) : (
-        <form className={styles.formGrid} onSubmit={submit} aria-label={t("users.invite")}>
-          <label className={styles.field}>
-            {t("users.username")}
-            <input
-              className={fieldClass}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder={t("users.usernamePlaceholder")}
-              autoCapitalize="none"
-              spellCheck={false}
-              required
-            />
-          </label>
-          <GrantFields names={names} role={role} scope={scope} onRole={setRole} onScope={setScope} />
+        </section>
+      </FormView>
+    );
+  }
+
+  return (
+    <FormView onBack={onBack}>
+      <form className={s.form} onSubmit={submit} aria-labelledby={titleId}>
+        <h2 id={titleId} className={s.formTitle}>
+          {t("users.inviteTitle")}
+        </h2>
+        <label className={s.field}>
+          {t("users.username")}
+          <input
+            className={fieldClass}
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder={t("users.usernamePlaceholder")}
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+          />
+        </label>
+        <GrantFields names={names} role={role} scope={scope} onRole={setRole} onScope={setScope} />
+        {error && (
+          <p className={s.error} role="alert">
+            {error}
+          </p>
+        )}
+        <div className={s.actions}>
           <Button variant="k" type="submit" disabled={busy || username.trim() === ""}>
             {busy ? t("users.creating") : t("users.createLink")}
           </Button>
-          <span className={error ? styles.hintError : styles.hint} role={error ? "alert" : undefined}>
-            {error ?? roleHint(role)}
-          </span>
-        </form>
-      )}
-    </section>
+          <Button onClick={onBack}>{t("users.cancel")}</Button>
+        </div>
+      </form>
+    </FormView>
   );
 }
 
-function AddRole({ user, names, onDone }: { user: UserAccount; names: Names; onDone: () => void }) {
+function AddRole({ user, names, onDone, onBack }: { user: UserAccount; names: Names; onDone: () => void; onBack: () => void }) {
+  const titleId = useId();
   const [role, setRole] = useState<Role>("viewer");
   const [scope, setScope] = useState("");
   const [busy, setBusy] = useState(false);
@@ -287,25 +345,64 @@ function AddRole({ user, names, onDone }: { user: UserAccount; names: Names; onD
   }
 
   return (
-    <form className={styles.formGrid} onSubmit={submit} aria-label={t("users.addRoleTo", { username: user.username })}>
-      <GrantFields names={names} role={role} scope={scope} onRole={setRole} onScope={setScope} />
-      <Button variant="k" type="submit" disabled={busy}>
-        {t("users.addRole")}
-      </Button>
-      <span className={error ? styles.hintError : styles.hint} role={error ? "alert" : undefined}>
-        {error ?? roleHint(role)}
-      </span>
-    </form>
+    <FormView onBack={onBack}>
+      <form className={s.form} onSubmit={submit} aria-labelledby={titleId}>
+        <h2 id={titleId} className={s.formTitle}>
+          {t("users.addRoleTo", { username: user.username })}
+        </h2>
+        <GrantFields names={names} role={role} scope={scope} onRole={setRole} onScope={setScope} />
+        {error && (
+          <p className={s.error} role="alert">
+            {error}
+          </p>
+        )}
+        <div className={s.actions}>
+          <Button variant="k" type="submit" disabled={busy}>
+            {t("users.add")}
+          </Button>
+          <Button onClick={onBack}>{t("users.cancel")}</Button>
+        </div>
+      </form>
+    </FormView>
   );
 }
 
+/** The page shown: the list, or one of its forms on its own. */
+type View = { kind: "list" } | { kind: "invite" } | { kind: "role"; userId: string };
+
 /** What is open under a row. */
-type Open = { id: string; kind: "role" } | { id: string; kind: "link"; link: PasswordLink };
+type Open = { id: string; kind: "link"; link: PasswordLink } | { id: string; kind: "remove" };
+
+/** The grey line under a name: how the person signs in, or where their invitation stands. */
+function accountLine(user: UserAccount, me: Me): string {
+  if (user.provider) return t("users.rolesByGroups", { name: user.provider.name });
+  if (user.state === "invited") return user.link_expires_at ? t("users.notOpened") : t("users.expired");
+  return user.id === me.id ? t("users.signedInNow") : t("users.localAccount");
+}
+
+/** The roles at the right of a row, one pill each. */
+function RolePills({ roles, names, me }: { roles: RoleGrant[]; names: Names | undefined; me: Me }) {
+  if (roles.length === 0) return <span className={s.rowSub}>{t("users.noRoleSeesNothing")}</span>;
+  return (
+    <>
+      {roles.map((grant) => {
+        const text = describeGrant(grant, names, multiCustomer(me));
+        return (
+          <span key={text} className={s.pill}>
+            {text.charAt(0).toUpperCase() + text.slice(1)}
+          </span>
+        );
+      })}
+    </>
+  );
+}
 
 export function UsersAdmin({ me }: { me: Me }) {
   const { data, error, stale, failures, updatedAt, refresh } = usePolledData(load);
+  const [view, setView] = useState<View>({ kind: "list" });
   const [open, setOpen] = useState<Open | null>(null);
   const [rowError, setRowError] = useState<{ id: string; text: string } | null>(null);
+  const back = () => setView({ kind: "list" });
 
   async function act(user: UserAccount, action: () => Promise<unknown>) {
     setRowError(null);
@@ -324,162 +421,130 @@ export function UsersAdmin({ me }: { me: Me }) {
     await act(user, async () => setOpen({ id: user.id, kind: "link", link: await api.passwordLink(user.id) }));
   }
 
-  const columns: Column<UserAccount>[] = [
-    {
-      key: "user",
-      header: t("users.column.user"),
-      cell: (user) => (
-        <PrimaryCell
-          title={user.username}
-          sub={
-            user.id === me.id
-              ? t("users.you")
-              : user.provider
-                ? t("signIn.through", { name: user.provider.name })
-                : user.state === "invited"
-                ? user.link_expires_at
-                  ? t("users.notOpened")
-                  : t("users.expired")
-                : undefined
-          }
-        />
-      ),
-    },
-    {
-      key: "state",
-      header: t("users.column.state"),
-      cell: (user) =>
-        user.state === "active" ? (
-          <Label tone="ok">{t("users.active")}</Label>
-        ) : user.state === "invited" ? (
-          <Label tone="warn">{t("users.invited")}</Label>
-        ) : (
-          <Label tone="neutral">{t("users.disabled")}</Label>
-        ),
-    },
-    {
-      key: "roles",
-      header: t("users.column.roles"),
-      className: styles.wrap,
-      cell: (user) =>
-        user.roles.length === 0 ? (
-          <span className={styles.dim}>{t("users.noRoleSeesNothing")}</span>
-        ) : (
-          user.roles.map((grant) => {
-            const text = describeGrant(grant, data, multiCustomer(me));
-            return (
-              <span key={text} className={styles.grant}>
-                {text}
-                {/* A provider's account follows its groups (ADR-0145). */}
-                {!user.provider && (
-                  <button
-                    type="button"
-                    className={styles.grantRemove}
-                    aria-label={t("users.revoke", { grant: text, username: user.username })}
-                    onClick={() => void act(user, () => api.revokeRole(user.id, toRequest(grant)))}
-                  >
-                    ×
-                  </button>
-                )}
-              </span>
-            );
-          })
-        ),
-    },
-  ];
+  if (data && view.kind === "invite") {
+    return <InviteForm names={data} onInvited={refresh} onBack={back} />;
+  }
+  const roleFor = view.kind === "role" ? data?.users.find((u) => u.id === view.userId) : undefined;
+  if (data && roleFor) {
+    return (
+      <AddRole
+        user={roleFor}
+        names={data}
+        onBack={back}
+        onDone={() => {
+          back();
+          refresh();
+        }}
+      />
+    );
+  }
+
+  function menu(user: UserAccount): RowMenuItem[] {
+    const items: RowMenuItem[] = [];
+    // A provider's account follows its groups (ADR-0145).
+    if (!user.provider) {
+      items.push({ label: t("users.addRole"), onSelect: () => setView({ kind: "role", userId: user.id }) });
+      for (const grant of user.roles) {
+        const text = describeGrant(grant, data, multiCustomer(me));
+        items.push({
+          label: t("users.revokeItem", { grant: text }),
+          onSelect: () => void act(user, () => api.revokeRole(user.id, toRequest(grant))),
+        });
+      }
+    }
+    if (user.state !== "disabled" && user.id !== me.id && !user.provider) {
+      items.push({
+        label: user.state === "invited" ? t("users.newInvitation") : t("users.resetPassword"),
+        onSelect: () => void issueLink(user),
+      });
+    }
+    if (user.id !== me.id) {
+      items.push(
+        user.state === "disabled"
+          ? { label: t("users.enable"), onSelect: () => void act(user, () => api.setUserDisabled(user.id, false)) }
+          : { label: t("users.disable"), onSelect: () => void act(user, () => api.setUserDisabled(user.id, true)) },
+        { label: t("users.remove"), danger: true, onSelect: () => setOpen({ id: user.id, kind: "remove" }) },
+      );
+    }
+    return items;
+  }
 
   return (
-    <div className={styles.page}>
-      <PageHeader title={t("settings.users.label")} meta={roleReach(multiCustomer(me))} />
+    <div className={s.page}>
+      <PageHeader
+        title={t("users.title")}
+        sub={<p className={s.lead}>{roleReach(multiCustomer(me))}</p>}
+        actions={
+          data && (
+            <Button variant="k" onClick={() => setView({ kind: "invite" })}>
+              {t("users.inviteButton")}
+            </Button>
+          )
+        }
+      />
       {stale && updatedAt && (
         <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />
       )}
       {!data && error ? <ErrorState what={t("users.what")} error={describeError(error)} onRetry={refresh} /> : null}
       {!data && !error && <LoadingBlock label={t("users.loading")} />}
       {data && (
-        <>
-          <InviteForm names={data} onInvited={refresh} />
-          <DataTable
-            dense
-            label={t("users.tableLabel")}
-            columns={columns}
-            rows={data.users}
-            rowKey={(user) => user.id}
-            rowMuted={(user) => user.state === "disabled"}
-            rowDetail={(user) => {
-              const error = rowError?.id === user.id && (
-                <span className={styles.hintError} role="alert">
-                  {rowError.text}
-                </span>
-              );
-              const follows = user.provider && (
-                <span className={styles.hint}>{t("signIn.rolesFollow", { name: user.provider.name })}</span>
-              );
-              if (open?.id !== user.id) return error || follows || null;
-              return (
-                <>
-                  {open.kind === "role" ? (
-                    <AddRole
-                      user={user}
-                      names={data}
-                      onDone={() => {
-                        setOpen(null);
-                        refresh();
-                      }}
-                    />
-                  ) : (
-                    <LinkPanel username={user.username} link={open.link} invite={user.state === "invited"} />
-                  )}
-                  {error}
-                </>
-              );
-            }}
-            rowActions={(user) => (
-              <span className={styles.buttons}>
-                {!user.provider && (
-                  <Button
-                    size="small"
-                    aria-expanded={open?.id === user.id && open.kind === "role"}
-                    onClick={() => setOpen(open?.id === user.id && open.kind === "role" ? null : { id: user.id, kind: "role" })}
-                  >
-                    {t("users.addRole")}
-                  </Button>
+        <ul className={s.list} aria-label={t("users.tableLabel")}>
+          {data.users.map((user) => {
+            const items = menu(user);
+            const opened = open?.id === user.id ? open : null;
+            return (
+              <li key={user.id}>
+                <div className={cx(s.row, user.state === "disabled" && s.rowMuted)}>
+                  <span className={s.avatar} aria-hidden="true">
+                    {initial(user.username)}
+                  </span>
+                  <div className={s.rowMain}>
+                    <div className={s.rowName}>
+                      {user.username}
+                      {user.id === me.id && <span className={s.tag}>{t("users.you")}</span>}
+                      {user.state === "invited" && <Label tone="warn">{t("users.invited")}</Label>}
+                      {user.state === "disabled" && <Label tone="neutral">{t("users.disabled")}</Label>}
+                    </div>
+                    <div className={s.rowSub}>{accountLine(user, me)}</div>
+                  </div>
+                  <div className={s.rowEnd}>
+                    <RolePills roles={user.roles} names={data} me={me} />
+                    {items.length > 0 && (
+                      <RowMenu label={t("users.actionsFor", { username: user.username })} items={items} size="default" />
+                    )}
+                  </div>
+                </div>
+                {(opened || rowError?.id === user.id) && (
+                  <div className={s.rowDetail}>
+                    {opened?.kind === "link" && (
+                      <LinkPanel username={user.username} link={opened.link} invite={user.state === "invited"} />
+                    )}
+                    {opened?.kind === "remove" && (
+                      <InlineConfirm
+                        trigger={t("users.remove")}
+                        title={t("users.removeTitle", { username: user.username })}
+                        consequence={t("users.removeConsequence")}
+                        confirmLabel={t("users.removeConfirm")}
+                        pendingLabel={t("users.removing")}
+                        describeError={(e) => apiMessage(e, 409)}
+                        onClose={() => setOpen(null)}
+                        onConfirm={async () => {
+                          await api.removeUser(user.id);
+                          refresh();
+                        }}
+                      />
+                    )}
+                    {rowError?.id === user.id && (
+                      <p className={s.rowError} role="alert">
+                        {rowError.text}
+                      </p>
+                    )}
+                  </div>
                 )}
-                {user.state !== "disabled" && user.id !== me.id && !user.provider && (
-                  <Button size="small" onClick={() => void issueLink(user)}>
-                    {user.state === "invited" ? t("users.newInvitation") : t("users.resetPassword")}
-                  </Button>
-                )}
-                {user.id !== me.id &&
-                  (user.state === "disabled" ? (
-                    <Button size="small" onClick={() => void act(user, () => api.setUserDisabled(user.id, false))}>
-                      {t("users.enable")}
-                    </Button>
-                  ) : (
-                    <Button size="small" onClick={() => void act(user, () => api.setUserDisabled(user.id, true))}>
-                      {t("users.disable")}
-                    </Button>
-                  ))}
-                {user.id !== me.id && (
-                  <InlineConfirm
-                    layout="row"
-                    trigger={t("users.remove")}
-                    triggerName={t("users.removeName", { username: user.username })}
-                    title={t("users.removeTitle", { username: user.username })}
-                    consequence={t("users.removeConsequence")}
-                    confirmLabel={t("users.removeConfirm")}
-                    pendingLabel={t("users.removing")}
-                    describeError={(e) => apiMessage(e, 409)}
-                    onConfirm={async () => {
-                      await api.removeUser(user.id);
-                      refresh();
-                    }}
-                  />
-                )}
-              </span>
-            )}
-          />
-        </>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );
@@ -488,25 +553,32 @@ export function UsersAdmin({ me }: { me: Me }) {
 /** What an administrator of a customer or site sees: their own account. */
 function OwnAccount({ me }: { me: Me }) {
   const { data } = usePolledData(loadPlaces);
-  const columns: Column<Me>[] = [
-    {
-      key: "user",
-      header: t("users.column.user"),
-      cell: (user) => <PrimaryCell title={user.username} sub={t("users.signedInNow")} />,
-    },
-    { key: "state", header: t("users.column.state"), cell: () => <Label tone="ok">{t("users.active")}</Label> },
-    {
-      key: "grants",
-      header: t("users.column.grants"),
-      className: styles.wrap,
-      cell: (user) =>
-        user.roles.map((grant) => describeGrant(grant, data, multiCustomer(me))).join("  ·  ") || t("users.noRole"),
-    },
-  ];
   return (
-    <div className={styles.page}>
-      <PageHeader title={t("settings.users.label")} meta={roleReach(multiCustomer(me))} />
-      <DataTable dense label={t("users.tableLabel")} columns={columns} rows={[me]} rowKey={(user) => user.id} />
+    <div className={s.page}>
+      <PageHeader title={t("users.title")} sub={<p className={s.lead}>{roleReach(multiCustomer(me))}</p>} />
+      <ul className={s.list} aria-label={t("users.tableLabel")}>
+        <li>
+          <div className={s.row}>
+            <span className={s.avatar} aria-hidden="true">
+              {initial(me.username)}
+            </span>
+            <div className={s.rowMain}>
+              <div className={s.rowName}>
+                {me.username}
+                <span className={s.tag}>{t("users.you")}</span>
+              </div>
+              <div className={s.rowSub}>{t("users.signedInNow")}</div>
+            </div>
+            <div className={s.rowEnd}>
+              {me.roles.length === 0 ? (
+                <span className={s.rowSub}>{t("users.noRole")}</span>
+              ) : (
+                <RolePills roles={me.roles} names={data} me={me} />
+              )}
+            </div>
+          </div>
+        </li>
+      </ul>
       <Banner tone="info">{t("users.onlyGlobal")}</Banner>
     </div>
   );

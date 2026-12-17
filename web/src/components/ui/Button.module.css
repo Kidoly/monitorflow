@@ -2,14 +2,15 @@
 .btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 8px;
   height: var(--control-h);
-  padding: 0 14px;
+  padding: 0 16px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-strong);
-  background: var(--surface);
+  background: transparent;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--text);
   cursor: pointer;
@@ -25,19 +26,30 @@ a.btn:hover {
   background: var(--hl);
 }
 
+/* The one primary action of a page: light on dark, dark on light. */
 .btn.k,
 a.btn.k,
 .btn.k:hover:not(:disabled) {
-  background: var(--text);
-  color: var(--surface);
-  border-color: var(--text);
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: var(--primary);
+  font-weight: 600;
 }
 
 .btn.k:hover:not(:disabled) {
-  opacity: 0.86;
+  opacity: 0.88;
 }
 
-/* A quiet action inside a panel or a header: no border until hovered. */
+/* Greyed out rather than faded: it still reads as the primary. */
+.btn.k:disabled,
+.btn.k[aria-disabled="true"] {
+  background: var(--border);
+  border-color: var(--border);
+  color: var(--faint);
+  opacity: 1;
+}
+
+/* A quiet action inside a panel or a header, and Cancel: no border until hovered. */
 .btn.ghost,
 a.btn.ghost {
   border-color: transparent;
@@ -49,26 +61,24 @@ a.btn.danger,
 .btn.danger:hover:not(:disabled) {
   background: var(--bad-bg);
   color: var(--bad);
-  border-color: transparent;
+  border-color: var(--bad-border);
+}
+
+.btn.danger:hover:not(:disabled) {
+  border-color: var(--bad);
 }
 
 /* An active filter or a chosen option. */
 .btn.active {
-  border-color: var(--text);
+  border-color: var(--text-2);
 }
 
-/* A chosen option of a segmented group ("± 3 h"): selected, not primary. */
+/* A chosen option of a group of buttons ("± 3 h"): selected, not primary. */
 .btn[aria-pressed="true"],
 .btn[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--hl);
-  color: var(--text);
-  border-color: var(--text);
-}
-
-/* A filter toggle stays white with the black border ("Has incidents ×"). */
-.btn.active[aria-pressed="true"] {
-  background: var(--surface);
-  color: var(--text);
+  background: var(--selected-bg);
+  color: var(--selected-text);
+  border-color: var(--accent);
 }
 
 .btn:disabled,
@@ -78,17 +88,45 @@ a.btn.danger,
 }
 
 .small {
-  height: 30px;
+  height: var(--control-h-small);
+  padding: 0 12px;
+  font-size: 13px;
 }
 
-/* Sign-in form. */
+/* Sign-in form, a form's main action on a phone. */
 .large {
-  height: 40px;
-  justify-content: center;
-  font-size: 14px;
+  height: 44px;
+  font-size: 15px;
 }
 
-/* An input or select drawn like a button (filter bar, reason, secret). */
+/* An input or select drawn as a 40 px field (`.in` in the mockup). */
 .field {
+  justify-content: flex-start;
+  padding: 0 12px;
+  background: var(--field);
   font-weight: 400;
+  text-align: left;
+}
+
+.field:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--field);
+  border-color: var(--faint);
+}
+
+.field:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: var(--accent);
+}
+
+textarea.field {
+  height: auto;
+  min-height: 80px;
+  padding: 10px 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+select.field {
+  padding-right: 8px;
 }

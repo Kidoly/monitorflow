@@ -1,0 +1,33 @@
+/* The General settings page, beside the shared `settings/System.module.css`. */
+
+/* A control that opens a second field under the first: "Other address…". */
+.stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+/* Banners and the reason a value is refused, at the foot of a card. */
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.invalid {
+  color: var(--bad);
+}
+
+/* Failures of a save, on their own line of the bar. */
+.barErrors {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  color: var(--bad);
+}

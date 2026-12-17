@@ -9,6 +9,10 @@ import {
   ApiError,
   DEMO_REFUSAL,
   type AgentInstall,
+  type CreatedInstallKey,
+  type ImportSource,
+  type InstallKey,
+  type InstallKeyRequest,
   type AutoUpdatePeerList,
   type AutoUpdateStatus,
   type AutoUpdateVersionPeerList,
@@ -25,6 +29,7 @@ import {
   type PanelData,
   type Preferences,
   type PublicAddress,
+  type RemoteAccessSettings,
   type RequestOptions,
   type Server,
   type ServerDetail,
@@ -47,8 +52,10 @@ import {
   INTEGRATIONS,
   MAINTENANCE_WINDOWS,
   MIRRORS,
+  MIRROR_CATALOG,
   REMEDIATIONS,
   SILENCES,
+  SOFTWARE,
   campaignRow,
   commandsOf,
   fakeHash,
@@ -77,6 +84,7 @@ import {
   summary,
 } from "./fleet";
 import { SCANS, networksOf, previewOf, probesOf, scanResults } from "./scans";
+import { RULES, RULE_DETAILS, RUNS, RUN_DETAILS, SCRIPTS, SCRIPT_DETAILS } from "./scripts";
 import { SNMP_LOOKUPS } from "./snmp";
 import { baseKind } from "../dashboards";
 import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
@@ -90,6 +98,7 @@ const READ_POSTS = new Set([
   "/api/settings/ai/models",
   "/api/network-scans/preview",
   "/api/campaigns/next-window",
+  "/api/acknowledge-link",
 ]);
 
 /**
@@ -153,6 +162,10 @@ export async function demoRequest<T>(path: string, options: RequestOptions = {})
   if (method === "PUT" && url.pathname === "/api/me/preferences") {
     preferences = (options.body as Preferences | undefined) ?? {};
     return structuredClone(preferences) as T;
+  }
+  // A made-up install command, so Add servers shows one; nothing is kept.
+  if (method === "POST" && url.pathname === "/api/install-keys") {
+    return demoInstallKey(options.body as InstallKeyRequest) as T;
   }
   if (method !== "GET" && !READ_POSTS.has(url.pathname)) {
     throw new ApiError(405, DEMO_REFUSAL);
@@ -339,13 +352,32 @@ const ROUTES: [RegExp, Handler][] = [
   // Incidents
   [/^\/api\/incidents$/, (_, q) => incidents(q)],
   [/^\/api\/incidents\/([^/]+)$/, ([id]) => found(INCIDENTS.find((i) => i.id === id))],
+  // What the link of a personal notification acknowledges: the open critical alerts nobody took.
+  [/^\/api\/acknowledge-link$/, () => ({
+    username: DEMO_USER.username,
+    expires_at: later(24 * 60),
+    used_at: null,
+    incidents: INCIDENTS.filter((i) => i.state === "open" && i.severity === "critical").map((i) => ({
+      id: i.id,
+      text: `Critical: ${i.hostname} (${i.site_name}): ${i.reason}`,
+      state: i.state,
+      acknowledged_by: i.acknowledged_by,
+      acknowledged_at: i.acknowledged_at,
+    })),
+  })],
   [/^\/api\/follow-up\/policies$/, () => followUp()],
 
   // AI remediation and its audit log
   [/^\/api\/remediation\/approvals$/, () => ({ approvals: [APPROVAL] })],
-  [/^\/api\/remediation\/scripts$/, () => ({ scripts: [] })],
-  [/^\/api\/remediation\/script-runs$/, () => ({ runs: [] })],
-  [/^\/api\/remediation\/automation-rules$/, () => ({ rules: [] })],
+  [/^\/api\/remediation\/scripts$/, () => ({ scripts: SCRIPTS })],
+  [/^\/api\/remediation\/scripts\/([^/]+)$/, ([id]) => found(SCRIPT_DETAILS.find((d) => d.script.id === id))],
+  [/^\/api\/remediation\/script-runs$/, (_, q) => {
+    const runs = RUNS.filter((r) => (!q.get("state") || r.state === q.get("state")) && (!q.get("script_id") || r.script_id === q.get("script_id")));
+    return { runs: runs.slice(0, Number(q.get("limit")) || runs.length) };
+  }],
+  [/^\/api\/remediation\/script-runs\/([^/]+)$/, ([id]) => found(RUN_DETAILS.find((d) => d.run.id === id))],
+  [/^\/api\/remediation\/automation-rules$/, () => ({ rules: RULES })],
+  [/^\/api\/remediation\/automation-rules\/([^/]+)$/, ([id]) => found(RULE_DETAILS.find((d) => d.rule.id === id))],
   [/^\/api\/remediation\/incidents$/, (_, q) => {
     const alert = q.get("alert_incident_id");
     const list = REMEDIATIONS.filter((r) => !alert || r.alert_incident_id === alert);
@@ -385,14 +417,12 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/campaigns$/, () => ({ campaigns: CAMPAIGNS.map(campaignRow), next_cursor: null })],
   [/^\/api\/campaigns\/next-window$/, (_m, _q, body) => demoNextWindow(body)],
   [/^\/api\/campaigns\/([^/]+)$/, ([id]) => found(CAMPAIGNS.find((c) => c.id === id))],
+  [/^\/api\/software$/, () => ({ software: SOFTWARE })],
   [/^\/api\/mirrors$/, () => ({ mirrors: MIRRORS, keep_snapshots: 5 })],
   [/^\/api\/mirrors\/catalog$/, () => ({
     tools: { available: true, problem: null },
     disk: { free_bytes: 410e9, total_bytes: 500e9 },
-    distributions: MIRRORS.map((m) => ({
-      id: m.name, name: m.name, family: m.family, size_bytes: 90e9, on_demand_size_bytes: 6e9, index_bytes: 4e8,
-      added: true, problem: null, on_demand_problem: null,
-    })),
+    distributions: MIRROR_CATALOG,
   })],
   [/^\/api\/mirrors\/cache$/, () => ({
     cap_bytes: 50e9, default_cap_bytes: 50e9, cap_set: false, used_bytes: 7.2e9, index_bytes: 1.9e9, package_bytes: 5.3e9, packages: 4812, over_cap: false,
@@ -462,21 +492,22 @@ const ROUTES: [RegExp, Handler][] = [
   // Administration
   [/^\/api\/users$/, () => ({ users: USERS })],
   [/^\/api\/tokens$/, () => ({ tokens: [], next_cursor: null })],
-  [/^\/api\/install-keys$/, () => ({
-    keys: [{
-      id: "00000000-0000-4000-8018-000000000001", role: "agent", site_id: SITES[1]!.id, site_name: SITES[1]!.name,
-      customer_id: CUSTOMER.id, customer_name: CUSTOMER.name, created_by_username: "alex", created_at: ago(20 * DAY),
-      expires_at: later(10 * DAY), max_hosts: 10, host_count: 3, require_approval: true, revoked_at: null, state: "active",
-    }],
-    pending_hosts: [],
-  })],
+  [/^\/api\/install-keys$/, () => ({ keys: INSTALL_KEYS, pending_hosts: PENDING_HOSTS })],
+  [/^\/api\/imports\/sources$/, () => ({ sources: IMPORT_SOURCES })],
+  [/^\/api\/imports$/, () => ({ imports: [] })],
   [/^\/api\/settings\/agent-install$/, () => AGENT_INSTALL],
   [/^\/api\/settings\/public-address$/, () => PUBLIC_ADDRESS],
   [/^\/api\/settings\/server$/, () => SERVER_SETTINGS],
   [/^\/api\/settings\/ai$/, () => ({
-    enabled: true, from_config: false, provider: "openai_compatible", has_key: false,
-    base_url: "https://ai.example.com/v1", model: "local-model", models: [],
+    enabled: true, from_config: false, provider: "anthropic", has_key: true, base_url: null, model: "claude-opus-5-5",
+    models: [
+      { id: "claude-opus-5-5", name: "Claude Opus 5.5", note: "Recommended", fit: "recommended" },
+      { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", note: "Half the price", fit: "half_price" },
+      { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", note: "Cheapest", fit: "cheapest" },
+    ],
+    language: null, effective_language: "en",
   })],
+  [/^\/api\/settings\/remote-access$/, () => REMOTE_ACCESS],
   [/^\/api\/settings\/ai\/models$/, () => ({ models: ["local-model"], error: null })],
   [/^\/api\/plugins$/, () => ({ plugins: [] })],
   [/^\/api\/plugins\/usable$/, () => ({ plugins: [] })],
@@ -542,7 +573,7 @@ function sourcesOf(s: DemoServer): SourcesStatus {
     };
   }
   const mirrorNames =
-    s.os_family === "rhel" ? [] : s.os_version?.startsWith("Ubuntu 24") ? ["ubuntu-noble"] : s.os_version?.startsWith("Debian") ? ["debian-bookworm", "debian-bookworm-security"] : [];
+    s.os_family === "rhel" ? [] : s.os_version?.startsWith("Ubuntu 24") ? ["ubuntu-24.04", "ubuntu-24.04-updates", "ubuntu-24.04-security"] : s.os_version?.startsWith("Debian") ? ["debian-12", "debian-12-updates", "debian-12-security"] : [];
   const mirrors = MIRRORS.filter((m) => mirrorNames.includes(m.name)).map((m) => ({ name: m.name, snapshot: m.current_snapshot! }));
   return {
     using: mirrors.length ? "mirror" : "own", mirrors, changing_to: null, failed: null, campaign: false,
@@ -732,9 +763,79 @@ const AGENT_INSTALL: AgentInstall = {
   },
 };
 
+/** One install command of each kind: unlimited, with approval, and one revoked. */
+const installKey = (n: number, site: Site, fields: Partial<InstallKey>): InstallKey => ({
+  id: `00000000-0000-4000-8018-00000000000${n}`, role: "agent", site_id: site.id, site_name: site.name,
+  customer_id: CUSTOMER.id, customer_name: CUSTOMER.name, created_by_username: "alex", created_at: ago(20 * DAY),
+  expires_at: later(10 * DAY), max_hosts: null, host_count: 0, require_approval: false, revoked_at: null, state: "active",
+  ...fields,
+});
+
+const INSTALL_KEYS: InstallKey[] = [
+  installKey(1, SITES[1]!, { host_count: 16, created_at: ago(44 * DAY), expires_at: later(321 * DAY) }),
+  installKey(2, SITES[1]!, { max_hosts: 10, host_count: 3, require_approval: true }),
+  installKey(3, SITES[0]!, { host_count: 2, revoked_at: ago(5 * DAY), state: "revoked", created_at: ago(60 * DAY) }),
+];
+
+/** A server that ran the command asking for approval. */
+const PENDING_HOSTS = [{
+  peer_id: "web-07", hostname: "web-07", site_id: SITES[1]!.id, site_name: SITES[1]!.name, customer_name: CUSTOMER.name,
+  install_key_id: INSTALL_KEYS[1]!.id, source: "192.0.2.47", created_at: ago(2 * HOUR),
+}];
+
+/**
+ * The command just created, for the example address. The static demo serves
+ * no release files, so it downloads the agent from GitHub.
+ */
+function demoInstallKey(body: InstallKeyRequest): CreatedInstallKey {
+  const s = site(body.site_id);
+  return {
+    ...installKey(9, s, {
+      // The API counts seconds, the demo's clock minutes.
+      created_at: ago(0), expires_at: later(Math.round((body.ttl_s ?? 30 * 86_400) / 60)),
+      max_hosts: body.max_hosts ?? null, require_approval: body.require_approval,
+    }),
+    token: `demo-${fakeHash("install-key").slice(0, 40)}`,
+    upstream_url: PUBLIC_ADDRESS.upstream_url,
+    enroll_url: PUBLIC_ADDRESS.enroll_url,
+    install: { ...AGENT_INSTALL, source: "github" },
+    address: PUBLIC_ADDRESS,
+  };
+}
+
+/** The tools an import reads, as the server lists them (ADR-0146). */
+const IMPORT_SOURCES: ImportSource[] = [
+  {
+    id: "zabbix", name: "Zabbix", extensions: ["yaml", "yml", "xml", "json"], many_files: true,
+    connect: [
+      { key: "url", secret: false, optional: false, placeholder: "https://zabbix.example.com" },
+      { key: "token", secret: true, optional: false, placeholder: "" },
+    ],
+  },
+  {
+    id: "prometheus", name: "Prometheus", extensions: ["yml", "yaml", "json", "rules"], many_files: true,
+    connect: [
+      { key: "url", secret: false, optional: false, placeholder: "http://prometheus.example.com:9090" },
+      { key: "alertmanager_url", secret: false, optional: true, placeholder: "http://alertmanager.example.com:9093" },
+      { key: "token", secret: true, optional: true, placeholder: "" },
+    ],
+  },
+  {
+    id: "prtg", name: "PRTG", extensions: ["dat", "xml", "ovl"], many_files: true,
+    connect: [
+      { key: "url", secret: false, optional: false, placeholder: "https://prtg.example.com" },
+      { key: "apitoken", secret: true, optional: true, placeholder: "" },
+      { key: "username", secret: false, optional: true, placeholder: "prtgadmin" },
+      { key: "passhash", secret: true, optional: true, placeholder: "" },
+      { key: "proxy_user", secret: false, optional: true, placeholder: "" },
+      { key: "proxy_password", secret: true, optional: true, placeholder: "" },
+    ],
+  },
+];
+
 const SERVER_SETTINGS: ServerSettings = {
-  session_lifetime: { value: 7 * 86_400, default: 7 * 86_400, locked: false },
-  session_idle_timeout: { value: 8 * 3600, default: 8 * 3600, locked: false },
+  session_lifetime: { value: 12 * 3600, default: 7 * 86_400, locked: false },
+  session_idle_timeout: { value: 30 * 60, default: 8 * 3600, locked: false },
   mirror_public_url: { value: null, default: null, locked: false },
   retention: {
     metrics: { value: "90d", locked: false }, logs: { value: "30d", locked: false }, default_metrics: "90d", default_logs: "30d",
@@ -776,16 +877,26 @@ const SERVER_UPDATE: ServerUpdateView = {
   available: null,
 };
 
+/** Who may open remote terminals and desktops (ADR-0190). */
+const REMOTE_ACCESS: RemoteAccessSettings = {
+  min_role: "administrator", record: true, idle_timeout_minutes: 15, retention_days: 90,
+  desktop_clipboard: true, desktop_files: false, files_max_bytes: 1024 * 1024 * 1024,
+};
+
 const BACKUPS: BackupsView = {
-  enabled: true, downloads: false, host_dir: true, updater_alive: true, requested: false, keep: 7,
+  enabled: true, downloads: true, host_dir: false, updater_alive: true, requested: false, keep: 7,
   last: {
-    id: "00000000-0000-4000-801b-000000000001", kind: "daily", requested_by: "", state: "succeeded", error: null, warning: null,
-    file: "monitorflow-daily.dump", started_at: ago(8 * HOUR), finished_at: ago(8 * HOUR - 2),
+    id: "00000000-0000-4000-801b-000000000001", kind: "update", requested_by: "", state: "succeeded", error: null, warning: null,
+    file: "monitorflow-update-1.dump", started_at: ago(5 * HOUR), finished_at: ago(5 * HOUR - 2),
   },
-  last_success_at: ago(8 * HOUR - 2),
-  next_at: later(16 * HOUR),
+  last_success_at: ago(5 * HOUR - 2),
+  next_at: later(19 * HOUR),
+  // Two taken before updates, then the daily ones.
   files: [0, 1, 2, 3, 4, 5, 6].map((d) => ({
-    name: `monitorflow-daily-${d + 1}.dump`, size: 1_250_000_000 - d * 8_000_000, created_at: ago(d * DAY + 8 * HOUR), kind: "daily" as const,
+    name: `monitorflow-${d < 2 ? "update" : "daily"}-${d + 1}.dump`,
+    size: (d < 2 ? 87 : 85.6) * 1024 * 1024,
+    created_at: ago(d * DAY + 5 * HOUR),
+    kind: d < 2 ? ("update" as const) : ("daily" as const),
   })),
 };
 

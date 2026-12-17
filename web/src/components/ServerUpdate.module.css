@@ -78,12 +78,12 @@
   overflow-wrap: anywhere;
 }
 
-/* Restore commands: long lines scroll inside the banner. */
+/* Restore commands: long lines wrap rather than scroll inside the banner. */
 .commands {
   font-family: var(--mono);
   font-size: 12px;
-  white-space: pre;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   margin: 8px 0;
 }
 
@@ -121,26 +121,37 @@
 
 .milestones li {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
 }
 
+/* The round mark of a step, as the numbered steps of the settings pages. */
 .mark {
-  display: inline-block;
-  width: 1.2em;
-  text-align: center;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 12px;
   font-weight: 600;
+  background: var(--border);
+  color: var(--muted);
 }
 
 .done .mark {
+  background: var(--ok-bg);
   color: var(--ok);
 }
 
 .current .mark {
+  background: var(--info-bg);
   color: var(--info);
 }
 
 .failed .mark {
+  background: var(--bad-bg);
   color: var(--bad);
 }
 
@@ -148,22 +159,46 @@
   color: var(--muted);
 }
 
-.rawLog {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  padding: 12px 20px;
+/* A card that opens: only its title shows until then. `details` outweighs the card's flex. */
+details.rawLog {
+  display: block;
+  padding: 16px 20px;
 }
 
 .rawLog summary {
   cursor: pointer;
+  font-size: 16px;
   font-weight: 600;
 }
 
 .rawLog[open] summary {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .rawLog .note {
   margin-bottom: 8px;
+}
+
+/* The facts of the Version card: one row each, the value at the right. */
+.facts {
+  margin: 0;
+}
+
+.facts > div:first-child {
+  border-top: 0;
+}
+
+.value {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+  font-size: 14px;
+  color: var(--text-2, var(--text));
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 13px;
 }

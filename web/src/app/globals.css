@@ -29,7 +29,6 @@
 body {
   margin: 0;
   font: var(--font);
-  letter-spacing: -0.01em;
   color: var(--text);
   background: var(--bg);
 }
@@ -107,14 +106,77 @@ input[type="file"] {
 input[type="file"]::file-selector-button {
   height: var(--control-h);
   margin-right: 10px;
-  padding: 0 14px;
+  padding: 0 16px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-strong);
-  background: var(--surface);
+  background: transparent;
   font: inherit;
+  font-size: 14px;
   font-weight: 500;
   color: var(--text);
   cursor: pointer;
+}
+
+::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
+}
+
+/* Radios stay native, in the accent colour; checkboxes are drawn below. */
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+/*
+ * Every checkbox (`.cb` in the mockup): 18 px, a 5 px radius, the accent
+ * with a white tick when checked, a bar when `indeterminate` (a group
+ * partly picked). Yes/no settings use `Switch`, not a checkbox.
+ */
+input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--check-border);
+  border-radius: 5px;
+  background: var(--field);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+input[type="checkbox"]:hover:not(:disabled) {
+  border-color: var(--faint);
+}
+
+input[type="checkbox"]:checked,
+input[type="checkbox"]:indeterminate {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+input[type="checkbox"]:checked::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid var(--on-accent);
+  border-bottom: 2px solid var(--on-accent);
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+input[type="checkbox"]:indeterminate::after {
+  content: "";
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--on-accent);
+}
+
+input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 input[type="file"]:disabled::file-selector-button {
@@ -124,6 +186,13 @@ input[type="file"]:disabled::file-selector-button {
 
 table {
   font-variant-numeric: tabular-nums;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--mono);
 }
 
 .visually-hidden:not(:focus):not(:active) {

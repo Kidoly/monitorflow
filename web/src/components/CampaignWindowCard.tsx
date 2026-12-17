@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { t } from "@/i18n";
 import {
   MONTHS,
@@ -15,25 +17,30 @@ import {
   weekdayName,
 } from "@/lib/campaigns";
 
-import admin from "./AdminPages.module.css";
 import own from "./Campaigns.module.css";
 import { Button, fieldClass } from "./ui/Button";
+import { cx } from "./ui/cx";
 
 const KINDS: WindowDraft["kind"][] = ["weekly", "monthly", "yearly", "once"];
 
 /**
  * One maintenance window as a card: how it repeats, its days as toggles
  * (weekdays, or a day of the month, or months), its hours and time zone
- * on one line, and the rule in words.
+ * on one line, and the rule in words. `bare` drops the card when it is the
+ * only window; `trailing` ends its hours' line ("+ Other window").
  */
 export function CampaignWindowCard({
   index,
   window,
+  bare = false,
+  trailing,
   onChange,
   onRemove,
 }: {
   index: number;
   window: WindowDraft;
+  bare?: boolean;
+  trailing?: ReactNode;
   onChange: (window: WindowDraft) => void;
   onRemove: () => void;
 }) {
@@ -45,7 +52,7 @@ export function CampaignWindowCard({
   const day = Number(window.monthDay);
 
   return (
-    <div className={own.windowCard} role="group" aria-label={label}>
+    <div className={cx(own.windowCard, bare && own.windowBare)} role="group" aria-label={label}>
       <div className={own.cardHead}>
         <strong>{label}</strong>
         <label className={own.inline}>
@@ -79,9 +86,9 @@ export function CampaignWindowCard({
       )}
 
       {monthly && (
-        <div className={admin.formGrid}>
+        <div className={own.fieldRow}>
           {window.kind === "yearly" && (
-            <label className={admin.field}>
+            <label className={own.field}>
               {t("campaigns.form.month")}
               <select
                 className={fieldClass}
@@ -96,7 +103,7 @@ export function CampaignWindowCard({
               </select>
             </label>
           )}
-          <label className={admin.field}>
+          <label className={own.field}>
             {t("campaigns.form.monthMode")}
             <select
               className={fieldClass}
@@ -108,7 +115,7 @@ export function CampaignWindowCard({
             </select>
           </label>
           {window.monthMode === "day" ? (
-            <label className={admin.field}>
+            <label className={own.field}>
               {t("campaigns.form.monthDay")}
               <input
                 className={fieldClass}
@@ -121,7 +128,7 @@ export function CampaignWindowCard({
             </label>
           ) : (
             <>
-              <label className={admin.field}>
+              <label className={own.field}>
                 {t("campaigns.form.week")}
                 <select
                   className={fieldClass}
@@ -135,7 +142,7 @@ export function CampaignWindowCard({
                   ))}
                 </select>
               </label>
-              <label className={admin.field}>
+              <label className={own.field}>
                 {t("campaigns.form.weekday")}
                 <select
                   className={fieldClass}
@@ -168,8 +175,8 @@ export function CampaignWindowCard({
       )}
 
       {window.kind === "once" ? (
-        <div className={admin.formGrid}>
-          <label className={admin.field}>
+        <div className={own.fieldRow}>
+          <label className={own.field}>
             {t("campaigns.form.starts")}
             <input
               className={fieldClass}
@@ -178,7 +185,7 @@ export function CampaignWindowCard({
               onChange={(e) => set({ startsAt: e.target.value })}
             />
           </label>
-          <label className={admin.field}>
+          <label className={own.field}>
             {t("campaigns.form.ends")}
             <input
               className={fieldClass}
@@ -190,23 +197,28 @@ export function CampaignWindowCard({
         </div>
       ) : (
         <>
-          <div className={admin.formGrid}>
-            <label className={admin.field}>
+          {/* "From [04:00] to [05:00] [Europe/Paris]", each label at the left of its field. */}
+          <div className={own.hours}>
+            <label>
               {t("campaigns.form.from")}
               <input className={fieldClass} type="time" value={window.start} onChange={(e) => set({ start: e.target.value })} />
             </label>
-            <label className={admin.field}>
+            <label>
               {t("campaigns.form.to")}
               <input className={fieldClass} type="time" value={window.end} onChange={(e) => set({ end: e.target.value })} />
             </label>
-            <label className={admin.field}>
-              {t("campaigns.form.timezone")}
-              <input className={fieldClass} value={window.timezone} onChange={(e) => set({ timezone: e.target.value })} />
-            </label>
+            <input
+              className={cx(fieldClass, own.zone)}
+              aria-label={t("campaigns.form.timezone")}
+              value={window.timezone}
+              onChange={(e) => set({ timezone: e.target.value })}
+            />
+            {trailing && <span className={own.hoursEnd}>{trailing}</span>}
           </div>
           <p className={own.note}>{describeWindow(request)}</p>
         </>
       )}
+      {window.kind === "once" && trailing && <div>{trailing}</div>}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { type ServerDetail, type Site, type SiteSourcesChange, type SourcesStatu
 import { administersCustomer, administersEverything, useMe } from "@/lib/me";
 import { MIRRORS_PATH, serverHref } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
+import { PHONE, useMediaQuery } from "@/lib/useMediaQuery";
 
 import styles from "./PackageSources.module.css";
 import admin from "./AdminPages.module.css";
@@ -188,6 +189,8 @@ export function SiteSources({ site }: { site: Site }) {
   const [change, setChange] = useState<SiteSourcesChange | null>(null);
   const [showAll, setShowAll] = useState(false);
   const canChange = administersCustomer(me, site.customer_id);
+  // On a phone: the server and where its sources stand; the details are on its Updates tab.
+  const phone = useMediaQuery(PHONE, false);
 
   if (!data) {
     return <LoadState what={t("mirrors.sources.what")} error={error} onRetry={refresh} label={t("mirrors.sources.loading")} />;
@@ -263,7 +266,7 @@ export function SiteSources({ site }: { site: Site }) {
           </div>
         )}
         {rows.length > 0 && (
-          <DataTable dense label={t("mirrors.sources.siteTable")} columns={columns} rows={rows} rowKey={(s) => s.id} />
+          <DataTable dense label={t("mirrors.sources.siteTable")} columns={phone ? columns.filter((c) => c.key !== "note") : columns} rows={rows} rowKey={(s) => s.id} />
         )}
         {canChange && (canUse > 0 || canGoBack > 0) && (
           <div className={styles.actions}>

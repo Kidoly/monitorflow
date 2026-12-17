@@ -251,8 +251,7 @@ export const en = {
   "origin.action": "Action",
 
   title: "Move from another tool",
-  intro:
-    "Read the configuration of the monitoring tool you use today, from an export file or its API. You see first what MonitorFlow does the same, what it does differently and what cannot be moved; nothing is created until you confirm. Servers then only need the agent, and the other tool can keep running until you switch.",
+  intro: "Bring over your servers, checks and alerts. You see everything first: nothing is created without your consent.",
   noPermission: "Administrators only",
   noPermissionNote: "Ask an administrator to import from another tool.",
   "what.sources": "the tools you can import from",
@@ -381,6 +380,16 @@ export const en = {
     "This server was imported. Install the agent on it: once it enrolls as {name}, it takes over the checks and alerts below.",
   "waiting.make": "Make an install command",
   "waiting.making": "Making…",
+  "start.which": "Which tool?",
+  "start.yours": "Your configuration",
+  "start.filesShort": "Files",
+  "start.apiShort": "API",
+  "start.drop": "Drop your export files here",
+  "start.dropHint": "or click to choose them",
+  "start.chosen": { one: "{count} file chosen", other: "{count} files chosen" },
+  "start.where": "Servers in the site {site} · times read in {zone}",
+  "start.whereZone": "Times read in {zone}",
+  "start.change": "Change",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -630,8 +639,7 @@ export const fr: Translation<typeof en> = {
   "origin.discovery_rule": "Règle de découverte",
   "origin.action": "Action",
   title: "Venir d’un autre outil",
-  intro:
-    "Lisez la configuration de l’outil de supervision que vous utilisez aujourd’hui, depuis un fichier d’export ou son API. Vous voyez d’abord ce que MonitorFlow fait pareil, ce qu’il fait autrement et ce qui ne peut pas être repris ; rien n’est créé avant votre confirmation. Les serveurs n’ont ensuite besoin que de l’agent, et l’autre outil peut continuer de tourner jusqu’à la bascule.",
+  intro: "Reprenez vos serveurs, contrôles et alertes. Vous voyez tout avant : rien n’est créé sans votre accord.",
   noPermission: "Réservé aux administrateurs",
   noPermissionNote:
     "Demandez à un administrateur d’importer depuis un autre outil.",
@@ -766,4 +774,14 @@ export const fr: Translation<typeof en> = {
     "Ce serveur a été importé. Installez-y l’agent : dès qu’il s’inscrit sous le nom {name}, il reprend les vérifications et alertes ci-dessous.",
   "waiting.make": "Créer une commande d’installation",
   "waiting.making": "Création…",
+  "start.which": "Depuis quel outil ?",
+  "start.yours": "Votre configuration",
+  "start.filesShort": "Fichiers",
+  "start.apiShort": "API",
+  "start.drop": "Glissez vos fichiers d’export ici",
+  "start.dropHint": "ou cliquez pour les choisir",
+  "start.chosen": { one: "{count} fichier choisi", other: "{count} fichiers choisis" },
+  "start.where": "Serveurs dans le site {site} · heures lues en {zone}",
+  "start.whereZone": "Heures lues en {zone}",
+  "start.change": "Modifier",
 };

@@ -171,6 +171,8 @@ export const en = {
   dismiss: "Dismiss",
   restore: "Restore",
   actionFailed: "That did not work. {error}",
+  back: "← Network scans",
+  backTo: "← {name}",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -343,4 +345,6 @@ export const fr: Translation<typeof en> = {
   dismiss: "Écarter",
   restore: "Rétablir",
   actionFailed: "Cela n’a pas fonctionné. {error}",
+  back: "← Analyses du réseau",
+  backTo: "← {name}",
 };

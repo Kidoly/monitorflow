@@ -69,7 +69,8 @@ describe("CampaignPage", () => {
       [`POST ${PATH}/relaunch`]: { status: 200, body: detail({ state: "scheduled", current_wave: null }) },
     });
     render(<CampaignPage id={CAMPAIGN_ID} me={customerAdmin} />);
-    expect(await screen.findByText("Finished", { selector: "h1 ~ span" })).toBeInTheDocument();
+    // The state and why it needs someone, in one tag beside the title.
+    expect(await screen.findByText("Finished · 1 server to run again", { selector: "h1 ~ span" })).toBeInTheDocument();
     const again = screen.getByRole("region", { name: "1 server to run again" });
     expect(again).toHaveTextContent("The command did not reach them before the end of the window");
     const row = within(again).getByRole("link", { name: "web-1" }).closest("tr")!;
@@ -107,8 +108,8 @@ describe("CampaignPage", () => {
       "GET /api/servers": { status: 500, body: { error: "down" } },
     });
     render(<CampaignPage id={CAMPAIGN_ID} me={customerAdmin} />);
-    expect(await screen.findByText("Finished", { selector: "h1 ~ span" })).toBeInTheDocument();
-    expect(screen.getAllByText("2 servers to run again")).toHaveLength(2);
+    expect(await screen.findByText("Finished · 2 servers to run again", { selector: "h1 ~ span" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "2 servers to run again" })).toBeInTheDocument();
     const progress = screen.getByRole("region", { name: "Progress" });
     expect(progress).toHaveTextContent("0 succeeded2 did not get the update0 failed");
     expect(within(progress).getByRole("list", { name: "History" })).toHaveTextContent(/Finished.*2 did not get the update/);

@@ -126,8 +126,9 @@ describe("CampaignListPage", () => {
     );
     const cards = within(screen.getByRole("list", { name: "Campaigns" })).getAllByRole("listitem");
     expect(cards[0]).toHaveTextContent("November updates");
-    // Completed with servers left: finished, not succeeded.
-    expect(cards[0]).toHaveTextContent("Finished2 servers to run again");
+    // Completed with servers left: the card says what is left rather than its state.
+    expect(cards[0]).toHaveTextContent("November updates2 servers to run again");
+    expect(cards[0]).not.toHaveTextContent("Succeeded");
     expect(cards[0]).toHaveTextContent("site paris-dc1 (16 servers)");
     expect(cards[0]).toHaveTextContent("14 / 16 up to date2 not received");
     expect(cards[0]).toHaveTextContent("Last run17 Nov 04:00–05:00");

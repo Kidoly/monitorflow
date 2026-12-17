@@ -1,9 +1,11 @@
+/* A card of the mockup: 14 px radius, 20 x 22 px inside. */
 .figure {
   margin: 0;
-  padding: 18px 20px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--surface);
@@ -18,7 +20,8 @@
 }
 
 .title {
-  font-size: 14px;
+  margin: 0;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -42,7 +45,7 @@
 
 .svg text {
   font-size: 12px;
-  fill: var(--muted);
+  fill: var(--faint, var(--muted));
 }
 
 .grid line {
@@ -103,7 +106,7 @@
 
 .line {
   fill: none;
-  stroke-width: 2.2;
+  stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
@@ -112,28 +115,42 @@
   opacity: 0.15;
 }
 
+/* The mockup's legend: a short stroke and the name; a click dims the line. */
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 4px 14px;
   align-items: center;
   font-size: 12px;
+  color: var(--text-2, var(--text));
+}
+
+.legend:empty {
+  display: none;
 }
 
 .toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 14px;
+  min-height: 24px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border: 0;
   border-radius: var(--radius-control);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
+  background: transparent;
+  color: inherit;
   font: inherit;
-  font-size: 13px;
-  font-weight: 500;
   cursor: pointer;
+}
+
+.toggle:hover {
+  background: var(--hl);
+}
+
+.toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .toggle[aria-pressed="false"] {
@@ -148,6 +165,7 @@
   display: block;
   width: 12px;
   height: 3px;
+  border-radius: 2px;
 }
 
 .key {
@@ -168,4 +186,10 @@
 .footer {
   margin-left: auto;
   font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .figure {
+    padding: 16px;
+  }
 }

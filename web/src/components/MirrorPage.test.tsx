@@ -147,7 +147,7 @@ describe("MirrorPage", () => {
     });
     render(<MirrorPage id={MIRROR_ID} />);
     const section = await screen.findByRole("region", { name: "Mode" });
-    expect(section).toHaveTextContent("Mode: On demand.");
+    expect(section).toHaveTextContent("Mode: On demand");
     expect(section).toHaveTextContent("Without Internet access, a package never fetched cannot be installed");
 
     await user.click(within(section).getByRole("button", { name: "Switch to full" }));
@@ -159,7 +159,7 @@ describe("MirrorPage", () => {
       expect.objectContaining({ method: "PATCH", body: JSON.stringify({ mode: "full" }) }),
     );
     expect(await within(section).findByRole("status")).toHaveTextContent("The next sync applies it");
-    expect(await screen.findByText("Mode: Full.")).toBeInTheDocument();
+    expect(await screen.findByText("Mode: Full")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Switch to on demand" })).toBeInTheDocument();
   });
 

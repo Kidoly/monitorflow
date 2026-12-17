@@ -4,13 +4,35 @@ Target stack: Next.js static export, React 19, TypeScript, CSS Modules, CSS cust
 
 ## What is in this folder
 
-- `tokens.css`: every colour, size and font as CSS variables, light and dark (`data-theme="dark"` on `<html>`, or `prefers-color-scheme` when unset).
-- `screens/*.html`: one self-contained, pixel-reference HTML file per screen (open in a browser). Files ending in `.dark.html` are the same screen with the dark token set. `00-design-system.html` shows every component in isolation. `09-page-states.html` shows loading, empty, error, stale, not-found, no-permission and the phone layout.
+- `tokens.css`: every colour, size and font as CSS variables, light and dark (`data-theme="dark"` on `<html>`, or `prefers-color-scheme` when unset). Since ADR-0202 the dark set follows the December 2026 redesign mockup and the light set is its counterpart.
+- `screens/*.html`: one self-contained HTML file per screen (open in a browser), the reference for structure; colours and sizes now follow `tokens.css` (ADR-0202). Files ending in `.dark.html` are the same screen with the dark token set. `00-design-system.html` shows every component in isolation. `09-page-states.html` shows loading, empty, error, stale, not-found, no-permission and the phone layout.
 - The markup in each screen is the intended DOM: real `<nav>`, `<table>`, `<button>`, `<a>`, `<label>`, `aria-current`, `aria-sort`, `role="tablist"`. Reproduce its structure and class roles in CSS Modules; copy numeric values (sizes, paddings, radii) exactly, do not round them.
 
 ## The system in one paragraph
 
-Layered neutral surfaces: a light grey page (`--bg`), white panels (`--surface`) with a 1 px `--border`, a 10 px radius and, in light mode only, a very soft `--shadow-panel`; dark mode relies on the step between surfaces. Inputs, selects and secondary buttons use `--border-strong`. Inter 14 px / 1.5, radius 5 / 6 / 10 px. Left sidebar 240 px on its own tone (`--sidebar`) with a 1 px divider; the active item is a raised `--nav-active` surface. The scope switcher shows only the customer name. Status is never a symbol or a colour alone: it is a word inside a tinted label (light background, dark text of the same hue, contrast >= 4.5:1): Online / Offline / Revoked, OK / Warning / Critical / Unknown, Pending / Approved / Installed / Failed / Rejected, Read-only / Low-impact / High-impact / Forbidden. Tables have 52 px rows, 40 px header, 14 px text, five columns or fewer; secondary facts go in a 12 px grey sub-line under the main cell. Each list page is: title line -> clickable counters (stat tiles) -> filter row (36 px buttons + search) -> one table with row actions at the right -> one grey sentence. Detail pages are: breadcrumb -> title with status label and actions -> a plain two-column facts box (label grey, value black, no extra styles) -> tabs or a big chart -> tables.
+Layered neutral surfaces (ADR-0202): the page (`--bg`, `#0f1012` in dark), cards and tables on `--surface` with a 1 px `--border` and a 14 px radius, a darker `--sunken` for table group rows, segmented controls and choice tiles, `--hl` for a hovered row. In light mode panels carry a very soft `--shadow-panel`; dark mode relies on the step between surfaces. Fields, selects and secondary buttons are 40 px with an 8 px radius and `--border-strong`; the one primary button of a page is the light fill on dark (`--primary`). Inter 14 px / 1.5, the h1 28 px bold; a page is 1120 px wide at most, with 32 x 40 px around it. Status is never a symbol or a colour alone: it is a word inside a tinted label (the tone's background, border and text, contrast >= 4.5:1): Online / Offline / Revoked, OK / Warning / Critical / Unknown, Pending / Approved / Installed / Failed / Rejected, Read-only / Low-impact / High-impact / Forbidden. Tables have 44 px rows under a 40 px head in small capitals, five columns or fewer; secondary facts go in a grey sub-line under the main cell. Each list page is: title line -> counters (stat tiles) -> filter row (round quick-filter pills with counts, selects, the search at the right) -> one table with row actions at the right. Detail pages are: breadcrumb -> title with status label and actions -> a two-column facts box -> tabs or a big chart -> tables. Forms sit in a 560 px card under a "← Back" link, rare settings folded under "Advanced", the buttons at the bottom.
+
+## Shared components
+
+Page code builds on `web/src/components/ui/`; its README lists each component with its props, and each file's doc comment has the details. In short:
+
+| Pattern in the mockup | Component |
+|---|---|
+| `.card`, a section of a page | `Card` (`look` warn / bad / info / ok / dashed, `flush`, `caps`) |
+| `.row`, the rows of a card | `RowList`, `ListRow` (`href` makes it a link with a chevron, `tone` tints it) |
+| The `Form*` screens: back link, fields, `.adv`, `.ft` | `BackLink`, `FormCard`, `Field`, `FieldGroup`, `FieldRow`, `Advanced`, `FormActions` |
+| `.drop` | `DropZone` |
+| `.tool`, `.tile`: tiles to pick a source or a kind | `ChoiceTiles` (radio group), `LinkTiles` (links) |
+| `.pill`, `.tag`, `.dot` | `Pill`, `Pills`, `Tag`, `Dot` |
+| `.step` | `Checklist` (Approvals), `Steps` (On-call) |
+| The "to do" banner at the top of a page | `AttentionBanner`, `AttentionNote` |
+| The state tiles of Settings | `SummaryTiles` |
+| The search box with its magnifier and `/` | `SearchField` |
+| `.chip`: "All 16 · Offline 1" | `FilterBar` with `{ kind: "chips" }` |
+| Group rows of a table | `DataTable` `rowGroup` |
+| `.sw`, `.seg`, `.cb` | `Switch`, `SegmentedControl`, every checkbox (global style) |
+| Counters | `StatTiles` |
+| Buttons and fields | `Button`, `ButtonLink`, `fieldClass` |
 
 ## Screen list and routes
 
@@ -66,7 +88,7 @@ Interaction notes: forms, confirmations, secrets
 
 • Inline confirmation replaces the trigger button in place (no modal): a bordered box with the consequence sentence, the reason <select>, Cancel and the danger button whose label names the target ("Revoke web-01"). The danger button is disabled until a reason is chosen. Focus moves to the select on open and back to the trigger on cancel.
 • Secrets shown once: the token field is a read-only <input> with a Copy button (navigator.clipboard, then the button reads "Copied" for 2 s and announces it through aria-live). The warning banner precedes the field in DOM order.
-• Filter bar: 36 px buttons that open native <select>-backed menus, and a search <input type="search">; every change updates the URL with history.replaceState and refetches. "Clear" resets to the scope only.
+• Filter bar: round 36 px pills (quick filters with counts, one chosen; toggles; native <select>-backed menus), and a search <input type="search"> at the right; every change updates the URL with history.replaceState and refetches. "Clear" resets to the scope only.
 • Load more: a <button> appends 50 rows and keeps focus on the first new row's first link.
 • Responsive: at ≤ 1280 px the facts list goes to a single column and the chart grid to 2 columns; on a tablet charts are 1 column; on a phone only the Incidents list and page are expected to be used, read-only.
 
@@ -82,4 +104,5 @@ Interaction notes: coming next
 
 - `.btn-k` (black button) is also used on `<a>`: declare it with higher specificity than the global `a` colour rule, or scope link colour with `a:not(.btn)`.
 - Group headers (except the fleet's sites, ADR-0130), topology diagrams, side-by-side boxes of different heights and open confirmation dialogs were removed on purpose; do not add them back.
-- No icons for status, no pills for filters. Panels carry `--shadow-panel` and nothing heavier; menus carry `--shadow-menu`. Icons exist only in the sidebar (16 px, 1.6 stroke).
+- No icons for status. Pills in a filter row are for quick filters with a count (ADR-0202); other filters stay selects. Panels carry `--shadow-panel` and nothing heavier; menus carry `--shadow-menu`.
+- No hex colour in page CSS: use a token, or add one to both `tokens.css` files.

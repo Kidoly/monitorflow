@@ -225,14 +225,14 @@ describe("SilencesPage", () => {
         <SilencesPage />
       </As>,
     );
-    const table = await screen.findByRole("table", { name: "Silences" });
-    expect(within(table).getAllByText("web-1")).toHaveLength(2);
-    expect(within(table).getByText("everything")).toBeInTheDocument();
-    expect(within(table).getByText("Upcoming")).toBeInTheDocument();
-    expect(within(table).getAllByText("Active")).toHaveLength(2);
-    expect(within(table).getByText("A removed user")).toBeInTheDocument();
+    const active = await screen.findByRole("region", { name: "Silenced now" });
+    const planned = screen.getByRole("region", { name: "Planned" });
+    expect(within(active).getAllByRole("listitem").map((row) => row.firstElementChild?.nextSibling?.textContent)).toEqual(["web-1", "everything"]);
+    expect(within(planned).getByText("web-1")).toBeInTheDocument();
+    expect(within(planned).getByText("Kernel update · A removed user")).toBeInTheDocument();
     // can_end decides who sees the button.
-    expect(within(table).getAllByRole("button", { name: /End the silence/ })).toHaveLength(2);
+    expect(within(active).getAllByRole("button", { name: /End the silence/ })).toHaveLength(1);
+    expect(within(planned).getAllByRole("button", { name: /End the silence/ })).toHaveLength(1);
   });
 
   it("explains silences without sending to another page what the New silence button does", async () => {
@@ -300,7 +300,7 @@ describe("SilencesPage", () => {
           <SilencesPage />
         </As>,
       );
-      expect(await screen.findByRole("cell", { name: "all sites" })).toBeInTheDocument();
+      expect(within(await screen.findByRole("region", { name: "Silenced now" })).getByText("all sites")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "New silence" }));
       const what = await screen.findByRole("combobox", { name: "What" });
       await within(what).findByRole("option", { name: "Site paris" });

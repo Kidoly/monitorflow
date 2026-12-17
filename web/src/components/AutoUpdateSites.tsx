@@ -1,20 +1,17 @@
 "use client";
 
-import Link from "next/link";
 import { useId, useState } from "react";
 
-import { t } from "@/i18n";
+import { rich, t } from "@/i18n";
 import type { AutoUpdateChange, AutoUpdatePeerState, AutoUpdateSite, AutoUpdateStatus } from "@/lib/api";
 import { useMultiCustomer } from "@/lib/me";
 import { SITES_PATH, TOKENS_PATH } from "@/lib/routes";
 
-import admin from "./AdminPages.module.css";
 import styles from "./AutoUpdate.module.css";
 import { ProgressBar } from "./AutoUpdateOverview";
-import { Button, fieldClass } from "./ui/Button";
+import { Button, ButtonLink, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
 import { Missing } from "./ui/Missing";
-import { Label } from "./ui/StatusLabel";
 import type { Tone } from "./ui/tone";
 
 const COUNTS = [
@@ -96,19 +93,19 @@ export function SiteTable({
       header: t("autoUpdate.column.site"),
       cell: (s) => (
         <>
-          <strong>{s.name}</strong> {multiCustomer && <span className={admin.dim}>· {s.customer_name}</span>}
+          <strong>{s.name}</strong> {multiCustomer && <span className={styles.dim}>· {s.customer_name}</span>}
         </>
       ),
     },
     {
       key: "state",
       header: t("autoUpdate.column.state"),
-      className: admin.wrap,
+      className: styles.wrapCell,
       cell: (s) => {
         const [word, tone] = siteState(s, settings.paused);
         return (
           <span className={styles.why}>
-            {tone ? <Label tone={tone}>{word}</Label> : <span className={admin.dim}>{word}</span>}
+            {tone ? <span className={`${styles.tag} ${styles[`tag-${tone}`]}`}>{word}</span> : <span className={styles.dim}>{word}</span>}
             {/* Only sites that override the server-wide setting say so. */}
             {s.auto_update !== null && <span className={styles.note}>{t("autoUpdate.site.setHere")}</span>}
           </span>
@@ -118,10 +115,10 @@ export function SiteTable({
     {
       key: "progress",
       header: t("autoUpdate.column.agentsUpToDate"),
-      className: admin.wrap,
+      className: styles.wrapCell,
       cell: (s) => {
         const relays = relaysOf(s);
-        if (sum(s) === 0 && (!relays || sum(relays) === 0)) return <Missing word="none" className={admin.dim} />;
+        if (sum(s) === 0 && (!relays || sum(relays) === 0)) return <Missing word="none" className={styles.dim} />;
         return (
           <span className={styles.why}>
             {sum(s) > 0 && (
@@ -143,35 +140,38 @@ export function SiteTable({
     },
   ];
   return (
-    <section className={admin.section} aria-label={t("autoUpdate.bySite")}>
-      <div className={admin.sectionHead}>
-        <h2 className={admin.sectionTitle}>{t("autoUpdate.bySite")}</h2>
+    <section className={styles.card} aria-label={t("autoUpdate.bySite")}>
+      <h2 className={styles.cardTitle}>{t("autoUpdate.bySite")}</h2>
+      <div className={styles.stack}>
+        <DataTable
+          bare
+          label={t("autoUpdate.bySite")}
+          columns={columns}
+          rows={status.agents.sites}
+          rowKey={(s) => s.id}
+          rowActions={(s) => {
+            if (sum(s) === 0) {
+              return (
+                <ButtonLink size="small" className={styles.quiet} href={TOKENS_PATH}>
+                  {t("autoUpdate.site.addAgent")}
+                </ButtonLink>
+              );
+            }
+            // On again: inherit when the server-wide setting is on, else turn it on for the site.
+            const next = s.enabled ? false : settings.enabled ? null : true;
+            const label = s.enabled ? t("autoUpdate.turnOff") : t("autoUpdate.turnOn");
+            return (
+              <Button
+                disabled={busy}
+                aria-label={t(s.enabled ? "autoUpdate.site.turnOffFor" : "autoUpdate.site.turnOnFor", { site: s.name })}
+                onClick={() => onSite(s, next, label)}
+              >
+                {label}
+              </Button>
+            );
+          }}
+        />
       </div>
-      <DataTable
-        bare
-        label={t("autoUpdate.bySite")}
-        columns={columns}
-        rows={status.agents.sites}
-        rowKey={(s) => s.id}
-        rowActions={(s) => {
-          if (sum(s) === 0) {
-            return <Link href={TOKENS_PATH}>{t("autoUpdate.site.addAgent")}</Link>;
-          }
-          // On again: inherit when the server-wide setting is on, else turn it on for the site.
-          const next = s.enabled ? false : settings.enabled ? null : true;
-          const label = s.enabled ? t("autoUpdate.turnOff") : t("autoUpdate.turnOn");
-          return (
-            <Button
-              size="small"
-              disabled={busy}
-              aria-label={t(s.enabled ? "autoUpdate.site.turnOffFor" : "autoUpdate.site.turnOnFor", { site: s.name })}
-              onClick={() => onSite(s, next, label)}
-            >
-              {label}
-            </Button>
-          );
-        }}
-      />
     </section>
   );
 }
@@ -192,48 +192,51 @@ export function SettingsSection({
   const wanted = Number(threshold);
   const validThreshold = Number.isInteger(wanted) && wanted >= 1 && wanted <= 1000;
   return (
-    <section className={admin.section} aria-label={t("autoUpdate.settings")}>
-      <div className={admin.sectionHead}>
-        <h2 className={admin.sectionTitle}>{t("autoUpdate.settings")}</h2>
-      </div>
-      <div className={styles.cards}>
+    <section className={styles.card} aria-label={t("autoUpdate.settings")}>
+      <h2 className={styles.cardTitle}>{t("autoUpdate.settings")}</h2>
+      <div className={styles.boxes}>
         <form
-          className={styles.card}
+          className={styles.box}
           aria-label={t("autoUpdate.safety")}
           onSubmit={(e) => {
             e.preventDefault();
             if (validThreshold) onChange({ failure_threshold: wanted }, t("autoUpdate.changingThreshold"));
           }}
         >
-          <h3 className={admin.sectionTitle}>{t("autoUpdate.safety")}</h3>
-          <div className={admin.formGrid}>
-            <label className={admin.field} htmlFor={thresholdId}>
-              {t("autoUpdate.threshold")}
-              <input
-                id={thresholdId}
-                className={fieldClass}
-                type="number"
-                min={1}
-                max={1000}
-                value={threshold}
-                onChange={(e) => setThreshold(e.target.value)}
-              />
-            </label>
+          <h3>{t("autoUpdate.safety")}</h3>
+          <div className={styles.threshold}>
+            {rich("autoUpdate.thresholdLine", {
+              field: (
+                <input
+                  id={thresholdId}
+                  className={fieldClass}
+                  type="number"
+                  min={1}
+                  max={1000}
+                  aria-label={t("autoUpdate.threshold")}
+                  value={threshold}
+                  onChange={(e) => setThreshold(e.target.value)}
+                />
+              ),
+            })}
             <Button type="submit" disabled={busy || !validThreshold || wanted === settings.failure_threshold}>
               {t("autoUpdate.save")}
             </Button>
           </div>
           <p className={styles.muted}>{t("autoUpdate.safetyNote")}</p>
         </form>
-        <div className={styles.card}>
-          <h3 className={admin.sectionTitle}>{t("autoUpdate.overrides")}</h3>
+        <div className={styles.box}>
+          <h3>{t("autoUpdate.overrides")}</h3>
           <p className={styles.muted}>{t("autoUpdate.overridesNote")}</p>
-          <Link href={SITES_PATH}>{t("autoUpdate.overridesLink")}</Link>
+          <ButtonLink size="small" className={styles.quiet} href={SITES_PATH}>
+            {t("autoUpdate.overridesLink")}
+          </ButtonLink>
         </div>
       </div>
       <div className={styles.actions}>
         <div className={styles.action}>
           <Button
+            className={styles.calm}
             disabled={busy}
             onClick={() =>
               onChange({ paused: !settings.paused }, settings.paused ? t("autoUpdate.resumingAll") : t("autoUpdate.pausing"))
@@ -245,7 +248,7 @@ export function SettingsSection({
         </div>
         <div className={styles.action}>
           <Button
-            variant={settings.enabled ? "danger" : "default"}
+            className={settings.enabled ? styles.dangerOutline : undefined}
             disabled={busy || settings.enabled_locked}
             onClick={() =>
               onChange(

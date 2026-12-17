@@ -1,0 +1,15 @@
+/* A group's line ("Needs a look · 1"): small grey capitals on the sunken
+   tone, as DataTable's `rowGroup` draws it in the shared components. */
+.table .group > th,
+.table tbody .group:hover > th {
+  height: auto;
+  padding: 10px 16px;
+  background: var(--sunken, var(--hl));
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}

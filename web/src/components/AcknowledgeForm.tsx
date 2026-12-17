@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { cx } from "@/components/ui/cx";
 import { Banner } from "@/components/ui/PageState";
 import { formatClock } from "@/components/ui/time";
 import { Logo } from "@/components/ui/Logo";
@@ -11,7 +12,7 @@ import { rich, t } from "@/i18n";
 import { type AcknowledgeLink, ApiError, LOGIN_PATH, api, describeError } from "@/lib/api";
 
 import { takeFragmentSecret } from "./fragmentSecret";
-import styles from "./LoginForm.module.css";
+import styles from "./AcknowledgeForm.module.css";
 
 type State =
   | { kind: "checking" }
@@ -98,18 +99,23 @@ export function AcknowledgeForm() {
                 {t("incidents.link.doneAt", { time: formatClock(state.at).slice(0, 5) })}
               </Banner>
             )}
-            <ul className={styles.text}>
-              {state.link.incidents.map((i) => (
-                <li key={i.id}>
-                  {i.text}
-                  {i.state === "resolved"
-                    ? t("incidents.link.resolved")
-                    : i.acknowledged_by && i.acknowledged_at
-                      ? t("incidents.link.acknowledgedBy", { name: i.acknowledged_by, time: hhmm(i.acknowledged_at) })
-                      : ""}
-                </li>
-              ))}
-            </ul>
+            {state.link.incidents.length > 0 && (
+              <ul className={styles.rows}>
+                {state.link.incidents.map((i) => (
+                  <li key={i.id} className={cx(styles.row, i.state === "resolved" && styles.resolved)}>
+                    <span className={cx(styles.dot, i.state === "open" && !i.acknowledged_at && styles.dotOpen)} aria-hidden="true" />
+                    <span className={styles.rowText}>
+                      {i.text}
+                      {i.state === "resolved"
+                        ? t("incidents.link.resolved")
+                        : i.acknowledged_by && i.acknowledged_at
+                          ? t("incidents.link.acknowledgedBy", { name: i.acknowledged_by, time: hhmm(i.acknowledged_at) })
+                          : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {state.link.incidents.length === 0 && (
               <p className={styles.text}>{t("incidents.link.cannotSee")}</p>
             )}

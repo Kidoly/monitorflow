@@ -9,7 +9,7 @@
   min-height: 260px;
   overflow: hidden;
   background: var(--surface);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
 }
 
 .canvasScreen {
@@ -222,7 +222,7 @@
   position: sticky;
   top: 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
 }
 
 .stage:fullscreen,
@@ -245,19 +245,22 @@
   gap: 12px;
 }
 
+/* A card of the side panel, in the language of the page's cards. */
 .card {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
-  padding: 12px;
+  box-shadow: var(--shadow-panel);
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .card h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .toolbar {
@@ -375,8 +378,6 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 160px;
-  overflow: auto;
   font-size: 13px;
 }
 
@@ -385,6 +386,13 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+}
+
+/* What maps are, under the list's title, in line with the page column. */
+.intro {
+  margin: 0;
+  max-width: 760px;
+  color: var(--muted);
 }
 
 /* A map panel of a dashboard, and on a screen. */

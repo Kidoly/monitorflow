@@ -18,11 +18,12 @@
   margin-bottom: 8px;
 }
 
+/* Long commands wrap rather than scroll inside the box. */
 .commands {
   margin: 8px 0 0;
   padding: 10px 12px;
-  overflow-x: auto;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-family: var(--mono);
 }
 

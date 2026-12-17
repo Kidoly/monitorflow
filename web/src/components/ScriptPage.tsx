@@ -34,8 +34,10 @@ import { Page } from "@/components/ui/Page";
 import { Banner, LoadingBlock, NotFound, PageHeader } from "@/components/ui/PageState";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Label } from "@/components/ui/StatusLabel";
+import { TableBox } from "@/components/ui/TableBox";
 
 import admin from "./AdminPages.module.css";
+import { Card, PhoneRows } from "./RemediationUi";
 import { RunsTable, ScriptForm } from "./ScriptLibrary";
 import styles from "./Scripts.module.css";
 
@@ -181,10 +183,7 @@ export function ScriptPage({ id }: { id: string | null }) {
         />
       )}
       {mode === "edit" && (
-        <section className={admin.section} aria-label={t("scripts.form.changeTitle", { name: script.name })}>
-          <div className={admin.sectionHead}>
-            <h2 className={admin.sectionTitle}>{t("scripts.form.changeTitle", { name: script.name })}</h2>
-          </div>
+        <Card title={t("scripts.form.changeTitle", { name: script.name })}>
           <ScriptForm
             detail={detail}
             customers={customers}
@@ -195,39 +194,33 @@ export function ScriptPage({ id }: { id: string | null }) {
             }}
             onCancel={() => setMode(null)}
           />
-        </section>
+        </Card>
       )}
       <FactsBox facts={facts} />
-      <section className={admin.section} aria-label={t("scripts.bodyTitle")}>
-        <div className={admin.sectionHead}>
-          <h2 className={admin.sectionTitle}>{t("scripts.bodyTitle")}</h2>
-        </div>
-        <div className={styles.sectionBody}>
-          <pre className={styles.pre}>{detail.body}</pre>
-        </div>
-      </section>
+      <Card title={t("scripts.bodyTitle")} meta={t(`scripts.interpreter.${script.interpreter}`)}>
+        <pre className={styles.pre}>{detail.body}</pre>
+      </Card>
       <RunsTable title={t("scripts.runs.title")} runs={runs} empty={t("scripts.runs.none")} />
-      <section className={admin.section} aria-label={t("scripts.versions.title")}>
-        <div className={admin.sectionHead}>
-          <h2 className={admin.sectionTitle}>{t("scripts.versions.title")}</h2>
-        </div>
-        <DataTable
-          bare
-          label={t("scripts.versions.title")}
-          columns={versionColumns}
-          rows={detail.versions}
-          rowKey={(v) => String(v.version)}
-          detailInset
-          rowDetail={(v) =>
-            v.version !== script.version ? (
-              <details>
-                <summary>{t("scripts.versions.show", { version: v.version })}</summary>
-                <pre className={styles.pre}>{v.body}</pre>
-              </details>
-            ) : null
-          }
-        />
-      </section>
+      <TableBox title={t("scripts.versions.title")} meta={detail.versions.length}>
+        <PhoneRows>
+          <DataTable
+            bare
+            label={t("scripts.versions.title")}
+            columns={versionColumns}
+            rows={detail.versions}
+            rowKey={(v) => String(v.version)}
+            detailInset
+            rowDetail={(v) =>
+              v.version !== script.version ? (
+                <details>
+                  <summary>{t("scripts.versions.show", { version: v.version })}</summary>
+                  <pre className={styles.pre}>{v.body}</pre>
+                </details>
+              ) : null
+            }
+          />
+        </PhoneRows>
+      </TableBox>
     </Page>
   );
 }
@@ -327,15 +320,13 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
   };
 
   return (
-    <section className={admin.section} aria-label={t("scripts.run.title", { name: script.script.name })}>
-      <div className={admin.sectionHead}>
-        <h2 className={admin.sectionTitle}>{t("scripts.run.title", { name: script.script.name })}</h2>
-      </div>
+    <Card title={t("scripts.run.title", { name: script.script.name })}>
       {!places ? (
-        <p className={admin.sectionNote}>{t("scripts.loading")}</p>
+        <p className={styles.muted}>{t("scripts.loading")}</p>
       ) : (
         <form className={styles.form} onSubmit={submit}>
           <SegmentedControl
+            className={styles.segmented}
             label={t("scripts.run.on")}
             options={[
               { value: "servers", label: t("scripts.run.onServers") },
@@ -424,7 +415,7 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
             <Button type="submit" variant="k" disabled={busy}>
               {busy ? t("scripts.run.starting") : when ? t("scripts.run.schedule") : t("scripts.run.now")}
             </Button>
-            <Button onClick={onCancel} disabled={busy}>
+            <Button variant="ghost" onClick={onCancel} disabled={busy}>
               {t("scripts.form.cancel")}
             </Button>
             {error && (
@@ -435,6 +426,6 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
           </div>
         </form>
       )}
-    </section>
+    </Card>
   );
 }

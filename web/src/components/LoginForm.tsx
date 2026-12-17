@@ -50,13 +50,13 @@ function ssoReason(search: string): SsoReason | null {
 const useSsoReason = () =>
   useSyncExternalStore(noSubscription, () => ssoReason(window.location.search), () => null);
 
-/** The frame of the pages before signing in: the brand above their box. */
+/** The frame of the pages before signing in: the name above their card (ADR-0203). */
 export function AuthPage({ children }: { children: ReactNode }) {
   return (
     <div className={styles.page}>
       <main id="main" className={styles.main}>
         <h1 className={styles.brand}>
-          <Logo size={32} />
+          <Logo size={28} />
           MonitorFlow
         </h1>
         {children}
@@ -161,21 +161,15 @@ export function LoginForm() {
 
   if (setupPending) {
     return (
-      <div className={styles.page}>
-        <main id="main" className={styles.main}>
-          <h1 className={styles.brand}>
-            <Logo size={32} />
-            MonitorFlow
-          </h1>
-          <div className={styles.box}>
-            <h2 className={styles.title}>{t("auth.setupPending.title")}</h2>
-            <Banner tone="warn">
-              <strong>{t("auth.setupPending.noAccount")}</strong> {t("auth.setupPending.text")}
-            </Banner>
-            <SetupHint />
-          </div>
-        </main>
-      </div>
+      <AuthPage>
+        <div className={styles.box}>
+          <h2 className={styles.title}>{t("auth.setupPending.title")}</h2>
+          <Banner tone="warn">
+            <strong>{t("auth.setupPending.noAccount")}</strong> {t("auth.setupPending.text")}
+          </Banner>
+          <SetupHint />
+        </div>
+      </AuthPage>
     );
   }
 

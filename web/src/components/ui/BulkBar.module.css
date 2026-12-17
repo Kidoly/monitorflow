@@ -120,13 +120,9 @@
   cursor: pointer;
 }
 
+/* The checkbox itself is drawn by globals.css. */
 .box {
-  width: 16px;
-  height: 16px;
-  margin: 0;
   vertical-align: middle;
-  accent-color: var(--text);
-  cursor: pointer;
 }
 
 .box:disabled {

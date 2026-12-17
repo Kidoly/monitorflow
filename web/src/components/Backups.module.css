@@ -1,0 +1,56 @@
+/* Settings › Backups (ADR-0058): what the shared system classes do not say. */
+
+.small {
+  font-size: 13px;
+}
+
+.statusText {
+  flex: 1;
+  min-width: 0;
+}
+
+.list {
+  margin: 0;
+  list-style: none;
+}
+
+/* A file: when, kind, size, Download; its confirmation opens on a line of its own. */
+.file {
+  flex-wrap: wrap;
+}
+
+.when {
+  flex: none;
+  width: 150px;
+}
+
+.kind {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.size {
+  flex: none;
+  width: 80px;
+  text-align: right;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.confirm {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .when {
+    flex: 1 1 100%;
+    width: auto;
+  }
+
+  .size {
+    width: auto;
+  }
+}

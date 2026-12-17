@@ -44,6 +44,7 @@ import { usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
+import { cx } from "@/components/ui/cx";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { FactsBox } from "@/components/ui/FactsBox";
@@ -60,6 +61,7 @@ import type { Tone } from "@/components/ui/tone";
 import { AcknowledgeButton } from "./AcknowledgeButton";
 import { IncidentDependencies } from "./Dependencies";
 import styles from "./DetailPages.module.css";
+import own from "./IncidentPage.module.css";
 
 /** The incident page for the `id` query parameter. */
 export function IncidentView() {
@@ -172,7 +174,7 @@ export function IncidentPage({ id }: { id: string | null }) {
   const ratio = incident.metric.endsWith("_ratio");
   const offline = chart === null;
   const host = (
-    <Link href={scopedHref(incidentPeerHref(incident), scope)} className={styles.underline}>
+    <Link href={scopedHref(incidentPeerHref(incident), scope)} className={own.underline}>
       {incident.hostname}
     </Link>
   );
@@ -442,14 +444,21 @@ function Acknowledgement({ incident, now, onDone }: { incident: IncidentDetail; 
   const followUp = followUpLine(incident, incident.follow_up, (iso) => formatDay(new Date(iso), now));
   if (incident.acknowledged_at) {
     return (
-      <Banner tone="plain">
-        {rich("incidents.ack.banner", {
-          name: <strong>{incident.acknowledged_by ?? t("incidents.someone")}</strong>,
-          when: formatDay(new Date(incident.acknowledged_at), now),
-        })}
-        {incident.acknowledged_via === "link" && t("incidents.ack.fromLink")}
-        {incident.acknowledged_note ? `: ${incident.acknowledged_note}` : "."}
-      </Banner>
+      <div className={own.ack}>
+        <p className={own.ackDone}>
+          <span className={own.owner} aria-hidden="true">
+            {incident.acknowledged_by ?? t("incidents.someone")}
+          </span>
+          <span>
+            {rich("incidents.ack.banner", {
+              name: <strong>{incident.acknowledged_by ?? t("incidents.someone")}</strong>,
+              when: formatDay(new Date(incident.acknowledged_at), now),
+            })}
+            {incident.acknowledged_via === "link" && t("incidents.ack.fromLink")}
+            {incident.acknowledged_note ? `: ${incident.acknowledged_note}` : "."}
+          </span>
+        </p>
+      </div>
     );
   }
   if (!incident.can_acknowledge && !followUp) return null;
@@ -460,8 +469,8 @@ function Acknowledgement({ incident, now, onDone }: { incident: IncidentDetail; 
   }
 
   return (
-    <Banner tone="plain">
-      <div className={styles.acknowledge}>
+    <div className={cx(own.ack, incident.state === "open" && own[`ack-${incident.severity}`])}>
+      <div className={own.acknowledge}>
         {incident.can_acknowledge && (
           <>
             <AcknowledgeButton variant="k" onAcknowledge={acknowledge} describeError={describeError} />
@@ -470,8 +479,8 @@ function Acknowledgement({ incident, now, onDone }: { incident: IncidentDetail; 
           </>
         )}
       </div>
-      {followUp && <p className={styles.followUp}>{followUp}</p>}
-    </Banner>
+      {followUp && <p className={own.followUp}>{followUp}</p>}
+    </div>
   );
 }
 
@@ -484,7 +493,8 @@ function onlyOpened(events: IncidentEvent[]): boolean {
 function SentTogether({ incident, now }: { incident: IncidentDetail; now: Date }) {
   const scope = useScope();
   const group = incident.notification_groups?.at(-1);
-  if (!group) return null;
+  // The count is of the incidents the user sees: the others may all be out of sight.
+  if (!group || group.incidents < 2) return null;
   const others = group.incidents - 1;
   return (
     <Banner tone="plain">
@@ -558,8 +568,8 @@ function Remediation({
   const when = (iso: string) => `${formatShortDate(new Date(iso))} ${minutes(iso)}`;
   const why = latest ? attemptWhy(latest, serverId, hostname) : noAttemptWhy(run);
   return (
-    <div className={styles.remediation} aria-label={t("incidents.ai.title")} role="region">
-      <div className={styles.remediationLine}>
+    <div className={own.remediation} aria-label={t("incidents.ai.title")} role="region">
+      <div className={own.remediationLine}>
         <strong>{t("incidents.ai.title")}</strong>
         {latest &&
           (latest.diagnosis_only && latest.state === "escalated" ? (
@@ -577,12 +587,12 @@ function Remediation({
       </div>
       {latest?.diagnosis && <Diagnosis attempt={latest} />}
       {why && (
-        <p className={styles.remediationWhy}>
+        <p className={own.remediationWhy}>
           {why.text}
           {why.link && (
             <>
               {" "}
-              <Link href={why.link.href} className={styles.underline}>
+              <Link href={why.link.href} className={own.underline}>
                 {why.link.label}
               </Link>
             </>
@@ -590,7 +600,7 @@ function Remediation({
         </p>
       )}
       {earlier.length > 0 && (
-        <ul className={styles.remediationEarlier} aria-label={t("incidents.ai.earlier")}>
+        <ul className={own.remediationEarlier} aria-label={t("incidents.ai.earlier")}>
           {earlier.map((attempt, i) => (
             <li key={attempt.id}>
               <Link href={auditHref({ incident: attempt.id })}>
@@ -616,29 +626,29 @@ function Remediation({
 function Diagnosis({ attempt }: { attempt: RemediationIncident }) {
   const notRun = Boolean(attempt.diagnosis_only);
   return (
-    <div className={styles.diagnosis}>
-      <p className={styles.diagnosisTitle}>
+    <div className={own.diagnosis}>
+      <p className={own.diagnosisTitle}>
         <strong>{t("incidents.ai.diagnosis")}</strong>
         {attempt.diagnosed_at && <span className={styles.muted}> · {minutes(attempt.diagnosed_at)}</span>}
       </p>
-      <Markdown text={attempt.diagnosis ?? ""} variant="ai" className={styles.diagnosisMarkdown} />
+      <Markdown text={attempt.diagnosis ?? ""} variant="ai" className={own.diagnosisMarkdown} />
       {attempt.ai_advice && (
         <Markdown
           text={attempt.ai_advice}
           variant="ai"
           lead={<strong>{t("incidents.ai.advice")}</strong>}
-          className={styles.diagnosisMarkdown}
+          className={own.diagnosisMarkdown}
         />
       )}
       {attempt.ai_command && (
-        <p className={styles.diagnosisText}>
+        <p className={own.diagnosisText}>
           <strong>{notRun ? t("incidents.ai.suggested") : t("incidents.ai.proposed")}</strong>{" "}
           <code>{attempt.ai_command}</code>
         </p>
       )}
-      <p className={styles.diagnosisNote}>
+      <p className={own.diagnosisNote}>
         {notRun ? t("incidents.ai.fromDataOnly") : t("incidents.ai.untrusted")}{" "}
-        <Link href={auditHref({ incident: attempt.id })} className={styles.underline}>
+        <Link href={auditHref({ incident: attempt.id })} className={own.underline}>
           {t("incidents.ai.seeAudit")}
         </Link>
       </p>
@@ -739,14 +749,14 @@ function RunAgain({ run, alertId, onStarted }: { run: RemediationRunStatus; aler
   }
 
   return (
-    <div className={styles.remediationLine}>
+    <div className={own.remediationLine}>
       <Button size="small" disabled={!run.can_run || busy} onClick={() => void start()}>
         {busy ? t("incidents.ai.starting") : run.attempts > 0 ? t("incidents.ai.runAgain") : t("incidents.ai.run")}
       </Button>
       {why && <span>{why}</span>}
       {only && <span>{only}</span>}
       {error && (
-        <span role="alert" className={styles.remediationError}>
+        <span role="alert" className={own.remediationError}>
           {error}
         </span>
       )}

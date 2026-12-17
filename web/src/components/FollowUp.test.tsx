@@ -69,7 +69,11 @@ describe("FollowUpSection", () => {
     show();
     expect(await screen.findByText(/Critical alerts not acknowledged within 15 minutes go to the nearest administrators/)).toBeInTheDocument();
     const acme = screen.getByRole("group", { name: "Follow-up for All of acme" });
-    expect(within(acme).getByText("After 10 minutes without acknowledgement, tell the person on call of Ops and bob.")).toBeInTheDocument();
+    const chain = within(acme).getByRole("list", { name: "Steps of All of acme" });
+    expect(within(chain).getAllByRole("listitem").map((step) => step.textContent)).toEqual([
+      "Critical alertRight awayThe person on call and the channels",
+      "→Without acknowledgementAfter 10 minutesthe person on call of Ops and bob",
+    ]);
   });
 
   it("speaks French when that is the language", async () => {
@@ -79,9 +83,9 @@ describe("FollowUpSection", () => {
     show();
     expect(await screen.findByText(/Les alertes critiques non prises en charge sous 15 minutes/)).toBeInTheDocument();
     const acme = screen.getByRole("group", { name: "Relance pour Tout acme" });
-    expect(
-      within(acme).getByText("Après 10 minutes sans prise en charge, prévenir la personne d’astreinte de Ops et bob."),
-    ).toBeInTheDocument();
+    expect(within(acme).getByRole("list", { name: "Étapes de Tout acme" })).toHaveTextContent(
+      "Sans prise en chargeAprès 10 minutesla personne d’astreinte de Ops et bob",
+    );
     await user.click(screen.getByRole("button", { name: "Modifier" }));
     const step = await screen.findByRole("listitem", { name: "Étape 1" });
     expect(within(step).getByRole("spinbutton", { name: "Minutes avant l’étape 1" })).toHaveValue(10);
@@ -126,7 +130,8 @@ describe("FollowUpSection", () => {
     expect(await screen.findByText("The follow-up tells more people, step by step.")).toBeInTheDocument();
     const sentence = /Critical alerts not acknowledged within 15 minutes/;
     expect(screen.getByText(sentence)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Set a follow-up…" }));
+    // Adding a step to the default makes a follow-up for a place.
+    await user.click(screen.getByRole("button", { name: "+ Add a step" }));
     expect(screen.queryByText(sentence)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByText(sentence)).toBeInTheDocument();

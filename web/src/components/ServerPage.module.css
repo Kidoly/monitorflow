@@ -24,18 +24,17 @@
   margin: 0;
 }
 
-/* Command output, under its row. */
+/* Command output, under its row: long lines wrap, no scroll box of its own. */
 .log {
   margin: 0;
   padding: 12px 20px;
-  border-radius: var(--radius-control);
-  background: var(--hl);
+  border-radius: var(--radius-box, var(--radius-control));
+  background: var(--sunken, var(--hl));
   font-family: var(--mono);
   font-size: 12px;
   line-height: 1.55;
-  white-space: pre;
-  overflow: auto;
-  max-height: 480px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* The Logs tab: time over level, then unit over the message. */
@@ -105,15 +104,18 @@
 .addBox {
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
+  background: var(--surface);
   overflow: hidden;
 }
 
+/* Checks turned off: rows in a card, like the fleet's. */
 .offList ul {
   margin: 0;
   padding: 0;
   list-style: none;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
+  background: var(--surface);
 }
 
 .offList li {
@@ -127,7 +129,7 @@
 }
 
 .offList li + li {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-soft, var(--border));
 }
 
 .offTitle {
@@ -168,4 +170,12 @@
 /* Turn off for the checked sensors: its own line under the bar's actions. */
 .bulkConfirm {
   flex-basis: 100%;
+}
+
+/* A phone: the first column of a tab's table wraps, so the table fits the width. */
+@media (max-width: 720px) {
+  tr > td.first {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

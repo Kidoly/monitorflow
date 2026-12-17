@@ -75,7 +75,7 @@ describe("RemediationAudit", () => {
       "href",
       expect.stringMatching(new RegExp(`^/remediation/audit/?\\?incident=${INCIDENT_ID}$`)),
     );
-    expect(screen.getByText(/Choose an incident in the Target column to verify its chain/)).toBeInTheDocument();
+    expect(screen.getByText(/choose an incident in the Target column to verify its chain/)).toBeInTheDocument();
     expect(screen.getByText("Showing 2 events · 50 per page")).toBeInTheDocument();
     // The sidebar links the approvals: the header does not repeat it.
     expect(screen.queryByRole("link", { name: "Approvals" })).not.toBeInTheDocument();

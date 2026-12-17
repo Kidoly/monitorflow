@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -94,6 +94,94 @@ describe("FilterBar", () => {
     } finally {
       setActiveLocale("en");
     }
+  });
+});
+
+describe("FilterBar chips", () => {
+  beforeEach(() => setUrl("/?customer=acme"));
+
+  function renderChips(onChange = vi.fn()) {
+    render(
+      <FilterBar
+        filters={[
+          {
+            kind: "chips",
+            name: "state",
+            label: "Quick filters",
+            all: { label: "All", count: 16 },
+            options: [
+              { value: "offline", label: "Offline", count: 1, tone: "bad" },
+              { value: "linux", label: "Linux", count: 15 },
+            ],
+          },
+        ]}
+        onChange={onChange}
+      />,
+    );
+    return onChange;
+  }
+
+  const chip = (name: string) => within(screen.getByRole("group", { name: "Quick filters" })).getByRole("button", { name: new RegExp(`^${name}`) });
+
+  it("presses All when the URL has no value, and shows the counts", () => {
+    renderChips();
+    const group = screen.getByRole("group", { name: "Quick filters" });
+    expect(within(group).getAllByRole("button")).toHaveLength(3);
+    expect(chip("All")).toHaveAttribute("aria-pressed", "true");
+    expect(chip("All")).toHaveTextContent("All16");
+    expect(chip("Offline")).toHaveAttribute("aria-pressed", "false");
+    expect(chip("Offline")).toHaveTextContent("Offline1");
+    expect(chip("Linux")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("writes the chosen option into the URL and reports it; All removes it", async () => {
+    const user = userEvent.setup();
+    const onChange = renderChips();
+
+    await user.click(chip("Offline"));
+    expect(query()).toEqual({ customer: "acme", state: "offline" });
+    expect(onChange).toHaveBeenLastCalledWith(new URLSearchParams("customer=acme&state=offline"));
+    expect(chip("Offline")).toHaveAttribute("aria-pressed", "true");
+    expect(chip("All")).toHaveAttribute("aria-pressed", "false");
+
+    // The chosen pill again changes nothing.
+    await user.click(chip("Offline"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    await user.click(chip("Linux"));
+    expect(query()).toEqual({ customer: "acme", state: "linux" });
+    expect(chip("Offline")).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(chip("All"));
+    expect(query()).toEqual({ customer: "acme" });
+    expect(onChange).toHaveBeenLastCalledWith(new URLSearchParams("customer=acme"));
+    expect(chip("All")).toHaveAttribute("aria-pressed", "true");
+    expect(onChange).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads the chosen pill from the URL, All for an unknown value", () => {
+    setUrl("/?state=linux");
+    const { unmount } = render(
+      <FilterBar
+        filters={[{ kind: "chips", name: "state", label: "Quick filters", all: { label: "All" }, options: [{ value: "linux", label: "Linux" }] }]}
+      />,
+    );
+    expect(chip("Linux")).toHaveAttribute("aria-pressed", "true");
+    expect(chip("All")).toHaveAttribute("aria-pressed", "false");
+    unmount();
+
+    setUrl("/?state=exploded");
+    renderChips();
+    expect(chip("All")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("is cleared by Clear", async () => {
+    const user = userEvent.setup();
+    setUrl("/?customer=acme&state=offline");
+    renderChips();
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(query()).toEqual({ customer: "acme" });
+    expect(chip("All")).toHaveAttribute("aria-pressed", "true");
   });
 });
 

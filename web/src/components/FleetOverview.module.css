@@ -1,5 +1,11 @@
 .muted {
   color: var(--muted);
+  font-size: 13px;
+}
+
+.bad {
+  color: var(--bad);
+  font-size: 13px;
 }
 
 .summary {
@@ -8,9 +14,89 @@
   color: var(--muted);
 }
 
-/* The server's sub-line (OS, agent, relay) ends with an ellipsis rather than widening the table. */
+/* The server's sub-line (system, relay) ends with an ellipsis rather than widening the table. */
+.host {
+  width: 36%;
+}
+
 .host span {
-  max-width: 300px;
+  max-width: 340px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.site > span {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* "● Offline": the state as a dot and a word in its tone, as in the mockup. */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.state::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.state.ok {
+  color: var(--ok);
+}
+
+.state.bad {
+  color: var(--bad);
+}
+
+.state.warn {
+  color: var(--warn);
+}
+
+.state.info {
+  color: var(--info);
+}
+
+.state.neutral {
+  color: var(--muted);
+}
+
+/* "0.13.1 ↑": an agent a newer release waits for. */
+.behind {
+  color: var(--warn);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* "+ Add ▾", the page's primary action, as a menu of what can be added.
+   To replace with a primary variant of RowMenu's trigger. */
+.add button[aria-haspopup],
+.add button[aria-haspopup]:hover:not(:disabled) {
+  background: var(--primary, var(--text));
+  border-color: var(--primary, var(--text));
+  color: var(--on-primary, var(--surface));
+  font-weight: 600;
+}
+
+.add button[aria-haspopup]:hover:not(:disabled) {
+  opacity: 0.86;
+}
+
+/* A phone: the server and its state fit the width, the rest is on its page. */
+@media (max-width: 720px) {
+  .wide {
+    display: none;
+  }
+
+  .host span {
+    max-width: 170px;
+  }
 }

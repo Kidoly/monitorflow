@@ -173,8 +173,6 @@ describe("AppShell", () => {
       "Network maps",
       "Incidents",
       "On call",
-      "Inventory",
-      "Reports",
       "Linux mirrors",
       "Agent updates",
       "Campaigns",
@@ -196,15 +194,7 @@ describe("AppShell", () => {
     const links = within(nav())
       .getAllByRole("link")
       .map((a) => a.textContent);
-    expect(links.slice(1, 8)).toEqual([
-      "Parc",
-      "Tableaux de bord",
-      "Cartes réseau",
-      "Incidents",
-      "Astreinte",
-      "Inventaire",
-      "Rapports",
-    ]);
+    expect(links.slice(1, 6)).toEqual(["Parc", "Tableaux de bord", "Cartes réseau", "Incidents", "Astreinte"]);
     expect(within(nav()).getByText("Supervision")).toBeInTheDocument();
     expect(await within(nav()).findByLabelText("3 incidents ouverts")).toHaveTextContent("3");
     expect(screen.getByRole("link", { name: "Aller au contenu" })).toBeInTheDocument();
@@ -406,35 +396,28 @@ describe("AppShell", () => {
       expect(within(nav()).queryByLabelText(/need.? attention/)).not.toBeInTheDocument();
     });
 
-    it("swaps the sidebar for the settings list inside a settings page, Back leading to the last app page", async () => {
-      const user = userEvent.setup();
-      setUrl("/incidents/?state=open");
+    it("swaps the sidebar for Settings and the current page inside a settings page", async () => {
+      setUrl(`/incidents/?state=open&customer=${ACME}`);
       renderWithStatuses(failedBackup);
-      act(() => setUrl("/settings/relays/view/?id=r1"));
+      act(() => setUrl(`/settings/backups/?customer=${ACME}`));
       expect(within(nav()).queryByRole("link", { name: "Fleet" })).not.toBeInTheDocument();
-      expect(within(nav()).getByRole("link", { name: "Back" })).toHaveAttribute(
+      // "← Settings" leads back to the Settings page, the scope kept.
+      expect(within(nav()).getByRole("link", { name: "Back to Settings" })).toHaveAttribute(
         "href",
-        expect.stringMatching(/^\/incidents\/?\?state=open$/),
+        expect.stringMatching(new RegExp(`^/settings/?\\?customer=${ACME}$`)),
       );
-      expect(within(nav()).getByRole("link", { name: "Relays" })).toHaveAttribute("aria-current", "page");
-      expect(await within(nav()).findByRole("link", { name: /^Backups\s*Critical$/ })).toBeInTheDocument();
-      // The list filters like the Settings page, and Escape clears it.
-      const search = within(nav()).getByRole("searchbox", { name: "Search settings" });
-      await user.type(search, "key");
+      const current = await within(nav()).findByRole("link", { name: /^Backups\s*Critical$/ });
+      expect(current).toHaveAttribute("aria-current", "page");
       const names = () => within(nav()).getAllByRole("link").map((a) => a.textContent);
-      expect(names()).toEqual([
-        "MonitorFlow",
-        "Back",
-        "Settings",
-        "AI",
-        "Sign-in",
-        "API keys",
-        "License",
-        "Aalice",
-      ]);
-      await user.keyboard("{Escape}");
-      expect(search).toHaveValue("");
-      expect(names()).toContain("General");
+      // The other settings pages are on the Settings page, not here.
+      expect(names()).toEqual(["MonitorFlow", "Settings", "BackupsCritical", "Aalice"]);
+    });
+
+    it("marks the settings page under a page of the list", () => {
+      setUrl("/settings/relays/view/?id=r1");
+      renderShell();
+      expect(within(nav()).getByRole("link", { name: "Relays" })).toHaveAttribute("aria-current", "page");
+      expect(within(nav()).queryByRole("searchbox")).not.toBeInTheDocument();
     });
 
     it("keeps the app sidebar on the Settings page itself", () => {

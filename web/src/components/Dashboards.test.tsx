@@ -11,7 +11,7 @@ import { stubFetch } from "@/test/fetch";
 import { router, setUrl } from "@/test/navigation";
 
 import { sentBodies } from "./sentBodies";
-import { DashboardPanel, emptyReason, seriesLabel } from "./DashboardPanel";
+import { DashboardPanel, emptyReason, seriesLabel, stateTone, thresholdHint } from "./DashboardPanel";
 import { DashboardView, DashboardsPage } from "./Dashboards";
 import { PanelForm } from "./PanelForm";
 
@@ -167,6 +167,13 @@ describe("DashboardPanel", () => {
     expect(screen.getByText("sw-core is down")).toBeInTheDocument();
     expect(screen.getByText("Critical")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Disk used /var" })).toHaveAttribute("href", "/incidents/view?id=i1");
+    expect(screen.getByRole("link", { name: "db-1" })).toHaveAttribute("href", "/servers/view?id=s1");
+    expect(screen.getByRole("link", { name: "View the alert on db-1" })).toHaveAttribute("href", "/incidents/view?id=i1");
+    expect(screen.getByRole("link", { name: "All alerts" })).toHaveAttribute("href", expect.stringMatching(/^\/incidents/));
+    expect(screen.getByRole("columnheader", { name: "Severity" })).toBeInTheDocument();
+    // Open for ten minutes, in its largest unit.
+    expect(screen.getByText("10 min")).toBeInTheDocument();
+    // In a narrow card, the server reads under the alert.
     expect(screen.getByText("on db-1")).toBeInTheDocument();
   });
 
@@ -199,6 +206,23 @@ describe("DashboardPanel", () => {
     expect(fills[0]!.style.width).toBe("95%");
     expect(fills[0]!.style.background).toBe("var(--threshold-crit)");
     expect(fills[1]!.style.background).toBe("var(--series-1)");
+    // What the colour means, at the right of the title.
+    expect(screen.getByText("Orange beyond 80%")).toBeInTheDocument();
+  });
+
+  it("says what the bars' colour means, and tints a server's tile by its state", () => {
+    const bars: Panel = { ...chart, kind: "bars", metric: "monitorflow_memory_available_ratio", thresholds: { warning: 0.2, critical: 0.1 } };
+    expect(thresholdHint(bars)).toBe("Orange below 20%");
+    expect(thresholdHint({ ...bars, metric: "monitorflow_disk_used_ratio" })).toBe("Orange beyond 20%");
+    expect(thresholdHint({ ...bars, thresholds: undefined })).toBeNull();
+    expect(["critical", "warning", "acknowledged", "ok", "offline", "silenced"].map((s) => stateTone(s as never))).toEqual([
+      "bad",
+      "warn",
+      "info",
+      "ok",
+      "off",
+      "neutral",
+    ]);
   });
 
   it("stacks the areas of values that add up, and overlaps percentages", () => {
@@ -292,13 +316,16 @@ describe("DashboardPanel", () => {
       unavailable: 0,
       kind: "states",
       cells: [
-        { server_id: "s1", hostname: "db-1", state: "critical" },
         { server_id: "s2", hostname: "web-1", state: "ok" },
+        { server_id: "s1", hostname: "db-1", state: "critical" },
         { server_id: "s3", hostname: "web-2", state: "ok" },
       ],
     });
+    // A tile per server, problems first with its name and state, as on the mockup's Servers card.
     expect(screen.getByRole("link", { name: "db-1: Critical" })).toHaveAttribute("href", "/servers/view?id=s1");
-    expect(screen.getByText("2 OK")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "db-1: Critical" })).toHaveAttribute("data-tone", "bad");
+    expect(screen.getAllByRole("link").map((l) => l.textContent)).toEqual(["db-1Critical", "web-1OK", "web-2OK"]);
+    expect(screen.getByText("Problems first · click to open")).toBeInTheDocument();
     first.unmount();
 
     const pie = render1(
@@ -531,6 +558,9 @@ describe("Dashboards", () => {
     expect(await screen.findByRole("heading", { name: "Servers reporting" })).toBeInTheDocument();
     expect(screen.getByText("Ready-made")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    // Back to the list above the title, the ranges with the actions.
+    expect(screen.getByRole("link", { name: "← Dashboards" })).toHaveAttribute("href", expect.stringMatching(/^\/dashboards\/?\?customer=/));
+    expect(within(screen.getByRole("group", { name: "Time range" })).getByRole("button", { name: "6 h" })).toHaveAttribute("aria-pressed", "true");
     expect(bodyOf(fetchMock, "POST /api/dashboard-data")).toMatchObject({ range: "6h", within: { kind: "customer", id: customer } });
     expect(screen.getByRole("link", { name: "Show on a screen" })).toHaveAttribute(
       "href",
@@ -666,7 +696,7 @@ describe("Dashboards", () => {
     await vi.waitFor(() => expect(router.replace).toHaveBeenCalled());
     const body = bodyOf(fetchMock, "POST /api/dashboards") as { spec: { range: string; panels: Panel[] } };
     expect(body.spec.range).toBe("24h");
-    expect(body.spec.panels.map((p) => p.kind)).toEqual(["states", "pie", "timeline", "heatmap", "alerts"]);
+    expect(body.spec.panels.map((p) => p.kind)).toEqual(["alerts", "states", "bars", "bars", "bars", "timeline"]);
   });
 
   it("deletes after a confirmation naming it", async () => {

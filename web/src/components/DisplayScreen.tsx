@@ -23,6 +23,7 @@ import { scopedHref, useScope } from "@/lib/scope";
 import { usePolling } from "@/lib/usePolling";
 import { formatClock } from "@/components/ui/time";
 
+import series from "./Dashboards.module.css";
 import styles from "./Display.module.css";
 import { ScreenPanel } from "./ScreenPanel";
 
@@ -243,7 +244,7 @@ export function DisplayScreen() {
         : null;
 
   return (
-    <div className={styles.screen} onMouseMove={showControls} onTouchStart={showControls}>
+    <div className={`${styles.screen} ${series.palette}`} onMouseMove={showControls} onTouchStart={showControls}>
       <header className={styles.head}>
         <div className={styles.heading}>
           <h1>{message ? "MonitorFlow" : (current?.name ?? "")}</h1>

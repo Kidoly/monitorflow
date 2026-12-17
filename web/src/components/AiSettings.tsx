@@ -17,18 +17,21 @@ import {
   api,
   describeError,
 } from "@/lib/api";
-import { type Acceptance, aiCommands } from "@/lib/commandKinds";
+import { aiCommands } from "@/lib/commandKinds";
 import { administersEverything, useMe } from "@/lib/me";
 import { AI_COMMANDS_SECTION, serverHref } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
-import styles from "./AdminPages.module.css";
+import own from "./AiSettings.module.css";
+import sys from "./settings/System.module.css";
 import { Button, fieldClass } from "./ui/Button";
+import { cx } from "./ui/cx";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, ErrorState, LoadingBlock, NoPermission, PageHeader } from "./ui/PageState";
+import { ErrorState, LoadingBlock, NoPermission, PageHeader } from "./ui/PageState";
 import { SwitchResult } from "./SiteAiCommands";
 import { Label } from "./ui/StatusLabel";
+import { Switch } from "./ui/Switch";
 
 /** `/settings/ai/`: global administrators only, like the API (ADR-0064). */
 export function AiSettingsPage() {
@@ -43,9 +46,6 @@ export function AiSettingsPage() {
 
 /** The choices of AI, in their order on the page; their words are `ai.provider.*` (ADR-0096). */
 const PROVIDERS: AiProvider[] = ["anthropic", "openai", "openai_compatible"];
-
-/** Who makes the key of a hosted provider: "Anthropic API key". */
-const VENDORS: Record<Exclude<AiProvider, "openai_compatible">, string> = { anthropic: "Anthropic", openai: "OpenAI" };
 
 const OPENAI_MODEL = "gpt-5.1";
 
@@ -70,9 +70,8 @@ function describeAi(settings: AiSettings): string {
   }
 }
 
-/** When to pick `model`, in the page's language; the server's English for a code this page does not know. */
-function modelNote(model: AiModel | undefined): string | undefined {
-  if (!model) return undefined;
+/** When to pick `model` in a few words, in the page's language; null for a code this page does not know. */
+function modelFit(model: AiModel): string | null {
   switch (model.fit) {
     case "recommended":
       return t("ai.fit.recommended");
@@ -81,34 +80,83 @@ function modelNote(model: AiModel | undefined): string | undefined {
     case "cheapest":
       return t("ai.fit.cheapest");
     default:
-      return model.note;
+      return null;
   }
+}
+
+/** Whether the stored settings can run as they are, so the header switch may turn AI on. */
+function canRun(settings: AiSettings): boolean {
+  if (settings.provider === "openai_compatible") return Boolean(settings.base_url && settings.model);
+  return settings.has_key;
 }
 
 function Ai() {
   const fetcher = useCallback((signal: AbortSignal) => api.aiSettings(signal), []);
   const { data, error, refresh } = usePolledData(fetcher);
   const [saved, setSaved] = useState<AiSettings | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const settings = saved ?? data;
 
-  const header = <PageHeader title={t("ai.title")} meta={t("ai.meta")} />;
+  /** The header switch: the stored settings, on or off; the stored key stays. */
+  async function turn(on: boolean) {
+    if (!settings) return;
+    setSwitching(true);
+    setSwitchError(null);
+    try {
+      setSaved(
+        await api.setAiSettings({
+          provider: settings.provider,
+          api_key: null,
+          base_url: settings.provider === "openai_compatible" ? settings.base_url : null,
+          model: settings.model,
+          enabled: on,
+        }),
+      );
+    } catch (e) {
+      setSwitchError(e instanceof ApiError && e.status === 400 ? e.message : describeError(e));
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  const header = (
+    <PageHeader
+      title={t("ai.title")}
+      sub={<p className={sys.lede}>{t("ai.meta")}</p>}
+      actions={
+        settings && (
+          <Switch
+            checked={settings.enabled}
+            onChange={(on) => void turn(on)}
+            disabled={switching || settings.from_config || (!settings.enabled && !canRun(settings))}
+            aria-label={t("ai.title")}
+            rowClassName={own.headerSwitch}
+            label={
+              <span className={cx(settings.enabled && own.on)}>
+                {settings.enabled ? t("ai.active") : t("ai.inactive")}
+              </span>
+            }
+          />
+        )
+      }
+    />
+  );
   if (!settings) {
     return (
-      <div className={styles.page}>
+      <div className={sys.page}>
         {header}
         {error ? <ErrorState what={t("ai.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
       </div>
     );
   }
   return (
-    <div className={styles.page}>
+    <div className={sys.page}>
       {header}
-      {settings.enabled ? (
-        <Banner tone="ok">
-          <strong>{t("ai.on")}</strong> {t("ai.onBody")}
-        </Banner>
-      ) : (
-        <Banner tone="plain">{rich("ai.offBanner", { off: <strong>{t("ai.off")}</strong> })}</Banner>
+      {switchError && (
+        <p className={sys.error} role="alert">
+          {switchError}
+        </p>
       )}
       {settings.from_config ? <FromConfig settings={settings} /> : <AiForm settings={settings} onSaved={setSaved} />}
       <DiagnosisLanguage settings={settings} onSaved={setSaved} />
@@ -125,6 +173,7 @@ function Ai() {
 function DiagnosisLanguage({ settings, onSaved }: { settings: AiSettings; onSaved: (settings: AiSettings) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const id = useId();
   // Older servers do not say: nothing to choose.
   if (settings.effective_language === undefined) return null;
   const value = settings.language ?? "auto";
@@ -140,23 +189,34 @@ function DiagnosisLanguage({ settings, onSaved }: { settings: AiSettings; onSave
     }
   }
   return (
-    <section className={styles.panel} aria-label={t("ai.language.label")}>
-      <h2 className={styles.sectionTitle}>{t("ai.language.label")}</h2>
-      <label className={styles.field}>
-        {t("ai.language.field")}
-        <select className={fieldClass} value={value} disabled={busy} onChange={(e) => void choose(e.target.value)}>
-          <option value="auto">
-            {value === "auto"
-              ? t("ai.language.auto", { language: LOCALE_NAMES[settings.effective_language] })
-              : t("ai.language.autoPlain")}
-          </option>
-          <option value="en">{LOCALE_NAMES.en}</option>
-          <option value="fr">{LOCALE_NAMES.fr}</option>
-        </select>
-        <span className={styles.fieldNote}>{t("ai.language.note")}</span>
-      </label>
+    <section className={sys.card} aria-labelledby={id}>
+      <div className={sys.head}>
+        <div className={sys.rowText}>
+          <h2 id={id} className={sys.title}>
+            {t("ai.language.label")}
+          </h2>
+          <p className={sys.note}>{t("ai.language.note")}</p>
+        </div>
+        <div className={cx(sys.control, sys.w260)}>
+          <select
+            className={fieldClass}
+            aria-label={t("ai.language.field")}
+            value={value}
+            disabled={busy}
+            onChange={(e) => void choose(e.target.value)}
+          >
+            <option value="auto">
+              {value === "auto"
+                ? t("ai.language.auto", { language: LOCALE_NAMES[settings.effective_language] })
+                : t("ai.language.autoPlain")}
+            </option>
+            <option value="en">{LOCALE_NAMES.en}</option>
+            <option value="fr">{LOCALE_NAMES.fr}</option>
+          </select>
+        </div>
+      </div>
       {error && (
-        <p className={styles.formError} role="alert">
+        <p className={sys.error} role="alert">
           {error}
         </p>
       )}
@@ -168,12 +228,13 @@ function DiagnosisLanguage({ settings, onSaved }: { settings: AiSettings; onSave
 function FromConfig({ settings }: { settings: AiSettings }) {
   const [test, setTest] = useState<TestState>(null);
   return (
-    <section className={styles.panel} aria-label={t("ai.fromConfigLabel")}>
-      <p>{rich("ai.fromConfig", { section: <code>[ai]</code>, line: <code>enabled = true</code> })}</p>
-      <p>{t("ai.configModel", { ai: describeAi(settings) })}</p>
-      <div className={styles.formFoot}>
-        <TestButton onResult={setTest} body={{ api_key: null, model: "" }} />
+    <section className={sys.card} aria-label={t("ai.fromConfigLabel")}>
+      <h2 className={sys.title}>{t("ai.providerTitle")}</h2>
+      <p className={own.text}>{rich("ai.fromConfig", { section: <code>[ai]</code>, line: <code>enabled = true</code> })}</p>
+      <p className={own.text}>{t("ai.configModel", { ai: describeAi(settings) })}</p>
+      <div className={cx(sys.foot, sys.split)}>
         <TestLine test={test} />
+        <TestButton onResult={setTest} body={{ api_key: null, model: "" }} />
       </div>
     </section>
   );
@@ -205,12 +266,13 @@ function TestButton({
   );
 }
 
+/** What the last test said; an empty box keeps the buttons at the right. */
 function TestLine({ test }: { test: TestState }) {
-  if (test === null) return null;
-  if (test === "testing") return <span className={styles.dim}>{t("ai.testing")}</span>;
+  if (test === null) return <span />;
+  if (test === "testing") return <span className={sys.dim}>{t("ai.testing")}</span>;
   return test.ok ? (
     <span role="status">
-      <Label tone="ok">{t("ai.working")}</Label> <span className={styles.dim}>{t("ai.answered")}</span>
+      <Label tone="ok">{t("ai.working")}</Label> <span className={sys.dim}>{t("ai.answered")}</span>
     </span>
   ) : (
     <span role="alert">
@@ -245,6 +307,7 @@ function modelQuery(provider: AiProvider, baseUrl: string, key: string, hasKey: 
 function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (settings: AiSettings) => void }) {
   const [provider, setProvider] = useState<AiProvider>(settings.provider);
   const [key, setKey] = useState("");
+  const [replacing, setReplacing] = useState(false);
   const [baseUrl, setBaseUrl] = useState(settings.base_url ?? "");
   const [model, setModel] = useState(settings.model);
   const [test, setTest] = useState<TestState>(null);
@@ -254,14 +317,16 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
     modelQuery(settings.provider, settings.base_url ?? "", "", settings.has_key),
   );
   const [listed, setListed] = useState<ModelList | null>(null);
-  const listId = useId();
+  const id = useId();
   const local = provider === "openai_compatible";
   // The stored key belongs to the stored provider and, for a local model,
   // to the stored address: the server sends it nowhere else.
   const moved = local && settings.has_key && provider === settings.provider && !sameAddress(baseUrl, settings.base_url);
   const hasKey = settings.has_key && provider === settings.provider && !moved;
   const canUse = local ? baseUrl.trim() !== "" && model.trim() !== "" : hasKey || key.trim() !== "";
-  const note = provider === "anthropic" ? modelNote(settings.models.find((m) => m.id === model)) : undefined;
+  const chosen = provider === "anthropic" ? settings.models.find((m) => m.id === model) : undefined;
+  // A model this page has no words for: the server's own note says when to pick it.
+  const note = chosen && modelFit(chosen) === null ? chosen.note : undefined;
   const form: AiFormBody = { provider, api_key: key || null, base_url: local ? baseUrl : null, model };
 
   useEffect(() => {
@@ -298,6 +363,7 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
   function choose(next: AiProvider) {
     setProvider(next);
     setKey("");
+    setReplacing(false);
     const url = next === settings.provider ? (settings.base_url ?? "") : "";
     setBaseUrl(url);
     setModel(startModel(settings, next));
@@ -311,6 +377,7 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
     try {
       onSaved(await api.setAiSettings({ ...form, enabled }));
       setKey("");
+      setReplacing(false);
       setTest(null);
     } catch (e) {
       setError(e instanceof ApiError && e.status === 400 ? e.message : describeError(e));
@@ -323,7 +390,7 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
     void save(true);
   }
 
-  const keyLabel = provider === "openai_compatible" ? t("ai.keyLocal") : t("ai.key", { vendor: VENDORS[provider] });
+  const keyLabel = local ? t("ai.keyLocal") : t("ai.key");
   const keyPlaceholder = hasKey
     ? t("ai.keySaved")
     : moved
@@ -332,21 +399,26 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
   const keyNote = t(`ai.keyNote.${provider}`);
 
   return (
-    <>
-      <form className={styles.panel} onSubmit={submit} aria-label={t("ai.formLabel")}>
-        <fieldset className={styles.fieldset}>
-          <legend className={styles.legend}>{t("ai.which")}</legend>
+    <section className={sys.card} aria-labelledby={`${id}-title`}>
+      <div>
+        <h2 id={`${id}-title`} className={sys.title}>
+          {t("ai.providerTitle")}
+        </h2>
+        {!settings.enabled && <p className={sys.note}>{t("ai.offNote")}</p>}
+      </div>
+      <form id={id} className={own.form} onSubmit={submit} aria-label={t("ai.formLabel")}>
+        <div className={own.field}>
           <SegmentedControl
             label={t("ai.which")}
             options={PROVIDERS.map((p) => ({ value: p, label: t(`ai.provider.${p}`) }))}
             value={provider}
             onChange={choose}
           />
-          <span className={styles.fieldNote}>{t(`ai.providerNote.${provider}`)}</span>
-        </fieldset>
+          <p className={own.hint}>{t(`ai.providerNote.${provider}`)}</p>
+        </div>
         {local && (
-          <label className={styles.field}>
-            {t("ai.address")}
+          <label className={own.field}>
+            <span className={own.label}>{t("ai.address")}</span>
             <input
               className={fieldClass}
               type="url"
@@ -359,31 +431,48 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
               onBlur={() => relist()}
               placeholder="http://ollama.lan:11434/v1"
             />
-            <span className={styles.fieldNote}>
-              {baseUrl.trim().toLowerCase().startsWith("http://")
-                ? t("ai.httpNote")
-                : t("ai.addressNote")}
+            <span className={own.hint}>
+              {baseUrl.trim().toLowerCase().startsWith("http://") ? t("ai.httpNote") : t("ai.addressNote")}
             </span>
           </label>
         )}
-        <label className={styles.field}>
-          {keyLabel}
-          <input
-            className={fieldClass}
-            type="password"
-            autoComplete="new-password"
-            value={key}
-            onChange={(e) => {
-              setKey(e.target.value);
-              changed();
-            }}
-            onBlur={() => relist()}
-            placeholder={keyPlaceholder}
-          />
-          <span className={styles.fieldNote}>{keyNote}</span>
-        </label>
-        <label className={styles.field}>
-          {t("ai.model")}
+        {hasKey && !replacing ? (
+          <div className={own.field}>
+            <span id={`${id}-key`} className={own.label}>
+              {keyLabel}
+            </span>
+            <div className={own.stored} role="group" aria-labelledby={`${id}-key`}>
+              <span>
+                <span aria-hidden="true">•••••••• </span>
+                {t("ai.keyStored")}
+              </span>
+              <Button size="small" onClick={() => setReplacing(true)}>
+                {t("ai.replaceKey")}
+              </Button>
+            </div>
+            <span className={own.hint}>{keyNote}</span>
+          </div>
+        ) : (
+          <label className={own.field}>
+            <span className={own.label}>{keyLabel}</span>
+            <input
+              className={fieldClass}
+              type="password"
+              autoComplete="new-password"
+              autoFocus={replacing}
+              value={key}
+              onChange={(e) => {
+                setKey(e.target.value);
+                changed();
+              }}
+              onBlur={() => relist()}
+              placeholder={keyPlaceholder}
+            />
+            <span className={own.hint}>{keyNote}</span>
+          </label>
+        )}
+        <label className={own.field}>
+          <span className={own.label}>{t("ai.model")}</span>
           {provider === "anthropic" ? (
             <select
               className={fieldClass}
@@ -393,17 +482,20 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
                 changed();
               }}
             >
-              {settings.models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
+              {settings.models.map((m) => {
+                const fit = modelFit(m);
+                return (
+                  <option key={m.id} value={m.id}>
+                    {fit ? t("ai.modelWithFit", { model: m.name, fit }) : m.name}
+                  </option>
+                );
+              })}
             </select>
           ) : (
             <>
               <input
                 className={fieldClass}
-                list={listId}
+                list={`${id}-models`}
                 value={model}
                 onChange={(e) => {
                   setModel(e.target.value);
@@ -412,63 +504,74 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
                 placeholder={local ? "qwen3:8b" : OPENAI_MODEL}
                 spellCheck={false}
               />
-              <datalist id={listId}>
+              <datalist id={`${id}-models`}>
                 {listed?.models.map((m) => <option key={m} value={m} />)}
               </datalist>
             </>
           )}
-          {note && <span className={styles.fieldNote}>{note}</span>}
+          {note && <span className={own.hint}>{note}</span>}
           {provider !== "anthropic" && <ModelsLine query={query} listed={listed} />}
         </label>
         {local && (
-          <p className={styles.footnote}>
+          <p className={own.hint}>
             {rich("ai.localNote", { tokens: 32_000, setting: <code>OLLAMA_CONTEXT_LENGTH=32768</code> })}
           </p>
         )}
         {error && (
-          <p className={styles.formError} role="alert">
+          <p className={sys.error} role="alert">
             {error}
           </p>
         )}
-        <div className={styles.formFoot}>
-          <Button type="submit" variant="k" disabled={busy || !canUse}>
-            {settings.enabled ? t("ai.save") : t("ai.enable")}
-          </Button>
-          <TestButton disabled={!canUse} body={form} onResult={setTest} />
-          {settings.enabled && (
-            <Button disabled={busy} onClick={() => void save(false)}>
-              {t("ai.turnOff")}
-            </Button>
+      </form>
+      <div className={cx(sys.foot, sys.split)}>
+        {/* Outside the form: InlineConfirm is a form of its own; Save reaches the form by its id. */}
+        <div className={own.footStart}>
+          {settings.has_key && (
+            <InlineConfirm
+              trigger={t("ai.removeKey")}
+              triggerVariant="ghost"
+              title={t("ai.removeTitle")}
+              consequence={t("ai.removeConsequence")}
+              confirmLabel={t("ai.remove")}
+              onConfirm={async () => onSaved(await api.removeAiKey())}
+              describeError={describeError}
+            />
           )}
           <TestLine test={test} />
         </div>
-      </form>
-      {/* Outside the form: InlineConfirm is a form of its own. */}
-      {settings.has_key && (
-        <div className={styles.buttons}>
-          <InlineConfirm
-            trigger={t("ai.removeKey")}
-            title={t("ai.removeTitle")}
-            consequence={t("ai.removeConsequence")}
-            confirmLabel={t("ai.remove")}
-            onConfirm={async () => onSaved(await api.removeAiKey())}
-            describeError={describeError}
-          />
+        <div className={sys.actions}>
+          <TestButton disabled={!canUse} body={form} onResult={setTest} />
+          <Button type="submit" form={id} variant="k" disabled={busy || !canUse}>
+            {settings.enabled ? t("ai.save") : t("ai.enable")}
+          </Button>
         </div>
-      )}
-    </>
+      </div>
+    </section>
   );
 }
 
 /** Whether the models the server offers could be read. */
 function ModelsLine({ query, listed }: { query: ModelQuery | null; listed: ModelList | null }) {
   if (!query) return null;
-  if (!listed) return <span className={styles.fieldNote}>{t("ai.readingModels")}</span>;
+  if (!listed) return <span className={own.hint}>{t("ai.readingModels")}</span>;
   if (listed.error) {
-    return <span className={styles.fieldNote}>{t("ai.modelsError", { error: listed.error })}</span>;
+    return <span className={own.hint}>{t("ai.modelsError", { error: listed.error })}</span>;
   }
-  if (listed.models.length === 0) return <span className={styles.fieldNote}>{t("ai.noModels")}</span>;
-  return <span className={styles.fieldNote}>{t("ai.models", { count: listed.models.length })}</span>;
+  if (listed.models.length === 0) return <span className={own.hint}>{t("ai.noModels")}</span>;
+  return <span className={own.hint}>{t("ai.models", { count: listed.models.length })}</span>;
+}
+
+/** The servers that do not run AI's commands, by what stops them; none is "off" while none accepts. */
+function notAccepting(servers: Server[]): [string, Server[]][] {
+  const named = (state: ReturnType<typeof aiCommands>) => servers.filter((s) => aiCommands(s) === state);
+  const accepted = named("accepted").length;
+  const groups: [string, Server[]][] = [
+    // With none on, listing every server adds nothing to "none accepts".
+    [t("ai.group.off"), accepted === 0 ? [] : named("off")],
+    [t("ai.group.unknown"), named("unknown")],
+    [t("ai.group.unsupported"), named("unsupported")],
+  ];
+  return groups.filter(([, list]) => list.length > 0);
 }
 
 /**
@@ -479,16 +582,21 @@ function AllowCommands() {
   const fetcher = useCallback((signal: AbortSignal) => api.servers(signal), []);
   const { data, refresh } = usePolledData(fetcher);
   const [result, setResult] = useState<{ on: boolean; change: SiteSourcesChange } | null>(null);
+  const [open, setOpen] = useState(false);
+  const id = useId();
   // Linked from the approval queue: the section shows once the settings are read, after the browser looked for it.
   useEffect(() => {
     if (window.location.hash === `#${AI_COMMANDS_SECTION}`) {
       document.getElementById(AI_COMMANDS_SECTION)?.scrollIntoView?.();
     }
   }, []);
+  const servers = data?.servers ?? [];
+  const groups = notAccepting(servers);
+  const others = groups.reduce((sum, [, list]) => sum + list.length, 0);
   const action = (on: boolean) => (
     <InlineConfirm
       trigger={on ? t("ai.all.onTrigger") : t("ai.all.offTrigger")}
-      triggerVariant={on ? "default" : "danger"}
+      triggerVariant={on ? "k" : "danger"}
       title={on ? t("ai.all.onTitle") : t("ai.all.offTitle")}
       consequence={on ? t("fleet.siteAi.onConsequence") : t("fleet.siteAi.offConsequence")}
       confirmLabel={on ? t("fleet.siteAi.onConfirm") : t("fleet.siteAi.offConfirm")}
@@ -502,53 +610,63 @@ function AllowCommands() {
     />
   );
   return (
-    <section id={AI_COMMANDS_SECTION} className={styles.panel} aria-label={t("ai.allowLabel")}>
-      <h2 className={styles.sectionTitle}>{t("ai.allowTitle")}</h2>
-      <p className={styles.footnote}>{t("ai.allowBody")}</p>
-      {data && data.servers.length > 0 && <ServersAccepting servers={data.servers} />}
+    <section id={AI_COMMANDS_SECTION} className={sys.card} aria-labelledby={id}>
+      <div>
+        <h2 id={id} className={sys.title}>
+          {t("ai.allowTitle")}
+        </h2>
+        <p className={sys.note}>{t("ai.allowBody")}</p>
+      </div>
+      {servers.length > 0 && <Accepting servers={servers} />}
+      {open && (
+        <div className={own.groups} id={`${id}-others`}>
+          <p>{t("ai.allowWhere")}</p>
+          {groups.map(([title, list]) => (
+            <p key={title}>
+              {title}{" "}
+              {list.map((server, i) => (
+                <Fragment key={server.id}>
+                  {i > 0 && ", "}
+                  <Link href={serverHref(server.id, "commands")}>{server.hostname}</Link>
+                </Fragment>
+              ))}
+            </p>
+          ))}
+        </div>
+      )}
       {result && <SwitchResult {...result} />}
-      {data && data.servers.length > 0 && (
-        <div className={styles.buttons}>
-          {action(true)}
-          {action(false)}
+      {servers.length > 0 && (
+        <div className={cx(sys.foot, sys.split)}>
+          {others > 0 ? (
+            <Button aria-expanded={open} aria-controls={`${id}-others`} onClick={() => setOpen(!open)}>
+              {t("ai.seeOthers", { count: others })}
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className={sys.actions}>
+            {action(false)}
+            {action(true)}
+          </div>
         </div>
       )}
     </section>
   );
 }
 
-/** Which servers run AI's commands now, and what stops the others. */
-function ServersAccepting({ servers }: { servers: Server[] }) {
-  const named = (state: Acceptance) => servers.filter((s) => aiCommands(s) === state);
-  const accepted = named("accepted").length;
-  const groups: [string, Server[]][] = [
-    // With none on, listing every server adds nothing to "none accepts".
-    [t("ai.group.off"), accepted === 0 ? [] : named("off")],
-    [t("ai.group.unknown"), named("unknown")],
-    [t("ai.group.unsupported"), named("unsupported")],
-  ];
+/** How many servers run AI's commands now, in words and as a bar. */
+function Accepting({ servers }: { servers: Server[] }) {
+  const accepted = servers.filter((s) => aiCommands(s) === "accepted").length;
   return (
-    <>
-      <p className={styles.footnote}>
-        <strong>
-          {accepted === 0
-            ? t("ai.noneAccepting")
-            : t("ai.accepting", { accepted, count: servers.length })}
-        </strong>
+    <div>
+      <p className={own.count}>
+        {accepted === 0
+          ? t("ai.noneAccepting")
+          : rich("ai.accepting", { count: accepted, accepted: <strong>{accepted}</strong>, total: servers.length })}
       </p>
-      {groups
-        .filter(([, list]) => list.length > 0)
-        .map(([title, list]) => (
-          <p key={title} className={styles.footnote}>
-            {title}{" "}
-            {list.map((server, i) => (
-              <Fragment key={server.id}>
-                {i > 0 && ", "}
-                <Link href={serverHref(server.id, "commands")}>{server.hostname}</Link>
-              </Fragment>
-            ))}
-          </p>
-        ))}
-    </>
+      <div className={sys.meter} aria-hidden="true">
+        <span style={{ width: `${(accepted / servers.length) * 100}%` }} />
+      </div>
+    </div>
   );
 }

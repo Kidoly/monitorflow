@@ -10,6 +10,7 @@ import { useMe } from "@/lib/me";
 import { campaignHref, serverHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
 import { useUrlParams } from "@/lib/urlState";
+import { PHONE, useMediaQuery } from "@/lib/useMediaQuery";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { FilterBar, NoMatches } from "@/components/ui/FilterBar";
@@ -47,6 +48,7 @@ export function ServerCommandsTab({
   canLoadMore: boolean;
 }) {
   const me = useMe();
+  const phone = useMediaQuery(PHONE, false);
   const scope = useScope();
   const [params] = useUrlParams();
   const [logs, setLogs] = useState<ReadonlyMap<string, Log>>(new Map());
@@ -112,6 +114,7 @@ export function ServerCommandsTab({
     {
       key: "command",
       header: t("server.commands.column.command"),
+      className: styles.first,
       cell: (c) => {
         const { title, sub, note } = describeCommand(c);
         return <PrimaryCell title={note ? <Tooltip text={note}>{title}</Tooltip> : title} sub={sub} />;
@@ -156,6 +159,9 @@ export function ServerCommandsTab({
     },
   ];
 
+  // On a phone: the command and where it stands; its row opens the rest.
+  const shownColumns = phone ? columns.filter((c) => !["exit", "queued", "by"].includes(c.key)) : columns;
+
   return (
     <div className={styles.tab}>
       <StatTiles
@@ -199,7 +205,7 @@ export function ServerCommandsTab({
       ) : (
         <DataTable
           label={t("server.commands.table")}
-          columns={columns}
+          columns={shownColumns}
           rows={shown}
           rowKey={(c) => c.id}
           dense

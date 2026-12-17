@@ -20,14 +20,14 @@ import { useScope } from "@/lib/scope";
 import { defaultReason } from "@/lib/silences";
 import { usePolledData } from "@/lib/usePolledData";
 import { Button, fieldClass } from "@/components/ui/Button";
-import { type Column, DataTable } from "@/components/ui/DataTable";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { RowMenu } from "@/components/ui/RowMenu";
-import { Banner, EmptyState, ErrorState } from "@/components/ui/PageState";
+import { Banner, EmptyState, ErrorState, LoadingBlock } from "@/components/ui/PageState";
 import { Label } from "@/components/ui/StatusLabel";
 import { formatDay } from "@/components/ui/time";
 import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { cx } from "@/components/ui/cx";
 
 import admin from "./AdminPages.module.css";
 import styles from "./Silences.module.css";
@@ -477,18 +477,12 @@ export function MaintenanceWindowsSection() {
     setEditing(null);
     refresh();
   };
-  const columns: Column<MaintenanceWindow>[] = [
-    { key: "what", header: t("maintenance.column.what"), cell: (w) => describeWhat(w) },
-    { key: "when", header: t("maintenance.column.when"), cell: (w) => describeRule(w) },
-    { key: "next", header: t("maintenance.column.next"), cell: (w) => <When window={w} now={now} /> },
-    { key: "why", header: t("maintenance.column.why"), cell: (w) => w.reason },
-  ];
   return (
     <section aria-label={t("maintenance.title")} className={styles.section}>
       <div className={styles.sectionHead}>
         <h2 className={styles.sectionTitle}>{t("maintenance.title")}</h2>
         {canAdd && editing === null && (
-          <Button variant="k" onClick={() => setEditing("new")}>
+          <Button onClick={() => setEditing("new")}>
             {t("maintenance.add")}
           </Button>
         )}
@@ -502,32 +496,46 @@ export function MaintenanceWindowsSection() {
           onCancel={() => setEditing(null)}
         />
       )}
-      {!data && error !== null && !isUnauthorized(error) ? (
-        <ErrorState what={t("maintenance.load")} error={describeError(error)} onRetry={refresh} />
-      ) : data && windows.length === 0 ? (
+      {!data ? (
+        error !== null && !isUnauthorized(error) ? (
+          <ErrorState what={t("maintenance.load")} error={describeError(error)} onRetry={refresh} />
+        ) : (
+          <LoadingBlock />
+        )
+      ) : windows.length === 0 ? (
         <EmptyState>{t("maintenance.empty")}</EmptyState>
       ) : (
-        <DataTable
-          label={t("maintenance.title")}
-          columns={columns}
-          rows={windows}
-          rowKey={(w) => w.id}
-          loading={!data}
-          rowActions={(w) =>
-            w.can_change && (
-              <RowMenu
-                label={t("maintenance.actions", { reason: w.reason })}
-                items={[
-                  { label: t("maintenance.change"), onSelect: () => setEditing(w) },
-                  { label: t("maintenance.remove"), onSelect: () => setRemoving(w.id), danger: true },
-                ]}
-              />
-            )
-          }
-          rowDetail={(w) =>
-            removing === w.id && <RemoveWindow window={w} onRemoved={refresh} onClose={() => setRemoving(null)} />
-          }
-        />
+        <div className={styles.box}>
+          <ul className={styles.rows} aria-label={t("maintenance.title")}>
+            {windows.map((w) => (
+              <li key={w.id} className={styles.row}>
+                <span className={cx(styles.dot, w.active_until && styles.dotActive)} aria-hidden="true" />
+                <span className={styles.what}>{describeWhat(w)}</span>
+                <span className={styles.period}>{describeRule(w)}</span>
+                <span className={styles.period}>
+                  <When window={w} now={now} />
+                </span>
+                <span className={styles.why}>{w.reason}</span>
+                {w.can_change && (
+                  <span className={styles.end}>
+                    <RowMenu
+                      label={t("maintenance.actions", { reason: w.reason })}
+                      items={[
+                        { label: t("maintenance.change"), onSelect: () => setEditing(w) },
+                        { label: t("maintenance.remove"), onSelect: () => setRemoving(w.id), danger: true },
+                      ]}
+                    />
+                  </span>
+                )}
+                {removing === w.id && (
+                  <div className={styles.detail}>
+                    <RemoveWindow window={w} onRemoved={refresh} onClose={() => setRemoving(null)} />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   );

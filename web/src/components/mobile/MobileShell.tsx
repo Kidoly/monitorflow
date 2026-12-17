@@ -55,7 +55,7 @@ export function MobileShell({ children }: { children: ReactNode }) {
     <div className={styles.shell}>
       <header className={styles.header}>
         <p className={styles.headerTitle}>MonitorFlow</p>
-        <Link href="/" className={styles.navItem} onClick={chooseFullView}>
+        <Link href="/" className={styles.headerLink} onClick={chooseFullView}>
           {t("mobile.fullView")}
         </Link>
       </header>

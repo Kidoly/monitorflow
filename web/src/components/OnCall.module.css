@@ -1,36 +1,60 @@
-/* The On call page (ADR-0081). */
+/*
+ * The On call page (ADR-0081) after the mockup's Astreinte screen: the
+ * banner of who is on call now, the steps left, cards for how you are
+ * reached, each schedule with its two-week strip, and the follow-up.
+ * Tokens of the design foundation come with a fallback on today's until
+ * it lands; `.card`, `.tag`, `.pill` and `.setup*` give way to its `Card`,
+ * `Tag`, `Pill` and `Steps` then.
+ */
 
-.intro {
+.lead {
   margin: 0;
   max-width: 72ch;
   color: var(--muted);
+  font-size: 15px;
 }
 
-.body {
-  padding: 14px 20px;
+.card {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+  min-width: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
 }
 
-.form {
+.cardHead {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 12px;
-  max-width: 720px;
 }
 
-.contactLine {
+.cardTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.help {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.buttons {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
 
-/* Change and Send a test wrap together, never one under the other. */
-.contactButtons {
-  display: inline-flex;
-  gap: 8px;
+.buttons > .help {
+  margin: 0;
 }
 
 .ok {
@@ -41,6 +65,230 @@
 .bad {
   margin: 0;
   color: var(--bad);
+}
+
+.tag {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill, 999px);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.info {
+  border: 1px solid var(--info-border, transparent);
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+/* Who is on call now: red when nobody is. */
+.now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.now-bad {
+  border-color: var(--bad-border, color-mix(in srgb, var(--bad) 35%, var(--border)));
+  background: var(--bad-bg);
+}
+
+.now-warn {
+  border-color: var(--warn-border, color-mix(in srgb, var(--warn) 35%, var(--border)));
+  background: var(--warn-bg);
+}
+
+.avatar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.now-bad .avatar {
+  background: color-mix(in srgb, var(--bad) 18%, var(--bad-bg));
+  color: var(--bad);
+}
+
+.now-warn .avatar {
+  background: color-mix(in srgb, var(--warn) 18%, var(--warn-bg));
+  color: var(--warn);
+}
+
+.nowText {
+  flex: 1 1 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nowLabel {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.nowWho {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.nowLine {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.now-bad .nowLabel,
+.now-bad .nowLine {
+  color: var(--bad);
+}
+
+.now-warn .nowLabel,
+.now-warn .nowLine {
+  color: var(--warn);
+}
+
+/* Getting started: three numbered tiles. */
+.setup {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setupStep {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-box, 10px);
+  background: var(--sunken, var(--bg));
+}
+
+.setupNumber {
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.setupText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.setupText .help {
+  margin: 0;
+}
+
+.setupTitle {
+  font-size: 14px;
+}
+
+.done {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.todo {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+/* How you are reached: the email, then the other ways as pills. */
+.contact {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.contactFields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.email {
+  flex: 1 1 320px;
+}
+
+.missing {
+  border-color: var(--bad-border, var(--bad));
+}
+
+.ways {
+  flex: 1 1 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.waysLabel {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--chip-h, 36px);
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--sunken, var(--surface));
+  color: var(--text-2, var(--text));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.pill:hover {
+  border-color: var(--muted);
+  text-decoration: none;
+}
+
+.pill[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--selected-bg, var(--info-bg));
+  color: var(--selected-text, var(--info));
+}
+
+.pillCount {
+  color: var(--muted);
 }
 
 /* "On call now" and "Next", side by side, stacked on phones. */
@@ -57,7 +305,7 @@
 }
 
 .nowNext strong {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
 }
 
@@ -66,28 +314,105 @@
   font-size: 13px;
 }
 
-.turns {
-  width: 100%;
-  border-collapse: collapse;
+/* Two weeks of turns: a lane per place, a colour per person. */
+.strip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 4px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--faint, var(--muted));
+}
+
+.today {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.lane {
+  position: relative;
+  height: 34px;
+}
+
+.bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--zone) 70%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--zone) 16%, var(--surface));
+  color: var(--text);
   font-size: 13px;
-  /* Scrolls inside the section on phones rather than widening the page. */
-  display: block;
-  overflow-x: auto;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.turns th {
-  text-align: left;
+.barPreview {
+  border-style: dashed;
+  opacity: 0.8;
+}
+
+.barGap {
+  border-color: var(--bad-border, var(--bad));
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+/* Now, across the lanes. */
+.stripNow {
+  position: absolute;
+  top: 18px;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+}
+
+/* The turns of the coming weeks, a line each. */
+.turns {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.turn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  min-height: 44px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+
+.turnWhen {
+  flex: 0 1 300px;
+  color: var(--text-2, var(--text));
+}
+
+.turnWho {
+  flex: 1 1 120px;
   font-weight: 500;
-  color: var(--muted);
-  padding: 6px 14px 6px 0;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
 }
 
-.turns td {
-  padding: 6px 14px 6px 0;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
+.turnNote {
+  flex: 0 1 auto;
+}
+
+.turnNote:empty {
+  display: none;
 }
 
 .overrides {
@@ -98,11 +423,12 @@
   gap: 6px;
 }
 
-.actions {
+/* The schedule and cover forms. */
+.form {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 8px;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 720px;
 }
 
 .people {
@@ -139,16 +465,79 @@
   margin-right: 4px;
 }
 
-/* "If nobody acknowledges" (ADR-0082). */
-.stepText {
-  margin: 4px 0 0;
+/* "If nobody acknowledges" (ADR-0082): each place's chain of steps. */
+.place {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.stepList {
-  margin: 4px 0 8px;
-  padding-left: 20px;
+.place > .help {
+  margin: 0;
 }
 
+.chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chainItem {
+  flex: 1 1 180px;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.arrow {
+  align-self: center;
+  color: var(--faint, var(--muted));
+  font-size: 20px;
+}
+
+.link {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-box, 10px);
+  background: var(--sunken, var(--bg));
+  font-size: 14px;
+}
+
+.link .help {
+  margin: 0;
+}
+
+.kicker {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.linkAdd {
+  align-items: center;
+  justify-content: center;
+  border-style: dashed;
+  border-color: var(--border-strong);
+  color: var(--muted);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.linkAdd:hover {
+  color: var(--text);
+}
+
+/* The follow-up form's steps. */
 .steps {
   margin: 0;
   padding-left: 20px;
@@ -195,4 +584,24 @@
   font-size: 13px;
   padding: 0;
   margin-bottom: 4px;
+}
+
+@media (max-width: 640px) {
+  .card,
+  .now {
+    padding: 18px 16px;
+  }
+
+  .weekday {
+    display: none;
+  }
+
+  .bar {
+    padding: 8px 4px;
+    font-size: 11px;
+  }
+
+  .chainItem {
+    flex-basis: 100%;
+  }
 }

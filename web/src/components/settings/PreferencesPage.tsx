@@ -1,11 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useState } from "react";
 
-import { Button, fieldClass } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
-import { Page } from "@/components/ui/Page";
 import { Banner, PageHeader } from "@/components/ui/PageState";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { t } from "@/i18n";
@@ -17,8 +16,9 @@ import { setLanguage, setTheme, usePreferences } from "@/lib/preferences";
 import { THEMES, type Theme } from "@/lib/theme";
 
 import { SidebarEditor } from "../shell/SidebarEditor";
+import { initial } from "../UsersAdmin";
+import s from "./Access.module.css";
 import { PasswordForm } from "./PasswordForm";
-import styles from "./Settings.module.css";
 
 /**
  * `/settings/preferences/`: the signed-in person's own choices (ADR-0137),
@@ -32,8 +32,8 @@ export function PreferencesPage() {
   const router = useRouter();
   const { preferences, save } = usePreferences();
   const locale = useLocale();
-  const languageId = useId();
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [password, setPassword] = useState(false);
   const theme: Theme = preferences.theme ?? "system";
   if (!me) return null;
 
@@ -47,72 +47,84 @@ export function PreferencesPage() {
     }
   }
 
-  const roles = roleNames(me);
+  const names = roleNames(me);
+  const roles = names.charAt(0).toUpperCase() + names.slice(1);
 
   return (
-    <Page>
+    <div className={cx(s.page, s.pageWide)}>
       <PageHeader
         title={t("settings.preferences.label")}
         meta={save === "saving" ? t("settings.preferences.saving") : undefined}
-        sub={t("settings.preferences.account", { name: me.username, roles })}
-        actions={<Button onClick={() => void signOut()}>{t("shell.signOut")}</Button>}
       />
       {signOutError && <Banner tone="bad">{signOutError}</Banner>}
       {save === "error" && <Banner tone="bad">{t("settings.preferences.saveFailed")}</Banner>}
 
-      <div className={styles.cardRow}>
-        <section className={cx(styles.group, styles.card)} aria-labelledby="preferences-language">
-          <h2 id="preferences-language" className={styles.groupTitle}>
-            <label htmlFor={languageId}>{t("settings.preferences.language")}</label>
-          </h2>
-          <select
-            id={languageId}
-            className={cx(fieldClass, styles.choiceSelect)}
+      {/* Who is signed in, and what they do with their account. */}
+      <section className={s.card} aria-label={t("settings.preferences.accountLabel")}>
+        <div className={s.cardHead}>
+          <div className={s.stateMain}>
+            <span className={cx(s.avatar, s.avatarLarge)} aria-hidden="true">
+              {initial(me.username)}
+            </span>
+            <div>
+              <div className={s.who}>{me.username}</div>
+              <div className={s.rowSub}>
+                {me.provider ? t("settings.preferences.via", { roles, name: me.provider.name }) : roles}
+              </div>
+            </div>
+          </div>
+          <div className={s.buttons}>
+            {!me.provider && (
+              <Button aria-expanded={password} onClick={() => setPassword(!password)}>
+                {t("settings.preferences.password.save")}
+              </Button>
+            )}
+            <Button onClick={() => void signOut()}>{t("shell.signOut")}</Button>
+          </div>
+        </div>
+        {/* A provider's account has no password here (ADR-0145). */}
+        {me.provider && <p className={s.note}>{t("signIn.keptBy", { name: me.provider.name })}</p>}
+        {!me.provider && password && (
+          <>
+            <h2 id="preferences-password" className={s.cardTitle}>
+              {t("settings.preferences.password")}
+            </h2>
+            <PasswordForm username={me.username} />
+          </>
+        )}
+      </section>
+
+      <section className={s.card} aria-label={t("settings.preferences.appearance")}>
+        <div className={s.choice}>
+          <span id="preferences-language" className={s.choiceLabel}>
+            {t("settings.preferences.language")}
+          </span>
+          <SegmentedControl
+            labelledBy="preferences-language"
+            options={LOCALES.map((option) => ({ value: option, label: <span lang={option}>{LOCALE_NAMES[option]}</span> }))}
             value={locale}
-            onChange={(e) => setLanguage(e.target.value as Locale)}
-          >
-            {LOCALES.map((option) => (
-              <option key={option} value={option} lang={option}>
-                {LOCALE_NAMES[option]}
-              </option>
-            ))}
-          </select>
-        </section>
+            onChange={(option: Locale) => setLanguage(option)}
+          />
+        </div>
+        <div className={s.choice}>
+          <span id="preferences-theme" className={s.choiceLabel}>
+            {t("settings.preferences.theme")}
+          </span>
+          <SegmentedControl
+            labelledBy="preferences-theme"
+            options={THEMES.map((option) => ({ value: option, label: t(`shell.theme.${option}`) }))}
+            value={theme}
+            onChange={setTheme}
+          />
+        </div>
+      </section>
 
-        <section className={cx(styles.group, styles.card)} aria-labelledby="preferences-appearance">
-          <h2 id="preferences-appearance" className={styles.groupTitle}>
-            {t("settings.preferences.appearance")}
-          </h2>
-          <fieldset className={styles.choices}>
-            <legend className={styles.choiceLegend}>{t("settings.preferences.theme")}</legend>
-            <SegmentedControl
-              label={t("settings.preferences.theme")}
-              options={THEMES.map((option) => ({ value: option, label: t(`shell.theme.${option}`) }))}
-              value={theme}
-              onChange={setTheme}
-            />
-          </fieldset>
-        </section>
-      </div>
-
-      <section className={cx(styles.group, styles.card)} aria-labelledby="sidebar">
-        <h2 id="sidebar" className={styles.groupTitle}>
+      <section className={s.card} aria-labelledby="sidebar">
+        <h2 id="sidebar" className={s.cardTitle}>
           {t("settings.preferences.sidebar")}
         </h2>
         <SidebarEditor me={me} />
       </section>
-
-      <section className={cx(styles.group, styles.card)} aria-labelledby="preferences-password">
-        <h2 id="preferences-password" className={styles.groupTitle}>
-          {t("settings.preferences.password")}
-        </h2>
-        {me.provider ? (
-          // A provider's account has no password here (ADR-0145).
-          <p className={styles.note}>{t("signIn.keptBy", { name: me.provider.name })}</p>
-        ) : (
-          <PasswordForm username={me.username} />
-        )}
-      </section>
-    </Page>
+    </div>
   );
 }
