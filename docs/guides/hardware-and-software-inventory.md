@@ -35,7 +35,7 @@ Open a server and choose the **Inventory** tab. It shows the hardware, the disks
 
 ## Searching the whole fleet
 
-**Inventory** in the sidebar searches every server you can see:
+The **Inventory** page searches every server you can see. It has no item in the sidebar: open it at the address `/inventory/` of MonitorFlow, such as `https://monitorflow.example.com/inventory/`, and bookmark it. It searches by kind:
 
 - **Software**: type a name, like `openssl`, and a version in **Version below**, like `3.0.15`, to list the servers still on an older one. It looks in Linux packages, Windows updates, winget, Flatpak and Snap apps, and Windows programs. Versions are compared the way Debian does, which suits RPM and Windows versions too.
 - **Disks, Models and BIOS, Processors, Network cards, Services, Windows features, Licences**: leave the text empty to list everything, or type part of any field (a disk model, a BIOS version, a service name).

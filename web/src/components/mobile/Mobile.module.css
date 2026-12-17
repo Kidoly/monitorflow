@@ -1,6 +1,9 @@
 /*
  * The phone pages (ADR-0186): one column that never scrolls sideways, no
  * scrolling box inside the page, and every control at least 44 px tall.
+ * Drawn like the desktop shell of the redesign mockup (ADR-0203): the name
+ * in 16 px bold, cards with a 14 px radius, the current tab on the raised
+ * tone of the sidebar's current item.
  */
 .shell {
   min-height: 100dvh;
@@ -17,10 +20,10 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 52px;
+  gap: 12px;
+  min-height: 56px;
   padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
-  background: var(--surface);
+  background: var(--sidebar);
   border-bottom: 1px solid var(--border);
 }
 
@@ -28,8 +31,8 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -40,10 +43,10 @@
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
-  padding: 16px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
+  padding: 20px max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
   min-width: 0;
 }
 
@@ -53,28 +56,57 @@
   z-index: 2;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  background: var(--surface);
+  gap: 6px;
+  padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  background: var(--sidebar);
   border-top: 1px solid var(--border);
-  padding-bottom: env(safe-area-inset-bottom);
 }
 
+/* A tab: the sidebar item's shape, 8 px radius, as tall as a finger. */
 .navItem {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 52px;
-  padding: 4px 6px;
-  color: var(--muted);
-  font-weight: 500;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--text) 70%, var(--muted));
+  font-size: 14px;
   text-decoration: none;
   text-align: center;
   overflow-wrap: anywhere;
 }
 
-.navItem[aria-current="page"] {
+.navItem:hover {
+  background: var(--hl);
   color: var(--text);
-  font-weight: 600;
-  box-shadow: inset 0 2px 0 var(--accent);
+  text-decoration: none;
+}
+
+.navItem[aria-current="page"] {
+  background: var(--nav-active);
+  box-shadow: var(--shadow-nav);
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* "Full view" in the header: a quiet outlined button. */
+.headerLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.headerLink:hover {
+  background: var(--hl);
+  text-decoration: none;
 }
 
 .list {
@@ -91,10 +123,10 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  padding: 12px 14px;
+  padding: 14px 16px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border-radius: 14px;
   color: inherit;
   text-decoration: none;
   overflow-wrap: anywhere;
@@ -125,8 +157,9 @@ a.card {
 
 .title {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
 
@@ -200,8 +233,8 @@ a.card {
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
   overflow: hidden;
 }
 
@@ -212,6 +245,7 @@ a.card {
   background: var(--surface);
   color: var(--text);
   font: inherit;
+  font-weight: 500;
 }
 
 .segmented > button[aria-pressed="true"] {
@@ -224,11 +258,14 @@ a.card {
   font-weight: 600;
 }
 
-/* A link of its own line, as tall as a button. */
+/* A link of its own line, as tall as a button, in the text's colour. */
 .link {
   display: flex;
   align-items: center;
   min-height: 44px;
-  color: var(--accent);
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
   overflow-wrap: anywhere;
 }

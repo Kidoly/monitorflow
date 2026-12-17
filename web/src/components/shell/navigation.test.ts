@@ -26,6 +26,9 @@ describe("visibleNavigation", () => {
   it("holds daily work only: administration is under Settings", () => {
     expect(labels(as(null))).not.toContain("Relays");
     expect(labels(as(null))).not.toContain("Backups");
+    // Inventory and Reports open by their address only (ADR-0203).
+    expect(labels(as(null))).not.toContain("Inventory");
+    expect(labels(as(null))).not.toContain("Reports");
     // Everyone has Settings, for their own preferences (ADR-0137).
     expect(SETTINGS_ITEM.visible).toBeUndefined();
   });
@@ -48,14 +51,14 @@ describe("arrangedNavigation", () => {
   it("hides the items the person does not use, and sections left empty", () => {
     const sections = ids(as(null), { hidden: ["silences", "approvals", "audit", "scripts", "automation"] });
     expect(sections).toEqual([
-      ["fleet", "dashboards", "maps", "incidents", "onCall", "inventory", "reports"],
+      ["fleet", "dashboards", "maps", "incidents", "onCall"],
       ["mirrors", "automaticUpdates", "campaigns"],
     ]);
   });
 
   it("orders items within their section", () => {
     const sections = ids(as(null), { order: ["incidents", "fleet", "audit", "approvals"] });
-    expect(sections[0]).toEqual(["incidents", "dashboards", "maps", "fleet", "onCall", "inventory", "reports"]);
+    expect(sections[0]).toEqual(["incidents", "dashboards", "maps", "fleet", "onCall"]);
     expect(sections[2]).toEqual(["audit", "approvals", "scripts", "automation"]);
   });
 
@@ -68,6 +71,12 @@ describe("arrangedNavigation", () => {
 
   it("ignores identifiers it does not know", () => {
     expect(ids(as(null), { order: ["gone", "audit"], hidden: ["gone"] })).toEqual(ids(as(null), { order: ["audit"] }));
+  });
+
+  it("ignores Inventory and Reports in preferences stored while they had an item", () => {
+    const stored = { order: ["reports", "incidents", "inventory", "fleet"], hidden: ["inventory", "reports", "maps"] };
+    expect(ids(as(null), stored)).toEqual(ids(as(null), { order: ["incidents", "fleet"], hidden: ["maps"] }));
+    expect(ids(as(null), stored)[0]).toEqual(["incidents", "dashboards", "fleet", "onCall"]);
   });
 });
 

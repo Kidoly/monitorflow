@@ -99,8 +99,6 @@ describe("sidebar preferences", () => {
         "Network maps",
         "Fleet",
         "On call",
-        "Inventory",
-        "Reports",
         "Campaigns",
         "Agent updates",
         "Approvals",
@@ -108,6 +106,16 @@ describe("sidebar preferences", () => {
         "Automation",
         "Settings",
       ]);
+    });
+
+    it("keeps working with preferences saved while Inventory and Reports had items", async () => {
+      await withPreferences(<AppShell me={admin}>page</AppShell>, {
+        hidden: ["inventory", "maps"],
+        order: ["reports", "incidents", "inventory", "fleet"],
+      });
+      expect(links().slice(0, 4)).toEqual(["Incidents", "Dashboards", "Fleet", "On call"]);
+      expect(within(nav()).queryByRole("link", { name: "Inventory" })).not.toBeInTheDocument();
+      expect(within(nav()).queryByRole("link", { name: "Reports" })).not.toBeInTheDocument();
     });
 
     it("never shows what the role hides, whatever the preferences say", async () => {
@@ -158,7 +166,7 @@ describe("sidebar preferences", () => {
       await user.keyboard("{Enter}");
       expect(links().slice(0, 3)).toEqual(["Dashboards", "Fleet", "Network maps"]);
       expect(main.getByRole("button", { name: "Move Fleet down" })).toHaveFocus();
-      expect(screen.getByRole("status")).toHaveTextContent("Fleet moved to position 2 of 7.");
+      expect(screen.getByRole("status")).toHaveTextContent("Fleet moved to position 2 of 5.");
       const sidebar = await saved(fetchMock);
       expect(sidebar?.order?.slice(0, 3)).toEqual(["dashboards", "fleet", "maps"]);
       // At the top, focus moves to the button that still works.
@@ -169,7 +177,7 @@ describe("sidebar preferences", () => {
 
     it("moves items within their section only", async () => {
       const { main } = await renderEditor(admin);
-      expect(main.getByRole("button", { name: "Move Reports down" })).toBeDisabled();
+      expect(main.getByRole("button", { name: "Move On call down" })).toBeDisabled();
       expect(main.getByRole("button", { name: "Move Linux mirrors up" })).toBeDisabled();
     });
 
@@ -192,6 +200,19 @@ describe("sidebar preferences", () => {
       expect(main.getByRole("button", { name: "Reset to default" })).toBeDisabled();
       expect(await saved(fetchMock)).toBeUndefined();
       expect(localStorage.getItem(sidebarKey("u1"))).toBeNull();
+    });
+
+    it("edits preferences that still name Inventory and Reports", async () => {
+      const { user, main, fetchMock } = await renderEditor(admin, { hidden: ["reports"], order: ["inventory", "onCall"] });
+      expect(main.queryByRole("switch", { name: "Inventory" })).not.toBeInTheDocument();
+      expect(main.queryByRole("switch", { name: "Reports" })).not.toBeInTheDocument();
+      await user.click(main.getByRole("switch", { name: "Audit log" }));
+      await user.click(main.getByRole("button", { name: "Move Fleet down" }));
+      expect(links().slice(0, 2)).toEqual(["Dashboards", "Fleet"]);
+      // What the sidebar no longer knows stays stored and does nothing.
+      const sidebar = await saved(fetchMock);
+      expect(sidebar?.hidden).toEqual(["reports", "audit"]);
+      expect(sidebar?.order?.slice(0, 2)).toEqual(["dashboards", "fleet"]);
     });
 
     it("lists only what the role shows", async () => {

@@ -35,7 +35,7 @@ Ouvrez un serveur et choisissez l’onglet **Inventaire**. Il montre le matérie
 
 ## Chercher sur tout le parc
 
-**Inventaire** dans la barre latérale cherche sur tous les serveurs que vous voyez :
+La page **Inventaire** cherche sur tous les serveurs que vous voyez. Elle n’a pas d’élément dans la barre latérale : ouvrez-la à l’adresse `/inventory/` de MonitorFlow, comme `https://monitorflow.example.com/inventory/`, et ajoutez-la à vos favoris. Elle cherche par type :
 
 - **Logiciels** : saisissez un nom, comme `openssl`, et une version dans **Version inférieure à**, comme `3.0.15`, pour lister les serveurs encore sur une plus ancienne. La recherche couvre les paquets Linux, les mises à jour Windows, les applications winget, Flatpak et Snap, et les programmes Windows. Les versions sont comparées comme le fait Debian, ce qui convient aussi aux versions RPM et Windows.
 - **Disques, Modèles et BIOS, Processeurs, Cartes réseau, Services, Fonctionnalités Windows, Licences** : laissez le texte vide pour tout lister, ou saisissez une partie de n’importe quel champ (un modèle de disque, une version de BIOS, un nom de service).

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Fragment, type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
@@ -61,7 +61,10 @@ export function initials(username: string): string {
 /**
  * The page chrome for a signed-in user: skip link, the 240 px sidebar
  * (`<nav aria-label="Main">`, a top bar with a menu under 800 px) and
- * `<main id="main">`. The sidebar follows the person's preferences
+ * `<main id="main">`, drawn after the redesign mockup (ADR-0203): the
+ * name, then small muted section headings over the items, the current
+ * one on a raised tone. Inside a settings page the sidebar is "← Settings"
+ * and that page. The sidebar follows the person's preferences
  * (ADR-0137): icons only or with labels (by default icons only under
  * 1100 px), items hidden or reordered. At its foot, the person's button
  * leads to Preferences (language, theme, sidebar, password, sign out),
@@ -70,7 +73,6 @@ export function initials(username: string): string {
  */
 export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const pathname = usePathname();
-  const search = useSearchParams().toString();
   const scope = useScope();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
@@ -88,11 +90,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
     setMenuOpen(false);
   }
 
-  // Where Back leads from a settings page: the last page of the app.
   const inSettings = insideSettings(pathname);
-  const here = `${pathname}${search ? `?${search}` : ""}`;
-  const [backHref, setBackHref] = useState<string | null>(null);
-  if (!pathname.startsWith("/settings") && backHref !== here) setBackHref(here);
   const pressing = attention(useSettingsStatuses().statuses);
 
   useEffect(() => {
@@ -160,11 +158,11 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
         }}
       >
         <Link href={scopedHref("/", scope)} className={styles.brand} aria-label="MonitorFlow">
-          <Logo size={24} />
+          <Logo size={20} />
           <span className={styles.brandFull}>MonitorFlow</span>
         </Link>
         {inSettings ? (
-          <SettingsSidebar me={me} pathname={pathname} backHref={backHref ?? scopedHref("/", scope)} />
+          <SettingsSidebar pathname={pathname} />
         ) : (
           <>
             {(multiCustomer(me) || sites.length > 1) && (

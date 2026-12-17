@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { cx } from "@/components/ui/cx";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Switch } from "@/components/ui/Switch";
 import { t } from "@/i18n";
@@ -106,10 +107,17 @@ export function SidebarEditor({ me }: { me: Me }) {
         />
       </fieldset>
 
-      <div className={styles.legend} id="sidebar-items">
-        {t("shell.sidebar.items")}
+      <div className={styles.itemsHead}>
+        <div>
+          <div className={styles.legend} id="sidebar-items">
+            {t("shell.sidebar.items")}
+          </div>
+          <p className={styles.hint}>{t("shell.sidebar.itemsHint")}</p>
+        </div>
+        <Button onClick={reset} disabled={!stored}>
+          {t("shell.sidebar.reset")}
+        </Button>
       </div>
-      <p className={styles.hint}>{t("shell.sidebar.itemsHint")}</p>
       <div className={styles.sections}>
         {sections.map((section) => (
           <section key={section.heading} className={styles.section} aria-labelledby={`sidebar-${section.heading}`}>
@@ -158,7 +166,7 @@ export function SidebarEditor({ me }: { me: Me }) {
             </ul>
           </section>
         ))}
-        <ul className={styles.list}>
+        <ul className={cx(styles.list, styles.settings)}>
           <li className={styles.row}>
             <Switch
               rowClassName={styles.check}
@@ -180,11 +188,6 @@ export function SidebarEditor({ me }: { me: Me }) {
         </ul>
       </div>
 
-      <div className={styles.actions}>
-        <Button onClick={reset} disabled={!stored}>
-          {t("shell.sidebar.reset")}
-        </Button>
-      </div>
       <p className="visually-hidden" role="status" aria-live="polite">
         {announcement}
       </p>
