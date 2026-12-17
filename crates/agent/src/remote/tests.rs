@@ -118,6 +118,7 @@ fn setup(enabled: bool) -> Setup {
         Allowed {
             terminal: enabled,
             desktop: false,
+            files: false,
         },
         Kind::Terminal,
     )
@@ -134,13 +135,15 @@ fn with(allowed: Allowed, kind: Kind) -> Setup {
         Box::new(proof("web-1")),
         Spawners {
             terminal: spawner.clone(),
-            desktop: spawner,
+            desktop: spawner.clone(),
+            files: spawner,
         },
         Arc::new(move |m| said.lock().unwrap().push(m)),
     );
     let handler = match kind {
         Kind::Terminal => RemoteSessionHandler::new(remote.clone()),
         Kind::Desktop => RemoteSessionHandler::desktop(remote.clone()),
+        Kind::Files => RemoteSessionHandler::files(remote.clone()),
     };
     Setup {
         handler,
@@ -171,6 +174,7 @@ fn open(server: &ServerHandshake) -> RemoteSessionOpen {
         requested_by: "alice".into(),
         idle_timeout_seconds: 600,
         recorded: true,
+        max_transfer_bytes: 0,
     }
 }
 
@@ -261,6 +265,7 @@ async fn a_session_carries_keys_resizes_and_output_sealed() {
             cols: 120,
             rows: 40,
             request: Vec::new(),
+            max_transfer_bytes: 0,
         }
     );
     // The signed command, framed for the root helper.
@@ -391,6 +396,7 @@ async fn a_real_shell_runs_on_a_pseudo_terminal() {
         cols: 100,
         rows: 30,
         request: Vec::new(),
+        max_transfer_bytes: 0,
     };
     let mut command = std::process::Command::new("/bin/sh");
     command.arg("-i");
@@ -435,6 +441,7 @@ async fn a_helper_gets_the_request_on_a_pipe_and_the_terminal_on_stdout() {
         cols: 90,
         rows: 20,
         request: Vec::new(),
+        max_transfer_bytes: 0,
     };
     // What `remote-shell` does: read the request to its end, then take the
     // terminal of stdout as stdin.
@@ -472,6 +479,7 @@ async fn a_desktop_needs_its_own_consent_and_its_own_command() {
     let terminal_only = Allowed {
         terminal: true,
         desktop: false,
+        files: false,
     };
     let setup = with(terminal_only, Kind::Desktop);
     assert_eq!(setup.handler.acceptance(), CommandAcceptance::Disabled);
@@ -485,6 +493,7 @@ async fn a_desktop_needs_its_own_consent_and_its_own_command() {
     let desktop_only = Allowed {
         terminal: false,
         desktop: true,
+        files: false,
     };
     let setup = with(desktop_only, Kind::Terminal);
     assert_eq!(setup.handler.acceptance(), CommandAcceptance::Disabled);
@@ -498,6 +507,7 @@ async fn a_desktop_needs_its_own_consent_and_its_own_command() {
     let both = Allowed {
         terminal: true,
         desktop: true,
+        files: false,
     };
     let setup = with(both, Kind::Desktop);
     assert_eq!(setup.handler.acceptance(), CommandAcceptance::Accepted);
@@ -515,6 +525,7 @@ async fn a_desktop_waits_for_the_server_once_its_window_is_full() {
         Allowed {
             terminal: false,
             desktop: true,
+            files: false,
         },
         Kind::Desktop,
     );
@@ -565,4 +576,255 @@ async fn a_desktop_waits_for_the_server_once_its_window_is_full() {
         next(&mut setup, &mut channel).await.unwrap(),
         sealing::close("the remote desktop service closed the connection")
     );
+}
+
+mod files_sessions {
+    use monitorflow_common::proto::v1::{
+        file_request, file_response, FileRequest, FileResponse, FileSignal, FileUploadStart,
+    };
+    use monitorflow_common::remote_files::{code, FILES, WINDOW};
+
+    use super::*;
+
+    const MAX: u64 = 1 << 20;
+
+    /// Files sessions only, with the worker in a thread of the test.
+    fn setup(files: bool) -> Setup {
+        let (fake, spawner) = fake();
+        let (remote, end) = link(
+            Allowed {
+                terminal: true,
+                desktop: false,
+                files,
+            },
+            Box::new(proof("web-1")),
+            Spawners {
+                terminal: spawner.clone(),
+                desktop: spawner,
+                files: crate::remote::files::in_process(),
+            },
+            Arc::new(|_| {}),
+        );
+        Setup {
+            handler: RemoteSessionHandler::files(remote.clone()),
+            remote,
+            end,
+            fake,
+            announced: Arc::default(),
+        }
+    }
+
+    fn files_open(server: &ServerHandshake) -> RemoteSessionOpen {
+        RemoteSessionOpen {
+            kind: FILES.into(),
+            cols: 0,
+            rows: 0,
+            recorded: false,
+            max_transfer_bytes: MAX,
+            ..open(server)
+        }
+    }
+
+    async fn files_opened(setup: &mut Setup) -> Channel {
+        let server = ServerHandshake::new().unwrap();
+        let output = setup
+            .handler
+            .run(&files_open(&server).encode_to_vec())
+            .await;
+        assert_eq!(output.error, None, "{output:?}");
+        let frame = setup.end.up.recv().await.unwrap();
+        let Some(remote_frame::Body::Opened(opened)) = frame.body else {
+            panic!("{frame:?}")
+        };
+        server
+            .finish(SESSION, "web-1", &opened, |_| Ok(()))
+            .unwrap()
+    }
+
+    fn request(channel: &mut Channel, id: u32, op: file_request::Op) -> RemoteFrame {
+        sealed(
+            channel,
+            RemoteData {
+                body: Some(remote_data::Body::FileRequest(FileRequest {
+                    id,
+                    op: Some(op),
+                })),
+            },
+        )
+    }
+
+    async fn answer(setup: &mut Setup, channel: &mut Channel) -> FileResponse {
+        match next(setup, channel).await.unwrap().body {
+            Some(remote_data::Body::FileResponse(answer)) => answer,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn path(p: &std::path::Path) -> String {
+        p.to_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn files_need_their_own_consent_and_their_own_command() {
+        let setup = setup(false);
+        assert_eq!(setup.handler.acceptance(), CommandAcceptance::Disabled);
+        let server = ServerHandshake::new().unwrap();
+        let output = setup
+            .handler
+            .run(&files_open(&server).encode_to_vec())
+            .await;
+        assert!(output.rejected, "{output:?}");
+        assert!(output.error.unwrap().contains("remote.files"));
+
+        let setup = self::setup(true);
+        assert_eq!(setup.handler.acceptance(), CommandAcceptance::Accepted);
+        // A terminal's command does not open files, nor a files session
+        // without its largest transfer.
+        assert!(
+            setup
+                .handler
+                .run(&open(&server).encode_to_vec())
+                .await
+                .rejected
+        );
+        let mut no_limit = files_open(&server);
+        no_limit.max_transfer_bytes = 0;
+        assert!(setup.handler.run(&no_limit.encode_to_vec()).await.rejected);
+    }
+
+    #[tokio::test]
+    async fn a_files_session_lists_downloads_and_uploads_sealed() {
+        let dir = tempfile::tempdir().unwrap();
+        let big: Vec<u8> = (0..(WINDOW as usize + 40) * MAX_CHUNK)
+            .map(|i| (i % 251) as u8)
+            .collect();
+        std::fs::write(dir.path().join("big.bin"), &big).unwrap();
+        let mut setup = setup(true);
+        let mut channel = files_opened(&mut setup).await;
+
+        let list = request(&mut channel, 1, file_request::Op::List(path(dir.path())));
+        setup.end.deliver(list);
+        let listing = answer(&mut setup, &mut channel).await;
+        assert_eq!(listing.id, 1);
+        let Some(file_response::Body::Listing(listing)) = listing.body else {
+            panic!("{listing:?}")
+        };
+        assert_eq!(listing.entries[0].name, "big.bin");
+
+        // The download stops once a window is in flight.
+        let file = path(&dir.path().join("big.bin"));
+        let download = request(&mut channel, 2, file_request::Op::Download(file));
+        setup.end.deliver(download);
+        let start = answer(&mut setup, &mut channel).await;
+        assert!(
+            matches!(start.body, Some(file_response::Body::DownloadStart(ref s)) if s.size == big.len() as u64),
+            "{start:?}"
+        );
+        let mut received = Vec::new();
+        for _ in 0..WINDOW {
+            match answer(&mut setup, &mut channel).await.body {
+                Some(file_response::Body::Chunk(bytes)) => received.extend(bytes),
+                other => panic!("{other:?}"),
+            }
+        }
+        let waiting = tokio::time::timeout(Duration::from_millis(200), setup.end.up.recv()).await;
+        assert!(waiting.is_err(), "sent beyond the window: {waiting:?}");
+        let delivered = request(&mut channel, 2, file_request::Op::Delivered(WINDOW));
+        setup.end.deliver(delivered);
+        loop {
+            match answer(&mut setup, &mut channel).await.body {
+                Some(file_response::Body::Chunk(bytes)) => received.extend(bytes),
+                Some(file_response::Body::Done(done)) => {
+                    assert_eq!(done.size, big.len() as u64);
+                    break;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(received, big);
+
+        // An upload starts once the worker says so, lands whole at the end.
+        let target = path(&dir.path().join("sent.txt"));
+        let start = request(
+            &mut channel,
+            3,
+            file_request::Op::UploadStart(FileUploadStart {
+                path: target.clone(),
+                size: 11,
+                overwrite: false,
+            }),
+        );
+        setup.end.deliver(start);
+        let ready = answer(&mut setup, &mut channel).await;
+        assert_eq!(ready.body, Some(file_response::Body::Delivered(0)));
+        for part in [&b"hello "[..], b"world"] {
+            let chunk = request(
+                &mut channel,
+                3,
+                file_request::Op::UploadChunk(part.to_vec()),
+            );
+            setup.end.deliver(chunk);
+        }
+        assert!(!std::path::Path::new(&target).exists());
+        let finish = request(
+            &mut channel,
+            3,
+            file_request::Op::UploadFinish(FileSignal {}),
+        );
+        setup.end.deliver(finish);
+        let done = answer(&mut setup, &mut channel).await;
+        assert!(matches!(done.body, Some(file_response::Body::Done(ref d)) if d.size == 11));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "hello world");
+
+        // The same name again is refused without overwrite.
+        let again = request(
+            &mut channel,
+            4,
+            file_request::Op::UploadStart(FileUploadStart {
+                path: target,
+                size: 1,
+                overwrite: false,
+            }),
+        );
+        setup.end.deliver(again);
+        match answer(&mut setup, &mut channel).await.body {
+            Some(file_response::Body::Error(e)) => assert_eq!(e.code, code::EXISTS),
+            other => panic!("{other:?}"),
+        }
+        // Nothing but the two files is left in the folder.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_upload_leaves_nothing_and_an_oversized_one_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut setup = setup(true);
+        let mut channel = files_opened(&mut setup).await;
+        let target = path(&dir.path().join("x.bin"));
+        let start = |size| {
+            file_request::Op::UploadStart(FileUploadStart {
+                path: target.clone(),
+                size,
+                overwrite: false,
+            })
+        };
+        let too_large = request(&mut channel, 1, start(MAX + 1));
+        setup.end.deliver(too_large);
+        match answer(&mut setup, &mut channel).await.body {
+            Some(file_response::Body::Error(e)) => assert_eq!(e.code, code::TOO_LARGE),
+            other => panic!("{other:?}"),
+        }
+        let ok = request(&mut channel, 2, start(10));
+        setup.end.deliver(ok);
+        answer(&mut setup, &mut channel).await;
+        let chunk = request(&mut channel, 2, file_request::Op::UploadChunk(vec![1; 4]));
+        setup.end.deliver(chunk);
+        let cancel = request(&mut channel, 2, file_request::Op::Cancel(FileSignal {}));
+        setup.end.deliver(cancel);
+        match answer(&mut setup, &mut channel).await.body {
+            Some(file_response::Body::Error(e)) => assert_eq!(e.code, code::CANCELLED),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 }

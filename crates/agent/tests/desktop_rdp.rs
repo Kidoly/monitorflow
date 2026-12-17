@@ -105,11 +105,13 @@ async fn a_real_remote_desktop_shows_its_screen_through_the_agents_tunnel() {
         Allowed {
             terminal: false,
             desktop: true,
+            files: false,
         },
         Box::new(proof()),
         Spawners {
-            terminal: unused,
+            terminal: unused.clone(),
             desktop,
+            files: unused,
         },
         Arc::new(|message| eprintln!("told the host: {message}")),
     );
@@ -124,6 +126,7 @@ async fn a_real_remote_desktop_shows_its_screen_through_the_agents_tunnel() {
         requested_by: "alice".into(),
         idle_timeout_seconds: 600,
         recorded: false,
+        max_transfer_bytes: 0,
     };
     let output = handler.run(&open.encode_to_vec()).await;
     assert_eq!(output.error, None, "{output:?}");

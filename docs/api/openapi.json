@@ -41871,6 +41871,9 @@
                   "remote_terminal": {
                     "can_open": true,
                     "can_review": true,
+                    "desktop_clipboard": true,
+                    "desktop_files": false,
+                    "files_max_bytes": 1073741824,
                     "idle_timeout_minutes": 15,
                     "recorded": true
                   },
@@ -42659,6 +42662,1369 @@
           },
           "500": {
             "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/files": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "List a folder of a server",
+        "description": "A folder's entries, folders first then by name, with their size, time, rights (`rwxr-xr-x`, owner and group on Linux; `R`, `H`, `S` attributes on Windows) and where links point. At most 10,000: `truncated` says there were more. A name that is not UTF-8 is listed with `path` null and cannot be used here.\n\nThe files are seen as the account terminals run as on the server: the agent's user, or the `terminal_user` its administrator chose; the central server cannot choose it. The server must allow files itself (`command_kinds.remote_files` is `accepted` where its administrator ran the installer with `MF_REMOTE_FILES=1`, or `monitorflow-agent remote-access files on`): `files_off` otherwise. Each request uses this person's files session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read or change it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds. Paths are absolute: `/etc/nginx` on Linux, `C:\\Windows` on Windows (drive letter paths only); no `.` or `..` part, no trailing separator.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals; never viewers. **Area**: `servers`. Listings are not audited one by one: the session's entries say who browsed which server and when.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "description": "An absolute path: `/etc/nginx`, `C:\\Windows`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Listing"
+                },
+                "example": {
+                  "entries": [
+                    {
+                      "group": "root",
+                      "kind": "folder",
+                      "link_target": null,
+                      "modified_ms": 1765000000000,
+                      "name": "sites-enabled",
+                      "owner": "root",
+                      "path": "/etc/nginx/sites-enabled",
+                      "rights": "rwxr-xr-x",
+                      "size": 0,
+                      "target_kind": null
+                    },
+                    {
+                      "group": "root",
+                      "kind": "file",
+                      "link_target": null,
+                      "modified_ms": 1765000000000,
+                      "name": "nginx.conf",
+                      "owner": "root",
+                      "path": "/etc/nginx/nginx.conf",
+                      "rights": "rw-r--r--",
+                      "size": 1482,
+                      "target_kind": null
+                    }
+                  ],
+                  "parent": "/etc",
+                  "path": "/etc/nginx",
+                  "total": 2,
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an absolute, plain path: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not (`forbidden`), or the account may not read it (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server or folder: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`files_off`, `agent_offline`, or not a folder: `not_a_folder`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`files_session_closed`, or the agent failed: `files_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Delete a file or folder on a server",
+        "description": "A file, a link (not what it points to) or an empty folder; a folder with contents only with `recursive=true` (`not_empty` otherwise), removed without following links. Roots cannot be deleted.\n\nThe files are seen as the account terminals run as on the server: the agent's user, or the `terminal_user` its administrator chose; the central server cannot choose it. The server must allow files itself (`command_kinds.remote_files` is `accepted` where its administrator ran the installer with `MF_REMOTE_FILES=1`, or `monitorflow-agent remote-access files on`): `files_off` otherwise. Each request uses this person's files session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read or change it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds. Paths are absolute: `/etc/nginx` on Linux, `C:\\Windows` on Windows (drive letter paths only); no `.` or `..` part, no trailing separator.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals; never viewers. **Area**: `servers`. Audited as `remote_files.delete`, with the path, the entries and bytes removed, and the outcome.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "recursive",
+            "in": "path",
+            "description": "A folder with everything in it; refused with `not_empty` otherwise.",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                },
+                "example": {
+                  "entries": 12,
+                  "size": 48213
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `permission_denied`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`files_off`, `agent_offline` or `not_empty`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`files_session_closed` or `files_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/files/content": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Download a file",
+        "description": "The file, as `application/octet-stream` with `Content-Disposition: attachment` and, when the server reports its size, `Content-Length`. Regular files only, no larger than the largest transfer (`remote_access_settings.files_max_bytes`, 1 GiB by default): `too_large` otherwise. It streams at most 2 MiB a second; a body cut short means the file could not be read to its end.\n\nThe files are seen as the account terminals run as on the server: the agent's user, or the `terminal_user` its administrator chose; the central server cannot choose it. The server must allow files itself (`command_kinds.remote_files` is `accepted` where its administrator ran the installer with `MF_REMOTE_FILES=1`, or `monitorflow-agent remote-access files on`): `files_off` otherwise. Each request uses this person's files session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read or change it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds. Paths are absolute: `/etc/nginx` on Linux, `C:\\Windows` on Windows (drive letter paths only); no `.` or `..` part, no trailing separator.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals; never viewers. **Area**: `servers`. Audited as `remote_files.download`, with the path and size, once the agent opened the file and before the first byte is sent; never the contents.",
+        "operationId": "download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "description": "An absolute path: `/etc/nginx`, `C:\\Windows`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `permission_denied`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`files_off`, `agent_offline`, or not a regular file: `not_a_file`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than the largest transfer: `too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`files_session_closed` or `files_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Send a file to a server",
+        "description": "The raw body is the file, `Content-Length` required, no larger than the largest transfer (`too_large`, before anything reaches the server). It is written beside the target under a temporary name and renamed into place once whole, so a cut transfer leaves nothing; a file of that name is replaced only with `overwrite=true` (`exists` otherwise, and the replaced file keeps its mode on Linux). `Idempotency-Key` is ignored here: the body is not kept.\n\nThe files are seen as the account terminals run as on the server: the agent's user, or the `terminal_user` its administrator chose; the central server cannot choose it. The server must allow files itself (`command_kinds.remote_files` is `accepted` where its administrator ran the installer with `MF_REMOTE_FILES=1`, or `monitorflow-agent remote-access files on`): `files_off` otherwise. Each request uses this person's files session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read or change it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds. Paths are absolute: `/etc/nginx` on Linux, `C:\\Windows` on Windows (drive letter paths only); no `.` or `..` part, no trailing separator.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals; never viewers. **Area**: `servers`. Audited as `remote_files.upload`, with the path and size, before the file is put in place: a file the audit log does not name never lands.",
+        "operationId": "upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "description": "The file to write, in a folder that exists.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "overwrite",
+            "in": "path",
+            "description": "Replace a file of that name; refused with `exists` otherwise.",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/FileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "In place",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                },
+                "example": {
+                  "entries": 1,
+                  "size": 1482
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`, or a body shorter or longer than its `Content-Length`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `permission_denied`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server or folder: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`files_off`, `agent_offline`, `exists`, or a folder there: `not_a_file`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "No `Content-Length`: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than the largest transfer: `too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`files_session_closed` or `files_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/files/folders": {
+      "post": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Create a folder on a server",
+        "description": "One folder, whose parent exists.\n\nThe files are seen as the account terminals run as on the server: the agent's user, or the `terminal_user` its administrator chose; the central server cannot choose it. The server must allow files itself (`command_kinds.remote_files` is `accepted` where its administrator ran the installer with `MF_REMOTE_FILES=1`, or `monitorflow-agent remote-access files on`): `files_off` otherwise. Each request uses this person's files session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read or change it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds. Paths are absolute: `/etc/nginx` on Linux, `C:\\Windows` on Windows (drive letter paths only); no `.` or `..` part, no trailing separator.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals; never viewers. **Area**: `servers`. Audited as `remote_files.create_folder`, with the path and the outcome.",
+        "operationId": "create_folder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderRequest"
+              },
+              "example": {
+                "path": "/srv/backups/2026"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                },
+                "example": {
+                  "entries": 0,
+                  "size": 0
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `permission_denied`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or no parent folder: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`files_off`, `agent_offline` or `exists`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`files_session_closed` or `files_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/files/move": {
+      "post": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Rename or move a file or folder",
+        "description": "Renames `from` to `to` in the same folder, or moves it to another. An entry at `to` is replaced only with `overwrite`. To another file system, files no larger than the largest transfer are copied then removed; folders are refused (`cross_device`).\n\nThe files are seen as the account terminals run as on the server: the agent's user, or the `terminal_user` its administrator chose; the central server cannot choose it. The server must allow files itself (`command_kinds.remote_files` is `accepted` where its administrator ran the installer with `MF_REMOTE_FILES=1`, or `monitorflow-agent remote-access files on`): `files_off` otherwise. Each request uses this person's files session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read or change it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds. Paths are absolute: `/etc/nginx` on Linux, `C:\\Windows` on Windows (drive letter paths only); no `.` or `..` part, no trailing separator.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals; never viewers. **Area**: `servers`. Audited as `remote_files.rename` (same folder) or `remote_files.move`, with both paths and the outcome, refusals included.",
+        "operationId": "rename",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveRequest"
+              },
+              "example": {
+                "from": "/etc/nginx/old.conf",
+                "overwrite": false,
+                "to": "/etc/nginx/conf.d/old.conf"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Moved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                },
+                "example": {
+                  "entries": 1,
+                  "size": 812
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `permission_denied`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`files_off`, `agent_offline`, `exists` or `cross_device`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A file too large to copy to another file system: `too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`files_session_closed` or `files_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/files/preview": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Read the start of a text file",
+        "description": "The first 256 KiB of a regular file, as text, read-only. A file whose first 8 KiB hold a NUL byte is refused as `not_text`; download it instead.\n\nThe files are seen as the account terminals run as on the server: the agent's user, or the `terminal_user` its administrator chose; the central server cannot choose it. The server must allow files itself (`command_kinds.remote_files` is `accepted` where its administrator ran the installer with `MF_REMOTE_FILES=1`, or `monitorflow-agent remote-access files on`): `files_off` otherwise. Each request uses this person's files session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read or change it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds. Paths are absolute: `/etc/nginx` on Linux, `C:\\Windows` on Windows (drive letter paths only); no `.` or `..` part, no trailing separator.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals; never viewers. **Area**: `servers`. Audited as `remote_files.preview`, with the path and size, before the text is returned; never the text.",
+        "operationId": "preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "description": "An absolute path: `/etc/nginx`, `C:\\Windows`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                },
+                "example": {
+                  "path": "/etc/hostname",
+                  "size": 6,
+                  "text": "web-1\n",
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `permission_denied`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`files_off`, `agent_offline`, or not a regular file: `not_a_file`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not text: `not_text`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`files_session_closed` or `files_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/files/roots": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "List a server's shortcuts and drives",
+        "description": "Where to start: `/`, the account's home folder, `/etc` and `/var/log` on Linux, each local drive on Windows; the account the files are seen as, how paths are written, and the largest file one transfer moves.\n\nThe files are seen as the account terminals run as on the server: the agent's user, or the `terminal_user` its administrator chose; the central server cannot choose it. The server must allow files itself (`command_kinds.remote_files` is `accepted` where its administrator ran the installer with `MF_REMOTE_FILES=1`, or `monitorflow-agent remote-access files on`): `files_off` otherwise. Each request uses this person's files session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read or change it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds. Paths are absolute: `/etc/nginx` on Linux, `C:\\Windows` on Windows (drive letter paths only); no `.` or `..` part, no trailing separator.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals; never viewers. **Area**: `servers`. Not audited: the session's `remote_session.start` is.",
+        "operationId": "roots",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The shortcuts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Roots"
+                },
+                "example": {
+                  "account": "monitorflow",
+                  "max_bytes": 1073741824,
+                  "roots": [
+                    {
+                      "label": "/",
+                      "path": "/"
+                    },
+                    {
+                      "label": "Home",
+                      "path": "/var/lib/monitorflow"
+                    },
+                    {
+                      "label": "/etc",
+                      "path": "/etc"
+                    },
+                    {
+                      "label": "/var/log",
+                      "path": "/var/log"
+                    }
+                  ],
+                  "system": "linux"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server does not allow files (`files_off`), or its agent is not connected (`agent_offline`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session ended, or the agent refused it: `files_session_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The session did not open within 30 seconds: `agent_busy`",
             "content": {
               "application/json": {
                 "schema": {
@@ -50355,7 +51721,7 @@
           "settings"
         ],
         "summary": "Get the remote access settings",
-        "description": "Who may open remote terminals and desktops, whether they are recorded, when an idle session closes, how long recordings are kept, and whether desktops share the clipboard (`desktop_clipboard`, on by default) and copy files (`desktop_files`, off by default) with the browser, both ways. Each host must also allow terminals and desktops itself, each apart, which no setting here can change.\n\n**Who**: global administrators. **Area**: `administration`.",
+        "description": "Who may open remote terminals and desktops, whether they are recorded, when an idle session closes, how long recordings are kept, and whether desktops share the clipboard (`desktop_clipboard`, on by default) and copy files (`desktop_files`, off by default) with the browser, both ways, and the largest file one transfer of the Files tab moves (`files_max_bytes`, 1 GiB by default). Each host must also allow terminals, desktops and files itself, each apart, which no setting here can change.\n\n**Who**: global administrators. **Area**: `administration`.",
         "operationId": "get_settings",
         "responses": {
           "200": {
@@ -50368,6 +51734,7 @@
                 "example": {
                   "desktop_clipboard": true,
                   "desktop_files": false,
+                  "files_max_bytes": 1073741824,
                   "idle_timeout_minutes": 15,
                   "min_role": "administrator",
                   "record": true,
@@ -50451,7 +51818,7 @@
           "settings"
         ],
         "summary": "Change the remote access settings",
-        "description": "Replaces the settings. `min_role` is the lowest role, on a server's site, that may open a terminal or a desktop there: `operator`, `approver` or `administrator`; `null` lets nobody. `record` keeps what terminals print and the screen of desktops. `desktop_clipboard` and `desktop_files` take their defaults when left out. New sessions follow the new values; open ones keep theirs.\n\n**Who**: global administrators. **Area**: `administration`. Audited as `settings.remote_access`.",
+        "description": "Replaces the settings. `min_role` is the lowest role, on a server's site, that may open a terminal or a desktop there: `operator`, `approver` or `administrator`; `null` lets nobody. `record` keeps what terminals print and the screen of desktops. `desktop_clipboard` and `desktop_files` take their defaults when left out, and `files_max_bytes` (1 MiB to 16 GiB) is 1 GiB when left out; agents get it in each files session's signed command and enforce it too. New sessions follow the new values; open ones keep theirs.\n\n**Who**: global administrators. **Area**: `administration`. Audited as `settings.remote_access`.",
         "operationId": "set_settings",
         "parameters": [
           {
@@ -50475,6 +51842,7 @@
               "example": {
                 "desktop_clipboard": true,
                 "desktop_files": false,
+                "files_max_bytes": 1073741824,
                 "idle_timeout_minutes": 15,
                 "min_role": "administrator",
                 "record": true,
@@ -50495,6 +51863,7 @@
                 "example": {
                   "desktop_clipboard": true,
                   "desktop_files": false,
+                  "files_max_bytes": 1073741824,
                   "idle_timeout_minutes": 15,
                   "min_role": "administrator",
                   "record": true,
@@ -64026,6 +65395,28 @@
           }
         }
       },
+      "Done": {
+        "type": "object",
+        "description": "What an operation did.",
+        "required": [
+          "size",
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files, links and folders removed by a deletion; 1 otherwise.",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes moved, sent or removed.",
+            "minimum": 0
+          }
+        }
+      },
       "EffectiveSensor": {
         "type": "object",
         "description": "One sensor as the agent receives it.",
@@ -64474,6 +65865,75 @@
           "expired"
         ]
       },
+      "Entry": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "size",
+          "rights"
+        ],
+        "properties": {
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "`file`, `folder`, `link` or `other` (devices, pipes, sockets)."
+          },
+          "link_target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Links: where they point, and what is there (`file`, `folder`,\n`other`, or `null` when nothing is)."
+          },
+          "modified_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix milliseconds; `null` when unknown."
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Linux only; `null` on Windows."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The entry's full path; `null` when its name is not UTF-8, which\ncannot be opened or changed here."
+          },
+          "rights": {
+            "type": "string",
+            "description": "Linux: `rwxr-xr-x`, as `ls` shows it. Windows: `R`, `H` and `S`\nfor read-only, hidden and system, `-` for each unset."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes, for files.",
+            "minimum": 0
+          },
+          "target_kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "description": "Every error: a sentence to show and a stable code to branch on.",
@@ -64505,7 +65965,20 @@
               "logs_unavailable",
               "logs_timeout",
               "psa_unavailable",
-              "internal"
+              "internal",
+              "files_off",
+              "agent_offline",
+              "agent_busy",
+              "files_session_closed",
+              "exists",
+              "permission_denied",
+              "not_text",
+              "too_large",
+              "cross_device",
+              "not_a_file",
+              "not_a_folder",
+              "not_empty",
+              "files_failed"
             ]
           },
           "error": {
@@ -64643,6 +66116,11 @@
           }
         }
       },
+      "FileBody": {
+        "type": "string",
+        "format": "binary",
+        "description": "A file's bytes."
+      },
       "FlowView": {
         "type": "object",
         "required": [
@@ -64698,6 +66176,20 @@
             "format": "date-time"
           }
         }
+      },
+      "FolderRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/files/folders`.",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The new folder; its parent must exist."
+          }
+        },
+        "additionalProperties": false
       },
       "FollowUpChoice": {
         "type": "object",
@@ -67892,6 +69384,43 @@
           }
         }
       },
+      "Listing": {
+        "type": "object",
+        "description": "A folder's entries, folders first.",
+        "required": [
+          "path",
+          "entries",
+          "truncated",
+          "total"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            }
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder holding it; `null` at a root."
+          },
+          "path": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than 10,000 entries: `total` counts them all."
+          }
+        }
+      },
       "LocalReason": {
         "type": "object",
         "description": "Why a server cannot get a local snapshot (ADR-0094), as data.",
@@ -69995,6 +71524,27 @@
             "format": "uuid"
           }
         }
+      },
+      "MoveRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/files/move`.",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "overwrite": {
+            "type": "boolean"
+          },
+          "to": {
+            "type": "string",
+            "description": "The new path: in the same folder to rename, in another to move."
+          }
+        },
+        "additionalProperties": false
       },
       "MsiFileBody": {
         "type": "string",
@@ -73046,6 +74596,35 @@
         "format": "binary",
         "description": "A PNG picture."
       },
+      "Preview": {
+        "type": "object",
+        "description": "The start of a text file.",
+        "required": [
+          "path",
+          "text",
+          "size",
+          "truncated"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The file's size in bytes.",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string",
+            "description": "At most 256 KiB; invalid UTF-8 replaced with U+FFFD."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The file is longer than `text`."
+          }
+        }
+      },
       "PreviewIncident": {
         "type": "object",
         "description": "An incident the rule would have opened.",
@@ -76072,6 +77651,11 @@
             "type": "boolean",
             "description": "Whether files are copied between the browser and desktops, both\nways. Off when left out."
           },
+          "files_max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The largest file one transfer of the Files tab moves, in bytes,\nfrom 1 MiB to 16 GiB (ADR-0198). 1 GiB when left out."
+          },
           "idle_timeout_minutes": {
             "type": "integer",
             "format": "int32",
@@ -76199,7 +77783,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`terminal` or `desktop`."
+            "description": "`terminal`, `desktop` or `files` (ADR-0198)."
           },
           "opened_at": {
             "type": [
@@ -76258,7 +77842,8 @@
           "recorded",
           "idle_timeout_minutes",
           "desktop_clipboard",
-          "desktop_files"
+          "desktop_files",
+          "files_max_bytes"
         ],
         "properties": {
           "can_open": {
@@ -76276,6 +77861,11 @@
           "desktop_files": {
             "type": "boolean",
             "description": "Whether new desktops copy files."
+          },
+          "files_max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The largest file one transfer of the Files tab moves, in bytes\n(ADR-0198). The Files tab follows `can_open` too, and the agent's\n`command_kinds.remote_files`."
           },
           "idle_timeout_minutes": {
             "type": "integer",
@@ -76842,6 +78432,55 @@
           "min",
           "last"
         ]
+      },
+      "Root": {
+        "type": "object",
+        "required": [
+          "label",
+          "path"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "`/`, `Home`, `/etc`, `C:`."
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "Roots": {
+        "type": "object",
+        "description": "The shortcuts of the page, and what the session works with.",
+        "required": [
+          "roots",
+          "account",
+          "system",
+          "max_bytes"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account the files are seen as: `monitorflow`, the\n`terminal_user` the host chose, or `NT SERVICE\\MonitorFlowAgent`."
+          },
+          "max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The largest file one transfer moves, in bytes.",
+            "minimum": 0
+          },
+          "roots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Root"
+            },
+            "description": "`/`, the home folder, `/etc` and `/var/log` on Linux; each local\ndrive on Windows."
+          },
+          "system": {
+            "type": "string",
+            "description": "`linux` or `windows`: how paths are written."
+          }
+        }
       },
       "RunBy": {
         "type": "string",

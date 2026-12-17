@@ -25,6 +25,9 @@
                       host's desktop from its page, through its own Remote
                       Desktop service on 127.0.0.1:3389 (remote.desktop in
                       agent.toml, ADR-0190); REMOTE_DESKTOP=0 refuses it
+    REMOTE_FILES=1    let people allowed on the central server browse and
+                      transfer files on this host from its page (remote.files
+                      in agent.toml, ADR-0198); REMOTE_FILES=0 refuses it
     SOFTWARE_FROM_WEB=1  let the central server install and remove
                       software from its catalogue (commands.software in
                       agent.toml, ADR-0188), on a new install or an upgrade
@@ -58,6 +61,7 @@
     <Property Id="ALLOW_SCRIPTS" Secure="yes" />
     <Property Id="REMOTE_TERMINAL" Secure="yes" />
     <Property Id="REMOTE_DESKTOP" Secure="yes" />
+    <Property Id="REMOTE_FILES" Secure="yes" />
     <Property Id="SOFTWARE_FROM_WEB" Secure="yes" />
 
     <Feature Id="Agent" Title="MonitorFlow agent">
@@ -212,6 +216,13 @@
     <CustomAction Id="RefuseRemoteDesktop" FileRef="AgentExe" Execute="deferred" Impersonate="no"
                   Return="check"
                   ExeCommand="--config &quot;[DATAFOLDER]agent.toml&quot; remote-access desktop off" />
+    <!-- REMOTE_FILES=1 or 0: `remote-access files on|off` (ADR-0198). -->
+    <CustomAction Id="AllowRemoteFiles" FileRef="AgentExe" Execute="deferred" Impersonate="no"
+                  Return="check"
+                  ExeCommand="--config &quot;[DATAFOLDER]agent.toml&quot; remote-access files on" />
+    <CustomAction Id="RefuseRemoteFiles" FileRef="AgentExe" Execute="deferred" Impersonate="no"
+                  Return="check"
+                  ExeCommand="--config &quot;[DATAFOLDER]agent.toml&quot; remote-access files off" />
     <!-- SOFTWARE_FROM_WEB=1: as above, `software on` (ADR-0188). -->
     <CustomAction Id="AllowSoftwareFromWeb" FileRef="AgentExe" Execute="deferred" Impersonate="no"
                   Return="check"
@@ -231,7 +242,11 @@
               Condition="REMOTE_DESKTOP = &quot;1&quot; AND (UPSTREAM_URL OR WIX_UPGRADE_DETECTED) AND NOT REMOVE" />
       <Custom Action="RefuseRemoteDesktop" After="AllowRemoteDesktop"
               Condition="REMOTE_DESKTOP = &quot;0&quot; AND (UPSTREAM_URL OR WIX_UPGRADE_DETECTED) AND NOT REMOVE" />
-      <Custom Action="AllowSoftwareFromWeb" After="RefuseRemoteDesktop"
+      <Custom Action="AllowRemoteFiles" After="RefuseRemoteDesktop"
+              Condition="REMOTE_FILES = &quot;1&quot; AND (UPSTREAM_URL OR WIX_UPGRADE_DETECTED) AND NOT REMOVE" />
+      <Custom Action="RefuseRemoteFiles" After="AllowRemoteFiles"
+              Condition="REMOTE_FILES = &quot;0&quot; AND (UPSTREAM_URL OR WIX_UPGRADE_DETECTED) AND NOT REMOVE" />
+      <Custom Action="AllowSoftwareFromWeb" After="RefuseRemoteFiles"
               Condition="SOFTWARE_FROM_WEB = &quot;1&quot; AND (UPSTREAM_URL OR WIX_UPGRADE_DETECTED) AND NOT REMOVE" />
     </InstallExecuteSequence>
   </Package>
