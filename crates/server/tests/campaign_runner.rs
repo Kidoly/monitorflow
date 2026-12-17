@@ -12,6 +12,7 @@ use monitorflow_common::proto::v1::{
     SoftwareChange,
 };
 use monitorflow_common::time::Timestamp;
+use monitorflow_server::campaign::query;
 use monitorflow_server::campaign::{
     Action, CampaignState, CampaignStore, FailureThreshold, FailureUnit, NewCampaign, PinnedMirror,
     Runner, SoftwareItem, SoftwareSpec, SourcesMode, SourcesPin, Step, ThirdPartySpec, UpdateSpec,
@@ -105,6 +106,7 @@ impl Fleet {
             major_upgrade: None,
             software: None,
             recurring: false,
+            retry_offline: false,
             created_by: None,
         }
     }
@@ -819,6 +821,172 @@ db_tests! {
         let mut mixed = f.campaign(vec![]);
         mixed.agent_version = Some("0.3.0".parse().unwrap());
         assert!(f.store.create(&mixed, USER).await.is_err());
+    }
+
+    #[sqlx::test]
+    async fn servers_never_reached_are_set_aside_then_given_up_without_failing(pool: PgPool) {
+        let f = Fleet::new(&pool, 3).await;
+        let runner = Runner::new(pool.clone());
+        // Commands that expire before their agent took them.
+        let expire = |command: Uuid| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query(
+                    "UPDATE commands SET state = 'expired', finished_at = now(),
+                         error = 'not delivered before expiry'
+                     WHERE id = $1 AND sent_at IS NULL",
+                )
+                .bind(command)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+        };
+        let statuses = |id: Uuid| {
+            let pool = pool.clone();
+            async move {
+                query::targets(&pool, id)
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|t| (t.hostname.clone(), t.status()))
+                    .collect::<Vec<_>>()
+            }
+        };
+
+        // Without it, the first server not reached fails the campaign.
+        let plain = f.start(&f.campaign(Vec::new())).await;
+        runner.advance(plain, Timestamp::now()).await.unwrap();
+        expire(f.command_of(plain, 2).await).await;
+        assert_eq!(
+            runner.advance(plain, Timestamp::now()).await.unwrap(),
+            Step::Failed
+        );
+
+        let mut new = f.campaign(Vec::new());
+        new.name = "offline".into();
+        new.retry_offline = true;
+        let id = f.start(&new).await;
+        assert_eq!(
+            queued(runner.advance(id, Timestamp::now()).await.unwrap()).len(),
+            3
+        );
+        // web-1 updates; web-2 and web-3 are offline for the whole window.
+        f.report(id, 0, CommandStatus::Succeeded).await;
+        expire(f.command_of(id, 1).await).await;
+        expire(f.command_of(id, 2).await).await;
+        // Set aside rather than failed, and queued again; the run waits.
+        let again = queued(runner.advance(id, Timestamp::now()).await.unwrap());
+        assert_eq!(again, ["agent-2", "agent-3"]);
+        assert_eq!(f.state(id).await.0, CampaignState::Running);
+        assert_eq!(
+            statuses(id).await,
+            [
+                ("web-1".to_owned(), "succeeded"),
+                ("web-2".to_owned(), "set_aside"),
+                ("web-3".to_owned(), "set_aside")
+            ]
+        );
+        let counts = query::counts(&pool, &[id]).await.unwrap();
+        assert_eq!((counts[0].failed, counts[0].set_aside), (0, 2));
+
+        // web-2 is reached at last; web-3 is not, at one more try (without
+        // windows, the one more window): given up, and the campaign ends
+        // without failing, its threshold of 0 notwithstanding.
+        f.report(id, 1, CommandStatus::Succeeded).await;
+        expire(f.command_of(id, 2).await).await;
+        assert_eq!(
+            runner.advance(id, Timestamp::now()).await.unwrap(),
+            Step::Completed
+        );
+        assert_eq!(f.state(id).await.0, CampaignState::Completed);
+        assert_eq!(
+            statuses(id).await,
+            [
+                ("web-1".to_owned(), "succeeded"),
+                ("web-2".to_owned(), "succeeded"),
+                ("web-3".to_owned(), "expired")
+            ]
+        );
+        let counts = query::counts(&pool, &[id]).await.unwrap();
+        assert_eq!(
+            (
+                counts[0].succeeded,
+                counts[0].failed,
+                counts[0].expired,
+                counts[0].set_aside
+            ),
+            (2, 1, 1, 0)
+        );
+        assert_eq!(
+            f.commands(id).await,
+            [
+                (0, State::Succeeded),
+                (1, State::Expired),
+                (1, State::Succeeded),
+                (2, State::Expired),
+                (2, State::Expired)
+            ]
+        );
+        // Run again on the servers left: web-3 alone.
+        f.store.relaunch(id, true, USER).await.unwrap();
+        let targets: Vec<Uuid> =
+            sqlx::query_scalar("SELECT server_id FROM campaign_targets WHERE campaign_id = $1")
+                .bind(id)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(targets, [f.servers[2].0]);
+    }
+
+    #[sqlx::test]
+    async fn a_server_set_aside_is_tried_in_its_window_then_the_next(pool: PgPool) {
+        let f = Fleet::new(&pool, 1).await;
+        let runner = Runner::new(pool.clone());
+        // Every day, from an hour ago to an hour from now in UTC; its
+        // commands may wait 15 minutes.
+        let now = Timestamp::now();
+        let local = |at: Timestamp| at.utc().strftime("%H:%M").to_string();
+        let mut new = f.campaign(Vec::new());
+        new.retry_offline = true;
+        new.command_ttl = Duration::from_secs(900);
+        new.windows = vec![serde_json::from_value(serde_json::json!({
+            "kind": "weekly", "weekdays": [1, 2, 3, 4, 5, 6, 7],
+            "start": local(now.saturating_sub(SignedDuration::from_hours(1))),
+            "end": local(now.saturating_add(SignedDuration::from_hours(1))),
+            "timezone": "UTC"
+        }))
+        .unwrap()];
+        let id = f.start(&new).await;
+        runner.advance(id, now).await.unwrap();
+        let first = f.command_of(id, 0).await;
+        sqlx::query("UPDATE commands SET state = 'expired', finished_at = now() WHERE id = $1")
+            .bind(first)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Still in the window it was set aside in: tried again there.
+        assert_eq!(queued(runner.advance(id, now).await.unwrap()), ["agent-1"]);
+        let second = f.command_of(id, 0).await;
+        assert_ne!(second, first);
+        let state: Option<String> =
+            sqlx::query_scalar("SELECT aside_state FROM campaign_targets WHERE campaign_id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(state.as_deref(), Some("waiting"));
+        // A command of tomorrow's window, not reached either: given up.
+        sqlx::query(
+            "UPDATE commands SET state = 'expired', finished_at = now(),
+                 issued_at = issued_at + interval '1 day', expires_at = expires_at + interval '1 day'
+             WHERE id = $1",
+        )
+        .bind(second)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(runner.advance(id, now).await.unwrap(), Step::Completed);
     }
 }
 
