@@ -82,3 +82,10 @@
 .neutral {
   background: var(--border-strong);
 }
+
+/* Half a phone is too narrow for one line: the words wrap rather than cut. */
+@media (max-width: 640px) {
+  .ellipsis {
+    white-space: normal;
+  }
+}
