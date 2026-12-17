@@ -172,11 +172,9 @@ function ModeLine({ mirror, onSwitched }: { mirror: MirrorDetail; onSwitched: ()
   const onDemand = mirror.mode === "on_demand";
   const name = mirror.name;
   return (
-    <section className={styles.modeLine} aria-label={t("mirrors.mode.label")}>
-      <p>
-        <strong>{t("mirrors.mode.current", { mode: t(`mirrors.mode.${mirror.mode}`) })}</strong>{" "}
-        <span className={styles.dim}>{onDemand ? t("mirrors.mode.onDemandHelp") : t("mirrors.mode.fullHelp")}</span>
-      </p>
+    <section className={styles.card} aria-label={t("mirrors.mode.label")}>
+      <h2 className={styles.cardTitle}>{t("mirrors.mode.current", { mode: t(`mirrors.mode.${mirror.mode}`) })}</h2>
+      <p className={styles.help}>{onDemand ? t("mirrors.mode.onDemandHelp") : t("mirrors.mode.fullHelp")}</p>
       {switched && (
         <Banner tone="ok" role="status">
           {t("mirrors.mode.switched")}
@@ -216,7 +214,7 @@ function RemoveMirror({ mirror, onRemoving }: { mirror: MirrorDetail; onRemoving
   const { campaigns, servers } = mirror.used_by;
   if (campaigns.length > 0 || servers.length > 0) {
     return (
-      <section className={styles.inUse} aria-label={t("mirrors.removeThis")}>
+      <section className={`${styles.card} ${styles.inUse}`} aria-label={t("mirrors.removeThis")}>
         <p>
           <strong>{t("mirrors.inUse", { name: mirror.name })}</strong>
           {t("mirrors.inUseWhy")}
@@ -341,10 +339,15 @@ function Snapshots({ mirror, action }: { mirror: MirrorDetail; action: ReactNode
     },
   ];
   return (
-    <>
-      <DataTable dense label={t("mirrors.snapshots")} columns={columns} rows={mirror.snapshots} rowKey={(s) => s.id} />
-      <p className={styles.note}>{retentionText(mirror.keep_snapshots)}</p>
-    </>
+    <section className={styles.card} aria-labelledby="mirror-snapshots">
+      <h2 id="mirror-snapshots" className={styles.cardTitle}>
+        {t("mirrors.snapshots")}
+      </h2>
+      <div className={styles.stack}>
+        <DataTable bare label={t("mirrors.snapshots")} columns={columns} rows={mirror.snapshots} rowKey={(s) => s.id} />
+      </div>
+      <p className={styles.help}>{retentionText(mirror.keep_snapshots)}</p>
+    </section>
   );
 }
 
@@ -390,21 +393,28 @@ function Runs({
     { key: "summary", header: t("mirrors.column.summary"), className: styles.summary, cell: summary },
   ];
   return (
-    <DataTable
-      dense
-      detailInset
-      label={t("mirrors.runs")}
-      columns={columns}
-      rows={mirror.runs}
-      rowKey={(r) => r.id}
-      rowActions={(r) => (
-        <Button size="small" aria-expanded={open.has(r.id)} onClick={() => onToggle(r.id)}>
-          {open.has(r.id) ? t("mirrors.hideLog") : t("mirrors.log")}{" "}
-          <span className="visually-hidden">{t("mirrors.ofRun", { time: minuteText(r.started_at) })}</span>
-        </Button>
-      )}
-      rowDetail={(r) => (open.has(r.id) ? <RunLog output={r.output} /> : null)}
-    />
+    <section className={styles.card} aria-labelledby="mirror-runs">
+      <h2 id="mirror-runs" className={styles.cardTitle}>
+        {t("mirrors.runs")}
+      </h2>
+      <div className={styles.stack}>
+        <DataTable
+          bare
+          detailInset
+          label={t("mirrors.runs")}
+          columns={columns}
+          rows={mirror.runs}
+          rowKey={(r) => r.id}
+          rowActions={(r) => (
+            <Button size="small" aria-expanded={open.has(r.id)} onClick={() => onToggle(r.id)}>
+              {open.has(r.id) ? t("mirrors.hideLog") : t("mirrors.log")}{" "}
+              <span className="visually-hidden">{t("mirrors.ofRun", { time: minuteText(r.started_at) })}</span>
+            </Button>
+          )}
+          rowDetail={(r) => (open.has(r.id) ? <RunLog output={r.output} /> : null)}
+        />
+      </div>
+    </section>
   );
 }
 

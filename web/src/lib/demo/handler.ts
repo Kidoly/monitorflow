@@ -47,6 +47,7 @@ import {
   INTEGRATIONS,
   MAINTENANCE_WINDOWS,
   MIRRORS,
+  MIRROR_CATALOG,
   REMEDIATIONS,
   SILENCES,
   campaignRow,
@@ -388,10 +389,7 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/mirrors\/catalog$/, () => ({
     tools: { available: true, problem: null },
     disk: { free_bytes: 410e9, total_bytes: 500e9 },
-    distributions: MIRRORS.map((m) => ({
-      id: m.name, name: m.name, family: m.family, size_bytes: 90e9, on_demand_size_bytes: 6e9, index_bytes: 4e8,
-      added: true, problem: null, on_demand_problem: null,
-    })),
+    distributions: MIRROR_CATALOG,
   })],
   [/^\/api\/mirrors\/cache$/, () => ({
     cap_bytes: 50e9, default_cap_bytes: 50e9, cap_set: false, used_bytes: 7.2e9, index_bytes: 1.9e9, package_bytes: 5.3e9, packages: 4812, over_cap: false,
@@ -538,7 +536,7 @@ function sourcesOf(s: DemoServer): SourcesStatus {
     };
   }
   const mirrorNames =
-    s.os_family === "rhel" ? [] : s.os_version?.startsWith("Ubuntu 24") ? ["ubuntu-noble"] : s.os_version?.startsWith("Debian") ? ["debian-bookworm", "debian-bookworm-security"] : [];
+    s.os_family === "rhel" ? [] : s.os_version?.startsWith("Ubuntu 24") ? ["ubuntu-24.04", "ubuntu-24.04-updates", "ubuntu-24.04-security"] : s.os_version?.startsWith("Debian") ? ["debian-12", "debian-12-updates", "debian-12-security"] : [];
   const mirrors = MIRRORS.filter((m) => mirrorNames.includes(m.name)).map((m) => ({ name: m.name, snapshot: m.current_snapshot! }));
   return {
     using: mirrors.length ? "mirror" : "own", mirrors, changing_to: null, failed: null, campaign: false,

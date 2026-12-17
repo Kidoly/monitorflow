@@ -1,16 +1,13 @@
 "use client";
 
-import { t } from "@/i18n";
+import { rich, t } from "@/i18n";
 import type { AutoUpdateKind, AutoUpdatePeerState, AutoUpdateSettings, AutoUpdateStatus } from "@/lib/api";
 
-import admin from "./AdminPages.module.css";
 import styles from "./AutoUpdate.module.css";
 import { externalHref } from "./externalHref";
-import { Button } from "./ui/Button";
+import { Button, buttonClass } from "./ui/Button";
 import { RelativeTime } from "./ui/RelativeTime";
-import { Label } from "./ui/StatusLabel";
 import { formatAgo } from "./ui/time";
-import type { Tone } from "./ui/tone";
 
 /** The states in the bar's order, up to date first. */
 const SEGMENTS = ["up_to_date", "pending", "waiting", "failed"] as const;
@@ -20,7 +17,7 @@ export const BEHIND: readonly AutoUpdatePeerState[] = ["failed", "waiting", "pen
 const total = (kind: AutoUpdateKind) => SEGMENTS.reduce((sum, s) => sum + kind.totals[s], 0);
 export const behindCount = (kind: AutoUpdateKind) => BEHIND.reduce((sum, s) => sum + kind.totals[s], 0);
 
-/** "Automatic: on" and the button that pauses or resumes every rollout, for the title line. */
+/** "Automatic: on" and the button that pauses or resumes every rollout, in one pill for the title line. */
 export function AutomaticState({
   settings,
   busy,
@@ -30,20 +27,24 @@ export function AutomaticState({
   busy: boolean;
   onPause: (paused: boolean) => void;
 }) {
-  const [word, tone]: [string, Tone] = settings.paused
+  const [word, tone]: [string, keyof typeof DOTS] = settings.paused
     ? [t("autoUpdate.state.paused"), "warn"]
     : settings.enabled
       ? [t("autoUpdate.state.on"), "ok"]
       : [t("autoUpdate.state.off"), "neutral"];
   return (
-    <span className={styles.state}>
-      <Label tone={tone}>{word}</Label>
-      <Button size="small" disabled={busy} onClick={() => onPause(!settings.paused)}>
+    <span className={styles.state} role="group" aria-label={word}>
+      <span className={`${styles.dot} ${styles[DOTS[tone]]}`} aria-hidden="true" />
+      <span>{word}</span>
+      <Button size="small" className={styles.pillButton} disabled={busy} onClick={() => onPause(!settings.paused)}>
         {settings.paused ? t("autoUpdate.resumeShort") : t("autoUpdate.pause")}
       </Button>
     </span>
   );
 }
+
+/** The dot of the automatic state, in the bar's colours; grey when off. */
+const DOTS = { ok: "up_to_date", warn: "waiting", neutral: "neutralDot" } as const;
 
 /** The bar of one kind's totals, a segment per state. */
 export function ProgressBar({ kind, small }: { kind: AutoUpdateKind["totals"]; small?: boolean }) {
@@ -63,7 +64,7 @@ const LEGEND = {
   failed: "autoUpdate.count.failed",
 } as const;
 
-/** The counts of one kind, each opening the list of those peers. */
+/** The counts of one kind, each opening the list of those peers; those at zero together in grey. */
 function Legend({
   kind,
   label,
@@ -77,32 +78,26 @@ function Legend({
   controls: string;
   onToggle: (state: AutoUpdatePeerState) => void;
 }) {
+  // A zero has nothing to list, unless the URL opened it.
+  const opens = (s: AutoUpdatePeerState) => kind.totals[s] > 0 || open === s;
+  const zeros = SEGMENTS.filter((s) => !opens(s));
   return (
     <ul className={styles.legend} aria-label={label}>
-      {SEGMENTS.map((s) => {
-        const value = kind.totals[s];
-        const text = t(LEGEND[s], { count: value });
-        // A zero has nothing to list, unless the URL opened it.
-        const opens = value > 0 || open === s;
-        return (
-          <li key={s}>
-            <span className={`${styles.dot} ${styles[s]}`} aria-hidden="true" />
-            {opens ? (
-              <button
-                type="button"
-                className={styles.count}
-                aria-expanded={open === s}
-                aria-controls={open === s ? controls : undefined}
-                onClick={() => onToggle(s)}
-              >
-                {text}
-              </button>
-            ) : (
-              text
-            )}
-          </li>
-        );
-      })}
+      {SEGMENTS.filter(opens).map((s) => (
+        <li key={s}>
+          <span className={`${styles.dot} ${styles[s]}`} aria-hidden="true" />
+          <button
+            type="button"
+            className={styles.count}
+            aria-expanded={open === s}
+            aria-controls={open === s ? controls : undefined}
+            onClick={() => onToggle(s)}
+          >
+            {t(LEGEND[s], { count: kind.totals[s] })}
+          </button>
+        </li>
+      ))}
+      {zeros.length > 0 && <li className={styles.zero}>{zeros.map((s) => t(LEGEND[s], { count: 0 })).join(" · ")}</li>}
     </ul>
   );
 }
@@ -112,18 +107,21 @@ function TargetLine({ status }: { status: AutoUpdateStatus }) {
   const { target } = status.agents;
   const notes = externalHref(status.agents.release_notes_url);
   if (!target) return null;
+  const version = <strong>{target}</strong>;
   return (
     <p className={styles.target}>
       {target === status.server_version
-        ? t("autoUpdate.target.same", { version: target })
-        : t("autoUpdate.target.older", { version: target, server: status.server_version })}
+        ? rich("autoUpdate.target.same", { version })
+        : rich("autoUpdate.target.older", { version, server: status.server_version })}
       {notes && (
-        <>
-          {" · "}
-          <a href={notes} target="_blank" rel="noopener noreferrer">
-            {t("autoUpdate.releaseNotes")}
-          </a>
-        </>
+        <a
+          href={notes}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonClass({ size: "small" }, `${styles.quiet} ${styles.tiny}`)}
+        >
+          {t("autoUpdate.releaseNotes")}
+        </a>
       )}
     </p>
   );
@@ -162,7 +160,7 @@ export function Summary({ status, now, lists }: { status: AutoUpdateStatus; now:
   const all = total(agents);
   const last = lastBatch(status);
   return (
-    <section className={`${admin.section} ${styles.summary}`} aria-label={t("autoUpdate.summaryLabel")}>
+    <section className={`${styles.card} ${styles.summary}`} aria-label={t("autoUpdate.summaryLabel")}>
       <div className={styles.progress}>
         <TargetLine status={status} />
         {all === 0 ? (

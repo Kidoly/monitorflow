@@ -1,7 +1,290 @@
+/* Updates › Linux mirrors and a mirror's page. The cards, dots and the
+   storage meter stand in for the design foundation's Card and Dot until it
+   is merged; the token fallbacks are today's tokens. */
+
 .page {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
+}
+
+.intro {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+/* A section of the page; Card on the design foundation. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.help {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mono {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--faint, var(--muted));
+}
+
+/* The summary: how the mirrors stand at the left, the storage at the right. */
+.overview {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px 28px;
+  padding: 20px 24px;
+}
+
+.summaryState {
+  flex: 1 1 320px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.summaryTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.badge {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.badge-ok {
+  background: var(--ok-bg);
+  color: var(--ok-solid, var(--ok));
+}
+
+.badge-bad {
+  background: var(--bad-bg);
+  color: var(--bad-solid, var(--bad));
+}
+
+.badge-info {
+  background: var(--info-bg);
+  color: var(--info-solid, var(--info));
+}
+
+.badge-neutral {
+  background: var(--neutral-bg);
+  color: var(--neutral);
+}
+
+.storage {
+  flex: 1 1 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.storageLine {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--text-2, var(--text));
+}
+
+.storageLine strong {
+  color: var(--text);
+}
+
+.meter {
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--border);
+}
+
+.meter > span {
+  display: block;
+  min-width: 6px;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--info-solid, var(--accent));
+}
+
+.meter > .meterOver {
+  background: var(--warn-solid, var(--threshold-warn));
+}
+
+/* A distribution: its letter, name and what it copies, and its Sync button. */
+.groupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.groupName {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.codename {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.avatar {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.avatar-apt {
+  background: color-mix(in srgb, var(--zone-4) 16%, var(--surface));
+  color: var(--zone-4);
+}
+
+.avatar-dnf {
+  background: color-mix(in srgb, var(--zone-2) 16%, var(--surface));
+  color: var(--zone-2);
+}
+
+.repo {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.text-ok {
+  color: var(--ok);
+}
+
+.text-bad {
+  color: var(--bad);
+}
+
+.text-info {
+  color: var(--info);
+}
+
+.dot-ok {
+  background: var(--ok-solid, var(--series-3));
+}
+
+.dot-bad {
+  background: var(--bad-solid, var(--threshold-crit));
+}
+
+.dot-info {
+  background: var(--info-solid, var(--series-1));
+}
+
+/*
+ * On a phone, each row of a table is a block of lines instead of columns,
+ * so nothing scrolls sideways inside the card.
+ */
+@media (max-width: 640px) {
+  .stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .stack tbody,
+  .stack tr,
+  .stack td {
+    display: block;
+  }
+
+  .stack tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .stack tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .stack td,
+  .stack tr td.wrap,
+  .stack tr td.summary {
+    min-width: 0;
+    height: auto;
+    padding: 3px 0;
+    border: 0;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .stack td:empty {
+    display: none;
+  }
+
+  .stack td > span {
+    justify-content: flex-start;
+  }
 }
 
 .dim {
@@ -36,9 +319,7 @@
 }
 
 .inUse {
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  gap: 6px;
   font-size: 13px;
 }
 
@@ -118,51 +399,80 @@
   font-weight: 600;
 }
 
-/* The storage of on-demand mirrors, with its cap. */
+/* The storage of on-demand mirrors: how it works at the left, the cap at the right. */
 .cache {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 20px 28px;
+}
+
+.cacheText {
+  flex: 1 1 380px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  gap: 10px;
 }
 
-.cache h2 {
+.kept {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2, var(--text));
+}
+
+.keptList {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.cache p {
-  margin: 0;
-}
-
-.capForm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.capForm label {
+  padding-left: 18px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
+  color: var(--muted);
 }
 
-.capForm input {
-  width: 120px;
-}
-
-/* The mode of a mirror on its page. */
-.modeLine {
+.capForm {
+  flex: 0 1 300px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 10px;
+  padding-left: 28px;
+  border-left: 1px solid var(--border);
 }
 
-.modeLine p {
-  margin: 0;
+@media (max-width: 720px) {
+  .capForm {
+    flex-basis: 100%;
+    padding: 18px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
+.capLabel {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2, var(--text));
+}
+
+/* "[15.6] GiB [Save the cap]" on one line. */
+.capLine {
+  align-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-2, var(--text));
+}
+
+.capLine input {
+  width: 90px;
+  text-align: center;
+  background: var(--field, var(--surface));
+}
+
+.save {
+  margin-left: auto;
+  background: var(--nav-active);
 }
