@@ -58,8 +58,9 @@ pub const MAX_RATE: u32 = 200;
 pub const WAIT: Duration = Duration::from_secs(1);
 /// Longest wait for a name.
 const NAME_WAIT: Duration = Duration::from_secs(2);
-/// Longest SNMP detection once a device answered.
-const SNMP_WAIT: Duration = Duration::from_secs(4);
+/// Longest SNMP detection once a device answered, and the wait for each
+/// set of credentials on an address that does not answer.
+pub const SNMP_WAIT: Duration = Duration::from_secs(4);
 
 /// What the parameters ask.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -5,13 +5,18 @@
 import type {
   NetworkScan,
   NetworkScanHost,
+  NetworkScanPreview,
+  NetworkScanPreviewRequest,
   NetworkScanProposal,
   NetworkScanResults,
   NetworkScanRun,
   Probe,
+  SiteNetwork,
 } from "../api";
 
-import { BRANCH, DATACENTER, RELAY, demoId, serverByName } from "./fleet";
+import { MAX_ADDRESSES, countAddresses } from "../addresses";
+
+import { BRANCH, DATACENTER, RELAY, SERVERS, demoId, serverByName } from "./fleet";
 import { DAY, HOUR, ago } from "./time";
 
 const DEFAULT_PORTS = [22, 23, 80, 135, 139, 443, 445, 3389, 5985, 8080, 8443];
@@ -239,4 +244,49 @@ export function probesOf(id: string): Probe[] {
     { ...central, default: false },
     { probe: "relay", relay_id: RELAY.id, key: RELAY.peer_id, name: RELAY.name, online: true, default: true },
   ];
+}
+
+/**
+ * The networks of site `id`'s servers: one /24 per site. The demo's are
+ * documentation ranges, which a real central server would leave out as
+ * not private.
+ */
+export function networksOf(id: string): SiteNetwork[] {
+  const servers = SERVERS.filter((s) => s.site_id === id);
+  if (servers.length === 0) return [];
+  const network = id === BRANCH.id ? "198.51.100.0/24" : "192.0.2.0/24";
+  const names = servers.map((s) => s.hostname).sort();
+  return [{ network, servers: servers.length, devices: 0, names: names.slice(0, 3), assumed: false }];
+}
+
+/**
+ * What the server's preview would answer, worked out as netscan::estimate
+ * does: chunks of 16 addresses, 50 tries a second, 4 s per set of SNMP
+ * credentials on a silent address. The demo's devices have none, so only
+ * the scan's own set counts.
+ */
+export function previewOf(body: NetworkScanPreviewRequest): NetworkScanPreview {
+  const counted = countAddresses(body.targets);
+  const addresses = counted ? Number(counted.count) : 0;
+  const ports = body.ports ?? DEFAULT_PORTS;
+  const sets = body.snmp ? 1 : 0;
+  const per = 1 + ports.length + sets;
+  const problem = !counted
+    ? "an entry is not an IP address, block or range"
+    : addresses > MAX_ADDRESSES
+      ? `a scan tries at most ${MAX_ADDRESSES} addresses, a /22`
+      : null;
+  const chunk = (n: number) => Math.max((n * per) / 50, 4 * sets) + 1;
+  const seconds = Math.floor(addresses / 16) * chunk(16) + (addresses % 16 ? chunk(addresses % 16) : 0);
+  return {
+    addresses,
+    max_addresses: MAX_ADDRESSES,
+    ports,
+    snmp_sets: sets,
+    tries_per_address: per,
+    tries: addresses * per,
+    rate: 50,
+    seconds: problem ? null : Math.ceil(seconds),
+    problem,
+  };
 }
