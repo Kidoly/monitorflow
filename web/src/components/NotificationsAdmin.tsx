@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 
 import {
   type ChannelTestResult,
@@ -16,22 +16,25 @@ import {
 } from "@/lib/api";
 import { rich, t } from "@/i18n";
 import { administersEverything, isAdministrator, multiCustomer, useMe } from "@/lib/me";
-import { channelScopes, scopeValue } from "@/lib/notifications";
+import { channelScopes, scopeName, scopeValue } from "@/lib/notifications";
 import { usePolledData } from "@/lib/usePolledData";
 import { Switch } from "@/components/ui/Switch";
+import { Card, RowList } from "@/components/fleetSettings/ui/Card";
+import { ChoiceTiles } from "@/components/fleetSettings/ui/ChoiceTiles";
+import { Advanced, BackButton, Field, FieldRow, FormActions, FormCard } from "@/components/fleetSettings/ui/Form";
+import { Dot, Tag } from "@/components/fleetSettings/ui/Pill";
+import fleet from "@/components/fleetSettings/Fleet.module.css";
 
-import styles from "./AdminPages.module.css";
+import styles from "./NotificationsAdmin.module.css";
 import { Button, fieldClass } from "./ui/Button";
-import { type Column, DataTable } from "./ui/DataTable";
+import { cx } from "./ui/cx";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import {
-  EmptyState,
-  NoPermission,
-  PageHeader,
-} from "./ui/PageState";
+import { NoPermission, PageHeader } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
+import { SegmentedControl } from "./ui/SegmentedControl";
 import { Label } from "./ui/StatusLabel";
-import { field, loadPlaces, scopeColumn, showsScope, urlHost } from "./adminParts";
+import type { Tone } from "./ui/tone";
+import { loadPlaces, showsScope, urlHost } from "./adminParts";
 import { apiMessage } from "./apiMessage";
 import { LoadState, isForbidden } from "./LoadState";
 
@@ -113,15 +116,21 @@ interface Editing {
   plugin?: UsablePlugin;
 }
 
+/** The kinds the "Add a channel" tiles offer, before the plugins' channels. */
+const BUILT_IN = ["email", "slack", "teams", "discord", "webhook"] as const;
+
+/** The grey line under a tile: how the channel sends. */
+function tileNote(kind: (typeof BUILT_IN)[number]): string {
+  return t(kind === "email" ? "notifications.tile.smtp" : kind === "webhook" ? "notifications.tile.json" : "notifications.tile.webhook");
+}
+
 function Notifications() {
   const { data, error, refresh } = usePolledData(api.notificationChannels);
   const places = usePolledData(loadPlaces, { intervalMs: 60_000 });
   const usable = usePolledData(api.usablePlugins, { intervalMs: 60_000 });
   const me = useMe();
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [tests, setTests] = useState<
-    Record<string, ChannelTestResult | "sending">
-  >({});
+  const [tests, setTests] = useState<Record<string, ChannelTestResult | "sending">>({});
 
   async function test(id: string) {
     setTests((t) => ({ ...t, [id]: "sending" }));
@@ -139,12 +148,20 @@ function Notifications() {
     refresh();
   }
 
+  const global = administersEverything(me);
   const header = (
-    <PageHeader title={t("notifications.title")} />
+    <PageHeader
+      title={t("notifications.title")}
+      sub={
+        <p className={fleet.description}>
+          {global ? t("notifications.description") : t("notifications.descriptionScoped")}
+        </p>
+      }
+    />
   );
   if (!data || isForbidden(error)) {
     return (
-      <div className={styles.page}>
+      <div className={cx(fleet.page, styles.page)}>
         {header}
         <LoadState
           what={t("notifications.what")}
@@ -156,36 +173,15 @@ function Notifications() {
     );
   }
 
-  const add = (kind: Kind) => (
-    <Button
-      key={kind}
-      variant={kind === "email" ? "k" : undefined}
-      onClick={() => setEditing({ kind })}
-    >
-      {t("notifications.add", { kind: kindName(kind) })}
-    </Button>
-  );
   const channelPlugins = (usable.data?.plugins ?? []).filter((p) => p.kind === "channel");
-  const addButtons = [
-    ...(["email", "slack", "teams", "discord", "webhook"] as const).map(add),
-    ...channelPlugins.map((plugin) => (
-      <Button key={`plugin:${plugin.name}`} onClick={() => setEditing({ kind: "plugin", plugin })}>
-        {t("notifications.add", { kind: plugin.title })}
-      </Button>
-    )),
-  ];
   const allCustomers = places.data?.customers ?? [];
   const allSites = places.data?.sites ?? [];
-  const global = administersEverything(me);
-  return (
-    <div className={styles.page}>
-      {header}
-      <p className={styles.footnote}>
-        {global
-          ? t("notifications.intro.global")
-          : t("notifications.intro.scoped")}
-      </p>
-      {editing ? (
+
+  // A form is a page of its own, "← Notifications" above it, as in the mockup.
+  if (editing) {
+    return (
+      <div className={cx(fleet.page, styles.page)}>
+        <BackButton onClick={() => setEditing(null)}>{t("notifications.title")}</BackButton>
         <ChannelForm
           key={editing.channel?.id ?? editing.kind}
           editing={editing}
@@ -198,18 +194,30 @@ function Notifications() {
             void test(channel.id);
           }}
         />
-      ) : data.channels.length === 0 ? (
-        <EmptyState title={t("notifications.empty.title")} actions={<>{addButtons}</>}>
-          {t("notifications.empty.body")}
-        </EmptyState>
+      </div>
+    );
+  }
+
+  const tiles = [
+    ...BUILT_IN.map((kind) => ({ value: kind as string, label: kindTitle(kind), note: tileNote(kind) })),
+    ...channelPlugins.map((plugin) => ({
+      value: `plugin:${plugin.name}`,
+      label: plugin.title,
+      note: t("notifications.tile.plugin"),
+    })),
+  ];
+  function open(value: string) {
+    const plugin = channelPlugins.find((p) => `plugin:${p.name}` === value);
+    setEditing(plugin ? { kind: "plugin", plugin } : { kind: value as Kind });
+  }
+
+  return (
+    <div className={cx(fleet.page, styles.page)}>
+      {header}
+      {data.channels.length === 0 ? (
+        <Card look="warn" title={t("notifications.empty.title")} description={t("notifications.empty.body")} />
       ) : (
-        <div className={styles.buttonRow}>{addButtons}</div>
-      )}
-      {data.channels.length > 0 && (
-        <section className={styles.section} aria-label={t("notifications.channels")}>
-          <div className={styles.sectionHead}>
-            <h2 className={styles.sectionTitle}>{t("notifications.channels")}</h2>
-          </div>
+        <Card flush title={t("notifications.channels")} meta={data.channels.length}>
           <Channels
             channels={data.channels}
             tests={tests}
@@ -228,15 +236,38 @@ function Notifications() {
             }
             onDelete={remove}
           />
-        </section>
+        </Card>
       )}
+      <Card title={t("notifications.addChannel")} level={2}>
+        <ChoiceTiles
+          label={t("notifications.addChannel")}
+          options={tiles}
+          value={null}
+          onChange={open}
+          columns={Math.min(tiles.length, 5)}
+        />
+      </Card>
     </div>
   );
 }
 
+/** "Edit Slack", "Edit email": the kind inside a sentence. */
 function kindName(kind: Kind, plugin?: UsablePlugin): string {
   if (kind === "plugin") return plugin?.title ?? t("notifications.kind.plugin");
   return isChat(kind) ? CHAT[kind].name : t(`notifications.kind.${kind}`);
+}
+
+/** "Email", "Webhook": the kind alone, on a tile or as a form's title. */
+function kindTitle(kind: (typeof BUILT_IN)[number]): string {
+  return isChat(kind) ? CHAT[kind].name : t(`notifications.title.${kind}`);
+}
+
+/** The dot before a channel: green once it delivered, red while it fails, grey before anything. */
+function tone(channel: NotificationChannel, test?: ChannelTestResult | "sending"): Tone {
+  if (test === "sending") return "neutral";
+  if (test?.ok) return "ok";
+  if ((test && !test.ok) || channel.last_error) return "bad";
+  return channel.last_sent_at ? "ok" : "neutral";
 }
 
 function Status({
@@ -247,13 +278,12 @@ function Status({
   test?: ChannelTestResult | "sending";
 }) {
   const now = new Date();
-  if (test === "sending")
-    return <span className={styles.dim}>{t("notifications.sending")}</span>;
+  if (test === "sending") return <span className={fleet.muted}>{t("notifications.sending")}</span>;
   if (test?.ok) {
     return (
       <>
         <Label tone="ok">{t("notifications.testSent")}</Label>{" "}
-        <span className={styles.dim}>
+        <span className={fleet.muted}>
           {channel.kind === "email" ? t("notifications.checkEmail") : t("notifications.check")}
         </span>
       </>
@@ -264,7 +294,9 @@ function Status({
     return (
       <>
         <Label tone="bad">{t("notifications.failing")}</Label>{" "}
-        <span role={test ? "alert" : undefined}>{error}</span>
+        <span role={test ? "alert" : undefined} className={styles.failure}>
+          {error}
+        </span>
       </>
     );
   }
@@ -272,15 +304,16 @@ function Status({
     return (
       <>
         <Label tone="ok">{t("notifications.working")}</Label>{" "}
-        <span className={styles.dim}>
+        <span className={fleet.muted}>
           {rich("notifications.lastSent", { time: <RelativeTime value={channel.last_sent_at} now={now} /> })}
         </span>
       </>
     );
   }
-  return <span className={styles.dim}>{t("notifications.nothingSent")}</span>;
+  return <span className={fleet.muted}>{t("notifications.nothingSent")}</span>;
 }
 
+/** The channels, one row each: where it sends, what it covers, how it went, and its buttons. */
 function Channels({
   channels,
   tests,
@@ -298,63 +331,57 @@ function Channels({
   onEdit: (channel: NotificationChannel) => void;
   onDelete: (id: string) => Promise<void>;
 }) {
-  const columns: Column<NotificationChannel>[] = [
-    {
-      key: "destination",
-      header: t("notifications.column.sendsTo"),
-      className: styles.wrap,
-      cell: (c) => (
-        <>
-          <strong>{destination(c)}</strong>
-          {c.follow_up_only && <span className={styles.dim}> · {t("notifications.followUpOnly")}</span>}
-        </>
-      ),
-    },
-    ...(showScope ? [scopeColumn<NotificationChannel>(t("notifications.column.about"), severalCustomers)] : []),
-    {
-      key: "status",
-      header: t("notifications.column.status"),
-      className: styles.wrap,
-      cell: (c) => <Status channel={c} test={tests[c.id]} />,
-    },
-    {
-      key: "actions",
-      header: "",
-      cell: (c) => (
-        <span className={styles.buttons}>
-          <Button
-            size="small"
-            disabled={tests[c.id] === "sending"}
-            onClick={() => onTest(c.id)}
-          >
-            {t("notifications.sendTest")}
-          </Button>
-          <Button size="small" onClick={() => onEdit(c)}>
-            {t("notifications.editButton")}
-          </Button>
-          <InlineConfirm
-            layout="row"
-            trigger={t("notifications.delete")}
-            triggerName={t("notifications.deleteName", { name: destination(c) })}
-            title={t("notifications.delete.title")}
-            consequence={t("notifications.delete.consequence")}
-            confirmLabel={t("notifications.delete")}
-            onConfirm={() => onDelete(c.id)}
-            describeError={describeError}
-          />
-        </span>
-      ),
-    },
-  ];
   return (
-    <DataTable
-      bare
-      label={t("notifications.table")}
-      columns={columns}
-      rows={channels}
-      rowKey={(c) => c.id}
-    />
+    <RowList>
+      {channels.map((c) => (
+        <li key={c.id} className={styles.channel} aria-label={destination(c)}>
+          <Dot tone={tone(c, tests[c.id])} />
+          <div className={styles.channelText}>
+            <div className={styles.channelTitle}>
+              <strong>{destination(c)}</strong>
+              {c.follow_up_only && <Tag>{t("notifications.followUpOnlyLabel")}</Tag>}
+            </div>
+            <div className={styles.channelLine}>
+              {showScope && (
+                <>
+                  <span className={fleet.muted}>{scopeName(c, severalCustomers)}</span>
+                  <span className={fleet.muted} aria-hidden="true">
+                    {" · "}
+                  </span>
+                </>
+              )}
+              <Status channel={c} test={tests[c.id]} />
+            </div>
+          </div>
+          <div className={styles.channelActions}>
+            <Button size="small" disabled={tests[c.id] === "sending"} onClick={() => onTest(c.id)}>
+              {t("notifications.sendTest")}
+            </Button>
+            <Button size="small" onClick={() => onEdit(c)}>
+              {t("notifications.editButton")}
+            </Button>
+            <InlineConfirm
+              layout="row"
+              trigger={t("notifications.delete")}
+              triggerName={t("notifications.deleteName", { name: destination(c) })}
+              title={t("notifications.delete.title")}
+              consequence={t("notifications.delete.consequence")}
+              confirmLabel={t("notifications.delete")}
+              onConfirm={() => onDelete(c.id)}
+              describeError={describeError}
+            />
+          </div>
+        </li>
+      ))}
+    </RowList>
   );
+}
+
+/** A form's title: what is added ("Email", "Slack, Teams, Discord"), or "Edit Slack". */
+function formTitle(kind: Kind, channel?: NotificationChannel, plugin?: UsablePlugin): string {
+  if (channel) return t("notifications.edit", { kind: kindName(kind, plugin) });
+  if (kind === "plugin") return plugin?.title ?? t("notifications.kind.plugin");
+  return isChat(kind) ? t("notifications.title.chat") : t(`notifications.title.${kind}`);
 }
 
 function ChannelForm({
@@ -370,12 +397,13 @@ function ChannelForm({
   onCancel: () => void;
   onSaved: (channel: NotificationChannel) => void;
 }) {
-  const { kind, channel, plugin } = editing;
+  const { channel, plugin } = editing;
+  // A new chat channel picks its service in the form; a saved one keeps its own.
+  const [kind, setKind] = useState<Kind>(editing.kind);
   const pluginSettings = channel?.kind === "plugin" ? channel.settings : null;
   const email = channel?.kind === "email" ? channel.settings : null;
   const hook = channel?.kind === "webhook" ? channel.settings : null;
-  const chat =
-    channel && isChat(channel.kind) ? (channel.settings as ChatSettings) : null;
+  const chat = channel && isChat(channel.kind) ? (channel.settings as ChatSettings) : null;
   const [to, setTo] = useState(email?.to.join(", ") ?? "");
   const [host, setHost] = useState(email?.host ?? "");
   const [port, setPort] = useState(String(email?.port ?? 587));
@@ -393,6 +421,7 @@ function ChannelForm({
   const [secret, setSecret] = useState("");
   const [followUpOnly, setFollowUpOnly] = useState(channel?.follow_up_only ?? false);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [help, setHelp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = useId();
@@ -429,20 +458,20 @@ function ChannelForm({
             secret: typed.length > 0 ? JSON.stringify(Object.fromEntries(typed)) : null,
           }
         : kind === "email"
-        ? {
-            kind,
-            settings: {
-              to: to.split(/[,;\s]+/).filter(Boolean),
-              host,
-              port: Number(port),
-              username,
-              from,
-            },
-            ...common,
-          }
-        : isChat(kind)
-          ? { kind, settings: { name }, ...common }
-          : { kind: "webhook", settings: { url }, ...common };
+          ? {
+              kind,
+              settings: {
+                to: to.split(/[,;\s]+/).filter(Boolean),
+                host,
+                port: Number(port),
+                username,
+                from,
+              },
+              ...common,
+            }
+          : isChat(kind)
+            ? { kind, settings: { name }, ...common }
+            : { kind: "webhook", settings: { url }, ...common };
     try {
       const saved = channel
         ? await api.updateNotificationChannel(channel.id, body)
@@ -454,141 +483,147 @@ function ChannelForm({
     }
   }
 
-  return (
-    <form
-      className={styles.panel}
-      onSubmit={(e) => void submit(e)}
-      aria-labelledby={`${id}-title`}
-    >
-      <h2 id={`${id}-title`} className={styles.sectionTitle}>
-        {t(channel ? "notifications.edit" : "notifications.add", { kind: kindName(kind, plugin) })}
-      </h2>
-      {kind === "plugin" ? (
-        plugin ? (
-          <>
-            {plugin.description && <p className={styles.fieldNote}>{plugin.description}</p>}
-            {plugin.settings.map((setting) =>
-              field(
-                setting.required ? setting.label : t("notifications.optional", { label: setting.label }),
-                setting.type === "secret" ? (
-                  <input
-                    className={fieldClass}
-                    type="password"
-                    autoComplete="new-password"
-                    required={setting.required && !channel?.has_secret}
-                    value={secrets[setting.key] ?? ""}
-                    onChange={(e) => setSecrets((s) => ({ ...s, [setting.key]: e.target.value }))}
-                    placeholder={kept}
-                  />
-                ) : (
-                  <input
-                    className={fieldClass}
-                    type={setting.type === "url" ? "url" : setting.type === "number" ? "number" : "text"}
-                    required={setting.required}
-                    spellCheck={false}
-                    value={values[setting.key] ?? ""}
-                    onChange={(e) => setValues((v) => ({ ...v, [setting.key]: e.target.value }))}
-                  />
-                ),
-                setting.type === "secret"
-                  ? `${setting.help ? `${setting.help} ` : ""}${t("notifications.stored")}`
-                  : setting.help,
-                setting.key,
-              ),
-            )}
-            {field(
-              t("notifications.nameOptional"),
-              <input
-                className={fieldClass}
-                autoComplete="off"
-                maxLength={80}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />,
-              t("notifications.nameNote"),
-            )}
-          </>
-        ) : (
-          <p className={styles.formError} role="alert">
-            {t("notifications.pluginGone")}
-          </p>
-        )
-      ) : kind === "email" ? (
-        <>
-          {field(
-            t("notifications.sendTo"),
-            <input
-              className={fieldClass}
-              required
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              placeholder="ops@example.com, oncall@example.com"
-            />,
-          )}
-          <div className={styles.formGrid}>
-            {field(
-              t("notifications.mailServer"),
-              <input
-                className={fieldClass}
-                required
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-                placeholder="smtp.example.com"
-              />,
-            )}
-            {field(
-              t("notifications.port"),
-              <input
-                className={fieldClass}
-                type="number"
-                min={1}
-                max={65535}
-                required
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-              />,
-              t("notifications.portNote"),
-            )}
-          </div>
-          <div className={styles.formGrid}>
-            {field(
-              t("notifications.username"),
-              <input
-                className={fieldClass}
-                autoComplete="off"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={t("notifications.usernamePlaceholder")}
-              />,
-            )}
-            {field(
-              t("notifications.password"),
+  let fields: ReactNode;
+  if (kind === "plugin") {
+    fields = plugin ? (
+      <>
+        {plugin.description && <p className={styles.hint}>{plugin.description}</p>}
+        {plugin.settings.map((setting) => (
+          <Field
+            key={setting.key}
+            label={setting.label}
+            optional={setting.required ? undefined : t("notifications.optionalMark")}
+            hint={
+              setting.type === "secret"
+                ? `${setting.help ? `${setting.help} ` : ""}${t("notifications.stored")}`
+                : setting.help || undefined
+            }
+          >
+            {setting.type === "secret" ? (
               <input
                 className={fieldClass}
                 type="password"
                 autoComplete="new-password"
-                value={secret}
-                onChange={(e) => setSecret(e.target.value)}
+                required={setting.required && !channel?.has_secret}
+                value={secrets[setting.key] ?? ""}
+                onChange={(e) => setSecrets((s) => ({ ...s, [setting.key]: e.target.value }))}
                 placeholder={kept}
-              />,
-              t("notifications.storedShort"),
-            )}
-            {field(
-              t("notifications.sender"),
+              />
+            ) : (
               <input
                 className={fieldClass}
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-                placeholder={t("notifications.senderPlaceholder")}
-              />,
+                type={setting.type === "url" ? "url" : setting.type === "number" ? "number" : "text"}
+                required={setting.required}
+                spellCheck={false}
+                value={values[setting.key] ?? ""}
+                onChange={(e) => setValues((v) => ({ ...v, [setting.key]: e.target.value }))}
+              />
             )}
-          </div>
-        </>
-      ) : service ? (
-        <>
-          {field(
-            t("notifications.webhookUrl"),
-            // The whole URL is the secret (ADR-0077): masked like a password.
+          </Field>
+        ))}
+        <Field label={t("notifications.name")} optional={t("notifications.optionalMark")} hint={t("notifications.nameNote")}>
+          <input
+            className={fieldClass}
+            autoComplete="off"
+            maxLength={80}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+      </>
+    ) : (
+      <p className={fleet.error} role="alert">
+        {t("notifications.pluginGone")}
+      </p>
+    );
+  } else if (kind === "email") {
+    fields = (
+      <>
+        <Field label={t("notifications.sendTo")}>
+          <input
+            className={fieldClass}
+            required
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+            placeholder="ops@example.com, oncall@example.com"
+          />
+        </Field>
+        <FieldRow columns="minmax(0, 1fr) 90px">
+          <Field label={t("notifications.mailServer")}>
+            <input
+              className={fieldClass}
+              required
+              value={host}
+              onChange={(e) => setHost(e.target.value)}
+              placeholder="smtp.example.com"
+            />
+          </Field>
+          <Field label={t("notifications.port")}>
+            <input
+              className={fieldClass}
+              type="number"
+              min={1}
+              max={65535}
+              required
+              value={port}
+              onChange={(e) => setPort(e.target.value)}
+              aria-describedby={`${id}-port`}
+            />
+          </Field>
+        </FieldRow>
+        <p id={`${id}-port`} className={cx(styles.hint, styles.port)}>
+          {t("notifications.portNote")}
+        </p>
+        <Advanced
+          summary={t("notifications.credentials")}
+          note={t("notifications.optionalWord")}
+          open={Boolean(email?.username || email?.from || channel?.has_secret)}
+        >
+          <Field label={t("notifications.username")}>
+            <input
+              className={fieldClass}
+              autoComplete="off"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder={t("notifications.usernamePlaceholder")}
+            />
+          </Field>
+          <Field label={t("notifications.password")} hint={t("notifications.storedShort")}>
+            <input
+              className={fieldClass}
+              type="password"
+              autoComplete="new-password"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              placeholder={kept}
+            />
+          </Field>
+          <Field label={t("notifications.sender")}>
+            <input
+              className={fieldClass}
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              placeholder={t("notifications.senderPlaceholder")}
+            />
+          </Field>
+        </Advanced>
+      </>
+    );
+  } else if (service) {
+    fields = (
+      <>
+        {!channel && (
+          <SegmentedControl<ChatKind>
+            label={t("notifications.service")}
+            options={(Object.keys(CHAT) as ChatKind[]).map((k) => ({ value: k, label: CHAT[k].name }))}
+            value={kind as ChatKind}
+            onChange={setKind}
+            className={styles.service}
+          />
+        )}
+        <div className={styles.withNote}>
+          <Field label={t("notifications.webhookUrl")}>
+            {/* The whole URL is the secret (ADR-0077): masked like a password. */}
             <input
               className={fieldClass}
               type="password"
@@ -598,91 +633,151 @@ function ChannelForm({
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
               placeholder={kept ?? service.placeholder}
-            />,
-            `${chatHelp(kind as ChatKind)} ${t("notifications.stored")}`,
+              aria-describedby={help ? `${id}-stored ${id}-help` : `${id}-stored`}
+            />
+          </Field>
+          <div className={styles.noteLine}>
+            <p id={`${id}-stored`} className={styles.small}>
+              {t("notifications.stored")}
+            </p>
+            <Button
+              size="small"
+              aria-expanded={help}
+              aria-controls={`${id}-help`}
+              onClick={() => setHelp(!help)}
+            >
+              {t("notifications.whereToFind")}
+            </Button>
+          </div>
+          {help && (
+            <p id={`${id}-help`} className={styles.help}>
+              {chatHelp(kind as ChatKind)}
+            </p>
           )}
-          {field(
-            t("notifications.nameOptional"),
+        </div>
+        <Field label={t("notifications.name")} optional={t("notifications.optionalMark")} hint={t("notifications.nameNote")}>
+          <input
+            className={fieldClass}
+            autoComplete="off"
+            maxLength={80}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="#ops-alerts"
+          />
+        </Field>
+      </>
+    );
+  } else {
+    fields = (
+      <>
+        <Field label={t("notifications.url")} hint={t("notifications.urlNote")}>
+          <input
+            className={fieldClass}
+            type="url"
+            required={!hook}
+            spellCheck={false}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder={
+              hook ? t("notifications.urlKept", { origin: hook.origin }) : "https://hooks.example.com/monitorflow"
+            }
+          />
+        </Field>
+        {/* Not a `Field`: the Generate button cannot sit inside the label. */}
+        <div className={styles.field}>
+          <label htmlFor={`${id}-secret`} className={styles.label}>
+            {t("notifications.signingSecret")}{" "}
+            <span className={styles.optional}>{t("notifications.optionalMark")}</span>
+          </label>
+          <div className={styles.inline}>
             <input
+              id={`${id}-secret`}
               className={fieldClass}
               autoComplete="off"
-              maxLength={80}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="#ops-alerts"
-            />,
-            t("notifications.nameNote"),
-          )}
-        </>
-      ) : (
-        <>
-          {field(
-            t("notifications.url"),
-            <input
-              className={fieldClass}
-              type="url"
-              required={!hook}
               spellCheck={false}
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder={
-                hook
-                  ? t("notifications.urlKept", { origin: hook.origin })
-                  : "https://hooks.example.com/monitorflow"
-              }
-            />,
-            t("notifications.urlNote"),
-          )}
-          {field(
-            t("notifications.signingSecret"),
-            <span className={styles.buttons}>
-              <input
-                className={fieldClass}
-                autoComplete="off"
-                spellCheck={false}
-                value={secret}
-                onChange={(e) => setSecret(e.target.value)}
-                placeholder={kept}
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              placeholder={kept}
+              aria-describedby={`${id}-signing`}
+            />
+            <Button onClick={() => setSecret(newSecret())}>{t("notifications.generate")}</Button>
+          </div>
+          <p id={`${id}-signing`} className={styles.hint}>
+            {t("notifications.signingNote")}
+          </p>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <FormCard title={formTitle(kind, channel, plugin)} onSubmit={(e) => void submit(e)}>
+      {fields}
+      <div className={styles.audience}>
+        {scopes.length > 1 ? (
+          <div className={styles.line}>
+            <span id={`${id}-for`} className={fleet.settingLabel}>
+              {t("notifications.notifyAbout")}
+            </span>
+            {scopes.length <= 3 ? (
+              <SegmentedControl
+                labelledBy={`${id}-for`}
+                options={scopes.map((s) => ({ value: s.value, label: s.label }))}
+                value={wanted ?? ""}
+                onChange={setChosen}
               />
-              <Button onClick={() => setSecret(newSecret())}>{t("notifications.generate")}</Button>
-            </span>,
-            t("notifications.signingNote"),
-          )}
-        </>
-      )}
-      {scopes.length > 1
-        ? field(
-            t("notifications.notifyAbout"),
-            <select
-              className={fieldClass}
-              value={wanted}
-              onChange={(e) => setChosen(e.target.value)}
-            >
-              {scopes.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>,
-            scope?.note,
-          )
-        : scope?.value !== "everything" && (
-            <p className={styles.fieldNote}>{scope?.note}</p>
-          )}
-      <Switch checked={followUpOnly} onChange={setFollowUpOnly} label={t("notifications.followUpOnlyLabel")} />
-      <div className={styles.formFoot}>
-        <Button type="submit" variant="k" disabled={busy || !scope}>
-          {busy ? t("notifications.saving") : t("notifications.saveAndTest")}
-        </Button>
-        <Button onClick={onCancel} disabled={busy}>
-          {t("notifications.cancel")}
-        </Button>
-        {error && (
-          <p className={styles.formError} role="alert">
-            {error}
+            ) : (
+              <select
+                className={cx(fieldClass, styles.scope)}
+                value={wanted}
+                onChange={(e) => setChosen(e.target.value)}
+                aria-labelledby={`${id}-for`}
+                aria-describedby={`${id}-scope`}
+              >
+                {scopes.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        ) : null}
+        {scope && (scopes.length > 1 || scope.value !== "everything") && (
+          <p id={`${id}-scope`} className={styles.small}>
+            {scope.note}
           </p>
         )}
+        <div className={styles.line}>
+          <div className={fleet.settingText}>
+            <span id={`${id}-follow`} className={fleet.settingLabel}>
+              {t("notifications.followUpOnlyLabel")}
+            </span>
+            <p id={`${id}-follow-note`} className={fleet.settingNote}>
+              {t("notifications.followUpOnlyNote")}
+            </p>
+          </div>
+          <Switch
+            checked={followUpOnly}
+            onChange={setFollowUpOnly}
+            aria-labelledby={`${id}-follow`}
+            aria-describedby={`${id}-follow-note`}
+          />
+        </div>
       </div>
-    </form>
+      <FormActions>
+        <Button type="submit" variant="k" disabled={busy || !scope} className={styles.primary}>
+          {busy ? t("notifications.saving") : t("notifications.saveAndTest")}
+        </Button>
+        <Button variant="ghost" onClick={onCancel} disabled={busy}>
+          {t("notifications.cancel")}
+        </Button>
+      </FormActions>
+      {error && (
+        <p className={fleet.error} role="alert">
+          {error}
+        </p>
+      )}
+    </FormCard>
   );
 }

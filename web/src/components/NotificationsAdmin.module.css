@@ -1,0 +1,149 @@
+/* Settings › Notifications (mockup: Notifications, FormEmail, FormChat, FormWebhookNotif). */
+
+.page {
+  max-width: 860px;
+}
+
+/* A channel: its dot, where it sends and how it went, then its buttons. */
+.channel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  min-height: 56px;
+  padding: 14px 20px;
+}
+
+.channelText {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.channelTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.channelLine {
+  font-size: 13px;
+}
+
+.failure {
+  overflow-wrap: anywhere;
+}
+
+.channelActions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The grey lines of a form, as the foundation's `Field` hint. */
+.hint,
+.small,
+.help {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.small {
+  font-size: 12px;
+}
+
+.help {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--sunken, var(--bg));
+  color: var(--text-2, var(--text));
+}
+
+.port {
+  margin-top: -8px;
+}
+
+.service {
+  align-self: flex-start;
+}
+
+/* The webhook URL, then its note and "Where to find it?" on one line. */
+.withNote {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.noteLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* A field whose control has a button beside it (signing secret and Generate). */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2, var(--text));
+}
+
+.optional {
+  font-weight: 400;
+  color: var(--faint, var(--muted));
+}
+
+.inline {
+  display: flex;
+  gap: 8px;
+}
+
+.inline > input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Who hears of what: below a rule, a line per setting. */
+.audience {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+
+.scope {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.primary {
+  flex: 1;
+}

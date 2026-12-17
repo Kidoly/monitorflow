@@ -98,6 +98,9 @@ const page = (user = globalAdmin) =>
     </As>,
   );
 
+/** The "Add a channel" tile whose name starts with `name` ("Email", "Slack"). */
+const tile = (name: string) => screen.findByRole("radio", { name: new RegExp(`^${name}`) });
+
 
 describe("NotificationsPage", () => {
   beforeEach(() => vi.unstubAllGlobals());
@@ -116,19 +119,37 @@ describe("NotificationsPage", () => {
     });
     page();
     expect(
-      await screen.findByText("No one is notified yet"),
-    ).toBeInTheDocument();
-    // "This page" read as the Notifications page; the add buttons below say the rest.
-    expect(screen.getByText("Incidents only show in MonitorFlow.")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Add email" }),
+      await screen.findByRole("heading", { name: "Nobody is notified yet" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Add webhook" }),
+      screen.getByText("Incidents only show in MonitorFlow. Add at least one channel."),
     ).toBeInTheDocument();
-    for (const name of ["Add Slack", "Add Teams", "Add Discord"]) {
-      expect(screen.getByRole("button", { name })).toBeInTheDocument();
-    }
+    const tiles = within(screen.getByRole("radiogroup", { name: "Add a channel" }));
+    expect(tiles.getAllByRole("radio").map((r) => r.textContent)).toEqual([
+      "EmailSMTP",
+      "SlackWebhook",
+      "TeamsWebhook",
+      "DiscordWebhook",
+      "WebhookJSON",
+    ]);
+  });
+
+  it("opens a form in place, and goes back to the list without saving", async () => {
+    stubFetch({
+      [`GET ${CHANNELS}`]: { status: 200, body: { channels: [] } },
+      "GET /api/customers": customers,
+    });
+    const user = userEvent.setup();
+    page();
+    await user.click(await tile("Email"));
+    expect(screen.getByRole("heading", { name: "Email" })).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Add a channel" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Notifications/ }));
+    expect(await tile("Webhook")).toBeInTheDocument();
+    await user.click(await tile("Webhook"));
+    expect(screen.getByRole("heading", { name: "Webhook" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("heading", { name: "Nobody is notified yet" })).toBeInTheDocument();
   });
 
   it("speaks French when that is the language", async () => {
@@ -140,9 +161,9 @@ describe("NotificationsPage", () => {
     page();
     expect(await screen.findByText("Webhook vers hooks.slack.com")).toBeInTheDocument();
     expect(screen.getByText("Rien d’envoyé pour l’instant")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ajouter e-mail" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /^E-mail/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Ajouter un canal" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Envoyer un test" })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Envoie à" })).toBeInTheDocument();
     const email = hook({
       kind: "email",
       settings: { to: ["a@example.com"], host: "smtp.example.com", port: 587, username: "", from: "" },
@@ -193,18 +214,20 @@ describe("NotificationsPage", () => {
       });
       const user = userEvent.setup();
       page();
-      await user.click(
-        await screen.findByRole("button", { name: `Add ${label}` }),
-      );
+      await user.click(await tile(label));
+      expect(screen.getByRole("heading", { name: "Slack, Teams, Discord" })).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: label })).toBeChecked();
       const input = screen.getByLabelText(/^Webhook URL/);
       expect(input).toBeRequired();
       // The URL is the channel's secret: masked, and never filled with a saved sign-in.
       expect(input).toHaveAttribute("type", "password");
       expect(input).toHaveAttribute("autocomplete", "new-password");
-      expect(input).toHaveAccessibleName(expect.stringContaining(help));
+      expect(input).toHaveAccessibleDescription("Stored on the server, never shown again.");
+      await user.click(screen.getByRole("button", { name: "Where to find it?" }));
+      expect(input).toHaveAccessibleDescription(expect.stringContaining(help));
       await user.type(input, url);
       await user.click(
-        screen.getByRole("button", { name: "Save and send test" }),
+        screen.getByRole("button", { name: "Save and test" }),
       );
 
       expect(await screen.findByText("Test sent")).toBeInTheDocument();
@@ -241,20 +264,43 @@ describe("NotificationsPage", () => {
     });
     const user = userEvent.setup();
     page();
-    await user.click(await screen.findByRole("button", { name: "Add Teams" }));
+    await user.click(await tile("Teams"));
     await user.type(
       screen.getByLabelText(/^Webhook URL/),
       "https://a.webhook.office.com/x",
     );
     await user.click(
-      screen.getByRole("button", { name: "Save and send test" }),
+      screen.getByRole("button", { name: "Save and test" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "old Teams connector URL",
     );
     expect(
-      screen.getByRole("heading", { name: "Add Teams" }),
+      screen.getByRole("heading", { name: "Slack, Teams, Discord" }),
     ).toBeInTheDocument();
+  });
+
+  it("switches a new chat channel to another service in its form", async () => {
+    const saved = chat({ id: "n7", kind: "teams" } as Partial<NotificationChannel>);
+    const fetchMock = stubFetch({
+      [`GET ${CHANNELS}`]: { status: 200, body: { channels: [] } },
+      "GET /api/customers": customers,
+      [`POST ${CHANNELS}`]: { status: 201, body: saved },
+      [`POST ${CHANNELS}/n7/test`]: { status: 200, body: { ok: true, error: null } },
+    });
+    const user = userEvent.setup();
+    page();
+    await user.click(await tile("Slack"));
+    await user.click(screen.getByRole("radio", { name: "Teams" }));
+    expect(screen.getByLabelText(/^Webhook URL/)).toHaveAttribute(
+      "placeholder",
+      "https://….api.powerplatform.com/…",
+    );
+    await user.type(screen.getByLabelText(/^Webhook URL/), "https://a.api.powerplatform.com/w");
+    await user.click(screen.getByRole("button", { name: "Save and test" }));
+    await waitFor(() =>
+      expect(sentBody(fetchMock, `POST ${CHANNELS}`)).toMatchObject({ kind: "teams" }),
+    );
   });
 
   it("keeps a chat channel's URL unless a new one is pasted, and never shows it", async () => {
@@ -283,7 +329,7 @@ describe("NotificationsPage", () => {
     await user.clear(name);
     await user.type(name, "#alerts");
     await user.click(
-      screen.getByRole("button", { name: "Save and send test" }),
+      screen.getByRole("button", { name: "Save and test" }),
     );
     await screen.findByText("Test sent");
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
@@ -329,13 +375,18 @@ describe("NotificationsPage", () => {
     });
     const user = userEvent.setup();
     page();
-    await user.click(await screen.findByRole("button", { name: "Add email" }));
-    await user.type(screen.getByLabelText("Send to"), "a@example.com");
-    await user.type(screen.getByLabelText("Mail server"), "smtp.example.com");
+    await user.click(await tile("Email"));
+    await user.type(screen.getByLabelText("Recipients"), "a@example.com");
+    await user.type(screen.getByLabelText("SMTP server"), "smtp.example.com");
+    expect(screen.getByLabelText("Port")).toHaveAccessibleDescription(
+      "587 or 465 for TLS, 25 for a local relay",
+    );
+    // The credentials wait under their fold.
+    await user.click(screen.getByText("Credentials and sender"));
     await user.type(screen.getByLabelText("Username"), "ops@example.com");
     await user.type(screen.getByLabelText(/^Password/), "hunter2");
     await user.click(
-      screen.getByRole("button", { name: "Save and send test" }),
+      screen.getByRole("button", { name: "Save and test" }),
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -356,7 +407,7 @@ describe("NotificationsPage", () => {
       follow_up_only: false,
     });
     expect(
-      within(screen.getByRole("table")).getByText(/Email to a@example.com/),
+      screen.getByRole("listitem", { name: /Email to a@example.com/ }),
     ).toBeInTheDocument();
   });
 
@@ -393,11 +444,12 @@ describe("NotificationsPage", () => {
     });
     const user = userEvent.setup();
     page();
-    await user.click(await screen.findByRole("button", { name: "Add ntfy" }));
+    await user.click(await tile("ntfy"));
+    expect(screen.getByRole("heading", { name: "ntfy" })).toBeInTheDocument();
     expect(screen.getByLabelText("Server")).toHaveValue("https://ntfy.sh");
     await user.type(screen.getByLabelText("Topic"), "ops");
     await user.type(screen.getByLabelText(/^Access token/), "tk_1");
-    await user.click(screen.getByRole("button", { name: "Save and send test" }));
+    await user.click(screen.getByRole("button", { name: "Save and test" }));
     await waitFor(() =>
       expect(sentBody(fetchMock, `POST ${CHANNELS}`)).toEqual({
         kind: "plugin",
@@ -439,7 +491,7 @@ describe("NotificationsPage", () => {
       await screen.findByText("Could not connect to n8n.lan"),
     ).toBeInTheDocument();
     expect(screen.getByText("Nothing sent yet")).toBeInTheDocument();
-    const row = screen.getByText("Webhook to hooks.slack.com").closest("tr")!;
+    const row = screen.getByRole("listitem", { name: "Webhook to hooks.slack.com" });
     await user.click(within(row).getByRole("button", { name: "Send test" }));
     expect(await within(row).findByText("Test sent")).toBeInTheDocument();
   });
@@ -473,7 +525,7 @@ describe("NotificationsPage", () => {
       "Saved; leave empty to keep it",
     );
     await user.click(
-      screen.getByRole("button", { name: "Save and send test" }),
+      screen.getByRole("button", { name: "Save and test" }),
     );
     await screen.findByText("Test sent");
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
@@ -510,11 +562,10 @@ describe("Notify about", () => {
     });
     const user = userEvent.setup();
     page(single(globalAdmin));
-    await user.click(
-      await screen.findByRole("button", { name: "Add webhook" }),
-    );
+    await user.click(await tile("Webhook"));
     await screen.findByLabelText(/^URL/);
-    expect(screen.queryByLabelText(/Notify about/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "For" })).not.toBeInTheDocument();
   });
 
   it("offers sites, not customers, with one customer", async () => {
@@ -533,16 +584,16 @@ describe("Notify about", () => {
     });
     const user = userEvent.setup();
     page(single(globalAdmin));
-    await user.click(
-      await screen.findByRole("button", { name: "Add webhook" }),
-    );
-    const scope = await screen.findByRole("combobox", { name: /Notify about/ });
-    await within(scope).findByRole("option", { name: "paris" });
+    await user.click(await tile("Webhook"));
+    // Three choices or fewer read as one control.
+    const scope = await screen.findByRole("radiogroup", { name: "For" });
+    await within(scope).findByRole("radio", { name: "paris" });
     expect(
       within(scope)
-        .getAllByRole("option")
+        .getAllByRole("radio")
         .map((o) => o.textContent),
     ).toEqual(["Everything", "paris", "lyon"]);
+    expect(within(scope).getByRole("radio", { name: "Everything" })).toBeChecked();
   });
 
   it("says what each choice means and saves a site", async () => {
@@ -568,11 +619,9 @@ describe("Notify about", () => {
     });
     const user = userEvent.setup();
     page();
-    await user.click(
-      await screen.findByRole("button", { name: "Add webhook" }),
-    );
+    await user.click(await tile("Webhook"));
     await user.type(screen.getByLabelText(/^URL/), "https://hooks.example/x");
-    const scope = await screen.findByRole("combobox", { name: /Notify about/ });
+    const scope = await screen.findByRole("combobox", { name: "For" });
     await within(scope).findByRole("option", { name: "globex / berlin" });
     expect(
       within(scope)
@@ -598,7 +647,7 @@ describe("Notify about", () => {
     await user.selectOptions(scope, "acme / lyon");
     expect(screen.getByText("Alerts from lyon only.")).toBeInTheDocument();
     await user.click(
-      screen.getByRole("button", { name: "Save and send test" }),
+      screen.getByRole("button", { name: "Save and test" }),
     );
     await screen.findByText("Test sent");
     expect(sentBody(fetchMock, `POST ${CHANNELS}`)).toMatchObject({
@@ -606,7 +655,7 @@ describe("Notify about", () => {
       site_id: "site-2",
     });
     expect(
-      within(screen.getByRole("table")).getByText("acme / lyon"),
+      within(screen.getByRole("listitem", { name: "Webhook to hooks.slack.com" })).getByText("acme / lyon"),
     ).toBeInTheDocument();
   });
 
@@ -633,18 +682,16 @@ describe("Notify about", () => {
     });
     const user = userEvent.setup();
     page();
-    await user.click(
-      await screen.findByRole("button", { name: "Add Discord" }),
-    );
+    await user.click(await tile("Discord"));
     await user.type(
       screen.getByLabelText(/^Webhook URL/),
       "https://discord.com/api/webhooks/1/x",
     );
-    const scope = await screen.findByRole("combobox", { name: /Notify about/ });
+    const scope = await screen.findByRole("combobox", { name: "For" });
     await within(scope).findByRole("option", { name: "acme / lyon" });
     await user.selectOptions(scope, "acme / lyon");
     await user.click(
-      screen.getByRole("button", { name: "Save and send test" }),
+      screen.getByRole("button", { name: "Save and test" }),
     );
     await screen.findByText("Test sent");
     expect(sentBody(fetchMock, `POST ${CHANNELS}`)).toEqual({
@@ -671,19 +718,18 @@ describe("Notify about", () => {
     });
     const user = userEvent.setup();
     page(customerAdmin);
-    await user.click(
-      await screen.findByRole("button", { name: "Add webhook" }),
-    );
+    await user.click(await tile("Webhook"));
     await user.type(screen.getByLabelText(/^URL/), "https://hooks.example/x");
-    const scope = await screen.findByRole("combobox", { name: /Notify about/ });
-    await within(scope).findByRole("option", { name: "acme / paris" });
+    const scope = await screen.findByRole("radiogroup", { name: "For" });
+    await within(scope).findByRole("radio", { name: "acme / paris" });
     expect(
       within(scope)
-        .getAllByRole("option")
+        .getAllByRole("radio")
         .map((o) => o.textContent),
     ).toEqual(["All of acme", "acme / paris", "acme / lyon"]);
+    expect(within(scope).getByRole("radio", { name: "All of acme" })).toBeChecked();
     await user.click(
-      screen.getByRole("button", { name: "Save and send test" }),
+      screen.getByRole("button", { name: "Save and test" }),
     );
     await waitFor(() =>
       expect(sentBody(fetchMock, `POST ${CHANNELS}`)).toMatchObject({
@@ -707,13 +753,12 @@ describe("Notify about", () => {
     });
     const user = userEvent.setup();
     page(siteAdmin);
-    await user.click(
-      await screen.findByRole("button", { name: "Add webhook" }),
-    );
+    await user.click(await tile("Webhook"));
     expect(
       await screen.findByText("Alerts from paris only."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "For" })).not.toBeInTheDocument();
   });
 
   it("does not let a customer administrator save before knowing where", async () => {
@@ -724,11 +769,9 @@ describe("Notify about", () => {
     });
     const user = userEvent.setup();
     page(customerAdmin);
-    await user.click(
-      await screen.findByRole("button", { name: "Add webhook" }),
-    );
+    await user.click(await tile("Webhook"));
     expect(
-      screen.getByRole("button", { name: "Save and send test" }),
+      screen.getByRole("button", { name: "Save and test" }),
     ).toBeDisabled();
   });
 
@@ -748,10 +791,10 @@ describe("Notify about", () => {
     page();
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     expect(
-      await screen.findByRole("combobox", { name: /Notify about/ }),
+      await screen.findByRole("combobox", { name: "For" }),
     ).toHaveDisplayValue("All of globex");
     await user.click(
-      screen.getByRole("button", { name: "Save and send test" }),
+      screen.getByRole("button", { name: "Save and test" }),
     );
     await screen.findByText("Test sent");
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
@@ -772,12 +815,13 @@ describe("Notify about", () => {
     });
     const user = userEvent.setup();
     page();
-    expect(await screen.findByText(/only for follow-ups/)).toBeInTheDocument();
+    expect(await screen.findByText("Only for follow-ups")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    const box = screen.getByRole("switch", { name: /Only for follow-ups/ });
+    const box = screen.getByRole("switch", { name: "Only for follow-ups" });
     expect(box).toBeChecked();
+    expect(box).toHaveAccessibleDescription(/nobody acknowledged/);
     await user.click(box);
-    await user.click(screen.getByRole("button", { name: "Save and send test" }));
+    await user.click(screen.getByRole("button", { name: "Save and test" }));
     await screen.findByText("Test sent");
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
     expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ follow_up_only: false });
