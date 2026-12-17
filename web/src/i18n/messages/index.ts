@@ -36,6 +36,7 @@ import * as plugins from "./plugins";
 import * as psa from "./psa";
 import * as relays from "./relays";
 import * as remediation from "./remediation";
+import * as files from "./files";
 import * as remote from "./remote";
 import * as reports from "./reports";
 import * as rollback from "./rollback";
@@ -93,6 +94,7 @@ export const en = {
   psa: psa.en,
   relays: relays.en,
   remediation: remediation.en,
+  files: files.en,
   remote: remote.en,
   reports: reports.en,
   rollback: rollback.en,
@@ -149,6 +151,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   psa: psa.fr,
   relays: relays.fr,
   remediation: remediation.fr,
+  files: files.fr,
   remote: remote.fr,
   reports: reports.fr,
   rollback: rollback.fr,

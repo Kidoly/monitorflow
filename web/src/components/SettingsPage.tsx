@@ -482,6 +482,9 @@ function RemoteAccessSection() {
   );
 }
 
+/** Bytes in a MiB, the unit of the largest file transfer on screen. */
+const MIB = 1024 * 1024;
+
 function RemoteAccessForm({ settings, onSaved }: { settings: RemoteAccessSettings; onSaved: () => void }) {
   const [role, setRole] = useState(settings.min_role);
   const [record, setRecord] = useState(settings.record);
@@ -489,14 +492,19 @@ function RemoteAccessForm({ settings, onSaved }: { settings: RemoteAccessSetting
   const [files, setFiles] = useState(settings.desktop_files);
   const [idle, setIdle] = useState(String(settings.idle_timeout_minutes));
   const [days, setDays] = useState(String(settings.retention_days));
+  // In MiB on screen; bytes in the API (ADR-0198). Older servers send none.
+  const [maxMib, setMaxMib] = useState(String(Math.round((settings.files_max_bytes ?? 1 << 30) / MIB)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const idleValue = Number(idle);
   const daysValue = Number(days);
+  const maxValue = Number(maxMib);
+  const maxValid = Number.isInteger(maxValue) && maxValue >= 1 && maxValue <= 16384;
   const valid =
     Number.isInteger(idleValue) && idleValue >= 1 && idleValue <= 1440 &&
-    Number.isInteger(daysValue) && daysValue >= 1 && daysValue <= 3650;
+    Number.isInteger(daysValue) && daysValue >= 1 && daysValue <= 3650 &&
+    maxValid;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -511,6 +519,7 @@ function RemoteAccessForm({ settings, onSaved }: { settings: RemoteAccessSetting
         retention_days: daysValue,
         desktop_clipboard: clipboard,
         desktop_files: files,
+        files_max_bytes: maxValue * MIB,
       });
       onSaved();
       setSaved(true);
@@ -560,7 +569,22 @@ function RemoteAccessForm({ settings, onSaved }: { settings: RemoteAccessSetting
             onChange={(e) => setDays(e.target.value)}
           />
         </label>
+        <label className={styles.field}>
+          <span>{t("files.settings.max")}</span>
+          <input
+            className={fieldClass}
+            type="number"
+            min={1}
+            max={16384}
+            value={maxMib}
+            aria-describedby="files-max-note"
+            onChange={(e) => setMaxMib(e.target.value)}
+          />
+        </label>
       </div>
+      <p id="files-max-note" className={styles.fieldNote}>
+        {t("files.settings.maxNote")}
+      </p>
       <Switch
         checked={record}
         onChange={setRecord}
@@ -579,7 +603,9 @@ function RemoteAccessForm({ settings, onSaved }: { settings: RemoteAccessSetting
         label={t("remote.settings.files")}
         note={t("remote.settings.filesNote")}
       />
-      {!valid && <p className={styles.formError}>{t("remote.settings.invalid")}</p>}
+      {!valid && (
+        <p className={styles.formError}>{maxValid ? t("remote.settings.invalid") : t("files.settings.maxInvalid")}</p>
+      )}
       <SaveLine busy={busy} disabled={!valid} saved={saved} />
       {error && (
         <p className={styles.formError} role="alert">

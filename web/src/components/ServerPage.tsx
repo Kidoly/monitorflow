@@ -24,6 +24,7 @@ import { acceptance, aiCommands, aiSwitch, commandSummary, unsupportedReason } f
 import { isActive } from "@/lib/commands";
 import { formatOs } from "@/lib/format";
 import { administersCustomer, administersSite, modifiesSite, multiCustomer, multiSite, useMe } from "@/lib/me";
+import { hasFilesTab } from "@/lib/files";
 import { hasDesktopTab } from "@/lib/remote";
 import { serverHref, siteHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
@@ -59,6 +60,7 @@ import { RollbackBadge, RollbackFact, useRollback } from "./ServerRollback";
 import { ServerLogsTab } from "./ServerLogsTab";
 import { type SensorRules, ServerSensorsTab } from "./ServerSensorsTab";
 import { ServerDesktopTab } from "./ServerDesktopTab";
+import { ServerFilesTab } from "./ServerFilesTab";
 import { ServerTerminalTab } from "./ServerTerminalTab";
 import { ServerUpdatesTab } from "./ServerUpdatesTab";
 import styles from "./ServerPage.module.css";
@@ -69,7 +71,7 @@ export const COMMANDS_PAGE = 50;
 /** The API's largest page, which caps what a refresh reloads. */
 const MAX_LIMIT = 500;
 
-const TABS = ["sensors", "dependencies", "flows", "logs", "updates", "commands", "terminal", "desktop", "inventory"] as const;
+const TABS = ["sensors", "dependencies", "flows", "logs", "updates", "commands", "terminal", "files", "desktop", "inventory"] as const;
 type ServerTab = (typeof TABS)[number];
 
 /** The server page for the `id` query parameter. */
@@ -204,11 +206,13 @@ export function ServerPage({ id }: { id: string | null }) {
   const terminal = !device && !!server.remote_terminal && (server.remote_terminal.can_open || server.remote_terminal.can_review);
   // Remote desktops: Windows servers only, the same people.
   const desktop = hasDesktopTab(server);
+  // Files (ADR-0198): only where the agent accepts them and the role may use them.
+  const files = !device && hasFilesTab(server);
   const shown: ServerTab = device
     ? tab === "dependencies" || tab === "flows"
       ? tab
       : "sensors"
-    : tab === "flows" || (tab === "terminal" && !terminal) || (tab === "desktop" && !desktop)
+    : tab === "flows" || (tab === "terminal" && !terminal) || (tab === "desktop" && !desktop) || (tab === "files" && !files)
       ? "sensors"
       : tab;
   const active = "commands" in commands ? commands.commands.filter(isActive).length : 0;
@@ -282,6 +286,7 @@ export function ServerPage({ id }: { id: string | null }) {
                   extra: active > 0 ? t("server.tab.running", { count: active }) : undefined,
                 },
                 ...(terminal ? [{ id: "terminal" as const, label: t("remote.tab") }] : []),
+                ...(files ? [{ id: "files" as const, label: t("files.tab") }] : []),
                 ...(desktop ? [{ id: "desktop" as const, label: t("remote.desktop.tab") }] : []),
                 { id: "inventory" as const, label: t("inventory.tab") },
               ]),
@@ -322,6 +327,7 @@ export function ServerPage({ id }: { id: string | null }) {
           />
         )}
         {shown === "terminal" && <ServerTerminalTab server={server} />}
+        {shown === "files" && <ServerFilesTab server={server} />}
         {shown === "desktop" && <ServerDesktopTab server={server} />}
       </TabPanel>
     </Page>
