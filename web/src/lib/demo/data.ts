@@ -353,6 +353,7 @@ const progress = (servers: CampaignServer[]) => ({
   succeeded: servers.filter((s) => s.status === "succeeded").length,
   failed: servers.filter((s) => ["failed", "expired", "skipped"].includes(s.status)).length,
   cancelled: servers.filter((s) => s.status === "cancelled").length,
+  expired: servers.filter((s) => s.status === "expired").length,
 });
 
 const WAVE_STATUS: CampaignServerStatus[][] = [
@@ -470,9 +471,9 @@ export const CAMPAIGNS: CampaignDetail[] = [
 ];
 
 export function campaignRow(detail: CampaignDetail): Campaign {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { waves: _waves, ...row } = detail;
-  return row;
+  const { waves, ...row } = detail;
+  const first = waves.map((w) => w.started_at).filter((at) => at !== null).sort()[0] ?? null;
+  return { ...row, first_batch_at: first };
 }
 
 // Commands, packages and logs of one server -------------------------------------

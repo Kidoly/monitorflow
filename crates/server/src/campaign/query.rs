@@ -39,6 +39,8 @@ pub struct WaveCounts {
     pub succeeded: i64,
     pub failed: i64,
     pub cancelled: i64,
+    /// Of `failed`, those whose command expired before it started.
+    pub expired: i64,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -188,13 +190,30 @@ const COUNTS: &str = "SELECT t.campaign_id, t.wave, count(*) AS total,
                       OR (c.state = 'succeeded' AND r.failed)
                       OR (c.kind = 'major_upgrade' AND c.state = 'succeeded'
                           AND t.error IS NOT NULL AND t.upgraded_at IS NULL)) AS failed,
-     count(*) FILTER (WHERE c.state = 'cancelled') AS cancelled";
+     count(*) FILTER (WHERE c.state = 'cancelled') AS cancelled,
+     count(*) FILTER (WHERE c.state = 'expired') AS expired";
 
 const COUNTS_JOINS: &str = "LEFT JOIN commands c ON c.id = t.command_id
      CROSS JOIN LATERAL (
          SELECT COALESCE(bool_or(state IN ('failed', 'expired', 'cancelled')), false) AS failed
          FROM commands WHERE id = t.restore_command_id
      ) r";
+
+/// When the first batch of each of `campaigns`' current run was queued;
+/// campaigns that queued none are left out.
+pub async fn first_batches(
+    pool: &PgPool,
+    campaigns: &[Uuid],
+) -> Result<Vec<(Uuid, Timestamp)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT campaign_id, min(started_at) FROM campaign_waves
+         WHERE campaign_id = ANY($1) AND started_at IS NOT NULL
+         GROUP BY campaign_id",
+    )
+    .bind(campaigns)
+    .fetch_all(pool)
+    .await
+}
 
 pub async fn waves(pool: &PgPool, campaign: Uuid) -> Result<Vec<WaveRow>, sqlx::Error> {
     sqlx::query_as(

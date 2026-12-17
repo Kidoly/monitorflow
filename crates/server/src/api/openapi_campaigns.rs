@@ -129,11 +129,12 @@ fn campaign_in(state: &str) -> serde_json::Value {
         "previous_runs": 0,
         "progress": {
             "total": 2, "pending": 1 + count("pending"), "in_progress": count("running"),
-            "succeeded": count("succeeded"), "failed": 0, "cancelled": 0
+            "succeeded": count("succeeded"), "failed": 0, "cancelled": 0, "expired": 0
         },
         "created_by": "9a1b2c3d-4e5f-4a6b-8c7d-6e5f4a3b2c1d",
         "created_at": "2026-11-06T10:30:00Z",
         "started_at": started,
+        "first_batch_at": if queued { started } else { None },
         "finished_at": finished,
         "waves": [{
             "index": 0,
@@ -142,7 +143,7 @@ fn campaign_in(state: &str) -> serde_json::Value {
             "finished_at": finished,
             "progress": {
                 "total": 1, "pending": count("pending"), "in_progress": count("running"),
-                "succeeded": count("succeeded"), "failed": 0, "cancelled": 0
+                "succeeded": count("succeeded"), "failed": 0, "cancelled": 0, "expired": 0
             },
             "servers": [server(
                 "1e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b",
@@ -157,7 +158,7 @@ fn campaign_in(state: &str) -> serde_json::Value {
             "finished_at": null,
             "progress": {
                 "total": 1, "pending": 1, "in_progress": 0, "succeeded": 0, "failed": 0,
-                "cancelled": 0
+                "cancelled": 0, "expired": 0
             },
             "servers": [second]
         }]

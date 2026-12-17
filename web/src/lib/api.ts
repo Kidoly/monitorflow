@@ -3489,6 +3489,8 @@ export interface CampaignProgress {
   succeeded: number;
   failed: number;
   cancelled: number;
+  /** Of `failed`, the servers whose command expired before it started: nothing was installed. Absent from older servers. */
+  expired?: number;
 }
 
 /** One campaign of `GET /api/campaigns`. */
@@ -3526,7 +3528,10 @@ export interface Campaign {
   recurring?: boolean;
   created_by: string | null;
   created_at: string;
+  /** When its start was asked; the first batch may wait for a window. */
   started_at: string | null;
+  /** When the first batch of its current or last run was queued; absent from older servers. */
+  first_batch_at?: string | null;
   finished_at: string | null;
 }
 

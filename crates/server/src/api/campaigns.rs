@@ -119,7 +119,10 @@ pub struct CreateRequest {
 }
 
 /// Servers by status; `failed` includes expired commands and skipped
-/// servers, `in_progress` queued, sent and running commands.
+/// servers, `in_progress` queued, sent and running commands. `expired`
+/// says how many of `failed` never started their command: it did not
+/// reach them before it expired, at the latest at the end of the window,
+/// so nothing was installed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[schema(as = CampaignProgress)]
 pub struct Progress {
@@ -130,6 +133,8 @@ pub struct Progress {
     pub succeeded: i64,
     pub failed: i64,
     pub cancelled: i64,
+    /// Of `failed`, the servers whose command expired before it started.
+    pub expired: i64,
 }
 
 impl Progress {
@@ -140,6 +145,7 @@ impl Progress {
         self.succeeded += c.succeeded;
         self.failed += c.failed;
         self.cancelled += c.cancelled;
+        self.expired += c.expired;
     }
 }
 
@@ -191,7 +197,11 @@ pub struct CampaignView {
     /// The user who made it; `null` once that user is deleted.
     pub created_by: Option<Uuid>,
     pub created_at: Timestamp,
+    /// When its start was asked; the first batch may wait for a window.
     pub started_at: Option<Timestamp>,
+    /// When the first batch of its current or last run was queued; `null`
+    /// before any was.
+    pub first_batch_at: Option<Timestamp>,
     pub finished_at: Option<Timestamp>,
 }
 
@@ -329,6 +339,10 @@ async fn views(state: &ApiState, rows: Vec<Listed>) -> Result<Vec<CampaignView>,
         .await?
         .into_iter()
         .collect();
+    let first: HashMap<Uuid, Timestamp> = query::first_batches(&state.pool, &ids)
+        .await?
+        .into_iter()
+        .collect();
     let mut counts: HashMap<Uuid, (Progress, usize)> = HashMap::new();
     for wave in query::counts(&state.pool, &ids).await? {
         let entry = counts.entry(wave.campaign_id).or_default();
@@ -372,6 +386,7 @@ async fn views(state: &ApiState, rows: Vec<Listed>) -> Result<Vec<CampaignView>,
                     created_by: c.created_by,
                     created_at: c.created_at,
                     started_at: c.started_at,
+                    first_batch_at: first.get(&c.id).copied(),
                     finished_at: c.finished_at,
                 }
             },
@@ -974,14 +989,19 @@ mod tests {
     fn progress_adds_waves() {
         let mut p = Progress::default();
         let wave = WaveCounts {
-            total: 3,
+            total: 4,
             pending: 1,
             in_progress: 1,
             succeeded: 1,
+            failed: 1,
+            expired: 1,
             ..WaveCounts::default()
         };
         p.add(&wave);
         p.add(&wave);
-        assert_eq!((p.total, p.pending, p.succeeded, p.failed), (6, 2, 2, 0));
+        assert_eq!(
+            (p.total, p.pending, p.succeeded, p.failed, p.expired),
+            (8, 2, 2, 2, 2)
+        );
     }
 }

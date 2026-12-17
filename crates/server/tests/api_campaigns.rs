@@ -127,7 +127,7 @@ db_tests! {
             keys(&created),
             [
                 "agent_version", "command_ttl_s", "created_at", "created_by", "current_wave", "customer_id",
-                "customer_name", "error", "failure_threshold", "finished_at", "id", "major_upgrade", "name", "previous_runs",
+                "customer_name", "error", "failure_threshold", "finished_at", "first_batch_at", "id", "major_upgrade", "name", "previous_runs",
                 "progress", "recurring", "server_ids", "site_id", "software", "sources", "spec", "started_at", "state",
                 "wave_count", "wave_specs", "waves", "windows"
             ]
@@ -146,8 +146,9 @@ db_tests! {
         assert_eq!(created["current_wave"], Value::Null);
         assert_eq!(
             created["progress"],
-            json!({"total": 2, "pending": 2, "in_progress": 0, "succeeded": 0, "failed": 0, "cancelled": 0})
+            json!({"total": 2, "pending": 2, "in_progress": 0, "succeeded": 0, "failed": 0, "cancelled": 0, "expired": 0})
         );
+        assert_eq!(created["first_batch_at"], Value::Null);
         let wave = &created["waves"][0];
         assert_eq!(keys(wave), ["finished_at", "index", "progress", "servers", "started_at", "state"]);
         assert_eq!((wave["index"].clone(), wave["state"].clone()), (json!(0), json!("pending")));
@@ -181,6 +182,9 @@ db_tests! {
         assert!(detail["waves"][0]["servers"][0]["command_id"].is_string());
         assert_eq!(detail["progress"]["in_progress"], 1);
         assert_eq!(detail["progress"]["pending"], 1);
+        // The start was asked before the first batch was queued.
+        assert_eq!(detail["first_batch_at"], detail["waves"][0]["started_at"]);
+        assert!(detail["first_batch_at"].as_str() >= detail["started_at"].as_str());
 
         let (status, list) = h.send("GET", "/api/campaigns?state=running", &admin, None).await;
         assert_eq!(status, StatusCode::OK);
@@ -190,6 +194,20 @@ db_tests! {
         assert_eq!(list["next_cursor"], Value::Null);
         let (_, list) = h.send("GET", "/api/campaigns?state=draft", &admin, None).await;
         assert_eq!(list["campaigns"], json!([]));
+
+        // A command that expired before it started counts as failed, and as expired.
+        sqlx::query("UPDATE commands SET state = 'expired', finished_at = now() WHERE campaign_id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (_, detail) = h.send("GET", &format!("/api/campaigns/{id}"), &admin, None).await;
+        assert_eq!((detail["progress"]["failed"].as_i64(), detail["progress"]["expired"].as_i64()), (Some(1), Some(1)));
+        assert_eq!(detail["waves"][0]["progress"]["expired"], 1);
+        assert_eq!(detail["waves"][0]["servers"][0]["status"], "expired");
+        let (_, list) = h.send("GET", "/api/campaigns", &admin, None).await;
+        assert_eq!(list["campaigns"][0]["progress"]["expired"], 1);
+        assert_eq!(list["campaigns"][0]["first_batch_at"], detail["first_batch_at"]);
     }
 
     #[sqlx::test]

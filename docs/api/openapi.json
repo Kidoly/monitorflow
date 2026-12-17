@@ -2723,11 +2723,13 @@
                         "value": 0
                       },
                       "finished_at": null,
+                      "first_batch_at": "2026-11-08T22:00:04Z",
                       "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                       "name": "November updates",
                       "previous_runs": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 1,
@@ -2918,11 +2920,13 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
@@ -2957,6 +2961,7 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -2987,6 +2992,7 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -3161,11 +3167,13 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 1,
                     "pending": 1,
@@ -3200,6 +3208,7 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 0,
@@ -3230,6 +3239,7 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -3425,11 +3435,13 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
@@ -3464,6 +3476,7 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -3494,6 +3507,7 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -3803,11 +3817,13 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 1,
                     "pending": 1,
@@ -3842,6 +3858,7 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 0,
@@ -3872,6 +3889,7 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -4070,11 +4088,13 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
                   "previous_runs": 1,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
@@ -4109,6 +4129,7 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -4139,6 +4160,7 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -4324,11 +4346,13 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 1,
                     "pending": 1,
@@ -4363,6 +4387,7 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 0,
@@ -4393,6 +4418,7 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -4561,6 +4587,7 @@
                       "number": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -4612,6 +4639,7 @@
                           "index": 0,
                           "progress": {
                             "cancelled": 0,
+                            "expired": 0,
                             "failed": 0,
                             "in_progress": 0,
                             "pending": 0,
@@ -4642,6 +4670,7 @@
                           "index": 1,
                           "progress": {
                             "cancelled": 0,
+                            "expired": 0,
                             "failed": 0,
                             "in_progress": 0,
                             "pending": 1,
@@ -4798,11 +4827,13 @@
                     "value": 0
                   },
                   "finished_at": null,
+                  "first_batch_at": null,
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
@@ -4837,6 +4868,7 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -4867,6 +4899,7 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -5052,11 +5085,13 @@
                     "value": 0
                   },
                   "finished_at": "2026-11-08T22:20:31Z",
+                  "first_batch_at": "2026-11-08T22:00:04Z",
                   "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
                   "name": "November updates",
                   "previous_runs": 0,
                   "progress": {
                     "cancelled": 0,
+                    "expired": 0,
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 1,
@@ -5091,6 +5126,7 @@
                       "index": 0,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 0,
@@ -5121,6 +5157,7 @@
                       "index": 1,
                       "progress": {
                         "cancelled": 0,
+                        "expired": 0,
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
@@ -60645,6 +60682,14 @@
             ],
             "format": "date-time"
           },
+          "first_batch_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the first batch of its current or last run was queued; `null`\nbefore any was."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -60725,7 +60770,8 @@
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When its start was asked; the first batch may wait for a window."
           },
           "state": {
             "$ref": "#/components/schemas/CampaignState"
@@ -60877,19 +60923,25 @@
       },
       "CampaignProgress": {
         "type": "object",
-        "description": "Servers by status; `failed` includes expired commands and skipped\nservers, `in_progress` queued, sent and running commands.",
+        "description": "Servers by status; `failed` includes expired commands and skipped\nservers, `in_progress` queued, sent and running commands. `expired`\nsays how many of `failed` never started their command: it did not\nreach them before it expired, at the latest at the end of the window,\nso nothing was installed.",
         "required": [
           "total",
           "pending",
           "in_progress",
           "succeeded",
           "failed",
-          "cancelled"
+          "cancelled",
+          "expired"
         ],
         "properties": {
           "cancelled": {
             "type": "integer",
             "format": "int64"
+          },
+          "expired": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of `failed`, the servers whose command expired before it started."
           },
           "failed": {
             "type": "integer",

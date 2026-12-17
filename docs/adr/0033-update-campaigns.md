@@ -117,3 +117,10 @@ CampaignDetail is a Campaign plus:
 - Window evaluation lives in a SQL function: changing its rules needs a new migration replacing the function.
 - Pinning a repository snapshot (architecture §7) needs the agent's source configuration per campaign (ADR-0032); a later change can add a `configure_sources` step before each server's update. Done in ADR-0038: optional `sources` per campaign, configured before each server's update and restored after it.
 - No CLI yet; campaigns are managed through the API.
+
+## Amendment: what a campaign says of its run (2026-12-17)
+
+Two fields are added, so the campaign list can say what happened without reading every campaign's servers:
+
+- `progress.expired`, in every `progress` (a campaign's, a batch's, a past run's): of `failed`, the servers whose command expired before it started. The command did not reach them before it expired, at the latest at the end of the window, so nothing was installed; they are usually servers offline for the whole window. `failed` still counts them.
+- `first_batch_at` on a campaign: when the first batch of its current or last run was queued, `null` before. `started_at` stays the time the start was asked, which may be well before a window opens.

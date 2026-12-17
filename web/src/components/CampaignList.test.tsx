@@ -80,8 +80,9 @@ describe("CampaignListPage", () => {
       current_wave: 0,
       wave_count: 1,
       site_id: "site-1",
-      progress: { total: 16, pending: 0, in_progress: 0, succeeded: 14, failed: 2, cancelled: 0 },
-      finished_at: "2026-11-17T04:00:00Z",
+      progress: { total: 16, pending: 0, in_progress: 0, succeeded: 14, failed: 2, cancelled: 0, expired: 2 },
+      first_batch_at: new Date(2026, 10, 17, 4, 0).toISOString(),
+      finished_at: new Date(2026, 10, 17, 5, 0).toISOString(),
     });
     const stopped = campaign({
       id: "c-5",
@@ -96,7 +97,8 @@ describe("CampaignListPage", () => {
       </As>,
     );
     const banner = await screen.findByRole("region", { name: "1 campaign to look at" });
-    expect(banner).toHaveTextContent("November updates: 2 servers to run again");
+    // Every server left did not get the command: the banner says so.
+    expect(banner).toHaveTextContent("November updates: 2 servers did not get the update");
     expect(within(banner).getByRole("link", { name: "View and run again" })).toHaveAttribute(
       "href",
       expect.stringContaining("id=c-4"),
@@ -106,8 +108,8 @@ describe("CampaignListPage", () => {
     // Completed with servers left: finished, not succeeded.
     expect(cards[0]).toHaveTextContent("Finished2 servers to run again");
     expect(cards[0]).toHaveTextContent("site paris-dc1 (16 servers)");
-    expect(cards[0]).toHaveTextContent("14 / 16 up to date2 to run again");
-    expect(cards[0]).toHaveTextContent("Last run");
+    expect(cards[0]).toHaveTextContent("14 / 16 up to date2 not received");
+    expect(cards[0]).toHaveTextContent("Last run17 Nov 04:00–05:00");
 
     // A campaign stopped on purpose is not one to look at.
     await user.click(screen.getByRole("button", { name: "To look at 1" }));
