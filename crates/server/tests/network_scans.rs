@@ -402,4 +402,54 @@ db_tests! {
         let (status, _) = send(&pool, "GET", &format!("/api/sites/{lyon}/networks"), &viewer, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
+
+    #[sqlx::test]
+    async fn a_preview_counts_tries_and_time_without_saving(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let paris = site(&pool, "paris").await;
+        let lyon = site(&pool, "lyon").await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(paris)).await;
+        let viewer = login(&pool, "viewer", Role::Viewer, GrantScope::Site(paris)).await;
+        let (status, device) = send(&pool, "POST", "/api/devices", &operator, Some(json!({
+            "site_id": paris, "name": "Switch", "address": "192.0.2.1", "template": "switch",
+            "snmp": {"version": "v2c", "community": "s1te-community"}}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{device}");
+        let preview = |body: Value| {
+            let pool = pool.clone();
+            let viewer = viewer.clone();
+            async move { send(&pool, "POST", "/api/network-scans/preview", &viewer, Some(body)).await }
+        };
+
+        // A /24 with the default ports and the site's one set of credentials.
+        let (status, body) = preview(json!({"site_id": paris, "targets": ["192.0.2.0/24"]})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["addresses"], 254);
+        assert_eq!(body["ports"].as_array().unwrap().len(), 11);
+        assert_eq!(body["snmp_sets"], 1);
+        assert_eq!(body["tries_per_address"], 13);
+        assert_eq!(body["tries"], 3302);
+        assert_eq!(body["rate"], 50);
+        assert_eq!(body["seconds"], 83);
+        assert_eq!(body["problem"], Value::Null);
+
+        // The scan's own credentials come on top.
+        let (_, body) = preview(json!({"site_id": paris, "targets": ["192.0.2.0/28"], "ports": [22], "snmp": true})).await;
+        assert_eq!((body["snmp_sets"].clone(), body["tries_per_address"].clone()), (json!(2), json!(4)));
+
+        // Too many addresses: counted all the same, with the reason.
+        let (status, body) = preview(json!({"site_id": paris, "targets": ["10.0.0.0/8"]})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["addresses"], 16_777_214);
+        assert_eq!(body["seconds"], Value::Null);
+        assert!(body["problem"].as_str().unwrap().contains("at most 1024"), "{body}");
+        let (_, body) = preview(json!({"site_id": paris, "targets": ["printer.lan"], "ports": [0]})).await;
+        assert_eq!(body["addresses"], 0);
+        assert!(body["problem"].as_str().unwrap().contains("never names"), "{body}");
+
+        // Another site is not found, and nothing was saved.
+        let (status, _) = preview(json!({"site_id": lyon, "targets": ["192.0.2.0/24"]})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let scans: i64 = sqlx::query_scalar("SELECT count(*) FROM network_scans").fetch_one(&pool).await.unwrap();
+        assert_eq!(scans, 0);
+    }
 }

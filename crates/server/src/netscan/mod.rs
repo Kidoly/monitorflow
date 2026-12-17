@@ -45,6 +45,30 @@ pub const MAX_SETS: usize = discover::MAX_SNMP;
 /// Longest a test of one chunk may take.
 const TEST_TIMEOUT: Duration = Duration::from_secs(25);
 
+/// Tries a scan makes on each address: one echo, one connection per port
+/// and, on an address that does not answer SNMP, one request per set of
+/// credentials.
+pub const fn tries_per_address(ports: usize, sets: usize) -> usize {
+    1 + ports + sets
+}
+
+/// About how long a run of `addresses` takes with `ports` and `sets` of
+/// SNMP credentials, as the probe paces it: chunk after chunk, each as
+/// long as its tries at [`discover::DEFAULT_RATE`] a second or, when
+/// longer, the SNMP waits of a silent address, one set after the other,
+/// then the wait for the last answers.
+pub fn estimate(addresses: usize, ports: usize, sets: usize) -> Duration {
+    let rate = f64::from(discover::DEFAULT_RATE);
+    let snmp = discover::SNMP_WAIT.as_secs_f64() * sets as f64;
+    let chunk = |n: usize| {
+        let paced = (n * tries_per_address(ports, sets)) as f64 / rate;
+        paced.max(snmp) + discover::WAIT.as_secs_f64()
+    };
+    let (full, rest) = (addresses / CHUNK, addresses % CHUNK);
+    let seconds = full as f64 * chunk(CHUNK) + if rest > 0 { chunk(rest) } else { 0.0 };
+    Duration::from_secs_f64(seconds)
+}
+
 /// Why a run failed, as stored: a code the web interface words, or the
 /// probe's own message.
 pub mod failure {
@@ -600,6 +624,21 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn estimates_follow_the_pace_and_the_snmp_waits() {
+        // A /24 with the default ports and one set: about a minute and a half.
+        assert_eq!(tries_per_address(11, 1), 13);
+        assert_eq!(estimate(254, 11, 1).as_secs(), 82);
+        // Without SNMP, the pace alone.
+        assert_eq!(
+            estimate(16, 11, 0),
+            Duration::from_secs_f64(16.0 * 12.0 / 50.0 + 1.0)
+        );
+        // Four sets: a silent address waits 16 s per chunk.
+        assert_eq!(estimate(32, 0, 4).as_secs(), 34);
+        assert_eq!(estimate(0, 11, 1), Duration::ZERO);
+    }
 
     #[test]
     fn chunks_carry_their_credentials() {

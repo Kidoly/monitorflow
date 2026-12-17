@@ -21,7 +21,12 @@ const scan = {
   snmp: null, created_at: "2026-11-18T10:00:00Z", updated_at: "2026-11-18T10:00:00Z", last_run: null,
 };
 const sent = (fetchMock: ReturnType<typeof stubFetch>, method: string) =>
-  JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === method)?.[1]?.body));
+  JSON.parse(
+    String(
+      fetchMock.mock.calls.find(([url, init]) => init?.method === method && !String(url).endsWith("/preview"))?.[1]
+        ?.body,
+    ),
+  );
 const scanNow = () => screen.getByRole("button", { name: "Scan now" }) as HTMLButtonElement;
 
 describe("NetworkScanForm", () => {
@@ -188,7 +193,9 @@ describe("NetworkScanForm", () => {
     expect(await screen.findByText(/^1 of 2 scans were created, the others were not\./)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Create the 2 scans" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/discovery/"));
-    const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => JSON.parse(String(init?.body)));
+    const posts = fetchMock.mock.calls
+      .filter(([url, init]) => init?.method === "POST" && !String(url).endsWith("/preview"))
+      .map(([, init]) => JSON.parse(String(init?.body)));
     expect(posts.map((p) => [p.name, p.targets])).toEqual([
       ["Campus (1 of 2)", ["10.1.0.0/22"]],
       ["Campus (2 of 2)", ["10.1.4.0/22"]],
@@ -224,5 +231,34 @@ describe("NetworkScanForm", () => {
     expect(screen.queryByRole("button", { name: "10.0.0.0/22" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "10.1.8.0/22" }));
     expect(addresses.value).toBe("10.1.8.0/22");
+  });
+
+  it("says about how long the scan takes, as the server works it out", async () => {
+    const fetchMock = stubFetch({
+      "GET /api/sites": { status: 200, body: { sites: [site] } },
+      "GET /api/sites/site-1/probes": { status: 200, body: probes },
+      "GET /api/network-scans": { status: 200, body: { scans: [] } },
+      "POST /api/network-scans/preview": {
+        status: 200,
+        body: {
+          addresses: 254, max_addresses: 1024, ports: [22, 23, 80, 135, 139, 443, 445, 3389, 5985, 8080, 8443],
+          snmp_sets: 1, tries_per_address: 13, tries: 3302, rate: 50, seconds: 83, problem: null,
+        },
+      },
+    });
+    render(
+      <As user={operator}>
+        <NewNetworkScanPage />
+      </As>,
+    );
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText(/^Addresses/), "192.0.2.0/24");
+    expect(await screen.findByText("254 × 13 = 3,302 tries, about 2 min")).toBeTruthy();
+    const asked = fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/preview"));
+    // Asked once typing paused, not at every key.
+    expect(asked.length).toBe(1);
+    expect(JSON.parse(String(asked[0]![1]?.body))).toEqual({
+      site_id: "site-1", targets: ["192.0.2.0/24"], ports: [22, 23, 80, 135, 139, 443, 445, 3389, 5985, 8080, 8443], snmp: false,
+    });
   });
 });

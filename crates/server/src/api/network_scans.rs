@@ -187,6 +187,57 @@ pub struct ScanList {
     pub scans: Vec<ScanView>,
 }
 
+/// Body of `POST /api/network-scans/preview`: what a scan would cover.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = NetworkScanPreviewRequest)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewRequest {
+    /// The site whose addresses it would scan.
+    pub site_id: Uuid,
+    /// As for a scan: addresses, blocks and ranges.
+    pub targets: Vec<String>,
+    /// As for a scan; absent: the default ports.
+    #[serde(default)]
+    pub ports: Option<Vec<u16>>,
+    /// Whether the scan has SNMP credentials of its own, tried before
+    /// those of the site's devices.
+    #[serde(default)]
+    pub snmp: bool,
+}
+
+/// Largest count in a preview: every JSON reader keeps it exact.
+const MAX_EXACT: u128 = (1 << 53) - 1;
+
+/// What a scan of these addresses would do, and about how long it takes.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = NetworkScanPreview)]
+pub struct Preview {
+    /// Addresses `targets` stand for, overlaps counted once, past
+    /// `max_addresses` too; at most 2^53 - 1, and 0 when an entry does not
+    /// read.
+    pub addresses: u64,
+    /// Most addresses one scan tries: 1,024.
+    pub max_addresses: usize,
+    /// The ports it would try; empty when `ports` is refused.
+    pub ports: Vec<u16>,
+    /// Sets of SNMP credentials it would try: its own, then each distinct
+    /// set of the site's devices, at most 4.
+    pub snmp_sets: usize,
+    /// Tries on an address: one ping, one connection per port and, when
+    /// it does not answer SNMP, one request per set.
+    pub tries_per_address: usize,
+    /// `addresses` times `tries_per_address`: the most it sends.
+    pub tries: u64,
+    /// Most tries a second.
+    pub rate: u32,
+    /// About how long one run takes, in seconds; `null` when `problem`
+    /// says why the scan would be refused.
+    pub seconds: Option<u64>,
+    /// Why creating the scan would be refused, in the words of
+    /// `POST /api/network-scans`; `null` when it would be taken.
+    pub problem: Option<String>,
+}
+
 /// Body of `GET /api/sites/{id}/networks`.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = SiteNetworkList)]
@@ -862,6 +913,48 @@ pub(super) async fn known(db: &mut PgConnection, site: Uuid) -> Result<Vec<Known
             macs,
         })
         .collect())
+}
+
+/// `POST /api/network-scans/preview`: how many addresses and tries a scan
+/// of these targets would make and about how long a run takes, without
+/// saving anything. Readers of the site may ask.
+pub async fn preview(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    request: Result<Json<PreviewRequest>, JsonRejection>,
+) -> Result<Json<Preview>, ApiError> {
+    let request = body(request)?;
+    let exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM sites WHERE id = $1")
+        .bind(request.site_id)
+        .fetch_optional(&state.pool)
+        .await?;
+    let site = authorize(&user, exists, false)?;
+    let addresses = targets::count(&request.targets).unwrap_or(0).min(MAX_EXACT);
+    let ports = targets::ports(request.ports.as_deref());
+    let problem = targets::expand(&request.targets)
+        .err()
+        .or_else(|| ports.as_ref().err().cloned());
+    let ports = ports.unwrap_or_default();
+    let mut conn = state.pool.acquire().await?;
+    let site_sets = netscan::credential_sets(&mut conn, site, None).await?.len();
+    let snmp_sets = (site_sets + usize::from(request.snmp)).min(netscan::MAX_SETS);
+    let per = netscan::tries_per_address(ports.len(), snmp_sets);
+    let seconds = problem.is_none().then(|| {
+        // `addresses` fits the limit when there is no problem.
+        let estimate = netscan::estimate(addresses as usize, ports.len(), snmp_sets);
+        estimate.as_secs_f64().ceil() as u64
+    });
+    Ok(Json(Preview {
+        addresses: addresses as u64,
+        max_addresses: targets::MAX_ADDRESSES,
+        tries: (addresses * per as u128).min(MAX_EXACT) as u64,
+        ports,
+        snmp_sets,
+        tries_per_address: per,
+        rate: monitorflow_probe::discover::DEFAULT_RATE,
+        seconds,
+        problem,
+    }))
 }
 
 /// `GET /api/sites/{id}/networks`: the private IPv4 networks the site's
