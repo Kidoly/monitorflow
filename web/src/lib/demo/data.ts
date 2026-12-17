@@ -589,23 +589,47 @@ export function logsOf(server: DemoServer): LogLine[] {
 
 // Mirrors --------------------------------------------------------------------
 
+/** A snapshot's default name: the UTC time it was made, like `20261023T090000Z`. */
+const snapshotName = (at: number) => new Date(at).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+
 const mirror = (n: number, name: string, family: "apt" | "dnf", upstream: string, distribution: string, components: string[]): Mirror => ({
   id: demoId(16, n), name, family, upstream_url: upstream, distribution, components, architectures: family === "apt" ? ["amd64"] : ["x86_64"],
-  sync_interval_s: 6 * 3600, auto_snapshot: true, mode: "on_demand", created_at: ago(120 * DAY), deleting_at: null, delete_error: null,
-  current_snapshot: `${name}-${new Date(START - 3 * 3600_000).toISOString().slice(0, 10).replaceAll("-", "")}`,
+  sync_interval_s: 24 * 3600, auto_snapshot: true, mode: "on_demand", created_at: ago(120 * DAY), deleting_at: null, delete_error: null,
+  current_snapshot: snapshotName(START - (3 + (n % 3) * 2) * 3600_000),
   last_run: {
     id: demoId(17, n), kind: "sync", trigger: "schedule", requested_by: null, state: "succeeded", snapshot_id: demoId(18, n),
-    error: null, started_at: ago(3 * HOUR + n), finished_at: ago(3 * HOUR - 4 + n),
+    error: null, started_at: ago((3 + (n % 3) * 2) * HOUR + 4), finished_at: ago((3 + (n % 3) * 2) * HOUR),
   },
 });
 
+const DEBIAN = ["main", "non-free-firmware"];
+const UBUNTU = ["main", "universe"];
+
+/** Three distributions of the catalog, named as it names their repositories. */
 export const MIRRORS: Mirror[] = [
-  mirror(1, "debian-bookworm", "apt", "https://deb.example.com/debian", "bookworm", ["main", "contrib"]),
-  mirror(2, "debian-bookworm-security", "apt", "https://security.example.com/debian-security", "bookworm-security", ["main"]),
-  mirror(3, "ubuntu-noble", "apt", "https://ubuntu.example.com/ubuntu", "noble", ["main", "universe"]),
-  mirror(4, "rocky-9-baseos", "dnf", "https://rocky.example.com/9/BaseOS/x86_64/os", "", []),
-  mirror(5, "rocky-9-appstream", "dnf", "https://rocky.example.com/9/AppStream/x86_64/os", "", []),
+  mirror(1, "debian-12", "apt", "https://deb.example.com/debian", "bookworm", DEBIAN),
+  mirror(2, "debian-12-updates", "apt", "https://deb.example.com/debian", "bookworm-updates", DEBIAN),
+  mirror(3, "debian-12-security", "apt", "https://deb.example.com/debian-security", "bookworm-security", DEBIAN),
+  mirror(4, "ubuntu-24.04", "apt", "https://ubuntu.example.com/ubuntu", "noble", UBUNTU),
+  mirror(5, "ubuntu-24.04-updates", "apt", "https://ubuntu.example.com/ubuntu", "noble-updates", UBUNTU),
+  mirror(6, "ubuntu-24.04-security", "apt", "https://ubuntu.example.com/ubuntu", "noble-security", UBUNTU),
+  mirror(7, "rocky-9-baseos", "dnf", "https://rocky.example.com/9/BaseOS/x86_64/os", "", []),
+  mirror(8, "rocky-9-appstream", "dnf", "https://rocky.example.com/9/AppStream/x86_64/os", "", []),
 ];
+
+/** The catalog's distributions, those above added. */
+export const MIRROR_CATALOG = [
+  ["debian-13", "Debian 13 (trixie)", "apt", 150, 5],
+  ["debian-12", "Debian 12 (bookworm)", "apt", 125, 5],
+  ["ubuntu-24.04", "Ubuntu 24.04 LTS (noble)", "apt", 280, 6],
+  ["ubuntu-22.04", "Ubuntu 22.04 LTS (jammy)", "apt", 390, 6],
+  ["rocky-9", "Rocky Linux 9", "dnf", 60, 8],
+  ["almalinux-9", "AlmaLinux 9", "dnf", 60, 8],
+].map(([id, name, family, full, onDemand]) => ({
+  id: id as string, name: name as string, family: family as "apt" | "dnf",
+  size_bytes: (full as number) * 1024 ** 3, on_demand_size_bytes: (onDemand as number) * 1024 ** 3, index_bytes: 1024 ** 3,
+  added: MIRRORS.some((m) => m.name === id || m.name.startsWith(`${id}-`)), problem: null, on_demand_problem: null,
+}));
 
 export function mirrorDetail(m: Mirror): MirrorDetail {
   return {
@@ -613,7 +637,7 @@ export function mirrorDetail(m: Mirror): MirrorDetail {
     keep_snapshots: 5,
     snapshots: [0, 1, 2].map((d) => ({
       id: demoId(18, MIRRORS.indexOf(m) * 10 + d + 1), mirror_id: m.id,
-      name: `${m.name}-${new Date(START - (d * 24 + 3) * 3600_000).toISOString().slice(0, 10).replaceAll("-", "")}`,
+      name: d === 0 ? m.current_snapshot! : snapshotName(START - (d * 24 + 3) * 3600_000),
       state: "published", size_bytes: 1_400_000_000 - d * 20_000_000, error: null,
       created_at: ago(d * DAY + 3 * HOUR), published_at: ago(d * DAY + 3 * HOUR - 4), kept: d === 0 ? "current" : "newest",
     })),

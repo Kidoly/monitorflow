@@ -95,7 +95,7 @@ describe("AutoUpdatePage", () => {
       </As>,
     );
     expect(await screen.findByRole("heading", { name: "Mises à jour des agents et relais" })).toBeInTheDocument();
-    expect(screen.getByText(/Version cible\s:\s0\.3\.0 \(celle du serveur central\)/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Progression" })).toHaveTextContent(/Version cible\s:\s0\.3\.0 \(celle du serveur central\)/);
     expect(screen.getByText("Automatique : activé")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mettre en pause" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Par site" })).toHaveTextContent("En cours");
@@ -134,6 +134,28 @@ describe("AutoUpdatePage", () => {
     expect(summary).toHaveTextContent(/Last batch: .* · Next: in 3 min/);
   });
 
+  it("says how it works under the title on request, with the automatic state in one pill", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /api/auto-update": { status: 200, body: status() }, ...BEHIND });
+    render(
+      <As user={globalAdmin}>
+        <AutoUpdatePage />
+      </As>,
+    );
+    const state = await screen.findByRole("group", { name: "Automatic: on" });
+    expect(within(state).getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    const how = screen.getByRole("button", { name: "How it works" });
+    expect(how).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText(/never installs a release newer/)).not.toBeVisible();
+    await user.click(how);
+    expect(how).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/never installs a release newer/)).toBeVisible();
+    // The safety stop reads as one sentence around its field.
+    const safety = screen.getByRole("form", { name: "Safety stop" });
+    expect(within(safety).getByRole("spinbutton", { name: "Halt a rollout after this many failed updates" })).toHaveValue(2);
+    expect(safety).toHaveTextContent(/Halt a rollout after\s*failed updates\s*Save/);
+  });
+
   it("shows the rollout's progress per site", async () => {
     stubFetch({ "GET /api/auto-update": { status: 200, body: status() }, ...BEHIND });
     render(
@@ -154,7 +176,7 @@ describe("AutoUpdatePage", () => {
     expect(lyon).toHaveTextContent("OffSet for this siteNone");
     expect(within(lyon).getByRole("link", { name: "Add an agent" })).toHaveAttribute("href", expect.stringMatching(/^\/settings\/add-servers\/?$/));
     // The versions are told once for both kinds.
-    expect(screen.getAllByText(/Target version: 0.3.0/)).toHaveLength(1);
+    expect(screen.getAllByText(/Target version/)).toHaveLength(1);
     expect(screen.queryByText(/Relays update first/)).not.toBeInTheDocument();
   });
 
@@ -453,11 +475,11 @@ describe("the machines not up to date", () => {
     expect(rows[3]).toHaveTextContent(/OfflineFor 4\d min · updated once back/);
     expect(rows[4]).toHaveTextContent("Next batchAfter the updates in progress on its site");
     expect(rows[5]).toHaveTextContent("Updating");
-    expect(within(rows[0]!).getByRole("link", { name: "View machine" })).toHaveAttribute(
+    expect(within(rows[0]!).getByRole("link", { name: /^View machine/ })).toHaveAttribute(
       "href",
       expect.stringMatching(/^\/settings\/relays\/view\/?\?id=relay-1$/),
     );
-    expect(within(rows[1]!).getByRole("link", { name: "View machine" })).toHaveAttribute("href", expect.stringMatching(/\?id=srv-1$/));
+    expect(within(rows[1]!).getByRole("link", { name: /^View machine/ })).toHaveAttribute("href", expect.stringMatching(/\?id=srv-1$/));
     // Only the totals that hold some are read.
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/agent/peers?state=failed"))).toBe(false);
   });

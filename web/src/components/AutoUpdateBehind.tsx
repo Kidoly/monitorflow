@@ -126,10 +126,10 @@ export function BehindList({ status, now }: { status: AutoUpdateStatus; now: Dat
       header: t("autoUpdate.column.machine"),
       cell: (p) => (
         <>
-          <Link href={p.kind === "relay" ? relayHref(p.id) : serverHref(p.id)}>
-            <strong>{p.name}</strong>
+          <Link className={styles.machine} href={p.kind === "relay" ? relayHref(p.id) : serverHref(p.id)}>
+            {p.name}
           </Link>
-          {p.kind === "relay" && <span className={admin.dim}> · {t("autoUpdate.column.relay")}</span>}
+          {p.kind === "relay" && <span className={styles.dim}> · {t("autoUpdate.column.relay")}</span>}
         </>
       ),
     },
@@ -138,7 +138,7 @@ export function BehindList({ status, now }: { status: AutoUpdateStatus; now: Dat
       header: t("autoUpdate.column.site"),
       cell: (p) => (
         <>
-          {p.site_name} {multiCustomer && <span className={admin.dim}>· {p.customer_name}</span>}
+          {p.site_name} {multiCustomer && <span className={styles.dim}>· {p.customer_name}</span>}
         </>
       ),
     },
@@ -147,7 +147,7 @@ export function BehindList({ status, now }: { status: AutoUpdateStatus; now: Dat
       header: t("autoUpdate.column.version"),
       cell: (p) => (
         <>
-          <span className={admin.dim}>{p.version ?? t("autoUpdate.list.noVersion")}</span>
+          <span className={styles.dim}>{p.version ?? t("autoUpdate.list.noVersion")}</span>
           <span className={styles.arrow} aria-hidden="true">
             →
           </span>
@@ -185,26 +185,27 @@ export function BehindList({ status, now }: { status: AutoUpdateStatus; now: Dat
           rows={data.peers}
           rowKey={(p) => `${p.kind}:${p.id}`}
           rowActions={(p) => (
-            <ButtonLink size="small" href={p.kind === "relay" ? relayHref(p.id) : serverHref(p.id)}>
+            <ButtonLink className={styles.warnButton} href={p.kind === "relay" ? relayHref(p.id) : serverHref(p.id)}>
               {t("autoUpdate.behind.view")}
+              <span className="visually-hidden"> {p.name}</span>
             </ButtonLink>
           )}
         />
         {data.total > data.peers.length && (
-          <p className={admin.sectionNote}>{t("autoUpdate.list.more", { shown: data.peers.length, total: data.total })}</p>
+          <p className={styles.sectionNote}>{t("autoUpdate.list.more", { shown: data.peers.length, total: data.total })}</p>
         )}
       </>
     );
   }
   return (
-    <section className={`${admin.section} ${styles.behind}`} aria-label={title}>
-      <div className={`${admin.sectionHead} ${styles.behindHead}`}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <section className={`${styles.card} ${styles.behind}`} aria-label={title}>
+      <div className={styles.behindHead}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
         </svg>
-        <h2 className={admin.sectionTitle}>{title}</h2>
+        <h2 className={styles.cardTitle}>{title}</h2>
       </div>
-      {body}
+      <div className={styles.stack}>{body}</div>
     </section>
   );
 }
