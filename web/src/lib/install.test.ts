@@ -173,6 +173,15 @@ describe("install commands", () => {
     expect(WINDOWS_ALLOW_TERMINAL).toContain("Restart-Service MonitorFlowAgent");
   });
 
+  it("allows file transfers only when asked, beside terminals (ADR-0198)", () => {
+    const linux = text(linuxInstallCommand(target(), "github", ORIGIN, "", false, false, false, true, false, true));
+    expect(linux).toContain("sudo MF_REMOTE_TERMINAL=1 MF_REMOTE_FILES=1 MF_SERVER");
+    const windows = text(windowsInstallCommand(target(), "github", ORIGIN, "", false, false, false, false, false, true));
+    expect(windows).toContain(`ENROLLMENT_TOKEN=${SECRET} REMOTE_FILES=1`);
+    expect(text(linuxInstallCommand(target(), "github", ORIGIN, "", false, false, false, true))).not.toContain("REMOTE_FILES");
+    expect(text(windowsInstallCommand(target(), "github", ORIGIN))).not.toContain("REMOTE_FILES");
+  });
+
   it("allows a remote desktop only when asked, apart from terminals (ADR-0190)", () => {
     const desktop = text(windowsInstallCommand(target(), "github", ORIGIN, "", false, false, false, false, true));
     expect(desktop).toContain(`ENROLLMENT_TOKEN=${SECRET} REMOTE_DESKTOP=1`);

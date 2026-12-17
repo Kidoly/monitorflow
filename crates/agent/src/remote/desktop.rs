@@ -110,6 +110,7 @@ mod tests {
             cols: 0,
             rows: 0,
             request: Vec::new(),
+            max_transfer_bytes: 0,
         }
     }
 

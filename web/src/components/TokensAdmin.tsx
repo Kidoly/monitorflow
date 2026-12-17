@@ -677,6 +677,8 @@ function InstallCommands({ token, relay: initialRelay = "" }: { token: InstallTa
   const [remoteTerminal, setRemoteTerminal] = useState(false);
   // Unticked too (ADR-0190): a desktop gives a whole Windows session, its own consent.
   const [remoteDesktop, setRemoteDesktop] = useState(false);
+  // Unticked (ADR-0198): files are a consent of their own, beside terminals.
+  const [remoteFiles, setRemoteFiles] = useState(false);
   // Off by default (ADR-0188): software from the catalogue, with winget, apt or dnf.
   const [softwareFromWeb, setSoftwareFromWeb] = useState(false);
   const valid = relay.trim() === "" || isServerAddress(relay);
@@ -696,6 +698,7 @@ function InstallCommands({ token, relay: initialRelay = "" }: { token: InstallTa
         majorFromWeb,
         remoteTerminal,
         softwareFromWeb,
+        remoteFiles,
       ),
     },
     {
@@ -711,6 +714,7 @@ function InstallCommands({ token, relay: initialRelay = "" }: { token: InstallTa
         remoteTerminal,
         softwareFromWeb,
         remoteDesktop,
+        remoteFiles,
       ),
     },
   ];
@@ -764,6 +768,12 @@ function InstallCommands({ token, relay: initialRelay = "" }: { token: InstallTa
         onChange={setRemoteTerminal}
         label={t("install.agent.remoteTerminal")}
         note={t("install.agent.remoteTerminalNote")}
+      />
+      <Switch
+        checked={remoteFiles}
+        onChange={setRemoteFiles}
+        label={t("install.agent.remoteFiles")}
+        note={t("install.agent.remoteFilesNote")}
       />
       <Switch
         checked={remoteDesktop}

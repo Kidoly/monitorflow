@@ -245,12 +245,18 @@ describe("retentionDays", () => {
     expect(clipboard).toHaveAttribute("aria-checked", "true");
     await userEvent.click(clipboard);
     await userEvent.click(within(section).getByRole("switch", { name: /Copy files with desktops/ }));
+    // The Files tab's largest transfer (ADR-0198), in MiB on screen: 1 GiB when the server sends none.
+    const largest = within(section).getByRole("spinbutton", { name: "Largest file transfer, in MiB" });
+    expect(largest).toHaveValue(1024);
+    await userEvent.clear(largest);
+    await userEvent.type(largest, "512");
     await userEvent.click(within(section).getByRole("button", { name: "Save" }));
     expect(await within(section).findByText("Saved.")).toBeInTheDocument();
     expect(sentBody(fetchMock, "PUT /api/settings/remote-access")).toEqual({
       ...remote,
       desktop_clipboard: false,
       desktop_files: true,
+      files_max_bytes: 512 * 1024 * 1024,
     });
   });
 

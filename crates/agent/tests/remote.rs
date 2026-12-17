@@ -1,7 +1,8 @@
 //! Remote terminals and desktops end to end (ADR-0190): the server's hub
 //! and the agent's sessions over a real mTLS stream, with PostgreSQL, a
 //! real shell on a pseudo-terminal, and a fake RDP service behind the
-//! central server's RDCleanPath proxy.
+//! central server's RDCleanPath proxy. Files sessions too (ADR-0198), with
+//! the agent's own files worker.
 
 // The real server only builds on Unix (ADR-0047).
 #![cfg(unix)]
@@ -19,7 +20,7 @@ use monitorflow_agent::os::{HostInfo, OsFamily};
 use monitorflow_agent::remote::{self, Allowed, RemoteSessionHandler, Spawners};
 use monitorflow_agent::shutdown::{self, Trigger};
 use monitorflow_agent::stream::{Agent, StreamSettings};
-use monitorflow_common::command::{REMOTE_DESKTOP, REMOTE_SESSION};
+use monitorflow_common::command::{REMOTE_DESKTOP, REMOTE_FILES, REMOTE_SESSION};
 use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls;
 use monitorflow_server::commands::{CommandStore, Commands, DispatcherSettings as ServerDispatch};
@@ -45,6 +46,7 @@ struct Setup {
     _data: TempDir,
     pool: PgPool,
     hub: RemoteHub,
+    registry: grpc::Registry,
     server_id: Uuid,
     remote: remote::Remote,
     announced: Arc<Mutex<Vec<String>>>,
@@ -56,6 +58,7 @@ impl Setup {
         let allowed = Allowed {
             terminal: allowed,
             desktop: false,
+            files: false,
         };
         let unused = remote::desktop::connector("127.0.0.1:9".parse().unwrap());
         Self::start_with(pool, allowed, unused).await
@@ -80,6 +83,8 @@ impl Setup {
         let ca = pki.ca.clone();
         let hub_slot: Arc<Mutex<Option<RemoteHub>>> = Arc::default();
         let slot = hub_slot.clone();
+        let registry_slot: Arc<Mutex<Option<grpc::Registry>>> = Arc::default();
+        let registry_kept = registry_slot.clone();
         let upstream = pki
             .serve_service(|registry| {
                 let settings = ServerDispatch {
@@ -95,6 +100,7 @@ impl Setup {
                 let hub =
                     RemoteHub::new(pool.clone(), registry.clone(), ca, Some(commands.clone()));
                 *slot.lock().unwrap() = Some(hub.clone());
+                *registry_kept.lock().unwrap() = Some(registry.clone());
                 AgentStreamService::new(
                     registry,
                     Arc::new(DbRelayPolicy::new(pool.clone())),
@@ -109,6 +115,7 @@ impl Setup {
             })
             .await;
         let hub = hub_slot.lock().unwrap().clone().unwrap();
+        let registry = registry_slot.lock().unwrap().clone().unwrap();
         let data = TempDir::new().unwrap();
         let config = agent_config(data.path().into(), &upstream.url, "https://localhost:1");
         let (identity, issued) = pki.agent_identity_valid_for(&config, "web-01", None);
@@ -123,6 +130,7 @@ impl Setup {
             Spawners {
                 terminal: remote::platform_spawner(None),
                 desktop,
+                files: remote::files::worker_at(env!("CARGO_BIN_EXE_monitorflow-agent").into()),
             },
             Arc::new(move |m| said.lock().unwrap().push(m)),
         );
@@ -134,6 +142,10 @@ impl Setup {
         handlers.register(
             REMOTE_DESKTOP,
             Arc::new(RemoteSessionHandler::desktop(remote.clone())),
+        );
+        handlers.register(
+            REMOTE_FILES,
+            Arc::new(RemoteSessionHandler::files(remote.clone())),
         );
         let dispatcher = Dispatcher::new(
             "web-01",
@@ -166,6 +178,7 @@ impl Setup {
             _data: data,
             pool: pool.clone(),
             hub,
+            registry,
             server_id,
             remote,
             announced,
@@ -465,7 +478,7 @@ db_tests! {
         const BURST: usize = 4 * 1024 * 1024;
         let burst = rdp::burst(BURST);
         let service = rdp::start(burst.clone()).await;
-        let allowed = Allowed { terminal: false, desktop: true };
+        let allowed = Allowed { terminal: false, desktop: true, files: false };
         let s = Setup::start_with(&pool, allowed, remote::desktop::connector(service.address)).await;
         let id = s.session_of("desktop").await;
         // A terminal's hello cannot take a desktop's token.
@@ -548,7 +561,7 @@ db_tests! {
         answer.extend(sample::demand_active(64, 48));
         answer.extend(sample::bitmap(4, 8, 2, 2, [200, 100, 50]));
         let service = rdp::start(answer.clone()).await;
-        let allowed = Allowed { terminal: false, desktop: true };
+        let allowed = Allowed { terminal: false, desktop: true, files: false };
         let s = Setup::start_with(&pool, allowed, remote::desktop::connector(service.address)).await;
         let id = s.session_of("desktop").await;
         sqlx::query("UPDATE remote_sessions SET recorded = true WHERE id = $1")
@@ -590,7 +603,7 @@ db_tests! {
         let mut first = sample::connect_response(1);
         first.extend(sample::clipboard_offers_text());
         let second = sample::clipboard_text("hello");
-        let allowed = Allowed { terminal: false, desktop: true };
+        let allowed = Allowed { terminal: false, desktop: true, files: false };
         // A service per session, in turn.
         let mut services = Vec::new();
         for _ in 0..2 {
@@ -650,7 +663,7 @@ db_tests! {
     #[sqlx::test(migrations = "../server/migrations")]
     async fn a_recorded_desktop_refuses_a_screen_it_cannot_read(pool: PgPool) {
         let service = rdp::start(sample::connect_response(0)).await;
-        let allowed = Allowed { terminal: false, desktop: true };
+        let allowed = Allowed { terminal: false, desktop: true, files: false };
         let s = Setup::start_with(&pool, allowed, remote::desktop::connector(service.address)).await;
         let id = s.session_of("desktop").await;
         sqlx::query("UPDATE remote_sessions SET recorded = true WHERE id = $1")
@@ -677,7 +690,7 @@ db_tests! {
     async fn a_desktop_needs_the_hosts_consent_and_its_token(pool: PgPool) {
         // Terminals allowed, desktops not: the browser gets an RDCleanPath error.
         let service = rdp::start(Vec::new()).await;
-        let terminal_only = Allowed { terminal: true, desktop: false };
+        let terminal_only = Allowed { terminal: true, desktop: false, files: false };
         let s = Setup::start_with(&pool, terminal_only, remote::desktop::connector(service.address)).await;
         let id = s.session_of("desktop").await;
         let mut browser = s.desktop(id);
@@ -706,7 +719,7 @@ db_tests! {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let nowhere = closed.local_addr().unwrap();
         drop(closed);
-        let allowed = Allowed { terminal: false, desktop: true };
+        let allowed = Allowed { terminal: false, desktop: true, files: false };
         let s = Setup::start_with(&pool, allowed, remote::desktop::connector(nowhere)).await;
         let id = s.session_of("desktop").await;
         let mut browser = s.desktop(id);
@@ -731,6 +744,7 @@ async fn a_real_rdp_service_is_recorded_through_the_proxy(pool: PgPool) {
     let allowed = Allowed {
         terminal: false,
         desktop: true,
+        files: false,
     };
     let s = Setup::start_with(&pool, allowed, remote::desktop::connector(address)).await;
     let id = s.session_of("desktop").await;
@@ -849,5 +863,283 @@ async fn a_real_rdp_service_is_recorded_through_the_proxy(pool: PgPool) {
             .unwrap();
         std::fs::write(std::path::Path::new(&dir).join("first.png"), &whole.6).unwrap();
         std::fs::write(std::path::Path::new(&dir).join("last.png"), &last.6).unwrap();
+    }
+}
+
+mod files {
+    //! Files sessions through the hub's operations, as the API calls them.
+
+    use monitorflow_common::redact::Secret;
+    use monitorflow_common::remote_files::{code, System};
+    use monitorflow_server::api::auth::CSRF_HEADER;
+    use monitorflow_server::api::users::{self, GrantScope};
+    use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
+    use monitorflow_server::remote::files::{FilesError, Opener};
+
+    use super::*;
+
+    async fn opener(s: &Setup, max_bytes: u64) -> Opener {
+        let user_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO users (username, password_hash) VALUES ('alice', '$argon2id$x') RETURNING id",
+        )
+        .fetch_one(&s.pool)
+        .await
+        .unwrap();
+        Opener {
+            server_id: s.server_id,
+            peer_id: "web-01".into(),
+            hostname: "web-01".into(),
+            system: System::Linux,
+            user_id,
+            username: "alice".into(),
+            idle_timeout_seconds: 900,
+            max_bytes,
+        }
+    }
+
+    async fn files_setup(pool: &PgPool, files: bool) -> Setup {
+        let allowed = Allowed {
+            terminal: false,
+            desktop: false,
+            files,
+        };
+        let unused = remote::desktop::connector("127.0.0.1:9".parse().unwrap());
+        Setup::start_with(pool, allowed, unused).await
+    }
+
+    async fn audited(pool: &PgPool) -> Vec<(String, Value)> {
+        sqlx::query_as(
+            "SELECT action, details FROM audit_log
+             WHERE action LIKE 'remote_files.%' ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    db_tests! {
+        #[sqlx::test(migrations = "../server/migrations")]
+        async fn files_are_listed_moved_sent_and_fetched_sealed_and_audited(pool: PgPool) {
+            let s = files_setup(&pool, true).await;
+            let dir = TempDir::new().unwrap();
+            let root = dir.path().to_str().unwrap().to_owned();
+            let big: Vec<u8> = (0..700_000).map(|i| (i % 253) as u8).collect();
+            std::fs::write(dir.path().join("big.bin"), &big).unwrap();
+            let opener = opener(&s, 1 << 20).await;
+            let files = s.hub.files(opener.clone()).await.unwrap();
+            // The same person on the same server shares the session.
+            let again = s.hub.files(opener.clone()).await.unwrap();
+            assert_eq!(files.id(), again.id());
+
+            let roots = tokio::time::timeout(TIMEOUT, files.roots()).await.unwrap().unwrap();
+            assert_eq!(roots.system, "linux");
+            let listing = files.list(&root).await.unwrap();
+            assert_eq!(listing.entries[0].name, "big.bin");
+
+            // A download, read as the caller asks, a window at a time.
+            let big_path = format!("{root}/big.bin");
+            let mut download = files.download(&big_path).await.unwrap();
+            assert_eq!(download.start().size, big.len() as u64);
+            let mut received = Vec::new();
+            while let Some(chunk) = download.chunk().await.unwrap() {
+                received.extend(chunk);
+            }
+            assert_eq!(received, big);
+
+            // An upload lands whole, through the agent's temporary file.
+            let sent = format!("{root}/sub/sent.bin");
+            files.create_folder(&format!("{root}/sub")).await.unwrap();
+            let mut upload = files.upload(&sent, big.len() as u64, false).await.unwrap();
+            for part in big.chunks(100_000) {
+                upload.write(part).await.unwrap();
+            }
+            assert_eq!(upload.finish().await.unwrap().size, big.len() as u64);
+            assert_eq!(std::fs::read(&sent).unwrap(), big);
+
+            // Renaming, moving, a refused change, deleting.
+            let renamed = format!("{root}/sub/renamed.bin");
+            files.rename(&sent, &renamed, false).await.unwrap();
+            files.rename(&renamed, &format!("{root}/moved.bin"), false).await.unwrap();
+            let refused = files.rename(&format!("{root}/moved.bin"), &big_path, false).await;
+            assert!(matches!(&refused, Err(FilesError::Agent(e)) if e.code == code::EXISTS), "{refused:?}");
+            let deleted = files.delete(&format!("{root}/sub"), true).await.unwrap();
+            assert_eq!(deleted.entries, 1);
+
+            // Paths are checked here before they reach the agent.
+            assert!(matches!(files.list("relative").await, Err(FilesError::Invalid(_))));
+            assert!(matches!(files.list(&format!("{root}/../etc")).await, Err(FilesError::Invalid(_))));
+            // Past the largest transfer, refused before the agent hears of it.
+            assert!(matches!(files.upload(&sent, 2 << 20, false).await, Err(FilesError::TooLarge(_))));
+
+            let actions: Vec<String> = audited(&pool).await.into_iter().map(|(a, _)| a).collect();
+            assert_eq!(
+                actions,
+                [
+                    "remote_files.download",
+                    "remote_files.create_folder",
+                    "remote_files.upload",
+                    "remote_files.rename",
+                    "remote_files.move",
+                    // Refused, and audited with why.
+                    "remote_files.rename",
+                    "remote_files.delete",
+                ]
+            );
+            let details = audited(&pool).await;
+            assert_eq!(details[0].1["path"], json!(big_path));
+            assert_eq!(details[0].1["size"], json!(big.len()));
+            assert_eq!(details[0].1["kind"], json!("files"));
+            assert_eq!(details[5].1["outcome"], json!("exists"));
+            // Never what the files hold.
+            assert!(!details.iter().any(|(_, d)| d.to_string().contains("chunk")));
+
+            let row: (String, bool, Option<Timestamp>, i64, i64) = sqlx::query_as(
+                "SELECT kind, recorded, opened_at, bytes_in, bytes_out FROM remote_sessions WHERE id = $1",
+            )
+            .bind(files.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(row.0, "files");
+            assert!(!row.1 && row.2.is_some());
+            assert_eq!(s.remote.open_sessions(), 1);
+            let said = s.announced.lock().unwrap().clone();
+            assert!(said[0].contains("alice opened a file transfer session"), "{said:?}");
+        }
+
+        #[sqlx::test(migrations = "../server/migrations")]
+        async fn the_api_streams_files_both_ways_over_http(pool: PgPool) {
+            let s = files_setup(&pool, true).await;
+            // Its Hello writes what it reports; this agent's test stream
+            // reports nothing, so the API is told after it.
+            let deadline = tokio::time::Instant::now() + TIMEOUT;
+            while s.registry.live(monitorflow_common::tls::PeerRole::Agent, "web-01").is_none() {
+                assert!(tokio::time::Instant::now() < deadline, "the agent never connected");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            sqlx::query("UPDATE servers SET command_kinds = '{\"remote_files\": \"accepted\"}', kind = 'agent' WHERE id = $1")
+                .bind(s.server_id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("UPDATE remote_access_settings SET files_max_bytes = 2097152")
+                .execute(&pool)
+                .await
+                .unwrap();
+            users::create_user_with(&pool, "root", &Secret::new("correct horse battery"), Role::Administrator, GrantScope::Global, "test")
+                .await
+                .unwrap();
+            let state = ApiState::new(pool.clone(), s.registry.clone(), ApiSettings::default())
+                .with_remote(s.hub.clone());
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, api::router(state)).await });
+            let http = reqwest::Client::new();
+            let login = http
+                .post(format!("{base}/api/auth/login"))
+                .header(CSRF_HEADER, "1")
+                .json(&json!({"username": "root", "password": "correct horse battery"}))
+                .send()
+                .await
+                .unwrap();
+            assert!(login.status().is_success(), "{}", login.status());
+            let cookie = login.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+            let files = format!("{base}/api/servers/{}/files", s.server_id);
+
+            let dir = TempDir::new().unwrap();
+            let root = dir.path().to_str().unwrap().to_owned();
+            let big: Vec<u8> = (0..1_500_000).map(|i| (i % 241) as u8).collect();
+            // Sent as the page sends it: the raw body, with its length.
+            let sent = http
+                .put(format!("{files}/content"))
+                .query(&[("path", format!("{root}/big.bin"))])
+                .header("cookie", &cookie)
+                .header(CSRF_HEADER, "1")
+                .body(big.clone())
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(sent.status(), reqwest::StatusCode::CREATED, "{:?}", sent.text().await);
+            assert_eq!(std::fs::read(dir.path().join("big.bin")).unwrap(), big);
+            // Fetched back, streamed, with its name and size.
+            let fetched = http
+                .get(format!("{files}/content"))
+                .query(&[("path", format!("{root}/big.bin"))])
+                .header("cookie", &cookie)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(fetched.status(), reqwest::StatusCode::OK);
+            assert_eq!(fetched.headers()["content-length"], big.len().to_string().as_str());
+            assert!(fetched.headers()["content-disposition"].to_str().unwrap().contains("big.bin"));
+            assert_eq!(fetched.bytes().await.unwrap().to_vec(), big);
+            // The same name again without overwrite; then too large.
+            let again = http
+                .put(format!("{files}/content"))
+                .query(&[("path", format!("{root}/big.bin"))])
+                .header("cookie", &cookie)
+                .header(CSRF_HEADER, "1")
+                .body(vec![1u8; 10])
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(again.status(), reqwest::StatusCode::CONFLICT);
+            assert_eq!(again.json::<Value>().await.unwrap()["code"], "exists");
+            let too_large = http
+                .put(format!("{files}/content"))
+                .query(&[("path", format!("{root}/huge.bin"))])
+                .header("cookie", &cookie)
+                .header(CSRF_HEADER, "1")
+                .body(vec![0u8; 3 << 20])
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(too_large.status(), reqwest::StatusCode::PAYLOAD_TOO_LARGE);
+            assert!(!dir.path().join("huge.bin").exists());
+            // A listing, a folder, a move, a deletion.
+            let listing: Value = http.get(&files).query(&[("path", &root)]).header("cookie", &cookie)
+                .send().await.unwrap().json().await.unwrap();
+            assert_eq!(listing["entries"][0]["path"], json!(format!("{root}/big.bin")));
+            let created = http.post(format!("{files}/folders")).header("cookie", &cookie).header(CSRF_HEADER, "1")
+                .json(&json!({"path": format!("{root}/sub")})).send().await.unwrap();
+            assert_eq!(created.status(), reqwest::StatusCode::CREATED);
+            let moved = http.post(format!("{files}/move")).header("cookie", &cookie).header(CSRF_HEADER, "1")
+                .json(&json!({"from": format!("{root}/big.bin"), "to": format!("{root}/sub/big.bin")}))
+                .send().await.unwrap();
+            assert_eq!(moved.status(), reqwest::StatusCode::OK);
+            let not_empty = http.delete(&files).query(&[("path", format!("{root}/sub"))])
+                .header("cookie", &cookie).header(CSRF_HEADER, "1").send().await.unwrap();
+            assert_eq!(not_empty.json::<Value>().await.unwrap()["code"], "not_empty");
+            let deleted: Value = http.delete(&files).query(&[("path", format!("{root}/sub")), ("recursive", "true".into())])
+                .header("cookie", &cookie).header(CSRF_HEADER, "1").send().await.unwrap().json().await.unwrap();
+            assert_eq!(deleted["size"], json!(big.len()));
+            let actions: Vec<String> = audited(&pool).await.into_iter().map(|(a, _)| a).collect();
+            assert_eq!(
+                actions,
+                [
+                    "remote_files.upload",
+                    "remote_files.download",
+                    "remote_files.create_folder",
+                    "remote_files.move",
+                    "remote_files.delete",
+                    "remote_files.delete",
+                ]
+            );
+        }
+
+        #[sqlx::test(migrations = "../server/migrations")]
+        async fn a_host_that_did_not_allow_files_refuses_them(pool: PgPool) {
+            let s = files_setup(&pool, false).await;
+            let opener = opener(&s, 1 << 20).await;
+            let files = s.hub.files(opener).await.unwrap();
+            let refused = tokio::time::timeout(TIMEOUT, files.roots()).await.unwrap();
+            match refused {
+                Err(FilesError::Closed(reason)) => assert!(reason.contains("remote.files"), "{reason}"),
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(s.remote.open_sessions(), 0);
+            assert!(audited(&pool).await.is_empty());
+        }
     }
 }

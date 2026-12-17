@@ -99,6 +99,13 @@ enum Command {
     #[cfg(unix)]
     #[command(hide = true)]
     RemoteShell,
+    /// Start a files session's worker as `remote.terminal_user`, run as
+    /// root through sudo by the agent (ADR-0198): reads a signed
+    /// `remote_files` command on stdin, checks it, then becomes the worker
+    /// as that account, the session's requests following on stdin.
+    #[cfg(unix)]
+    #[command(hide = true)]
+    RemoteFiles,
     /// The worker of a files session (ADR-0198), started by the agent as
     /// its own user, or by `remote-files` as the chosen account: answers
     /// the session's requests on stdin, on stdout.
@@ -231,6 +238,14 @@ enum RemoteAccessWhat {
         #[arg(value_enum)]
         state: OnOff,
     },
+    /// `on` lets people of the roles the central server allows browse,
+    /// download, send, rename, move and delete files here, as the account
+    /// terminals run as; `off` refuses it. A consent of its own, off by
+    /// default (ADR-0198).
+    Files {
+        #[arg(value_enum)]
+        state: OnOff,
+    },
 }
 
 #[cfg(unix)]
@@ -338,7 +353,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(Command::RemoteFilesWorker { max_transfer_bytes }) = cli.command {
         return Ok(monitorflow_agent::remote::files::run(
             std::io::stdin().lock(),
-            std::io::stdout().lock(),
+            std::io::stdout(),
             max_transfer_bytes,
         )?);
     }
@@ -425,6 +440,19 @@ async fn console(cli: Cli) -> anyhow::Result<()> {
             std::process::exit(1);
         }
         #[cfg(unix)]
+        Some(Command::RemoteFiles) => {
+            let now = monitorflow_agent::self_update::unix_ms();
+            let path = cli.config.clone();
+            // Returns only when refused; the worker replaced it otherwise.
+            let refused = tokio::task::spawn_blocking(move || {
+                monitorflow_agent::remote::files::helper::run(&path, now)
+            })
+            .await?;
+            let Err(error) = refused;
+            eprintln!("monitorflow: file transfers refused: {error}");
+            std::process::exit(1);
+        }
+        #[cfg(unix)]
         Some(Command::PinCa) => {
             let config: AgentConfig = config::load(&cli.config)?;
             let place = monitorflow_agent::helper_trust::Place::agent(&config.tls_paths());
@@ -448,6 +476,11 @@ async fn console(cli: Cli) -> anyhow::Result<()> {
             what: RemoteAccessWhat::Terminal { state },
         }) => {
             return set_remote_terminal(&cli.config, state == OnOff::On).await;
+        }
+        Some(Command::RemoteAccess {
+            what: RemoteAccessWhat::Files { state },
+        }) => {
+            return set_remote_files(&cli.config, state == OnOff::On).await;
         }
         Some(Command::RemoteAccess {
             what: RemoteAccessWhat::TerminalUser { account },
@@ -751,6 +784,23 @@ async fn set_remote_terminal(path: &Path, on: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `remote-access files on|off`: sets `remote.files`.
+async fn set_remote_files(path: &Path, on: bool) -> anyhow::Result<()> {
+    use monitorflow_agent::remote_access::{self, Outcome};
+
+    let file = path.to_owned();
+    let (outcome, _) =
+        tokio::task::spawn_blocking(move || remote_access::set_files(&file, on)).await??;
+    let what = if on {
+        "file transfers are allowed"
+    } else {
+        "file transfers are refused"
+    };
+    let then = format!("restart the agent to apply it: {RESTART}");
+    report(path, what, outcome == Outcome::Changed, &then);
+    Ok(())
+}
+
 /// `remote-access desktop on|off`: sets `remote.desktop`, Windows only.
 #[cfg(windows)]
 async fn set_remote_desktop(path: &Path, on: bool) -> anyhow::Result<()> {
@@ -892,11 +942,13 @@ async fn run(config: AgentConfig, stop: Shutdown) -> anyhow::Result<()> {
         Allowed {
             terminal: config.remote.terminal,
             desktop: config.remote.desktop && cfg!(windows),
+            files: config.remote.files,
         },
         Box::new(updates.clone()),
         Spawners {
             terminal: remote::platform_spawner(config.remote.terminal_user.clone()),
             desktop: remote::desktop::spawner(),
+            files: remote::files::spawner(config.remote.terminal_user.clone()),
         },
         remote::platform_announce(),
     );
@@ -912,6 +964,11 @@ async fn run(config: AgentConfig, stop: Shutdown) -> anyhow::Result<()> {
             "remote desktops",
             "Linux",
         )),
+    );
+    // Files sessions (ADR-0198), only where the host allowed them.
+    handlers.register(
+        monitorflow_common::command::REMOTE_FILES,
+        Arc::new(RemoteSessionHandler::files(remote.clone())),
     );
     handlers.register(
         monitorflow_common::command::REMOTE_SESSION,

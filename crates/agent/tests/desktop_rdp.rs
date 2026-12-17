@@ -105,11 +105,13 @@ async fn a_real_remote_desktop_shows_its_screen_through_the_agents_tunnel() {
         Allowed {
             terminal: false,
             desktop: true,
+            files: false,
         },
         Box::new(proof()),
         Spawners {
-            terminal: unused,
+            terminal: unused.clone(),
             desktop,
+            files: unused,
         },
         Arc::new(|message| eprintln!("told the host: {message}")),
     );

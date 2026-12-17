@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use monitorflow_common::command::{REMOTE_DESKTOP, REMOTE_SESSION};
+use monitorflow_common::command::{REMOTE_DESKTOP, REMOTE_FILES, REMOTE_SESSION};
 use monitorflow_common::proto::v1::{
     remote_data, remote_frame, RemoteClosed, RemoteData, RemoteFrame, RemoteOpened, RemoteResize,
     RemoteSessionOpen,
@@ -12,6 +12,7 @@ use monitorflow_common::proto::v1::{
 use monitorflow_common::remote::{
     self as sealing, Channel, ServerHandshake, DESKTOP, DESKTOP_WINDOW, MAX_CHUNK, TERMINAL,
 };
+use monitorflow_common::remote_files::FILES;
 use monitorflow_common::tls::PeerRole;
 use prost::Message;
 use serde_json::json;
@@ -94,6 +95,9 @@ pub struct Attached {
     pub cols: u32,
     #[sqlx(skip)]
     pub rows: u32,
+    /// A files session's largest transfer (ADR-0198); 0 otherwise.
+    #[sqlx(skip)]
+    pub max_transfer_bytes: u64,
 }
 
 impl Attached {
@@ -110,9 +114,9 @@ pub fn token_hash(token: &str) -> Vec<u8> {
 }
 
 /// How a session went, for the row and the audit log.
-struct Totals {
-    bytes_in: i64,
-    bytes_out: i64,
+pub(super) struct Totals {
+    pub(super) bytes_in: i64,
+    pub(super) bytes_out: i64,
 }
 
 /// The output kept for the recording.
@@ -250,7 +254,7 @@ impl RemoteHub {
     }
 
     /// Queues the command and waits for the agent's proven answer.
-    async fn open(
+    pub(super) async fn open(
         &self,
         attached: &Attached,
         inbox: &mut mpsc::Receiver<Inbound>,
@@ -268,7 +272,7 @@ impl RemoteHub {
             requested_by: attached.username.clone(),
             idle_timeout_seconds: attached.idle_timeout_seconds as u32,
             recorded: attached.recorded,
-            max_transfer_bytes: 0,
+            max_transfer_bytes: attached.max_transfer_bytes,
         };
         let command_id = self
             .queue(attached, payload.encode_to_vec())
@@ -331,10 +335,10 @@ impl RemoteHub {
             &mut *tx,
             &NewCommand {
                 server_id: attached.server_id,
-                kind: if attached.is_terminal() {
-                    REMOTE_SESSION
-                } else {
-                    REMOTE_DESKTOP
+                kind: match attached.kind.as_str() {
+                    TERMINAL => REMOTE_SESSION,
+                    FILES => REMOTE_FILES,
+                    _ => REMOTE_DESKTOP,
                 }
                 .to_owned(),
                 payload,
@@ -575,7 +579,7 @@ impl RemoteHub {
         }
     }
 
-    async fn seen(&self, attached: &Attached, totals: &Totals) {
+    pub(super) async fn seen(&self, attached: &Attached, totals: &Totals) {
         let result = sqlx::query(
             "UPDATE remote_sessions SET seen_at = now(), bytes_in = $2, bytes_out = $3
              WHERE id = $1 AND closed_at IS NULL",
@@ -662,7 +666,7 @@ pub(crate) async fn audit(
     .await
 }
 
-fn sealed(attached: &Attached, channel: &mut Channel, data: &RemoteData) -> RemoteFrame {
+pub(super) fn sealed(attached: &Attached, channel: &mut Channel, data: &RemoteData) -> RemoteFrame {
     let (counter, sealed) = channel.seal(data);
     RemoteFrame {
         session_id: attached.id.to_string(),
@@ -678,7 +682,7 @@ fn resize(cols: u32, rows: u32) -> RemoteData {
 }
 
 /// A reason from the agent, bounded and without control characters.
-fn bounded(reason: &str, fallback: &str) -> String {
+pub(super) fn bounded(reason: &str, fallback: &str) -> String {
     let reason: String = reason
         .chars()
         .filter(|c| !c.is_control())

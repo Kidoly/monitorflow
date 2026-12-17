@@ -77,6 +77,7 @@ import {
 import { baseKind } from "../dashboards";
 import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
 import { DAY, HOUR, ago, later } from "./time";
+import { FILES_HOSTS, filesListing, filesPreview, filesRoots } from "./files";
 
 /** Writes that only read, answered like a GET. */
 const READ_POSTS = new Set(["/api/dashboard-data", "/api/display/data", "/api/settings/ai/models"]);
@@ -169,6 +170,11 @@ const ROUTES: [RegExp, Handler][] = [
     return { reboot_required: false, reported_at: ago(2 * HOUR), packages: packagesOf(s), next_cursor: null };
   }],
   [/^\/api\/servers\/([^/]+)\/inventory$/, ([id]) => inventoryOf(server(id!))],
+  // Files (ADR-0198): read only, as everything here.
+  [/^\/api\/servers\/([^/]+)\/files\/roots$/, ([id]) => filesRoots(server(id!).hostname)],
+  [/^\/api\/servers\/([^/]+)\/files$/, ([id], q) => filesListing(server(id!).hostname, q.get("path") ?? "/")],
+  [/^\/api\/servers\/([^/]+)\/files\/preview$/, (_, q) => filesPreview(q.get("path") ?? "")],
+  [/^\/api\/servers\/([^/]+)\/remote-sessions$/, () => []],
   [/^\/api\/servers\/([^/]+)\/inventory\/changes$/, () => ({ changes: [], next_cursor: null })],
   [/^\/api\/inventory$/, () => ({ hits: [], truncated: false })],
   [/^\/api\/servers\/([^/]+)\/third-party$/, () => ({ reported: false, managers: [], packages: [], next_cursor: null })],
@@ -451,7 +457,15 @@ function certificate(seed: string) {
 }
 
 function serverDetail(s: DemoServer): ServerDetail {
-  return { ...live(s), certificate: certificate(s.id), ai_commands_change: null, software_off_change: null };
+  const remote = FILES_HOSTS.has(s.hostname)
+    ? {
+        remote_terminal: {
+          can_open: true, can_review: true, recorded: true, idle_timeout_minutes: 15,
+          desktop_clipboard: true, desktop_files: false, files_max_bytes: 1 << 30,
+        },
+      }
+    : {};
+  return { ...live(s), certificate: certificate(s.id), ai_commands_change: null, software_off_change: null, ...remote };
 }
 
 function sourcesOf(s: DemoServer): SourcesStatus {
