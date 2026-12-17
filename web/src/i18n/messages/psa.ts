@@ -13,7 +13,6 @@ export const en = {
     "Sends a signed JSON request to a URL of your choice for each event, for your own automation or a tool not listed here.",
   "catalogue.globalOnly": "A global administrator sets it up.",
   "catalogue.setUp": "Set up",
-  "catalogue.open": "Open",
   "status.connected": "Connected as {agent}",
   "status.notTested": "Saved, not tested yet",
   "status.failing": "Failing",
@@ -194,6 +193,12 @@ export const en = {
   "assets.createName": "Create a new asset for {server}",
   "assets.forget": "Forget",
   "assets.forgetName": "Forget the asset of {server}",
+  "where.steps": "4 steps",
+  advanced: "Advanced",
+  advancedNote: "tenant, on or off",
+  testAndSave: "Test and save",
+  saveAnyway: "Save anyway",
+  cancel: "Cancel",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -208,7 +213,6 @@ export const fr: Translation<typeof en> = {
     "Envoie une requête JSON signée à l’URL de votre choix pour chaque événement, pour votre propre automatisation ou un outil absent de cette liste.",
   "catalogue.globalOnly": "Un administrateur global la configure.",
   "catalogue.setUp": "Configurer",
-  "catalogue.open": "Ouvrir",
   "status.connected": "Connectée en tant que {agent}",
   "status.notTested": "Enregistrée, pas encore testée",
   "status.failing": "En échec",
@@ -389,4 +393,10 @@ export const fr: Translation<typeof en> = {
   "assets.createName": "Créer un nouvel asset pour {server}",
   "assets.forget": "Oublier",
   "assets.forgetName": "Oublier l’asset de {server}",
+  "where.steps": "4 étapes",
+  advanced: "Avancé",
+  advancedNote: "tenant, activée ou non",
+  testAndSave: "Tester et enregistrer",
+  saveAnyway: "Enregistrer quand même",
+  cancel: "Annuler",
 };

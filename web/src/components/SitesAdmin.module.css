@@ -1,0 +1,96 @@
+/* The Sites settings page (mockup Sites, FormSite, FormClient). */
+
+.customer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.customerHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.customerName {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site {
+  height: 100%;
+}
+
+.siteHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.siteText {
+  min-width: 0;
+}
+
+.siteName {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.siteName a {
+  color: inherit;
+}
+
+.siteFacts {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.online {
+  color: var(--ok-solid, var(--ok));
+}
+
+/* An error under a setting line takes the whole width. */
+.full {
+  flex-basis: 100%;
+}
+
+/* The dashed box at the bottom: the words at the left, the button at the right. */
+.quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.quietNote {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.formNote {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

@@ -1,0 +1,19 @@
+/* The HaloPSA page (FormHalo in the mockup). */
+
+/* Where to find the client ID and secret, in the fold. */
+.where {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* A line of the form's state: the test's result, the last success. */
+.line {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2, var(--text));
+}

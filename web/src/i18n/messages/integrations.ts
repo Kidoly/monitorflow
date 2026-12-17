@@ -82,12 +82,12 @@ export const en = {
   chooseEvent: "Choose at least one event.",
   editName: "Edit {name}",
   name: "Name",
-  namePlaceholder: "Ticketing",
+  namePlaceholder: "My automation",
   url: "URL",
   urlKeep: "{origin}/…, saved; leave empty to keep it",
   urlNoteNew:
-    "Receives a signed JSON POST per event. A new URL gets a new signing secret; the current one stops working.",
-  urlNote: "Receives a signed JSON POST per event. Its path is not shown again: it often holds a token.",
+    "One signed JSON POST per event. A new URL gets a new signing secret; the current one stops working.",
+  urlNote: "One signed JSON POST per event. Its path is not shown again: it often holds a token.",
   about: "Send events about",
   events: "Events",
   allowPrivate:
@@ -116,6 +116,11 @@ export const en = {
   deliveriesWhat: "deliveries",
   nothingYet: "Nothing sent to it yet. Events it asks for show here as they happen.",
   older: "Older deliveries",
+  formTitle: "Custom webhook",
+  eventsNote: "Everything is checked; uncheck what you do not need.",
+  advanced: "Advanced",
+  advancedNote: "single events, private addresses",
+  advancedNoteEvents: "single events",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -204,13 +209,13 @@ export const fr: Translation<typeof en> = {
   chooseEvent: "Choisissez au moins un événement.",
   editName: "Modifier {name}",
   name: "Nom",
-  namePlaceholder: "Tickets",
+  namePlaceholder: "Mon automatisation",
   url: "URL",
   urlKeep: "{origin}/…, enregistrée ; laissez vide pour la garder",
   urlNoteNew:
-    "Reçoit un POST JSON signé par événement. Une nouvelle URL reçoit un nouveau secret de signature ; l’actuel cesse de fonctionner.",
+    "Un POST JSON signé par événement. Une nouvelle URL reçoit un nouveau secret de signature ; l’actuel cesse de fonctionner.",
   urlNote:
-    "Reçoit un POST JSON signé par événement. Son chemin n’est plus affiché : il contient souvent un jeton.",
+    "Un POST JSON signé par événement. Son chemin n’est plus affiché : il contient souvent un jeton.",
   about: "Envoyer les événements de",
   events: "Événements",
   allowPrivate:
@@ -240,4 +245,9 @@ export const fr: Translation<typeof en> = {
   deliveriesWhat: "les livraisons",
   nothingYet: "Rien ne lui a encore été envoyé. Les événements demandés s’affichent ici au fil de l’eau.",
   older: "Livraisons plus anciennes",
+  formTitle: "Webhook personnalisé",
+  eventsNote: "Tout est coché ; décochez ce dont vous n’avez pas besoin.",
+  advanced: "Avancé",
+  advancedNote: "événements un par un, adresses privées",
+  advancedNoteEvents: "événements un par un",
 };

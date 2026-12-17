@@ -1,0 +1,113 @@
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--chip-h, 36px);
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--sunken, var(--bg));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2, var(--text));
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pill:hover:not(:disabled):not([aria-pressed="true"]) {
+  border-color: var(--faint, var(--muted));
+  color: var(--text);
+}
+
+.pill[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--selected-bg, var(--info-bg));
+  color: var(--selected-text, var(--info));
+}
+
+.pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.count {
+  color: var(--muted);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 9px;
+  border: 1px solid;
+  border-radius: var(--radius-pill, 999px);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.neutral {
+  border-color: var(--neutral-border, var(--border-strong));
+  background: var(--neutral-bg);
+  color: var(--neutral);
+}
+
+.ok {
+  border-color: var(--ok-border, var(--border-strong));
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.warn {
+  border-color: var(--warn-border, var(--border-strong));
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.bad {
+  border-color: var(--bad-border, var(--border-strong));
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.info {
+  border-color: var(--info-border, var(--border-strong));
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dot-ok {
+  background: var(--ok-solid, var(--ok));
+}
+
+.dot-warn {
+  background: var(--warn-solid, var(--warn));
+}
+
+.dot-bad {
+  background: var(--bad-solid, var(--bad));
+}
+
+.dot-info {
+  background: var(--info-solid, var(--info));
+}
+
+.dot-neutral {
+  background: var(--faint, var(--muted));
+}

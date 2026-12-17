@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 
 import { Button, ButtonLink } from "@/components/ui/Button";
+import { cx } from "@/components/ui/cx";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { type Fact, FactsBox } from "@/components/ui/FactsBox";
@@ -38,9 +39,13 @@ import { incidentValue } from "@/lib/rules";
 import { usePolledData } from "@/lib/usePolledData";
 import { UUID } from "@/lib/uuid";
 
+import { Card } from "@/components/fleetSettings/ui/Card";
+import fleet from "@/components/fleetSettings/Fleet.module.css";
+
 import { ConfirmRelayNames } from "./AddRelay";
 import { AdminLayout } from "./AdminLayout";
 import styles from "./AdminPages.module.css";
+import pageStyles from "./RelayPage.module.css";
 import { RelayDependencies } from "./Dependencies";
 import { OfflineAlerts } from "./OfflineAlerts";
 import { SilenceBar } from "./Silences";
@@ -170,10 +175,23 @@ function UpdateRelay({ relay, latest, me, onQueued }: { relay: RelayDetail; late
 }
 
 /**
- * "Add servers behind this relay": a new install command of the relay's
- * site, already pointing at the relay's first name (ADR-0066).
+ * The servers that go through the relay, with "Add servers behind this
+ * relay": a new install command of the relay's site, already pointing at
+ * the relay's first name (ADR-0066).
  */
-function AddServers({ relay, me }: { relay: RelayDetail; me: Me }) {
+function AttachedServers({
+  relay,
+  me,
+  rows,
+  columns,
+  canAdd,
+}: {
+  relay: RelayDetail;
+  me: Me;
+  rows: Row[];
+  columns: Column<Row>[];
+  canAdd: boolean;
+}) {
   const [created, setCreated] = useState<CreatedInstallKey | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -190,27 +208,41 @@ function AddServers({ relay, me }: { relay: RelayDetail; me: Me }) {
     }
   }
 
-  if (created) {
-    return (
-      <NewInstallKey
-        installKey={created}
-        editable={administersEverything(me)}
-        relay={relayAddress(relay.server_names[0] ?? "")}
-        onDone={() => setCreated(null)}
-      />
-    );
-  }
+  const connected = rows.filter((row) => row.status === "online").length;
   return (
-    <div className={styles.buttons}>
-      <Button variant="k" disabled={busy} onClick={() => void create()}>
-        {t("relays.addServersBehind")}
-      </Button>
+    <Card
+      flush
+      title={t("relays.attached.title", { name: relay.peer_id })}
+      meta={t("relays.attached.count", { count: rows.length, connected })}
+      actions={
+        canAdd && !created ? (
+          <Button variant="k" disabled={busy} onClick={() => void create()}>
+            {t("relays.addServersBehind")}
+          </Button>
+        ) : undefined
+      }
+    >
       {error && (
-        <p className={styles.formError} role="alert">
+        <p className={cx(fleet.error, pageStyles.inset)} role="alert">
           {error}
         </p>
       )}
-    </div>
+      {created && (
+        <div className={pageStyles.inset}>
+          <NewInstallKey
+            installKey={created}
+            editable={administersEverything(me)}
+            relay={relayAddress(relay.server_names[0] ?? "")}
+            onDone={() => setCreated(null)}
+          />
+        </div>
+      )}
+      {rows.length === 0 ? (
+        <p className={cx(pageStyles.inset, pageStyles.empty)}>{relay.pending_names ? t("relays.attached.waiting") : t("relays.attached.none")}</p>
+      ) : (
+        <DataTable bare label={t("relays.attached.title", { name: relay.peer_id })} columns={columns} rows={rows} rowKey={(row) => row.id} />
+      )}
+    </Card>
   );
 }
 
@@ -246,7 +278,7 @@ export function RelayPage({ id, me }: { id: string | null; me: Me }) {
   const crumb = <Breadcrumb parents={[{ label: t("relays.title"), href: RELAYS_PATH }]} />;
   if (!valid || data === null) {
     return (
-      <div className={styles.page}>
+      <div className={fleet.page}>
         {crumb}
         <NotFound
           title={t("relays.notFound.title")}
@@ -257,7 +289,7 @@ export function RelayPage({ id, me }: { id: string | null; me: Me }) {
   }
   if (!data) {
     return (
-      <div className={styles.page}>
+      <div className={fleet.page}>
         {crumb}
         <LoadState what={t("relays.whatOne")} error={error} onRetry={refresh} label={t("relays.loading")} />
       </div>
@@ -318,7 +350,6 @@ export function RelayPage({ id, me }: { id: string | null; me: Me }) {
     ...(relay.cert_not_after ? [{ label: t("relays.facts.validUntil"), value: formatDay(new Date(relay.cert_not_after)) }] : []),
   ];
 
-  const connected = rows.filter((row) => row.status === "online").length;
   const canAdminister = !relay.revoked_at && administersCustomer(me, relay.customer_id);
   const columns: Column<Row>[] = [
     {
@@ -349,7 +380,7 @@ export function RelayPage({ id, me }: { id: string | null; me: Me }) {
   ];
 
   return (
-    <div className={styles.page}>
+    <div className={fleet.page}>
       {crumb}
       <PageHeader
         detail
@@ -377,33 +408,20 @@ export function RelayPage({ id, me }: { id: string | null; me: Me }) {
           canAdminister={administersCustomer(me, relay.customer_id)}
         />
       )}
-      {relay.pending_names && canAdminister && <ConfirmRelayNames relay={relay} onConfirmed={refresh} />}
+      {relay.pending_names && canAdminister && <ConfirmRelayNames relay={relay} onConfirmed={refresh} onRemoved={refresh} />}
       {!relay.revoked_at && (
         <SilenceBar
           target={{ scope: "relay", id: relay.id, name: relay.peer_id, customerId: relay.customer_id, siteId: relay.site_id }}
         />
       )}
       <FactsBox columns={2} facts={facts} details={details} />
-      <section className={styles.section} aria-labelledby="attached-title">
-        <div className={styles.sectionHead}>
-          <h2 id="attached-title" className={styles.sectionTitle}>
-            {t("relays.attached.title", { name: relay.peer_id })}
-          </h2>
-          <span className={styles.dim}>{t("relays.attached.count", { count: rows.length, connected })}</span>
-        </div>
-        {canAdminister && !relay.pending_names && relay.server_names.length > 0 && (
-          <AddServers relay={relay} me={me} />
-        )}
-        {rows.length === 0 ? (
-          <p className={styles.sectionNote}>
-            {relay.pending_names
-              ? t("relays.attached.waiting")
-              : t("relays.attached.none")}
-          </p>
-        ) : (
-          <DataTable bare label={t("relays.attached.title", { name: relay.peer_id })} columns={columns} rows={rows} rowKey={(row) => row.id} />
-        )}
-      </section>
+      <AttachedServers
+        relay={relay}
+        me={me}
+        rows={rows}
+        columns={columns}
+        canAdd={canAdminister && !relay.pending_names && relay.server_names.length > 0}
+      />
       {!relay.revoked_at && <RelayDependencies relay={relay} />}
     </div>
   );

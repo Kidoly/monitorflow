@@ -1,0 +1,93 @@
+/*
+ * What the fleet settings pages (sites, relays, SNMP, notifications,
+ * integrations) share beyond the foundation's components: the grey line
+ * under a page title, a grid of cards and the setting rows inside a card.
+ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 960px;
+  margin-inline: auto;
+}
+
+/* Form screens and the narrower lists (relays, notifications) of the mockup. */
+.narrow {
+  max-width: 760px;
+}
+
+/* The grey sentence under a page title. */
+.description {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Cards side by side, two on a wide screen, one on a phone. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A line of a card: the words at the left, the control at the right, a rule above. */
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+
+.settingText {
+  flex: 1 1 120px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settingLabel {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.settingNote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--faint, var(--muted));
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+/* An error or a confirmation under a control. */
+.error {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--bad);
+}
+
+.status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ok);
+}

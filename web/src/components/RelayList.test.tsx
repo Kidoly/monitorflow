@@ -72,11 +72,14 @@ describe("RelayListPage", () => {
     );
     await screen.findByText("No relays yet");
     // One button: the empty state's, not a second one in the header.
-    expect(screen.getAllByRole("button", { name: "Add relay" })).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "Add relay" }));
-    await screen.findByRole("option", { name: "acme › paris" });
+    expect(screen.getAllByRole("button", { name: "+ Add a relay" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "+ Add a relay" }));
+    // A full-page form in place of the list, its few sites as a segmented control.
+    const form = screen.getByRole("form", { name: "Add a relay" });
+    expect(await within(form).findByRole("radio", { name: "acme › paris" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Relays" })).toBeInTheDocument();
     expect(screen.queryByLabelText(/Addresses/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Show the install command" }));
+    await user.click(screen.getByRole("button", { name: "Show the command" }));
 
     const command = await screen.findByLabelText(/^Linux/);
     expect(command).toHaveTextContent(`sudo MF_ROLE=relay MF_SERVER=mf.example:7443 MF_TOKEN=${SECRET} sh`);
@@ -97,12 +100,15 @@ describe("RelayListPage", () => {
         <RelayListPage />
       </As>,
     );
-    const panel = (await screen.findByRole("form", { name: "Confirm relay-1" })) as HTMLElement;
-    expect(panel).toHaveTextContent("203.0.113.9");
-    expect(screen.getByRole("table", { name: "Relays" })).toHaveTextContent("Waiting for confirmation");
+    const panel = (await screen.findByRole("form", { name: "New relay “relay-1” to confirm" })) as HTMLElement;
+    expect(panel).toHaveTextContent("Joined from 203.0.113.9 on site paris.");
+    expect(screen.getByRole("region", { name: "Relays" })).toHaveTextContent(/relay-1\s*To confirm/);
     await user.click(within(panel).getByRole("checkbox", { name: "10.0.0.5" }));
-    await user.type(within(panel).getByLabelText(/Another address/), "relay.lan");
-    await user.click(within(panel).getByRole("button", { name: "Confirm addresses" }));
+    // Another address joins the list, checked, with Add.
+    await user.type(within(panel).getByLabelText("Another address"), "relay.lan");
+    await user.click(within(panel).getByRole("button", { name: "Add" }));
+    expect(within(panel).getByRole("checkbox", { name: "relay.lan" })).toBeChecked();
+    await user.click(within(panel).getByRole("button", { name: "Confirm the relay" }));
 
     const add = await screen.findByRole("link", { name: "Add servers behind this relay" });
     expect(add).toHaveAttribute("href", expect.stringContaining(waiting.id));
@@ -124,9 +130,9 @@ describe("RelayListPage", () => {
         <RelayListPage />
       </As>,
     );
-    await user.click(await screen.findByRole("button", { name: "Confirm addresses" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm the relay" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Confirming the addresses failed/);
-    expect(screen.getByRole("form", { name: "Confirm relay-1" })).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "New relay “relay-1” to confirm" })).toBeInTheDocument();
   });
 
   it("lists relays with status, agents and a certificate warning", async () => {
@@ -151,17 +157,19 @@ describe("RelayListPage", () => {
         <RelayListPage />
       </As>,
     );
-    const table = await screen.findByRole("table", { name: "Relays" });
-    const rows = within(table).getAllByRole("row");
-    expect(rows).toHaveLength(4);
-    expect(rows[1]).toHaveTextContent(/relay-1\s*paris · acme\s*Online\s*1 connected \/ 2 total\s*relay1\.paris\.example/);
-    expect(within(rows[1]!).getByRole("link", { name: "relay-1" })).toHaveAttribute(
+    const list = await screen.findByRole("region", { name: "Relays" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent(/relay-1\s*Site paris · acme · 2 servers, 1 online · online .* · relay1\.paris\.example/);
+    expect(within(rows[0]!).getByRole("link")).toHaveAttribute(
       "href",
       expect.stringMatching(/^\/settings\/relays\/view\/?\?id=6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a02$/),
     );
-    expect(rows[2]).toHaveTextContent(/relay-2.*Offline.*Valid/);
-    expect(rows[3]).toHaveTextContent(/relay-3.*Offline.*None/);
-    expect(screen.getByRole("button", { name: "Add relay" })).toBeInTheDocument();
+    // A certificate shows only when something is wrong with it.
+    expect(rows[1]).toHaveTextContent(/relay-2.*offline, last contact/);
+    expect(rows[1]).not.toHaveTextContent("Valid");
+    expect(rows[2]).toHaveTextContent(/relay-3.*No certificate/);
+    expect(screen.getByRole("button", { name: "+ Add a relay" })).toBeInTheDocument();
   });
 
   it("offers to add a relay only to customer administrators", async () => {
@@ -171,8 +179,8 @@ describe("RelayListPage", () => {
         <RelayListPage />
       </As>,
     );
-    await screen.findByRole("link", { name: "relay-1" });
-    expect(screen.queryByRole("button", { name: "Add relay" })).not.toBeInTheDocument();
+    await screen.findByRole("link", { name: /^relay-1/ });
+    expect(screen.queryByRole("button", { name: "+ Add a relay" })).not.toBeInTheDocument();
   });
 
   it("is only shown to administrators", () => {

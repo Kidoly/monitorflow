@@ -1,15 +1,28 @@
-/* Event switches, one column per group, tops aligned. */
+/* The custom webhooks page (FormWebhook in the mockup). */
+
+/* Each group's events in the Advanced fold, tops aligned. */
 .events {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
-  gap: 10px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 16px;
   align-items: start;
 }
 
-.events fieldset {
+/* Buttons after a secret: on one line, wrapping on a phone. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* What sits in a flush card above or below its table keeps the card's margins. */
+.body {
+  margin: 0;
+  padding: 0 20px 16px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
 }
 
 /* Send a time range again: the fields and the button on one line when it fits. */
@@ -20,6 +33,6 @@
   align-items: end;
 }
 
-.range label {
+.range > label {
   flex: 1 1 200px;
 }

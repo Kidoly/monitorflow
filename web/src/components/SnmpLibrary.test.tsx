@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
@@ -57,15 +58,19 @@ describe("SnmpLibraryPage", () => {
         <SnmpLibraryPage />
       </As>,
     );
-    const lookups = await screen.findByRole("table", { name: "Lookups" });
-    const rows = within(lookups).getAllByRole("row").slice(1);
-    expect(rows[0]).toHaveTextContent("True or false (TruthValue)");
-    expect(rows[0]).toHaveTextContent("Built in");
+    const user = userEvent.setup();
+    const lookups = await screen.findByRole("region", { name: "Lookups" });
+    expect(lookups).toHaveTextContent("Any value missing from a lookup gives a warning.");
+    const rows = within(lookups).getAllByRole("listitem");
+    // A built-in lookup's MIB type stands apart from its name.
+    expect(rows[0]).toHaveTextContent(/^True or false\s*TruthValue\s*Built in/);
     expect(within(rows[0]!).queryByRole("button")).toBeNull();
-    expect(rows[1]).toHaveTextContent("1 = Normal, 10..19 = Degraded");
+    expect(within(rows[1]!).getByLabelText("1 = Normal, 10..19 = Degraded")).toHaveTextContent("1 Normal10..19 Degraded");
     expect(rows[1]).toHaveTextContent("2 checks");
     expect(within(rows[1]!).getByRole("button", { name: "Change RAID state" })).toBeInTheDocument();
-    const mibs = await screen.findByRole("table", { name: "MIB files" });
+    expect(await screen.findByRole("tab", { name: "MIB files 1" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "MIB files 1" }));
+    const mibs = screen.getByRole("region", { name: "MIB files" });
     expect(mibs).toHaveTextContent("TEST-NAS-MIB");
     expect(mibs).toHaveTextContent("14 objects");
   });
@@ -88,7 +93,8 @@ describe("SnmpLibraryPage", () => {
         <SnmpLibraryPage />
       </As>,
     );
-    const input = await screen.findByLabelText(/Upload MIB files/);
+    fireEvent.click(await screen.findByRole("tab", { name: /MIB files/ }));
+    const input = screen.getByLabelText("Upload MIB files");
     const file = new File(["TEST-NAS-MIB DEFINITIONS ::= BEGIN END"], "nas.txt", { type: "text/plain" });
     fireEvent.change(input, { target: { files: [file] } });
     expect(await screen.findByText("Added: TEST-NAS-MIB.")).toBeInTheDocument();
@@ -96,9 +102,11 @@ describe("SnmpLibraryPage", () => {
     expect(JSON.parse(String(upload[1]?.body))).toEqual({ files: [{ name: "nas.txt", text: "TEST-NAS-MIB DEFINITIONS ::= BEGIN END" }] });
 
     fireEvent.click(screen.getByRole("button", { name: "Make a lookup of raidStatus" }));
-    const form = screen.getByRole("form", { name: "New lookup" });
-    expect(within(form).getByLabelText("Name")).toHaveValue("raidStatus");
-    fireEvent.click(within(form).getByRole("button", { name: "Save the lookup" }));
+    const form = screen.getByRole("form", { name: "New SNMP lookup" });
+    expect(within(form).getByRole("textbox", { name: "Name" })).toHaveValue("raidStatus");
+    expect(within(form).getByRole("textbox", { name: "Value 2" })).toHaveValue("12");
+    expect(within(form).getByRole("combobox", { name: "State of value 2" })).toHaveValue("critical");
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === "/api/snmp-lookups" && init?.method === "POST")).toBe(true));
     const made = fetchMock.mock.calls.find(([url, init]) => url === "/api/snmp-lookups" && init?.method === "POST")!;
     expect(JSON.parse(String(made[1]?.body))).toEqual({
@@ -109,6 +117,33 @@ describe("SnmpLibraryPage", () => {
       ],
       otherwise: "warning",
     });
+  });
+
+  it("changes a lookup in place of the page, ranges as typed", async () => {
+    const fetchMock = stubFetch({
+      "GET /api/snmp-lookups": { status: 200, body: { lookups: [builtin, raid] } },
+      "GET /api/snmp-mibs": { status: 200, body: { mibs: [] } },
+      "PUT /api/snmp-lookups/l1": { status: 200, body: raid },
+    });
+    const user = userEvent.setup();
+    render(
+      <As user={admin}>
+        <SnmpLibraryPage />
+      </As>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Change RAID state" }));
+    const form = screen.getByRole("form", { name: "Change RAID state" });
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(within(form).getByRole("textbox", { name: "Value 2" })).toHaveValue("10..19");
+    await user.click(within(form).getByRole("button", { name: "+ Value" }));
+    await user.type(within(form).getByRole("textbox", { name: "Value 3" }), "20..1");
+    await user.type(within(form).getByRole("textbox", { name: "Name of value 3" }), "Broken");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    expect(within(form).getByRole("alert")).toHaveTextContent("Value 3:");
+    await user.click(within(form).getByRole("button", { name: "Remove value 3" }));
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/snmp-lookups/l1", expect.objectContaining({ method: "PUT" })));
+    expect(await screen.findByRole("tablist")).toBeInTheDocument();
   });
 
   it("is for administrators, and speaks French", async () => {
@@ -126,21 +161,27 @@ describe("SnmpLibraryPage", () => {
         <SnmpLibraryPage />
       </As>,
     );
-    expect(await screen.findByRole("heading", { name: "Tables de correspondance et MIB SNMP" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "SNMP" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Tables de correspondance/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "+ Nouvelle table" })).toBeInTheDocument();
   });
 });
 
 describe("lookup entries", () => {
   it("read back what the form holds, or the first one that does not", () => {
-    const entry = (patch: object) => ({ kind: "value" as const, value: "1", max: "", text: "", name: "OK", state: "ok" as const, ...patch });
-    expect(entriesOf([entry({}), entry({ kind: "range", value: "10", max: "19", name: "Degraded" }), entry({ kind: "text", text: "on", name: "On" })])).toEqual([
+    const entry = (patch: object) => ({ match: "1", name: "OK", state: "ok" as const, ...patch });
+    expect(
+      entriesOf([entry({}), entry({ match: "10..19", name: "Degraded" }), entry({ match: "on", name: "On" }), entry({ match: '"7"', name: "Seven" })]),
+    ).toEqual([
       { value: 1, name: "OK", state: "ok" },
       { value: 10, max: 19, name: "Degraded", state: "ok" },
       { text: "on", name: "On", state: "ok" },
+      { text: "7", name: "Seven", state: "ok" },
     ]);
-    expect(entriesOf([entry({}), entry({ value: "1.5" })])).toBe(2);
-    expect(entriesOf([entry({ kind: "range", value: "5", max: "1" })])).toBe(1);
+    expect(entriesOf([entry({}), entry({ match: "1.5" })])).toBe(2);
+    expect(entriesOf([entry({ match: "5..1" })])).toBe(1);
     expect(entriesOf([entry({ name: " " })])).toBe(1);
+    expect(entriesOf([entry({ match: "" })])).toBe(1);
     expect(entriesText([{ text: "on", name: "On", state: "ok" }])).toBe("“on” = On");
   });
 });

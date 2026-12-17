@@ -3,7 +3,6 @@
 import {
   type FormEvent,
   useCallback,
-  useId,
   useState,
 } from "react";
 
@@ -46,8 +45,12 @@ import { Switch } from "@/components/ui/Switch";
 
 import styles from "./AdminPages.module.css";
 import own from "./IntegrationsAdmin.module.css";
-import { Breadcrumb } from "./ui/Breadcrumb";
+import fleet from "./fleetSettings/Fleet.module.css";
+import { Card } from "./fleetSettings/ui/Card";
+import { Advanced, BackButton, BackLink, Field, FieldGroup, FormActions, FormCard } from "./fleetSettings/ui/Form";
+import { Pill, Pills } from "./fleetSettings/ui/Pill";
 import { Button, fieldClass } from "./ui/Button";
+import { cx } from "./ui/cx";
 import { type Column, DataTable } from "./ui/DataTable";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import {
@@ -60,8 +63,9 @@ import {
 } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { SecretField } from "./ui/SecretField";
+import { SegmentedControl } from "./ui/SegmentedControl";
 import { Label } from "./ui/StatusLabel";
-import { field, loadPlaces, scopeColumn, showsScope, urlHost } from "./adminParts";
+import { loadPlaces, scopeColumn, showsScope, urlHost } from "./adminParts";
 import { apiMessage } from "./apiMessage";
 import { LoadState, isForbidden } from "./LoadState";
 
@@ -133,16 +137,12 @@ function Integrations() {
     refresh();
   }
 
-  const header = (
-    <>
-      <Breadcrumb parents={[{ label: t("integrations.title"), href: INTEGRATIONS_PATH }]} />
-      <PageHeader title={t("integrations.webhooksTitle")} />
-    </>
-  );
+  const back = <BackLink href={INTEGRATIONS_PATH}>{t("integrations.title")}</BackLink>;
   if (!data || isForbidden(error)) {
     return (
-      <div className={styles.page}>
-        {header}
+      <div className={fleet.page}>
+        {back}
+        <PageHeader title={t("integrations.webhooksTitle")} />
         <LoadState what={t("integrations.what")} error={error} onRetry={refresh} forbidden={t("integrations.needAdmin")} />
       </div>
     );
@@ -150,36 +150,11 @@ function Integrations() {
 
   const allCustomers = places.data?.customers ?? [];
   const allSites = places.data?.sites ?? [];
-  const add = (
-    <Button variant="k" onClick={() => setEditing({})}>
-      {t("integrations.add")}
-    </Button>
-  );
-  return (
-    <div className={styles.page}>
-      {header}
-      {actionError && <Banner tone="bad">{actionError}</Banner>}
-      <p className={styles.footnote}>
-        {rich("integrations.intro", {
-          guide: <a href={INTEGRATIONS_GUIDE}>{t("integrations.guide")}</a>,
-        })}
-      </p>
-      {secret && (
-        <section className={styles.panel} aria-label={t("integrations.secret")}>
-          <Banner tone="warn">{t("integrations.copySecretNow", { name: secret.endpoint.name })}</Banner>
-          <SecretField
-            label={t("integrations.secret")}
-            value={secret.secret}
-            copyName={t("integrations.copySecret")}
-          />
-          <div className={styles.formFoot}>
-            <Button onClick={() => void test(secret.endpoint.id)}>{t("integrations.sendTest")}</Button>
-            <Button onClick={() => setSecret(null)}>{t("integrations.done")}</Button>
-            <TestStatus test={tests[secret.endpoint.id]} />
-          </div>
-        </section>
-      )}
-      {editing ? (
+  // The form is a screen of its own (FormWebhook in the mockup): the list comes back on Cancel or Save.
+  if (editing) {
+    return (
+      <div className={fleet.page}>
+        <BackButton onClick={() => setEditing(null)}>{t("integrations.webhooksTitle")}</BackButton>
         <IntegrationForm
           key={editing.endpoint?.id ?? "new"}
           endpoint={editing.endpoint}
@@ -193,13 +168,47 @@ function Integrations() {
             refresh();
           }}
         />
-      ) : data.endpoints.length === 0 ? (
+      </div>
+    );
+  }
+  const add = (
+    <Button variant="k" onClick={() => setEditing({})}>
+      {t("integrations.add")}
+    </Button>
+  );
+  return (
+    <div className={fleet.page}>
+      {back}
+      <PageHeader
+        title={t("integrations.webhooksTitle")}
+        actions={data.endpoints.length > 0 ? add : undefined}
+        sub={
+          <p className={fleet.description}>
+            {rich("integrations.intro", {
+              guide: <a href={INTEGRATIONS_GUIDE}>{t("integrations.guide")}</a>,
+            })}
+          </p>
+        }
+      />
+      {actionError && <Banner tone="bad">{actionError}</Banner>}
+      {secret && (
+        <Card look="warn" title={t("integrations.secret")} description={t("integrations.copySecretNow", { name: secret.endpoint.name })}>
+          <SecretField
+            label={t("integrations.secret")}
+            value={secret.secret}
+            copyName={t("integrations.copySecret")}
+          />
+          <div className={own.actions}>
+            <Button onClick={() => void test(secret.endpoint.id)}>{t("integrations.sendTest")}</Button>
+            <Button variant="ghost" onClick={() => setSecret(null)}>{t("integrations.done")}</Button>
+            <TestStatus test={tests[secret.endpoint.id]} />
+          </div>
+        </Card>
+      )}
+      {data.endpoints.length === 0 ? (
         <EmptyState title={t("integrations.emptyTitle")} actions={add} />
       ) : (
-        <div className={styles.buttonRow}>{add}</div>
-      )}
-      {data.endpoints.length > 0 && (
-        <section className={styles.section} aria-label={t("integrations.title")}>
+        <Card flush aria-label={t("integrations.title")}>
           <Endpoints
             endpoints={data.endpoints}
             events={data.events}
@@ -221,7 +230,7 @@ function Integrations() {
               refresh();
             }}
           />
-        </section>
+        </Card>
       )}
       {log && (
         <DeliveryLog key={log.id} endpoint={log} onClose={() => setLog(null)} />
@@ -416,7 +425,6 @@ function IntegrationForm({
   const [chosen, setChosen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const id = useId();
   const global = administersEverything(me);
   const several = multiCustomer(me);
   const scopes = channelScopes(me, customers, sites, endpoint);
@@ -429,6 +437,23 @@ function IntegrationForm({
   function toggle(event: string, on: boolean) {
     setEvents((current) =>
       on ? [...current, event] : current.filter((e) => e !== event),
+    );
+  }
+
+  // The groups the server offers, each with its events: a pill per group, a pill per event in the fold.
+  const groups = EVENT_GROUPS.map((group) => ({
+    group: group.group,
+    events: group.events.map((e) => e.event).filter((e) => allEvents.includes(e)),
+  })).filter((group) => group.events.length > 0);
+  const partial = groups.some((group) => {
+    const chosen = group.events.filter((e) => events.includes(e)).length;
+    return chosen > 0 && chosen < group.events.length;
+  });
+
+  function toggleGroup(group: string[]) {
+    const all = group.every((e) => events.includes(e));
+    setEvents((current) =>
+      all ? current.filter((e) => !group.includes(e)) : [...current, ...group.filter((e) => !current.includes(e))],
     );
   }
 
@@ -467,17 +492,13 @@ function IntegrationForm({
     }
   }
 
+  const scopeNote = scope && integrationNote(scope, several, customers, sites);
   return (
-    <form
-      className={styles.panel}
+    <FormCard
+      title={endpoint ? t("integrations.editName", { name: endpoint.name }) : t("integrations.formTitle")}
       onSubmit={(e) => void submit(e)}
-      aria-labelledby={`${id}-title`}
     >
-      <h2 id={`${id}-title`} className={styles.sectionTitle}>
-        {endpoint ? t("integrations.editName", { name: endpoint.name }) : t("integrations.add")}
-      </h2>
-      {field(
-        t("integrations.name"),
+      <Field label={t("integrations.name")}>
         <input
           className={fieldClass}
           required
@@ -485,12 +506,14 @@ function IntegrationForm({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={t("integrations.namePlaceholder")}
-        />,
-      )}
-      {field(
-        t("integrations.url"),
+        />
+      </Field>
+      <Field
+        label={t("integrations.url")}
+        hint={endpoint && url.trim() !== "" ? t("integrations.urlNoteNew") : t("integrations.urlNote")}
+      >
         <input
-          className={fieldClass}
+          className={cx(fieldClass, fleet.mono)}
           type="url"
           required={!endpoint}
           spellCheck={false}
@@ -499,87 +522,107 @@ function IntegrationForm({
           placeholder={
             endpoint
               ? t("integrations.urlKeep", { origin: endpoint.origin })
-              : "https://psa.example.com/webhooks/monitorflow"
+              : "https://hooks.example.com/monitorflow"
           }
-        />,
-        endpoint && url.trim() !== ""
-          ? t("integrations.urlNoteNew")
-          : t("integrations.urlNote"),
-      )}
-      {scopes.length > 1
-        ? field(
-            t("integrations.about"),
-            <select
-              className={fieldClass}
-              value={wanted}
-              onChange={(e) => setChosen(e.target.value)}
-            >
-              {scopes.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>,
-            scope && integrationNote(scope, several, customers, sites),
-          )
-        : scope?.value !== "everything" &&
-          scope && (
-            <p className={styles.fieldNote}>
-              {integrationNote(scope, several, customers, sites)}
-            </p>
-          )}
-      <fieldset className={styles.fieldset}>
-        <legend className={styles.legend}>{t("integrations.events")}</legend>
-        <Switch
-          checked={allEvents.every((e) => events.includes(e))}
-          onChange={(all) => setEvents(all ? allEvents : [])}
-          label={t("integrations.allEvents")}
         />
+      </Field>
+      {scopes.length > 1 && scopes.length <= 5 ? (
+        // A few places fit a segmented control, as in the mockup; more stay a list.
+        <FieldGroup label={t("integrations.about")} hint={scopeNote}>
+          <SegmentedControl
+            label={t("integrations.about")}
+            options={scopes.map((s) => ({ value: s.value, label: s.label }))}
+            value={wanted ?? scopes[0]!.value}
+            onChange={setChosen}
+          />
+        </FieldGroup>
+      ) : scopes.length > 5 ? (
+        <Field label={t("integrations.about")} hint={scopeNote}>
+          <select
+            className={fieldClass}
+            value={wanted}
+            onChange={(e) => setChosen(e.target.value)}
+          >
+            {scopes.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : (
+        scope?.value !== "everything" &&
+        scopeNote && <p className={fleet.settingNote}>{scopeNote}</p>
+      )}
+      <FieldGroup label={t("integrations.events")} hint={t("integrations.eventsNote")}>
+        <Pills>
+          {groups.map((group) => {
+            const chosen = group.events.filter((e) => events.includes(e)).length;
+            const all = chosen === group.events.length;
+            return (
+              <Pill
+                key={group.group}
+                pressed={all}
+                aria-pressed={all ? true : chosen > 0 ? "mixed" : false}
+                count={all || chosen === 0 ? undefined : `${chosen}/${group.events.length}`}
+                onClick={() => toggleGroup(group.events)}
+              >
+                {groupTitle(group.group)}
+              </Pill>
+            );
+          })}
+        </Pills>
+      </FieldGroup>
+      <Advanced
+        summary={t("integrations.advanced")}
+        note={global ? t("integrations.advancedNote") : t("integrations.advancedNoteEvents")}
+        open={partial || (global && allowPrivate)}
+      >
         <div className={own.events}>
-          {EVENT_GROUPS.map((group) => (
-            <fieldset key={group.group} className={styles.fieldset}>
-              <legend className={styles.legend}>{groupTitle(group.group)}</legend>
-              {group.events
-                .filter((e) => allEvents.includes(e.event))
-                .map((e) => (
-                  <Switch
-                    key={e.event}
-                    checked={events.includes(e.event)}
-                    onChange={(on) => toggle(e.event, on)}
-                    label={eventLabel(e.event)}
-                  />
+          {groups.map((group) => (
+            <FieldGroup key={group.group} label={groupTitle(group.group)}>
+              <Pills>
+                {group.events.map((event) => (
+                  <Pill
+                    key={event}
+                    pressed={events.includes(event)}
+                    onClick={() => toggle(event, !events.includes(event))}
+                  >
+                    {eventLabel(event)}
+                  </Pill>
                 ))}
-            </fieldset>
+              </Pills>
+            </FieldGroup>
           ))}
         </div>
-      </fieldset>
-      {global ? (
-        <Switch
-          checked={allowPrivate}
-          onChange={setAllowPrivate}
-          label={t("integrations.allowPrivate")}
-        />
-      ) : (
-        keepsPrivate && (
-          <p className={styles.fieldNote}>
-            {t("integrations.keepsPrivate")}
-          </p>
-        )
+        {global ? (
+          <Switch
+            checked={allowPrivate}
+            onChange={setAllowPrivate}
+            label={t("integrations.allowPrivate")}
+          />
+        ) : (
+          keepsPrivate && (
+            <p className={fleet.settingNote}>
+              {t("integrations.keepsPrivate")}
+            </p>
+          )
+        )}
+      </Advanced>
+      {error && (
+        <p className={fleet.error} role="alert">
+          {error}
+        </p>
       )}
-      <div className={styles.formFoot}>
+      <FormActions>
         <Button type="submit" variant="k" disabled={busy || !scope}>
           {busy ? t("integrations.saving") : t("integrations.save")}
         </Button>
-        <Button onClick={onCancel} disabled={busy}>
+        <Button variant="ghost" onClick={onCancel} disabled={busy}>
           {t("integrations.cancel")}
         </Button>
-        {error && (
-          <p className={styles.formError} role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-    </form>
+      </FormActions>
+    </FormCard>
   );
 }
 
@@ -605,7 +648,6 @@ function DeliveryLog({
     tone: "ok" | "bad";
     text: string;
   } | null>(null);
-  const id = useId();
   const now = new Date();
   const waits =
     endpoint.state === "on" ? "" : ` ${t("integrations.waitsUntilOn")}`;
@@ -686,16 +728,16 @@ function DeliveryLog({
     },
   ];
   return (
-    <section className={styles.section} aria-labelledby={`${id}-title`}>
-      <div className={styles.sectionHead}>
-        <h2 id={`${id}-title`} className={styles.sectionTitle}>
-          {t("integrations.deliveriesTo", { name: endpoint.name })}
-        </h2>
+    <Card
+      flush
+      title={t("integrations.deliveriesTo", { name: endpoint.name })}
+      actions={
         <Button size="small" onClick={onClose}>
           {t("integrations.close")}
         </Button>
-      </div>
-      <div className={styles.sectionBody}>
+      }
+    >
+      <div className={own.body}>
         {notice && <Banner tone={notice.tone}>{notice.text}</Banner>}
         <form
           className={own.range}
@@ -709,8 +751,7 @@ function DeliveryLog({
             });
           }}
         >
-          <label className={styles.field}>
-            {t("integrations.from")}
+          <Field label={t("integrations.from")}>
             <input
               className={fieldClass}
               type="datetime-local"
@@ -718,21 +759,18 @@ function DeliveryLog({
               value={from}
               onChange={(e) => setFrom(e.target.value)}
             />
-          </label>
-          <label className={styles.field}>
-            {t("integrations.to")}
+          </Field>
+          <Field label={t("integrations.to")}>
             <input
               className={fieldClass}
               type="datetime-local"
               value={to}
               onChange={(e) => setTo(e.target.value)}
             />
-          </label>
+          </Field>
           <Button type="submit">{t("integrations.sendRange")}</Button>
         </form>
-        <p className={styles.fieldNote}>
-          {t("integrations.rangeNote")}
-        </p>
+        <p className={fleet.settingNote}>{t("integrations.rangeNote")}</p>
       </div>
       {!data ? (
         error ? (
@@ -745,9 +783,7 @@ function DeliveryLog({
           <LoadingBlock />
         )
       ) : rows.length === 0 ? (
-        <p className={styles.dim}>
-          {t("integrations.nothingYet")}
-        </p>
+        <p className={cx(own.body, fleet.muted)}>{t("integrations.nothingYet")}</p>
       ) : (
         <>
           <DataTable
@@ -758,10 +794,12 @@ function DeliveryLog({
             rowKey={(d) => String(d.id)}
           />
           {more != null && (
-            <Button onClick={() => void loadOlder()}>{t("integrations.older")}</Button>
+            <div className={own.body}>
+              <Button onClick={() => void loadOlder()}>{t("integrations.older")}</Button>
+            </div>
           )}
         </>
       )}
-    </section>
+    </Card>
   );
 }

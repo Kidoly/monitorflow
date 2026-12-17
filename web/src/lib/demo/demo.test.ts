@@ -31,6 +31,14 @@ describe("static demo", () => {
     expect(software.some((e) => e.customer_id === null)).toBe(true);
   });
 
+  it("answers the SNMP and HaloPSA settings pages: built-in lookups, no MIB, no connection", async () => {
+    const { lookups } = await api.snmpLookups();
+    expect(lookups.map((l) => l.name)).toContain("Interface status (IF-MIB)");
+    expect(lookups.every((l) => l.builtin && !l.can_change)).toBe(true);
+    expect((await api.snmpMibs()).mibs).toEqual([]);
+    expect((await api.psaConnection()).connection).toBeNull();
+  });
+
   it("keeps endpoints consistent: the open incidents match the fleet's states", async () => {
     const { incidents } = await api.incidents({ state: "open" });
     const summary = await api.serverSummary({ customerId: null, siteId: null });
