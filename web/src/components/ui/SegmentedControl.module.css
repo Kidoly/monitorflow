@@ -1,46 +1,47 @@
-/* Grouped buttons in one bordered pill; wraps onto a second line on a
-   narrow screen, where the options share each line's width evenly. */
+/* `.seg` in the mockup: options joined in one bordered box, the chosen one
+   filled like a primary button. Wraps onto a second line on a narrow
+   screen, where the options share each line's width evenly. */
 .group {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 2px;
   align-self: flex-start;
   width: fit-content;
   max-width: 100%;
-  padding: 2px;
+  overflow: hidden;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  border-radius: 9px;
+  background: var(--sunken);
 }
 
 .option {
   flex: 1 1 auto;
-  min-height: calc(var(--control-h) - 6px);
+  min-height: var(--control-h-small);
   padding: 4px 12px;
   border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
+  border-radius: 0;
   background: transparent;
   font: inherit;
   font-size: 13px;
   font-weight: 500;
   line-height: 1.35;
-  color: var(--text);
+  color: var(--text-2);
   text-align: center;
   cursor: pointer;
 }
 
 .option:hover:not(:disabled):not([aria-checked="true"]) {
   background: var(--hl);
+  color: var(--text);
 }
 
 .option[aria-checked="true"] {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 .option:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 1px;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .option:disabled {

@@ -161,6 +161,8 @@ function CustomerSites({
     {
       key: "offline-alerts",
       header: t("sites.column.offlineAlerts"),
+      // The sentence wraps, so the table fits the page at the 40 px control size.
+      className: styles.wrap,
       cell: (site) => <OfflineAlerts kind="sites" target={{ ...site, site_id: site.id }} onChanged={onChanged} />,
     },
   ];

@@ -194,6 +194,66 @@ describe("DataTable", () => {
     expect(screen.getByText("0 checked")).toBeInTheDocument();
   });
 
+  it("opens each run of rows of one group with a group row", () => {
+    const groups: Record<string, string> = {
+      "web-10": "Needs a look",
+      "web-2": "Needs a look",
+      "db-01": "Healthy",
+      "build-01": "Needs a look",
+    };
+    render(<DataTable label="Servers" columns={COLUMNS} rows={HOSTS} rowKey={(h) => h.name} rowGroup={(h) => groups[h.name]!} />);
+    const table = screen.getByRole("table", { name: "Servers" });
+    const headers = within(table).getAllByRole("rowheader");
+    // A group seen again after another one opens a new run.
+    expect(headers.map((h) => h.textContent)).toEqual(["Needs a look", "Healthy", "Needs a look"]);
+    for (const header of headers) {
+      expect(header).toHaveAttribute("scope", "rowgroup");
+      expect(header).toHaveAttribute("colspan", "3");
+    }
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((row) => row.querySelector("b")?.textContent ?? within(row).getByRole("rowheader").textContent)).toEqual([
+      "Needs a look",
+      "web-10",
+      "web-2",
+      "Healthy",
+      "db-01",
+      "Needs a look",
+      "build-01",
+    ]);
+  });
+
+  it("groups the rows in the order shown, sorted or not", async () => {
+    const user = userEvent.setup();
+    const healthy = (h: Host) => (h.critical || h.warning || h.offline ? "Needs a look" : "Healthy");
+    render(
+      <DataTable
+        label="Servers"
+        columns={COLUMNS}
+        rows={HOSTS}
+        rowKey={(h) => h.name}
+        defaultOrder={problemsFirst(facts)}
+        rowGroup={healthy}
+        rowActions={(h) => <button type="button">Restart {h.name}</button>}
+      />,
+    );
+    const headers = () => screen.getAllByRole("rowheader").map((h) => h.textContent);
+    expect(headers()).toEqual(["Needs a look", "Healthy"]);
+    // Across the actions column too.
+    expect(screen.getAllByRole("rowheader")[0]).toHaveAttribute("colspan", "4");
+    // By name: build-01, db-01, web-2 need a look, web-10 is healthy.
+    await user.click(screen.getByRole("button", { name: "Host" }));
+    expect(headers()).toEqual(["Needs a look", "Healthy"]);
+    await user.click(screen.getByRole("button", { name: "Last seen" }));
+    // db-01 (8), web-10 (10), web-2 (300), build-01 (never).
+    expect(headers()).toEqual(["Needs a look", "Healthy", "Needs a look"]);
+  });
+
+  it("has no group rows without rowGroup", () => {
+    render(<DataTable label="Servers" columns={COLUMNS} rows={HOSTS} rowKey={(h) => h.name} />);
+    expect(screen.queryAllByRole("rowheader")).toHaveLength(0);
+    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(HOSTS.length + 1);
+  });
+
   it("draws skeleton rows on the first load", () => {
     render(<DataTable label="Servers" columns={COLUMNS} rows={[]} rowKey={(h) => h.name} loading />);
     const table = screen.getByRole("table", { name: "Servers" });
