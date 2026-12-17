@@ -77,20 +77,15 @@ export const en = {
   restoredBanner:
     "A restore brought back a certificate authority this server retired on {date}. Servers and relays that moved to the newer one cannot connect until they are installed again. Restore a backup taken after that date if there is one, or start a change now.",
   about: "The certificate authority of this server gives every server and relay the certificate it uses to connect securely.",
-  "facts.created": "Created",
   "facts.fingerprint": "Fingerprint (SHA-256)",
   "facts.new": "New certificate authority",
   "facts.old": "Old certificate authority",
-  "start.title": "Planned or emergency change",
   "start.note":
     "A planned change takes two steps of about an hour each: every server and relay first learns the new certificate authority over its secure connection, then gets a new certificate from it, and the old one is retired. Each step goes on by itself once every machine is done; an offline machine is waited for until its certificate expires, at most 7 days, so the whole change takes from a couple of hours to about two weeks, with nothing to do on each machine. Install commands made before the switch stop working after it: copy a new one from the Add servers page.",
-  "start.trigger": "Change the certificate authority…",
   "start.confirmTitle": "Change the certificate authority?",
-  "start.consequence": "Servers and relays follow by themselves; nothing to do on each machine.",
   "start.confirm": "Start the change",
   starting: "Starting…",
   "start.failed": "Cannot start the change",
-  "emergency.trigger": "Emergency change…",
   "emergency.title": "Start an emergency change?",
   "emergency.consequence":
     "Only if the key of the certificate authority may have leaked. The new one gives every server and relay a new certificate within the hour, and the old one stops being trusted 24 hours later, or as soon as every machine moved. Machines offline until then cannot connect: each must be installed again. Every install command made before stops working.",
@@ -115,6 +110,19 @@ export const en = {
   cutOffNote:
     "These servers and relays missed an emergency change: their certificate comes from a certificate authority this server no longer trusts, so they cannot connect. {hint} {link}",
   addServers: "Add servers",
+  lead: "It signs the certificates your servers and relays use to connect.",
+  valid: "Valid",
+  validLine: "until {date} · created on {created}",
+  createdLine: "created on {date}",
+  details: "Details",
+  changeTitle: "Change the certificate authority",
+  "planned.title": "Planned change",
+  "planned.note": "No interruption, on its own in 2 steps. It takes from a few hours to 2 weeks if a machine is offline.",
+  "planned.trigger": "Start the change…",
+  "emergency.cardTitle": "Emergency change",
+  "emergency.note": "If the key of the current certificate authority may have leaked.",
+  "emergency.cardTrigger": "Change in emergency…",
+  afterChange: "After a change, the old install commands no longer work: copy a new one.",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -197,20 +205,15 @@ export const fr: Translation<typeof en> = {
     "Une restauration a ramené une autorité de certification que ce serveur a retirée le {date}. Les serveurs et relais qui ont basculé vers la plus récente ne peuvent pas se connecter avant d’être réinstallés. Restaurez une sauvegarde faite après cette date s’il y en a une, ou lancez un changement maintenant.",
   about:
     "L’autorité de certification de ce serveur donne à chaque serveur et relais le certificat qu’il utilise pour se connecter de façon sécurisée.",
-  "facts.created": "Créée le",
   "facts.fingerprint": "Empreinte (SHA-256)",
   "facts.new": "Nouvelle autorité de certification",
   "facts.old": "Ancienne autorité de certification",
-  "start.title": "Changement planifié ou d’urgence",
   "start.note":
     "Un changement planifié se fait en deux étapes d’une heure environ chacune : chaque serveur et relais apprend d’abord la nouvelle autorité de certification par sa connexion sécurisée, puis en reçoit un nouveau certificat, et l’ancienne est retirée. Chaque étape se poursuit d’elle-même une fois toutes les machines prêtes ; une machine hors ligne est attendue jusqu’à l’expiration de son certificat, 7 jours au plus, si bien que le changement complet prend de quelques heures à deux semaines environ, sans rien à faire sur chaque machine. Les commandes d’installation créées avant la bascule cessent de fonctionner ensuite : copiez-en une nouvelle depuis la page Ajouter des serveurs.",
-  "start.trigger": "Changer l’autorité de certification…",
   "start.confirmTitle": "Changer l’autorité de certification ?",
-  "start.consequence": "Les serveurs et relais suivent d’eux-mêmes ; rien à faire sur chaque machine.",
   "start.confirm": "Lancer le changement",
   starting: "Lancement…",
   "start.failed": "Impossible de lancer le changement",
-  "emergency.trigger": "Changement d’urgence…",
   "emergency.title": "Lancer un changement d’urgence ?",
   "emergency.consequence":
     "Uniquement si la clé de l’autorité de certification a pu fuiter. La nouvelle donne à chaque serveur et relais un nouveau certificat dans l’heure, et l’ancienne n’est plus approuvée 24 heures plus tard, ou dès que chaque machine a basculé. Les machines hors ligne d’ici là ne peuvent plus se connecter : chacune devra être réinstallée. Toute commande d’installation créée avant cesse de fonctionner.",
@@ -235,4 +238,17 @@ export const fr: Translation<typeof en> = {
   cutOffNote:
     "Ces serveurs et relais ont manqué un changement d’urgence : leur certificat vient d’une autorité de certification que ce serveur n’approuve plus, ils ne peuvent donc pas se connecter. {hint} {link}",
   addServers: "Ajouter des serveurs",
+  lead: "Elle signe les certificats que vos serveurs et relais utilisent pour se connecter.",
+  valid: "Valide",
+  validLine: "jusqu’au {date} · créée le {created}",
+  createdLine: "créée le {date}",
+  details: "Détails",
+  changeTitle: "Changer l’autorité de certification",
+  "planned.title": "Changement planifié",
+  "planned.note": "Sans coupure, tout seul en 2 étapes. Compter de quelques heures à 2 semaines si une machine est hors ligne.",
+  "planned.trigger": "Lancer le changement…",
+  "emergency.cardTitle": "Changement d’urgence",
+  "emergency.note": "Si la clé de l’autorité actuelle a pu fuiter.",
+  "emergency.cardTrigger": "Changer en urgence…",
+  afterChange: "Après un changement, les anciennes commandes d’installation ne fonctionnent plus : il faudra en copier une nouvelle.",
 };

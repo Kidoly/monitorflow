@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, type FormEvent, useCallback, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useId, useState } from "react";
 
 import { t } from "@/i18n";
 import {
@@ -21,13 +21,15 @@ import { usePolledData } from "@/lib/usePolledData";
 import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
-import styles from "./AdminPages.module.css";
+import s from "./settings/Access.module.css";
 import { loadPlaces } from "./adminParts";
 import { apiMessage } from "./apiMessage";
 import { type Names, ScopeSelect, describeGrant, scopeOption } from "./UsersAdmin";
 import { Button, fieldClass } from "./ui/Button";
+import { cx } from "./ui/cx";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import { Banner, NoPermission, PageHeader } from "./ui/PageState";
+import { RowMenu } from "./ui/RowMenu";
 import { CopyButton } from "./ui/SecretField";
 import { Label } from "./ui/StatusLabel";
 import { LoadState } from "./LoadState";
@@ -79,7 +81,7 @@ const LDAP_DEFAULTS: LdapSettings = {
   ...PRESETS.openldap,
 };
 
-/** What is open below the list. */
+/** The form open in place of the list. */
 type Editing = { kind: IdentityProviderKind; provider: IdentityProvider | null } | null;
 
 /**
@@ -101,36 +103,40 @@ function SignIn() {
   const severalPlaces = useSeveralPlaces();
   const { data: names } = usePolledData(loadPlaces, { enabled: severalPlaces && editing !== null });
 
-  const header = <PageHeader title={t("signIn.title")} meta={t("signIn.meta")} />;
+  const add = (
+    <span className={s.primaryMenu}>
+      <RowMenu
+        label={t("signIn.addMenu")}
+        trigger={t("signIn.add")}
+        size="default"
+        items={[
+          { label: t("signIn.kind.oidc"), onSelect: () => setEditing({ kind: "oidc", provider: null }) },
+          { label: t("signIn.kind.ldap"), onSelect: () => setEditing({ kind: "ldap", provider: null }) },
+        ]}
+      />
+    </span>
+  );
+  const header = (
+    <PageHeader title={t("signIn.title")} sub={<p className={s.lead}>{t("signIn.meta")}</p>} actions={data && add} />
+  );
   if (!data) {
     return (
-      <div className={styles.page}>
+      <div className={s.page}>
         {header}
         <LoadState what={t("signIn.what")} error={error} onRetry={refresh} />
       </div>
     );
   }
-  // The provider being edited, as the last read has it.
-  const current = editing?.provider ? (data.providers.find((p) => p.id === editing.provider!.id) ?? null) : null;
 
-  return (
-    <div className={styles.page}>
-      {header}
-      <Banner tone="info">{t("signIn.localAdmins", { count: data.local_administrators })}</Banner>
-      {data.providers.length === 0 && !editing && <p className={styles.sectionNote}>{t("signIn.none")}</p>}
-      {data.providers.map((provider) => (
-        <ProviderRow
-          key={provider.id}
-          provider={provider}
-          open={editing?.provider?.id === provider.id}
-          onEdit={() => setEditing(editing?.provider?.id === provider.id ? null : { kind: provider.kind, provider })}
-          onRemoved={() => {
-            setEditing(null);
-            refresh();
-          }}
-        />
-      ))}
-      {editing && (
+  if (editing) {
+    // The provider being edited, as the last read has it.
+    const current = editing.provider ? (data.providers.find((p) => p.id === editing.provider!.id) ?? null) : null;
+    return (
+      <div className={s.page}>
+        <button type="button" className={s.back} onClick={() => setEditing(null)}>
+          <span aria-hidden="true">← </span>
+          {t("signIn.title")}
+        </button>
         <ProviderForm
           key={editing.provider?.id ?? `new-${editing.kind}`}
           kind={editing.kind}
@@ -143,59 +149,136 @@ function SignIn() {
           }}
           onCancel={() => setEditing(null)}
         />
-      )}
-      {editing?.provider && current && (
-        <GroupsEditor key={`groups-${current.id}`} provider={current} names={names} onSaved={refresh} />
-      )}
-      {!editing && (
-        <div className={styles.buttons}>
-          <Button variant="k" onClick={() => setEditing({ kind: "oidc", provider: null })}>
-            {t("signIn.addOidc")}
-          </Button>
-          <Button onClick={() => setEditing({ kind: "ldap", provider: null })}>{t("signIn.addLdap")}</Button>
-        </div>
-      )}
+        {current && <GroupsEditor key={`groups-${current.id}`} provider={current} names={names} onSaved={refresh} />}
+      </div>
+    );
+  }
+
+  return (
+    <div className={s.page}>
+      {header}
+      <ul className={s.list} aria-label={t("signIn.providers")}>
+        {data.providers.length === 0 && <li className={s.empty}>{t("signIn.none")}</li>}
+        {data.providers.map((provider) => (
+          <ProviderRow
+            key={provider.id}
+            provider={provider}
+            onEdit={() => setEditing({ kind: provider.kind, provider })}
+            onChanged={refresh}
+          />
+        ))}
+      </ul>
+      <p className={s.aside}>
+        <LockIcon />
+        <span>{t("signIn.localAdmins", { count: data.local_administrators })}</span>
+      </p>
     </div>
   );
 }
 
+function KeyIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <circle cx="8" cy="15" r="4" />
+      <path d="m11 12 9-9M17 6l3 3" />
+    </svg>
+  );
+}
+
+function LockIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
+}
+
+/** A provider: its name, kind and accounts, the switch that turns it on or off, and its menu. */
 function ProviderRow({
   provider,
-  open,
   onEdit,
-  onRemoved,
+  onChanged,
 }: {
   provider: IdentityProvider;
-  open: boolean;
   onEdit: () => void;
-  onRemoved: () => void;
+  onChanged: () => void;
 }) {
+  const [removing, setRemoving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // The server tests the provider before turning it on, and says why it refuses.
+  async function turn(on: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.updateIdentityProvider(provider.id, {
+        name: provider.name,
+        enabled: on,
+        secret: null,
+        settings: provider.settings,
+      });
+      onChanged();
+    } catch (e) {
+      setError(apiMessage(e, 400, 409));
+    }
+    setBusy(false);
+  }
+
   return (
-    <section className={styles.panel} aria-label={provider.name}>
-      <div className={styles.sectionHead}>
-        <h2 className={styles.sectionTitle}>{provider.name}</h2>
-        <span className={styles.dim}>{t(`signIn.kind.${provider.kind}`)}</span>
-        <Label tone={provider.enabled ? "ok" : "neutral"}>{provider.enabled ? t("signIn.on") : t("signIn.off")}</Label>
-        <span className={styles.dim}>{t("signIn.accounts", { count: provider.accounts })}</span>
+    <li>
+      <div className={s.row}>
+        <span className={s.icon}>
+          <KeyIcon />
+        </span>
+        <div className={s.rowMain}>
+          <div className={s.rowName}>{provider.name}</div>
+          <div className={s.rowSub}>
+            {t(`signIn.kind.${provider.kind}`)} · {t("signIn.accounts", { count: provider.accounts })}
+          </div>
+        </div>
+        <div className={s.rowEnd}>
+          <Switch
+            checked={provider.enabled}
+            disabled={busy}
+            onChange={(on) => void turn(on)}
+            aria-label={t("signIn.turnOn", { name: provider.name })}
+          />
+          <RowMenu
+            label={t("signIn.actionsFor", { name: provider.name })}
+            size="default"
+            items={[
+              { label: t("signIn.edit"), onSelect: onEdit },
+              { label: t("signIn.remove"), danger: true, onSelect: () => setRemoving(true) },
+            ]}
+          />
+        </div>
       </div>
-      <div className={styles.buttons}>
-        <Button aria-expanded={open} onClick={onEdit}>
-          {t("signIn.edit")}
-        </Button>
-        <InlineConfirm
-          layout="row"
-          trigger={t("signIn.remove")}
-          title={t("signIn.removeTitle", { name: provider.name })}
-          consequence={t("signIn.removeConsequence", { count: provider.accounts })}
-          confirmLabel={t("signIn.remove")}
-          describeError={describeError}
-          onConfirm={async () => {
-            await api.removeIdentityProvider(provider.id);
-            onRemoved();
-          }}
-        />
-      </div>
-    </section>
+      {(removing || error) && (
+        <div className={s.rowDetail}>
+          {removing && (
+            <InlineConfirm
+              trigger={t("signIn.remove")}
+              title={t("signIn.removeTitle", { name: provider.name })}
+              consequence={t("signIn.removeConsequence", { count: provider.accounts })}
+              confirmLabel={t("signIn.remove")}
+              describeError={describeError}
+              onClose={() => setRemoving(false)}
+              onConfirm={async () => {
+                await api.removeIdentityProvider(provider.id);
+                onChanged();
+              }}
+            />
+          )}
+          {error && (
+            <p className={s.rowError} role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -229,7 +312,6 @@ function ProviderForm({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const enabled = provider?.enabled ?? false;
-  const passed = test !== null && test !== "testing" && test.ok;
 
   function changed() {
     setTest(null);
@@ -238,22 +320,22 @@ function ProviderForm({
   }
 
   function update(patch: Partial<OidcSettings> | Partial<LdapSettings>) {
-    setSettings((s) => ({ ...s, ...patch }) as IdentityProviderSettings);
+    setSettings((was) => ({ ...was, ...patch }) as IdentityProviderSettings);
     changed();
   }
 
-  async function runTest() {
+  async function runTest(): Promise<boolean> {
     setTest("testing");
     try {
       const withPerson = settings.kind === "ldap" && person.username.trim() !== "";
-      setTest(
-        await api.testIdentityProvider({
-          id: provider?.id,
-          secret: secret || null,
-          settings,
-          ...(withPerson && { username: person.username, password: person.password }),
-        }),
-      );
+      const result = await api.testIdentityProvider({
+        id: provider?.id,
+        secret: secret || null,
+        settings,
+        ...(withPerson && { username: person.username, password: person.password }),
+      });
+      setTest(result);
+      return result.ok;
     } catch (e) {
       setTest({
         ok: false,
@@ -262,6 +344,7 @@ function ProviderForm({
         ldap: null,
         roles: [],
       });
+      return false;
     }
   }
 
@@ -284,114 +367,123 @@ function ProviderForm({
     setBusy(false);
   }
 
-  function submit(e: FormEvent) {
+  /** "Test then turn on": the test first, and the provider saved on only if it passes. */
+  async function testThenOn(e: FormEvent) {
     e.preventDefault();
-    void save(enabled);
+    if (await runTest()) await save(true);
+  }
+
+  function submit(e: FormEvent) {
+    if (!enabled) return void testThenOn(e);
+    e.preventDefault();
+    void save(true);
   }
 
   const secretPlaceholder = provider?.has_secret ? t("signIn.secretSaved") : "";
   const title = provider ? provider.name : kind === "oidc" ? t("signIn.newOidc") : t("signIn.newLdap");
+  const secretField = (
+    <label className={s.field}>
+      {settings.kind === "oidc" ? t("signIn.clientSecret") : t("signIn.bindPassword")}
+      <input
+        className={fieldClass}
+        type="password"
+        autoComplete="new-password"
+        value={secret}
+        placeholder={secretPlaceholder}
+        onChange={(e) => {
+          setSecret(e.target.value);
+          changed();
+        }}
+      />
+      <span className={s.hint}>
+        {settings.kind === "oidc" ? t("signIn.clientSecretNote") : t("signIn.bindPasswordNote")}
+      </span>
+    </label>
+  );
+  const tryPerson = (
+    <fieldset className={s.field}>
+      <legend>{t("signIn.tryPerson")}</legend>
+      <div className={s.fieldRow}>
+        <label className={s.field}>
+          {t("auth.username")}
+          <input
+            className={fieldClass}
+            autoComplete="off"
+            value={person.username}
+            onChange={(e) => {
+              setPerson({ ...person, username: e.target.value });
+              setTest(null);
+            }}
+          />
+        </label>
+        <label className={s.field}>
+          {t("auth.password")}
+          <input
+            className={fieldClass}
+            type="password"
+            autoComplete="new-password"
+            value={person.password}
+            onChange={(e) => {
+              setPerson({ ...person, password: e.target.value });
+              setTest(null);
+            }}
+          />
+        </label>
+      </div>
+      <span className={s.hint}>{t("signIn.tryPersonNote")}</span>
+    </fieldset>
+  );
+  const testing = test === "testing";
 
   return (
-    <form className={styles.panel} onSubmit={submit} aria-labelledby={titleId}>
-      <h2 id={titleId} className={styles.sectionTitle}>
+    <form className={s.form} onSubmit={submit} aria-labelledby={titleId}>
+      <h2 id={titleId} className={s.formTitle}>
         {title}
       </h2>
-      <label className={styles.field}>
+      <label className={s.field}>
         {t("signIn.name")}
         <input
           className={fieldClass}
           value={name}
           required
           maxLength={64}
-          placeholder={kind === "oidc" ? "Keycloak" : "Active Directory"}
+          placeholder={kind === "oidc" ? "Keycloak" : t("signIn.ldapNamePlaceholder")}
           onChange={(e) => {
             setName(e.target.value);
             changed();
           }}
         />
-        <span className={styles.fieldNote}>{t("signIn.nameNote", { name: name.trim() || "Keycloak" })}</span>
+        <span className={s.hint}>{t("signIn.nameNote", { name: name.trim() || "Keycloak" })}</span>
       </label>
       {settings.kind === "oidc" ? (
-        <OidcFields settings={settings} update={update} list={list} />
+        <OidcFields settings={settings} update={update} list={list} secretField={secretField} />
       ) : (
-        <LdapFields settings={settings} update={update} />
+        <LdapFields settings={settings} update={update} secretField={secretField} tryPerson={tryPerson} />
       )}
-      <label className={styles.field}>
-        {settings.kind === "oidc" ? t("signIn.clientSecret") : t("signIn.bindPassword")}
-        <input
-          className={fieldClass}
-          type="password"
-          autoComplete="new-password"
-          value={secret}
-          placeholder={secretPlaceholder}
-          onChange={(e) => {
-            setSecret(e.target.value);
-            changed();
-          }}
-        />
-        <span className={styles.fieldNote}>
-          {settings.kind === "oidc" ? t("signIn.clientSecretNote") : t("signIn.bindPasswordNote")}
-        </span>
-      </label>
-      {settings.kind === "ldap" && (
-        <fieldset className={styles.fieldset}>
-          <legend className={styles.legend}>{t("signIn.tryPerson")}</legend>
-          <div className={styles.formGrid}>
-            <label className={styles.field}>
-              {t("auth.username")}
-              <input
-                className={fieldClass}
-                autoComplete="off"
-                value={person.username}
-                onChange={(e) => {
-                  setPerson({ ...person, username: e.target.value });
-                  setTest(null);
-                }}
-              />
-            </label>
-            <label className={styles.field}>
-              {t("auth.password")}
-              <input
-                className={fieldClass}
-                type="password"
-                autoComplete="new-password"
-                value={person.password}
-                onChange={(e) => {
-                  setPerson({ ...person, password: e.target.value });
-                  setTest(null);
-                }}
-              />
-            </label>
-          </div>
-          <span className={styles.fieldNote}>{t("signIn.tryPersonNote")}</span>
-        </fieldset>
-      )}
+      {/* The test on its own, above the form's actions, with what it found. */}
+      <div className={s.actions}>
+        <Button disabled={testing} onClick={() => void runTest()}>
+          {testing ? t("signIn.testing") : t("signIn.test")}
+        </Button>
+      </div>
+      <TestLine test={test} names={names} />
       {error && (
-        <p className={styles.formError} role="alert">
+        <p className={s.error} role="alert">
           {error}
         </p>
       )}
-      <div className={styles.formFoot}>
-        <Button disabled={test === "testing"} onClick={() => void runTest()}>
-          {test === "testing" ? t("signIn.testing") : t("signIn.test")}
-        </Button>
+      <div className={s.actions}>
         {enabled ? (
-          <>
-            <Button type="submit" variant="k" disabled={busy}>
-              {t("signIn.save")}
-            </Button>
-            <Button disabled={busy} onClick={() => void save(false)}>
-              {t("signIn.turnOff")}
-            </Button>
-          </>
+          <Button type="submit" variant="k" disabled={busy}>
+            {t("signIn.save")}
+          </Button>
         ) : (
           <>
-            <Button variant="k" disabled={busy || !passed} onClick={() => void save(true)}>
-              {t("signIn.saveOn")}
+            <Button type="submit" variant="k" disabled={busy || testing}>
+              {t("signIn.testThenOn")}
             </Button>
-            <Button type="submit" disabled={busy}>
-              {t("signIn.save")}
+            <Button disabled={busy} onClick={() => void save(false)}>
+              {t("signIn.saveOff")}
             </Button>
           </>
         )}
@@ -400,9 +492,25 @@ function ProviderForm({
         </Button>
         {saved && <span role="status">{t("signIn.saved")}</span>}
       </div>
-      {!enabled && !passed && <span className={styles.fieldNote}>{t("signIn.testFirst")}</span>}
-      <TestLine test={test} names={names} />
     </form>
+  );
+}
+
+/** The dashed fold of a form's rarer fields, with what it holds at its right. */
+function AdvancedFold({ note, children }: { note: string; children: ReactNode }) {
+  return (
+    <details className={s.advanced}>
+      <summary>
+        <span>
+          <span className={s.arrow} aria-hidden="true">
+            ▸
+          </span>{" "}
+          {t("signIn.advanced")}
+        </span>
+        <span className={s.advancedNote}>{note}</span>
+      </summary>
+      <div className={s.advancedBody}>{children}</div>
+    </details>
   );
 }
 
@@ -410,14 +518,16 @@ function OidcFields({
   settings,
   update,
   list,
+  secretField,
 }: {
   settings: OidcSettings;
   update: (patch: Partial<OidcSettings>) => void;
   list: IdentityProviderList;
+  secretField: ReactNode;
 }) {
   return (
     <>
-      <label className={styles.field}>
+      <label className={s.field}>
         {t("signIn.issuer")}
         <input
           className={fieldClass}
@@ -429,9 +539,9 @@ function OidcFields({
           placeholder="https://id.example.com/realms/acme"
           onChange={(e) => update({ issuer: e.target.value })}
         />
-        <span className={styles.fieldNote}>{t("signIn.issuerNote")}</span>
+        <span className={s.hint}>{t("signIn.issuerNote")}</span>
       </label>
-      <label className={styles.field}>
+      <label className={s.field}>
         {t("signIn.clientId")}
         <input
           className={fieldClass}
@@ -442,46 +552,44 @@ function OidcFields({
           onChange={(e) => update({ client_id: e.target.value })}
         />
       </label>
-      <div className={styles.field}>
+      {secretField}
+      <div className={s.field}>
         {t("signIn.redirectUri")}
-        <div className={styles.buttonRow}>
-          <code className={styles.code}>{list.redirect_uri}</code>
+        <div className={s.copyField}>
+          <code>{list.redirect_uri}</code>
           <CopyButton text={list.redirect_uri} name={t("signIn.redirectUri")} />
         </div>
-        <span className={styles.fieldNote}>{t("signIn.redirectUriNote")}</span>
+        <span className={s.hint}>{t("signIn.redirectUriNote")}</span>
       </div>
-      <details>
-        <summary>{t("signIn.advanced")}</summary>
-        <div className={styles.stack}>
-          <label className={styles.field}>
-            {t("signIn.scopes")}
-            <input
-              className={fieldClass}
-              spellCheck={false}
-              value={settings.scopes}
-              onChange={(e) => update({ scopes: e.target.value })}
-            />
-          </label>
-          <label className={styles.field}>
-            {t("signIn.groupsClaim")}
-            <input
-              className={fieldClass}
-              spellCheck={false}
-              value={settings.groups_claim}
-              onChange={(e) => update({ groups_claim: e.target.value })}
-            />
-            <span className={styles.fieldNote}>{t("signIn.groupsClaimNote")}</span>
-          </label>
-          <CaField value={settings.ca_pem} onChange={(ca_pem) => update({ ca_pem })} />
-        </div>
-      </details>
+      <AdvancedFold note={t("signIn.oidcAdvancedNote")}>
+        <label className={s.field}>
+          {t("signIn.groupsClaim")}
+          <input
+            className={fieldClass}
+            spellCheck={false}
+            value={settings.groups_claim}
+            onChange={(e) => update({ groups_claim: e.target.value })}
+          />
+          <span className={s.hint}>{t("signIn.groupsClaimNote")}</span>
+        </label>
+        <label className={s.field}>
+          {t("signIn.scopes")}
+          <input
+            className={fieldClass}
+            spellCheck={false}
+            value={settings.scopes}
+            onChange={(e) => update({ scopes: e.target.value })}
+          />
+        </label>
+        <CaField value={settings.ca_pem} onChange={(ca_pem) => update({ ca_pem })} />
+      </AdvancedFold>
     </>
   );
 }
 
 function CaField({ value, onChange }: { value: string | null; onChange: (pem: string | null) => void }) {
   return (
-    <label className={styles.field}>
+    <label className={s.field}>
       {t("signIn.ca")}
       <textarea
         className={fieldClass}
@@ -491,7 +599,7 @@ function CaField({ value, onChange }: { value: string | null; onChange: (pem: st
         placeholder="-----BEGIN CERTIFICATE-----"
         onChange={(e) => onChange(e.target.value.trim() ? e.target.value : null)}
       />
-      <span className={styles.fieldNote}>{t("signIn.caNote")}</span>
+      <span className={s.hint}>{t("signIn.caNote")}</span>
     </label>
   );
 }
@@ -499,29 +607,33 @@ function CaField({ value, onChange }: { value: string | null; onChange: (pem: st
 function LdapFields({
   settings,
   update,
+  secretField,
+  tryPerson,
 }: {
   settings: LdapSettings;
   update: (patch: Partial<LdapSettings>) => void;
+  secretField: ReactNode;
+  tryPerson: ReactNode;
 }) {
   const preset = settings.user_filter === PRESETS.ad.user_filter ? "ad" : "openldap";
   const text = (key: "bind_dn" | "user_base_dn", label: string, placeholder: string, note?: string) => (
-    <label className={styles.field}>
+    <label className={s.field}>
       {label}
       <input
-        className={fieldClass}
+        className={cx(fieldClass, s.mono)}
         required
         spellCheck={false}
         value={settings[key]}
         placeholder={placeholder}
         onChange={(e) => update({ [key]: e.target.value })}
       />
-      {note && <span className={styles.fieldNote}>{note}</span>}
+      {note && <span className={s.hint}>{note}</span>}
     </label>
   );
   return (
     <>
-      <fieldset className={styles.fieldset}>
-        <legend className={styles.legend}>{t("signIn.preset")}</legend>
+      <fieldset className={s.field}>
+        <legend>{t("signIn.preset")}</legend>
         <SegmentedControl
           label={t("signIn.preset")}
           options={(["ad", "openldap"] as const).map((p) => ({ value: p, label: t(`signIn.preset.${p}`) }))}
@@ -529,10 +641,10 @@ function LdapFields({
           onChange={(p) => update({ ...PRESETS[p] })}
         />
       </fieldset>
-      <label className={styles.field}>
+      <label className={s.field}>
         {t("signIn.url")}
         <input
-          className={fieldClass}
+          className={cx(fieldClass, s.mono)}
           required
           spellCheck={false}
           value={settings.url}
@@ -543,71 +655,70 @@ function LdapFields({
             update({ url, starttls: url.trim().toLowerCase().startsWith("ldap://") });
           }}
         />
-        <span className={styles.fieldNote}>{t("signIn.urlNote")}</span>
+        <span className={s.hint}>{t("signIn.urlNote")}</span>
       </label>
-      <fieldset className={styles.fieldset}>
-        <legend className={styles.legend}>{t("signIn.security")}</legend>
-        <SegmentedControl
-          label={t("signIn.security")}
-          options={[
-            { value: "ldaps", label: t("signIn.ldaps") },
-            { value: "starttls", label: t("signIn.starttls") },
-          ]}
-          value={settings.starttls ? "starttls" : "ldaps"}
-          onChange={(v) =>
-            v === "starttls"
-              ? update({ starttls: true, url: settings.url.replace(/^ldaps:\/\//i, "ldap://") })
-              : update({ starttls: false, url: settings.url.replace(/^ldap:\/\//i, "ldaps://") })
-          }
-        />
-      </fieldset>
       {text("bind_dn", t("signIn.bindDn"), "cn=monitorflow,ou=services,dc=example,dc=com", t("signIn.bindDnNote"))}
+      {secretField}
       {text("user_base_dn", t("signIn.userBase"), "ou=people,dc=example,dc=com")}
-      <label className={styles.field}>
-        {t("signIn.groupBase")}
-        <input
-          className={fieldClass}
-          spellCheck={false}
-          value={settings.group_base_dn ?? ""}
-          placeholder="ou=groups,dc=example,dc=com"
-          onChange={(e) => update({ group_base_dn: e.target.value || null })}
-        />
-        <span className={styles.fieldNote}>{t("signIn.groupBaseNote")}</span>
-      </label>
-      <Switch checked={settings.nested_groups} onChange={(nested_groups) => update({ nested_groups })} label={t("signIn.nested")} />
-      <details>
-        <summary>{t("signIn.advanced")}</summary>
-        <div className={styles.stack}>
-          <label className={styles.field}>
-            {t("signIn.userFilter")}
-            <input
-              className={fieldClass}
-              spellCheck={false}
-              value={settings.user_filter}
-              onChange={(e) => update({ user_filter: e.target.value })}
-            />
-          </label>
-          <label className={styles.field}>
-            {t("signIn.groupFilter")}
-            <input
-              className={fieldClass}
-              spellCheck={false}
-              value={settings.group_filter}
-              onChange={(e) => update({ group_filter: e.target.value })}
-            />
-          </label>
-          <label className={styles.field}>
-            {t("signIn.groupName")}
-            <input
-              className={fieldClass}
-              spellCheck={false}
-              value={settings.group_name_attribute}
-              onChange={(e) => update({ group_name_attribute: e.target.value })}
-            />
-          </label>
-          <CaField value={settings.ca_pem} onChange={(ca_pem) => update({ ca_pem })} />
-        </div>
-      </details>
+      <AdvancedFold note={t("signIn.ldapAdvancedNote")}>
+        <fieldset className={s.field}>
+          <legend>{t("signIn.security")}</legend>
+          <SegmentedControl
+            label={t("signIn.security")}
+            options={[
+              { value: "ldaps", label: t("signIn.ldaps") },
+              { value: "starttls", label: t("signIn.starttls") },
+            ]}
+            value={settings.starttls ? "starttls" : "ldaps"}
+            onChange={(v) =>
+              v === "starttls"
+                ? update({ starttls: true, url: settings.url.replace(/^ldaps:\/\//i, "ldap://") })
+                : update({ starttls: false, url: settings.url.replace(/^ldap:\/\//i, "ldaps://") })
+            }
+          />
+        </fieldset>
+        <label className={s.field}>
+          {t("signIn.groupBase")}
+          <input
+            className={cx(fieldClass, s.mono)}
+            spellCheck={false}
+            value={settings.group_base_dn ?? ""}
+            placeholder="ou=groups,dc=example,dc=com"
+            onChange={(e) => update({ group_base_dn: e.target.value || null })}
+          />
+          <span className={s.hint}>{t("signIn.groupBaseNote")}</span>
+        </label>
+        <Switch checked={settings.nested_groups} onChange={(nested_groups) => update({ nested_groups })} label={t("signIn.nested")} />
+        <label className={s.field}>
+          {t("signIn.userFilter")}
+          <input
+            className={cx(fieldClass, s.mono)}
+            spellCheck={false}
+            value={settings.user_filter}
+            onChange={(e) => update({ user_filter: e.target.value })}
+          />
+        </label>
+        <label className={s.field}>
+          {t("signIn.groupFilter")}
+          <input
+            className={cx(fieldClass, s.mono)}
+            spellCheck={false}
+            value={settings.group_filter}
+            onChange={(e) => update({ group_filter: e.target.value })}
+          />
+        </label>
+        <label className={s.field}>
+          {t("signIn.groupName")}
+          <input
+            className={fieldClass}
+            spellCheck={false}
+            value={settings.group_name_attribute}
+            onChange={(e) => update({ group_name_attribute: e.target.value })}
+          />
+        </label>
+        <CaField value={settings.ca_pem} onChange={(ca_pem) => update({ ca_pem })} />
+        {tryPerson}
+      </AdvancedFold>
     </>
   );
 }
@@ -617,8 +728,10 @@ function TestLine({ test, names }: { test: TestState; names: Names | undefined }
   if (test === null || test === "testing") return null;
   if (!test.ok) {
     return (
-      <p role="alert">
-        <Label tone="bad">{t("signIn.failing")}</Label> {test.error}
+      <p role="alert" className={s.outcome}>
+        <span>
+          <Label tone="bad">{t("signIn.failing")}</Label> {test.error}
+        </span>
       </p>
     );
   }
@@ -643,12 +756,12 @@ function TestLine({ test, names }: { test: TestState; names: Names | undefined }
     }
   }
   return (
-    <div role="status" className={styles.stack}>
+    <div role="status" className={s.outcome}>
       <span>
         <Label tone="ok">{t("signIn.works")}</Label>
       </span>
       {lines.map((line) => (
-        <span key={line} className={styles.dim}>
+        <span key={line} className={s.hint}>
           {line}
         </span>
       ))}
@@ -669,8 +782,6 @@ function GroupsEditor({
 }) {
   const titleId = useId();
   const severalPlaces = useSeveralPlaces();
-  // The fields before the Remove button of each line.
-  const line = { "--fields": severalPlaces ? 3 : 2 } as CSSProperties;
   const [rows, setRows] = useState<GroupMapping[]>(provider.mappings);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -708,64 +819,56 @@ function GroupsEditor({
         : { customer_id: null, site_id: null };
 
   return (
-    <form className={styles.panel} onSubmit={save} aria-labelledby={titleId}>
-      <h2 id={titleId} className={styles.sectionTitle}>
+    <form className={s.card} onSubmit={save} aria-labelledby={titleId}>
+      <h2 id={titleId} className={s.formTitle}>
         {t("signIn.groups")}
       </h2>
-      <p className={styles.sectionNote}>{t("signIn.groupsNote")}</p>
+      <p className={s.hint}>{t("signIn.groupsNote")}</p>
       {rows.length === 0 && <Banner tone="warn">{t("signIn.noGroups")}</Banner>}
-      {rows.length > 0 && (
-        <div className={styles.actionLines}>
-          {rows.map((row, index) => (
-            <div key={index} className={`${styles.formGrid} ${styles.actionLine}`} style={line}>
-              <label className={styles.field}>
-                {t("signIn.group")}
-                <input
-                  className={fieldClass}
-                  spellCheck={false}
-                  value={row.group}
-                  placeholder={t("signIn.groupPlaceholder")}
-                  onChange={(e) => edit(index, { group: e.target.value })}
-                />
-              </label>
-              <label className={styles.field}>
-                {t("signIn.role")}
-                <select
-                  className={fieldClass}
-                  value={row.role}
-                  onChange={(e) => edit(index, { role: e.target.value as Role })}
-                >
-                  {ROLES.map((role) => (
-                    <option key={role} value={role}>
-                      {t(`common.role.${role}`)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {/* One customer with one site: no place to pick (ADR-0145). */}
-              {severalPlaces && (
-                <ScopeSelect
-                  label={t("signIn.where")}
-                  names={names ?? { customers: [], sites: [] }}
-                  value={scopeOption(row)}
-                  onChange={(value) => edit(index, scopeOf(value))}
-                  everything={t("signIn.everything")}
-                />
-              )}
-              <div className={styles.field}>
-                <span aria-hidden="true">&nbsp;</span>
-                <Button onClick={() => setRows(rows.filter((_, i) => i !== index))}>{t("signIn.remove")}</Button>
-              </div>
-            </div>
-          ))}
+      {rows.map((row, index) => (
+        <div key={index} className={s.grantLine}>
+          <label className={s.field}>
+            {t("signIn.group")}
+            <input
+              className={fieldClass}
+              spellCheck={false}
+              value={row.group}
+              placeholder={t("signIn.groupPlaceholder")}
+              onChange={(e) => edit(index, { group: e.target.value })}
+            />
+          </label>
+          <label className={s.field}>
+            {t("signIn.role")}
+            <select className={fieldClass} value={row.role} onChange={(e) => edit(index, { role: e.target.value as Role })}>
+              {ROLES.map((role) => (
+                <option key={role} value={role}>
+                  {t(`common.role.${role}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {/* One customer with one site: no place to pick (ADR-0145). */}
+          {severalPlaces && (
+            <ScopeSelect
+              label={t("signIn.where")}
+              names={names ?? { customers: [], sites: [] }}
+              value={scopeOption(row)}
+              onChange={(value) => edit(index, scopeOf(value))}
+              everything={t("signIn.everything")}
+            />
+          )}
+          <Button onClick={() => setRows(rows.filter((_, i) => i !== index))}>{t("signIn.remove")}</Button>
         </div>
-      )}
+      ))}
       {error && (
-        <p className={styles.formError} role="alert">
+        <p className={s.error} role="alert">
           {error}
         </p>
       )}
-      <div className={styles.formFoot}>
+      <div className={s.actions}>
+        <Button type="submit" variant="k" disabled={busy}>
+          {t("signIn.saveGroups")}
+        </Button>
         <Button
           onClick={() => {
             setRows([...rows, { group: "", role: "viewer", customer_id: null, site_id: null }]);
@@ -773,9 +876,6 @@ function GroupsEditor({
           }}
         >
           {t("signIn.addGroup")}
-        </Button>
-        <Button type="submit" variant="k" disabled={busy}>
-          {t("signIn.saveGroups")}
         </Button>
         {saved && <span role="status">{t("signIn.saved")}</span>}
       </div>

@@ -1,0 +1,579 @@
+/*
+ * The access pages of Settings: users, sign-in, API keys, certificate
+ * authority and preferences, after the December 2026 mockup.
+ *
+ * Local stand-ins until the design foundation (web/design-foundation) is
+ * merged; each block names the shared component that replaces it.
+ */
+
+/* Page: the 760 px column of these pages, centred. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 760px;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.pageWide {
+  max-width: 860px;
+}
+
+/* PageHeader's description: the grey sentence under the title. */
+.lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Card: a section of the page. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+/* Card look="bad". */
+.cardBad {
+  border-color: color-mix(in srgb, var(--bad) 40%, var(--border));
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cardBad .cardTitle {
+  color: var(--bad);
+}
+
+/* A heading between cards ("Change authority"). */
+.sectionTitle {
+  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Two cards side by side, one under the other on a phone. */
+.twoCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+}
+
+.twoCards > .card {
+  gap: 14px;
+}
+
+.twoCards > .card > :last-child {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+/* RowList and ListRow: rows in a flush card. */
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.list > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  min-width: 0;
+  padding: 14px 20px;
+  font-size: 14px;
+}
+
+.rowMuted .rowMain {
+  opacity: 0.65;
+}
+
+.rowMain {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rowName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rowSub {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.rowEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* What opens under a row: a link to copy, a confirmation, an error. */
+.rowDetail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 20px 16px;
+}
+
+.rowError {
+  margin: 0;
+  color: var(--bad);
+  font-size: 13px;
+}
+
+.empty {
+  padding: 18px 20px;
+  color: var(--muted);
+}
+
+/* The round initial of a person. */
+.avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 30%, var(--surface));
+  color: var(--text);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.avatarLarge {
+  width: 44px;
+  height: 44px;
+  font-size: 17px;
+}
+
+/* The square icon before a provider's name. */
+.icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--neutral-bg);
+  color: var(--info);
+}
+
+/* Tag: a small round word next to a name ("You"). */
+.tag {
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* A role or an access, as a pill at the right of a row. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--neutral-bg);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.pillSmall {
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+/* The start of an API key. */
+.key {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font: 500 12px var(--mono);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.warnText {
+  color: var(--warn);
+}
+
+/* The lock line under the providers: a grey sentence with its icon. */
+.aside {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.aside > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* A dropdown drawn as the primary button ("+ Add ▾"). */
+.primaryMenu button[aria-haspopup] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+.primaryMenu button[aria-haspopup]:hover:not(:disabled) {
+  background: var(--text);
+  opacity: 0.86;
+}
+
+/* BackLink: "← Users and roles" above a form. */
+.back {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.back:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+/* FormCard: a form in its card, 560 px at most. */
+.form {
+  composes: card;
+  width: 100%;
+  max-width: 560px;
+}
+
+.formTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* Field and FieldGroup: a label above its control, a grey hint under it. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.field > legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.field > legend + * {
+  margin-top: 0;
+}
+
+.hint {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--bad);
+}
+
+/* FieldRow: fields side by side, one under the other on a phone. */
+.fieldRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+/* A grant line of the groups editor: its fields, then Remove, level. */
+.grantLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.grantLine > .field {
+  flex: 1 1 160px;
+}
+
+/* An address to copy, in a field's box with its Copy button. */
+.copyField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-h);
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  font: 400 12.5px var(--mono);
+  color: var(--text);
+}
+
+.copyField > code {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Advanced: the dashed "▸ Advanced · groups, scopes, CA" fold. */
+.advanced {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+}
+
+.advanced > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.advanced > summary:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.arrow {
+  display: inline-block;
+  transition: transform 0.15s;
+}
+
+.advanced[open] .arrow {
+  transform: rotate(90deg);
+}
+
+.advancedNote {
+  color: var(--muted);
+  text-align: right;
+}
+
+.advancedBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 6px 12px 14px;
+}
+
+/* FormActions: the primary first, then the others, at the foot of the card. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* A test's outcome inside a form. */
+.outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+/* Certificate authority: the state, its seal and the Details button. */
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.stateMain {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.stateWord {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.seal {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--seal-bg, var(--ok-bg));
+  color: var(--seal, var(--ok));
+}
+
+.tone-warn {
+  --seal: var(--warn);
+  --seal-bg: var(--warn-bg);
+}
+
+.tone-bad {
+  --seal: var(--bad);
+  --seal-bg: var(--bad-bg);
+}
+
+.tone-info {
+  --seal: var(--info);
+  --seal-bg: var(--info-bg);
+}
+
+/* The danger trigger drawn as an outline ("Change in emergency…"). */
+.dangerOutline > button,
+.dangerOutline > button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--bad) 40%, var(--border));
+  color: var(--bad);
+}
+
+.flat {
+  margin: 0;
+}
+
+/* Preferences: one choice per row, its label at the left. */
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.choice + .choice {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.choiceLabel {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.who {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* The password form under the account card. */
+.password {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 360px;
+}
+
+/* The access pages on a phone: the 22 x 24 px insides shrink a little. */
+@media (max-width: 640px) {
+  .card {
+    padding: 18px 16px;
+  }
+
+  .row {
+    padding: 14px 16px;
+  }
+
+  .rowDetail {
+    padding: 0 16px 16px;
+  }
+}
+
+/* Distinguished names and filters, in the code font. */
+.mono {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+/* A checkbox and its words, on one line. */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
+}

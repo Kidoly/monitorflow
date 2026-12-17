@@ -85,6 +85,18 @@ const page = (user = globalAdmin) =>
     </As>,
   );
 
+/** Opens a provider's form from its row's menu. */
+async function edit(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole("button", { name: `Actions for ${name}` }));
+  await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+}
+
+/** Opens the form of a new provider from "+ Add". */
+async function add(user: ReturnType<typeof userEvent.setup>, kind: "OpenID Connect" | "LDAP directory") {
+  await user.click(await screen.findByRole("button", { name: "Add a sign-in provider" }));
+  await user.click(screen.getByRole("menuitem", { name: kind }));
+}
+
 describe("SignInSettingsPage", () => {
   beforeEach(() => vi.unstubAllGlobals());
 
@@ -95,11 +107,29 @@ describe("SignInSettingsPage", () => {
 
   it("says how people sign in today and that a local administrator stays", async () => {
     stubFetch({ [LIST]: list([]) });
+    const user = userEvent.setup();
     page();
     expect(await screen.findByText(/People sign in with a password kept by MonitorFlow/)).toBeInTheDocument();
     expect(screen.getByText(/1 local administrator keeps a password/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add OpenID Connect provider" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add LDAP directory" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add a sign-in provider" }));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["OpenID Connect", "LDAP directory"]);
+  });
+
+  it("turns a provider on and off from its row", async () => {
+    const fetchMock = stubFetch({ [LIST]: list([keycloak]), "PUT /api/identity-providers/p1": { status: 200, body: { ...keycloak, enabled: true } } });
+    const user = userEvent.setup();
+    page();
+    const row = (await screen.findByRole("list", { name: "Sign-in providers" })).querySelector("li")!;
+    expect(row).toHaveTextContent(/Keycloak.*OpenID Connect · 2 accounts/);
+    await user.click(within(row).getByRole("switch", { name: "Turn on Keycloak" }));
+    await vi.waitFor(() =>
+      expect(sentBody(fetchMock, "PUT /api/identity-providers/p1")).toEqual({
+        name: "Keycloak",
+        enabled: true,
+        secret: null,
+        settings: keycloak.settings,
+      }),
+    );
   });
 
   it("turns a provider on only once its test passed", async () => {
@@ -113,19 +143,15 @@ describe("SignInSettingsPage", () => {
     });
     const user = userEvent.setup();
     page();
-    await user.click(await screen.findByRole("button", { name: "Add OpenID Connect provider" }));
-    const form = screen.getByRole("form", { name: "New OpenID Connect provider" });
+    await add(user, "OpenID Connect");
+    const form = screen.getByRole("form", { name: "OpenID Connect provider" });
     await user.type(within(form).getByLabelText(/^Name/), "Keycloak");
     await user.type(within(form).getByLabelText(/^Issuer address/), "https://id.example.com/realms/acme");
     await user.type(within(form).getByLabelText(/^Client ID/), "monitorflow");
     await user.type(within(form).getByLabelText(/^Client secret/), "s3cret");
     expect(within(form).getByText("https://mf.example/api/auth/oidc/callback")).toBeInTheDocument();
-    const turnOn = within(form).getByRole("button", { name: "Save and turn on" });
-    expect(turnOn).toBeDisabled();
-    await user.click(within(form).getByRole("button", { name: "Test connection" }));
-    expect(await within(form).findByText("https://id.example.com/realms/acme answered with 2 signing keys.")).toBeInTheDocument();
-    expect(turnOn).toBeEnabled();
-    await user.click(turnOn);
+    await user.click(within(form).getByRole("button", { name: "Test then turn on" }));
+    await vi.waitFor(() => expect(sentBody(fetchMock, "POST /api/identity-providers/test")).toMatchObject({ secret: "s3cret" }));
     await vi.waitFor(() => expect(sentBody(fetchMock, "POST /api/identity-providers")).toMatchObject({
       name: "Keycloak",
       enabled: true,
@@ -135,7 +161,7 @@ describe("SignInSettingsPage", () => {
   });
 
   it("shows why a test failed", async () => {
-    stubFetch({
+    const fetchMock = stubFetch({
       [LIST]: list([keycloak]),
       "POST /api/identity-providers/test": {
         status: 200,
@@ -144,10 +170,13 @@ describe("SignInSettingsPage", () => {
     });
     const user = userEvent.setup();
     page();
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await edit(user, "Keycloak");
     await user.click(screen.getByRole("button", { name: "Test connection" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The provider refused the client ID or the client secret.");
-    expect(screen.getByRole("button", { name: "Save and turn on" })).toBeDisabled();
+    // A failing test never turns it on.
+    await user.click(screen.getByRole("button", { name: "Test then turn on" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The provider refused the client ID or the client secret.");
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
   });
 
   it("maps groups to roles without places for a single company with one site", async () => {
@@ -160,7 +189,7 @@ describe("SignInSettingsPage", () => {
     });
     const user = userEvent.setup();
     page(oneSite(globalAdmin));
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await edit(user, "Keycloak");
     const groups = screen.getByRole("form", { name: "Groups and roles" });
     expect(within(groups).queryByLabelText("Where")).not.toBeInTheDocument();
     // Nothing to pick from: the places are not even loaded.
@@ -190,7 +219,7 @@ describe("SignInSettingsPage", () => {
     });
     const user = userEvent.setup();
     page(single({ ...globalAdmin, multi_site: true }));
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await edit(user, "Keycloak");
     const groups = screen.getByRole("form", { name: "Groups and roles" });
     const where = within(groups).getByLabelText("Where");
     await within(where).findByRole("option", { name: "Site lyon-office" });
@@ -215,7 +244,7 @@ describe("SignInSettingsPage", () => {
     stubFetch({ ...PLACES, [LIST]: list([keycloak]) });
     const user = userEvent.setup();
     page({ ...globalAdmin, multi_customer: true, multi_site: true });
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await edit(user, "Keycloak");
     const where = within(screen.getByRole("form", { name: "Groups and roles" })).getByLabelText("Where");
     const acme = await within(where).findByRole("group", { name: "Acme" });
     expect(within(acme).getAllByRole("option").map((o) => o.textContent)).toEqual([
@@ -242,7 +271,7 @@ describe("SignInSettingsPage", () => {
     });
     const user = userEvent.setup();
     page(single({ ...globalAdmin, multi_site: true }));
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await edit(user, "Directory");
     await within(screen.getByRole("form", { name: "Groups and roles" })).findByRole("option", { name: "Site lyon-office" });
     await user.click(screen.getByRole("button", { name: "Test connection" }));
     expect(await screen.findByText("They would sign in as operator · lyon-office.")).toBeInTheDocument();
@@ -252,12 +281,14 @@ describe("SignInSettingsPage", () => {
     const fetchMock = stubFetch({ [LIST]: list([directory]), "PUT /api/identity-providers/p2": { status: 200, body: directory } });
     const user = userEvent.setup();
     page();
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await edit(user, "Directory");
     const person = within(screen.getByRole("group", { name: "Try a person (optional)" }));
     await user.type(person.getByLabelText("Username"), "alice");
     await user.type(person.getByLabelText("Password"), "her-password");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await vi.waitFor(() => expect(sentBody(fetchMock, "PUT /api/identity-providers/p2")).toMatchObject({ name: "Directory" }));
+    await user.click(screen.getByRole("button", { name: "Save without turning on" }));
+    await vi.waitFor(() =>
+      expect(sentBody(fetchMock, "PUT /api/identity-providers/p2")).toMatchObject({ name: "Directory", enabled: false }),
+    );
     await vi.waitFor(() => expect(person.getByLabelText("Password")).toHaveValue(""));
     expect(person.getByLabelText("Username")).toHaveValue("alice");
     // The form and the groups editor below it are one each, not drawn twice.
@@ -268,8 +299,8 @@ describe("SignInSettingsPage", () => {
     stubFetch({ [LIST]: list([]) });
     const user = userEvent.setup();
     page();
-    await user.click(await screen.findByRole("button", { name: "Add LDAP directory" }));
-    const form = screen.getByRole("form", { name: "New LDAP directory" });
+    await add(user, "LDAP directory");
+    const form = screen.getByRole("form", { name: "LDAP directory" });
     await user.type(within(form).getByLabelText(/^Directory address/), "ldap://ldap.example.com");
     expect(within(form).getByRole("radio", { name: "StartTLS (port 389)" })).toBeChecked();
     await user.click(within(form).getByRole("radio", { name: "LDAPS (port 636)" }));

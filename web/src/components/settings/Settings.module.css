@@ -219,8 +219,8 @@
 
 .panelTitle {
   margin: 0;
-  padding: 14px 16px 8px;
-  font-size: 12px;
+  padding: 16px 20px 10px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
@@ -242,7 +242,7 @@
   align-items: center;
   gap: 16px;
   min-height: var(--row-h);
-  padding: 10px 16px;
+  padding: 14px 20px;
   color: var(--text);
 }
 
@@ -280,6 +280,7 @@
 }
 
 .rowName {
+  font-size: 15px;
   font-weight: 600;
 }
 
@@ -300,7 +301,7 @@
 .chevron {
   flex: 0 0 auto;
   color: var(--muted);
-  font-size: 16px;
+  font-size: 18px;
 }
 
 .ok {
@@ -313,89 +314,4 @@
 
 .bad {
   color: var(--bad);
-}
-
-/* Preferences: a group of choices in a panel. */
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: 760px;
-}
-
-.groupTitle {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-/* Preferences: a segmented control or a select, one choice per block. */
-.choices {
-  border: 0;
-  margin: 0 0 16px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.choiceLegend {
-  font-weight: 600;
-  padding: 0;
-  margin-bottom: 4px;
-}
-
-.choiceSelect {
-  max-width: 240px;
-}
-
-/* Preferences: each group a panel across the page's whole width, as on
-   the Server update page; language and appearance side by side when
-   they fit. */
-.card {
-  max-width: none;
-  gap: 12px;
-  padding: 18px 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  box-shadow: var(--shadow-panel);
-}
-
-.cardRow {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: 20px;
-}
-
-.card .choices {
-  margin: 0;
-}
-
-/* Preferences: the password form, labels above their fields. */
-.password {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 360px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-weight: 500;
-}
-
-.fieldHint {
-  margin: -6px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-/* Where a provider's account changes its password instead (ADR-0145). */
-.note {
-  margin: 0;
-  color: var(--muted);
-  font-size: 14px;
 }
