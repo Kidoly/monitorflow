@@ -11,9 +11,6 @@
 //! RDCleanPath request instead, the token in it
 //! ([`crate::remote::desktop`]).
 
-use monitorflow_common::remote_files::{
-    DEFAULT_TRANSFER_BYTES, MAX_TRANSFER_BYTES, MIN_TRANSFER_BYTES,
-};
 use std::time::Duration;
 
 use axum::extract::rejection::JsonRejection;
@@ -26,6 +23,9 @@ use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use jiff::SignedDuration;
 use monitorflow_common::command::{REMOTE_DESKTOP, REMOTE_SESSION};
+use monitorflow_common::remote_files::{
+    DEFAULT_TRANSFER_BYTES, MAX_TRANSFER_BYTES, MIN_TRANSFER_BYTES,
+};
 use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
 use serde::{Deserialize, Serialize};
@@ -127,8 +127,9 @@ pub(super) async fn settings(pool: &sqlx::PgPool) -> Result<RemoteAccessSettings
     })
 }
 
-/// Whether `user` may open a terminal on a server of `site`.
-fn may_open(user: &CurrentUser, site: Uuid, settings: &RemoteAccessSettings) -> bool {
+/// Whether `user` may open a terminal on a server of `site`, or use its
+/// files (ADR-0198).
+pub(super) fn may_open(user: &CurrentUser, site: Uuid, settings: &RemoteAccessSettings) -> bool {
     settings
         .min_role
         .is_some_and(|role| role > Role::Viewer && user.sites_with(role).contains(site))
@@ -236,6 +237,10 @@ pub struct RemoteTerminalAccess {
     pub desktop_clipboard: bool,
     /// Whether new desktops copy files.
     pub desktop_files: bool,
+    /// The largest file one transfer of the Files tab moves, in bytes
+    /// (ADR-0198). The Files tab follows `can_open` too, and the agent's
+    /// `command_kinds.remote_files`.
+    pub files_max_bytes: i64,
 }
 
 pub(super) async fn access(
@@ -251,6 +256,7 @@ pub(super) async fn access(
         idle_timeout_minutes: settings.idle_timeout_minutes,
         desktop_clipboard: settings.desktop_clipboard,
         desktop_files: settings.desktop_files,
+        files_max_bytes: settings.files_max_bytes,
     })
 }
 
@@ -260,7 +266,7 @@ pub struct RemoteSession {
     pub id: Uuid,
     pub server_id: Uuid,
     pub hostname: String,
-    /// `terminal` or `desktop`.
+    /// `terminal`, `desktop` or `files` (ADR-0198).
     pub kind: String,
     /// The username of who opened it, kept when the account goes.
     pub requested_by: String,

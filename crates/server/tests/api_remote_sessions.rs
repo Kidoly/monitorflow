@@ -229,7 +229,8 @@ db_tests! {
         let (_, page) = h.send("GET", &detail, &operator, None).await;
         assert_eq!(page["remote_terminal"], json!({"can_open": false, "can_review": false,
                                                    "recorded": true, "idle_timeout_minutes": 15,
-                                                   "desktop_clipboard": true, "desktop_files": false}));
+                                                   "desktop_clipboard": true, "desktop_files": false,
+                                                   "files_max_bytes": 1_073_741_824}));
         assert_eq!(h.send("GET", &detail, &admin, None).await.1["remote_terminal"]["can_open"], true);
 
         // Administrators only, by default.
@@ -499,5 +500,47 @@ db_tests! {
         }
         // Reading the pictures is not audited again.
         assert_eq!(h.audit("remote_session.recording_read").await, 1);
+    }
+
+    #[sqlx::test]
+    async fn files_follow_the_terminals_role_and_the_hosts_own_consent(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let viewer = h.login("vera", Role::Viewer, GrantScope::Site(h.site)).await;
+        let operator = h.login("olga", Role::Operator, GrantScope::Site(h.site)).await;
+        let admin = h.login("alice", Role::Administrator, GrantScope::Site(h.site)).await;
+        let roots = format!("/api/servers/{}/files/roots", h.server);
+        let list = format!("/api/servers/{}/files?path=/etc", h.server);
+
+        // Administrators only, by default; never viewers.
+        assert_eq!(h.send("GET", &roots, &viewer, None).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(h.send("GET", &list, &operator, None).await.0, StatusCode::FORBIDDEN);
+        // An agent too old, one whose host did not allow files, one not connected.
+        let (status, error) = h.send("GET", &roots, &admin, None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "files_off");
+        assert!(error.to_string().contains("updates by itself"), "{error}");
+        // A terminal's consent is not the files'.
+        h.report(json!({"remote_session": "accepted", "remote_files": "off"})).await;
+        let (status, error) = h.send("GET", &list, &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("files_off")));
+        assert!(error.to_string().contains("MF_REMOTE_FILES=1"), "{error}");
+        h.report(json!({"remote_files": "accepted"})).await;
+        let (status, error) = h.send("GET", &list, &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("agent_offline")));
+
+        // Operators once the settings widen it; viewers still never.
+        let wider = json!({"min_role": "operator", "record": true, "idle_timeout_minutes": 15,
+                           "retention_days": 90});
+        let global = h.login("root", Role::Administrator, GrantScope::Global).await;
+        assert_eq!(h.send("PUT", "/api/settings/remote-access", &global, Some(wider)).await.0, StatusCode::OK);
+        assert_eq!(h.send("GET", &list, &operator, None).await.1["code"], "agent_offline");
+        assert_eq!(h.send("GET", &list, &viewer, None).await.0, StatusCode::FORBIDDEN);
+        // Nothing reached a session or the audit log.
+        let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM remote_sessions")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sessions, 0);
+        assert_eq!(h.audit("remote_session.start").await, 0);
     }
 }

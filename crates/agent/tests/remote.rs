@@ -46,6 +46,7 @@ struct Setup {
     _data: TempDir,
     pool: PgPool,
     hub: RemoteHub,
+    registry: grpc::Registry,
     server_id: Uuid,
     remote: remote::Remote,
     announced: Arc<Mutex<Vec<String>>>,
@@ -82,6 +83,8 @@ impl Setup {
         let ca = pki.ca.clone();
         let hub_slot: Arc<Mutex<Option<RemoteHub>>> = Arc::default();
         let slot = hub_slot.clone();
+        let registry_slot: Arc<Mutex<Option<grpc::Registry>>> = Arc::default();
+        let registry_kept = registry_slot.clone();
         let upstream = pki
             .serve_service(|registry| {
                 let settings = ServerDispatch {
@@ -97,6 +100,7 @@ impl Setup {
                 let hub =
                     RemoteHub::new(pool.clone(), registry.clone(), ca, Some(commands.clone()));
                 *slot.lock().unwrap() = Some(hub.clone());
+                *registry_kept.lock().unwrap() = Some(registry.clone());
                 AgentStreamService::new(
                     registry,
                     Arc::new(DbRelayPolicy::new(pool.clone())),
@@ -111,6 +115,7 @@ impl Setup {
             })
             .await;
         let hub = hub_slot.lock().unwrap().clone().unwrap();
+        let registry = registry_slot.lock().unwrap().clone().unwrap();
         let data = TempDir::new().unwrap();
         let config = agent_config(data.path().into(), &upstream.url, "https://localhost:1");
         let (identity, issued) = pki.agent_identity_valid_for(&config, "web-01", None);
@@ -173,6 +178,7 @@ impl Setup {
             _data: data,
             pool: pool.clone(),
             hub,
+            registry,
             server_id,
             remote,
             announced,
@@ -863,7 +869,11 @@ async fn a_real_rdp_service_is_recorded_through_the_proxy(pool: PgPool) {
 mod files {
     //! Files sessions through the hub's operations, as the API calls them.
 
+    use monitorflow_common::redact::Secret;
     use monitorflow_common::remote_files::{code, System};
+    use monitorflow_server::api::auth::CSRF_HEADER;
+    use monitorflow_server::api::users::{self, GrantScope};
+    use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
     use monitorflow_server::remote::files::{FilesError, Opener};
 
     use super::*;
@@ -995,6 +1005,127 @@ mod files {
             assert_eq!(s.remote.open_sessions(), 1);
             let said = s.announced.lock().unwrap().clone();
             assert!(said[0].contains("alice opened a file transfer session"), "{said:?}");
+        }
+
+        #[sqlx::test(migrations = "../server/migrations")]
+        async fn the_api_streams_files_both_ways_over_http(pool: PgPool) {
+            let s = files_setup(&pool, true).await;
+            // Its Hello writes what it reports; this agent's test stream
+            // reports nothing, so the API is told after it.
+            let deadline = tokio::time::Instant::now() + TIMEOUT;
+            while s.registry.live(monitorflow_common::tls::PeerRole::Agent, "web-01").is_none() {
+                assert!(tokio::time::Instant::now() < deadline, "the agent never connected");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            sqlx::query("UPDATE servers SET command_kinds = '{\"remote_files\": \"accepted\"}', kind = 'agent' WHERE id = $1")
+                .bind(s.server_id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("UPDATE remote_access_settings SET files_max_bytes = 2097152")
+                .execute(&pool)
+                .await
+                .unwrap();
+            users::create_user_with(&pool, "root", &Secret::new("correct horse battery"), Role::Administrator, GrantScope::Global, "test")
+                .await
+                .unwrap();
+            let state = ApiState::new(pool.clone(), s.registry.clone(), ApiSettings::default())
+                .with_remote(s.hub.clone());
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, api::router(state)).await });
+            let http = reqwest::Client::new();
+            let login = http
+                .post(format!("{base}/api/auth/login"))
+                .header(CSRF_HEADER, "1")
+                .json(&json!({"username": "root", "password": "correct horse battery"}))
+                .send()
+                .await
+                .unwrap();
+            assert!(login.status().is_success(), "{}", login.status());
+            let cookie = login.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+            let files = format!("{base}/api/servers/{}/files", s.server_id);
+
+            let dir = TempDir::new().unwrap();
+            let root = dir.path().to_str().unwrap().to_owned();
+            let big: Vec<u8> = (0..1_500_000).map(|i| (i % 241) as u8).collect();
+            // Sent as the page sends it: the raw body, with its length.
+            let sent = http
+                .put(format!("{files}/content"))
+                .query(&[("path", format!("{root}/big.bin"))])
+                .header("cookie", &cookie)
+                .header(CSRF_HEADER, "1")
+                .body(big.clone())
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(sent.status(), reqwest::StatusCode::CREATED, "{:?}", sent.text().await);
+            assert_eq!(std::fs::read(dir.path().join("big.bin")).unwrap(), big);
+            // Fetched back, streamed, with its name and size.
+            let fetched = http
+                .get(format!("{files}/content"))
+                .query(&[("path", format!("{root}/big.bin"))])
+                .header("cookie", &cookie)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(fetched.status(), reqwest::StatusCode::OK);
+            assert_eq!(fetched.headers()["content-length"], big.len().to_string().as_str());
+            assert!(fetched.headers()["content-disposition"].to_str().unwrap().contains("big.bin"));
+            assert_eq!(fetched.bytes().await.unwrap().to_vec(), big);
+            // The same name again without overwrite; then too large.
+            let again = http
+                .put(format!("{files}/content"))
+                .query(&[("path", format!("{root}/big.bin"))])
+                .header("cookie", &cookie)
+                .header(CSRF_HEADER, "1")
+                .body(vec![1u8; 10])
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(again.status(), reqwest::StatusCode::CONFLICT);
+            assert_eq!(again.json::<Value>().await.unwrap()["code"], "exists");
+            let too_large = http
+                .put(format!("{files}/content"))
+                .query(&[("path", format!("{root}/huge.bin"))])
+                .header("cookie", &cookie)
+                .header(CSRF_HEADER, "1")
+                .body(vec![0u8; 3 << 20])
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(too_large.status(), reqwest::StatusCode::PAYLOAD_TOO_LARGE);
+            assert!(!dir.path().join("huge.bin").exists());
+            // A listing, a folder, a move, a deletion.
+            let listing: Value = http.get(&files).query(&[("path", &root)]).header("cookie", &cookie)
+                .send().await.unwrap().json().await.unwrap();
+            assert_eq!(listing["entries"][0]["path"], json!(format!("{root}/big.bin")));
+            let created = http.post(format!("{files}/folders")).header("cookie", &cookie).header(CSRF_HEADER, "1")
+                .json(&json!({"path": format!("{root}/sub")})).send().await.unwrap();
+            assert_eq!(created.status(), reqwest::StatusCode::CREATED);
+            let moved = http.post(format!("{files}/move")).header("cookie", &cookie).header(CSRF_HEADER, "1")
+                .json(&json!({"from": format!("{root}/big.bin"), "to": format!("{root}/sub/big.bin")}))
+                .send().await.unwrap();
+            assert_eq!(moved.status(), reqwest::StatusCode::OK);
+            let not_empty = http.delete(&files).query(&[("path", format!("{root}/sub"))])
+                .header("cookie", &cookie).header(CSRF_HEADER, "1").send().await.unwrap();
+            assert_eq!(not_empty.json::<Value>().await.unwrap()["code"], "not_empty");
+            let deleted: Value = http.delete(&files).query(&[("path", format!("{root}/sub")), ("recursive", "true".into())])
+                .header("cookie", &cookie).header(CSRF_HEADER, "1").send().await.unwrap().json().await.unwrap();
+            assert_eq!(deleted["size"], json!(big.len()));
+            let actions: Vec<String> = audited(&pool).await.into_iter().map(|(a, _)| a).collect();
+            assert_eq!(
+                actions,
+                [
+                    "remote_files.upload",
+                    "remote_files.download",
+                    "remote_files.create_folder",
+                    "remote_files.move",
+                    "remote_files.delete",
+                    "remote_files.delete",
+                ]
+            );
         }
 
         #[sqlx::test(migrations = "../server/migrations")]
