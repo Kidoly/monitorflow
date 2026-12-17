@@ -48,8 +48,7 @@ export type SettingsId =
 export interface SettingsEntry {
   id: SettingsId;
   label: PlainKey;
-  /** One line under the name; `me` changes it where the words depend on what they see. */
-  /** Six words at most; none where the name says it all. */
+  /** One line under the name, six words at most; `me` changes it where the words depend on what they see. */
   description?: (me: Me) => string;
   href: string;
   icon: IconName;
@@ -63,29 +62,22 @@ export interface SettingsEntry {
 
 export interface SettingsGroup {
   heading: PlainKey;
+  /** The column of the Settings page it sits in on a wide screen. */
+  column: 1 | 2;
   entries: SettingsEntry[];
 }
 
 const text = (key: PlainKey) => () => t(key);
 
-/** Every settings page, in groups, in the order the Settings page and its sidebar show them. */
+/**
+ * Every settings page, in groups, in the order the Settings page and its
+ * sidebar show them: the left column's groups first, then the right one's,
+ * which is also the order of the single column on a narrow screen.
+ */
 export const SETTINGS_GROUPS: SettingsGroup[] = [
   {
-    heading: "settings.group.personal",
-    entries: [
-      {
-        id: "preferences",
-        label: "settings.preferences.label",
-        description: text("settings.preferences.description"),
-        href: PREFERENCES_PATH,
-        icon: "personalize",
-        keywords: "settings.preferences.keywords",
-        personal: true,
-      },
-    ],
-  },
-  {
     heading: "settings.group.fleet",
+    column: 1,
     entries: [
       {
         id: "sites",
@@ -97,19 +89,19 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         keywords: "settings.sites.keywords",
       },
       {
-        id: "relays",
-        label: "settings.relays.label",
-        description: text("settings.relays.description"),
-        href: RELAYS_PATH,
-        icon: "relays",
-      },
-      {
         id: "add-servers",
         label: "settings.addServers.label",
         description: text("settings.addServers.description"),
         href: TOKENS_PATH,
         icon: "tokens",
         keywords: "settings.addServers.keywords",
+      },
+      {
+        id: "relays",
+        label: "settings.relays.label",
+        description: text("settings.relays.description"),
+        href: RELAYS_PATH,
+        icon: "relays",
       },
       {
         id: "import",
@@ -119,19 +111,11 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         icon: "tokens",
         keywords: "settings.import.keywords",
       },
-      {
-        id: "certificate-authority",
-        label: "settings.certificateAuthority.label",
-        description: text("settings.certificateAuthority.description"),
-        href: CERTIFICATE_AUTHORITY_PATH,
-        icon: "authority",
-        keywords: "settings.certificateAuthority.keywords",
-        visible: administersEverything,
-      },
     ],
   },
   {
     heading: "settings.group.alerting",
+    column: 1,
     entries: [
       {
         id: "notifications",
@@ -160,36 +144,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ],
   },
   {
-    heading: "settings.group.access",
-    entries: [
-      {
-        id: "users",
-        label: "settings.users.label",
-        href: USERS_PATH,
-        icon: "users",
-        keywords: "settings.users.keywords",
-      },
-      {
-        id: "sign-in",
-        label: "settings.signIn.label",
-        description: text("settings.signIn.description"),
-        href: SIGN_IN_PATH,
-        icon: "signIn",
-        keywords: "settings.signIn.keywords",
-        visible: administersEverything,
-      },
-      {
-        id: "api-keys",
-        label: "settings.apiKeys.label",
-        description: text("settings.apiKeys.description"),
-        href: API_KEYS_PATH,
-        icon: "tokens",
-        keywords: "settings.apiKeys.keywords",
-      },
-    ],
-  },
-  {
     heading: "settings.group.extensions",
+    column: 1,
     entries: [
       {
         id: "ai",
@@ -212,7 +168,48 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ],
   },
   {
+    heading: "settings.group.access",
+    column: 2,
+    entries: [
+      {
+        id: "users",
+        label: "settings.users.label",
+        description: text("settings.users.description"),
+        href: USERS_PATH,
+        icon: "users",
+        keywords: "settings.users.keywords",
+      },
+      {
+        id: "sign-in",
+        label: "settings.signIn.label",
+        description: text("settings.signIn.description"),
+        href: SIGN_IN_PATH,
+        icon: "signIn",
+        keywords: "settings.signIn.keywords",
+        visible: administersEverything,
+      },
+      {
+        id: "api-keys",
+        label: "settings.apiKeys.label",
+        description: text("settings.apiKeys.description"),
+        href: API_KEYS_PATH,
+        icon: "tokens",
+        keywords: "settings.apiKeys.keywords",
+      },
+      {
+        id: "certificate-authority",
+        label: "settings.certificateAuthority.label",
+        description: text("settings.certificateAuthority.description"),
+        href: CERTIFICATE_AUTHORITY_PATH,
+        icon: "authority",
+        keywords: "settings.certificateAuthority.keywords",
+        visible: administersEverything,
+      },
+    ],
+  },
+  {
     heading: "settings.group.system",
+    column: 2,
     entries: [
       {
         id: "general",
@@ -226,6 +223,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       {
         id: "server-update",
         label: "settings.serverUpdate.label",
+        description: text("settings.serverUpdate.description"),
         href: SERVER_UPDATE_PATH,
         icon: "update",
         keywords: "settings.serverUpdate.keywords",
@@ -234,6 +232,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       {
         id: "backups",
         label: "settings.backups.label",
+        description: text("settings.backups.description"),
         href: BACKUPS_PATH,
         icon: "backups",
         keywords: "settings.backups.keywords",
@@ -242,6 +241,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       {
         id: "license",
         label: "settings.license.label",
+        description: text("settings.license.description"),
         keywords: "settings.license.keywords",
         href: LICENSE_PATH,
         icon: "license",
@@ -249,11 +249,26 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       },
     ],
   },
+  {
+    heading: "settings.group.personal",
+    column: 2,
+    entries: [
+      {
+        id: "preferences",
+        label: "settings.preferences.label",
+        description: text("settings.preferences.description"),
+        href: PREFERENCES_PATH,
+        icon: "personalize",
+        keywords: "settings.preferences.keywords",
+        personal: true,
+      },
+    ],
+  },
 ];
 
 /**
  * The groups and entries `me` sees, empty groups dropped: everyone has
- * their Preferences (ADR-0137); the other pages need an administrator
+ * their Preferences, under My account (ADR-0137); the other pages need an administrator
  * role, as the Administration section did. UX only.
  */
 export function visibleSettings(me: Me): SettingsGroup[] {

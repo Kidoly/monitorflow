@@ -48,10 +48,12 @@ describe("AppShell", () => {
       expect(screen.getByRole("link", { name: "Review and update" })).toHaveAttribute("href", "/settings/server-update");
     });
 
-    it("stays away without a newer release, on the update page and during an update", async () => {
+    it("stays away without a newer release, on the update and Settings pages and during an update", async () => {
       for (const [routes, url] of [
         [status(null), "/"],
         [status(release), "/settings/server-update/"],
+        // The Settings page says it in its own banner.
+        [status(release), "/settings/"],
         [status(release, true), "/"],
       ] as const) {
         setUrl(url);
@@ -424,9 +426,9 @@ describe("AppShell", () => {
         "MonitorFlow",
         "Back",
         "Settings",
+        "AI",
         "Sign-in",
         "API keys",
-        "AI",
         "License",
         "Aalice",
       ]);

@@ -1,7 +1,7 @@
 # ADR-0133: One Settings page instead of an Administration section
 
 Date: 2026-11-14
-Status: accepted; changes the web part of ADR-0029
+Status: accepted; changes the web part of ADR-0029; the page says first what needs someone, sums up the server in tiles and orders its groups in two columns since ADR-0201
 
 ## Context
 

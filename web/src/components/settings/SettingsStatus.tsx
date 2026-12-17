@@ -68,10 +68,12 @@ async function loadStatuses(me: Me, ids: SettingsId[], signal: AbortSignal): Pro
 
 interface Value {
   statuses: SettingsStatuses;
+  /** Whether they were read once; a page whose status could not be read has none after. */
+  loaded: boolean;
   refresh: () => void;
 }
 
-const Context = createContext<Value>({ statuses: {}, refresh: () => {} });
+const Context = createContext<Value>({ statuses: {}, loaded: false, refresh: () => {} });
 
 /** Reads the status lines of the settings `me` sees, every 5 minutes, for the pages and the sidebar under it. */
 export function SettingsStatusProvider({ me, children }: { me: Me; children: ReactNode }) {
@@ -84,7 +86,7 @@ export function SettingsStatusProvider({ me, children }: { me: Me; children: Rea
     [key, me.multi_customer],
   );
   const { data, refresh } = usePolledData(fetcher, { intervalMs: REFRESH_MS, enabled: ids.length > 0 });
-  const value = useMemo(() => ({ statuses: data ?? {}, refresh }), [data, refresh]);
+  const value = useMemo(() => ({ statuses: data ?? {}, loaded: data !== undefined, refresh }), [data, refresh]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
