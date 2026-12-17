@@ -1,0 +1,171 @@
+/*
+ * Stand-ins for the design foundation's Card, Tag, Dot and Checklist
+ * (RemediationUi.tsx). The tokens the foundation adds (--border-soft,
+ * --ok-solid, --info-border...) fall back to those on main until it lands.
+ */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.meta {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.description {
+  margin: -8px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.head + .description {
+  margin-top: -10px;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 9px;
+  border: 1px solid;
+  border-radius: var(--radius-pill, 999px);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.neutral {
+  border-color: var(--neutral-border, var(--border-strong));
+  background: var(--neutral-bg);
+  color: var(--neutral);
+}
+
+.ok {
+  border-color: var(--ok-border, var(--ok-bg));
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.warn {
+  border-color: var(--warn-border, var(--warn-bg));
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.bad {
+  border-color: var(--bad-border, var(--bad-bg));
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.info {
+  border-color: var(--info-border, var(--info-bg));
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dot-ok {
+  background: var(--ok-solid, var(--ok));
+}
+
+.dot-warn {
+  background: var(--warn-solid, var(--threshold-warn));
+}
+
+.dot-bad {
+  background: var(--bad-solid, var(--threshold-crit));
+}
+
+.dot-info {
+  background: var(--info-solid, var(--accent));
+}
+
+.dot-neutral {
+  background: var(--faint, var(--muted));
+}
+
+.checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-soft, var(--border));
+  font-size: 14px;
+}
+
+.checkLabel {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.mark {
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.done {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.partial {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.todo {
+  background: var(--bad-bg);
+  color: var(--bad);
+}

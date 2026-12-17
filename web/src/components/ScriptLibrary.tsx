@@ -37,10 +37,12 @@ import { Button, ButtonLink, fieldClass } from "@/components/ui/Button";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { Page } from "@/components/ui/Page";
 import { EmptyState, ErrorState, PageHeader, RefreshLine } from "@/components/ui/PageState";
-import { Label, StatusLabel, type StatusValue } from "@/components/ui/StatusLabel";
+import { StatusLabel, type StatusValue } from "@/components/ui/StatusLabel";
 import { Switch } from "@/components/ui/Switch";
+import { TableBox } from "@/components/ui/TableBox";
 
 import admin from "./AdminPages.module.css";
+import { Card, Tag } from "./RemediationUi";
 import styles from "./Scripts.module.css";
 
 interface Draft {
@@ -269,7 +271,7 @@ export function ScriptForm({
         <Button type="submit" variant="k" disabled={busy}>
           {busy ? t("scripts.form.saving") : detail ? t("scripts.form.save") : t("scripts.form.add")}
         </Button>
-        <Button onClick={onCancel} disabled={busy}>
+        <Button variant="ghost" onClick={onCancel} disabled={busy}>
           {t("scripts.form.cancel")}
         </Button>
         {error && (
@@ -371,7 +373,7 @@ export function ScriptLibrary() {
     {
       key: "ai",
       header: t("scripts.column.ai"),
-      cell: (s) => (s.ai_allowed ? <Label tone="info">{t("scripts.aiYes")}</Label> : <span className={styles.muted}>{t("scripts.aiNo")}</span>),
+      cell: (s) => (s.ai_allowed ? <Tag tone="info">{t("scripts.aiYes")}</Tag> : <span className={styles.muted}>{t("scripts.aiNo")}</span>),
     },
     ...(multiCustomer ? [{ key: "owner", header: t("scripts.column.owner"), cell: (s: LibraryScript) => customerName(s.customer_id) }] : []),
   ];
@@ -379,8 +381,14 @@ export function ScriptLibrary() {
   return (
     <Page>
       <PageHeader
-        title={t("scripts.title")}
+        title={
+          <>
+            {t("scripts.title")}
+            {scripts.data && shown.length > 0 && <span className={styles.count}> {shown.length}</span>}
+          </>
+        }
         meta={<RefreshLine updatedAt={scripts.updatedAt} stale={scripts.stale} intervalMs={60_000} />}
+        sub={<p className={styles.intro}>{t("scripts.intro")}</p>}
         actions={
           <>
             <ButtonLink href={AUTOMATION_PATH}>{t("scripts.automationLink")}</ButtonLink>
@@ -392,12 +400,8 @@ export function ScriptLibrary() {
           </>
         }
       />
-      <p className={admin.footnote}>{t("scripts.intro")}</p>
       {adding && (
-        <section className={admin.section} aria-label={t("scripts.form.addTitle")}>
-          <div className={admin.sectionHead}>
-            <h2 className={admin.sectionTitle}>{t("scripts.form.addTitle")}</h2>
-          </div>
+        <Card title={t("scripts.form.addTitle")}>
           {customers ? (
             <ScriptForm
               detail={null}
@@ -411,9 +415,9 @@ export function ScriptLibrary() {
               onCancel={() => setAdding(false)}
             />
           ) : (
-            <p className={admin.sectionNote}>{t("scripts.loading")}</p>
+            <p className={styles.muted}>{t("scripts.loading")}</p>
           )}
-        </section>
+        </Card>
       )}
       {!scripts.data && scripts.error !== null && !isUnauthorized(scripts.error) ? (
         <ErrorState what={t("scripts.what")} error={describeError(scripts.error)} onRetry={scripts.refresh} />
@@ -458,15 +462,12 @@ export function RunsTable({ title, runs, empty }: { title: string; runs: ScriptR
     },
   ];
   return (
-    <section className={admin.section} aria-label={title}>
-      <div className={admin.sectionHead}>
-        <h2 className={admin.sectionTitle}>{title}</h2>
-      </div>
+    <TableBox title={title} meta={runs && runs.length > 0 ? runs.length : undefined}>
       {runs && runs.length === 0 ? (
-        <p className={admin.sectionNote}>{empty}</p>
+        <p>{empty}</p>
       ) : (
         <DataTable bare label={title} columns={columns} rows={runs ?? []} rowKey={(r) => r.id} loading={runs === null} />
       )}
-    </section>
+    </TableBox>
   );
 }

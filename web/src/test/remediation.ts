@@ -1,4 +1,4 @@
-import type { PendingApproval, RemediationEvent } from "@/lib/api";
+import type { PendingApproval, RemediationEvent, ScriptRun } from "@/lib/api";
 
 import { SERVER_ID, SITE_ID } from "./incidents";
 
@@ -58,6 +58,42 @@ export function event(overrides: Partial<RemediationEvent> = {}): RemediationEve
     hostname: "web-1",
     metric: "monitorflow_disk_used_ratio",
     instance: "/var",
+    ...overrides,
+  };
+}
+
+/** A high-impact run of clear-cache v2 waiting for a decision, with `overrides`. */
+export function scriptRun(overrides: Partial<ScriptRun> = {}): ScriptRun {
+  return {
+    id: "r1",
+    script_id: "s1",
+    script_name: "clear-cache",
+    version: 2,
+    interpreter: "sh",
+    customer_id: CUSTOMER_ID,
+    parameters: {},
+    target: { kind: "site", site_id: SITE_ID },
+    requested_by: "u2",
+    requested_by_name: "bob",
+    rule_id: null,
+    rule_name: null,
+    trigger: null,
+    state: "awaiting_approval",
+    tier: "high_impact",
+    rule: { source: "builtin", id: "default.unknown" },
+    reason: "line 2: unknown",
+    scheduled_at: "2026-10-19T11:30:00Z",
+    created_at: "2026-10-19T11:30:00Z",
+    expires_at: "2026-10-20T11:30:00Z",
+    decided_by: null,
+    decided_by_name: null,
+    decided_at: null,
+    decision_reason: null,
+    dispatched_at: null,
+    counts: { servers: 1, pending: 1, succeeded: 0, failed: 0 },
+    can_approve: true,
+    can_reject: true,
+    can_cancel: true,
     ...overrides,
   };
 }

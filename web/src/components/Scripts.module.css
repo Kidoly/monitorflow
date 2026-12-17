@@ -1,10 +1,21 @@
-/* The script library, its runs and automation rules (ADR-0189). */
+/* The script library, its runs and automation rules (ADR-0189), after the redesign mockup. */
 
+/* A form inside its card, which gives the padding. */
 .form {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 16px 20px;
+}
+
+/* The grey count after a title: "Scripts 4". */
+.count {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.segmented {
+  align-self: flex-start;
+  max-width: 100%;
 }
 
 /* Fields side by side that wrap on a narrow screen; their controls share one baseline. */
@@ -65,12 +76,12 @@
 /* Text kept as written: a script, a server's output. It wraps rather than scrolls. */
 .pre {
   margin: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
+  padding: 10px 14px;
+  border: 1px solid var(--neutral-border, var(--border));
   border-radius: var(--radius-control);
   background: var(--bg);
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -97,19 +108,13 @@
 }
 
 .muted {
+  margin: 0;
   color: var(--muted);
 }
 
 .mono {
   font-family: var(--mono);
   font-size: 13px;
-}
-
-.sectionBody {
-  padding: 16px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
 }
 
 .serverList {
@@ -123,4 +128,12 @@
   gap: 6px;
   align-items: center;
   font-weight: 400;
+}
+
+/* The grey sentence under a page's title. */
+.intro {
+  margin: -6px 0 0;
+  max-width: 760px;
+  font-size: 14px;
+  color: var(--muted);
 }

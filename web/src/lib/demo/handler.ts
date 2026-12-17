@@ -77,6 +77,7 @@ import {
   summary,
 } from "./fleet";
 import { SCANS, networksOf, previewOf, probesOf, scanResults } from "./scans";
+import { RULES, RULE_DETAILS, RUNS, RUN_DETAILS, SCRIPTS, SCRIPT_DETAILS } from "./scripts";
 import { baseKind } from "../dashboards";
 import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
 import { DAY, HOUR, ago, later } from "./time";
@@ -342,9 +343,15 @@ const ROUTES: [RegExp, Handler][] = [
 
   // AI remediation and its audit log
   [/^\/api\/remediation\/approvals$/, () => ({ approvals: [APPROVAL] })],
-  [/^\/api\/remediation\/scripts$/, () => ({ scripts: [] })],
-  [/^\/api\/remediation\/script-runs$/, () => ({ runs: [] })],
-  [/^\/api\/remediation\/automation-rules$/, () => ({ rules: [] })],
+  [/^\/api\/remediation\/scripts$/, () => ({ scripts: SCRIPTS })],
+  [/^\/api\/remediation\/scripts\/([^/]+)$/, ([id]) => found(SCRIPT_DETAILS.find((d) => d.script.id === id))],
+  [/^\/api\/remediation\/script-runs$/, (_, q) => {
+    const runs = RUNS.filter((r) => (!q.get("state") || r.state === q.get("state")) && (!q.get("script_id") || r.script_id === q.get("script_id")));
+    return { runs: runs.slice(0, Number(q.get("limit")) || runs.length) };
+  }],
+  [/^\/api\/remediation\/script-runs\/([^/]+)$/, ([id]) => found(RUN_DETAILS.find((d) => d.run.id === id))],
+  [/^\/api\/remediation\/automation-rules$/, () => ({ rules: RULES })],
+  [/^\/api\/remediation\/automation-rules\/([^/]+)$/, ([id]) => found(RULE_DETAILS.find((d) => d.rule.id === id))],
   [/^\/api\/remediation\/incidents$/, (_, q) => {
     const alert = q.get("alert_incident_id");
     const list = REMEDIATIONS.filter((r) => !alert || r.alert_incident_id === alert);

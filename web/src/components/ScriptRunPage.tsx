@@ -19,8 +19,10 @@ import { FactsBox } from "@/components/ui/FactsBox";
 import { Page } from "@/components/ui/Page";
 import { Banner, LoadingBlock, NotFound, PageHeader } from "@/components/ui/PageState";
 import { StatusLabel, type StatusValue } from "@/components/ui/StatusLabel";
+import { TableBox } from "@/components/ui/TableBox";
 
 import admin from "./AdminPages.module.css";
+import { Card } from "./RemediationUi";
 import { requester } from "./ScriptLibrary";
 import styles from "./Scripts.module.css";
 
@@ -115,10 +117,7 @@ export function ScriptRunPage({ id }: { id: string | null }) {
         </Banner>
       )}
       <FactsBox facts={facts} />
-      <section className={admin.section} aria-label={t("scripts.runPage.serversTitle")}>
-        <div className={admin.sectionHead}>
-          <h2 className={admin.sectionTitle}>{t("scripts.runPage.serversTitle")}</h2>
-        </div>
+      <TableBox title={t("scripts.runPage.serversTitle")} meta={detail.servers.length}>
         <DataTable
           bare
           label={t("scripts.runPage.serversTitle")}
@@ -128,15 +127,10 @@ export function ScriptRunPage({ id }: { id: string | null }) {
           detailInset
           rowDetail={(s) => <ServerOutput server={s} />}
         />
-      </section>
-      <section className={admin.section} aria-label={t("scripts.runPage.body")}>
-        <div className={admin.sectionHead}>
-          <h2 className={admin.sectionTitle}>{t("scripts.runPage.body")}</h2>
-        </div>
-        <div className={styles.sectionBody}>
-          <pre className={styles.pre}>{detail.body}</pre>
-        </div>
-      </section>
+      </TableBox>
+      <Card title={t("scripts.runPage.body")} meta={t(`scripts.interpreter.${run.interpreter}`)}>
+        <pre className={styles.pre}>{detail.body}</pre>
+      </Card>
     </Page>
   );
 }
@@ -162,7 +156,7 @@ function ServerOutput({ server }: { server: ScriptRunServer }) {
   );
 }
 
-/** Approve, reject or cancel, as the caller may. */
+/** Approve, reject or cancel, as the caller may; `compact` (a card of the approval queue) leaves out cancelling. */
 export function Decision({ run, onDone, compact }: { run: ScriptRun; onDone: (detail: ScriptRunDetail) => void; compact?: boolean }) {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
@@ -181,7 +175,6 @@ export function Decision({ run, onDone, compact }: { run: ScriptRun; onDone: (de
     }
   };
   if (!run.can_approve && !run.can_reject && !run.can_cancel) return null;
-  const size = compact ? "small" : undefined;
   return (
     <div className={styles.inline}>
       {rejecting ? (
@@ -194,27 +187,27 @@ export function Decision({ run, onDone, compact }: { run: ScriptRun; onDone: (de
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
-          <Button size={size} variant="danger" disabled={busy || !reason.trim()} onClick={() => act(() => api.rejectScriptRun(run.id, reason.trim()))}>
+          <Button variant="danger" disabled={busy || !reason.trim()} onClick={() => act(() => api.rejectScriptRun(run.id, reason.trim()))}>
             {t("scripts.runPage.reject")}
           </Button>
-          <Button size={size} disabled={busy} onClick={() => setRejecting(false)}>
+          <Button variant="ghost" disabled={busy} onClick={() => setRejecting(false)}>
             {t("scripts.form.cancel")}
           </Button>
         </>
       ) : (
         <>
           {run.can_approve && (
-            <Button size={size} variant="k" disabled={busy} onClick={() => act(() => api.approveScriptRun(run.id))}>
+            <Button variant="k" disabled={busy} onClick={() => act(() => api.approveScriptRun(run.id))}>
               {t("scripts.runPage.approve")}
             </Button>
           )}
           {run.can_reject && (
-            <Button size={size} disabled={busy} onClick={() => setRejecting(true)}>
+            <Button disabled={busy} onClick={() => setRejecting(true)}>
               {t("scripts.runPage.rejectOpen")}
             </Button>
           )}
           {run.can_cancel && !compact && (
-            <Button size={size} disabled={busy} onClick={() => act(() => api.cancelScriptRun(run.id))}>
+            <Button disabled={busy} onClick={() => act(() => api.cancelScriptRun(run.id))}>
               {t("scripts.runPage.cancelRun")}
             </Button>
           )}
