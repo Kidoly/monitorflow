@@ -25,6 +25,7 @@ import {
   type PanelData,
   type Preferences,
   type PublicAddress,
+  type RemoteAccessSettings,
   type RequestOptions,
   type Server,
   type ServerDetail,
@@ -472,9 +473,15 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/settings\/public-address$/, () => PUBLIC_ADDRESS],
   [/^\/api\/settings\/server$/, () => SERVER_SETTINGS],
   [/^\/api\/settings\/ai$/, () => ({
-    enabled: true, from_config: false, provider: "openai_compatible", has_key: false,
-    base_url: "https://ai.example.com/v1", model: "local-model", models: [],
+    enabled: true, from_config: false, provider: "anthropic", has_key: true, base_url: null, model: "claude-opus-5-5",
+    models: [
+      { id: "claude-opus-5-5", name: "Claude Opus 5.5", note: "Recommended", fit: "recommended" },
+      { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", note: "Half the price", fit: "half_price" },
+      { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", note: "Cheapest", fit: "cheapest" },
+    ],
+    language: null, effective_language: "en",
   })],
+  [/^\/api\/settings\/remote-access$/, () => REMOTE_ACCESS],
   [/^\/api\/settings\/ai\/models$/, () => ({ models: ["local-model"], error: null })],
   [/^\/api\/plugins$/, () => ({ plugins: [] })],
   [/^\/api\/plugins\/usable$/, () => ({ plugins: [] })],
@@ -731,8 +738,8 @@ const AGENT_INSTALL: AgentInstall = {
 };
 
 const SERVER_SETTINGS: ServerSettings = {
-  session_lifetime: { value: 7 * 86_400, default: 7 * 86_400, locked: false },
-  session_idle_timeout: { value: 8 * 3600, default: 8 * 3600, locked: false },
+  session_lifetime: { value: 12 * 3600, default: 7 * 86_400, locked: false },
+  session_idle_timeout: { value: 30 * 60, default: 8 * 3600, locked: false },
   mirror_public_url: { value: null, default: null, locked: false },
   retention: {
     metrics: { value: "90d", locked: false }, logs: { value: "30d", locked: false }, default_metrics: "90d", default_logs: "30d",
@@ -774,16 +781,26 @@ const SERVER_UPDATE: ServerUpdateView = {
   available: null,
 };
 
+/** Who may open remote terminals and desktops (ADR-0190). */
+const REMOTE_ACCESS: RemoteAccessSettings = {
+  min_role: "administrator", record: true, idle_timeout_minutes: 15, retention_days: 90,
+  desktop_clipboard: true, desktop_files: false, files_max_bytes: 1024 * 1024 * 1024,
+};
+
 const BACKUPS: BackupsView = {
-  enabled: true, downloads: false, host_dir: true, updater_alive: true, requested: false, keep: 7,
+  enabled: true, downloads: true, host_dir: false, updater_alive: true, requested: false, keep: 7,
   last: {
-    id: "00000000-0000-4000-801b-000000000001", kind: "daily", requested_by: "", state: "succeeded", error: null, warning: null,
-    file: "monitorflow-daily.dump", started_at: ago(8 * HOUR), finished_at: ago(8 * HOUR - 2),
+    id: "00000000-0000-4000-801b-000000000001", kind: "update", requested_by: "", state: "succeeded", error: null, warning: null,
+    file: "monitorflow-update-1.dump", started_at: ago(5 * HOUR), finished_at: ago(5 * HOUR - 2),
   },
-  last_success_at: ago(8 * HOUR - 2),
-  next_at: later(16 * HOUR),
+  last_success_at: ago(5 * HOUR - 2),
+  next_at: later(19 * HOUR),
+  // Two taken before updates, then the daily ones.
   files: [0, 1, 2, 3, 4, 5, 6].map((d) => ({
-    name: `monitorflow-daily-${d + 1}.dump`, size: 1_250_000_000 - d * 8_000_000, created_at: ago(d * DAY + 8 * HOUR), kind: "daily" as const,
+    name: `monitorflow-${d < 2 ? "update" : "daily"}-${d + 1}.dump`,
+    size: (d < 2 ? 87 : 85.6) * 1024 * 1024,
+    created_at: ago(d * DAY + 5 * HOUR),
+    kind: d < 2 ? ("update" as const) : ("daily" as const),
   })),
 };
 

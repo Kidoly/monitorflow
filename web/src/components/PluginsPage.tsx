@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useId, useState } from "react";
+import { type DragEvent, type FormEvent, useId, useRef, useState } from "react";
 
 import { rich, t } from "@/i18n";
 import {
@@ -8,7 +8,6 @@ import {
   type Customer,
   type InstalledPlugin,
   type PluginInspection,
-  type PluginPublisher,
   type Site,
   api,
   describeError,
@@ -17,11 +16,12 @@ import { customerWide, placeLabel } from "@/lib/customers";
 import { administersEverything, useMe, useMultiCustomer } from "@/lib/me";
 import { usePolledData } from "@/lib/usePolledData";
 
-import styles from "./AdminPages.module.css";
-import { Button, fieldClass } from "./ui/Button";
-import { type Column, DataTable } from "./ui/DataTable";
+import own from "./Plugins.module.css";
+import sys from "./settings/System.module.css";
+import { Button, buttonClass, fieldClass } from "./ui/Button";
+import { cx } from "./ui/cx";
 import { InlineConfirm } from "./ui/InlineConfirm";
-import { Banner, EmptyState, ErrorState, NoPermission, PageHeader } from "./ui/PageState";
+import { Banner, ErrorState, NoPermission, PageHeader } from "./ui/PageState";
 import { Label } from "./ui/StatusLabel";
 import { LoadState, isForbidden } from "./LoadState";
 
@@ -96,11 +96,25 @@ function Plugins() {
   const sites = usePolledData(api.sites, { intervalMs: 60_000 });
   const [placing, setPlacing] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // "+ Trust a publisher" opens its form as the page, in place (FormEditeur).
+  const [trusting, setTrusting] = useState(false);
 
-  const header = <PageHeader title={t("plugins.title")} meta={t("plugins.meta")} />;
+  if (trusting) return <PublisherForm onClose={() => setTrusting(false)} />;
+
+  const header = (
+    <PageHeader
+      title={t("plugins.title")}
+      sub={<p className={sys.lede}>{t("plugins.meta")}</p>}
+      actions={
+        <a className={buttonClass()} href={GUIDE} target="_blank" rel="noreferrer">
+          {t("plugins.guide")}
+        </a>
+      }
+    />
+  );
   if (!data || isForbidden(error)) {
     return (
-      <div className={styles.page}>
+      <div className={sys.page}>
         {header}
         <LoadState what={t("plugins.what")} error={error} onRetry={refresh} forbidden={t("plugins.needAdmin")} />
       </div>
@@ -122,92 +136,45 @@ function Plugins() {
     }
   }
 
-  const columns: Column<InstalledPlugin>[] = [
-    {
-      key: "plugin",
-      header: t("plugins.column.plugin"),
-      className: styles.wrap,
-      cell: (p) => (
-        <>
-          <strong>{p.title}</strong> {p.version}
-          <div className={styles.dim}>
-            {t("plugins.signedBy", {
-              kind: kindWord(p.kind),
-              publisher: p.publisher ?? t("plugins.untrustedKey", { fingerprint: p.fingerprint }),
-            })}
-          </div>
-        </>
-      ),
-    },
-    {
-      key: "asks",
-      header: t("plugins.column.asks"),
-      className: styles.wrap,
-      cell: (p) => p.capabilities.slice(1).join(". "),
-    },
-    {
-      key: "where",
-      header: t("plugins.column.where"),
-      className: styles.wrap,
-      cell: (p) => placesSummary(p, multi),
-    },
-    {
-      key: "status",
-      header: t("plugins.column.status"),
-      cell: (p) =>
-        p.enabled ? (
-          <>
-            <Label tone="ok">{t("plugins.on")}</Label>{" "}
-            <span className={styles.dim}>
-              {p.kind === "check" ? t("plugins.checks", { count: p.checks }) : t("plugins.channels", { count: p.channels })}
-            </span>
-          </>
-        ) : (
-          <Label tone="neutral">{t("plugins.off")}</Label>
-        ),
-    },
-    {
-      key: "actions",
-      header: "",
-      cell: (p) => (
-        <span className={styles.buttons}>
-          <Button size="small" onClick={() => setPlacing(p.id)}>
-            {t("plugins.where")}
-          </Button>
-          <Button size="small" onClick={() => void act(() => api.setPluginEnabled(p.id, !p.enabled))}>
-            {p.enabled ? t("plugins.turnOff") : t("plugins.turnOn")}
-          </Button>
-          <InlineConfirm
-            layout="row"
-            trigger={t("plugins.remove")}
-            triggerName={t("plugins.removeName", { name: p.title })}
-            title={t("plugins.removeTitle", { name: p.title })}
-            consequence={t("plugins.removeConsequence")}
-            confirmLabel={t("plugins.remove")}
-            onConfirm={async () => {
-              await api.removePlugin(p.id);
-              refresh();
-            }}
-            describeError={errorText}
-          />
-        </span>
-      ),
-    },
-  ];
-
+  const upload = (
+    <Upload
+      empty={data.plugins.length === 0}
+      onInstalled={(plugin, isNew) => {
+        refresh();
+        if (isNew) setPlacing(plugin.id);
+      }}
+    />
+  );
   return (
-    <div className={styles.page}>
+    <div className={sys.page}>
       {header}
-      <p className={styles.footnote}>
-        {rich("plugins.intro", { guide: <a href={GUIDE}>{t("plugins.guide")}</a> })}
-      </p>
       {actionError && <Banner tone="bad">{actionError}</Banner>}
-      <Upload
-        onInstalled={(plugin, isNew) => {
-          refresh();
-          if (isNew) setPlacing(plugin.id);
-        }}
-      />
+      {data.plugins.length === 0 ? (
+        upload
+      ) : (
+        <>
+          <section className={cx(sys.card, sys.rows)} aria-labelledby="plugins-installed">
+            <div className={sys.head}>
+              <h2 id="plugins-installed" className={sys.title}>
+                {t("plugins.installed")}
+              </h2>
+            </div>
+            <ul className={own.list} aria-label={t("plugins.installed")}>
+              {data.plugins.map((p) => (
+                <PluginRow
+                  key={p.id}
+                  plugin={p}
+                  multi={multi}
+                  onPlace={() => setPlacing(p.id)}
+                  onSwitch={() => void act(() => api.setPluginEnabled(p.id, !p.enabled))}
+                  onRemoved={refresh}
+                />
+              ))}
+            </ul>
+          </section>
+          {upload}
+        </>
+      )}
       {editing && (
         <PlacesForm
           key={editing.id}
@@ -220,24 +187,86 @@ function Plugins() {
           }}
         />
       )}
-      {data.plugins.length === 0 ? (
-        <EmptyState title={t("plugins.emptyTitle")} />
-      ) : (
-        <section className={styles.section} aria-label={t("plugins.installed")}>
-          <DataTable bare label={t("plugins.installed")} columns={columns} rows={data.plugins} rowKey={(p) => p.id} />
-        </section>
-      )}
-      <Publishers />
+      <Publishers onTrust={() => setTrusting(true)} />
     </div>
   );
 }
 
-/** Upload, read what the file asks for, then install it. */
-function Upload({ onInstalled }: { onInstalled: (plugin: InstalledPlugin, isNew: boolean) => void }) {
+/** One installed plugin: what it is, asks for and where it runs, then its actions. */
+function PluginRow({
+  plugin: p,
+  multi,
+  onPlace,
+  onSwitch,
+  onRemoved,
+}: {
+  plugin: InstalledPlugin;
+  multi: boolean;
+  onPlace: () => void;
+  onSwitch: () => void;
+  onRemoved: () => void;
+}) {
+  const asks = p.capabilities.slice(1).join(". ");
+  return (
+    <li className={sys.row}>
+      <div className={sys.rowText}>
+        <div className={sys.rowLabel}>
+          <strong>{p.title}</strong> <span className={sys.dim}>{p.version}</span>
+        </div>
+        <div className={sys.rowNote}>
+          {t("plugins.signedBy", {
+            kind: kindWord(p.kind),
+            publisher: p.publisher ?? t("plugins.untrustedKey", { fingerprint: p.fingerprint }),
+          })}
+        </div>
+        {asks && <div className={sys.rowNote}>{t("plugins.asksLine", { asks })}</div>}
+        <div className={sys.rowNote}>{t("plugins.whereLine", { where: placesSummary(p, multi) })}</div>
+      </div>
+      <div className={own.state}>
+        {p.enabled ? <Label tone="ok">{t("plugins.on")}</Label> : <Label tone="neutral">{t("plugins.off")}</Label>}
+        {p.enabled && (
+          <span className={sys.dim}>
+            {p.kind === "check" ? t("plugins.checks", { count: p.checks }) : t("plugins.channels", { count: p.channels })}
+          </span>
+        )}
+      </div>
+      <div className={sys.actions}>
+        <Button size="small" onClick={onPlace}>
+          {t("plugins.where")}
+        </Button>
+        <Button size="small" onClick={onSwitch}>
+          {p.enabled ? t("plugins.turnOff") : t("plugins.turnOn")}
+        </Button>
+        <InlineConfirm
+          layout="row"
+          trigger={t("plugins.remove")}
+          triggerName={t("plugins.removeName", { name: p.title })}
+          title={t("plugins.removeTitle", { name: p.title })}
+          consequence={t("plugins.removeConsequence")}
+          confirmLabel={t("plugins.remove")}
+          onConfirm={async () => {
+            await api.removePlugin(p.id);
+            onRemoved();
+          }}
+          describeError={errorText}
+        />
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Drop or choose a file, read what it asks for, then install it. With no
+ * plugin yet it is the page's large empty box; with some, a compact one
+ * under the list.
+ */
+function Upload({ empty, onInstalled }: { empty: boolean; onInstalled: (plugin: InstalledPlugin, isNew: boolean) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [shown, setShown] = useState<PluginInspection | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   const id = useId();
 
   async function choose(chosen: File | null) {
@@ -271,53 +300,88 @@ function Upload({ onInstalled }: { onInstalled: (plugin: InstalledPlugin, isNew:
     }
   }
 
+  function drop(event: DragEvent) {
+    event.preventDefault();
+    setOver(false);
+    const dropped = event.dataTransfer.files[0];
+    if (dropped && !busy) void choose(dropped);
+  }
+
   return (
-    <section className={styles.panel} aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`} className={styles.sectionTitle}>
-        {t("plugins.install")}
-      </h2>
-      <label className={styles.field}>
-        {t("plugins.file")}
+    <>
+      <section
+        className={cx(sys.drop, empty && sys.dropLarge, over && sys.over)}
+        aria-labelledby={`${id}-title`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!busy) setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={drop}
+      >
+        {empty ? (
+          <>
+            <h2 id={`${id}-title`} className={sys.dropTitle}>
+              {t("plugins.emptyTitle")}
+            </h2>
+            <p className={sys.lede}>{t("plugins.dropNote")}</p>
+          </>
+        ) : (
+          <h2 id={`${id}-title`} className={own.dropLine}>
+            {t("plugins.dropAnother")}
+          </h2>
+        )}
+        <Button variant={empty ? "k" : "default"} disabled={busy} onClick={() => input.current?.click()}>
+          {t("plugins.choose")}
+        </Button>
         <input
           key={file ? "chosen" : "empty"}
+          ref={input}
+          className="visually-hidden"
+          tabIndex={-1}
           type="file"
           accept=".mfplugin"
+          aria-label={t("plugins.file")}
           disabled={busy}
           onChange={(e) => void choose(e.target.files?.[0] ?? null)}
         />
-        <span className={styles.fieldNote}>{t("plugins.fileNote")}</span>
-      </label>
-      {busy && !shown && <p className={styles.dim}>{t("plugins.checking")}</p>}
-      {error && (
-        <p className={styles.formError} role="alert">
-          {error}
-        </p>
-      )}
-      {shown && (
-        <>
-          <h3 className={styles.sectionTitle}>
-            {shown.title} {shown.version}
-            {shown.update && <span className={styles.dim}> {t("plugins.installedVersion", { version: shown.update.from_version })}</span>}
-          </h3>
-          {shown.description && <p>{shown.description}</p>}
-          <p className={styles.dim}>
-            {t("plugins.signedByKey", {
-              publisher: shown.official ? "MonitorFlow" : shown.publisher,
-              fingerprint: shown.fingerprint,
-            })}
+        {busy && !shown && <p className={own.dropStatus}>{t("plugins.checking")}</p>}
+        {error && (
+          <p className={sys.error} role="alert">
+            {error}
           </p>
-          <ul aria-label={t("plugins.asks")}>
-            {(shown.update ? shown.update.adds : shown.capabilities).map((c) => (
-              <li key={c}>{c}</li>
-            ))}
-          </ul>
-          {shown.update && shown.update.adds.length === 0 && (
-            <p className={styles.dim}>{t("plugins.nothingNew")}</p>
-          )}
-          {shown.update && shown.update.drops.length > 0 && (
-            <p className={styles.dim}>{t("plugins.drops", { drops: shown.update.drops.join(", ") })}</p>
-          )}
-          <div className={styles.formFoot}>
+        )}
+      </section>
+      {shown && (
+        <section className={sys.card} aria-labelledby={`${id}-shown`}>
+          <div>
+            <h2 id={`${id}-shown`} className={sys.title}>
+              {shown.title} {shown.version}
+              {shown.update && <span className={sys.dim}> {t("plugins.installedVersion", { version: shown.update.from_version })}</span>}
+            </h2>
+            {shown.description && <p className={sys.note}>{shown.description}</p>}
+            <p className={sys.note}>
+              {t("plugins.signedByKey", {
+                publisher: shown.official ? "MonitorFlow" : shown.publisher,
+                fingerprint: shown.fingerprint,
+              })}
+            </p>
+          </div>
+          <div>
+            <span id={`${id}-asks`} className={own.label}>
+              {t("plugins.asks")}
+            </span>
+            <ul className={own.asks} aria-labelledby={`${id}-asks`}>
+              {(shown.update ? shown.update.adds : shown.capabilities).map((c) => (
+                <li key={c}>{c}</li>
+              ))}
+            </ul>
+            {shown.update && shown.update.adds.length === 0 && <p className={sys.note}>{t("plugins.nothingNew")}</p>}
+            {shown.update && shown.update.drops.length > 0 && (
+              <p className={sys.note}>{t("plugins.drops", { drops: shown.update.drops.join(", ") })}</p>
+            )}
+          </div>
+          <div className={sys.formActions}>
             <Button variant="k" disabled={busy} onClick={() => void install()}>
               {busy
                 ? t("plugins.installing")
@@ -329,9 +393,9 @@ function Upload({ onInstalled }: { onInstalled: (plugin: InstalledPlugin, isNew:
               {t("plugins.cancel")}
             </Button>
           </div>
-        </>
+        </section>
       )}
-    </section>
+    </>
   );
 }
 
@@ -382,144 +446,163 @@ function PlacesForm({
 
   const use = plugin.kind === "check" ? t("plugins.asCheck") : t("plugins.asChannel");
   return (
-    <form className={styles.panel} onSubmit={(e) => void submit(e)} aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`} className={styles.sectionTitle}>
-        {t("plugins.whereTitle", { name: plugin.title })}
-      </h2>
-      <p className={styles.dim}>{t("plugins.whereNote", { use })}</p>
-      {choices.map((choice) => (
-        <label key={choice.key}>
-          <input
-            type="checkbox"
-            checked={chosen.has(choice.key)}
-            disabled={choice.key !== "everything" && everything}
-            onChange={(e) => toggle(choice.key, e.target.checked)}
-          />{" "}
-          {choice.label}
-        </label>
-      ))}
-      <div className={styles.formFoot}>
+    <form className={sys.card} onSubmit={(e) => void submit(e)} aria-labelledby={`${id}-title`}>
+      <div>
+        <h2 id={`${id}-title`} className={sys.title}>
+          {t("plugins.whereTitle", { name: plugin.title })}
+        </h2>
+        <p className={sys.note}>{t("plugins.whereNote", { use })}</p>
+      </div>
+      <div className={own.places}>
+        {choices.map((choice) => (
+          <label key={choice.key}>
+            <input
+              type="checkbox"
+              checked={chosen.has(choice.key)}
+              disabled={choice.key !== "everything" && everything}
+              onChange={(e) => toggle(choice.key, e.target.checked)}
+            />{" "}
+            {choice.label}
+          </label>
+        ))}
+      </div>
+      {error && (
+        <p className={sys.error} role="alert">
+          {error}
+        </p>
+      )}
+      <div className={sys.formActions}>
         <Button type="submit" variant="k" disabled={busy}>
           {busy ? t("plugins.saving") : t("plugins.save")}
         </Button>
         <Button onClick={onCancel} disabled={busy}>
           {t("plugins.cancel")}
         </Button>
-        {error && (
-          <p className={styles.formError} role="alert">
-            {error}
-          </p>
-        )}
       </div>
     </form>
   );
 }
 
-function Publishers() {
+/** The publishers whose plugins may be installed: MonitorFlow, then those trusted here. */
+function Publishers({ onTrust }: { onTrust: () => void }) {
   const { data, error, refresh } = usePolledData(api.pluginPublishers, { intervalMs: 60_000 });
+  const id = useId();
+  return (
+    <section className={sys.card} aria-labelledby={id}>
+      <div className={sys.head}>
+        <div className={sys.rowText}>
+          <h2 id={id} className={sys.title}>
+            {t("plugins.publishers")}
+          </h2>
+          <p className={sys.note}>{t("plugins.publishersNote")}</p>
+        </div>
+        <Button onClick={onTrust}>{t("plugins.addPublisher")}</Button>
+      </div>
+      {error !== null && !data && <ErrorState what={t("plugins.publishersWhat")} error={describeError(error)} onRetry={refresh} />}
+      <ul className={own.items} aria-label={t("plugins.publishers")}>
+        {/* MonitorFlow's own keys are built in: always trusted, never removed. */}
+        <li className={sys.item}>
+          <strong className={sys.itemName}>MonitorFlow</strong>
+          <span className={sys.tag}>{t("plugins.builtIn")}</span>
+        </li>
+        {data?.publishers.map((p) => (
+          <li key={p.id} className={sys.item}>
+            <strong className={sys.itemName}>{p.name}</strong>
+            <span className={sys.mono} title={t("plugins.keyOf", { name: p.name })}>
+              {p.fingerprint}
+            </span>
+            <span className={cx(sys.dim, own.signed)}>
+              {p.plugins.length ? p.plugins.join(", ") : t("plugins.none")}
+            </span>
+            <InlineConfirm
+              layout="row"
+              trigger={t("plugins.remove")}
+              triggerName={t("plugins.removeName", { name: p.name })}
+              title={t("plugins.stopTrusting", { name: p.name })}
+              consequence={t("plugins.stopConsequence")}
+              confirmLabel={t("plugins.remove")}
+              onConfirm={async () => {
+                await api.removePluginPublisher(p.id);
+                refresh();
+              }}
+              describeError={errorText}
+            />
+          </li>
+        ))}
+      </ul>
+      <p className={sys.note}>{rich("plugins.keygenNote", { command: <span className={sys.mono}>monitorflow-plugin keygen</span> })}</p>
+    </section>
+  );
+}
+
+/** "Trust a publisher" as a page of its own (FormEditeur): a name and the key `monitorflow-plugin keygen` printed. */
+function PublisherForm({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const id = useId();
 
   async function add(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setFormError(null);
+    setError(null);
     try {
       await api.addPluginPublisher(name, key);
-      setName("");
-      setKey("");
-      refresh();
+      onClose();
     } catch (e) {
-      setFormError(errorText(e));
-    } finally {
+      setError(errorText(e));
       setBusy(false);
     }
   }
 
-  const columns: Column<PluginPublisher>[] = [
-    { key: "name", header: t("plugins.column.publisher"), cell: (p) => <strong>{p.name}</strong> },
-    { key: "key", header: t("plugins.column.key"), cell: (p) => <span className={styles.mono}>{p.fingerprint}</span> },
-    {
-      key: "plugins",
-      header: t("plugins.column.installed"),
-      className: styles.wrap,
-      cell: (p) => (p.plugins.length ? p.plugins.join(", ") : <span className={styles.dim}>{t("plugins.none")}</span>),
-    },
-    {
-      key: "actions",
-      header: "",
-      cell: (p) => (
-        <InlineConfirm
-          layout="row"
-          trigger={t("plugins.remove")}
-          triggerName={t("plugins.removeName", { name: p.name })}
-          title={t("plugins.stopTrusting", { name: p.name })}
-          consequence={t("plugins.stopConsequence")}
-          confirmLabel={t("plugins.remove")}
-          onConfirm={async () => {
-            await api.removePluginPublisher(p.id);
-            refresh();
-          }}
-          describeError={errorText}
-        />
-      ),
-    },
-  ];
-
   return (
-    <section className={styles.section} aria-labelledby={`${id}-title`}>
-      <div className={styles.sectionHead}>
-        <h2 id={`${id}-title`} className={styles.sectionTitle}>
-          {t("plugins.publishers")}
-        </h2>
-      </div>
-      <p className={styles.sectionNote}>
-        {rich("plugins.publishersNote", { command: <code>monitorflow-plugin keygen</code> })}
-      </p>
-      {error !== null && !data && <ErrorState what={t("plugins.publishersWhat")} error={describeError(error)} onRetry={refresh} />}
-      {data && data.publishers.length > 0 && (
-        <DataTable bare label={t("plugins.publishers")} columns={columns} rows={data.publishers} rowKey={(p) => p.id} />
-      )}
-      <form className={styles.panel} onSubmit={(e) => void add(e)} aria-label={t("plugins.addPublisher")}>
-        <div className={styles.formGrid}>
-          <label className={styles.field}>
-            {t("plugins.name")}
-            <input
-              className={fieldClass}
-              required
-              maxLength={80}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Acme IT"
-            />
-          </label>
-          <label className={styles.field}>
-            {t("plugins.publicKey")}
-            <input
-              className={fieldClass}
-              required
-              spellCheck={false}
-              autoComplete="off"
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              placeholder={t("plugins.keyPlaceholder")}
-            />
-          </label>
-        </div>
-        <div className={styles.formFoot}>
-          <Button type="submit" disabled={busy}>
+    <div className={sys.page}>
+      <button type="button" className={sys.back} onClick={onClose}>
+        {t("plugins.back")}
+      </button>
+      <form className={cx(sys.card, sys.formCard)} onSubmit={(e) => void add(e)} aria-labelledby={id}>
+        <h1 id={id} className={sys.formTitle}>
+          {t("plugins.trustTitle")}
+        </h1>
+        <label className={sys.field}>
+          {t("plugins.name")}
+          <input
+            className={fieldClass}
+            required
+            maxLength={80}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Acme IT"
+          />
+        </label>
+        <label className={sys.field}>
+          {t("plugins.publicKey")}
+          <input
+            className={cx(fieldClass, own.monoInput)}
+            required
+            spellCheck={false}
+            autoComplete="off"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            placeholder={t("plugins.keyPlaceholder")}
+          />
+        </label>
+        <p className={sys.note}>{t("plugins.trustNote")}</p>
+        {error && (
+          <p className={sys.error} role="alert">
+            {error}
+          </p>
+        )}
+        <div className={sys.formActions}>
+          <Button type="submit" variant="k" disabled={busy}>
             {busy ? t("plugins.adding") : t("plugins.trust")}
           </Button>
-          {formError && (
-            <p className={styles.formError} role="alert">
-              {formError}
-            </p>
-          )}
+          <Button onClick={onClose} disabled={busy}>
+            {t("plugins.cancel")}
+          </Button>
         </div>
       </form>
-    </section>
+    </div>
   );
 }

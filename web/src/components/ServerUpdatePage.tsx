@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { rich, t } from "@/i18n";
 import {
@@ -35,9 +35,10 @@ import { usePolledData } from "@/lib/usePolledData";
 
 import { ReleaseImport } from "./ReleaseImport";
 import styles from "./ServerUpdate.module.css";
+import sys from "./settings/System.module.css";
 import { Button } from "./ui/Button";
+import { cx } from "./ui/cx";
 import { type Column, DataTable } from "./ui/DataTable";
-import { FactsBox } from "./ui/FactsBox";
 import { Hint } from "./ui/Hint";
 import { Missing } from "./ui/Missing";
 import { InlineConfirm } from "./ui/InlineConfirm";
@@ -85,6 +86,7 @@ function ServerUpdate() {
   const header = (
     <PageHeader
       title={t("serverUpdate.title")}
+      sub={<p className={sys.lede}>{t("serverUpdate.lede")}</p>}
       meta={updatedAt !== null || error !== null ? <RefreshLine updatedAt={updatedAt} stale={stale} intervalMs={intervalMs} /> : undefined}
       actions={
         data?.enabled && (
@@ -97,7 +99,7 @@ function ServerUpdate() {
   );
   if (!data || isForbidden(error)) {
     return (
-      <div className={styles.page}>
+      <div className={sys.page}>
         {header}
         <LoadState what={t("serverUpdate.what")} error={error} onRetry={refresh} forbidden={t("serverUpdate.noPermission")} />
       </div>
@@ -106,7 +108,7 @@ function ServerUpdate() {
 
   const busy = inProgress(data.update, data.requested);
   return (
-    <div className={styles.page}>
+    <div className={sys.page}>
       {header}
       {stale &&
         (busy ? (
@@ -133,38 +135,57 @@ function ServerUpdate() {
   );
 }
 
+/** One fact of the server: its name at the left, its value at the right. */
+interface Fact {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}
+
 function Summary({ view }: { view: ServerUpdateView }) {
   const updater = view.updater;
   const running = updater?.running ?? null;
+  const facts: Fact[] = [
+    { label: t("serverUpdate.facts.running"), value: view.running_version },
+    {
+      label: t("serverUpdate.facts.updater"),
+      value: !view.enabled ? (
+        t("serverUpdate.facts.notConfigured")
+      ) : updater === null ? (
+        <Label tone="bad">{t("serverUpdate.facts.notRunning")}</Label>
+      ) : updater.alive ? (
+        <Label tone="ok">{t("serverUpdate.facts.ready")}</Label>
+      ) : (
+        <>
+          <Label tone="bad">{t("serverUpdate.facts.notResponding")}</Label>{" "}
+          {rich("serverUpdate.facts.lastSeen", { when: <RelativeTime value={updater.heartbeat_at} now={new Date()} /> })}
+        </>
+      ),
+    },
+    { label: t("serverUpdate.facts.serverImage"), value: imageText(running?.server_image ?? null), mono: true },
+    { label: t("serverUpdate.facts.webImage"), value: imageText(running?.web_image ?? null), mono: true },
+    {
+      label: t("serverUpdate.facts.database"),
+      value: running?.database ? `PostgreSQL ${running.database}` : <Missing word="unknown" />,
+    },
+    { label: t("serverUpdate.facts.source"), value: view.source, mono: true },
+  ];
   return (
-    <FactsBox
-      columns={2}
-      facts={[
-        { label: t("serverUpdate.facts.running"), value: view.running_version },
-        {
-          label: t("serverUpdate.facts.updater"),
-          value: !view.enabled ? (
-            t("serverUpdate.facts.notConfigured")
-          ) : updater === null ? (
-            <Label tone="bad">{t("serverUpdate.facts.notRunning")}</Label>
-          ) : updater.alive ? (
-            <Label tone="ok">{t("serverUpdate.facts.ready")}</Label>
-          ) : (
-            <>
-              <Label tone="bad">{t("serverUpdate.facts.notResponding")}</Label>{" "}
-              {rich("serverUpdate.facts.lastSeen", { when: <RelativeTime value={updater.heartbeat_at} now={new Date()} /> })}
-            </>
-          ),
-        },
-        { label: t("serverUpdate.facts.serverImage"), value: imageText(running?.server_image ?? null), mono: true },
-        { label: t("serverUpdate.facts.webImage"), value: imageText(running?.web_image ?? null), mono: true },
-        {
-          label: t("serverUpdate.facts.database"),
-          value: running?.database ? `PostgreSQL ${running.database}` : <Missing word="unknown" />,
-        },
-        { label: t("serverUpdate.facts.source"), value: view.source, mono: true },
-      ]}
-    />
+    <section className={cx(sys.card, sys.rows)} aria-labelledby="version-title">
+      <div className={sys.head}>
+        <h2 id="version-title" className={sys.title}>
+          {t("serverUpdate.facts.title")}
+        </h2>
+      </div>
+      <dl className={styles.facts}>
+        {facts.map((fact) => (
+          <div key={fact.label} className={sys.row}>
+            <dt className={cx(sys.rowText, sys.rowLabel)}>{fact.label}</dt>
+            <dd className={cx(styles.value, fact.mono && styles.mono)}>{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -230,7 +251,7 @@ function CheckResult({
   const ready = view.updater?.alive === true && !busy;
   if (!result && !failure) return null;
   return (
-    <section className={styles.box} aria-label={t("serverUpdate.updates")}>
+    <section className={sys.card} aria-label={t("serverUpdate.updates")}>
       {failure && <Banner tone="bad">{failure}</Banner>}
       {result && !result.reachable && (
         <p className={styles.note}>{rich("serverUpdate.offline", { guide: <code>{GUIDE}</code> })}</p>
@@ -283,9 +304,9 @@ function LastUpdate({ run, view, loadedAt }: { run: ServerUpdateRun; view: Serve
   const now = new Date();
   const reload = run.state === "succeeded" && run.finished_at !== null && new Date(run.finished_at) > loadedAt;
   return (
-    <section className={styles.box} aria-labelledby="last-title">
-      <div className={styles.boxHeader}>
-        <h2 id="last-title" className={styles.title}>
+    <section className={sys.card} aria-labelledby="last-title">
+      <div className={sys.head}>
+        <h2 id="last-title" className={sys.title}>
           {isFinal(run.state) ? t("serverUpdate.last.title") : t("serverUpdate.last.inProgress")}
         </h2>
         <Label tone={tone}>{word}</Label>
@@ -367,9 +388,9 @@ function DatabaseMove({ move }: { move: DatabaseUpgrade }) {
   const { from, to } = move;
   const error = move.error ?? "";
   return (
-    <section className={styles.box} aria-labelledby="database-title">
-      <div className={styles.boxHeader}>
-        <h2 id="database-title" className={styles.title}>
+    <section className={sys.card} aria-labelledby="database-title">
+      <div className={sys.head}>
+        <h2 id="database-title" className={sys.title}>
           {t("serverUpdate.database.title", { from, to })}
         </h2>
         <Label tone={DATABASE_TONES[move.state]}>{t(`serverUpdate.database.state.${move.state}`)}</Label>
@@ -431,7 +452,7 @@ const MARK_CLASSES: Record<MilestoneMark, string | undefined> = {
  */
 function RawLog({ run }: { run: ServerUpdateRun }) {
   return (
-    <details className={styles.rawLog}>
+    <details className={cx(sys.card, styles.rawLog)}>
       <summary>{t("serverUpdate.last.rawLog")}</summary>
       <p className={styles.note}>{t("serverUpdate.last.rawLogNote")}</p>
       <ol className={styles.steps} aria-label={t("serverUpdate.last.rawLog")}>
@@ -465,17 +486,21 @@ function UpdateHistory() {
   let body;
   if (!data) {
     body = error ? (
-      <Banner tone="bad">
-        <strong>{t("ui.page.loadFailed", { what: t("serverUpdate.history.what") })}</strong> {describeError(error)}{" "}
-        <Button size="small" onClick={refresh}>
-          {t("ui.page.retry")}
-        </Button>
-      </Banner>
+      <div className={sys.inset}>
+        <Banner tone="bad">
+          <strong>{t("ui.page.loadFailed", { what: t("serverUpdate.history.what") })}</strong> {describeError(error)}{" "}
+          <Button size="small" onClick={refresh}>
+            {t("ui.page.retry")}
+          </Button>
+        </Banner>
+      </div>
     ) : (
-      <LoadingBlock />
+      <div className={sys.inset}>
+        <LoadingBlock />
+      </div>
     );
   } else if (data.updates.length === 0) {
-    body = <p className={styles.note}>{t("serverUpdate.history.empty")}</p>;
+    body = <p className={cx(styles.note, sys.inset)}>{t("serverUpdate.history.empty")}</p>;
   } else {
     const now = new Date();
     const columns: Column<ServerUpdateHistoryEntry>[] = [
@@ -529,10 +554,12 @@ function UpdateHistory() {
     );
   }
   return (
-    <section className={styles.box} aria-labelledby="history-title">
-      <h2 id="history-title" className={styles.title}>
-        {t("serverUpdate.history.title")}
-      </h2>
+    <section className={cx(sys.card, sys.rows)} aria-labelledby="history-title">
+      <div className={sys.head}>
+        <h2 id="history-title" className={sys.title}>
+          {t("serverUpdate.history.title")}
+        </h2>
+      </div>
       {body}
     </section>
   );

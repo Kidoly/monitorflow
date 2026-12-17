@@ -1,0 +1,601 @@
+/*
+ * The system settings pages (General, Backups, License, AI, Plugins, Server
+ * update) as the December 2026 mockup draws them. These classes stand in for
+ * shared components of the design foundation (web/design-foundation, not
+ * merged yet): the comment over each names the component that replaces it.
+ * Tokens of the foundation are used with a fallback to today's, so the pages
+ * take the new look as soon as it lands.
+ */
+
+/* → Page: one column of blocks 20 px apart, 760 px wide at most. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 760px;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+/* PageHeader's `sub`: the grey sentence under the title. */
+.lede {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* → Card: a section of a page. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.note {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+/* The actions closing a card, under a rule, at the right. */
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.split {
+  justify-content: space-between;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* → Card `flush` with RowList: one setting a row, its words at the left, its control at the right. */
+.rows {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.rows > .head {
+  display: block;
+  padding: 18px 20px 6px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+
+.rows > .row:first-child,
+.rows > .head + .row {
+  border-top: 0;
+}
+
+.rowText {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.rowLabel {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.rowNote {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.rowNote code,
+.note code,
+.lede code {
+  font-family: var(--mono);
+}
+
+/* A row's control: a field, a select, a few buttons. */
+.control {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.control > select,
+.control > input,
+.control > .unit {
+  width: 100%;
+}
+
+/* Banners and errors inside a row card keep its inner margins. */
+.inset {
+  margin: 0 20px 16px;
+}
+
+.w150 {
+  width: 150px;
+}
+
+.w220 {
+  width: 220px;
+}
+
+.w260 {
+  width: 260px;
+}
+
+/* A number with its unit inside the box: "12 hours". */
+.unit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: var(--control-h);
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--field, var(--bg));
+  color: var(--text);
+}
+
+.unit:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.unit:has(input[aria-invalid="true"]) {
+  border-color: var(--bad);
+}
+
+.unit input {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+  appearance: textfield;
+}
+
+.unit input::-webkit-inner-spin-button,
+.unit input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.unit > span {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* A value shown where a field would be, when the configuration fixes it. */
+.fixed {
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* The bar of unsaved changes, held at the bottom of the window while the page scrolls. */
+.saveBar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--sunken, var(--surface));
+  box-shadow: var(--shadow-menu);
+}
+
+.saveBar > :first-child {
+  margin-right: auto;
+}
+
+/* → Tag: a small round word next to a name. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 1px 10px;
+  border: 1px solid var(--neutral-border, var(--border));
+  border-radius: var(--radius-pill, 999px);
+  background: var(--neutral-bg);
+  color: var(--neutral);
+  white-space: nowrap;
+}
+
+.tag.info {
+  border-color: var(--info-border, var(--info-bg));
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.tag.ok {
+  border-color: var(--ok-border, var(--ok-bg));
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.tag.warn {
+  border-color: var(--warn-border, var(--warn-bg));
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.tag.bad {
+  border-color: var(--bad-border, var(--bad-bg));
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+/* → AttentionBanner / Card look: a round mark of where things stand, then a line or two. */
+.status {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+}
+
+.mark {
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-weight: 700;
+  background: var(--neutral-bg);
+  color: var(--neutral);
+}
+
+.mark.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.mark.warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.mark.bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.mark.info {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.statusTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* → Steps: numbered lines of a procedure. */
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 14px;
+}
+
+.steps > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.steps > li > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.num {
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--border);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* A command to run, with its Copy button; long lines wrap rather than scroll. */
+.code {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--field, var(--bg));
+  color: var(--text-2, var(--text));
+  font: 500 13px var(--mono);
+}
+
+.code > code {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+
+/* The Copy button keeps the interface's font. */
+.code > :not(code) {
+  font: var(--font);
+  font-size: 13px;
+}
+
+/* An inline name to type, such as a command: `monitorflow-plugin keygen`. */
+.mono {
+  font: 500 12px var(--mono);
+  color: var(--text-2, var(--text));
+  background: var(--field, var(--bg));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-label);
+  padding: 2px 7px;
+  overflow-wrap: anywhere;
+}
+
+/* → DropZone: the dashed box to drop a file on, also a click to choose it. */
+.drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 22px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-box, var(--radius-panel));
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* The big one of an empty page. */
+.dropLarge {
+  gap: 12px;
+  padding: 40px 20px;
+  border-radius: var(--radius-panel);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.dropLarge .lede {
+  max-width: 460px;
+}
+
+.dropTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.over {
+  border-color: var(--accent);
+  background: var(--selected-bg, var(--info-bg));
+}
+
+/* → BackLink: "← License" over a form page. */
+.back {
+  align-self: flex-start;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.back:hover {
+  color: var(--text);
+}
+
+/* → FormCard: a form page, 560 px wide. */
+.formCard {
+  max-width: var(--form-max, 560px);
+  padding: 22px 24px;
+}
+
+.formTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* → Field: a label above its control. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2, var(--text));
+}
+
+.field > input,
+.field > select,
+.field > textarea {
+  width: 100%;
+}
+
+.field textarea {
+  min-height: 120px;
+  padding: 10px 12px;
+  font: 400 12.5px var(--mono);
+  resize: vertical;
+}
+
+.fieldNote {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* → FormActions: primary first, then Cancel. */
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.or {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* A list of what a plan gives, each line opened by ✓ or +. */
+.checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--text-2, var(--text));
+}
+
+.checks > li {
+  display: flex;
+  gap: 10px;
+}
+
+.checks > li > b {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+/* Cards side by side, one under the other on a phone. */
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.pair > * {
+  flex: 1 1 300px;
+}
+
+/* An item inside a card, on the sunken surface: a publisher, an added server. */
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-box, var(--radius-panel));
+  background: var(--sunken, var(--bg));
+}
+
+.itemName {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* A bar of how many out of how many. */
+.meter {
+  height: 8px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--border);
+  overflow: hidden;
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.dim {
+  color: var(--muted);
+}
+
+.error {
+  margin: 0;
+  color: var(--bad);
+}
+
+@media (max-width: 640px) {
+  .row {
+    flex-wrap: wrap;
+    gap: 10px 16px;
+  }
+
+  .control {
+    flex: 1 1 100%;
+  }
+
+  .control.w150,
+  .control.w220,
+  .control.w260 {
+    width: 100%;
+  }
+
+  .saveBar > :first-child {
+    flex: 1 1 100%;
+  }
+}

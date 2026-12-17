@@ -10,13 +10,14 @@ import { backupDownloadHref } from "@/lib/routes";
 import { restoreCommand } from "@/lib/serverUpdate";
 import { usePolledData } from "@/lib/usePolledData";
 
-import styles from "./ServerUpdate.module.css";
+import own from "./Backups.module.css";
+import sys from "./settings/System.module.css";
 import { Button, buttonClass } from "./ui/Button";
-import { type Column, DataTable } from "./ui/DataTable";
-import { FactsBox } from "./ui/FactsBox";
+import { cx } from "./ui/cx";
 import { Banner, EmptyState, NoPermission, PageHeader, RefreshLine } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
-import { Label } from "./ui/StatusLabel";
+import { CopyButton } from "./ui/SecretField";
+import { formatClock, formatShortDate } from "./ui/time";
 import type { Tone } from "./ui/tone";
 import { LoadState, isForbidden } from "./LoadState";
 
@@ -26,6 +27,9 @@ const ACTIVE_MS = 3_000;
 const LATE_MS = 2 * 24 * 60 * 60 * 1000;
 
 const kindWord = (kind: BackupKind) => t(`backups.kind.${kind}`);
+
+/** The round mark of where backups stand. */
+const MARKS: Record<Tone, string> = { ok: "✓", warn: "!", bad: "!", info: "…", neutral: "○" };
 
 /** `/settings/backups/`: global administrators only, like the API (ADR-0058). */
 export function BackupsPage() {
@@ -52,6 +56,12 @@ export function backupSummary(view: BackupsView, now: Date): [string, Tone] {
     return [t("backups.summary.late"), "warn"];
   }
   return [t("backups.summary.ok"), "ok"];
+}
+
+/** "17 Dec 16:48": the moment of a file, with the day. */
+function moment(iso: string): string {
+  const date = new Date(iso);
+  return `${formatShortDate(date)} ${formatClock(date).slice(0, 5)}`;
 }
 
 function Backups() {
@@ -81,16 +91,11 @@ function Backups() {
     }
   }
 
-  const header = (
-    <PageHeader
-      title={t("backups.title")}
-      meta={updatedAt !== null || error !== null ? <RefreshLine updatedAt={updatedAt} stale={stale} intervalMs={intervalMs} /> : undefined}
-    />
-  );
+  const meta = updatedAt !== null || error !== null ? <RefreshLine updatedAt={updatedAt} stale={stale} intervalMs={intervalMs} /> : undefined;
   if (!data || isForbidden(error)) {
     return (
-      <div className={styles.page}>
-        {header}
+      <div className={sys.page}>
+        <PageHeader title={t("backups.title")} meta={meta} />
         <LoadState what={t("backups.what")} error={error} onRetry={refresh} forbidden={t("backups.noPermission")} />
       </div>
     );
@@ -98,19 +103,21 @@ function Backups() {
 
   const now = updatedAt ?? new Date();
   const busy = data.requested || data.last?.state === "running";
-  const [summary, tone] = backupSummary(data, now);
   const backUpButton = (
     <Button variant="k" onClick={() => void backUpNow()} disabled={starting || busy || !data.updater_alive}>
       {busy ? t("backups.backingUp") : t("backups.backUpNow")}
     </Button>
   );
   return (
-    <div className={styles.page}>
-      {header}
+    <div className={sys.page}>
+      <PageHeader
+        title={t("backups.title")}
+        meta={meta}
+        actions={data.enabled && backUpButton}
+        sub={<p className={sys.lede}>{t("backups.sub", { count: data.keep })}</p>}
+      />
       {!data.enabled ? (
-        <Banner tone="warn">
-          {t("backups.disabled")}
-        </Banner>
+        <Banner tone="warn">{t("backups.disabled")}</Banner>
       ) : (
         !data.updater_alive && (
           <Banner tone="bad">
@@ -120,46 +127,46 @@ function Backups() {
           </Banner>
         )
       )}
-      <section className={styles.box} aria-labelledby="status-title">
-        <div className={styles.boxHeader}>
-          {/* "Backed up." is what the last backup time already says: only a problem shows. */}
-          <h2 id="status-title" className={tone === "ok" ? "visually-hidden" : styles.title}>
-            {tone === "ok" ? summary : <Label tone={tone}>{summary}</Label>}
-          </h2>
-          {data.enabled && backUpButton}
-        </div>
-        {failure && <Banner tone="bad">{failure}</Banner>}
-        {data.last?.state === "succeeded" && data.last.warning && <Banner tone="warn">{data.last.warning}</Banner>}
-        <FactsBox
-          columns={2}
-          // The newest file, first in the table below, tells the last backup and its size.
-          facts={[
-            ...(data.files.length === 0 && data.last_success_at
-              ? [{ label: t("backups.facts.last"), value: <RelativeTime value={data.last_success_at} now={now} /> }]
-              : []),
-            {
-              label: t("backups.facts.next"),
-              value: data.next_at ? <RelativeTime value={data.next_at} now={now} /> : t("backups.facts.notScheduled"),
-            },
-            { label: t("backups.facts.kept"), value: t("backups.facts.keptValue", { count: data.keep }) },
-          ]}
-        />
-      </section>
+      <Status view={data} now={now} />
+      {failure && <Banner tone="bad">{failure}</Banner>}
+      {data.last?.state === "succeeded" && data.last.warning && <Banner tone="warn">{data.last.warning}</Banner>}
       <Files
         view={data}
         now={now}
         action={data.enabled ? backUpButton : null}
         secret={multiCustomer(me) ? t("backups.secret") : t("backups.secretOne")}
       />
-      <section className={styles.box} aria-labelledby="restore-title">
-        <h2 id="restore-title" className={styles.title}>
-          {t("backups.restore.title")}
-        </h2>
-        <p className={styles.note}>{t("backups.restore.how")}</p>
-        <pre className={styles.commands}>{restoreCommand(data.files[0]?.name ?? t("backups.restore.file"))}</pre>
-        <p className={styles.note}>{t("backups.restore.after")}</p>
-      </section>
+      <Restore file={data.files[0]?.name ?? null} />
     </div>
+  );
+}
+
+/** Where backups stand: the last one, or what is wrong, then the next one. */
+function Status({ view, now }: { view: BackupsView; now: Date }) {
+  const [summary, tone] = backupSummary(view, now);
+  const next = view.next_at ? new Date(view.next_at) : null;
+  return (
+    <section className={cx(sys.card, sys.status)} aria-labelledby="backup-status">
+      <span className={cx(sys.mark, sys[tone])} aria-hidden="true">
+        {MARKS[tone]}
+      </span>
+      <div className={own.statusText}>
+        <h2 id="backup-status" className={sys.statusTitle}>
+          {tone === "ok" && view.last_success_at
+            ? rich("backups.status.last", { ago: <RelativeTime value={view.last_success_at} now={now} /> })
+            : summary}
+        </h2>
+        <p className={cx(sys.lede, own.small)}>
+          {next
+            ? rich("backups.status.next", {
+                in: <RelativeTime value={next} now={now} />,
+                day: formatShortDate(next),
+                clock: formatClock(next).slice(0, 5),
+              })
+            : t("backups.status.notScheduled")}
+        </p>
+      </div>
+    </section>
   );
 }
 
@@ -173,48 +180,99 @@ function Files({ view, now, action, secret }: { view: BackupsView; now: Date; ac
       </EmptyState>
     );
   }
-  const columns: Column<BackupFile>[] = [
-    { key: "created", header: t("backups.column.taken"), cell: (f) => <RelativeTime value={f.created_at} now={now} /> },
-    { key: "kind", header: t("backups.column.kind"), cell: (f) => kindWord(f.kind) },
-    { key: "size", header: t("backups.column.size"), cell: (f) => formatBytes(f.size) },
-  ];
   return (
-    <DataTable
-      label={t("backups.title")}
-      columns={columns}
-      rows={view.files}
-      rowKey={(f) => f.name}
-      rowDetail={(f) =>
-        confirming === f.name && (
-          <div className={styles.confirm} role="group" aria-label={t("backups.download")}>
-            <Banner tone="warn">{secret}</Banner>
-            <div className={styles.confirmActions}>
-              <a
-                className={buttonClass({ size: "small", variant: "k" })}
-                href={backupDownloadHref(f.name)}
-                download={f.name}
-                onClick={() => setConfirming(null)}
-              >
-                {t("backups.downloadFile", { name: f.name })}
-              </a>
-              <Button size="small" onClick={() => setConfirming(null)}>
-                {t("backups.cancel")}
-              </Button>
+    <ul className={cx(sys.card, sys.rows, own.list)} aria-label={t("backups.title")}>
+      {view.files.map((f) => (
+        <li key={f.name} className={cx(sys.row, own.file)}>
+          <div className={own.when}>
+            <div className={sys.rowLabel}>{moment(f.created_at)}</div>
+            <div className={cx(sys.dim, own.small)}>
+              <RelativeTime value={f.created_at} now={now} />
             </div>
           </div>
-        )
-      }
-      rowActions={(f) =>
-        view.downloads ? (
-          <Button size="small" aria-expanded={confirming === f.name} onClick={() => setConfirming(confirming === f.name ? null : f.name)}>
-            {t("backups.download")}
-          </Button>
-        ) : view.host_dir ? (
-          <span className={styles.dim}>{t("backups.inHostDir")}</span>
-        ) : (
-          <span className={styles.dim}>{t("backups.needsCompose")}</span>
-        )
-      }
-    />
+          <div className={own.kind}>
+            <span className={cx(sys.tag, f.kind === "update" && sys.info)}>{kindWord(f.kind)}</span>
+          </div>
+          <div className={own.size}>{formatBytes(f.size)}</div>
+          <FileAction view={view} file={f} confirming={confirming === f.name} onToggle={(on) => setConfirming(on ? f.name : null)} />
+          {confirming === f.name && (
+            <div className={own.confirm} role="group" aria-label={t("backups.download")}>
+              <Banner tone="warn">{secret}</Banner>
+              <div className={sys.actions}>
+                <a
+                  className={buttonClass({ size: "small", variant: "k" })}
+                  href={backupDownloadHref(f.name)}
+                  download={f.name}
+                  onClick={() => setConfirming(null)}
+                >
+                  {t("backups.downloadFile", { name: f.name })}
+                </a>
+                <Button size="small" onClick={() => setConfirming(null)}>
+                  {t("backups.cancel")}
+                </Button>
+              </div>
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Download, or where the file is when this page cannot hand it over. */
+function FileAction({
+  view,
+  file,
+  confirming,
+  onToggle,
+}: {
+  view: BackupsView;
+  file: BackupFile;
+  confirming: boolean;
+  onToggle: (on: boolean) => void;
+}) {
+  if (view.downloads) {
+    return (
+      <Button size="small" aria-expanded={confirming} title={file.name} onClick={() => onToggle(!confirming)}>
+        {t("backups.download")}
+      </Button>
+    );
+  }
+  return <span className={cx(sys.dim, own.small)}>{view.host_dir ? t("backups.inHostDir") : t("backups.needsCompose")}</span>;
+}
+
+/** How to restore: on this server or a fresh install, with the command of the newest file. */
+function Restore({ file }: { file: string | null }) {
+  const command = restoreCommand(file ?? t("backups.restore.file"));
+  return (
+    <section className={sys.card} aria-labelledby="restore-title">
+      <div>
+        <h2 id="restore-title" className={sys.title}>
+          {t("backups.restore.title")}
+        </h2>
+        <p className={sys.note}>{t("backups.restore.note")}</p>
+      </div>
+      <ol className={sys.steps}>
+        <li>
+          <span className={sys.num} aria-hidden="true">
+            1
+          </span>
+          <div>{t("backups.restore.step1")}</div>
+        </li>
+        <li>
+          <span className={sys.num} aria-hidden="true">
+            2
+          </span>
+          <div>
+            {t("backups.restore.step2")}
+            <div className={sys.code}>
+              <code>{command}</code>
+              <CopyButton text={command} name={t("backups.restore.copy")} size="small" />
+            </div>
+          </div>
+        </li>
+      </ol>
+      <p className={cx(sys.lede, own.small)}>{t("backups.restore.after")}</p>
+    </section>
   );
 }
