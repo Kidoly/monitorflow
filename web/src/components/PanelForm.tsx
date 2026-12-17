@@ -622,7 +622,9 @@ export function PanelForm({
         <Button type="submit" variant="k">
           {isNew ? t("dashboards.form.add") : t("dashboards.form.done")}
         </Button>
-        <Button onClick={onCancel}>{t("dashboards.form.cancel")}</Button>
+        <Button variant="ghost" onClick={onCancel}>
+          {t("dashboards.form.cancel")}
+        </Button>
         {error && (
           <p className={admin.formError} role="alert">
             {error}

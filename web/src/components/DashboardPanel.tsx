@@ -4,11 +4,13 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { t } from "@/i18n";
-import type { ChartLine, DashboardData, Panel, PanelAlert, PanelData } from "@/lib/api";
+import type { ChartLine, DashboardData, Panel, PanelAlert, PanelData, ServerState } from "@/lib/api";
 import { endWords } from "@/lib/dependencies";
 import {
   heatColor,
-  levelColor, panelAdditive,
+  levelColor,
+  lowIsBad,
+  panelAdditive,
   panelColor,
   panelFormat,
   panelScale,
@@ -21,9 +23,10 @@ import { formatValue } from "@/lib/format";
 import { metricTitle } from "@/lib/metrics";
 import { formatSensorValue } from "@/lib/sensors";
 import { incidentTitle } from "@/lib/incidents";
-import { incidentHref, sensorHref, serverHref } from "@/lib/routes";
+import { incidentHref, incidentsHref, sensorHref, serverHref } from "@/lib/routes";
 import { type Scope, scopedHref } from "@/lib/scope";
 import { BarList } from "@/components/ui/BarList";
+import { ButtonLink } from "@/components/ui/Button";
 import { stacks } from "@/components/ui/ChartMarks";
 import { Gauge } from "@/components/ui/Gauge";
 import { Donut } from "@/components/ui/Donut";
@@ -33,7 +36,7 @@ import { Timeline } from "@/components/ui/Timeline";
 import { Markdown } from "@/components/ui/Markdown";
 import { Label } from "@/components/ui/StatusLabel";
 import { type Threshold, TimeChart } from "@/components/ui/TimeChart";
-import { formatClock, formatDay, formatSince } from "@/components/ui/time";
+import { formatClock, formatDay, formatDuration } from "@/components/ui/time";
 
 import styles from "./Dashboards.module.css";
 import { LiveMap } from "./MapCanvas";
@@ -157,14 +160,77 @@ export function emptyReason(panel: Panel, data: PanelData): string | null {
   return t("display.panel.noServers");
 }
 
-function Frame({ panel, children, note }: { panel: Panel; children: ReactNode; note?: ReactNode }) {
+/**
+ * A panel's card: its title, a grey count after it, and a hint or a button
+ * at the right (the mockup's card head; the foundation's Card later).
+ */
+function Frame({
+  panel,
+  children,
+  note,
+  meta,
+  aside,
+}: {
+  panel: Panel;
+  children: ReactNode;
+  note?: ReactNode;
+  meta?: ReactNode;
+  aside?: ReactNode;
+}) {
   return (
     <section className={styles.box} aria-label={panel.title}>
-      <h2 className={styles.boxTitle}>{panel.title}</h2>
+      <div className={styles.boxHead}>
+        <h2 className={styles.boxTitle}>
+          {panel.title}
+          {meta !== undefined && <span className={styles.meta}> · {meta}</span>}
+        </h2>
+        {aside}
+      </div>
       {children}
       {note && <p className={styles.note}>{note}</p>}
     </section>
   );
+}
+
+/** How long an alert has been open, in its largest unit as in the mockup: "10 d", "3 h", "45 min". */
+export function openFor(opened: Date, now: Date): string {
+  return formatDuration((now.getTime() - opened.getTime()) / 1000).split(" ").slice(0, 2).join(" ");
+}
+
+/** Problems first for the tiles, whatever order the data came in. */
+const TILE_ORDER: (ServerState | undefined)[] = ["critical", "offline", "unreachable", "warning", "acknowledged", "silenced", "waiting", "ok"];
+const tileRank = (state: ServerState | undefined) => {
+  const rank = TILE_ORDER.indexOf(state);
+  return rank === -1 ? TILE_ORDER.length : rank;
+};
+
+/** How a server's tile is tinted: problems loud, offline a strong grey, the rest quiet. */
+export function stateTone(state: ServerState | undefined): "bad" | "warn" | "info" | "ok" | "off" | "neutral" {
+  switch (state) {
+    case "critical":
+      return "bad";
+    case "warning":
+      return "warn";
+    case "acknowledged":
+      return "info";
+    case "ok":
+      return "ok";
+    case "offline":
+      return "off";
+    default:
+      return "neutral";
+  }
+}
+
+/**
+ * "Orange beyond 80 %": what the bars' colour means, from the warning
+ * threshold; below it for metrics where low is bad. Null without one.
+ */
+export function thresholdHint(panel: Panel): string | null {
+  const warning = panel.thresholds?.warning;
+  if (warning === undefined) return null;
+  const value = panelFormat(panel)(warning);
+  return lowIsBad(panel.metric ?? "") ? t("dashboards.panel.below", { value }) : t("dashboards.panel.beyond", { value });
 }
 
 /**
@@ -308,9 +374,10 @@ export function DashboardPanel({
         </Frame>
       );
     }
-    case "top":
+    case "top": {
+      const hint = panel.kind === "bars" ? thresholdHint(panel) : null;
       return (
-        <Frame panel={panel} note={missing}>
+        <Frame panel={panel} note={missing} aside={hint && data.rows.length > 0 && <span className={styles.hint}>{hint}</span>}>
           {data.rows.length === 0 ? (
             <p className={styles.muted}>{t("display.panel.noValues")}</p>
           ) : panel.kind === "bars" ? (
@@ -346,6 +413,7 @@ export function DashboardPanel({
           )}
         </Frame>
       );
+    }
     case "table": {
       const columns = panel.columns ?? [];
       return (
@@ -353,7 +421,7 @@ export function DashboardPanel({
           {data.rows.length === 0 ? (
             <p className={styles.muted}>{t("display.panel.noValues")}</p>
           ) : (
-            <div className={styles.tableBox}>
+            <div>
               <table className={styles.table}>
                 <thead>
                   <tr>
@@ -394,9 +462,43 @@ export function DashboardPanel({
         </Frame>
       );
     case "states": {
+      if (!panel.metric) {
+        // By state: a tile per server with its name, as the mockup's Servers card.
+        return (
+          <Frame
+            panel={panel}
+            note={missing}
+            meta={data.cells.length}
+            aside={data.cells.length > 0 && <span className={styles.hint}>{t("dashboards.panel.problemsFirst")}</span>}
+          >
+            {data.cells.length === 0 ? (
+              <p className={styles.muted}>{t("display.panel.noValues")}</p>
+            ) : (
+              <ul className={styles.tiles} aria-label={panel.title}>
+                {[...data.cells].sort((a, b) => tileRank(a.state) - tileRank(b.state)).map((cell) => {
+                  const state = cell.state ? t(`common.state.${cell.state}`) : "";
+                  return (
+                    <li key={cell.server_id}>
+                      <Link
+                        href={scopedHref(serverHref(cell.server_id), scope)}
+                        className={styles.tile}
+                        data-tone={stateTone(cell.state)}
+                        aria-label={state ? `${cell.hostname}: ${state}` : cell.hostname}
+                      >
+                        <span className={styles.tileName}>{cell.hostname}</span>
+                        <span className={styles.tileState}>{state}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Frame>
+        );
+      }
       const { squares, legend } = stateSquares(panel, data, (id) => scopedHref(serverHref(id), scope));
       return (
-        <Frame panel={panel} note={missing}>
+        <Frame panel={panel} note={missing} meta={squares.length}>
           {squares.length === 0 ? (
             <p className={styles.muted}>{t("display.panel.noValues")}</p>
           ) : (
@@ -438,35 +540,90 @@ export function DashboardPanel({
     }
     case "alerts": {
       const now = new Date(window.at * 1000);
+      const unreachable = data.unreachable ?? [];
+      const count = data.alerts.length + unreachable.length;
       return (
-        <Frame panel={panel} note={missing}>
-          {data.alerts.length === 0 && !data.unreachable?.length ? (
+        <Frame
+          panel={panel}
+          note={missing}
+          meta={count}
+          aside={
+            <ButtonLink size="small" href={scopedHref(incidentsHref(), scope)}>
+              {t("dashboards.panel.allAlerts")}
+            </ButtonLink>
+          }
+        >
+          {count === 0 ? (
             <p className={styles.muted}>{t("display.panel.noAlerts")}</p>
           ) : (
-            <ul className={styles.rows}>
-              {data.alerts.map((alert) => (
-                <li key={alert.id} className={styles.row}>
-                  <Label tone={alert.severity === "critical" ? "bad" : "warn"}>
-                    {alert.severity === "critical" ? t("display.panel.critical") : t("display.panel.warning")}
-                  </Label>
-                  <Link href={scopedHref(incidentHref(alert.id), scope)}>
-                    {incidentTitle({ metric: alert.metric, instance: alert.instance })}
-                  </Link>
-                  <span className={styles.muted}>{t("display.panel.on", { hostname: alert.hostname })}</span>
-                  <span className={styles.value}>
-                    {t("display.panel.since", { time: formatSince(new Date(alert.opened_at), now) })}
-                  </span>
-                  {alert.silenced_until && <span className={styles.muted}>{quiet(alert, now)}</span>}
-                </li>
-              ))}
-              {data.unreachable?.map((server) => (
-                <li key={server.server_id} className={styles.row}>
-                  <Label tone="neutral">{t("common.state.unreachable")}</Label>
-                  <Link href={scopedHref(serverHref(server.server_id), scope)}>{server.hostname}</Link>
-                  <span className={styles.muted}>{t("dependencies.fleet.because", { parent: endWords(server.because) })}</span>
-                </li>
-              ))}
-            </ul>
+            <table className={styles.alerts}>
+              <thead>
+                <tr>
+                  <th scope="col">{t("dashboards.panel.severity")}</th>
+                  <th scope="col">{t("dashboards.panel.alert")}</th>
+                  <th scope="col" className={styles.wide}>
+                    {t("dashboards.table.server")}
+                  </th>
+                  <th scope="col">{t("dashboards.panel.since")}</th>
+                  <th scope="col" className={styles.wide}>
+                    <span className="visually-hidden">{t("dashboards.panel.actions")}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.alerts.map((alert) => {
+                  const opened = new Date(alert.opened_at);
+                  const href = scopedHref(incidentHref(alert.id), scope);
+                  return (
+                    <tr key={alert.id}>
+                      <td>
+                        <Label tone={alert.severity === "critical" ? "bad" : "warn"}>
+                          {alert.severity === "critical" ? t("display.panel.critical") : t("display.panel.warning")}
+                        </Label>
+                      </td>
+                      <td>
+                        <Link href={href} className={styles.alertTitle}>
+                          {incidentTitle({ metric: alert.metric, instance: alert.instance })}
+                        </Link>
+                        <div className={`${styles.sub} ${styles.narrow}`}>{t("display.panel.on", { hostname: alert.hostname })}</div>
+                        {alert.silenced_until && <div className={styles.sub}>{quiet(alert, now)}</div>}
+                      </td>
+                      <td className={styles.wide}>
+                        <Link href={scopedHref(serverHref(alert.server_id), scope)}>{alert.hostname}</Link>
+                      </td>
+                      <td>
+                        {openFor(opened, now)}
+                        <div className={`${styles.sub} ${styles.wide}`}>{formatDay(opened, now)}</div>
+                      </td>
+                      <td className={styles.wide}>
+                        <ButtonLink size="small" href={href} aria-label={t("dashboards.panel.viewAlert", { hostname: alert.hostname })}>
+                          {t("dashboards.panel.view")}
+                        </ButtonLink>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {unreachable.map((server) => (
+                  <tr key={server.server_id}>
+                    <td>
+                      <Label tone="neutral">{t("common.state.unreachable")}</Label>
+                    </td>
+                    <td>
+                      <span className={styles.alertTitle}>{t("dependencies.fleet.because", { parent: endWords(server.because) })}</span>
+                      <div className={`${styles.sub} ${styles.narrow}`}>{t("display.panel.on", { hostname: server.hostname })}</div>
+                    </td>
+                    <td className={styles.wide}>
+                      <Link href={scopedHref(serverHref(server.server_id), scope)}>{server.hostname}</Link>
+                    </td>
+                    <td>
+                      {openFor(new Date(server.since), now)}
+                      <div className={`${styles.sub} ${styles.wide}`}>{formatDay(new Date(server.since), now)}</div>
+                    </td>
+                    <td className={styles.wide} />
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </Frame>
       );
