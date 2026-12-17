@@ -171,3 +171,11 @@
 .bulkConfirm {
   flex-basis: 100%;
 }
+
+/* A phone: the first column of a tab's table wraps, so the table fits the width. */
+@media (max-width: 720px) {
+  tr > td.first {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

@@ -24,6 +24,7 @@ import { sensorHref, serverHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
 import { LEVEL_LABELS, perInstance, ruleCompact, ruleLevel, ruleSummary, rowRule } from "@/lib/sensorRules";
 import { type SensorRow, formatSensorValue } from "@/lib/sensors";
+import { PHONE, useMediaQuery } from "@/lib/useMediaQuery";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { Button } from "@/components/ui/Button";
 import { BulkBar } from "@/components/ui/BulkBar";
@@ -88,6 +89,7 @@ export function ServerSensorsTab({
 }) {
   const scope = useScope();
   const me = useMe();
+  const phone = useMediaQuery(PHONE, false);
   const [adding, setAdding] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [silenceError, setSilenceError] = useState<string | null>(null);
@@ -185,6 +187,7 @@ export function ServerSensorsTab({
     {
       key: "sensor",
       header: t("server.sensors.column.sensor"),
+      className: styles.first,
       cell: (row) => (
         <PrimaryCell
           title={row.title}
@@ -249,6 +252,9 @@ export function ServerSensorsTab({
     },
   ];
 
+  // On a phone: the sensor, its status and its value; the rest is on its page.
+  const shownColumns = phone ? columns.filter((c) => c.key !== "trend" && c.key !== "rule") : columns;
+
   const addButton = canEdit && !adding && (
     <Button variant="k" onClick={() => setAdding(true)}>
       {t("server.sensors.add")}
@@ -302,7 +308,7 @@ export function ServerSensorsTab({
           )}
           <DataTable
             label={t("server.sensors.table")}
-            columns={columns}
+            columns={shownColumns}
             rows={rows}
             rowKey={(row) => row.key}
             rowActions={(row) => <RowMenu label={t("server.sensors.actions", { title: row.title })} items={menuItems(row)} />}

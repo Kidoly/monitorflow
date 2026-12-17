@@ -34,6 +34,7 @@ import { thresholdFor } from "@/lib/thresholds";
 import { usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
+import { PHONE, useMediaQuery } from "@/lib/useMediaQuery";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { ButtonLink } from "@/components/ui/Button";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -401,6 +402,8 @@ function CompanionChart({ companion }: { companion: Companion }) {
 
 function SensorIncidents({ incidents, now, format }: { incidents: Incident[]; now: Date; format: (v: number) => string }) {
   const scope = useScope();
+  // On a phone: the peak is on the incident's page.
+  const phone = useMediaQuery(PHONE, false);
   const columns: Column<Incident>[] = [
     {
       key: "severity",
@@ -433,7 +436,7 @@ function SensorIncidents({ incidents, now, format }: { incidents: Incident[]; no
     // A forecast's peak is a time left, a silence's a duration (ADR-0153).
     { key: "peak", header: t("sensors.page.peakColumn"), cell: (i) => ((i.kind ?? "value") === "value" ? format(i.peak_value) : incidentValue(i, i.peak_value)) },
   ];
-  return <DataTable bare dense label={t("sensors.page.incidents")} columns={columns} rows={incidents} rowKey={(i) => i.id} rowMuted={(i) => i.state === "resolved"} pageSize={10} />;
+  return <DataTable bare dense label={t("sensors.page.incidents")} columns={phone ? columns.filter((c) => c.key !== "peak") : columns} rows={incidents} rowKey={(i) => i.id} rowMuted={(i) => i.state === "resolved"} pageSize={10} />;
 }
 
 function download(title: string, hostname: string, series: MetricSeries[]) {
