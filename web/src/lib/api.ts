@@ -312,6 +312,8 @@ export interface RemoteTerminalAccess {
   desktop_clipboard: boolean;
   /** New desktops copy files with the browser. */
   desktop_files: boolean;
+  /** The largest file one transfer of the Files tab moves, in bytes (ADR-0198); absent from older servers. */
+  files_max_bytes?: number;
 }
 
 /** A remote terminal or desktop session (ADR-0190). */
@@ -319,7 +321,7 @@ export interface RemoteSession {
   id: string;
   server_id: string;
   hostname: string;
-  kind: "terminal" | "desktop";
+  kind: "terminal" | "desktop" | "files";
   /** The username of who opened it. */
   requested_by: string;
   created_at: string;
@@ -383,6 +385,57 @@ export interface RemoteAccessSettings {
   desktop_clipboard: boolean;
   /** Desktops copy files with the browser, both ways. */
   desktop_files: boolean;
+  /** The largest file one transfer of the Files tab moves, in bytes, 1 MiB to 16 GiB (ADR-0198). */
+  files_max_bytes?: number;
+}
+
+/** `GET /api/servers/{id}/files/roots` (ADR-0198): where to start, and how the session works. */
+export interface FilesRoots {
+  roots: { label: string; path: string }[];
+  /** The account the files are seen as. */
+  account: string;
+  system: "linux" | "windows";
+  /** The largest file one transfer moves, in bytes. */
+  max_bytes: number;
+}
+
+/** One entry of a folder (ADR-0198). */
+export interface FileEntry {
+  name: string;
+  /** Null when the name is not UTF-8: it cannot be used here. */
+  path: string | null;
+  kind: "file" | "folder" | "link" | "other";
+  size: number;
+  modified_ms: number | null;
+  /** `rwxr-xr-x` on Linux, `RHS` attributes on Windows. */
+  rights: string;
+  owner: string | null;
+  group: string | null;
+  link_target: string | null;
+  target_kind: "file" | "folder" | "other" | null;
+}
+
+/** `GET /api/servers/{id}/files?path=`. */
+export interface FileListing {
+  path: string;
+  parent: string | null;
+  entries: FileEntry[];
+  truncated: boolean;
+  total: number;
+}
+
+/** `GET /api/servers/{id}/files/preview?path=`. */
+export interface FilePreview {
+  path: string;
+  text: string;
+  size: number;
+  truncated: boolean;
+}
+
+/** What a files operation did. */
+export interface FilesDone {
+  size: number;
+  entries: number;
 }
 
 /** An `ai_commands` command: who asked to turn AI commands on or off, and what came of it (ADR-0098). */
@@ -4047,11 +4100,14 @@ export const MIN_PASSWORD_LENGTH = 12;
  */
 export class ApiError extends Error {
   readonly status: number;
+  /** The API's stable `code`, when it sent one (ADR-0101). */
+  readonly code: string | undefined;
 
-  constructor(status: number, message: string, options?: ErrorOptions) {
+  constructor(status: number, message: string, options?: ErrorOptions & { code?: string }) {
     super(message, options);
     this.name = "ApiError";
     this.status = status;
+    this.code = options?.code;
   }
 }
 
@@ -5010,11 +5066,11 @@ async function send(path: string, options: RequestOptions = {}): Promise<Respons
   }
 
   if (!response.ok) {
-    const message = await errorMessage(response);
+    const { message, code } = await errorBody(response);
     if (response.status === 401 && (options.redirectOn401 ?? true)) {
       unauthorizedHandler();
     }
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, { code });
   }
   return response;
 }
@@ -5059,7 +5115,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return (await response.json()) as T;
 }
 
-async function errorMessage(response: Response): Promise<string> {
+async function errorBody(response: Response): Promise<{ message: string; code?: string }> {
   try {
     const body: unknown = await response.json();
     if (
@@ -5068,12 +5124,13 @@ async function errorMessage(response: Response): Promise<string> {
       "error" in body &&
       typeof body.error === "string"
     ) {
-      return body.error;
+      const code = "code" in body && typeof body.code === "string" ? body.code : undefined;
+      return { message: body.error, code };
     }
   } catch {
     // Not JSON, e.g. an error page from the reverse proxy.
   }
-  return response.statusText || `HTTP ${response.status}`;
+  return { message: response.statusText || `HTTP ${response.status}` };
 }
 
 /** A 401: the unauthorized handler has already sent the user to the login page. */
@@ -6642,6 +6699,35 @@ export const api = {
     const path = `/api/remote-sessions/${encodeURIComponent(sessionId)}/recording/frames/${encodeURIComponent(seq)}`;
     return (await send(path, { signal, accept: "image/png", cache: "default", redirectOn401: false })).blob();
   },
+
+  /** A server's shortcuts or drives, and the account its files are seen as (ADR-0198). */
+  filesRoots: (serverId: string, signal?: AbortSignal) =>
+    request<FilesRoots>(`/api/servers/${encodeURIComponent(serverId)}/files/roots`, { signal }),
+
+  /** A folder of a server, folders first. */
+  files: (serverId: string, path: string, signal?: AbortSignal) =>
+    request<FileListing>(withQuery(`/api/servers/${encodeURIComponent(serverId)}/files`, { path }), { signal }),
+
+  /** The start of a text file; audited. */
+  filePreview: (serverId: string, path: string, signal?: AbortSignal) =>
+    request<FilePreview>(withQuery(`/api/servers/${encodeURIComponent(serverId)}/files/preview`, { path }), { signal }),
+
+  /** Renames in the same folder, or moves to another; audited. */
+  moveFile: (serverId: string, from: string, to: string, overwrite = false) =>
+    request<FilesDone>(`/api/servers/${encodeURIComponent(serverId)}/files/move`, {
+      method: "POST",
+      body: { from, to, overwrite },
+    }),
+
+  /** One folder whose parent exists; audited. */
+  createFolder: (serverId: string, path: string) =>
+    request<FilesDone>(`/api/servers/${encodeURIComponent(serverId)}/files/folders`, { method: "POST", body: { path } }),
+
+  /** A file, a link or a folder, with its contents only when `recursive`; audited. */
+  deleteFile: (serverId: string, path: string, recursive: boolean) =>
+    request<FilesDone>(withQuery(`/api/servers/${encodeURIComponent(serverId)}/files`, { path, recursive }), {
+      method: "DELETE",
+    }),
 
   remoteAccessSettings: (signal?: AbortSignal) =>
     request<RemoteAccessSettings>("/api/settings/remote-access", { signal }),

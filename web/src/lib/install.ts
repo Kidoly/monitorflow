@@ -118,12 +118,14 @@ export function linuxInstallCommand(
   majorFromWeb = false,
   remoteTerminal = false,
   softwareFromWeb = false,
+  remoteFiles = false,
 ): Command {
   const vars = [
     aiFromWeb && FROM_WEB,
     scripts && ALLOW_SCRIPTS,
     majorFromWeb && MAJOR_FROM_WEB,
     remoteTerminal && REMOTE_TERMINAL,
+    remoteFiles && REMOTE_FILES,
     softwareFromWeb && SOFTWARE_FROM_WEB,
   ].filter((v): v is string => Boolean(v));
   return installerCommand(target, source, origin, relay, vars);
@@ -139,6 +141,8 @@ const SOFTWARE_FROM_WEB = "MF_SOFTWARE_FROM_WEB=1";
 const FROM_WEB = "MF_AI_COMMANDS_FROM_WEB=1";
 /** Lets people open a terminal on the server from its page (ADR-0190). */
 const REMOTE_TERMINAL = "MF_REMOTE_TERMINAL=1";
+/** Lets people use the server's files from its Files tab, a consent of its own (ADR-0198). */
+const REMOTE_FILES = "MF_REMOTE_FILES=1";
 
 /** Lets the agent run scripts of the script library (ADR-0189); off by default. */
 const ALLOW_SCRIPTS = "MF_ALLOW_SCRIPTS=1";
@@ -310,6 +314,7 @@ export function windowsInstallCommand(
   remoteTerminal = false,
   softwareFromWeb = false,
   remoteDesktop = false,
+  remoteFiles = false,
 ): Command {
   const files = base(target.install, source, origin);
   if ("unavailable" in files) return files;
@@ -323,6 +328,8 @@ export function windowsInstallCommand(
     remoteTerminal && "REMOTE_TERMINAL=1",
     // Remote desktops (ADR-0190): a consent of their own, Windows only.
     remoteDesktop && "REMOTE_DESKTOP=1",
+    // Files (ADR-0198): a consent of their own too.
+    remoteFiles && "REMOTE_FILES=1",
     // Software from the catalogue with winget (ADR-0188).
     softwareFromWeb && "SOFTWARE_FROM_WEB=1",
   ].filter(Boolean);

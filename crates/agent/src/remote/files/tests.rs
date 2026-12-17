@@ -8,6 +8,21 @@ use monitorflow_common::remote_files::{code, PREVIEW_BYTES};
 
 use super::{ops, pipe, run};
 
+/// A buffer the worker writes to and the test reads after.
+#[derive(Clone, Default)]
+struct Shared(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Shared {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn s(path: &Path) -> String {
     path.to_str().unwrap().to_owned()
 }
@@ -217,8 +232,9 @@ fn the_worker_answers_each_request_by_its_number() {
         };
         pipe::write(&mut input, &request).unwrap();
     }
-    let mut output = Vec::new();
-    run(input.as_slice(), &mut output, 1 << 20).unwrap();
+    let output = Shared::default();
+    run(input.as_slice(), output.clone(), 1 << 20).unwrap();
+    let output = output.0.lock().unwrap().clone();
     let mut answers = Vec::new();
     let mut read = output.as_slice();
     while let Some(answer) = pipe::read::<FileResponse>(&mut read).unwrap() {
