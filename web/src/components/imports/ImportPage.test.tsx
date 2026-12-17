@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -166,7 +166,11 @@ describe("ImportPage", () => {
       "GET /api/imports/r1": { status: 200, body: run() },
     });
     renderPage();
-    await userEvent.click(await screen.findByRole("radio", { name: "Connect to its API" }));
+    // The tool's tiles, then files or its API.
+    expect(await screen.findByRole("radio", { name: "Example tool" })).toBeChecked();
+    expect(screen.getByLabelText("Files")).toHaveAttribute("type", "file");
+    expect(screen.getByRole("region", { name: "Which tool?" })).toHaveTextContent(/Servers in the site paris · times read in/);
+    await userEvent.click(screen.getByRole("radio", { name: "API" }));
     const read = screen.getByRole("button", { name: "Read and preview" });
     expect(read).toBeDisabled();
     await userEvent.type(
@@ -192,6 +196,34 @@ describe("ImportPage", () => {
     expect(
       await screen.findByText("Example tool: export.yaml"),
     ).toBeInTheDocument();
+  });
+
+  it("takes export files dropped on its zone, and changes the site's time zone on demand", async () => {
+    const fetchMock = stubFetch({
+      "GET /api/imports/sources": { status: 200, body: SOURCES },
+      "GET /api/sites": { status: 200, body: SITES },
+      "GET /api/imports": { status: 200, body: { imports: [] } },
+      "POST /api/imports": { status: 400, body: { error: "nothing to read in export.yaml" } },
+    });
+    renderPage();
+    const read = await screen.findByRole("button", { name: "Read and preview" });
+    expect(read).toBeDisabled();
+    const zone = screen.getByText("Drop your export files here").closest("label")!;
+    expect(zone).toHaveTextContent("or click to choose them · .yaml · several at once");
+    const file = new File(["hosts: []"], "export.yaml", { type: "text/yaml" });
+    fireEvent.drop(zone, { dataTransfer: { files: [file] } });
+    expect(await screen.findByRole("list", { name: "1 file chosen" })).toHaveTextContent("export.yaml");
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    await userEvent.selectOptions(screen.getByLabelText("Time zone of the source"), "UTC");
+    expect(screen.getByRole("region", { name: "Which tool?" })).toHaveTextContent("times read in UTC");
+    await userEvent.click(read);
+    expect(await screen.findByRole("alert")).toHaveTextContent("nothing to read in export.yaml");
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+      source: "example",
+      time_zone: "UTC",
+      files: [{ name: "export.yaml", content: "hosts: []" }],
+    });
   });
 
   it("shows the three lists, leaves out what needs an unticked server, and confirms the rest", async () => {

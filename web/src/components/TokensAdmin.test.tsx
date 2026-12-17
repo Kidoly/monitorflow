@@ -127,7 +127,7 @@ const stubFetch = (routes: Parameters<typeof stubRoutes>[0]) =>
 
 /** Opens the single-use tokens under Advanced and returns their form. */
 async function newTokenForm(user: UserEvent) {
-  await user.click(await screen.findByRole("button", { name: "Show single-use tokens" }));
+  await user.click(await screen.findByRole("button", { name: "Show" }));
   return screen.findByRole("form", { name: "New token" });
 }
 
@@ -156,16 +156,18 @@ describe("TokensAdmin", () => {
     });
     render(<TokensAdmin me={customerAdmin} />);
     expect(await screen.findByText("None yet: create one above, then paste it on your servers.")).toBeInTheDocument();
-    // Single-use tokens wait under Advanced.
+    // Single-use tokens and the default source wait under Advanced options, whose line says what they hold.
     expect(screen.queryByRole("form", { name: "New token" })).not.toBeInTheDocument();
-    // Its "How it works" sits in the section's heading line, not alone under it.
-    const advanced = screen.getByRole("region", { name: "Advanced" });
-    expect(within(advanced).getByRole("img", { name: "How it works" }).closest("div")).toHaveTextContent("Advanced");
+    const advanced = screen.getByRole("region", { name: "Advanced options" });
+    expect(await within(advanced).findByText("Single-use tokens · install source: GitHub")).toBeInTheDocument();
+    // The command's box says it is shown once; its line says what it allows, and Change opens that.
     const form = screen.getByRole("form", { name: "New command" });
-    // The page title's tooltip says how servers are named; the form says it no second time.
-    expect(form).not.toHaveTextContent("appears under its own name");
-    expect(within(form).getByText("(servers)")).toBeInTheDocument();
+    expect(form).toHaveTextContent("It is shown once, to copy right away.");
+    expect(form).toHaveTextContent("Valid for 30 days · any number of servers · without approval");
     await within(within(form).getByLabelText("Site")).findByRole("option");
+    expect(within(form).queryByLabelText("Works for")).not.toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Change" }));
+    expect(within(form).getByText("(servers)")).toBeInTheDocument();
     expect(within(form).getByLabelText("Works for")).toHaveValue("2592000");
     await user.click(within(form).getByRole("button", { name: "Create install command" }));
 
@@ -173,11 +175,24 @@ describe("TokensAdmin", () => {
     expect(within(panel).getByRole("alert")).toHaveTextContent(
       "This command will not be shown again. Copy it now and keep it with your notes or deployment scripts. It works on any number of servers.",
     );
-    const commands = within(panel).getByRole("group", { name: "Install the agent" });
-    expect(within(commands).getByLabelText(/^Linux/)).toHaveTextContent(
+    expect(panel).toHaveTextContent("Works until");
+    // One system at a time, Linux first.
+    expect(within(panel).getByLabelText(/^Linux/)).toHaveTextContent(
       `| sudo MF_AI_COMMANDS_FROM_WEB=1 MF_SERVER=mf.example:7443 MF_TOKEN=${SECRET} sh`,
     );
-    expect(within(commands).getByLabelText(/^Windows/)).toHaveTextContent(`ENROLLMENT_TOKEN=${SECRET}`);
+    expect(within(panel).queryByLabelText(/^Windows/)).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole("radio", { name: "Windows" }));
+    const windows = within(panel).getByLabelText(/^Windows/);
+    expect(windows).toHaveTextContent(`ENROLLMENT_TOKEN=${SECRET}`);
+    await user.click(within(panel).getByRole("button", { name: "Copy the Windows command" }));
+    expect(await navigator.clipboard.readText()).toBe(windows.textContent);
+    // The options show what applies to the system shown, and change the command at once.
+    await user.click(within(panel).getByRole("button", { name: "Command options" }));
+    const options = within(panel).getByRole("group", { name: "Command options" });
+    expect(within(options).getByRole("switch", { name: /Allow a remote desktop/ })).toBeInTheDocument();
+    expect(within(options).queryByRole("switch", { name: /major upgrades/ })).not.toBeInTheDocument();
+    await user.click(within(options).getByRole("switch", { name: /Allow AI commands to be turned on/ }));
+    expect(within(panel).getByLabelText(/^Windows/)).not.toHaveTextContent("AI_COMMANDS_FROM_WEB");
     const post = fetchMock.mock.calls.findIndex(([, init]) => init?.method === "POST");
     expect(requestHeaders(fetchMock, post)[CSRF_HEADER]).toBe("1");
     expect(JSON.parse(String(fetchMock.mock.calls[post]?.[1]?.body))).toEqual({
@@ -188,8 +203,9 @@ describe("TokensAdmin", () => {
 
     await user.click(within(panel).getByRole("button", { name: "Done" }));
     expect(document.body.textContent).not.toContain(SECRET);
-    const row = await screen.findByRole("row", { name: /acme › paris/ });
-    expect(row).toHaveTextContent(/0 servers\s*Active/);
+    const row = await screen.findByRole("listitem", { name: /acme › paris/ });
+    expect(row).toHaveTextContent("Site acme › paris · 0 servers");
+    expect(within(row).getByRole("button", { name: "Revoke the install command of paris" })).toBeInTheDocument();
     expect(screen.getByRole("form", { name: "New command" })).toBeInTheDocument();
   });
 
@@ -204,9 +220,11 @@ describe("TokensAdmin", () => {
     render(<TokensAdmin me={customerAdmin} />);
     const form = await screen.findByRole("form", { name: "New command" });
     await within(within(form).getByLabelText("Site")).findByRole("option");
+    await user.click(within(form).getByRole("button", { name: "Change" }));
     await user.selectOptions(within(form).getByLabelText("Works for"), "604800");
     await user.type(within(form).getByLabelText(/^Up to/), "10");
     await user.click(within(form).getByRole("switch", { name: "Approve new servers before they appear" }));
+    expect(form).toHaveTextContent("Valid for 7 days · up to 10 servers · with approval");
     await user.click(within(form).getByRole("button", { name: "Create install command" }));
     expect(await within(form).findByRole("alert")).toHaveTextContent("Creating the install command failed.");
     const post = fetchMock.mock.calls.findIndex(([, init]) => init?.method === "POST");
@@ -237,21 +255,25 @@ describe("TokensAdmin", () => {
     });
     render(<TokensAdmin me={customerAdmin} />);
     const waiting = await screen.findByRole("region", { name: "Waiting for approval" });
-    const web = within(waiting).getByRole("row", { name: /web-01/ });
-    expect(web).toHaveTextContent(/web-01 · named web-01-2\s*paris\s*192\.0\.2\.7/);
+    const web = within(waiting).getByRole("listitem", { name: "web-01" });
+    expect(web).toHaveTextContent(/web-01 · named web-01-2\s*paris · from 192\.0\.2\.7 · installed/);
     await user.click(within(web).getByRole("button", { name: "Approve web-01" }));
     await screen.findByRole("button", { name: "Reject db-1" }).then((b) => user.click(b));
     const confirm = screen.getByRole("form", { name: "Reject this server?" });
     expect(confirm).toHaveTextContent("it can never connect as db-1");
     await user.click(within(confirm).getByRole("button", { name: "Reject server" }));
-    await screen.findByRole("region", { name: "Commands created" });
+    await screen.findByRole("region", { name: "Active commands" });
     expect(screen.queryByRole("region", { name: "Waiting for approval" })).not.toBeInTheDocument();
 
-    const row = screen.getByRole("row", { name: /acme › paris/ });
-    expect(row).toHaveTextContent("2 of 5 servers · with approval");
+    const row = screen.getByRole("listitem", { name: /acme › paris/ });
+    expect(row).toHaveTextContent("Site acme › paris · 2 of 5 servers");
+    expect(within(row).getByText("with approval")).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Revoke the install command of paris" }));
     await user.click(within(row).getByRole("button", { name: "Revoke command" }));
-    expect(await screen.findByText("Revoked")).toBeInTheDocument();
+    // A revoked command leaves the list, which still opens those that ended.
+    expect(await screen.findByText("No command works right now. Create one above.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show 1 expired or revoked" }));
+    expect(screen.getByText("Revoked")).toBeInTheDocument();
     const methods = fetchMock.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`);
     expect(methods).toEqual(
       expect.arrayContaining([
@@ -559,6 +581,7 @@ describe("TokensAdmin", () => {
       },
     });
     render(<TokensAdmin me={globalAdmin} />);
+    await user.click(await screen.findByRole("button", { name: "Show" }));
     const section = await screen.findByRole("form", { name: "Default install source" });
     expect(await within(section).findByRole("radio", { name: "GitHub" })).toBeChecked();
     expect(section).toHaveTextContent("This server holds release 0.3.0.");
@@ -583,15 +606,19 @@ describe("TokensAdmin", () => {
     });
     expect(requestHeaders(fetchMock, call)[CSRF_HEADER]).toBe("1");
     expect(within(section).getByRole("radio", { name: "Custom URL" })).toBeChecked();
+    // The box's line follows the saved source.
+    expect(screen.getByRole("region", { name: "Advanced options" })).toHaveTextContent("install source: Custom URL");
   });
 
   it("shows the default source read-only to others, and what the configuration sets", async () => {
+    const user = userEvent.setup();
     stubFetch({
       "GET /api/tokens": { status: 200, body: { tokens: [], next_cursor: null } },
       "GET /api/sites": sites,
       "GET /api/settings/agent-install": { status: 200, body: install({ source_from_config: true, central: null }) },
     });
     render(<TokensAdmin me={customerAdmin} />);
+    await user.click(await screen.findByRole("button", { name: "Show" }));
     const section = await screen.findByRole("form", { name: "Default install source" });
     expect(await within(section).findByRole("radio", { name: "GitHub" })).toBeDisabled();
     expect(section).toHaveTextContent("A global administrator changes it.");
@@ -637,7 +664,7 @@ describe("TokensAdmin", () => {
       "DELETE /api/tokens/t1": { status: 204 },
     });
     render(<TokensAdmin me={customerAdmin} />);
-    await user.click(await screen.findByRole("button", { name: "Show single-use tokens" }));
+    await user.click(await screen.findByRole("button", { name: "Show" }));
     const pending = await screen.findByRole("row", { name: /web-01/ });
     expect(pending).toHaveTextContent(/web-01\s*Agent\s*paris\s*Pending/);
     expect(screen.getByRole("region", { name: "Tokens" })).toHaveTextContent("1 pending");
@@ -668,12 +695,15 @@ describe("TokensAdmin", () => {
     });
     render(<TokensAdmin me={customerAdmin} />);
     expect(screen.getByRole("heading", { level: 1, name: "Ajouter des serveurs" })).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "Afficher les jetons à usage unique" }));
+    await user.click(await screen.findByRole("button", { name: "Afficher" }));
     expect(await screen.findByRole("form", { name: "Nouveau jeton" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Jetons" })).toHaveTextContent("1 en attente");
     expect(screen.getByRole("button", { name: "Révoquer le jeton de web-01" })).toBeInTheDocument();
     expect(await screen.findByText("Source d’installation par défaut")).toBeInTheDocument();
-    expect(screen.getByRole("form", { name: "Nouvelle commande" })).toHaveTextContent("Approuver les nouveaux serveurs");
+    expect(screen.getByRole("form", { name: "Nouvelle commande" })).toHaveTextContent(
+      "Valable 30 jours · nombre de serveurs illimité · sans approbation",
+    );
+    expect(screen.getByRole("region", { name: "Options avancées" })).toHaveTextContent("Jetons à usage unique");
   });
 
   it("explains that site administrators cannot enroll", () => {
