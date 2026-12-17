@@ -9,6 +9,10 @@ import {
   ApiError,
   DEMO_REFUSAL,
   type AgentInstall,
+  type CreatedInstallKey,
+  type ImportSource,
+  type InstallKey,
+  type InstallKeyRequest,
   type AutoUpdatePeerList,
   type AutoUpdateStatus,
   type AutoUpdateVersionPeerList,
@@ -152,6 +156,10 @@ export async function demoRequest<T>(path: string, options: RequestOptions = {})
   if (method === "PUT" && url.pathname === "/api/me/preferences") {
     preferences = (options.body as Preferences | undefined) ?? {};
     return structuredClone(preferences) as T;
+  }
+  // A made-up install command, so Add servers shows one; nothing is kept.
+  if (method === "POST" && url.pathname === "/api/install-keys") {
+    return demoInstallKey(options.body as InstallKeyRequest) as T;
   }
   if (method !== "GET" && !READ_POSTS.has(url.pathname)) {
     throw new ApiError(405, DEMO_REFUSAL);
@@ -458,14 +466,9 @@ const ROUTES: [RegExp, Handler][] = [
   // Administration
   [/^\/api\/users$/, () => ({ users: USERS })],
   [/^\/api\/tokens$/, () => ({ tokens: [], next_cursor: null })],
-  [/^\/api\/install-keys$/, () => ({
-    keys: [{
-      id: "00000000-0000-4000-8018-000000000001", role: "agent", site_id: SITES[1]!.id, site_name: SITES[1]!.name,
-      customer_id: CUSTOMER.id, customer_name: CUSTOMER.name, created_by_username: "alex", created_at: ago(20 * DAY),
-      expires_at: later(10 * DAY), max_hosts: 10, host_count: 3, require_approval: true, revoked_at: null, state: "active",
-    }],
-    pending_hosts: [],
-  })],
+  [/^\/api\/install-keys$/, () => ({ keys: INSTALL_KEYS, pending_hosts: PENDING_HOSTS })],
+  [/^\/api\/imports\/sources$/, () => ({ sources: IMPORT_SOURCES })],
+  [/^\/api\/imports$/, () => ({ imports: [] })],
   [/^\/api\/settings\/agent-install$/, () => AGENT_INSTALL],
   [/^\/api\/settings\/public-address$/, () => PUBLIC_ADDRESS],
   [/^\/api\/settings\/server$/, () => SERVER_SETTINGS],
@@ -727,6 +730,76 @@ const AGENT_INSTALL: AgentInstall = {
     version: AGENT_VERSION, path: `/agent/${AGENT_VERSION}`, sums_sha256: fakeHash("sums"), installer_sha256: fakeHash("installer"), msi_sha256: fakeHash("msi"),
   },
 };
+
+/** One install command of each kind: unlimited, with approval, and one revoked. */
+const installKey = (n: number, site: Site, fields: Partial<InstallKey>): InstallKey => ({
+  id: `00000000-0000-4000-8018-00000000000${n}`, role: "agent", site_id: site.id, site_name: site.name,
+  customer_id: CUSTOMER.id, customer_name: CUSTOMER.name, created_by_username: "alex", created_at: ago(20 * DAY),
+  expires_at: later(10 * DAY), max_hosts: null, host_count: 0, require_approval: false, revoked_at: null, state: "active",
+  ...fields,
+});
+
+const INSTALL_KEYS: InstallKey[] = [
+  installKey(1, SITES[1]!, { host_count: 16, created_at: ago(44 * DAY), expires_at: later(321 * DAY) }),
+  installKey(2, SITES[1]!, { max_hosts: 10, host_count: 3, require_approval: true }),
+  installKey(3, SITES[0]!, { host_count: 2, revoked_at: ago(5 * DAY), state: "revoked", created_at: ago(60 * DAY) }),
+];
+
+/** A server that ran the command asking for approval. */
+const PENDING_HOSTS = [{
+  peer_id: "web-07", hostname: "web-07", site_id: SITES[1]!.id, site_name: SITES[1]!.name, customer_name: CUSTOMER.name,
+  install_key_id: INSTALL_KEYS[1]!.id, source: "192.0.2.47", created_at: ago(2 * HOUR),
+}];
+
+/**
+ * The command just created, for the example address. The static demo serves
+ * no release files, so it downloads the agent from GitHub.
+ */
+function demoInstallKey(body: InstallKeyRequest): CreatedInstallKey {
+  const s = site(body.site_id);
+  return {
+    ...installKey(9, s, {
+      // The API counts seconds, the demo's clock minutes.
+      created_at: ago(0), expires_at: later(Math.round((body.ttl_s ?? 30 * 86_400) / 60)),
+      max_hosts: body.max_hosts ?? null, require_approval: body.require_approval,
+    }),
+    token: `demo-${fakeHash("install-key").slice(0, 40)}`,
+    upstream_url: PUBLIC_ADDRESS.upstream_url,
+    enroll_url: PUBLIC_ADDRESS.enroll_url,
+    install: { ...AGENT_INSTALL, source: "github" },
+    address: PUBLIC_ADDRESS,
+  };
+}
+
+/** The tools an import reads, as the server lists them (ADR-0146). */
+const IMPORT_SOURCES: ImportSource[] = [
+  {
+    id: "zabbix", name: "Zabbix", extensions: ["yaml", "yml", "xml", "json"], many_files: true,
+    connect: [
+      { key: "url", secret: false, optional: false, placeholder: "https://zabbix.example.com" },
+      { key: "token", secret: true, optional: false, placeholder: "" },
+    ],
+  },
+  {
+    id: "prometheus", name: "Prometheus", extensions: ["yml", "yaml", "json", "rules"], many_files: true,
+    connect: [
+      { key: "url", secret: false, optional: false, placeholder: "http://prometheus.example.com:9090" },
+      { key: "alertmanager_url", secret: false, optional: true, placeholder: "http://alertmanager.example.com:9093" },
+      { key: "token", secret: true, optional: true, placeholder: "" },
+    ],
+  },
+  {
+    id: "prtg", name: "PRTG", extensions: ["dat", "xml", "ovl"], many_files: true,
+    connect: [
+      { key: "url", secret: false, optional: false, placeholder: "https://prtg.example.com" },
+      { key: "apitoken", secret: true, optional: true, placeholder: "" },
+      { key: "username", secret: false, optional: true, placeholder: "prtgadmin" },
+      { key: "passhash", secret: true, optional: true, placeholder: "" },
+      { key: "proxy_user", secret: false, optional: true, placeholder: "" },
+      { key: "proxy_password", secret: true, optional: true, placeholder: "" },
+    ],
+  },
+];
 
 const SERVER_SETTINGS: ServerSettings = {
   session_lifetime: { value: 7 * 86_400, default: 7 * 86_400, locked: false },
