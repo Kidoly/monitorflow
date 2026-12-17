@@ -522,6 +522,9 @@ message RemoteSessionOpen {
   uint32 idle_timeout_seconds = 7;
   // Whether the central server records the session, as the banner says.
   bool recorded = 8;
+  // A "files" session (command kind `remote_files`, ADR-0198): the largest
+  // file one transfer moves, which the agent enforces too. 0 otherwise.
+  uint64 max_transfer_bytes = 9;
 }
 
 // One frame of a remote session. Only `opened` and `closed` travel in the
@@ -571,7 +574,163 @@ message RemoteData {
     // `common::remote::DESKTOP_WINDOW` frames beyond it in flight, so a
     // slow browser slows the RDP service down instead of overflowing.
     uint64 delivered = 5;
+    // Server to agent, files sessions only (ADR-0198): one operation on
+    // the host's files.
+    FileRequest file_request = 6;
+    // Agent to server, files sessions only: its answer, or a part of it.
+    FileResponse file_response = 7;
   }
+}
+
+// One operation of a files session (ADR-0198). Paths are absolute and
+// UTF-8: `/etc/hosts`, `C:\Windows\win.ini`; both sides refuse `.` and
+// `..` parts, NUL bytes and, on Windows, anything but a drive letter path.
+message FileRequest {
+  // Chosen by the server, unique among the session's open requests;
+  // every answer names it.
+  uint32 id = 1;
+  oneof op {
+    // The shortcuts of the page: `/`, the home folder, `/etc`,
+    // `/var/log`, or the drives.
+    FileSignal roots = 2;
+    // A folder's entries.
+    string list = 3;
+    // The start of a text file.
+    string preview = 4;
+    // A regular file, in chunks.
+    string download = 5;
+    FileUploadStart upload_start = 6;
+    // The next part of the upload this request started, at most
+    // `common::remote::MAX_CHUNK` bytes.
+    bytes upload_chunk = 7;
+    // All chunks sent and audited: put the file in place.
+    FileSignal upload_finish = 8;
+    // Renames or moves.
+    FileRename rename = 9;
+    // One folder, whose parent exists.
+    string create_folder = 10;
+    FileDelete delete = 11;
+    // Stops the request's transfer; an upload's temporary file goes.
+    FileSignal cancel = 12;
+    // Flow control of a download: how many chunks the server passed on.
+    uint64 delivered = 13;
+  }
+}
+
+// A request or answer that carries nothing more than its kind.
+message FileSignal {}
+
+message FileUploadStart {
+  // The file to write; its folder must exist.
+  string path = 1;
+  // What the server will send, from the request's `Content-Length`.
+  uint64 size = 2;
+  // Replace an existing file of that name.
+  bool overwrite = 3;
+}
+
+message FileRename {
+  string from = 1;
+  string to = 2;
+  // Replace an existing file at `to`.
+  bool overwrite = 3;
+}
+
+message FileDelete {
+  string path = 1;
+  // A folder with its contents.
+  bool recursive = 2;
+}
+
+message FileResponse {
+  uint32 id = 1;
+  oneof body {
+    FileRoots roots = 2;
+    FileListing listing = 3;
+    FilePreview preview = 4;
+    // A download begins: its size, before the first chunk.
+    FileDownloadStart download_start = 5;
+    // The next part of a download.
+    bytes chunk = 6;
+    // The request ended well: a download's or upload's size, or what a
+    // deletion removed.
+    FileDone done = 7;
+    // Flow control of an upload: how many chunks the agent wrote.
+    uint64 delivered = 8;
+    // The request failed; nothing more comes for it.
+    FileError error = 9;
+  }
+}
+
+message FileRoots {
+  repeated FileRoot roots = 1;
+  // The account the files are seen as: `monitorflow`, or the
+  // `terminal_user` the host's administrator chose.
+  string account = 2;
+  // "linux" or "windows": how paths are written.
+  string system = 3;
+}
+
+message FileRoot {
+  // `/`, `Home`, `/etc`, `C:`: what the shortcut shows.
+  string label = 1;
+  string path = 2;
+}
+
+message FileListing {
+  string path = 1;
+  repeated FileEntry entries = 2;
+  // More entries than were listed; `total` counts them all.
+  bool truncated = 3;
+  uint64 total = 4;
+}
+
+message FileEntry {
+  // Lossy when `name_unreadable`: such a name cannot be used in a path.
+  string name = 1;
+  // "file", "folder", "link" or "other" (devices, pipes, sockets).
+  string kind = 2;
+  uint64 size = 3;
+  // Unix milliseconds; 0 when unknown.
+  int64 modified_ms = 4;
+  // Linux: `rwxr-xr-x` with set-ID and sticky bits; Windows: `R`, `H`
+  // and `S` for read-only, hidden and system, `-` for each one unset.
+  string rights = 5;
+  // Linux only: names, or numbers when the system has no name for them.
+  string owner = 6;
+  string group = 7;
+  // Links: where they point, and the kind of what is there ("" when
+  // nothing is).
+  string link_target = 8;
+  string target_kind = 9;
+  bool name_unreadable = 10;
+}
+
+message FilePreview {
+  // Invalid UTF-8 replaced with U+FFFD.
+  string text = 1;
+  uint64 size = 2;
+  // The file is longer than what `text` holds.
+  bool truncated = 3;
+}
+
+message FileDownloadStart {
+  // As the file system says at the start; 0 for files such as those of
+  // `/proc`, which are read to their end anyway.
+  uint64 size = 1;
+  int64 modified_ms = 2;
+}
+
+message FileDone {
+  uint64 size = 1;
+  // Deletions: files, links and folders removed.
+  uint64 entries = 2;
+}
+
+message FileError {
+  // `common::remote_files` codes: `not_found`, `exists`, ...
+  string code = 1;
+  string message = 2;
 }
 
 message RemoteResize {

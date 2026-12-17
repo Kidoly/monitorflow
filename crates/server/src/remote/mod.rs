@@ -15,6 +15,7 @@
 //! and one whose browser never came ([`RemoteHub::tidy`]).
 
 pub mod desktop;
+pub mod files;
 pub mod rdp;
 mod session;
 
@@ -97,6 +98,8 @@ struct Inner {
     /// Sessions known to belong to an agent and be open, with when it was
     /// checked: frames for them from that agent are passed on.
     known: Mutex<HashMap<Uuid, (String, Instant)>>,
+    /// Files sessions of this instance, by server and person (ADR-0198).
+    files: tokio::sync::Mutex<HashMap<(Uuid, Uuid), Arc<files::FilesSession>>>,
 }
 
 /// The remote sessions of this instance; clones share them.
@@ -121,6 +124,7 @@ impl RemoteHub {
                 commands,
                 local: Mutex::new(HashMap::new()),
                 known: Mutex::new(HashMap::new()),
+                files: tokio::sync::Mutex::new(HashMap::new()),
             }),
         }
     }

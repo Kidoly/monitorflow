@@ -18,7 +18,10 @@ import {
   editMode,
   emptyDraft,
   failedServers,
+  inGroup,
   MAJOR_UPGRADES,
+  needsAttention,
+  stateLabel,
   newWindow,
   planWaves,
   releaseLabel,
@@ -131,6 +134,8 @@ describe("toRequest", () => {
       command_ttl_s: 3600,
       failure_threshold: { value: 10, unit: "percent" },
       windows: [{ kind: "weekly", weekdays: [6, 7], start: "22:00", end: "04:00", timezone: "UTC" }],
+      // New campaigns set offline servers aside (ADR-0200).
+      retry_offline: true,
     });
     expect(toRequest({ ...emptyDraft("c1"), update: "security", packages: "ignored" })).toMatchObject({
       packages: [],
@@ -218,6 +223,53 @@ describe("third-party apps (ADR-0138)", () => {
     expect(campaignSubline(campaign({ spec: { ...spec, include_os: false, third_party: [{ manager: "flatpak", packages: [] }] } }))).toBe(
       "2 batches · apps: Flatpak",
     );
+  });
+});
+
+describe("offline servers (ADR-0200)", () => {
+  it("are set aside by default in new campaigns, never in a major upgrade", () => {
+    expect(toRequest({ ...emptyDraft("c1"), name: "x" }).retry_offline).toBe(true);
+    expect(toRequest({ ...emptyDraft("c1"), retryOffline: false }).retry_offline).toBeUndefined();
+    expect(toRequest({ ...emptyDraft("c1"), update: "major" }).retry_offline).toBeUndefined();
+    // A campaign keeps what it had; one made before the option has none.
+    expect(draftFromCampaign(detail()).retryOffline).toBe(false);
+    expect(draftFromCampaign(detail({ retry_offline: true })).retryOffline).toBe(true);
+    expect(requestFromCampaign(detail({ retry_offline: true }), emptyDraft("c1")).retry_offline).toBe(true);
+  });
+});
+
+describe("campaigns to look at", () => {
+  const done = (failed: number, overrides = {}) =>
+    campaign({
+      state: "completed",
+      progress: { total: 4, pending: 0, in_progress: 0, succeeded: 4 - failed, failed, cancelled: 0 },
+      ...overrides,
+    });
+
+  it("are failed ones, and completed ones with servers to run again or an error", () => {
+    expect(needsAttention(done(0))).toBe(false);
+    expect(needsAttention(done(2))).toBe(true);
+    expect(needsAttention(done(0, { error: "stopped recurring: server revoked" }))).toBe(true);
+    expect(needsAttention(done(0, { state: "failed" }))).toBe(true);
+    // Stopped on purpose: its cancelled servers wait for nobody.
+    expect(needsAttention(done(0, { state: "stopped", progress: { ...done(0).progress, cancelled: 2 } }))).toBe(false);
+    expect(needsAttention(campaign())).toBe(false);
+  });
+
+  it("group the list's filters", () => {
+    expect(inGroup(campaign(), "active")).toBe(true);
+    expect(inGroup(campaign({ state: "paused" }), "active")).toBe(true);
+    expect(inGroup(campaign({ state: "scheduled" }), "scheduled")).toBe(true);
+    expect(inGroup(campaign({ state: "draft" }), "draft")).toBe(true);
+    for (const state of ["stopped", "completed", "failed"] as const) expect(inGroup(campaign({ state }), "finished")).toBe(true);
+    expect(inGroup(done(1), "attention")).toBe(true);
+  });
+
+  it("say Finished rather than Succeeded when servers are left", () => {
+    expect(stateLabel(done(0))).toEqual({ word: "Succeeded", tone: "ok" });
+    expect(stateLabel(done(2))).toEqual({ word: "Finished", tone: "warn" });
+    setActiveLocale("fr");
+    expect(stateLabel(done(2)).word).toBe("Terminée");
   });
 });
 

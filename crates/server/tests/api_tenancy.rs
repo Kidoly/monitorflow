@@ -1204,6 +1204,41 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     .unwrap();
             assert_eq!(closed, None, "A cannot close B's session");
         }
+        // Files (ADR-0198): B's server does not exist for A, and no files
+        // session starts.
+        ("GET", "/api/servers/{id}/files")
+        | ("DELETE", "/api/servers/{id}/files")
+        | ("GET", "/api/servers/{id}/files/roots")
+        | ("GET", "/api/servers/{id}/files/preview")
+        | ("GET", "/api/servers/{id}/files/content")
+        | ("PUT", "/api/servers/{id}/files/content")
+        | ("POST", "/api/servers/{id}/files/move")
+        | ("POST", "/api/servers/{id}/files/folders") => {
+            let uri = format!(
+                "{}?path=/etc/hosts",
+                path.replace("{id}", &b.server.to_string())
+            );
+            let body = method
+                .eq("POST")
+                .then(|| json!({ "path": "/srv/new", "from": "/a", "to": "/b" }));
+            let body = match path {
+                "/api/servers/{id}/files/move" => Some(json!({ "from": "/a", "to": "/b" })),
+                "/api/servers/{id}/files/folders" => Some(json!({ "path": "/srv/new" })),
+                _ => body,
+            };
+            let uri = if method == "POST" {
+                path.replace("{id}", &b.server.to_string())
+            } else {
+                uri
+            };
+            assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
+            let started: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM remote_sessions WHERE kind = 'files'")
+                    .fetch_one(&ctx.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(started, 0);
+        }
         // Not a WebSocket request: refused before any session is touched.
         ("GET", "/api/remote-sessions/{id}/socket") => {
             let uri = path.replace("{id}", &uuid::Uuid::new_v4().to_string());
@@ -1294,6 +1329,20 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 .await
                 .unwrap();
             assert_eq!(count, 2, "only the fixtures");
+        }
+        // Works out a window from the body alone (ADR-0199): it reads no
+        // campaign, server or site, so nothing of B's can show in it.
+        ("POST", "/api/campaigns/next-window") => {
+            let window = json!({ "kind": "weekly", "weekdays": [1, 2, 3, 4, 5, 6, 7],
+                "start": "04:00", "end": "05:00", "timezone": "UTC" });
+            let body = json!({ "windows": [window] });
+            let (status, answer) = ctx.call(method, path, Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert!(answer["next_window"]["starts_at"].is_string(), "{answer}");
+            assert!(
+                !Ctx::mentions(&answer, b.customer) && !Ctx::mentions(&answer, b.site),
+                "{answer}"
+            );
         }
         ("GET", "/api/campaigns/{id}") => {
             let uri = format!("/api/campaigns/{}", b.campaign);
@@ -2863,7 +2912,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
         }
         // Devices and probes (ADR-0148): another customer's site and
         // servers are not found.
-        ("GET", "/api/sites/{id}/probes") => {
+        ("GET", "/api/sites/{id}/probes") | ("GET", "/api/sites/{id}/networks") => {
             let uri = path.replace("{id}", &b.site.to_string());
             assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
         }
@@ -2966,6 +3015,10 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
         }
         ("POST", "/api/network-scans") => {
             let body = json!({ "site_id": b.site, "name": "x", "targets": ["192.0.2.1"] });
+            assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
+        }
+        ("POST", "/api/network-scans/preview") => {
+            let body = json!({ "site_id": b.site, "targets": ["192.0.2.1"] });
             assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
         }
         ("GET", "/api/network-scans/{id}")

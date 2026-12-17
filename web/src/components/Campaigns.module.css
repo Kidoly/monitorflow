@@ -33,11 +33,474 @@
   min-width: 240px;
 }
 
+.intro {
+  margin: 0;
+  color: var(--muted);
+}
+
+.warnText {
+  color: var(--warn);
+}
+
+/* Campaigns waiting for someone: a warning box above the list. */
+.attention {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 16px 20px;
+  border: 1px solid color-mix(in srgb, var(--threshold-warn) 55%, var(--border));
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--warn-bg) 40%, var(--surface));
+}
+
+.attentionText {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.warnIcon {
+  flex: none;
+  color: var(--threshold-warn);
+}
+
+/* The state filters, with their counts, then the search and sort. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.groupCount,
+.groupWarn {
+  margin-left: 2px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.groupWarn {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/*
+ * A card per campaign; its name's link covers the card, its buttons sit above it.
+ * Every card has the same columns, so they line up from one card to the next.
+ */
+.cards {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr) 20px;
+  align-items: center;
+  gap: 12px 28px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.card:hover {
+  border-color: var(--border-strong);
+}
+
+@container (max-width: 760px) {
+  .card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .chevron {
+    display: none;
+  }
+}
+
+.cardMain {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cardTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.cardLink {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cardLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.cardProgress {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cardCounts {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cardWhen {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.cardWhen p {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cardActions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chevron {
+  color: var(--muted);
+}
+
+/* Servers by status: succeeded, in progress, to run again. */
+.bar {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--neutral-bg);
+}
+
+.barLarge {
+  height: 10px;
+}
+
+.barOk {
+  background: var(--series-3);
+}
+
+.barRunning {
+  background: var(--series-1);
+}
+
+.barFailed {
+  background: var(--threshold-warn);
+}
+
+.barBad {
+  background: var(--threshold-crit);
+}
+
+/* "No campaign scheduled", under the cards. */
+.nextHint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 20px 24px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-panel);
+}
+
+.nextHint p {
+  margin-top: 2px;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
+}
+
+/* A campaign's page: its progress beside a short history, then its configuration. */
+.panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px 32px;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.panelTitle {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.progressMain {
+  flex: 1 1 380px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.figure {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 16px;
+}
+
+.big {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A dot takes its colour from a bar segment's class, or this one. */
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dotMuted {
+  background: var(--border-strong);
+}
+
+.history {
+  flex: 0 1 280px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 0 28px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-left: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.history li {
+  display: flex;
+  gap: 12px;
+}
+
+.history .dot {
+  margin-top: 6px;
+}
+
+@media (max-width: 720px) {
+  .history {
+    flex-basis: 100%;
+    padding: 16px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
+.config {
+  flex: 1 1 100%;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 16px;
+}
+
+.config > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.config dt {
+  font-size: 12px;
+}
+
+.config dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.panelHead {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.panelHead .panelTitle {
+  flex: 0 1 auto;
+}
+
+/* The servers to run again: a warning box with why, the button, then each server. */
+.again {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 24px;
+  border: 1px solid color-mix(in srgb, var(--threshold-warn) 55%, var(--border));
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--warn-bg) 40%, var(--surface));
+}
+
+.againHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 16px;
+}
+
+.againTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.againTable th {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.againTable td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.againTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.againView {
+  text-align: right;
+}
+
+/* A phone: each server is a block of its lines rather than a row too wide. */
+@media (max-width: 640px) {
+  .againTable thead {
+    display: none;
+  }
+
+  .againTable tr,
+  .againTable td {
+    display: block;
+  }
+
+  .againTable td {
+    padding: 4px 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .againTable tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+/* The servers that succeeded: their names and times, as many per line as fit. */
+.okGrid {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+  gap: 8px;
+}
+
+.okGrid a {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  font-size: 13px;
+}
+
+.okGrid a > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.okGrid a:hover {
+  border-color: var(--border-strong);
 }
 
 /* A wave: a bordered <details>, its summary the state and a <progress>. */
@@ -97,20 +560,221 @@
   margin: 0;
 }
 
-/* The creation form (08-admin-enrollment-tokens' form). */
-.form {
+/*
+ * The campaign form: four numbered steps, and beside them what will happen with the
+ * buttons, which stays in view while the steps scroll by; below them on a narrow screen.
+ */
+.formLayout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px 24px;
+}
+
+.steps {
+  flex: 999 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.stepTitle {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.stepNumber {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--neutral-bg);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* What to install: four cards, the chosen one outlined; its own fields under them. */
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 10px;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-panel);
+  cursor: pointer;
+}
+
+.choice:hover {
+  border-color: var(--text);
+}
+
+.choice:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--info-bg) 45%, var(--surface));
+}
+
+.choice input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.choice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.subchoice {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.subLabel {
+  margin-bottom: -6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.windowsSettings {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+
+.windowsSettings summary {
+  padding: 12px 16px;
+  cursor: pointer;
+}
+
+.windowsBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+
+/* An option set apart, like not counting offline servers as failures. */
+.optionBox {
+  padding: 12px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-panel);
+}
+
+/* A part of a step under a line, like "Run again at each window". */
+.stepPart {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+/* Fields a running campaign keeps as they are. */
+.lockable {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  gap: 10px;
-  align-items: end;
+.targetLine {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
 }
 
+.batches {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.batchesHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.batchesHead p {
+  margin-top: 2px;
+}
+
+.aside {
+  flex: 1 1 280px;
+  min-width: 0;
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.summary {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.summary dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.asideButtons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.asideButtons > * {
+  justify-content: center;
+}
+
+/* The software catalogue's form. */
 .fieldset {
   margin: 0;
   padding: 20px;
@@ -168,8 +832,6 @@
 }
 
 .servers {
-  max-height: 16rem;
-  overflow-y: auto;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -199,20 +861,6 @@
   min-height: 28px;
 }
 
-/* Windows Update approvals inside the Update fieldset. */
-.subgroup {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-
-.subtitle {
-  font-size: 13px;
-  font-weight: 600;
-}
-
 /* The server picker: a search, a page of results, the chosen servers. */
 .picker {
   display: flex;
@@ -240,8 +888,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  max-height: 10rem;
-  overflow-y: auto;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -330,10 +976,6 @@
 .pill:focus-visible {
   outline: 2px solid var(--info);
   outline-offset: 2px;
-}
-
-.short {
-  width: 6em;
 }
 
 .errors {

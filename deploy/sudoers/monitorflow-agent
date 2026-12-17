@@ -50,4 +50,10 @@ Cmnd_Alias MONITORFLOW_ROOT_ACTIONS = /usr/bin/monitorflow-agent root-action
 # allows terminals and names that account (ADR-0190).
 Cmnd_Alias MONITORFLOW_REMOTE_SHELL = /usr/bin/monitorflow-agent remote-shell
 
-monitorflow ALL=(root) NOPASSWD: MONITORFLOW_PACKAGES, MONITORFLOW_SOFTWARE, MONITORFLOW_REBOOT, MONITORFLOW_SOURCES, MONITORFLOW_SELF_UPDATE, MONITORFLOW_SNAPSHOTS, MONITORFLOW_MAJOR_UPGRADE, MONITORFLOW_ROOT_ACTIONS, MONITORFLOW_REMOTE_SHELL
+# Files sessions as the account `remote.terminal_user` names: the helper
+# reads a signed remote_files command on stdin, checks it the same way,
+# refuses unless agent.toml allows files and names that account, then
+# runs the files worker as that account (ADR-0198).
+Cmnd_Alias MONITORFLOW_REMOTE_FILES = /usr/bin/monitorflow-agent remote-files
+
+monitorflow ALL=(root) NOPASSWD: MONITORFLOW_PACKAGES, MONITORFLOW_SOFTWARE, MONITORFLOW_REBOOT, MONITORFLOW_SOURCES, MONITORFLOW_SELF_UPDATE, MONITORFLOW_SNAPSHOTS, MONITORFLOW_MAJOR_UPGRADE, MONITORFLOW_ROOT_ACTIONS, MONITORFLOW_REMOTE_SHELL, MONITORFLOW_REMOTE_FILES

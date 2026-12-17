@@ -15,6 +15,14 @@ vi.mock("next/navigation", () => import("@/test/navigation"));
 const LIST = "GET /api/campaigns?limit=500";
 const SITES = { "GET /api/sites": { status: 200, body: { sites: [{ id: "site-1", name: "paris-dc1" }] } } };
 
+const TONIGHT = campaign({
+  id: "c-6",
+  name: "Tonight",
+  state: "scheduled",
+  current_wave: null,
+  next_window: { starts_at: "2099-01-03T21:00:00Z", ends_at: "2099-01-04T03:00:00Z" },
+});
+
 function routes(campaigns = [campaign(), campaign({ id: "c-2", name: "Draft", state: "draft", current_wave: null })], more = false) {
   return {
     ...SITES,
@@ -26,27 +34,44 @@ function routes(campaigns = [campaign(), campaign({ id: "c-2", name: "Draft", st
 describe("CampaignListPage", () => {
   beforeEach(() => setUrl("/campaigns/"));
 
-  it("lists campaigns with their state, wave and counts", async () => {
+  it("lists campaigns as cards with their state, target, progress and window", async () => {
     stubFetch(routes(undefined, true));
     render(
       <As user={customerAdmin}>
         <CampaignListPage />
       </As>,
     );
-    const table = await screen.findByRole("table", { name: "Campaigns" });
-    const row = within(table).getByRole("link", { name: "October updates" }).closest("tr")!;
-    expect(within(row).getByRole("link")).toHaveAttribute("href", expect.stringContaining(`id=${CAMPAIGN_ID}`));
-    expect(row).toHaveTextContent("2 batches · security only");
-    expect(row).toHaveTextContent("Running batch 1 of 2");
-    expect(row).toHaveTextContent("0 / 2 · 1 in progress");
-    expect(row).toHaveTextContent("Sat, Sun 22:00–04:00");
-    expect(within(table).getByRole("link", { name: "Draft" }).closest("tr")).toHaveTextContent("Draft");
+    const list = await screen.findByRole("list", { name: "Campaigns" });
+    const card = within(list).getByRole("link", { name: "October updates" }).closest("li")!;
+    expect(within(card).getByRole("link")).toHaveAttribute("href", expect.stringContaining(`id=${CAMPAIGN_ID}`));
+    expect(card).toHaveTextContent("2 batches · security only · 2 servers · Sat, Sun 22:00–04:00");
+    expect(card).toHaveTextContent("0 / 2 up to date");
+    expect(card).toHaveTextContent("1 in progress");
+    expect(card).toHaveTextContent("RunningBatch 1 of 2");
+    expect(within(list).getByRole("link", { name: "Draft" }).closest("li")).toHaveTextContent("Not started");
     expect(screen.getByRole("link", { name: "New campaign" })).toBeInTheDocument();
     expect(screen.getByText("Showing the newest 2 campaigns.")).toBeInTheDocument();
 
-    const tiles = screen.getByRole("group", { name: "Summary, click to filter" });
-    expect(within(tiles).getByRole("link", { name: /Running/ })).toHaveTextContent("Running1");
-    expect(within(tiles).getByRole("link", { name: /Succeeded, 30 d/ })).toHaveTextContent("0");
+    const groups = screen.getByRole("group", { name: "Campaign filters" });
+    expect(within(groups).getByRole("button", { name: "All 2" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(groups).getByRole("button", { name: "Running 1" })).toBeInTheDocument();
+    expect(within(groups).getByRole("button", { name: "Drafts 1" })).toBeInTheDocument();
+    // Nothing is scheduled: the page says so, with the way to plan one.
+    expect(screen.getByText("No campaign scheduled")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Schedule a campaign" })).toBeInTheDocument();
+  });
+
+  it("says when a scheduled campaign's next window opens", async () => {
+    stubFetch(routes([TONIGHT]));
+    render(
+      <As user={customerAdmin}>
+        <CampaignListPage />
+      </As>,
+    );
+    const list = await screen.findByRole("list", { name: "Campaigns" });
+    expect(within(list).getByRole("link", { name: "Tonight" }).closest("li")).toHaveTextContent(/Next window.*Jan 3/);
+    // One is scheduled: no hint to plan one.
+    expect(screen.queryByText("No campaign scheduled")).not.toBeInTheDocument();
   });
 
   it("speaks French when that is the language", async () => {
@@ -57,14 +82,62 @@ describe("CampaignListPage", () => {
         <CampaignListPage />
       </As>,
     );
-    const table = await screen.findByRole("table", { name: "Campagnes" });
-    const row = within(table).getByRole("link", { name: "October updates" }).closest("tr")!;
-    expect(row).toHaveTextContent("2 lots · sécurité uniquement");
-    expect(row).toHaveTextContent("En cours lot 1 sur 2");
-    expect(row).toHaveTextContent("0 / 2 · 1 en cours");
-    expect(row).toHaveTextContent("sam., dim. 22:00–04:00");
-    expect(screen.queryByText(/Ouvrez une campagne/)).not.toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Campagnes" });
+    const card = within(list).getByRole("link", { name: "October updates" }).closest("li")!;
+    expect(card).toHaveTextContent("2 lots · sécurité uniquement · 2 serveurs · sam., dim. 22:00–04:00");
+    expect(card).toHaveTextContent("0 / 2 à jour");
+    expect(card).toHaveTextContent("En coursLot 1 sur 2");
+    expect(screen.getByRole("button", { name: "Toutes 2" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Nouvelle campagne" })).toBeInTheDocument();
+    expect(screen.getByText("Aucune campagne planifiée")).toBeInTheDocument();
+  });
+
+  it("puts the campaigns with servers to run again first, under a banner", async () => {
+    const user = userEvent.setup();
+    const done = campaign({
+      id: "c-4",
+      name: "November updates",
+      state: "completed",
+      current_wave: 0,
+      wave_count: 1,
+      site_id: "site-1",
+      progress: { total: 16, pending: 0, in_progress: 0, succeeded: 14, failed: 2, cancelled: 0, expired: 2 },
+      first_batch_at: new Date(2026, 10, 17, 4, 0).toISOString(),
+      finished_at: new Date(2026, 10, 17, 5, 0).toISOString(),
+    });
+    const stopped = campaign({
+      id: "c-5",
+      name: "Stopped",
+      state: "stopped",
+      progress: { total: 2, pending: 0, in_progress: 0, succeeded: 0, failed: 0, cancelled: 2 },
+    });
+    stubFetch(routes([campaign(), done, stopped]));
+    render(
+      <As user={customerAdmin}>
+        <CampaignListPage />
+      </As>,
+    );
+    const banner = await screen.findByRole("region", { name: "1 campaign to look at" });
+    // Every server left did not get the command: the banner says so.
+    expect(banner).toHaveTextContent("November updates: 2 servers did not get the update");
+    expect(within(banner).getByRole("link", { name: "View and run again" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("id=c-4"),
+    );
+    const cards = within(screen.getByRole("list", { name: "Campaigns" })).getAllByRole("listitem");
+    expect(cards[0]).toHaveTextContent("November updates");
+    // Completed with servers left: finished, not succeeded.
+    expect(cards[0]).toHaveTextContent("Finished2 servers to run again");
+    expect(cards[0]).toHaveTextContent("site paris-dc1 (16 servers)");
+    expect(cards[0]).toHaveTextContent("14 / 16 up to date2 not received");
+    expect(cards[0]).toHaveTextContent("Last run17 Nov 04:00–05:00");
+
+    // A campaign stopped on purpose is not one to look at.
+    await user.click(screen.getByRole("button", { name: "To look at 1" }));
+    expect(screen.getByRole("button", { name: "To look at 1" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(screen.getByRole("list", { name: "Campaigns" })).getAllByRole("listitem")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Finished 2" }));
+    expect(within(screen.getByRole("list", { name: "Campaigns" })).getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("shows the servers of the running campaign", async () => {
@@ -78,13 +151,12 @@ describe("CampaignListPage", () => {
     expect(within(servers).getByText("Server · October updates")).toBeInTheDocument();
     const first = within(servers).getAllByRole("row")[1]!;
     expect(within(first).getByRole("link", { name: /web-1/ })).toHaveAttribute("href", expect.stringContaining(`id=${WEB1}`));
-    expect(first).toHaveTextContent("paris-dc1");
-    expect(first).toHaveTextContent("1 of 2");
+    expect(first).toHaveTextContent("paris-dc1 · Batch 1 of 2");
     expect(first).toHaveTextContent("Running");
   });
 
-  it("filters by state with the counters, not a dropdown, and acts from the row", async () => {
-    setUrl("/campaigns/?state=running");
+  it("filters by state from the URL and acts from the card", async () => {
+    setUrl("/campaigns/?state=active");
     const user = userEvent.setup();
     const fetchMock = stubFetch({
       ...routes(),
@@ -95,13 +167,9 @@ describe("CampaignListPage", () => {
         <CampaignListPage />
       </As>,
     );
-    const table = await screen.findByRole("table", { name: "Campaigns" });
-    expect(screen.queryByRole("combobox", { name: "State" })).not.toBeInTheDocument();
-    const running = within(screen.getByRole("group", { name: "Summary, click to filter" })).getByRole("link", { name: /Running/ });
-    expect(running).toHaveAttribute("aria-current", "true");
-    // A second click on the active counter clears the filter.
-    expect(running).toHaveAttribute("href", "/campaigns");
-    expect(within(table).queryByRole("link", { name: "Draft" })).not.toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Campaigns" });
+    expect(screen.getByRole("button", { name: "Running 1" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(list).queryByRole("link", { name: "Draft" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Pause October updates" }));
     expect(fetchMock).toHaveBeenCalledWith(`/api/campaigns/${CAMPAIGN_ID}/pause`, expect.objectContaining({ method: "POST" }));
   });

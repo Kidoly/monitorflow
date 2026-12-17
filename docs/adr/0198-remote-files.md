@@ -1,7 +1,7 @@
 # ADR-0198: Files on a server, through the agent's connection
 
 Date: 2026-12-16
-Status: proposed
+Status: accepted
 
 ## Context
 

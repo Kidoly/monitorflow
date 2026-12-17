@@ -15,6 +15,7 @@ import type {
 } from "../api";
 
 import { DAY, HOUR, ago, later } from "./time";
+import { FILES_HOSTS } from "./files";
 
 /** A demo identifier that reads like a UUID: `prefix` tells kinds apart. */
 export function demoId(prefix: number, n: number): string {
@@ -45,7 +46,8 @@ export const SITES: Site[] = [BRANCH, DATACENTER];
 
 export const RELAY: Relay = {
   id: demoId(3, 1),
-  peer_id: demoId(4, 1),
+  // A relay's peer ID is the name it connected with, shown as is.
+  peer_id: "relay-01",
   name: "relay-01",
   site_id: BRANCH.id,
   site_name: BRANCH.name,
@@ -163,7 +165,11 @@ export const SERVERS: DemoServer[] = SPECS.map((spec, i) => {
     os_family: os.family,
     os_version: os.version,
     package_updates: true,
-    command_kinds: windows ? COMMAND_KINDS_WINDOWS : COMMAND_KINDS_LINUX,
+    command_kinds: {
+      ...(windows ? COMMAND_KINDS_WINDOWS : COMMAND_KINDS_LINUX),
+      // Two servers allow terminals and files, so their tabs can be seen (ADR-0190, ADR-0198).
+      ...(FILES_HOSTS.has(spec.hostname) && { remote_session: "accepted", remote_files: "accepted" }),
+    },
     // The offline one missed the last update: it gets it once back.
     agent_version: offline ? PREVIOUS_AGENT_VERSION : AGENT_VERSION,
     created_at: ago((180 - i * 3) * DAY),

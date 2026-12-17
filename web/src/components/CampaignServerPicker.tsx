@@ -11,9 +11,9 @@ import own from "./Campaigns.module.css";
 import { Button, fieldClass } from "./ui/Button";
 
 /** Results per page: enough to scan, few enough to render for thousands of servers. */
-const PICKER_PAGE = 50;
+const PICKER_PAGE = 10;
 /** Chosen servers shown by name; the rest are counted. */
-const SHOWN_CHOSEN = 100;
+const SHOWN_CHOSEN = 40;
 
 /**
  * The servers a campaign names besides its site's: a search over name, OS

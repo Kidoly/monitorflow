@@ -71,7 +71,9 @@
 //! | POST | `/api/devices/{id}/snmp/read` | modify | body [`snmp_checks::ReadRequest`]; [`snmp_checks::ReadResult`]: Test and Browse from the device's probe |
 //! | POST | `/api/devices/{id}/snmp/test` | modify | body [`snmp_checks::CheckRequest`]; [`snmp_checks::Tested`]: what each channel would write |
 //! | GET | `/api/sites/{id}/probes` | read | [`devices::ProbeList`]: the central server and the site's relays, and the default |
+//! | GET | `/api/sites/{id}/networks` | read | [`network_scans::NetworkList`]: the private IPv4 networks of the site's agents and devices, for a scan (ADR-0154) |
 //! | GET, POST | `/api/network-scans` | read, modify | [`network_scans::ScanList`] (`?site_id=`); body [`network_scans::ScanRequest`], 201 [`network_scans::ScanView`], queued at once; audited (ADR-0154) |
+//! | POST | `/api/network-scans/preview` | read | body [`network_scans::PreviewRequest`]; [`network_scans::Preview`]: addresses, tries and about how long a run takes, nothing saved |
 //! | GET, PUT, DELETE | `/api/network-scans/{id}` | read, modify | [`network_scans::ScanView`]; body [`network_scans::ScanUpdate`]; 204; audited |
 //! | POST | `/api/network-scans/{id}/run` | modify | 202 [`network_scans::RunView`]; 409 when one waits or runs; audited |
 //! | GET | `/api/network-scans/{id}/runs` | read | [`network_scans::RunList`]: the latest 10 |
@@ -853,6 +855,7 @@ pub mod openapi_core;
 mod openapi_dashboards;
 mod openapi_dependencies;
 mod openapi_devices;
+mod openapi_files;
 mod openapi_flows;
 mod openapi_imports;
 mod openapi_inventory;
@@ -891,7 +894,8 @@ pub mod remediation;
 pub mod remediation_events;
 pub mod remediation_incidents;
 pub mod remediation_runs;
-pub mod remote_sessions;
+mod remote_files;
+mod remote_sessions;
 pub mod report_schedules;
 pub mod revoke;
 pub mod roles;
@@ -1522,6 +1526,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/devices/{id}/snmp/test", post(snmp_checks::test))
         .route("/api/sites/{id}/probes", get(devices::probes))
         .route(
+            "/api/sites/{id}/networks",
+            get(network_scans::site_networks),
+        )
+        .route(
             "/api/network-scans",
             get(network_scans::list).post(network_scans::create),
         )
@@ -1531,6 +1539,7 @@ pub fn router(state: ApiState) -> Router {
                 .put(network_scans::update)
                 .delete(network_scans::delete),
         )
+        .route("/api/network-scans/preview", post(network_scans::preview))
         .route("/api/network-scans/{id}/run", post(network_scans::run))
         .route(
             "/api/network-scans/{id}/runs",
@@ -1704,6 +1713,29 @@ pub fn router(state: ApiState) -> Router {
             "/api/servers/{id}/remote-sessions",
             get(remote_sessions::list).post(remote_sessions::start),
         )
+        // Files of a server (ADR-0198).
+        .route(
+            "/api/servers/{id}/files",
+            get(remote_files::list).delete(remote_files::delete),
+        )
+        .route("/api/servers/{id}/files/roots", get(remote_files::roots))
+        .route(
+            "/api/servers/{id}/files/preview",
+            get(remote_files::preview),
+        )
+        .route(
+            "/api/servers/{id}/files/content",
+            // The body streams to the agent a window at a time; the
+            // largest transfer is the session's to enforce.
+            get(remote_files::download)
+                .put(remote_files::upload)
+                .layer(DefaultBodyLimit::disable()),
+        )
+        .route("/api/servers/{id}/files/move", post(remote_files::rename))
+        .route(
+            "/api/servers/{id}/files/folders",
+            post(remote_files::create_folder),
+        )
         .route("/api/remote-sessions/{id}", get(remote_sessions::detail))
         .route(
             "/api/remote-sessions/{id}/close",
@@ -1784,6 +1816,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/campaigns",
             get(campaigns::list).post(campaigns::create),
+        )
+        .route(
+            "/api/campaigns/next-window",
+            post(campaigns::next_window_of),
         )
         .route(
             "/api/campaigns/{id}",

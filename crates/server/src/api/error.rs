@@ -76,6 +76,14 @@ pub enum ApiError {
     /// in its words and is safe to show.
     #[error("{0}")]
     PsaUnavailable(String),
+    /// A files operation failed on the agent or its session (ADR-0198);
+    /// the message says why and is safe to show.
+    #[error("{message}")]
+    Files {
+        status: StatusCode,
+        code: &'static str,
+        message: String,
+    },
     #[error("internal error")]
     Database(#[from] sqlx::Error),
     /// Any other server-side failure; the message is logged, not returned.
@@ -100,6 +108,7 @@ impl ApiError {
             Self::MetricsUnavailable(_) => StatusCode::BAD_GATEWAY,
             Self::MetricsTimeout | Self::LogsTimeout => StatusCode::GATEWAY_TIMEOUT,
             Self::LogsUnavailable(_) | Self::PsaUnavailable(_) => StatusCode::BAD_GATEWAY,
+            Self::Files { status, .. } => *status,
             Self::Database(_) | Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -127,13 +136,14 @@ impl ApiError {
             Self::LogsUnavailable(_) => "logs_unavailable",
             Self::LogsTimeout => "logs_timeout",
             Self::PsaUnavailable(_) => "psa_unavailable",
+            Self::Files { code, .. } => code,
             Self::Database(_) | Self::Internal(_) => "internal",
         }
     }
 }
 
 /// Every code [`ApiError::code`] can give, for the OpenAPI document.
-pub const CODES: [&str; 20] = [
+pub const CODES: [&str; 33] = [
     "invalid_request",
     "invalid",
     "not_found",
@@ -154,6 +164,20 @@ pub const CODES: [&str; 20] = [
     "logs_timeout",
     "psa_unavailable",
     "internal",
+    // Files (ADR-0198).
+    "files_off",
+    "agent_offline",
+    "agent_busy",
+    "files_session_closed",
+    "exists",
+    "permission_denied",
+    "not_text",
+    "too_large",
+    "cross_device",
+    "not_a_file",
+    "not_a_folder",
+    "not_empty",
+    "files_failed",
 ];
 
 impl IntoResponse for ApiError {
@@ -237,7 +261,28 @@ mod tests {
             ApiError::PsaUnavailable(String::new()),
             ApiError::Internal(String::new()),
         ];
-        let codes: std::collections::BTreeSet<_> = errors.iter().map(ApiError::code).collect();
+        let mut codes: std::collections::BTreeSet<_> = errors.iter().map(ApiError::code).collect();
+        // Files (ADR-0198): what the agent answers, and the session.
+        use crate::remote::files::FilesError;
+        use monitorflow_common::remote_files::code;
+        for agent in [
+            code::NOT_FOUND,
+            code::EXISTS,
+            code::PERMISSION_DENIED,
+            code::NOT_TEXT,
+            code::TOO_LARGE,
+            code::CROSS_DEVICE,
+            code::NOT_A_FILE,
+            code::NOT_A_FOLDER,
+            code::NOT_EMPTY,
+            code::FAILED,
+        ] {
+            codes.insert(super::super::remote_files::agent_code(agent).1);
+        }
+        for error in [FilesError::AgentBusy, FilesError::Closed(String::new())] {
+            codes.insert(super::super::remote_files::files_error(error).code());
+        }
+        codes.extend(["files_off", "agent_offline"]);
         assert_eq!(codes, CODES.into_iter().collect());
     }
 

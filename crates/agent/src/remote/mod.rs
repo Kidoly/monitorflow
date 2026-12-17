@@ -24,11 +24,18 @@
 //! [`MAX_DURATION`], and when the stream to the central server drops,
 //! since sealed frames lost on the way cannot be sent again.
 //!
+//! A files session (ADR-0198) is the same session with a third consent,
+//! `remote.files`, and the command kind `remote_files`: instead of a
+//! shell, the agent starts its files worker ([`files`]) as the terminal's
+//! account, and carries `FileRequest` and `FileResponse` messages instead
+//! of bytes.
+//!
 //! While a session is open, people logged in on the host are told who
 //! opened it and whether it is recorded (`wall` on Unix, `msg` on Windows),
 //! and again when it closes. The agent's log says it too.
 
 pub mod desktop;
+pub mod files;
 #[cfg(unix)]
 pub mod helper;
 #[cfg(unix)]
@@ -44,11 +51,14 @@ use std::time::Duration;
 
 use monitorflow_common::client::identity::StoredIdentity;
 use monitorflow_common::proto::v1::{
-    remote_data, remote_frame, CommandAcceptance, RemoteClosed, RemoteData, RemoteFrame,
-    RemoteOpened, RemoteSessionOpen,
+    remote_data, remote_frame, CommandAcceptance, FileResponse, RemoteClosed, RemoteData,
+    RemoteFrame, RemoteOpened, RemoteSessionOpen,
 };
 use monitorflow_common::remote::{
     self as sealing, Channel, DESKTOP, DESKTOP_WINDOW, MAX_CHUNK, TERMINAL,
+};
+use monitorflow_common::remote_files::{
+    FILES, MAX_REQUESTS, MAX_TRANSFER_BYTES, MIN_TRANSFER_BYTES, WINDOW as FILES_WINDOW,
 };
 use prost::Message;
 use tokio::sync::{mpsc, watch};
@@ -88,7 +98,18 @@ pub const DESKTOP_DISABLED: &str =
      `monitorflow-agent.exe remote-access desktop on` as an administrator and restart the \
      MonitorFlowAgent service, or install with REMOTE_DESKTOP=1, to allow them";
 
-/// The two kinds of session, each with its own consent and command kind.
+/// Why `remote_files` is refused while `remote.files` is off.
+#[cfg(unix)]
+pub const FILES_DISABLED: &str =
+    "file transfers are not allowed on this server (remote.files); run the installer with \
+     MF_REMOTE_FILES=1, or `monitorflow-agent remote-access files on` as root, to allow them";
+#[cfg(windows)]
+pub const FILES_DISABLED: &str =
+    "file transfers are not allowed on this server (remote.files); run `monitorflow-agent.exe \
+     remote-access files on` as an administrator and restart the MonitorFlowAgent service, or \
+     install with REMOTE_FILES=1, to allow them";
+
+/// The kinds of session, each with its own consent and command kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// A shell, `remote_session` commands, `remote.terminal`.
@@ -96,6 +117,8 @@ pub enum Kind {
     /// The host's RDP service, `remote_desktop` commands,
     /// `remote.desktop`.
     Desktop,
+    /// The files worker, `remote_files` commands, `remote.files`.
+    Files,
 }
 
 impl Kind {
@@ -104,6 +127,7 @@ impl Kind {
         match self {
             Kind::Terminal => TERMINAL,
             Kind::Desktop => DESKTOP,
+            Kind::Files => FILES,
         }
     }
 
@@ -112,6 +136,7 @@ impl Kind {
         match self {
             Kind::Terminal => "remote terminal",
             Kind::Desktop => "remote desktop",
+            Kind::Files => "file transfer session",
         }
     }
 
@@ -119,13 +144,14 @@ impl Kind {
         match self {
             Kind::Terminal => DISABLED,
             Kind::Desktop => DESKTOP_DISABLED,
+            Kind::Files => FILES_DISABLED,
         }
     }
 
     fn per_second(self) -> usize {
         match self {
             Kind::Terminal => OUTPUT_PER_SECOND,
-            Kind::Desktop => DESKTOP_PER_SECOND,
+            Kind::Desktop | Kind::Files => DESKTOP_PER_SECOND,
         }
     }
 
@@ -134,6 +160,16 @@ impl Kind {
         match self {
             Kind::Terminal => "the shell exited",
             Kind::Desktop => "the remote desktop service closed the connection",
+            Kind::Files => "the files worker stopped",
+        }
+    }
+
+    /// Frames from the server one session holds: a files session's
+    /// uploads each keep up to a window in flight.
+    fn inbox(self) -> usize {
+        match self {
+            Kind::Files => MAX_REQUESTS * FILES_WINDOW as usize + 64,
+            Kind::Terminal | Kind::Desktop => INBOX,
         }
     }
 }
@@ -143,12 +179,14 @@ impl Kind {
 pub struct Allowed {
     pub terminal: bool,
     pub desktop: bool,
+    pub files: bool,
 }
 
 /// How each kind starts: a shell, and the connection to the RDP service.
 pub struct Spawners {
     pub terminal: Spawner,
     pub desktop: Spawner,
+    pub files: Spawner,
 }
 
 /// What a terminal is started with.
@@ -162,6 +200,8 @@ pub struct Spec {
     /// helper ([`crate::helper_trust::HelperRequest`]), which checks it
     /// itself before it starts a shell as another account.
     pub request: Vec<u8>,
+    /// Files sessions: the largest transfer, from the signed command.
+    pub max_transfer_bytes: u64,
 }
 
 /// A shell on a pseudo-terminal: what it prints, and how to type into it,
@@ -264,11 +304,13 @@ struct Shared {
     spawners: Spawners,
     announce: Announce,
     up: mpsc::Sender<RemoteFrame>,
-    sessions: Mutex<HashMap<String, mpsc::Sender<Inbound>>>,
+    sessions: Mutex<HashMap<String, (Kind, mpsc::Sender<Inbound>)>>,
 }
 
 impl Shared {
-    fn sessions(&self) -> std::sync::MutexGuard<'_, HashMap<String, mpsc::Sender<Inbound>>> {
+    fn sessions(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<String, (Kind, mpsc::Sender<Inbound>)>> {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -302,7 +344,7 @@ impl StreamEnd {
             .shared
             .sessions()
             .get(&frame.session_id)
-            .cloned();
+            .map(|(_, inbox)| inbox.clone());
         match inbox {
             Some(inbox) => {
                 if inbox.try_send(Inbound::Frame(frame)).is_err() {
@@ -315,7 +357,7 @@ impl StreamEnd {
 
     /// The stream dropped: every session ends.
     pub fn disconnected(&self) {
-        for inbox in self.remote.shared.sessions().values() {
+        for (_, inbox) in self.remote.shared.sessions().values() {
             let _ = inbox.try_send(Inbound::Lost);
         }
     }
@@ -362,6 +404,7 @@ impl Remote {
         match kind {
             Kind::Terminal => self.shared.allowed.terminal,
             Kind::Desktop => self.shared.allowed.desktop,
+            Kind::Files => self.shared.allowed.files,
         }
     }
 
@@ -394,6 +437,9 @@ impl Remote {
         if kind == Kind::Terminal && !sealing::valid_size(open.cols, open.rows) {
             return Err(Rejected("invalid terminal size".into()));
         }
+        if kind == Kind::Files && open.max_transfer_bytes < MIN_TRANSFER_BYTES {
+            return Err(Rejected("invalid largest transfer".into()));
+        }
         let idle = open
             .idle_timeout_seconds
             .clamp(sealing::MIN_IDLE_SECONDS, sealing::MAX_IDLE_SECONDS);
@@ -409,18 +455,26 @@ impl Remote {
         let signature = self.shared.proof.sign(&message).ok_or_else(|| {
             Failed("this agent's key cannot sign the session's keys (ECDSA P-256 only)".into())
         })?;
-        let (inbox, inbox_rx) = mpsc::channel(INBOX);
+        let (inbox, inbox_rx) = mpsc::channel(kind.inbox());
         {
             let mut sessions = self.shared.sessions();
             if sessions.contains_key(&open.session_id) {
                 return Err(Rejected("this remote session is already open".into()));
             }
-            if sessions.len() >= MAX_SESSIONS {
+            // Files sessions count apart from terminals and desktops.
+            let files = |k: Kind| k == Kind::Files;
+            if sessions
+                .values()
+                .filter(|(k, _)| files(*k) == files(kind))
+                .count()
+                >= MAX_SESSIONS
+            {
                 return Err(Failed(format!(
-                    "{MAX_SESSIONS} remote sessions are open on this server already"
+                    "{MAX_SESSIONS} {}s are open on this server already",
+                    kind.what()
                 )));
             }
-            sessions.insert(open.session_id.clone(), inbox);
+            sessions.insert(open.session_id.clone(), (kind, inbox));
         }
         let spec = Spec {
             session_id: open.session_id.clone(),
@@ -428,10 +482,12 @@ impl Remote {
             cols: open.cols as u16,
             rows: open.rows as u16,
             request,
+            max_transfer_bytes: open.max_transfer_bytes.min(MAX_TRANSFER_BYTES),
         };
         let spawner = match kind {
             Kind::Terminal => self.shared.spawners.terminal.clone(),
             Kind::Desktop => self.shared.spawners.desktop.clone(),
+            Kind::Files => self.shared.spawners.files.clone(),
         };
         let started = tokio::task::spawn_blocking(move || spawner(&spec))
             .await
@@ -448,6 +504,7 @@ impl Remote {
                          Desktop turned on in the server's settings?",
                         desktop::RDP_ADDRESS
                     ),
+                    Kind::Files => format!("cannot start the files worker: {error}"),
                 }));
             }
         };
@@ -460,7 +517,7 @@ impl Remote {
             })),
             counter: 0,
         };
-        let recorded = if open.recorded {
+        let recorded = if open.recorded && kind != Kind::Files {
             "; it is recorded"
         } else {
             ""
@@ -549,7 +606,16 @@ impl Session {
                 output = self.terminal.output.recv(), if self.window.is_none_or(|w| w.open()) => match output {
                     Some(bytes) => {
                         let sent = bytes.len();
-                        if !self.send(sealing::output(bytes)).await {
+                        let data = match self.kind {
+                            Kind::Files => match FileResponse::decode(bytes.as_slice()) {
+                                Ok(answer) => RemoteData {
+                                    body: Some(remote_data::Body::FileResponse(answer)),
+                                },
+                                Err(_) => continue,
+                            },
+                            Kind::Terminal | Kind::Desktop => sealing::output(bytes),
+                        };
+                        if !self.send(data).await {
                             break "the agent is shutting down".to_owned();
                         }
                         if let Some(window) = &mut self.window {
@@ -616,6 +682,15 @@ impl Session {
             .open(frame.counter, &sealed)
             .map_err(|e| format!("closed: {e}"))?;
         match data.body {
+            Some(remote_data::Body::FileRequest(request)) if self.kind == Kind::Files => {
+                let mut framed = Vec::new();
+                files::pipe::write(&mut framed, &request).map_err(|e| e.to_string())?;
+                if self.terminal.input.send(framed).is_err() {
+                    return Err(self.kind.ended().into());
+                }
+                Ok(true)
+            }
+            Some(remote_data::Body::Input(_)) if self.kind == Kind::Files => Ok(false),
             Some(remote_data::Body::Input(bytes)) => {
                 for chunk in bytes.chunks(MAX_CHUNK) {
                     if self.terminal.input.send(chunk.to_vec()).is_err() {
@@ -643,7 +718,11 @@ impl Session {
             Some(remote_data::Body::Close(reason)) => {
                 Err(closed_reason(&reason, "closed from the web interface"))
             }
-            Some(remote_data::Body::Output(_)) | None => Ok(false),
+            // Files sessions run apart (ADR-0198); here these mean nothing.
+            Some(remote_data::Body::Output(_))
+            | Some(remote_data::Body::FileRequest(_))
+            | Some(remote_data::Body::FileResponse(_))
+            | None => Ok(false),
         }
     }
 
@@ -709,6 +788,14 @@ impl RemoteSessionHandler {
         Self {
             remote,
             kind: Kind::Desktop,
+        }
+    }
+
+    /// `remote_files`: the files worker (ADR-0198).
+    pub fn files(remote: Remote) -> Self {
+        Self {
+            remote,
+            kind: Kind::Files,
         }
     }
 }

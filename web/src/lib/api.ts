@@ -312,6 +312,8 @@ export interface RemoteTerminalAccess {
   desktop_clipboard: boolean;
   /** New desktops copy files with the browser. */
   desktop_files: boolean;
+  /** The largest file one transfer of the Files tab moves, in bytes (ADR-0198); absent from older servers. */
+  files_max_bytes?: number;
 }
 
 /** A remote terminal or desktop session (ADR-0190). */
@@ -319,7 +321,7 @@ export interface RemoteSession {
   id: string;
   server_id: string;
   hostname: string;
-  kind: "terminal" | "desktop";
+  kind: "terminal" | "desktop" | "files";
   /** The username of who opened it. */
   requested_by: string;
   created_at: string;
@@ -383,6 +385,57 @@ export interface RemoteAccessSettings {
   desktop_clipboard: boolean;
   /** Desktops copy files with the browser, both ways. */
   desktop_files: boolean;
+  /** The largest file one transfer of the Files tab moves, in bytes, 1 MiB to 16 GiB (ADR-0198). */
+  files_max_bytes?: number;
+}
+
+/** `GET /api/servers/{id}/files/roots` (ADR-0198): where to start, and how the session works. */
+export interface FilesRoots {
+  roots: { label: string; path: string }[];
+  /** The account the files are seen as. */
+  account: string;
+  system: "linux" | "windows";
+  /** The largest file one transfer moves, in bytes. */
+  max_bytes: number;
+}
+
+/** One entry of a folder (ADR-0198). */
+export interface FileEntry {
+  name: string;
+  /** Null when the name is not UTF-8: it cannot be used here. */
+  path: string | null;
+  kind: "file" | "folder" | "link" | "other";
+  size: number;
+  modified_ms: number | null;
+  /** `rwxr-xr-x` on Linux, `RHS` attributes on Windows. */
+  rights: string;
+  owner: string | null;
+  group: string | null;
+  link_target: string | null;
+  target_kind: "file" | "folder" | "other" | null;
+}
+
+/** `GET /api/servers/{id}/files?path=`. */
+export interface FileListing {
+  path: string;
+  parent: string | null;
+  entries: FileEntry[];
+  truncated: boolean;
+  total: number;
+}
+
+/** `GET /api/servers/{id}/files/preview?path=`. */
+export interface FilePreview {
+  path: string;
+  text: string;
+  size: number;
+  truncated: boolean;
+}
+
+/** What a files operation did. */
+export interface FilesDone {
+  size: number;
+  entries: number;
 }
 
 /** An `ai_commands` command: who asked to turn AI commands on or off, and what came of it (ADR-0098). */
@@ -943,6 +996,41 @@ export interface NetworkScanSnmp {
   user: string | null;
   auth_protocol: string | null;
   priv_protocol: string | null;
+}
+
+/** A private IPv4 network of a site's servers and devices (ADR-0154). */
+export interface SiteNetwork {
+  /** A block one scan covers, like `192.0.2.0/24`. */
+  network: string;
+  servers: number;
+  devices: number;
+  /** Up to three of their names, servers first. */
+  names: string[];
+  /** A /24 taken around addresses reported without their prefix. */
+  assumed: boolean;
+}
+
+/** Body of `POST /api/network-scans/preview`. */
+export interface NetworkScanPreviewRequest {
+  site_id: string;
+  targets: string[];
+  ports?: number[];
+  /** Whether the scan has SNMP credentials of its own. */
+  snmp?: boolean;
+}
+
+/** What a scan would do, and about how long a run takes (ADR-0154). */
+export interface NetworkScanPreview {
+  addresses: number;
+  max_addresses: number;
+  ports: number[];
+  snmp_sets: number;
+  tries_per_address: number;
+  tries: number;
+  rate: number;
+  /** `null` when `problem` says why the scan would be refused. */
+  seconds: number | null;
+  problem: string | null;
 }
 
 /** One run of a network scan. */
@@ -3489,6 +3577,10 @@ export interface CampaignProgress {
   succeeded: number;
   failed: number;
   cancelled: number;
+  /** Of `failed`, the servers whose command expired before it started: nothing was installed. Absent from older servers. */
+  expired?: number;
+  /** Servers set aside, never reached, waiting for another window (ADR-0200); in `pending` or `in_progress`. */
+  set_aside?: number;
 }
 
 /** One campaign of `GET /api/campaigns`. */
@@ -3524,10 +3616,23 @@ export interface Campaign {
   previous_runs?: number;
   /** Runs again by itself at each window once a run completed (ADR-0188); absent from older servers. */
   recurring?: boolean;
+  /** Sets aside the servers it never reached and tries them at the following windows (ADR-0200); absent from older servers. */
+  retry_offline?: boolean;
   created_by: string | null;
   created_at: string;
+  /** When its start was asked; the first batch may wait for a window. */
   started_at: string | null;
+  /** When the first batch of its current or last run was queued; absent from older servers. */
+  first_batch_at?: string | null;
   finished_at: string | null;
+  /** The window open now or the next to open (ADR-0199); null without windows. Absent from older servers. */
+  next_window?: NextWindow | null;
+}
+
+/** A maintenance window to come, or open now: start included, end excluded. */
+export interface NextWindow {
+  starts_at: string;
+  ends_at: string;
 }
 
 /** The settings a past run ran with: its request (ADR-0173). */
@@ -3632,7 +3737,9 @@ export type CampaignServerStatus =
   | "cancelled"
   | "skipped"
   /** A major upgrade started and not judged yet (ADR-0182). */
-  | "upgrading";
+  | "upgrading"
+  /** Never reached, set aside until a later window reaches it (ADR-0200). */
+  | "set_aside";
 
 export interface CampaignServer {
   server_id: string;
@@ -3705,6 +3812,8 @@ export interface CampaignRequest {
   software?: SoftwareSelection;
   /** Run again by itself at each window (ADR-0188): needs a weekly, monthly or yearly window. */
   recurring?: boolean;
+  /** Set aside the servers never reached rather than count them as failed (ADR-0200); not for major upgrades. */
+  retry_offline?: boolean;
 }
 
 /** A package of a server's latest report (ADR-0031). */
@@ -4047,11 +4156,14 @@ export const MIN_PASSWORD_LENGTH = 12;
  */
 export class ApiError extends Error {
   readonly status: number;
+  /** The API's stable `code`, when it sent one (ADR-0101). */
+  readonly code: string | undefined;
 
-  constructor(status: number, message: string, options?: ErrorOptions) {
+  constructor(status: number, message: string, options?: ErrorOptions & { code?: string }) {
     super(message, options);
     this.name = "ApiError";
     this.status = status;
+    this.code = options?.code;
   }
 }
 
@@ -5010,11 +5122,11 @@ async function send(path: string, options: RequestOptions = {}): Promise<Respons
   }
 
   if (!response.ok) {
-    const message = await errorMessage(response);
+    const { message, code } = await errorBody(response);
     if (response.status === 401 && (options.redirectOn401 ?? true)) {
       unauthorizedHandler();
     }
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, { code });
   }
   return response;
 }
@@ -5059,7 +5171,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return (await response.json()) as T;
 }
 
-async function errorMessage(response: Response): Promise<string> {
+async function errorBody(response: Response): Promise<{ message: string; code?: string }> {
   try {
     const body: unknown = await response.json();
     if (
@@ -5068,12 +5180,13 @@ async function errorMessage(response: Response): Promise<string> {
       "error" in body &&
       typeof body.error === "string"
     ) {
-      return body.error;
+      const code = "code" in body && typeof body.code === "string" ? body.code : undefined;
+      return { message: body.error, code };
     }
   } catch {
     // Not JSON, e.g. an error page from the reverse proxy.
   }
-  return response.statusText || `HTTP ${response.status}`;
+  return { message: response.statusText || `HTTP ${response.status}` };
 }
 
 /** A 401: the unauthorized handler has already sent the user to the login page. */
@@ -6200,6 +6313,10 @@ export const api = {
   networkScan: (id: string, signal?: AbortSignal) =>
     request<NetworkScan>(`/api/network-scans/${encodeURIComponent(id)}`, { signal }),
 
+  /** What a scan of these addresses would do, nothing saved. */
+  previewNetworkScan: (body: NetworkScanPreviewRequest, signal?: AbortSignal) =>
+    request<NetworkScanPreview>("/api/network-scans/preview", { method: "POST", body, signal }),
+
   createNetworkScan: (body: NetworkScanRequest) =>
     request<NetworkScan>("/api/network-scans", { method: "POST", body }),
 
@@ -6225,6 +6342,10 @@ export const api = {
 
   restoreScanAddress: (id: string, address: string) =>
     request<void>(`/api/network-scans/${encodeURIComponent(id)}/restore`, { method: "POST", body: { address } }),
+
+  /** The private networks of a site's servers and devices, to suggest what a scan covers. */
+  siteNetworks: (siteId: string, signal?: AbortSignal) =>
+    request<{ networks: SiteNetwork[] }>(`/api/sites/${encodeURIComponent(siteId)}/networks`, { signal }),
 
   siteProbes: (siteId: string, signal?: AbortSignal) =>
     request<{ probes: Probe[] }>(`/api/sites/${encodeURIComponent(siteId)}/probes`, { signal }),
@@ -6304,6 +6425,14 @@ export const api = {
     request<CampaignDetail>(`/api/campaigns/${encodeURIComponent(id)}/relaunch`, {
       method: "POST",
       body: { servers },
+    }),
+
+  /** When windows not saved yet would next open (ADR-0199), as the campaign form types them. */
+  campaignNextWindow: (windows: CampaignWindow[], signal?: AbortSignal) =>
+    request<{ next_window: NextWindow | null }>("/api/campaigns/next-window", {
+      method: "POST",
+      body: { windows },
+      signal,
     }),
 
   /** The past runs of a campaign, newest first (ADR-0173). */
@@ -6642,6 +6771,35 @@ export const api = {
     const path = `/api/remote-sessions/${encodeURIComponent(sessionId)}/recording/frames/${encodeURIComponent(seq)}`;
     return (await send(path, { signal, accept: "image/png", cache: "default", redirectOn401: false })).blob();
   },
+
+  /** A server's shortcuts or drives, and the account its files are seen as (ADR-0198). */
+  filesRoots: (serverId: string, signal?: AbortSignal) =>
+    request<FilesRoots>(`/api/servers/${encodeURIComponent(serverId)}/files/roots`, { signal }),
+
+  /** A folder of a server, folders first. */
+  files: (serverId: string, path: string, signal?: AbortSignal) =>
+    request<FileListing>(withQuery(`/api/servers/${encodeURIComponent(serverId)}/files`, { path }), { signal }),
+
+  /** The start of a text file; audited. */
+  filePreview: (serverId: string, path: string, signal?: AbortSignal) =>
+    request<FilePreview>(withQuery(`/api/servers/${encodeURIComponent(serverId)}/files/preview`, { path }), { signal }),
+
+  /** Renames in the same folder, or moves to another; audited. */
+  moveFile: (serverId: string, from: string, to: string, overwrite = false) =>
+    request<FilesDone>(`/api/servers/${encodeURIComponent(serverId)}/files/move`, {
+      method: "POST",
+      body: { from, to, overwrite },
+    }),
+
+  /** One folder whose parent exists; audited. */
+  createFolder: (serverId: string, path: string) =>
+    request<FilesDone>(`/api/servers/${encodeURIComponent(serverId)}/files/folders`, { method: "POST", body: { path } }),
+
+  /** A file, a link or a folder, with its contents only when `recursive`; audited. */
+  deleteFile: (serverId: string, path: string, recursive: boolean) =>
+    request<FilesDone>(withQuery(`/api/servers/${encodeURIComponent(serverId)}/files`, { path, recursive }), {
+      method: "DELETE",
+    }),
 
   remoteAccessSettings: (signal?: AbortSignal) =>
     request<RemoteAccessSettings>("/api/settings/remote-access", { signal }),

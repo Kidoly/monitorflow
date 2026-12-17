@@ -514,6 +514,13 @@ db_tests! {
             .await
             .unwrap();
 
+        // A major upgrade sets no offline server aside (ADR-0200).
+        let mut aside = h.major(true);
+        aside["retry_offline"] = json!(true);
+        let (status, body) = h.send("POST", "/api/campaigns", &admin, Some(aside)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], "a major upgrade campaign does not set offline servers aside");
+
         let (status, created) = h.send("POST", "/api/campaigns", &admin, Some(h.major(true))).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
         assert_eq!(created["major_upgrade"], json!({"from": "debian 12", "to": "debian 13", "accept_limited_rollback": true, "parallel": 1}));
