@@ -44,17 +44,21 @@ describe("CertificateAuthorityPage", () => {
       [`POST ${URL}/rotation`]: { status: 202, body: authority({ rotation: rotation() }) },
     });
     renderPage();
-    expect(await screen.findByText("Valid until 2036-09-29")).toBeInTheDocument();
-    expect(screen.getByText("2026-10-01")).toBeInTheDocument();
-    // The expiry date is told once, by the status.
+    expect(await screen.findByRole("heading", { name: "Valid" })).toBeInTheDocument();
+    // The expiry date is told once, beside the creation date.
+    expect(screen.getByText("until 2036-09-29 · created on 2026-10-01")).toBeInTheDocument();
     expect(screen.getAllByText(/2036-09-29/)).toHaveLength(1);
-    // The heading is not the button's label again, and "about an hour" is said once.
-    expect(screen.getByRole("heading", { name: "Planned or emergency change" })).toBeInTheDocument();
-    expect(screen.getByText(/two steps of about an hour each/).textContent!.match(/about an hour/g)).toHaveLength(1);
-    expect(screen.getByText("Details")).toBeInTheDocument();
+    // The fingerprint waits under Details.
+    expect(screen.queryByText("a".repeat(64))).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Details" }));
     expect(screen.getByText("a".repeat(64))).toBeInTheDocument();
+    // The two ways to change it, side by side.
+    expect(screen.getByRole("heading", { name: "Change the certificate authority" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Planned change" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Emergency change" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Change the certificate authority…" }));
+    await user.click(screen.getByRole("button", { name: "Start the change…" }));
+    expect(screen.getByRole("form", { name: "Change the certificate authority?" })).toHaveTextContent(/two steps of about an hour each/);
     await user.click(screen.getByRole("button", { name: "Start the change" }));
     expect(posted(fetchMock, `${URL}/rotation`)).toEqual([JSON.stringify({ emergency: false })]);
     expect(await screen.findByText("Change under way: step 1 of 2")).toBeInTheDocument();
@@ -67,7 +71,7 @@ describe("CertificateAuthorityPage", () => {
       [`POST ${URL}/rotation`]: { status: 409, body: { error: "a change of certificate authority is already under way" } },
     });
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Emergency change…" }));
+    await user.click(await screen.findByRole("button", { name: "Change in emergency…" }));
     expect(screen.getByRole("form", { name: "Start an emergency change?" })).toHaveTextContent(/may have leaked/);
     const confirm = screen.getByRole("button", { name: "Start the emergency change" });
     expect(confirm).toBeDisabled();
@@ -99,7 +103,7 @@ describe("CertificateAuthorityPage", () => {
     });
     renderPage();
     expect(await screen.findByText(/312 of 315 servers and relays learned the new certificate authority/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Change the certificate authority…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start the change…" })).not.toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Waited for" });
     expect(within(table).getByText("web-01.example")).toBeInTheDocument();
     expect(within(table).getByText("Relay")).toBeInTheDocument();

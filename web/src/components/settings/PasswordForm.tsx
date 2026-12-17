@@ -7,7 +7,7 @@ import { Banner } from "@/components/ui/PageState";
 import { t } from "@/i18n";
 import { ApiError, MIN_PASSWORD_LENGTH, api, describeError } from "@/lib/api";
 
-import styles from "./Settings.module.css";
+import s from "./Access.module.css";
 
 type Outcome =
   { kind: "done" } | { kind: "mismatch" } | { kind: "failed"; message: string };
@@ -54,7 +54,7 @@ export function PasswordForm({ username }: { username: string }) {
 
   return (
     <form
-      className={styles.password}
+      className={s.password}
       onSubmit={onSubmit}
       aria-labelledby="preferences-password"
     >
@@ -78,7 +78,7 @@ export function PasswordForm({ username }: { username: string }) {
         autoComplete="username"
         value={username}
       />
-      <label className={styles.field}>
+      <label className={s.field}>
         {t("settings.preferences.password.current")}
         <input
           className={fieldClass}
@@ -90,7 +90,7 @@ export function PasswordForm({ username }: { username: string }) {
           onChange={(e) => setCurrent(e.target.value)}
         />
       </label>
-      <label className={styles.field}>
+      <label className={s.field}>
         {t("settings.preferences.password.new")}
         <input
           className={fieldClass}
@@ -104,11 +104,11 @@ export function PasswordForm({ username }: { username: string }) {
           onChange={(e) => setNext(e.target.value)}
         />
       </label>
-      <p id="new-password-hint" className={styles.fieldHint}>
+      <p id="new-password-hint" className={s.hint}>
         {t("auth.passwordHint", { count: MIN_PASSWORD_LENGTH })}{" "}
         {t("settings.preferences.password.others")}
       </p>
-      <label className={styles.field}>
+      <label className={s.field}>
         {t("auth.confirmPassword")}
         <input
           className={fieldClass}
@@ -121,11 +121,11 @@ export function PasswordForm({ username }: { username: string }) {
           onChange={(e) => setConfirm(e.target.value)}
         />
       </label>
-      <div>
-        <Button type="submit" disabled={pending}>
+      <div className={s.actions}>
+        <Button type="submit" variant="k" disabled={pending}>
           {pending
             ? t("settings.preferences.password.saving")
-            : t("settings.preferences.password.save")}
+            : t("settings.preferences.password.submit")}
         </Button>
       </div>
     </form>

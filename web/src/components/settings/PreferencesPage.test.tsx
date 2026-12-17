@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -73,7 +73,7 @@ describe("PreferencesPage", () => {
   it("changes the language and saves it", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const fetchMock = await open();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Language" }), "fr");
+    await user.click(within(screen.getByRole("radiogroup", { name: "Language" })).getByRole("radio", { name: "Français" }));
     expect(localStorage.getItem(LOCALE_KEY)).toBe("fr");
     expect(await lastPut(fetchMock)).toEqual({ language: "fr" });
     expect(await screen.findByRole("heading", { level: 1, name: "Préférences" })).toBeInTheDocument();
@@ -98,15 +98,15 @@ describe("PreferencesPage", () => {
     expect(await screen.findByText(/could not be saved/)).toBeInTheDocument();
   });
 
-  it("has Language, Appearance, Sidebar and Password sections, for every role", async () => {
+  it("has the account, the language and theme, and the sidebar, for every role", async () => {
     await open();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Language",
-      "Appearance",
-      "Sidebar",
-      "Password",
-    ]);
-    expect(screen.getByText("Signed in as alice (viewer)")).toBeInTheDocument();
+    const account = screen.getByRole("region", { name: "Your account" });
+    expect(account).toHaveTextContent(/alice.*Viewer/);
+    expect(within(account).getByRole("button", { name: "Change password" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(account).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Language" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Sidebar"]);
     // No subtitle saying the page is "yours only": it is a person's own page.
     expect(screen.queryByText(/Yours only/)).not.toBeInTheDocument();
   });
@@ -122,6 +122,8 @@ describe("PreferencesPage", () => {
       </LocaleProvider>,
     );
     expect(screen.getByText("Your password is kept by Keycloak. Change it there.")).toBeInTheDocument();
+    expect(screen.getByText("Viewer · signed in with Keycloak")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change password" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
   });
 
@@ -137,10 +139,11 @@ describe("PreferencesPage", () => {
     const PASSWORD_URL = "POST /api/me/password";
 
     async function fill(user: ReturnType<typeof userEvent.setup>, current: string, next: string, confirm = next) {
+      await user.click(screen.getByRole("button", { name: "Change password" }));
       await user.type(screen.getByLabelText("Current password"), current);
       await user.type(screen.getByLabelText("New password"), next);
       await user.type(screen.getByLabelText("Confirm password"), confirm);
-      await user.click(screen.getByRole("button", { name: "Change password" }));
+      await user.click(screen.getByRole("button", { name: "Save the new password" }));
     }
 
     it("changes it with the current one and says the other sessions ended", async () => {
@@ -177,7 +180,9 @@ describe("PreferencesPage", () => {
     });
 
     it("asks for at least 12 characters", async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       await open();
+      await user.click(screen.getByRole("button", { name: "Change password" }));
       const field = screen.getByLabelText("New password");
       expect(field).toHaveAttribute("minLength", "12");
       expect(field).toHaveAccessibleDescription(/At least 12 characters/);

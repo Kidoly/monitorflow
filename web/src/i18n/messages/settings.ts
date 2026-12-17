@@ -12,7 +12,6 @@ export const en = {
   "preferences.sidebar": "Sidebar",
   "preferences.saving": "Saving…",
   "preferences.saveFailed": "Your preferences could not be saved. They apply in this browser until the next change is saved.",
-  "preferences.account": "Signed in as {name} ({roles})",
   "preferences.password": "Password",
   "preferences.password.current": "Current password",
   "preferences.password.new": "New password",
@@ -230,6 +229,9 @@ export const en = {
   "page.unitHours": "hours",
   "page.unitMinutes": "minutes",
   "page.unitDays": "days",
+  "preferences.accountLabel": "Your account",
+  "preferences.via": "{roles} · signed in with {name}",
+  "preferences.password.submit": "Save the new password",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -243,7 +245,6 @@ export const fr: Translation<typeof en> = {
   "preferences.sidebar": "Barre latérale",
   "preferences.saving": "Enregistrement…",
   "preferences.saveFailed": "Vos préférences n’ont pas pu être enregistrées. Elles s’appliquent dans ce navigateur jusqu’au prochain enregistrement réussi.",
-  "preferences.account": "Connecté en tant que {name} ({roles})",
   "preferences.password": "Mot de passe",
   "preferences.password.current": "Mot de passe actuel",
   "preferences.password.new": "Nouveau mot de passe",
@@ -468,4 +469,7 @@ export const fr: Translation<typeof en> = {
   "page.unitHours": "heures",
   "page.unitMinutes": "minutes",
   "page.unitDays": "jours",
+  "preferences.accountLabel": "Votre compte",
+  "preferences.via": "{roles} · connecté avec {name}",
+  "preferences.password.submit": "Enregistrer le nouveau mot de passe",
 };

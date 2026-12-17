@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 
 import { t } from "@/i18n";
 import {
@@ -20,12 +19,15 @@ import { usePolledData } from "@/lib/usePolledData";
 import { Switch } from "@/components/ui/Switch";
 
 import { AdminLayout } from "./AdminLayout";
-import admin from "./AdminPages.module.css";
-import { Button, fieldClass } from "./ui/Button";
+import s from "./settings/Access.module.css";
+import { Button, ButtonLink, fieldClass } from "./ui/Button";
+import { cx } from "./ui/cx";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import { Banner, EmptyState, ErrorState, LoadingBlock, PageHeader } from "./ui/PageState";
+import { RowMenu } from "./ui/RowMenu";
 import { SecretField } from "./ui/SecretField";
-import { formatDay } from "./ui/time";
+import { SegmentedControl } from "./ui/SegmentedControl";
+import { formatAgo, formatDay } from "./ui/time";
 
 const MAX_NAME = 80;
 
@@ -39,6 +41,9 @@ export const areaWord = (area: ApiKeyArea) => t(`apiKeys.area.${area}`);
 const AREAS: ApiKeyArea[] = ["servers", "alerts", "updates", "remediation", "dashboards", "administration"];
 
 const EXPIRIES: ApiKeyExpiry[] = ["1y", "90d", "30d", "never"];
+
+/** Up to this many reaches, the form picks one on a segmented control; a select beyond. */
+const FEW_REACHES = 4;
 
 /** Where a key reaches, in plain words; customers only for `multiCustomer` (ADR-0104). */
 export function reachWords(key: ApiKey, multiCustomer: boolean): string {
@@ -61,6 +66,9 @@ export function ApiKeysPage() {
   return <AdminLayout>{() => <ApiKeys />}</AdminLayout>;
 }
 
+/** A key expiring within this many days says so in the warning colour. */
+const SOON_DAYS = 30;
+
 function ApiKeys() {
   const fetcher = useCallback((signal: AbortSignal) => api.apiKeys(signal), []);
   const { data, error, refresh } = usePolledData(fetcher, {
@@ -73,6 +81,7 @@ function ApiKeys() {
     name: string;
     secret: string;
   } | null>(null);
+  const [turningOff, setTurningOff] = useState<string | null>(null);
   const now = new Date();
   const multiCustomer = useMultiCustomer();
 
@@ -89,75 +98,13 @@ function ApiKeys() {
     return () => controller.abort();
   }, []);
 
-  const header = (
-    <PageHeader
-      title={t("apiKeys.title")}
-      meta={
-        <>
-          {t("apiKeys.meta")} · <Link href={API_DOCS_PATH}>{t("apiKeys.docsLink")}</Link>
-        </>
-      }
-    />
-  );
-  if (!data) {
+  if (creating) {
     return (
-      <div className={admin.page}>
-        {header}
-        {error ? <ErrorState what={t("apiKeys.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
-      </div>
-    );
-  }
-
-  return (
-    <div className={admin.page}>
-      {header}
-      {created && (
-        <>
-          <Banner tone="warn">
-            {t("apiKeys.copyNow", { name: created.name })}
-          </Banner>
-          <SecretField label={t("apiKeys.keyLabel")} value={created.secret} copyName={t("apiKeys.copyKey")} />
-        </>
-      )}
-      {data.keys.length === 0 ? (
-        <EmptyState title={t("apiKeys.emptyTitle")} />
-      ) : (
-        <section className={admin.section} aria-label={t("apiKeys.title")}>
-          <ul className={admin.linkList}>
-            {data.keys.map((key) => (
-              <li key={key.id}>
-                <b>{key.name}</b> <span className={admin.mono}>mfk_{key.prefix}…</span>{" "}
-                <span className={admin.dim}>
-                  {accessWords(key)} · {reachWords(key, multiCustomer)}.{" "}
-                  {t("apiKeys.madeBy", { name: key.created_by_username })}{" "}
-                  {key.expires_at
-                    ? t("apiKeys.expires", { day: formatDay(new Date(key.expires_at), now) })
-                    : t("apiKeys.neverExpires")}{" "}
-                  {key.last_used_at
-                    ? t("apiKeys.lastUsed", { day: formatDay(new Date(key.last_used_at), now) })
-                    : t("apiKeys.notUsed")}
-                </span>{" "}
-                <InlineConfirm
-                  layout="row"
-                  trigger={t("apiKeys.turnOff")}
-                  triggerVariant="default"
-                  triggerName={t("apiKeys.turnOffName", { name: key.name })}
-                  title={t("apiKeys.turnOffTitle", { name: key.name })}
-                  consequence={t("apiKeys.turnOffConsequence")}
-                  confirmLabel={t("apiKeys.turnOff")}
-                  pendingLabel={t("apiKeys.turningOff")}
-                  describeError={describeError}
-                  onConfirm={async () => {
-                    await api.revokeApiKey(key.id);
-                    refresh();
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {creating ? (
+      <div className={s.page}>
+        <button type="button" className={s.back} onClick={() => setCreating(false)}>
+          <span aria-hidden="true">← </span>
+          {t("apiKeys.title")}
+        </button>
         <NewKey
           customers={customers}
           sites={sites}
@@ -168,12 +115,109 @@ function ApiKeys() {
             refresh();
           }}
         />
+      </div>
+    );
+  }
+
+  const newKey = (
+    <Button variant="k" onClick={() => setCreating(true)}>
+      {t("apiKeys.newKeyButton")}
+    </Button>
+  );
+  const header = (
+    <PageHeader
+      title={t("apiKeys.title")}
+      sub={<p className={s.lead}>{t("apiKeys.meta")}</p>}
+      actions={
+        <>
+          <ButtonLink href={API_DOCS_PATH} variant="default">
+            {t("apiKeys.docsButton")}
+          </ButtonLink>
+          {data && newKey}
+        </>
+      }
+    />
+  );
+  if (!data) {
+    return (
+      <div className={s.page}>
+        {header}
+        {error ? <ErrorState what={t("apiKeys.what")} error={describeError(error)} onRetry={refresh} /> : <LoadingBlock />}
+      </div>
+    );
+  }
+
+  return (
+    <div className={s.page}>
+      {header}
+      {created && (
+        <>
+          <Banner tone="warn">
+            {t("apiKeys.copyNow", { name: created.name })}
+          </Banner>
+          <SecretField label={t("apiKeys.keyLabel")} value={created.secret} copyName={t("apiKeys.copyKey")} />
+        </>
+      )}
+      {data.keys.length === 0 ? (
+        <EmptyState title={t("apiKeys.emptyTitle")} actions={newKey} />
       ) : (
-        <div>
-          <Button variant="k" onClick={() => setCreating(true)}>
-            {t("apiKeys.newKey")}
-          </Button>
-        </div>
+        <ul className={s.list} aria-label={t("apiKeys.title")}>
+          {data.keys.map((key) => {
+            const expires = key.expires_at ? new Date(key.expires_at) : null;
+            const soon = expires !== null && expires.getTime() - now.getTime() < SOON_DAYS * 86_400_000;
+            return (
+              <li key={key.id}>
+                <div className={s.row}>
+                  <div className={s.rowMain}>
+                    <div className={s.rowName}>
+                      <strong>{key.name}</strong>
+                      <span className={s.key}>mfk_{key.prefix}…</span>
+                      <span className={cx(s.pill, s.pillSmall)}>
+                        {accessWord(key.role)} · {reachWords(key, multiCustomer)}
+                      </span>
+                    </div>
+                    <div className={s.rowSub}>
+                      {key.areas && <>{t("apiKeys.onlyAreas", { areas: key.areas.map(areaWord).join(", ") })} · </>}
+                      {key.last_used_at
+                        ? t("apiKeys.usedAgo", { ago: formatAgo(new Date(key.last_used_at), now) })
+                        : t("apiKeys.unused")}{" "}
+                      · {t("apiKeys.byName", { name: key.created_by_username })} ·{" "}
+                      {expires ? (
+                        <span className={cx(soon && s.warnText)} title={formatDay(expires, now)}>
+                          {t("apiKeys.expiresAgo", { ago: formatAgo(expires, now) })}
+                        </span>
+                      ) : (
+                        t("apiKeys.noExpiry")
+                      )}
+                    </div>
+                  </div>
+                  <RowMenu
+                    label={t("apiKeys.actionsFor", { name: key.name })}
+                    size="default"
+                    items={[{ label: t("apiKeys.turnOff"), danger: true, onSelect: () => setTurningOff(key.id) }]}
+                  />
+                </div>
+                {turningOff === key.id && (
+                  <div className={s.rowDetail}>
+                    <InlineConfirm
+                      trigger={t("apiKeys.turnOff")}
+                      title={t("apiKeys.turnOffTitle", { name: key.name })}
+                      consequence={t("apiKeys.turnOffConsequence")}
+                      confirmLabel={t("apiKeys.turnOff")}
+                      pendingLabel={t("apiKeys.turningOff")}
+                      describeError={describeError}
+                      onClose={() => setTurningOff(null)}
+                      onConfirm={async () => {
+                        await api.revokeApiKey(key.id);
+                        refresh();
+                      }}
+                    />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );
@@ -196,11 +240,11 @@ export function reachOptions(
       if (administersCustomer(me, c.id)) options.push({ value: `c:${c.id}`, label: c.name });
     }
   }
-  for (const s of sites) {
-    if (administersSite(me, s.customer_id, s.id)) {
+  for (const site of sites) {
+    if (administersSite(me, site.customer_id, site.id)) {
       options.push({
-        value: `s:${s.id}`,
-        label: multiCustomer ? `${s.customer_name} › ${s.name}` : s.name,
+        value: `s:${site.id}`,
+        label: multiCustomer ? `${site.customer_name} › ${site.name}` : site.name,
       });
     }
   }
@@ -253,10 +297,14 @@ function NewKey({
     }
   }
 
+  const titleId = useId();
   return (
-    <form className={`${admin.panel} ${admin.stack}`} onSubmit={(e) => void submit(e)} aria-label={t("apiKeys.newKey")}>
-      <label className={admin.field}>
-        {t("apiKeys.purpose")}
+    <form className={s.form} onSubmit={(e) => void submit(e)} aria-labelledby={titleId}>
+      <h2 id={titleId} className={s.formTitle}>
+        {t("apiKeys.newKey")}
+      </h2>
+      <label className={s.field}>
+        {t("apiKeys.nameField")}
         <input
           className={fieldClass}
           required
@@ -266,61 +314,78 @@ function NewKey({
           onChange={(e) => setName(e.target.value)}
         />
       </label>
-      <label className={admin.field}>
-        {t("apiKeys.access")}
-        <select className={fieldClass} value={role} onChange={(e) => setRole(e.target.value as Role)}>
-          {ROLES.map((r) => (
-            <option key={r} value={r}>
-              {accessWord(r)}
-            </option>
-          ))}
-        </select>
-        <span className={admin.fieldNote}>{t("apiKeys.accessNote")}</span>
-      </label>
-      {reaches.length > 1 && (
-        <label className={admin.field}>
-          {t("apiKeys.reaches")}
-          <select className={fieldClass} value={reach} onChange={(e) => setReach(e.target.value)}>
-            {reaches.map((r) => (
-              <option key={r.value} value={r.value}>
-                {r.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <fieldset className={admin.fieldset}>
-        <legend className={admin.legend}>{t("apiKeys.areas")}</legend>
-        <Switch checked={limited} onChange={setLimited} label={t("apiKeys.someAreas")} />
-        {limited &&
-          AREAS.map((area) => (
-            <label key={area}>
-              <input
-                type="checkbox"
-                checked={areas.includes(area)}
-                onChange={(e) => setAreas(e.target.checked ? [...areas, area] : areas.filter((a) => a !== area))}
-              />{" "}
-              {areaWord(area)}
-            </label>
-          ))}
-        <span className={admin.fieldNote}>
-          {multiCustomer
-            ? t("apiKeys.listNoteCustomers")
-            : t("apiKeys.listNote")}
-        </span>
+      <fieldset className={s.field}>
+        <legend>{t("apiKeys.access")}</legend>
+        <SegmentedControl
+          label={t("apiKeys.access")}
+          options={ROLES.map((r) => ({ value: r, label: accessWord(r) }))}
+          value={role}
+          onChange={setRole}
+        />
       </fieldset>
-      <label className={admin.field}>
-        {t("apiKeys.expiresField")}
-        <select className={fieldClass} value={expires} onChange={(e) => setExpires(e.target.value as ApiKeyExpiry)}>
-          {EXPIRIES.map((x) => (
-            <option key={x} value={x}>
-              {t(`apiKeys.expiry.${x}`)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {failure && <Banner tone="bad">{failure}</Banner>}
-      <div className={admin.formFoot}>
+      {reaches.length > 1 &&
+        (reaches.length <= FEW_REACHES ? (
+          <fieldset className={s.field}>
+            <legend>{t("apiKeys.on")}</legend>
+            <SegmentedControl label={t("apiKeys.on")} options={reaches} value={reach} onChange={setReach} />
+          </fieldset>
+        ) : (
+          <label className={s.field}>
+            {t("apiKeys.on")}
+            <select className={fieldClass} value={reach} onChange={(e) => setReach(e.target.value)}>
+              {reaches.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      <fieldset className={s.field}>
+        <legend>{t("apiKeys.expiresField")}</legend>
+        <SegmentedControl
+          label={t("apiKeys.expiresField")}
+          options={EXPIRIES.map((x) => ({ value: x, label: t(`apiKeys.expiry.${x}`) }))}
+          value={expires}
+          onChange={setExpires}
+        />
+      </fieldset>
+      <p className={s.hint}>{t("apiKeys.accessNote")}</p>
+      <details className={s.advanced} open={limited || undefined}>
+        <summary>
+          <span>
+            <span className={s.arrow} aria-hidden="true">
+              ▸
+            </span>{" "}
+            {t("signIn.advanced")}
+          </span>
+          <span className={s.advancedNote}>{t("apiKeys.areasNote")}</span>
+        </summary>
+        <div className={s.advancedBody}>
+          <fieldset className={s.field}>
+            <legend>{t("apiKeys.areas")}</legend>
+            <Switch checked={limited} onChange={setLimited} label={t("apiKeys.someAreas")} />
+            {limited &&
+              AREAS.map((area) => (
+                <label key={area} className={s.check}>
+                  <input
+                    type="checkbox"
+                    checked={areas.includes(area)}
+                    onChange={(e) => setAreas(e.target.checked ? [...areas, area] : areas.filter((a) => a !== area))}
+                  />
+                  {areaWord(area)}
+                </label>
+              ))}
+            <span className={s.hint}>{multiCustomer ? t("apiKeys.listNoteCustomers") : t("apiKeys.listNote")}</span>
+          </fieldset>
+        </div>
+      </details>
+      {failure && (
+        <p className={s.error} role="alert">
+          {failure}
+        </p>
+      )}
+      <div className={s.actions}>
         <Button type="submit" variant="k" disabled={busy}>
           {busy ? t("apiKeys.making") : t("apiKeys.make")}
         </Button>

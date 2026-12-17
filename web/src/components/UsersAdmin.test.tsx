@@ -50,6 +50,17 @@ function renderAsRoot() {
   );
 }
 
+/** The rows of the users list, once loaded. */
+async function rows(name = "Users") {
+  return within(await screen.findByRole("list", { name })).getAllByRole("listitem");
+}
+
+/** Opens the `⋯` menu of `username`'s row. */
+async function openMenu(user: ReturnType<typeof userEvent.setup>, username: string, label = `Actions for ${username}`) {
+  await user.click(screen.getByRole("button", { name: label }));
+  return screen.getByRole("menu", { name: label });
+}
+
 describe("UsersAdminPage", () => {
   it("invites a user and shows the link to copy", async () => {
     const fetchMock = stubFetch({
@@ -59,11 +70,15 @@ describe("UsersAdminPage", () => {
     });
     const user = userEvent.setup();
     renderAsRoot();
-    const form = await screen.findByRole("form", { name: "Invite a user" });
-    // The invite form is the only way to add someone: no second invite action below the table.
-    expect(screen.getAllByRole("button", { name: /invit/i })).toHaveLength(1);
+    await rows();
+    // One way to add someone: the primary button of the title line, opening the form on its own.
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "+ Invite" }));
+    const form = screen.getByRole("form", { name: "Invite someone" });
+    expect(screen.queryByRole("list", { name: "Users" })).not.toBeInTheDocument();
     await user.type(within(form).getByLabelText("Username"), "bob");
-    await user.selectOptions(within(form).getByLabelText("Role"), "operator");
+    await user.click(within(form).getByRole("radio", { name: "Operator" }));
+    expect(form).toHaveTextContent("Also changes alerts and checks, and runs updates.");
     await user.selectOptions(within(form).getByLabelText("On"), "Site lyon-office");
     await user.click(within(form).getByRole("button", { name: "Create invitation link" }));
 
@@ -71,6 +86,8 @@ describe("UsersAdminPage", () => {
     expect(link).toHaveValue(`${window.location.origin}/welcome/#${"ab".repeat(32)}`);
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
     expect(sentBody(fetchMock, "POST /api/users")).toEqual({ username: "bob", role: "operator", site_id: "s2" });
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(await rows()).toHaveLength(1);
   });
 
   it("lists users with their roles, and acts on them", async () => {
@@ -83,25 +100,60 @@ describe("UsersAdminPage", () => {
     });
     const user = userEvent.setup();
     renderAsRoot();
-    const table = await screen.findByRole("table", { name: "Users" });
-    const [, mine, theirs] = within(table).getAllByRole("row");
-    expect(mine).toHaveTextContent(/alice.*You.*Active.*administrator · everything/);
-    // No way to lock yourself out from your own row.
-    expect(within(mine!).queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
-    expect(within(mine!).queryByRole("button", { name: /Remove/ })).not.toBeInTheDocument();
-    expect(theirs).toHaveTextContent(/bob.*Has not opened the invitation yet.*Invited/);
-    expect(await within(theirs!).findByText("viewer · Acme › lyon-office")).toBeInTheDocument();
+    const [mine, theirs] = await rows();
+    expect(mine).toHaveTextContent(/alice.*You.*Signed in now.*Administrator · everything/);
+    expect(theirs).toHaveTextContent(/bob.*Invited.*Has not opened the invitation yet/);
+    expect(await within(theirs!).findByText("Viewer · Acme › lyon-office")).toBeInTheDocument();
 
-    await user.click(within(theirs!).getByRole("button", { name: "Revoke viewer · Acme › lyon-office from bob" }));
+    // No way to lock yourself out from your own row.
+    const own = await openMenu(user, "alice");
+    expect(within(own).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Add role",
+      "Remove the role administrator · everything",
+    ]);
+    await user.keyboard("{Escape}");
+
+    await user.click(within(await openMenu(user, "bob")).getByRole("menuitem", { name: "Remove the role viewer · Acme › lyon-office" }));
     await vi.waitFor(() =>
       expect(sentBody(fetchMock, "DELETE /api/users/u2/roles")).toEqual({ role: "viewer", site_id: "s2" }),
     );
-    await user.click(within(theirs!).getByRole("button", { name: "Disable" }));
+    await user.click(within(await openMenu(user, "bob")).getByRole("menuitem", { name: "Disable" }));
     await vi.waitFor(() => expect(sentBody(fetchMock, "PUT /api/users/u2/disabled")).toEqual({ disabled: true }));
-    await user.click(within(theirs!).getByRole("button", { name: "New invitation link" }));
+    await user.click(within(await openMenu(user, "bob")).getByRole("menuitem", { name: "New invitation link" }));
     expect(await screen.findByLabelText("Invitation link for bob")).toHaveValue(
       `${window.location.origin}/welcome/#${"cd".repeat(32)}`,
     );
+  });
+
+  it("adds a role in a form of its own", async () => {
+    const fetchMock = stubFetch({
+      ...NAMES,
+      "GET /api/users": { status: 200, body: { users: [account({}), bob] } },
+      "POST /api/users/u2/roles": { status: 200, body: bob },
+    });
+    const user = userEvent.setup();
+    renderAsRoot();
+    await rows();
+    await user.click(within(await openMenu(user, "bob")).getByRole("menuitem", { name: "Add role" }));
+    const form = screen.getByRole("form", { name: "Add a role to bob" });
+    await user.click(within(form).getByRole("radio", { name: "Approver" }));
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    await vi.waitFor(() => expect(sentBody(fetchMock, "POST /api/users/u2/roles")).toEqual({ role: "approver" }));
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it("removes a user once confirmed", async () => {
+    const fetchMock = stubFetch({
+      ...NAMES,
+      "GET /api/users": { status: 200, body: { users: [account({}), bob] } },
+      "DELETE /api/users/u2": { status: 204 },
+    });
+    const user = userEvent.setup();
+    renderAsRoot();
+    await rows();
+    await user.click(within(await openMenu(user, "bob")).getByRole("menuitem", { name: "Remove" }));
+    await user.click(within(screen.getByRole("form", { name: "Remove bob?" })).getByRole("button", { name: "Remove user" }));
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/api/users/u2") && init?.method === "DELETE")).toBe(true));
   });
 
   it("shows a provider's account with its groups giving the roles (ADR-0145)", async () => {
@@ -112,15 +164,12 @@ describe("UsersAdminPage", () => {
       provider: { id: "p1", name: "Keycloak", kind: "oidc" },
     });
     stubFetch({ ...NAMES, "GET /api/users": { status: 200, body: { users: [account({}), carol] } } });
+    const user = userEvent.setup();
     renderAsRoot();
-    const table = await screen.findByRole("table", { name: "Users" });
-    const [, , theirs] = within(table).getAllByRole("row");
-    expect(theirs).toHaveTextContent(/carol.*Signs in with Keycloak.*Active.*operator · everything/);
-    expect(within(theirs!).queryByRole("button", { name: /Revoke/ })).not.toBeInTheDocument();
-    expect(within(theirs!).queryByRole("button", { name: "Add role" })).not.toBeInTheDocument();
-    expect(within(theirs!).queryByRole("button", { name: /password|invitation/i })).not.toBeInTheDocument();
-    expect(within(theirs!).getByRole("button", { name: "Disable" })).toBeInTheDocument();
-    expect(screen.getByText("Roles follow this account's groups in Keycloak, under Settings › Sign-in.")).toBeInTheDocument();
+    const [, theirs] = await rows();
+    expect(theirs).toHaveTextContent(/carol.*Roles managed by the groups of Keycloak.*Operator · everything/);
+    const menu = await openMenu(user, "carol");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Disable", "Remove"]);
   });
 
   it("explains why a change was refused", async () => {
@@ -134,8 +183,8 @@ describe("UsersAdminPage", () => {
     });
     const user = userEvent.setup();
     renderAsRoot();
-    const table = await screen.findByRole("table", { name: "Users" });
-    await user.click(within(table).getByRole("button", { name: "Revoke administrator · everything from carol" }));
+    await rows();
+    await user.click(within(await openMenu(user, "carol")).getByRole("menuitem", { name: "Remove the role administrator · everything" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/^This would leave no active administrator/);
   });
 
@@ -150,10 +199,10 @@ describe("UsersAdminPage", () => {
         <UsersAdminPage />
       </As>,
     );
-    const table = screen.getByRole("table", { name: "Users" });
-    const [, row] = within(table).getAllByRole("row");
-    expect(row).toHaveTextContent(/alice.*Active/);
-    expect(await within(row!).findByText(/administrator · Acme Hosting\s+·\s+viewer · Acme › lyon-office/)).toBeInTheDocument();
+    const [row] = await rows();
+    expect(row).toHaveTextContent(/alice.*You.*Signed in now/);
+    expect(await within(row!).findByText("Administrator · Acme Hosting")).toBeInTheDocument();
+    expect(within(row!).getByText("Viewer · Acme › lyon-office")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByText(/Only an administrator of everything invites users/)).toBeInTheDocument();
   });
@@ -177,17 +226,20 @@ describe("UsersAdminPage", () => {
         body: { users: [account({}), account({ id: "u3", username: "carol", roles: [{ role: "operator", customer_id: "c1", site_id: null }] }), bob] },
       },
     });
+    const user = userEvent.setup();
     render(
       <As user={single(root)}>
         <UsersAdminPage />
       </As>,
     );
     expect(await screen.findByText("A role applies to everything or to one site")).toBeInTheDocument();
-    const on = within(screen.getByRole("form", { name: "Invite a user" })).getByLabelText("On");
-    expect(within(on).getAllByRole("option").map((o) => o.textContent)).toEqual(["Everything", "Site lyon-office"]);
-    expect(await screen.findByText(/operator · all sites/)).toBeInTheDocument();
-    expect(screen.getByText(/viewer · lyon-office/)).toBeInTheDocument();
+    expect(await screen.findByText("Operator · all sites")).toBeInTheDocument();
+    expect(screen.getByText("Viewer · lyon-office")).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/customer|Acme/i);
+    // A few sites: the scope is a segmented control.
+    await user.click(screen.getByRole("button", { name: "+ Invite" }));
+    const on = within(screen.getByRole("form", { name: "Invite someone" })).getByRole("radiogroup", { name: "On" });
+    expect(within(on).getAllByRole("radio").map((o) => o.textContent)).toEqual(["Everything", "lyon-office"]);
   });
 
   it("describes grants before the names arrive", () => {
@@ -200,12 +252,16 @@ describe("UsersAdminPage", () => {
   it("speaks French", async () => {
     setActiveLocale("fr");
     stubFetch({ ...NAMES, "GET /api/users": { status: 200, body: { users: [account({}), bob] } } });
+    const user = userEvent.setup();
     renderAsRoot();
-    const table = await screen.findByRole("table", { name: "Utilisateurs" });
-    const [, mine, theirs] = within(table).getAllByRole("row");
-    expect(mine).toHaveTextContent(/alice.*Vous.*Actif.*administrateur · tout/);
-    expect(within(theirs!).getByRole("button", { name: "Désactiver" })).toBeInTheDocument();
-    expect(screen.getByRole("form", { name: "Inviter un utilisateur" })).toBeInTheDocument();
+    const [mine] = await rows("Utilisateurs");
+    expect(mine).toHaveTextContent(/alice.*Vous.*Administrateur · tout/);
+    expect(screen.getByRole("heading", { level: 1, name: "Utilisateurs" })).toBeInTheDocument();
+    const menu = await openMenu(user, "bob", "Actions pour bob");
+    expect(within(menu).getByRole("menuitem", { name: "Désactiver" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "+ Inviter" }));
+    expect(screen.getByRole("form", { name: "Inviter quelqu’un" })).toBeInTheDocument();
     expect(describeGrant({ role: "operator", customer_id: "c9", site_id: null }, names, false)).toBe("opérateur · tous les sites");
   });
 });

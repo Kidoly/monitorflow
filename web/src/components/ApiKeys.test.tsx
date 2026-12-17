@@ -100,11 +100,12 @@ describe("ApiKeysPage", () => {
         <ApiKeysPage />
       </As>,
     );
-    expect(await screen.findByText(/Lecture et modification · Alertes et contrôles · Tout\. Créée par alice\./)).toBeInTheDocument();
-    expect(screen.getByText(/N’expire jamais\. Pas encore utilisée\./)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Nouvelle clé d’API" }));
-    expect(screen.getByLabelText(/^À quoi sert-elle/)).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Dans 90 jours" })).toBeInTheDocument();
+    expect(await screen.findByText("Lecture et modification · Tout")).toBeInTheDocument();
+    expect(screen.getByText(/Seulement Alertes et contrôles · Pas encore utilisée · créée par alice · n’expire jamais/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "+ Nouvelle clé" }));
+    expect(screen.getByRole("form", { name: "Nouvelle clé d’API" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Nom")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Dans 90 jours" })).toBeInTheDocument();
   });
 
   it("makes a key limited to some areas and shows its secret once", async () => {
@@ -130,13 +131,15 @@ describe("ApiKeysPage", () => {
     // The subtitle says what keys are for; the empty state does not repeat it.
     expect(screen.getByText(/^For scripts and other tools/)).toBeInTheDocument();
     expect(screen.queryByText(/use MonitorFlow as you would/)).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "New API key" }));
-    await userEvent.type(screen.getByLabelText("What is it for?"), "Ticketing");
-    await userEvent.selectOptions(screen.getByLabelText(/^Access/), "operator");
+    // The empty state names its action too.
+    expect(screen.getAllByRole("button", { name: "+ New key" })).toHaveLength(2);
+    await userEvent.click(screen.getAllByRole("button", { name: "+ New key" })[0]!);
+    await userEvent.type(screen.getByLabelText("Name"), "Ticketing");
+    await userEvent.click(screen.getByRole("radio", { name: "Read and change" }));
     await userEvent.click(screen.getByLabelText("Only some areas"));
     // One customer (ADR-0104): no customer in the reaches or the words.
     expect(screen.getByText("Any key may list servers and sites within its reach.")).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "paris" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "paris" })).toBeInTheDocument();
     await userEvent.click(screen.getByLabelText("Servers"));
     await userEvent.click(screen.getByRole("button", { name: "Make the key" }));
 
@@ -150,7 +153,8 @@ describe("ApiKeysPage", () => {
       areas: ["alerts"],
     });
     expect(await screen.findByText("mfk_abcd1234…")).toBeInTheDocument();
-    expect(screen.getByText(/Read and change · Alerts and checks · Everything\. Made by alice\./)).toBeInTheDocument();
+    expect(screen.getByText("Read and change · Everything")).toBeInTheDocument();
+    expect(screen.getByText(/Only Alerts and checks · Not used yet · made by alice · never expires/)).toBeInTheDocument();
     expect(screen.queryByText(/acme|customer/)).not.toBeInTheDocument();
   });
 
@@ -165,7 +169,7 @@ describe("ApiKeysPage", () => {
         <ApiKeysPage />
       </As>,
     );
-    await userEvent.click(await screen.findByRole("button", { name: "New API key" }));
+    await userEvent.click((await screen.findAllByRole("button", { name: "+ New key" }))[0]!);
     expect(await screen.findByRole("option", { name: "globex" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "acme › paris" })).toBeInTheDocument();
     await userEvent.click(screen.getByLabelText("Only some areas"));
@@ -187,7 +191,8 @@ describe("ApiKeysPage", () => {
         <ApiKeysPage />
       </As>,
     );
-    await userEvent.click(await screen.findByRole("button", { name: "Turn off Ticketing" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for the key Ticketing" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Turn off" }));
     await userEvent.click(screen.getByRole("button", { name: "Turn off" }));
     expect(fetchMock.mock.calls.some((c) => String(c[0]) === "/api/api-keys/k1" && c[1]?.method === "DELETE")).toBe(
       true,
