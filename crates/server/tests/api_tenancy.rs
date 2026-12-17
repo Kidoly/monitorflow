@@ -2863,7 +2863,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
         }
         // Devices and probes (ADR-0148): another customer's site and
         // servers are not found.
-        ("GET", "/api/sites/{id}/probes") => {
+        ("GET", "/api/sites/{id}/probes") | ("GET", "/api/sites/{id}/networks") => {
             let uri = path.replace("{id}", &b.site.to_string());
             assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
         }
@@ -2966,6 +2966,10 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
         }
         ("POST", "/api/network-scans") => {
             let body = json!({ "site_id": b.site, "name": "x", "targets": ["192.0.2.1"] });
+            assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
+        }
+        ("POST", "/api/network-scans/preview") => {
+            let body = json!({ "site_id": b.site, "targets": ["192.0.2.1"] });
             assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
         }
         ("GET", "/api/network-scans/{id}")

@@ -945,6 +945,41 @@ export interface NetworkScanSnmp {
   priv_protocol: string | null;
 }
 
+/** A private IPv4 network of a site's servers and devices (ADR-0154). */
+export interface SiteNetwork {
+  /** A block one scan covers, like `192.0.2.0/24`. */
+  network: string;
+  servers: number;
+  devices: number;
+  /** Up to three of their names, servers first. */
+  names: string[];
+  /** A /24 taken around addresses reported without their prefix. */
+  assumed: boolean;
+}
+
+/** Body of `POST /api/network-scans/preview`. */
+export interface NetworkScanPreviewRequest {
+  site_id: string;
+  targets: string[];
+  ports?: number[];
+  /** Whether the scan has SNMP credentials of its own. */
+  snmp?: boolean;
+}
+
+/** What a scan would do, and about how long a run takes (ADR-0154). */
+export interface NetworkScanPreview {
+  addresses: number;
+  max_addresses: number;
+  ports: number[];
+  snmp_sets: number;
+  tries_per_address: number;
+  tries: number;
+  rate: number;
+  /** `null` when `problem` says why the scan would be refused. */
+  seconds: number | null;
+  problem: string | null;
+}
+
 /** One run of a network scan. */
 export interface NetworkScanRun {
   id: string;
@@ -6200,6 +6235,10 @@ export const api = {
   networkScan: (id: string, signal?: AbortSignal) =>
     request<NetworkScan>(`/api/network-scans/${encodeURIComponent(id)}`, { signal }),
 
+  /** What a scan of these addresses would do, nothing saved. */
+  previewNetworkScan: (body: NetworkScanPreviewRequest, signal?: AbortSignal) =>
+    request<NetworkScanPreview>("/api/network-scans/preview", { method: "POST", body, signal }),
+
   createNetworkScan: (body: NetworkScanRequest) =>
     request<NetworkScan>("/api/network-scans", { method: "POST", body }),
 
@@ -6225,6 +6264,10 @@ export const api = {
 
   restoreScanAddress: (id: string, address: string) =>
     request<void>(`/api/network-scans/${encodeURIComponent(id)}/restore`, { method: "POST", body: { address } }),
+
+  /** The private networks of a site's servers and devices, to suggest what a scan covers. */
+  siteNetworks: (siteId: string, signal?: AbortSignal) =>
+    request<{ networks: SiteNetwork[] }>(`/api/sites/${encodeURIComponent(siteId)}/networks`, { signal }),
 
   siteProbes: (siteId: string, signal?: AbortSignal) =>
     request<{ probes: Probe[] }>(`/api/sites/${encodeURIComponent(siteId)}/probes`, { signal }),

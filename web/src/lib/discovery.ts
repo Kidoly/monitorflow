@@ -5,6 +5,38 @@ import type { NetworkScan, NetworkScanHost, NetworkScanRun, ScanEvery } from "./
 /** The ports a scan tries when not told, as the server says (ADR-0154). */
 export const DEFAULT_PORTS = [22, 23, 80, 135, 139, 443, 445, 3389, 5985, 8080, 8443];
 
+/** Most ports one scan tries, as the server says. */
+export const MAX_PORTS = 32;
+
+/** Lists of ports to start from; the API takes any list. */
+export const PORT_PRESETS = {
+  common: DEFAULT_PORTS,
+  linux: [22, 25, 80, 111, 443, 2049, 3306, 5432, 6379, 8080, 8443],
+  windows: [53, 88, 135, 139, 389, 443, 445, 1433, 3389, 5985, 5986],
+  network: [22, 23, 80, 443, 515, 631, 830, 8080, 8443, 9100],
+} as const satisfies Record<string, readonly number[]>;
+
+export type PortPreset = keyof typeof PORT_PRESETS;
+
+/** The preset `ports` are, or `null` when they are none. */
+export function presetOf(ports: readonly number[]): PortPreset | null {
+  const key = ports.join(",");
+  return (Object.keys(PORT_PRESETS) as PortPreset[]).find((p) => PORT_PRESETS[p].join(",") === key) ?? null;
+}
+
+/** What usually listens on a TCP port: protocol names, the same in every language. */
+const SERVICES: Record<number, string> = {
+  21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 80: "HTTP", 88: "Kerberos", 110: "POP3",
+  111: "RPC", 135: "RPC", 139: "NetBIOS", 143: "IMAP", 389: "LDAP", 443: "HTTPS", 445: "SMB", 465: "SMTPS",
+  515: "LPD", 587: "SMTP", 631: "IPP", 636: "LDAPS", 830: "NETCONF", 993: "IMAPS", 995: "POP3S",
+  1433: "SQL Server", 1521: "Oracle", 2049: "NFS", 3306: "MySQL", 3389: "RDP", 5432: "PostgreSQL",
+  5900: "VNC", 5985: "WinRM", 5986: "WinRM", 6379: "Redis", 8006: "Proxmox", 8080: "HTTP", 8443: "HTTPS",
+  9100: "JetDirect", 9200: "Elasticsearch", 27017: "MongoDB",
+};
+
+/** "SSH" for 22; `null` for a port without a usual service. */
+export const serviceName = (port: number): string | null => SERVICES[port] ?? null;
+
 /** The entries of a list typed in a text area: commas, spaces and lines separate them. */
 export function splitTargets(text: string): string[] {
   return text

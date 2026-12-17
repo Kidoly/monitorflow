@@ -23865,6 +23865,208 @@
         }
       }
     },
+    "/api/v1/network-scans/preview": {
+      "post": {
+        "tags": [
+          "network-scans"
+        ],
+        "summary": "Preview a network scan",
+        "description": "What a scan of these addresses would do, without saving anything: how many addresses they stand for (counted past the limit too, overlaps once), the tries on each (one ping, one connection per port and, on an address that does not answer SNMP, one request per set of credentials: the scan's own, then each distinct set of the site's devices, at most 4), and about how long one run takes at 50 tries a second, chunk after chunk of 16 addresses. When `POST /api/v1/network-scans` would refuse the addresses or ports, `problem` says why in its words and `seconds` is null; the answer is still 200.\n\n**Who**: any role on the site. **Area**: `servers`. Not audited: it changes nothing.",
+        "operationId": "preview_scan",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NetworkScanPreviewRequest"
+              },
+              "examples": {
+                "office": {
+                  "summary": "An office network with the default ports",
+                  "value": {
+                    "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                    "targets": [
+                      "192.0.2.0/24"
+                    ]
+                  }
+                },
+                "too_large": {
+                  "summary": "A block larger than one scan covers",
+                  "value": {
+                    "ports": [
+                      22,
+                      3389
+                    ],
+                    "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                    "targets": [
+                      "10.0.0.0/8"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the scan would do",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkScanPreview"
+                },
+                "examples": {
+                  "office": {
+                    "summary": "A /24, with one set of SNMP credentials on the site",
+                    "value": {
+                      "addresses": 254,
+                      "max_addresses": 1024,
+                      "ports": [
+                        22,
+                        23,
+                        80,
+                        135,
+                        139,
+                        443,
+                        445,
+                        3389,
+                        5985,
+                        8080,
+                        8443
+                      ],
+                      "problem": null,
+                      "rate": 50,
+                      "seconds": 83,
+                      "snmp_sets": 1,
+                      "tries": 3302,
+                      "tries_per_address": 13
+                    }
+                  },
+                  "too_large": {
+                    "summary": "Past the limit",
+                    "value": {
+                      "addresses": 16777214,
+                      "max_addresses": 1024,
+                      "ports": [
+                        22,
+                        3389
+                      ],
+                      "problem": "a scan tries at most 1024 addresses, a /22",
+                      "rate": 50,
+                      "seconds": null,
+                      "snmp_sets": 1,
+                      "tries": 67108856,
+                      "tries_per_address": 4
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A body that does not read: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such site, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/network-scans/{id}": {
       "get": {
         "tags": [
@@ -52131,6 +52333,132 @@
         }
       }
     },
+    "/api/v1/sites/{id}/networks": {
+      "get": {
+        "tags": [
+          "network-scans"
+        ],
+        "summary": "List the networks of a site",
+        "description": "The private IPv4 networks the site's servers and devices are on, to choose what a scan covers: the blocks of the addresses agents report for their interfaces in their inventory, and a /24 around each device's address. Blocks larger than a /22 come as the /22 around the addresses, as a scan covers at most 1,024 addresses. Container and virtual bridge interfaces (`docker0`, `br-...`, `veth...`), /31 and /32 links, IPv6 and public addresses are left out. A Windows agent reports its addresses without their prefix: its network is then a /24, with `assumed` true unless another address of it came with its prefix. The networks with the most servers and devices come first, at most 20.\n\n**Who**: any role on the site. **Area**: `servers`.",
+        "operationId": "site_networks",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The networks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteNetworkList"
+                },
+                "example": {
+                  "networks": [
+                    {
+                      "assumed": false,
+                      "devices": 2,
+                      "names": [
+                        "db-01",
+                        "web-01",
+                        "web-02"
+                      ],
+                      "network": "10.1.10.0/24",
+                      "servers": 6
+                    },
+                    {
+                      "assumed": true,
+                      "devices": 1,
+                      "names": [
+                        "printer-2f"
+                      ],
+                      "network": "10.1.20.0/24",
+                      "servers": 0
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such site, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sites/{id}/offline-alerts": {
       "put": {
         "tags": [
@@ -70399,6 +70727,118 @@
           }
         }
       },
+      "NetworkScanPreview": {
+        "type": "object",
+        "description": "What a scan of these addresses would do, and about how long it takes.",
+        "required": [
+          "addresses",
+          "max_addresses",
+          "ports",
+          "snmp_sets",
+          "tries_per_address",
+          "tries",
+          "rate"
+        ],
+        "properties": {
+          "addresses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Addresses `targets` stand for, overlaps counted once, past\n`max_addresses` too; at most 2^53 - 1, and 0 when an entry does not\nread.",
+            "minimum": 0
+          },
+          "max_addresses": {
+            "type": "integer",
+            "description": "Most addresses one scan tries: 1,024.",
+            "minimum": 0
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "The ports it would try; empty when `ports` is refused."
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why creating the scan would be refused, in the words of\n`POST /api/network-scans`; `null` when it would be taken."
+          },
+          "rate": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Most tries a second.",
+            "minimum": 0
+          },
+          "seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "About how long one run takes, in seconds; `null` when `problem`\nsays why the scan would be refused.",
+            "minimum": 0
+          },
+          "snmp_sets": {
+            "type": "integer",
+            "description": "Sets of SNMP credentials it would try: its own, then each distinct\nset of the site's devices, at most 4.",
+            "minimum": 0
+          },
+          "tries": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`addresses` times `tries_per_address`: the most it sends.",
+            "minimum": 0
+          },
+          "tries_per_address": {
+            "type": "integer",
+            "description": "Tries on an address: one ping, one connection per port and, when\nit does not answer SNMP, one request per set.",
+            "minimum": 0
+          }
+        }
+      },
+      "NetworkScanPreviewRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/network-scans/preview`: what a scan would cover.",
+        "required": [
+          "site_id",
+          "targets"
+        ],
+        "properties": {
+          "ports": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "As for a scan; absent: the default ports."
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The site whose addresses it would scan."
+          },
+          "snmp": {
+            "type": "boolean",
+            "description": "Whether the scan has SNMP credentials of its own, tried before\nthose of the site's devices."
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As for a scan: addresses, blocks and ranges."
+          }
+        },
+        "additionalProperties": false
+      },
       "NetworkScanProposal": {
         "type": "object",
         "description": "What a scan proposes for one address.",
@@ -79032,6 +79472,61 @@
               "$ref": "#/components/schemas/SiteView"
             },
             "description": "By name."
+          }
+        }
+      },
+      "SiteNetwork": {
+        "type": "object",
+        "description": "A network of the site.",
+        "required": [
+          "network",
+          "servers",
+          "devices",
+          "names",
+          "assumed"
+        ],
+        "properties": {
+          "assumed": {
+            "type": "boolean",
+            "description": "Whether the block is a /24 taken around the addresses, as no\nprefix was reported for any of them (Windows agents, devices)."
+          },
+          "devices": {
+            "type": "integer",
+            "description": "Devices with an address in it.",
+            "minimum": 0
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to three of their names, servers first, each kind by name."
+          },
+          "network": {
+            "type": "string",
+            "description": "An IPv4 block one scan covers, like `192.0.2.0/24`.",
+            "example": "192.0.2.0/24"
+          },
+          "servers": {
+            "type": "integer",
+            "description": "Servers with an agent that have an interface on it.",
+            "minimum": 0
+          }
+        }
+      },
+      "SiteNetworkList": {
+        "type": "object",
+        "description": "Body of `GET /api/sites/{id}/networks`.",
+        "required": [
+          "networks"
+        ],
+        "properties": {
+          "networks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SiteNetwork"
+            },
+            "description": "Those with the most servers and devices first, at most 20."
           }
         }
       },

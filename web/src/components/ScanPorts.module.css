@@ -1,0 +1,71 @@
+/* The ports of a network scan: tags in a box that reads as one field, then a field to add more. */
+
+.box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h);
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  cursor: text;
+}
+
+/* The field inside draws the ring of the whole box, as the app's focus does. */
+.box:has(.input:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-label);
+  background: var(--hl);
+  font-size: 13px;
+  font-weight: 400;
+  cursor: default;
+}
+
+.number {
+  font-family: var(--mono);
+  font-weight: 500;
+}
+
+.service {
+  color: var(--muted);
+}
+
+.remove {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-label);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.remove:hover,
+.remove:focus-visible {
+  background: var(--border);
+  color: var(--text);
+}
+
+.input {
+  flex: 1 0 80px;
+  min-width: 80px;
+  min-height: 26px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+}
