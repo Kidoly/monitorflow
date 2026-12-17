@@ -180,7 +180,7 @@ try {
   check(removal.status === 409, "the last local administrator cannot be removed, even by a provider's administrator");
   await page.goto(`${WEB}/settings/users/`);
   await shows(
-    page.getByText("Roles follow this account's groups in Keycloak, under Settings › Sign-in."),
+    page.getByText("Roles managed by the groups of Keycloak"),
     "the Users page says alice's roles follow her Keycloak groups",
   );
   await page.goto(`${WEB}/settings/preferences/`);
