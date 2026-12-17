@@ -37,7 +37,8 @@ fn session() -> Value {
 
 fn settings() -> Value {
     json!({"min_role": "administrator", "record": true, "idle_timeout_minutes": 15,
-           "retention_days": 90, "desktop_clipboard": true, "desktop_files": false})
+           "retention_days": 90, "desktop_clipboard": true, "desktop_files": false,
+           "files_max_bytes": 1_073_741_824})
 }
 
 #[utoipa::path(post, path = "/api/v1/servers/{id}/remote-sessions", tag = "servers",
@@ -214,8 +215,9 @@ fn socket() {}
     description = "Who may open remote terminals and desktops, whether they are recorded, when an \
 idle session closes, how long recordings are kept, and whether desktops share the clipboard \
 (`desktop_clipboard`, on by default) and copy files (`desktop_files`, off by default) with the browser, both \
-ways. Each host must also allow terminals and desktops \
-itself, each apart, which no setting here can change.\n\n\
+ways, and the largest file one transfer of the Files tab moves (`files_max_bytes`, 1 GiB by default). \
+Each host must also allow terminals, desktops and files itself, each apart, which no setting here can \
+change.\n\n\
 **Who**: global administrators. **Area**: `administration`.",
     responses(
         (status = 200, description = "The settings", body = remote_sessions::RemoteAccessSettings,
@@ -229,7 +231,8 @@ fn get_settings() {}
     description = "Replaces the settings. `min_role` is the lowest role, on a server's site, that may open \
 a terminal or a desktop there: `operator`, `approver` or `administrator`; `null` lets nobody. `record` keeps \
 what terminals print and the screen of desktops. `desktop_clipboard` and `desktop_files` take their defaults when \
-left out. New sessions follow the new values; open ones keep theirs.\n\n\
+left out, and `files_max_bytes` (1 MiB to 16 GiB) is 1 GiB when left out; agents get it in each files session's \
+signed command and enforce it too. New sessions follow the new values; open ones keep theirs.\n\n\
 **Who**: global administrators. **Area**: `administration`. Audited as `settings.remote_access`.",
     request_body(content = remote_sessions::RemoteAccessSettings, example = json!(settings())),
     responses(

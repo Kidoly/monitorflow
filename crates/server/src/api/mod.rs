@@ -853,6 +853,7 @@ pub mod openapi_core;
 mod openapi_dashboards;
 mod openapi_dependencies;
 mod openapi_devices;
+mod openapi_files;
 mod openapi_flows;
 mod openapi_imports;
 mod openapi_inventory;
@@ -891,7 +892,8 @@ pub mod remediation;
 pub mod remediation_events;
 pub mod remediation_incidents;
 pub mod remediation_runs;
-pub mod remote_sessions;
+mod remote_files;
+mod remote_sessions;
 pub mod report_schedules;
 pub mod revoke;
 pub mod roles;
@@ -1703,6 +1705,29 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/servers/{id}/remote-sessions",
             get(remote_sessions::list).post(remote_sessions::start),
+        )
+        // Files of a server (ADR-0198).
+        .route(
+            "/api/servers/{id}/files",
+            get(remote_files::list).delete(remote_files::delete),
+        )
+        .route("/api/servers/{id}/files/roots", get(remote_files::roots))
+        .route(
+            "/api/servers/{id}/files/preview",
+            get(remote_files::preview),
+        )
+        .route(
+            "/api/servers/{id}/files/content",
+            // The body streams to the agent a window at a time; the
+            // largest transfer is the session's to enforce.
+            get(remote_files::download)
+                .put(remote_files::upload)
+                .layer(DefaultBodyLimit::disable()),
+        )
+        .route("/api/servers/{id}/files/move", post(remote_files::rename))
+        .route(
+            "/api/servers/{id}/files/folders",
+            post(remote_files::create_folder),
         )
         .route("/api/remote-sessions/{id}", get(remote_sessions::detail))
         .route(

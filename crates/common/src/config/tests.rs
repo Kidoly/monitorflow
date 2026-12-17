@@ -1103,6 +1103,14 @@ fn agent_remote_terminals_are_off_unless_the_file_allows_them() {
         let text = format!("{AGENT_MIN}\n[remote]\nterminal_user = {bad:?}\n");
         assert!(parse::<AgentConfig>(&text).is_err(), "{bad}");
     }
+    // Files have their own consent, off by default and by the file only.
+    assert!(!agent.remote.files);
+    let vars = [("MONITORFLOW_REMOTE_FILES", "true")];
+    let agent: AgentConfig = parse_with_env(AGENT_MIN, path(), &env(&vars)).unwrap();
+    assert!(!agent.remote.files);
+    let text = format!("{AGENT_MIN}\n[remote]\nfiles = true\n");
+    let agent: AgentConfig = parse(&text).unwrap();
+    assert!(agent.remote.files && !agent.remote.terminal);
     let text = format!("{AGENT_MIN}\n[remote]\nscreen = true\n");
     assert!(parse::<AgentConfig>(&text).is_err());
 }

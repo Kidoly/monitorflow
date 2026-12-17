@@ -67,6 +67,11 @@
 #                    server allows open a terminal on this host from its page,
 #                    as the agent's user (remote.terminal, ADR-0190), also on a
 #                    host already installed; 0 takes that back.
+#   MF_REMOTE_FILES=1  agent only: let people of the roles the central
+#                    server allows browse, download, send, rename, move and
+#                    delete files on this host from its page, as the account
+#                    terminals run as (remote.files, ADR-0198), also on a host
+#                    already installed; 0 takes that back.
 #   MF_REMOTE_TERMINAL_USER=name  agent only: the local account remote
 #                    terminals run as (remote.terminal_user), through a root
 #                    helper that checks each signed command; never root unless
@@ -131,6 +136,7 @@ MF_MAJOR_UPGRADES_FROM_WEB=${MF_MAJOR_UPGRADES_FROM_WEB:-}
 MF_SOFTWARE_FROM_WEB=${MF_SOFTWARE_FROM_WEB:-}
 MF_REMOTE_TERMINAL=${MF_REMOTE_TERMINAL:-}
 MF_REMOTE_TERMINAL_USER=${MF_REMOTE_TERMINAL_USER:-}
+MF_REMOTE_FILES=${MF_REMOTE_FILES:-}
 
 # Public keys that sign releases (ADR-0053), filled in from
 # deploy/release-keys.pem by deploy/release-files.sh.
@@ -467,7 +473,7 @@ main() {
         esac
     fi
     for flag in MF_ALLOW_COMMANDS MF_AI_COMMANDS_FROM_WEB MF_AI_ROOT_ACTIONS MF_ALLOW_SCRIPTS \
-        MF_MAJOR_UPGRADES_FROM_WEB MF_SOFTWARE_FROM_WEB MF_REMOTE_TERMINAL; do
+        MF_MAJOR_UPGRADES_FROM_WEB MF_SOFTWARE_FROM_WEB MF_REMOTE_TERMINAL MF_REMOTE_FILES; do
         check_flag "$flag"
     done
     if [ -n "$MF_REMOTE_TERMINAL_USER" ]; then
@@ -578,6 +584,10 @@ main() {
     toml_switch "$MF_REMOTE_TERMINAL" "remote-access terminal" \
         "people allowed on the central server can open a terminal on this host from its page; MF_REMOTE_TERMINAL=0 takes that back" \
         "remote terminals are refused on this host"
+    # ADR-0198.
+    toml_switch "$MF_REMOTE_FILES" "remote-access files" \
+        "people allowed on the central server can browse and transfer files on this host from its page; MF_REMOTE_FILES=0 takes that back" \
+        "file transfers are refused on this host"
     case $MF_REMOTE_TERMINAL_USER in
         '') ;;
         none)

@@ -69,6 +69,10 @@ fn the_rules_are_the_agents_exact_command_lines() {
             monitorflow_agent::root_actions::HELPER_ARGS.join(" ")
         ),
         format!("{agent} remote-shell"),
+        format!(
+            "{agent} {}",
+            monitorflow_agent::remote::files::helper::HELPER[2..].join(" ")
+        ),
     ];
     assert_eq!(allowed(), expected);
     assert_eq!(tools.agent, Path::new("/usr/bin/monitorflow-agent"));
