@@ -1,7 +1,8 @@
 "use client";
 
 // What global administrators are told on every page, above it, each
-// notice leaving out the page it leads to: that page has the rest.
+// notice leaving out the page it leads to: that page has the rest. The
+// Settings page leaves them all out: its own banner and tiles say it.
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -13,7 +14,7 @@ import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { authorityNotice } from "@/lib/certificateAuthority";
 import { licenseNotice } from "@/lib/license";
-import { CERTIFICATE_AUTHORITY_PATH, LICENSE_PATH, SERVER_UPDATE_PATH } from "@/lib/routes";
+import { CERTIFICATE_AUTHORITY_PATH, LICENSE_PATH, SERVER_UPDATE_PATH, SETTINGS_PATH } from "@/lib/routes";
 import { inProgress } from "@/lib/serverUpdate";
 import { usePolledData } from "@/lib/usePolledData";
 
@@ -21,11 +22,12 @@ import styles from "./Shell.module.css";
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** What `fetcher` says every `intervalMs`, except on `page`, where the notice would repeat it. */
+/** What `fetcher` says every `intervalMs`, except on `page` and on Settings, where the notice would repeat it. */
 function useNotice<T>(fetcher: (signal: AbortSignal) => Promise<T>, intervalMs: number, page: string): T | null {
   const pathname = usePathname();
   const view = usePolledData(fetcher, { intervalMs }).data;
-  return view && !pathname.startsWith(page.slice(0, -1)) ? view : null;
+  const repeated = pathname.startsWith(page.slice(0, -1)) || pathname === SETTINGS_PATH || pathname === SETTINGS_PATH.slice(0, -1);
+  return view && !repeated ? view : null;
 }
 
 function Notice({ tone, children }: { tone: Tone; children: ReactNode }) {

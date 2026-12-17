@@ -9,26 +9,34 @@ const global = me({ role: "administrator", customer_id: null, site_id: null });
 const ids = (groups: ReturnType<typeof visibleSettings>) => groups.flatMap((g) => g.entries.map((e) => e.id));
 
 describe("settings catalogue", () => {
-  it("shows global administrators every page, their own preferences first", () => {
+  it("shows global administrators every page, the left column first, their own preferences last", () => {
     const groups = visibleSettings(global);
-    expect(groups.map((g) => t(g.heading))).toEqual(["You", "Fleet", "Alerting", "Access", "AI & extensions", "System"]);
+    expect(groups.map((g) => [t(g.heading), g.column])).toEqual([
+      ["Fleet", 1],
+      ["Alerting", 1],
+      ["AI & extensions", 1],
+      ["Access & security", 2],
+      ["System", 2],
+      ["My account", 2],
+    ]);
     expect(ids(groups)).toHaveLength(18);
-    expect(ids(groups)[0]).toBe("preferences");
+    expect(ids(groups).slice(0, 4)).toEqual(["sites", "add-servers", "relays", "import"]);
+    expect(ids(groups).at(-1)).toBe("preferences");
   });
 
   it("keeps global pages from customer administrators, and gives other roles their preferences only", () => {
     const visible = ids(visibleSettings(customerAdmin));
     expect(visible).toEqual([
-      "preferences",
       "sites",
-      "relays",
       "add-servers",
+      "relays",
       "import",
       "notifications",
       "snmp",
       "integrations",
       "users",
       "api-keys",
+      "preferences",
     ]);
     expect(ids(visibleSettings(viewer))).toEqual(["preferences"]);
   });
@@ -45,11 +53,16 @@ describe("settings catalogue", () => {
   });
 
   it("keeps a whole group when its heading matches", () => {
-    expect(ids(filterSettings(visibleSettings(global), "access", global))).toEqual(["users", "sign-in", "api-keys"]);
+    expect(ids(filterSettings(visibleSettings(global), "access", global))).toEqual([
+      "users",
+      "sign-in",
+      "api-keys",
+      "certificate-authority",
+    ]);
   });
 
   it("words the sites line for one customer or several", () => {
-    const sites = (user: typeof global) => visibleSettings(user)[1]!.entries[0]!.description!(user);
+    const sites = (user: typeof global) => visibleSettings(user)[0]!.entries[0]!.description!(user);
     expect(sites(global)).toMatch(/Customers/);
     expect(sites(single(global))).not.toMatch(/ustomer/);
   });

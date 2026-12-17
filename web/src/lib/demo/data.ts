@@ -32,7 +32,7 @@ import type {
 } from "../api";
 import type { InventoryItem, ServerInventory } from "../inventory";
 
-import { BRANCH, CUSTOMER, DATACENTER, type DemoServer, SERVERS, USERS, demoId, isWindows, serverByName } from "./fleet";
+import { AGENT_VERSION, BRANCH, CUSTOMER, DATACENTER, type DemoServer, SERVERS, USERS, demoId, isWindows, serverByName } from "./fleet";
 import { DAY, HOUR, START, ago, later } from "./time";
 
 const user = (name: string) => USERS.find((u) => u.username === name)!;
@@ -440,8 +440,8 @@ export const CAMPAIGNS: CampaignDetail[] = [
   {
     ...campaignBase,
     id: demoId(14, 3),
-    name: "Agent 0.6.0",
-    agent_version: "0.6.0",
+    name: `Agent ${AGENT_VERSION}`,
+    agent_version: AGENT_VERSION,
     state: "completed",
     spec: { packages: [], security_only: false, allow_reboot: false },
     windows: [],
@@ -494,7 +494,7 @@ export function commandsOf(server: DemoServer): Command[] {
     });
   }
   out.push({
-    id: demoId(15, SERVERS.indexOf(server) + 1), server_id: server.id, kind: "self_update", parameters: { version: "0.6.0" },
+    id: demoId(15, SERVERS.indexOf(server) + 1), server_id: server.id, kind: "self_update", parameters: { version: AGENT_VERSION },
     state: "succeeded", issued_at: ago(9 * DAY), expires_at: ago(9 * DAY - 60), sent_at: ago(9 * DAY), started_at: ago(9 * DAY),
     finished_at: ago(9 * DAY - 2), exit_code: 0, error: null, requested_by: null, campaign_id: CAMPAIGNS[2]!.id,
   });
@@ -614,7 +614,11 @@ const channelBase = {
 
 export const CHANNELS: NotificationChannel[] = [
   { ...channelBase, id: demoId(19, 1), kind: "email", settings: { host: "smtp.example.com", port: 587, username: "monitorflow@example.com", from: "", to: ["ops@example.com"] }, created_at: ago(200 * DAY), last_sent_at: ago(36) },
-  { ...channelBase, id: demoId(19, 2), kind: "webhook", settings: { origin: "https://hooks.example.com" }, created_at: ago(150 * DAY), last_sent_at: ago(36) },
+  // Its address stopped working: the Settings page asks for someone.
+  {
+    ...channelBase, id: demoId(19, 2), kind: "webhook", settings: { origin: "https://hooks.example.com" }, created_at: ago(150 * DAY),
+    last_sent_at: ago(3 * DAY), last_error: "hooks.example.com answered 410 Gone.", last_error_at: ago(36),
+  },
   {
     ...channelBase, id: demoId(19, 3), kind: "email", site_id: BRANCH.id, site_name: BRANCH.name, customer_id: null,
     settings: { host: "smtp.example.com", port: 587, username: "monitorflow@example.com", from: "", to: ["branch-it@example.com"] },
