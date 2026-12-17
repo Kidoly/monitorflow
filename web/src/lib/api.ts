@@ -957,6 +957,29 @@ export interface SiteNetwork {
   assumed: boolean;
 }
 
+/** Body of `POST /api/network-scans/preview`. */
+export interface NetworkScanPreviewRequest {
+  site_id: string;
+  targets: string[];
+  ports?: number[];
+  /** Whether the scan has SNMP credentials of its own. */
+  snmp?: boolean;
+}
+
+/** What a scan would do, and about how long a run takes (ADR-0154). */
+export interface NetworkScanPreview {
+  addresses: number;
+  max_addresses: number;
+  ports: number[];
+  snmp_sets: number;
+  tries_per_address: number;
+  tries: number;
+  rate: number;
+  /** `null` when `problem` says why the scan would be refused. */
+  seconds: number | null;
+  problem: string | null;
+}
+
 /** One run of a network scan. */
 export interface NetworkScanRun {
   id: string;
@@ -6211,6 +6234,10 @@ export const api = {
 
   networkScan: (id: string, signal?: AbortSignal) =>
     request<NetworkScan>(`/api/network-scans/${encodeURIComponent(id)}`, { signal }),
+
+  /** What a scan of these addresses would do, nothing saved. */
+  previewNetworkScan: (body: NetworkScanPreviewRequest, signal?: AbortSignal) =>
+    request<NetworkScanPreview>("/api/network-scans/preview", { method: "POST", body, signal }),
 
   createNetworkScan: (body: NetworkScanRequest) =>
     request<NetworkScan>("/api/network-scans", { method: "POST", body }),

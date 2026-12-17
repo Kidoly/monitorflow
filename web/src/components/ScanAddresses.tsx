@@ -13,9 +13,10 @@ import {
   widestAround,
   within,
 } from "@/lib/addresses";
-import { type SiteNetwork, api } from "@/lib/api";
+import { type NetworkScanPreview, type NetworkScanPreviewRequest, type SiteNetwork, api } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/PageState";
+import { formatDuration } from "@/components/ui/time";
 
 import styles from "./NetworkScanForm.module.css";
 
@@ -69,6 +70,37 @@ export function useScanRoom(siteId: string, enabled: boolean): number | null {
     return () => controller.abort();
   }, [enabled]);
   return enabled && counts ? MAX_SCANS - (counts.get(siteId) ?? 0) : null;
+}
+
+/**
+ * What the server says a scan of `request` would do, asked once typing
+ * pauses; `null` while unknown, or when `request` is.
+ */
+export function useScanPreview(request: NetworkScanPreviewRequest | null): NetworkScanPreview | null {
+  const key = request && JSON.stringify(request);
+  const [preview, setPreview] = useState<{ key: string; value: NetworkScanPreview } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      api
+        .previewNetworkScan(JSON.parse(key) as NetworkScanPreviewRequest, controller.signal)
+        .then((value) => setPreview({ key, value }))
+        .catch(() => {});
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [key]);
+  return preview && preview.key === key ? preview.value : null;
+}
+
+/** "about 2 min", "under a minute": how long a run takes, rounded up to the minute. */
+export function durationWords(seconds: number): string {
+  return seconds < 60
+    ? t("discovery.summary.underMinute")
+    : t("discovery.summary.about", { duration: formatDuration(Math.ceil(seconds / 60) * 60) });
 }
 
 /** The private networks of the site `siteId`'s servers and devices, read once per site; none while unknown. */

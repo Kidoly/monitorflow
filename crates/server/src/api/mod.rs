@@ -73,6 +73,7 @@
 //! | GET | `/api/sites/{id}/probes` | read | [`devices::ProbeList`]: the central server and the site's relays, and the default |
 //! | GET | `/api/sites/{id}/networks` | read | [`network_scans::NetworkList`]: the private IPv4 networks of the site's agents and devices, for a scan (ADR-0154) |
 //! | GET, POST | `/api/network-scans` | read, modify | [`network_scans::ScanList`] (`?site_id=`); body [`network_scans::ScanRequest`], 201 [`network_scans::ScanView`], queued at once; audited (ADR-0154) |
+//! | POST | `/api/network-scans/preview` | read | body [`network_scans::PreviewRequest`]; [`network_scans::Preview`]: addresses, tries and about how long a run takes, nothing saved |
 //! | GET, PUT, DELETE | `/api/network-scans/{id}` | read, modify | [`network_scans::ScanView`]; body [`network_scans::ScanUpdate`]; 204; audited |
 //! | POST | `/api/network-scans/{id}/run` | modify | 202 [`network_scans::RunView`]; 409 when one waits or runs; audited |
 //! | GET | `/api/network-scans/{id}/runs` | read | [`network_scans::RunList`]: the latest 10 |
@@ -1536,6 +1537,7 @@ pub fn router(state: ApiState) -> Router {
                 .put(network_scans::update)
                 .delete(network_scans::delete),
         )
+        .route("/api/network-scans/preview", post(network_scans::preview))
         .route("/api/network-scans/{id}/run", post(network_scans::run))
         .route(
             "/api/network-scans/{id}/runs",

@@ -2968,6 +2968,10 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let body = json!({ "site_id": b.site, "name": "x", "targets": ["192.0.2.1"] });
             assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
         }
+        ("POST", "/api/network-scans/preview") => {
+            let body = json!({ "site_id": b.site, "targets": ["192.0.2.1"] });
+            assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
+        }
         ("GET", "/api/network-scans/{id}")
         | ("PUT", "/api/network-scans/{id}")
         | ("DELETE", "/api/network-scans/{id}")
