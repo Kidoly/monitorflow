@@ -39,6 +39,10 @@ pub struct WaveCounts {
     pub succeeded: i64,
     pub failed: i64,
     pub cancelled: i64,
+    /// Of `failed`, those whose command expired before it started.
+    pub expired: i64,
+    /// Set aside, never reached, waiting for another window (ADR-0200).
+    pub set_aside: i64,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -74,14 +78,22 @@ pub struct TargetRow {
     /// `limited` or `failed`.
     pub vm_snapshot_state: Option<String>,
     pub upgraded_at: Option<Timestamp>,
+    /// `waiting` or `given_up` once set aside, never reached (ADR-0200).
+    pub aside_state: Option<String>,
 }
 
 impl TargetRow {
     /// `pending`, the command's state, or `skipped`; `failed` when the
     /// sources could not be restored after the update. A major upgrade
     /// whose command succeeded (the upgrade started) is `upgrading` until
-    /// it is found done, or `failed` with why (ADR-0182).
+    /// it is found done, or `failed` with why (ADR-0182). A server set
+    /// aside, never reached, is `set_aside` until a command reaches it
+    /// (ADR-0200).
     pub fn status(&self) -> &'static str {
+        let waiting = self.aside_state.as_deref() == Some("waiting");
+        if waiting && matches!(self.command_state, None | Some(CommandState::Queued)) {
+            return "set_aside";
+        }
         let restore_failed = self
             .restore_state
             .is_some_and(|s| s.is_final() && s != CommandState::Succeeded);
@@ -188,13 +200,31 @@ const COUNTS: &str = "SELECT t.campaign_id, t.wave, count(*) AS total,
                       OR (c.state = 'succeeded' AND r.failed)
                       OR (c.kind = 'major_upgrade' AND c.state = 'succeeded'
                           AND t.error IS NOT NULL AND t.upgraded_at IS NULL)) AS failed,
-     count(*) FILTER (WHERE c.state = 'cancelled') AS cancelled";
+     count(*) FILTER (WHERE c.state = 'cancelled') AS cancelled,
+     count(*) FILTER (WHERE c.state = 'expired') AS expired,
+     count(*) FILTER (WHERE t.aside_state = 'waiting') AS set_aside";
 
 const COUNTS_JOINS: &str = "LEFT JOIN commands c ON c.id = t.command_id
      CROSS JOIN LATERAL (
          SELECT COALESCE(bool_or(state IN ('failed', 'expired', 'cancelled')), false) AS failed
          FROM commands WHERE id = t.restore_command_id
      ) r";
+
+/// When the first batch of each of `campaigns`' current run was queued;
+/// campaigns that queued none are left out.
+pub async fn first_batches(
+    pool: &PgPool,
+    campaigns: &[Uuid],
+) -> Result<Vec<(Uuid, Timestamp)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT campaign_id, min(started_at) FROM campaign_waves
+         WHERE campaign_id = ANY($1) AND started_at IS NOT NULL
+         GROUP BY campaign_id",
+    )
+    .bind(campaigns)
+    .fetch_all(pool)
+    .await
+}
 
 pub async fn waves(pool: &PgPool, campaign: Uuid) -> Result<Vec<WaveRow>, sqlx::Error> {
     sqlx::query_as(
@@ -232,7 +262,7 @@ const TARGETS: &str = "SELECT t.wave, t.server_id, s.peer_id, s.hostname, s.site
      (SELECT m.report -> 'progress' ->> 'phase' FROM server_major_upgrades m
       WHERE m.server_id = t.server_id
         AND m.report -> 'progress' ->> 'command_id' = t.command_id::text) AS upgrade_phase,
-     t.vm_snapshot_state, t.upgraded_at";
+     t.vm_snapshot_state, t.upgraded_at, t.aside_state";
 
 const TARGETS_JOINS: &str = "JOIN servers s ON s.id = t.server_id
      LEFT JOIN commands c ON c.id = t.command_id
@@ -356,8 +386,20 @@ mod tests {
             upgrade_phase: None,
             vm_snapshot_state: None,
             upgraded_at: None,
+            aside_state: None,
         };
         assert_eq!(row.status(), "pending");
+        // Set aside, never reached: until a command reaches it (ADR-0200).
+        row.aside_state = Some("waiting".into());
+        assert_eq!(row.status(), "set_aside");
+        row.command_state = Some(CommandState::Queued);
+        assert_eq!(row.status(), "set_aside");
+        row.command_state = Some(CommandState::Sent);
+        assert_eq!(row.status(), "sent");
+        row.command_state = None;
+        row.aside_state = Some("given_up".into());
+        assert_eq!(row.status(), "pending");
+        row.aside_state = None;
         row.error = Some("server revoked".into());
         assert_eq!(row.status(), "skipped");
         row.command_state = Some(CommandState::Failed);
@@ -390,6 +432,7 @@ mod tests {
             upgrade_phase: Some("rebooting".into()),
             vm_snapshot_state: None,
             upgraded_at: None,
+            aside_state: None,
         };
         assert_eq!(row.status(), "upgrading");
         row.upgraded_at = Some(Timestamp::now());

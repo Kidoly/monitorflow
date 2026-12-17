@@ -28,6 +28,7 @@ import {
   inGroup,
   isFinal,
   needsAttention,
+  nextWindowText,
   serverStatusWord,
   shortWindow,
   majorConfirmText,
@@ -395,9 +396,10 @@ function AttentionBanner({ campaigns, filtered, onFilter }: { campaigns: Campaig
   );
 }
 
-/** Why a campaign waits for someone: its servers to run again, or its error. */
+/** Why a campaign waits for someone: its servers that did not get the update, those to run again, or its error. */
 function attentionText(campaign: Campaign): string {
   const count = failedServers(campaign);
+  if (count > 0 && campaign.progress.expired === count) return t("campaigns.notReceived", { count });
   if (count > 0) return t("campaigns.toRunAgain", { count });
   return campaign.error ?? campaignStateWord(campaign.state);
 }
@@ -454,8 +456,18 @@ function CampaignCard({
           </span>
           {toRunAgain > 0 ? (
             <span className={own.warnText}>
-              {t(isFinal(c.state) ? "campaigns.toRunAgainShort" : "campaigns.progress.failed", { count: toRunAgain })}
+              {[
+                (c.progress.expired ?? 0) > 0 && t("campaigns.card.notReceived", { count: c.progress.expired ?? 0 }),
+                toRunAgain > (c.progress.expired ?? 0) &&
+                  t(isFinal(c.state) ? "campaigns.toRunAgainShort" : "campaigns.progress.failed", {
+                    count: toRunAgain - (c.progress.expired ?? 0),
+                  }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
+          ) : (c.progress.set_aside ?? 0) > 0 ? (
+            <span className={own.dim}>{t("campaigns.card.setAside", { count: c.progress.set_aside ?? 0 })}</span>
           ) : (
             in_progress > 0 && <span className={own.dim}>{t("campaigns.progress.inProgress", { count: in_progress })}</span>
           )}
@@ -483,12 +495,22 @@ function when(c: Campaign, now: Date, window: string): [string, string] {
     case "paused":
       return [campaignStateWord(c.state), waveText(c)];
     case "scheduled":
-      return [t("campaigns.card.starts"), window];
+      return [t("campaigns.card.starts"), c.next_window ? nextWindowText(c.next_window, now) : window];
     case "draft":
       return [t("campaigns.card.notStarted"), window];
     default:
-      return [t("campaigns.card.lastRun"), c.finished_at ? shortTime(new Date(c.finished_at), now) : t("campaigns.card.never")];
+      return [t("campaigns.card.lastRun"), lastRun(c, now)];
   }
+}
+
+/** "17 Nov 04:00–05:00": from the first batch of the last run to its end, or its end alone. */
+function lastRun(c: Campaign, now: Date): string {
+  if (!c.finished_at) return t("campaigns.card.never");
+  const end = new Date(c.finished_at);
+  if (!c.first_batch_at) return shortTime(end, now);
+  const start = new Date(c.first_batch_at);
+  // shortTime writes the date for any other day than its second argument.
+  return `${shortTime(start, now)}–${shortTime(end, start)}`;
 }
 
 interface Target extends CampaignServer {
