@@ -678,6 +678,12 @@
   padding: 0 16px 16px;
 }
 
+/* A part of a step under a line, like "Run again at each window". */
+.stepPart {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
 /* Fields a running campaign keeps as they are. */
 .lockable {
   margin: 0;
@@ -963,10 +969,6 @@
 .pill:focus-visible {
   outline: 2px solid var(--info);
   outline-offset: 2px;
-}
-
-.short {
-  width: 6em;
 }
 
 .errors {

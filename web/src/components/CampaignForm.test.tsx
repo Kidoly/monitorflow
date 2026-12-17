@@ -7,6 +7,7 @@ import { customerAdmin } from "@/test/admin";
 import { CAMPAIGN_ID, WEB1, WEB2, detail, server } from "@/test/campaigns";
 import { stubFetch } from "@/test/fetch";
 
+import type { CampaignServerStatus } from "@/lib/api";
 import { draftFromCampaign } from "@/lib/campaigns";
 
 import { CampaignForm } from "./CampaignForm";
@@ -52,7 +53,7 @@ describe("CampaignForm", () => {
     await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
     expect(screen.getByRole("status")).toHaveTextContent("1 serveur · 1 Debian");
     expect(screen.getByText(/^1 laissé de côté/)).toHaveTextContent("les mises à jour de paquets n’y sont pas disponibles.");
-    expect(within(form).getByLabelText("Une commande non démarrée expire après")).toHaveTextContent("1 heure");
+    expect(within(form).getByLabelText("Abandonner un serveur qui n’a pas démarré après")).toHaveTextContent("1 heure");
   });
 
   it("leaves out hosts that take no package updates, and says so", async () => {
@@ -115,8 +116,8 @@ describe("CampaignForm", () => {
     const window = screen.getByRole("group", { name: "Window 1" });
     await user.clear(within(window).getByLabelText("Time zone"));
     await user.type(within(window).getByLabelText("Time zone"), "Europe/Paris");
-    await user.clear(screen.getByLabelText("Stop when more than"));
-    await user.type(screen.getByLabelText("Stop when more than"), "1");
+    await user.clear(screen.getByLabelText("Stop a batch when more than"));
+    await user.type(screen.getByLabelText("Stop a batch when more than"), "1");
     await user.click(screen.getByRole("button", { name: "Save as draft" }));
 
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
@@ -182,7 +183,7 @@ describe("CampaignForm", () => {
     const form = await screen.findByRole("form", { name: "New campaign" });
     await user.type(within(form).getByLabelText("Name"), "Nightly");
     await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
-    await user.click(within(form).getByRole("switch", { name: "Run again at each window" }));
+    await user.click(within(form).getByRole("switch", { name: /^Run again at each window/ }));
     await user.click(screen.getByRole("button", { name: "Save as draft" }));
     expect(screen.getByText("A campaign that runs again at each window needs a weekly, monthly or yearly window.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add window" }));
@@ -229,7 +230,7 @@ describe("CampaignForm", () => {
     await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
     await user.click(await screen.findByRole("radio", { name: /^MonitorFlow agent/ }));
     expect(screen.getByLabelText("Agent version")).toHaveValue("0.3.0");
-    expect(screen.queryByRole("checkbox", { name: "Allow reboot" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /^Allow reboot/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save as draft" }));
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(call?.[1]?.body as string)).toMatchObject({
@@ -345,11 +346,14 @@ describe("CampaignForm", () => {
     render(<CampaignForm me={customerAdmin} initial={draftFromCampaign(source)} source={source} edit />);
     const form = await screen.findByRole("form", { name: "Edit October updates" });
     expect(screen.getByText(/A run is under way/)).toBeInTheDocument();
-    expect(within(form).getAllByText("Fixed while the campaign runs.")).toHaveLength(2);
+    expect(within(form).getAllByText("Fixed while the campaign runs.")).toHaveLength(3);
     expect(within(form).getByLabelText("Site")).toBeDisabled();
     // A run under way is only saved: it neither starts nor becomes a draft.
     expect(screen.queryByRole("button", { name: "Save and start" })).not.toBeInTheDocument();
-    expect(within(form).getByLabelText("Allow reboot")).toBeDisabled();
+    expect(within(form).getByRole("switch", { name: /^Allow reboot/ })).toBeDisabled();
+    expect(within(form).getByLabelText("Give up a server that has not started after")).toBeDisabled();
+    // The failure threshold changes during a run.
+    expect(within(form).getByLabelText("Stop a batch when more than")).toBeEnabled();
     await user.clear(within(form).getByLabelText("Name"));
     await user.type(within(form).getByLabelText("Name"), "Renamed");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -376,6 +380,22 @@ describe("CampaignForm", () => {
     render(<CampaignForm me={customerAdmin} initial={draftFromCampaign(source)} source={source} edit />);
     expect(await screen.findByText(/is over\. Saving keeps its last run/)).toBeInTheDocument();
     expect(screen.queryByText("Fixed while the campaign runs.")).not.toBeInTheDocument();
+    // Saving makes it a draft, which can start at once.
+    expect(screen.getByRole("button", { name: "Save and start" })).toBeInTheDocument();
+
+  });
+
+  it("names the servers the last run gave up, under when to give up", async () => {
+    const waves = detail().waves.map((w) => ({
+      ...w,
+      servers: w.servers.map((s) => ({ ...s, status: "expired" as CampaignServerStatus, finished_at: "2026-11-17T04:00:00Z" })),
+    }));
+    const idle = { total: 2, pending: 0, in_progress: 0, succeeded: 0, failed: 2, cancelled: 0 };
+    const source = detail({ state: "completed", finished_at: "2026-11-17T04:00:00Z", progress: idle, waves });
+    stubFetch(inventory);
+    render(<CampaignForm me={customerAdmin} initial={draftFromCampaign(source)} source={source} edit />);
+    expect(await screen.findByText(/That is what happened to web-1, web-2 on 17 Nov/)).toBeInTheDocument();
+    expect(screen.getByText(/With 0, the batch stops at the first failure/)).toBeInTheDocument();
   });
 
   it("searches servers, pages through them, chooses all results and removes one", async () => {
@@ -423,7 +443,7 @@ describe("CampaignForm", () => {
     await user.type(await screen.findByLabelText("Name"), "Patch Tuesday");
     await user.selectOptions(screen.getByLabelText("Site"), "site-1");
     await user.click(screen.getByRole("button", { name: "Add window" }));
-    await user.click(screen.getByRole("button", { name: "Add window" }));
+    await user.click(screen.getByRole("button", { name: "+ Other window" }));
     const first = screen.getByRole("group", { name: "Window 1" });
     const days = within(first).getByRole("group", { name: "Days" });
     expect(within(days).getByRole("button", { name: "Sat" })).toHaveAttribute("aria-pressed", "true");
@@ -440,7 +460,7 @@ describe("CampaignForm", () => {
     await user.click(within(within(second).getByRole("group", { name: "Months" })).getByRole("button", { name: "Feb" }));
     expect(within(second).getByText(/^Second Tuesday of Jan, Mar,/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Add window" }));
+    await user.click(screen.getByRole("button", { name: "+ Other window" }));
     const third = screen.getByRole("group", { name: "Window 3" });
     await user.selectOptions(within(third).getByLabelText("Repeats"), "yearly");
     await user.selectOptions(within(third).getByLabelText("Month"), "12");

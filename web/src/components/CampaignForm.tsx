@@ -52,6 +52,7 @@ import {
   softwareFamilies,
 } from "@/lib/campaigns";
 import { formatDuration, formatOs } from "@/lib/format";
+import { shortTime } from "@/lib/mirrors";
 import { administersCustomer, multiCustomer, multiSite, useMe } from "@/lib/me";
 import { CAMPAIGNS_PATH, SOFTWARE_CATALOG_PATH, campaignHref } from "@/lib/routes";
 import { UUID } from "@/lib/uuid";
@@ -521,27 +522,6 @@ export function CampaignForm({
                   apps={wingetApps}
                 />
               )}
-              <div className={own.row}>
-                {!wholeSystem && (
-                  <Switch
-                    rowClassName={own.inline}
-                    checked={draft.allowReboot}
-                    onChange={(allowReboot) => set({ allowReboot })}
-                    label={t("campaigns.form.reboot")}
-                  />
-                )}
-                <label className={own.fld}>
-                  {t("campaigns.form.ttl")}
-                  <select className={fieldClass} value={draft.ttl} onChange={(e) => set({ ttl: Number(e.target.value) })}>
-                    {[...new Set([...TTLS, draft.ttl])].sort((a, b) => a - b).map((seconds) => (
-                      <option key={seconds} value={seconds}>
-                        {formatDuration(seconds)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <p className={own.note}>{t("campaigns.form.ttlNote")}</p>
             </Locked>
           </Step>
 
@@ -556,48 +536,82 @@ export function CampaignForm({
                 onRemove={() => set({ windows: draft.windows.filter((_, j) => j !== i) })}
               />
             ))}
-            <div className={own.row}>
-              <Button onClick={() => set({ windows: [...draft.windows, newWindow("weekly")] })}>
-                {t("campaigns.form.addWindow")}
+            <div>
+              <Button
+                variant={draft.windows.length === 0 ? "default" : "ghost"}
+                onClick={() => set({ windows: [...draft.windows, newWindow("weekly")] })}
+              >
+                {draft.windows.length === 0 ? t("campaigns.form.addWindow") : t("campaigns.form.otherWindow")}
               </Button>
             </div>
             {!major && (
-              <>
+              <div className={own.stepPart}>
                 <Switch
                   rowClassName={own.inline}
                   checked={draft.recurring}
                   onChange={(recurring) => set({ recurring })}
                   label={t("campaigns.form.recurring")}
+                  note={t("campaigns.form.recurringNote")}
                 />
-                <p className={own.note}>{t("campaigns.form.recurringNote")}</p>
-              </>
+              </div>
             )}
           </Step>
 
           <Step number={4} title={t("campaigns.step.safety")}>
-            <div className={admin.formGrid}>
-              <label className={admin.field}>
-                {t("campaigns.form.stopWhen")}
-                <input
-                  className={fieldClass}
-                  type="number"
-                  min={0}
-                  value={draft.thresholdValue}
-                  onChange={(e) => set({ thresholdValue: e.target.value })}
+            <Locked locked={locked}>
+              {!wholeSystem && (
+                <Switch
+                  rowClassName={own.inline}
+                  checked={draft.allowReboot}
+                  onChange={(allowReboot) => set({ allowReboot })}
+                  label={t("campaigns.form.reboot")}
+                  note={t("campaigns.form.rebootNote")}
                 />
-              </label>
-              <label className={admin.field}>
-                {t("campaigns.form.unit")}
-                <select
-                  className={fieldClass}
-                  value={draft.thresholdUnit}
-                  onChange={(e) => set({ thresholdUnit: e.target.value as CampaignDraft["thresholdUnit"] })}
-                >
-                  <option value="count">{t("campaigns.form.unitCount")}</option>
-                  <option value="percent">{t("campaigns.form.unitPercent")}</option>
-                </select>
-              </label>
+              )}
+            </Locked>
+            <div className={own.subchoice}>
+              <div className={admin.formGrid}>
+                <label className={admin.field}>
+                  {t("campaigns.form.stopWhen")}
+                  <input
+                    className={fieldClass}
+                    type="number"
+                    min={0}
+                    value={draft.thresholdValue}
+                    onChange={(e) => set({ thresholdValue: e.target.value })}
+                  />
+                </label>
+                <label className={admin.field}>
+                  {t("campaigns.form.unit")}
+                  <select
+                    className={fieldClass}
+                    value={draft.thresholdUnit}
+                    onChange={(e) => set({ thresholdUnit: e.target.value as CampaignDraft["thresholdUnit"] })}
+                  >
+                    <option value="count">{t("campaigns.form.unitCount")}</option>
+                    <option value="percent">{t("campaigns.form.unitPercent")}</option>
+                  </select>
+                </label>
+              </div>
+              <p className={own.note}>{t("campaigns.form.thresholdNote")}</p>
             </div>
+            <Locked locked={locked} quiet={!wholeSystem}>
+              <div className={admin.formGrid}>
+                <label className={admin.field}>
+                  {t("campaigns.form.ttl")}
+                  <select className={fieldClass} value={draft.ttl} onChange={(e) => set({ ttl: Number(e.target.value) })}>
+                    {[...new Set([...TTLS, draft.ttl])].sort((a, b) => a - b).map((seconds) => (
+                      <option key={seconds} value={seconds}>
+                        {formatDuration(seconds)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <p className={own.note}>
+                {t("campaigns.form.ttlNote")} {source && expiredText(source)}
+              </p>
+            </Locked>
           </Step>
         </div>
 
@@ -691,11 +705,11 @@ function Step({ number, title, children }: { number: number; title: string; chil
   );
 }
 
-/** Fields fixed while a run is under way (ADR-0173): disabled, with why. */
-function Locked({ locked, children }: { locked: boolean; children: ReactNode }) {
+/** Fields fixed while a run is under way (ADR-0173): disabled, with why unless `quiet` (said already above). */
+function Locked({ locked, quiet = false, children }: { locked: boolean; quiet?: boolean; children: ReactNode }) {
   return (
     <fieldset className={own.lockable} disabled={locked}>
-      {locked && <p className={own.note}>{t("campaigns.form.locked")}</p>}
+      {locked && !quiet && <p className={own.note}>{t("campaigns.form.locked")}</p>}
       {children}
     </fieldset>
   );
@@ -843,6 +857,20 @@ function BatchChoice({
       )}
     </div>
   );
+}
+
+/** "That is what happened to web-03 and proxy-01 on 13 Nov 21:55": the servers of the campaign's last run that it gave up. */
+function expiredText(campaign: CampaignDetail): string | null {
+  const expired = campaign.waves.flatMap((w) => w.servers).filter((s) => s.status === "expired" && s.finished_at);
+  if (expired.length === 0) return null;
+  const names = expired.slice(0, 3).map((s) => s.hostname);
+  const more = expired.length - names.length;
+  const at = expired.map((s) => s.finished_at!).sort().at(-1)!;
+  return t("campaigns.form.ttlHappened", {
+    count: expired.length,
+    servers: [names.join(", "), more > 0 && t("campaigns.picker.more", { count: more })].filter(Boolean).join(" "),
+    date: shortTime(new Date(at), new Date(0)),
+  });
 }
 
 /** "Every security update, reboot allowed": what the request installs, as the campaign page will say it. */
