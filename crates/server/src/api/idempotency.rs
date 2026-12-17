@@ -67,7 +67,10 @@ pub(super) async fn run(state: ApiState, inner: Router, request: Request) -> Res
         .headers()
         .get(CONTENT_TYPE)
         .is_some_and(|v| v.as_bytes().starts_with(b"multipart/"));
-    let (Some(value), Some(secret), true, false) = (value, secret, write, multipart) else {
+    // A file sent to a server streams through (ADR-0198): its body is not
+    // kept, and a retry without `overwrite` answers `exists`.
+    let file = *request.method() == Method::PUT && request.uri().path().ends_with("/files/content");
+    let (Some(value), Some(secret), true, false) = (value, secret, write, multipart || file) else {
         return call(inner, request).await;
     };
     let Some(value) = parse(value) else {
