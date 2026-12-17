@@ -15,19 +15,21 @@ import { administersEverything, useMe } from "@/lib/me";
 import { INTEGRATIONS_PATH } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
 
-import styles from "./AdminPages.module.css";
-import own from "./IntegrationsCatalogue.module.css";
 import { psaStatus } from "./IntegrationsCatalogue";
+import own from "./HaloPsa.module.css";
+import fleet from "./fleetSettings/Fleet.module.css";
+import { Advanced, BackLink, Field, FormActions, FormCard } from "./fleetSettings/ui/Form";
 import { PsaAssets } from "./PsaAssets";
 import { PsaCustomerLinks } from "./PsaCustomerLinks";
 import { PsaSiteLinks } from "./PsaSiteLinks";
 import { PsaTickets } from "./PsaTickets";
-import { Breadcrumb } from "./ui/Breadcrumb";
-import { Button, fieldClass } from "./ui/Button";
+import { Button, ButtonLink, fieldClass } from "./ui/Button";
+import { cx } from "./ui/cx";
 import { InlineConfirm } from "./ui/InlineConfirm";
 import { Banner, NoPermission, PageHeader } from "./ui/PageState";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Label } from "./ui/StatusLabel";
+import { Switch } from "./ui/Switch";
 import { LoadState } from "./LoadState";
 
 /** `/settings/integrations/halopsa/`: global administrators only, like the API (ADR-0164). */
@@ -47,18 +49,19 @@ export function sameAddress(typed: string, saved: string): boolean {
 
 function HaloPsa() {
   const { data, error, refresh } = usePolledData(api.psaConnection);
-  const crumb = <Breadcrumb parents={[{ label: t("integrations.title"), href: INTEGRATIONS_PATH }]} />;
+  const back = <BackLink href={INTEGRATIONS_PATH}>{t("integrations.title")}</BackLink>;
   const status = psaStatus(data?.connection);
   const header = (
     <PageHeader
       title={t("psa.catalogue.halopsa")}
       status={status && <Label tone={status.tone}>{status.text}</Label>}
+      sub={data ? <p className={fleet.description}>{t("psa.intro")}</p> : undefined}
     />
   );
   if (!data) {
     return (
-      <div className={styles.page}>
-        {crumb}
+      <div className={fleet.page}>
+        {back}
         {header}
         {error instanceof ApiError && error.status === 403 ? (
           <NoPermission title={t("psa.needGlobal")} />
@@ -69,10 +72,9 @@ function HaloPsa() {
     );
   }
   return (
-    <div className={styles.page}>
-      {crumb}
+    <div className={fleet.page}>
+      {back}
       {header}
-      <p className={styles.footnote}>{t("psa.intro")}</p>
       <ConnectionForm key={data.connection?.updated_at ?? "new"} saved={data.connection} onSaved={refresh} />
       {data.connection ? (
         <>
@@ -82,7 +84,7 @@ function HaloPsa() {
           <PsaAssets key={`assets-${data.connection.base_url}`} />
         </>
       ) : (
-        <p className={styles.footnote}>
+        <p className={fleet.description}>
           <strong>{t("psa.step.sites")}</strong> {t("psa.sites.saveFirst")}
         </p>
       )}
@@ -92,6 +94,12 @@ function HaloPsa() {
 
 type TestState = PsaConnectionTest | "testing" | null;
 
+/**
+ * The connection (`FormHalo` in the mockup): address, client ID and secret,
+ * then where to find them and the rarer settings folded away. Its button
+ * tests the connection and saves it when HaloPSA lets MonitorFlow in; a
+ * failed test offers to save anyway.
+ */
 function ConnectionForm({ saved, onSaved }: { saved: PsaConnection | null; onSaved: () => void }) {
   const [baseUrl, setBaseUrl] = useState(saved?.base_url ?? "");
   const [tenant, setTenant] = useState(saved?.tenant ?? "");
@@ -118,17 +126,7 @@ function ConnectionForm({ saved, onSaved }: { saved: PsaConnection | null; onSav
     setDone(false);
   }
 
-  async function runTest() {
-    setTest("testing");
-    try {
-      setTest(await api.testPsaConnection(body));
-    } catch (e) {
-      setTest({ ok: false, agent_name: null, error: describeError(e) });
-    }
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function save() {
     setBusy(true);
     setError(null);
     try {
@@ -142,27 +140,32 @@ function ConnectionForm({ saved, onSaved }: { saved: PsaConnection | null; onSav
     }
   }
 
+  async function testThenSave(event: FormEvent) {
+    event.preventDefault();
+    setTest("testing");
+    setError(null);
+    setDone(false);
+    let result: PsaConnectionTest;
+    try {
+      result = await api.testPsaConnection(body);
+    } catch (e) {
+      result = { ok: false, agent_name: null, error: describeError(e) };
+    }
+    setTest(result);
+    if (result.ok) await save();
+  }
+
   let secretNote: ReactNode = t("psa.secretNote");
   if (saved?.secret_error) secretNote = t("psa.secretBroken", { error: saved.secret_error });
   else if (saved && !secretKept) secretNote = t("psa.secretAgain");
+  const failed = test !== null && test !== "testing" && !test.ok;
 
   return (
     <>
-      <form className={styles.panel} onSubmit={submit} aria-label={t("psa.step.connect")}>
-        <h2 className={styles.panelTitle}>{t("psa.step.connect")}</h2>
-        <section aria-label={t("psa.where.title")}>
-          <p className={styles.fieldNote}>{t("psa.where.title")}</p>
-          <ol className={own.where}>
-            <li>{t("psa.where.application")}</li>
-            <li>{t("psa.where.method")}</li>
-            <li>{t("psa.where.permissions")}</li>
-            <li>{t("psa.where.copy")}</li>
-          </ol>
-        </section>
-        <label className={styles.field}>
-          {t("psa.address")}
+      <FormCard title={t("psa.step.connect")} onSubmit={(e) => void testThenSave(e)}>
+        <Field label={t("psa.address")} hint={t("psa.addressNote")}>
           <input
-            className={fieldClass}
+            className={cx(fieldClass, fleet.mono)}
             type="url"
             inputMode="url"
             value={baseUrl}
@@ -174,10 +177,8 @@ function ConnectionForm({ saved, onSaved }: { saved: PsaConnection | null; onSav
             spellCheck={false}
             required
           />
-          <span className={styles.fieldNote}>{t("psa.addressNote")}</span>
-        </label>
-        <label className={styles.field}>
-          {t("psa.clientId")}
+        </Field>
+        <Field label={t("psa.clientId")}>
           <input
             className={fieldClass}
             value={clientId}
@@ -189,9 +190,8 @@ function ConnectionForm({ saved, onSaved }: { saved: PsaConnection | null; onSav
             spellCheck={false}
             required
           />
-        </label>
-        <label className={styles.field}>
-          {t("psa.clientSecret")}
+        </Field>
+        <Field label={t("psa.clientSecret")} hint={secretNote}>
           <input
             className={fieldClass}
             type="password"
@@ -204,54 +204,71 @@ function ConnectionForm({ saved, onSaved }: { saved: PsaConnection | null; onSav
             placeholder={secretKept ? t("psa.secretKept") : undefined}
             required={!secretKept}
           />
-          <span className={styles.fieldNote}>{secretNote}</span>
-        </label>
-        <label className={styles.field}>
-          {t("psa.tenant")}
-          <input
-            className={fieldClass}
-            value={tenant}
-            onChange={(e) => {
-              setTenant(e.target.value);
-              changed();
-            }}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <span className={styles.fieldNote}>{t("psa.tenantNote")}</span>
-        </label>
-        <label>
-          <input
-            type="checkbox"
+        </Field>
+        <Advanced summary={t("psa.where.title")} note={t("psa.where.steps")} open={!saved}>
+          <ol className={own.where}>
+            <li>{t("psa.where.application")}</li>
+            <li>{t("psa.where.method")}</li>
+            <li>{t("psa.where.permissions")}</li>
+            <li>{t("psa.where.copy")}</li>
+          </ol>
+        </Advanced>
+        <Advanced
+          summary={t("psa.advanced")}
+          note={t("psa.advancedNote")}
+          open={Boolean(saved?.tenant) || saved?.enabled === false}
+        >
+          <Field label={t("psa.tenant")} hint={t("psa.tenantNote")}>
+            <input
+              className={fieldClass}
+              value={tenant}
+              onChange={(e) => {
+                setTenant(e.target.value);
+                changed();
+              }}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Field>
+          <Switch
             checked={enabled}
-            onChange={(e) => {
-              setEnabled(e.target.checked);
+            onChange={(on) => {
+              setEnabled(on);
               changed();
             }}
-          />{" "}
-          {t("psa.enabled")}
-          <span className={styles.fieldNote}> {t("psa.enabledNote")}</span>
-        </label>
+            label={t("psa.enabled")}
+            note={t("psa.enabledNote")}
+          />
+        </Advanced>
+        {saved && <SavedState saved={saved} />}
         {error && (
-          <p className={styles.formError} role="alert">
+          <p className={fleet.error} role="alert">
             {error}
           </p>
         )}
-        <div className={styles.formFoot}>
-          <Button disabled={!ready || test === "testing"} onClick={() => void runTest()}>
-            {test === "testing" ? t("psa.testing") : t("psa.test")}
+        <FormActions>
+          <Button type="submit" variant="k" disabled={!ready || busy || test === "testing"}>
+            {test === "testing" ? t("psa.testing") : busy ? t("psa.saving") : t("psa.testAndSave")}
           </Button>
-          <Button type="submit" variant="k" disabled={busy || !ready}>
-            {busy ? t("psa.saving") : t("psa.save")}
-          </Button>
-          <TestLine test={test} />
-          {done && <span className={styles.dim}>{t("psa.saved")}</span>}
-        </div>
-        <span className={styles.fieldNote}>{t("psa.testNote")}</span>
-      </form>
-      {saved && <SavedState saved={saved} />}
+          <ButtonLink variant="ghost" href={INTEGRATIONS_PATH}>
+            {t("psa.cancel")}
+          </ButtonLink>
+          {failed && (
+            <Button disabled={!ready || busy} onClick={() => void save()}>
+              {t("psa.saveAnyway")}
+            </Button>
+          )}
+        </FormActions>
+        <TestLine test={test} />
+        {done && (
+          <p className={fleet.status} role="status">
+            {t("psa.saved")}
+          </p>
+        )}
+        <p className={fleet.settingNote}>{t("psa.testNote")}</p>
+      </FormCard>
       {saved && (
-        <div className={styles.buttons}>
+        <div>
           <InlineConfirm
             trigger={t("psa.remove")}
             title={t("psa.removeTitle")}
@@ -272,13 +289,13 @@ function ConnectionForm({ saved, onSaved }: { saved: PsaConnection | null; onSav
 function TestLine({ test }: { test: TestState }) {
   if (test === null || test === "testing") return null;
   return test.ok ? (
-    <span role="status">
+    <p className={own.line} role="status">
       <Label tone="ok">{t("psa.testOk", { agent: test.agent_name ?? "" })}</Label>
-    </span>
+    </p>
   ) : (
-    <span role="alert">
+    <p className={own.line} role="alert">
       <Label tone="bad">{t("psa.testFailed")}</Label> {test.error}
-    </span>
+    </p>
   );
 }
 
@@ -286,12 +303,12 @@ function TestLine({ test }: { test: TestState }) {
 function SavedState({ saved }: { saved: PsaConnection }) {
   const now = new Date();
   return (
-    <div className={styles.stack}>
-      {saved.last_success_at ? (
-        <span>{rich("psa.state.lastSuccess", { when: <RelativeTime value={saved.last_success_at} now={now} /> })}</span>
-      ) : (
-        <span>{t("psa.state.never")}</span>
-      )}
+    <>
+      <p className={own.line}>
+        {saved.last_success_at
+          ? rich("psa.state.lastSuccess", { when: <RelativeTime value={saved.last_success_at} now={now} /> })
+          : t("psa.state.never")}
+      </p>
       {saved.last_error && saved.last_error_at && (
         <Banner tone="bad">
           {rich("psa.state.lastError", {
@@ -300,6 +317,6 @@ function SavedState({ saved }: { saved: PsaConnection }) {
           })}
         </Banner>
       )}
-    </div>
+    </>
   );
 }

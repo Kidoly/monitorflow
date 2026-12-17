@@ -1,15 +1,13 @@
 "use client";
 
-import Link from "next/link";
-
 import { t } from "@/i18n";
 import { type PsaConnection, api } from "@/lib/api";
 import { administersEverything, isAdministrator, useMe } from "@/lib/me";
 import { HALOPSA_PATH, WEBHOOKS_PATH } from "@/lib/routes";
 import { usePolledData } from "@/lib/usePolledData";
 
-import styles from "./AdminPages.module.css";
-import own from "./IntegrationsCatalogue.module.css";
+import { Card, ListRow, RowList } from "./fleetSettings/ui/Card";
+import fleet from "./fleetSettings/Fleet.module.css";
 import { integrationsStatus } from "./settings/status";
 import { NoPermission, PageHeader } from "./ui/PageState";
 import { Label } from "./ui/StatusLabel";
@@ -45,7 +43,7 @@ interface Card {
   note?: string;
 }
 
-/** `/settings/integrations/`: the catalogue, one card per integration, set-up ones first. */
+/** `/settings/integrations/`: the catalogue, one row per integration, set-up ones first. */
 export function IntegrationsCatalogue() {
   const me = useMe();
   const admin = isAdministrator(me);
@@ -77,52 +75,41 @@ export function IntegrationsCatalogue() {
   const configured = cards.filter((c) => c.status);
   const available = cards.filter((c) => !c.status);
   return (
-    <div className={styles.page}>
-      <PageHeader title={t("integrations.title")} />
-      <p className={styles.footnote}>{t("psa.catalogue.intro")}</p>
+    <div className={fleet.page}>
+      <PageHeader
+        title={t("integrations.title")}
+        sub={<p className={fleet.description}>{t("psa.catalogue.intro")}</p>}
+      />
       {configured.length > 0 && <Group title={t("psa.catalogue.configured")} cards={configured} />}
       {available.length > 0 && <Group title={t("psa.catalogue.available")} cards={available} />}
     </div>
   );
 }
 
+/** A titled card of integrations, one row each: a link with a chevron when the user may set it up. */
 function Group({ title, cards }: { title: string; cards: Card[] }) {
   return (
-    <section aria-label={title}>
-      <h2 className={own.groupTitle}>{title}</h2>
-      <ul className={own.grid}>
+    <Card title={title} caps flush>
+      <RowList>
         {cards.map((card) => (
-          <li key={card.id}>
-            <CardBody card={card} />
-          </li>
+          <ListRow
+            key={card.id}
+            title={card.name}
+            description={card.about}
+            href={card.href}
+            status={
+              card.note ??
+              (card.status ? (
+                <Label tone={card.status.tone} small>
+                  {card.status.text}
+                </Label>
+              ) : (
+                t("psa.catalogue.setUp")
+              ))
+            }
+          />
         ))}
-      </ul>
-    </section>
-  );
-}
-
-function CardBody({ card }: { card: Card }) {
-  const inner = (
-    <>
-      <span className={own.cardHead}>
-        <span className={own.cardTitle}>{card.name}</span>
-        {card.status && (
-          <Label tone={card.status.tone} small>
-            {card.status.text}
-          </Label>
-        )}
-      </span>
-      <span className={own.cardText}>{card.about}</span>
-      <span className={own.cardAction}>
-        {card.note ?? (card.status ? t("psa.catalogue.open") : t("psa.catalogue.setUp"))}
-      </span>
-    </>
-  );
-  return card.href ? (
-    <Link className={own.card} href={card.href}>
-      {inner}
-    </Link>
-  ) : (
-    <div className={own.card}>{inner}</div>
+      </RowList>
+    </Card>
   );
 }

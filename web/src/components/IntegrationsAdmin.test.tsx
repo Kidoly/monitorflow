@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setActiveLocale } from "@/i18n/locale";
 import type { IntegrationEndpoint } from "@/lib/api";
 import { EVENT_GROUPS } from "@/lib/integrations";
-import { As, customerAdmin, me, viewer } from "@/test/admin";
+import { As, customerAdmin, me, single, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 
 import { sentBody } from "./sentBodies";
@@ -83,8 +83,10 @@ describe("in French", () => {
     expect(screen.getByText("Rien d’envoyé pour l’instant")).toBeInTheDocument();
     expect(screen.getByText(/2 en attente/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Ajouter une intégration" }));
-    expect(screen.getByRole("group", { name: "Serveurs" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Ne répond plus")).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "Webhook personnalisé" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Serveurs" })).toHaveAttribute("aria-pressed", "true");
+    const servers = screen.getByRole("group", { name: "Serveurs" });
+    expect(within(servers).getByRole("button", { name: "Ne répond plus" })).toBeInTheDocument();
   });
 });
 
@@ -114,24 +116,33 @@ describe("IntegrationsPage", () => {
       },
     });
     const user = userEvent.setup();
-    page();
+    // One customer, as a single company sees it (ADR-0104).
+    page(single(globalAdmin));
     expect(await screen.findByText("No integrations yet")).toBeInTheDocument();
     // The intro says what integrations are for: no subtitle or empty state saying it again.
     expect(screen.queryByText(/Signed events for your other tools/)).not.toBeInTheDocument();
     expect(screen.getAllByText(/your own automation/)).toHaveLength(1);
     expect(screen.getByText(/to ignore repeats; the/)).toHaveTextContent(/the receiver guide shows how\. To tell people/);
     await user.click(screen.getByRole("button", { name: "Add integration" }));
+    // A form of its own, the list behind Back.
+    expect(screen.queryByText("No integrations yet")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Custom webhooks/ })).toBeInTheDocument();
     // One customer: no customer choice, and every event by default.
     expect(
       screen.queryByLabelText("Send events about"),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "All events" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Incidents" })).toHaveAttribute("aria-pressed", "true");
     await user.type(screen.getByLabelText("Name"), "Ticketing");
     await user.type(
       screen.getByLabelText(/^URL/),
       "https://psa.example/hooks/monitorflow",
     );
-    await user.click(screen.getByRole("switch", { name: "Acknowledged" }));
+    // One event at a time is in the Advanced fold.
+    await user.click(screen.getByText("Advanced"));
+    await user.click(screen.getByRole("button", { name: "Acknowledged" }));
+    const incidents = screen.getByRole("button", { name: /^Incidents/ });
+    expect(incidents).toHaveAttribute("aria-pressed", "mixed");
+    expect(incidents).toHaveTextContent("3/4");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByDisplayValue("mfwh_abc")).toBeInTheDocument();
@@ -365,14 +376,61 @@ describe("IntegrationsPage", () => {
     expect(within(table).getByText("All sites")).toBeInTheDocument();
     expect(within(table).getByText("paris")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add integration" }));
-    const picker = screen.getByLabelText(/^Send events about/);
+    const picker = screen.getByRole("radiogroup", { name: "Send events about" });
     expect(
       within(picker)
-        .getAllByRole("option")
+        .getAllByRole("radio")
         .map((o) => o.textContent),
     ).toEqual(["All sites", "paris"]);
     expect(screen.getByText("Events of all your sites.")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/customer|acme/i);
+  });
+
+  it("turns a whole group of events off and on with its pill", async () => {
+    const fetchMock = stubFetch({
+      [`GET ${ENDPOINTS}`]: [list([]), list([endpoint()])],
+      "GET /api/customers": oneCustomer,
+      "GET /api/sites": noSites,
+      [`POST ${ENDPOINTS}`]: { status: 201, body: { endpoint: endpoint(), secret: "mfwh_abc" } },
+    });
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("button", { name: "Add integration" }));
+    for (const group of ["Incidents", "Servers", "Updates of one server", "Campaigns", "Approvals"]) {
+      await user.click(screen.getByRole("button", { name: group }));
+    }
+    await user.type(screen.getByLabelText("Name"), "Ticketing");
+    await user.type(screen.getByLabelText(/^URL/), "https://psa.example/hooks");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose at least one event.");
+    await user.click(screen.getByRole("button", { name: "Servers" }));
+    expect(screen.getByRole("button", { name: "Servers" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByDisplayValue("mfwh_abc")).toBeInTheDocument();
+    expect(sentBody(fetchMock, `POST ${ENDPOINTS}`).events).toEqual([
+      "server.added",
+      "server.removed",
+      "server.offline",
+      "server.online",
+    ]);
+  });
+
+  it("goes back to the list without saving", async () => {
+    stubFetch({
+      [`GET ${ENDPOINTS}`]: list([endpoint()]),
+      "GET /api/customers": oneCustomer,
+      "GET /api/sites": noSites,
+    });
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("form", { name: "Edit Ticketing" })).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("table", { name: "Integrations" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add integration" }));
+    await user.click(screen.getByRole("button", { name: /Custom webhooks/ }));
+    expect(screen.getByRole("table", { name: "Integrations" })).toBeInTheDocument();
   });
 
   it("offers private addresses to a global administrator", async () => {
