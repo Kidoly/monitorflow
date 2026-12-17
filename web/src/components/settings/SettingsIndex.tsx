@@ -1,16 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { type PlainKey, rich, t } from "@/i18n";
 import type { Me } from "@/lib/api";
 import { useMe } from "@/lib/me";
-import { Button, ButtonLink } from "@/components/ui/Button";
+import { AttentionBanner, AttentionNote } from "@/components/ui/AttentionBanner";
+import { Button } from "@/components/ui/Button";
+import { Card, ListRow, RowList } from "@/components/ui/Card";
 import { cx } from "@/components/ui/cx";
 import { missingText } from "@/components/ui/Missing";
 import { Page } from "@/components/ui/Page";
 import { EmptyState, NoPermission, PageHeader } from "@/components/ui/PageState";
+import { SearchField } from "@/components/ui/SearchField";
+import { SummaryTiles } from "@/components/ui/SummaryTiles";
 
 import { type SettingsEntry, type SettingsId, filterSettings, visibleSettings } from "./catalogue";
 import styles from "./Settings.module.css";
@@ -35,7 +39,6 @@ export function SettingsIndex() {
   const me = useMe();
   const { statuses, loaded, refresh } = useSettingsStatuses();
   const [query, setQuery] = useState("");
-  const searchId = useId();
   const search = useRef<HTMLInputElement>(null);
 
   // Coming back here after a change shows where it stands now.
@@ -73,17 +76,12 @@ export function SettingsIndex() {
       <div className={styles.head}>
         <PageHeader title={t("shell.nav.settings")} />
         <div className={styles.search} role="search">
-          <label htmlFor={searchId} className="visually-hidden">
-            {t("shell.settings.search")}
-          </label>
-          <SearchIcon />
-          <input
+          <SearchField
             ref={search}
-            id={searchId}
-            type="search"
-            className={styles.searchField}
+            label={t("shell.settings.search")}
+            width={420}
+            shortcut="/"
             placeholder={t("settings.index.searchPlaceholder")}
-            aria-keyshortcuts="/"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -95,14 +93,11 @@ export function SettingsIndex() {
             autoComplete="off"
             spellCheck={false}
           />
-          <kbd className={styles.key} aria-hidden="true">
-            /
-          </kbd>
         </div>
       </div>
       {/* A search shows what it finds, right under the field. */}
       {!searching && pressing.length > 0 && (
-        <AttentionBanner entry={entries.find((e) => e.id === pressing[0])!} status={statuses[pressing[0]!]!} others={pressing.length - 1} />
+        <SettingsAttention entry={entries.find((e) => e.id === pressing[0])!} status={statuses[pressing[0]!]!} others={pressing.length - 1} />
       )}
       {!searching && <SystemTiles entries={entries} statuses={statuses} loaded={loaded} />}
       {shown.length === 0 ? (
@@ -114,18 +109,13 @@ export function SettingsIndex() {
           {columns.map((column) => (
             <div key={column[0]!.heading} className={styles.column}>
               {column.map((group) => (
-                <section key={group.heading} className={styles.panel} aria-labelledby={`${searchId}-${group.heading}`}>
-                  <h2 id={`${searchId}-${group.heading}`} className={styles.panelTitle}>
-                    {t(group.heading)}
-                  </h2>
-                  <ul className={styles.rows}>
+                <Card key={group.heading} title={t(group.heading)} caps flush>
+                  <RowList>
                     {group.entries.map((entry) => (
-                      <li key={entry.id}>
-                        <SettingsRow entry={entry} me={me} status={statuses[entry.id]} />
-                      </li>
+                      <SettingsRow key={entry.id} entry={entry} me={me} status={statuses[entry.id]} />
                     ))}
-                  </ul>
-                </section>
+                  </RowList>
+                </Card>
               ))}
             </div>
           ))}
@@ -136,37 +126,17 @@ export function SettingsIndex() {
 }
 
 /** The most pressing page: what goes wrong, what to do, its button; and how many more need someone. */
-function AttentionBanner({ entry, status, others }: { entry: SettingsEntry; status: SettingsStatus; others: number }) {
+function SettingsAttention({ entry, status, others }: { entry: SettingsEntry; status: SettingsStatus; others: number }) {
   const alert = status.alert;
   return (
-    <section className={cx(styles.attention, status.tone === "bad" && styles.attentionBad)} aria-labelledby="settings-attention">
-      <WarnIcon />
-      <div className={styles.attentionText}>
-        <strong id="settings-attention">{alert?.title ?? status.text}</strong>
-        {alert?.detail && <p className={styles.attentionNote}>{alert.detail}</p>}
-        {others > 0 && <p className={styles.attentionNote}>{t("settings.index.more", { count: others })}</p>}
-      </div>
-      <ButtonLink href={entry.href} variant="k">
-        {alert?.action ?? t(entry.label)}
-      </ButtonLink>
-    </section>
-  );
-}
-
-function WarnIcon() {
-  return (
-    <svg className={styles.attentionIcon} width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-      <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
-    </svg>
-  );
-}
-
-function SearchIcon() {
-  return (
-    <svg className={styles.searchIcon} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-3.5-3.5" />
-    </svg>
+    <AttentionBanner
+      tone={status.tone === "bad" ? "bad" : "warn"}
+      title={alert?.title ?? status.text}
+      action={{ href: entry.href, label: alert?.action ?? t(entry.label) }}
+    >
+      {alert?.detail && <AttentionNote>{alert.detail}</AttentionNote>}
+      {others > 0 && <AttentionNote>{t("settings.index.more", { count: others })}</AttentionNote>}
+    </AttentionBanner>
   );
 }
 
@@ -174,41 +144,32 @@ function SearchIcon() {
 function SystemTiles({ entries, statuses, loaded }: { entries: SettingsEntry[]; statuses: SettingsStatuses; loaded: boolean }) {
   const tiles = TILES.flatMap(({ id, label }) => {
     const entry = entries.find((e) => e.id === id);
-    return entry ? [{ entry, label, status: statuses[id] }] : [];
+    if (!entry) return [];
+    const status = statuses[id];
+    return [
+      {
+        key: id,
+        label: t(label),
+        value: status?.tile ?? missingText("unknown"),
+        tone: status?.tile ? status.tone : ("neutral" as const),
+        href: entry.href,
+      },
+    ];
   });
   if (tiles.length === 0) return null;
-  return (
-    <section className={styles.tiles} aria-label={t("settings.index.system")}>
-      {tiles.map(({ entry, label, status }) => (
-        <Link key={entry.id} href={entry.href} className={styles.tile}>
-          <span className={styles.tileLabel}>{t(label)}</span>
-          {!loaded ? (
-            <span className={styles.tileSkeleton} aria-hidden="true" />
-          ) : (
-            <span className={styles.tileValue}>
-              <span className={cx(styles.dot, styles[`dot-${status?.tile ? status.tone : "neutral"}`])} aria-hidden="true" />
-              <span className={styles.ellipsis}>{status?.tile ?? missingText("unknown")}</span>
-            </span>
-          )}
-        </Link>
-      ))}
-    </section>
-  );
+  return <SummaryTiles label={t("settings.index.system")} tiles={tiles} loading={!loaded} />;
 }
 
 function SettingsRow({ entry, me, status }: { entry: SettingsEntry; me: Me; status: SettingsStatus | undefined }) {
-  const pressing = needsAttention(status);
+  const tone = needsAttention(status) && (status!.tone === "warn" || status!.tone === "bad") ? status!.tone : undefined;
   return (
-    <Link href={entry.href} className={cx(styles.row, pressing && styles[`row-${status!.tone}`])}>
-      <span className={styles.rowText}>
-        <span className={styles.rowName}>{t(entry.label)}</span>
-        {entry.description && <span className={styles.rowDescription}>{entry.description(me)}</span>}
-      </span>
-      {status && <StatusText status={status} />}
-      <span className={styles.chevron} aria-hidden="true">
-        ›
-      </span>
-    </Link>
+    <ListRow
+      href={entry.href}
+      title={t(entry.label)}
+      description={entry.description?.(me)}
+      status={status && <StatusText status={status} />}
+      tone={tone}
+    />
   );
 }
 
@@ -216,7 +177,7 @@ function SettingsRow({ entry, me, status }: { entry: SettingsEntry; me: Me; stat
 function StatusText({ status }: { status: SettingsStatus }) {
   const tone = status.tone === "ok" || needsAttention(status) ? status.tone : null;
   return (
-    <span className={cx(styles.rowStatus, tone && styles[tone])}>
+    <span className={cx(tone && styles[tone])}>
       {needsAttention(status) && (
         <span className="visually-hidden">
           {status.tone === "bad" ? t("common.state.critical") : t("common.state.warning")},{" "}
