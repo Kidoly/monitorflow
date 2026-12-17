@@ -18,6 +18,7 @@
 mod major_sources;
 mod model;
 mod next_window;
+mod offline;
 mod pin;
 pub mod query;
 mod runner;

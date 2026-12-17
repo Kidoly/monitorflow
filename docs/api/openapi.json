@@ -2737,10 +2737,12 @@
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 2
                       },
                       "recurring": false,
+                      "retry_offline": false,
                       "server_ids": [],
                       "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                       "software": null,
@@ -2938,10 +2940,12 @@
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -2973,6 +2977,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -3004,6 +3009,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -3043,7 +3049,7 @@
             }
           },
           "400": {
-            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id` nor `server_ids`, `unknown site <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade",
+            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id` nor `server_ids`, `unknown site <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
             "content": {
               "application/json": {
                 "schema": {
@@ -3342,10 +3348,12 @@
                     "failed": 0,
                     "in_progress": 1,
                     "pending": 1,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -3377,6 +3385,7 @@
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 0,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -3408,6 +3417,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -3614,10 +3624,12 @@
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -3649,6 +3661,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -3680,6 +3693,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4000,10 +4014,12 @@
                     "failed": 0,
                     "in_progress": 1,
                     "pending": 1,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -4035,6 +4051,7 @@
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 0,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4066,6 +4083,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4275,10 +4293,12 @@
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -4310,6 +4330,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4341,6 +4362,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4537,10 +4559,12 @@
                     "failed": 0,
                     "in_progress": 1,
                     "pending": 1,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -4572,6 +4596,7 @@
                         "failed": 0,
                         "in_progress": 1,
                         "pending": 0,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4603,6 +4628,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -4772,6 +4798,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 1,
                         "total": 2
                       },
@@ -4824,6 +4851,7 @@
                             "failed": 0,
                             "in_progress": 0,
                             "pending": 0,
+                            "set_aside": 0,
                             "succeeded": 1,
                             "total": 1
                           },
@@ -4855,6 +4883,7 @@
                             "failed": 0,
                             "in_progress": 0,
                             "pending": 1,
+                            "set_aside": 0,
                             "succeeded": 0,
                             "total": 1
                           },
@@ -5022,10 +5051,12 @@
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 2,
+                    "set_aside": 0,
                     "succeeded": 0,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -5057,6 +5088,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -5088,6 +5120,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -5284,10 +5317,12 @@
                     "failed": 0,
                     "in_progress": 0,
                     "pending": 1,
+                    "set_aside": 0,
                     "succeeded": 1,
                     "total": 2
                   },
                   "recurring": false,
+                  "retry_offline": false,
                   "server_ids": [],
                   "site_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
                   "software": null,
@@ -5319,6 +5354,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 0,
+                        "set_aside": 0,
                         "succeeded": 1,
                         "total": 1
                       },
@@ -5350,6 +5386,7 @@
                         "failed": 0,
                         "in_progress": 0,
                         "pending": 1,
+                        "set_aside": 0,
                         "succeeded": 0,
                         "total": 1
                       },
@@ -60809,6 +60846,7 @@
           "failure_threshold",
           "windows",
           "recurring",
+          "retry_offline",
           "wave_count",
           "progress",
           "previous_runs",
@@ -60919,6 +60957,10 @@
           "recurring": {
             "type": "boolean",
             "description": "Run again by itself at each window once a run completed (ADR-0188)."
+          },
+          "retry_offline": {
+            "type": "boolean",
+            "description": "Sets aside the servers it never reached and tries them again at the\nfollowing windows, rather than count them as failed (ADR-0200)."
           },
           "server_ids": {
             "type": [
@@ -61166,7 +61208,8 @@
           "succeeded",
           "failed",
           "cancelled",
-          "expired"
+          "expired",
+          "set_aside"
         ],
         "properties": {
           "cancelled": {
@@ -61190,6 +61233,11 @@
             "type": "integer",
             "format": "int64",
             "description": "Servers without a command yet."
+          },
+          "set_aside": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Servers set aside because no command reached them, waiting for\nanother window (ADR-0200); counted in `pending` or `in_progress`."
           },
           "succeeded": {
             "type": "integer",
@@ -61300,6 +61348,10 @@
           "recurring": {
             "type": "boolean",
             "description": "Run again by itself at the first window that opens after each run\ncompletes, as \"Run again\" does (ADR-0188). Needs a weekly, monthly\nor yearly window; not for major upgrades. A failed or stopped run\nends it until someone runs the campaign again."
+          },
+          "retry_offline": {
+            "type": "boolean",
+            "description": "Set aside the servers its commands never reached (offline for the\nwhole window) and try them again at each following window of the\nrun, rather than count them as failed; not for major upgrades\n(ADR-0200). `false` by default."
           },
           "security_only": {
             "type": "boolean",
@@ -61467,6 +61519,10 @@
             "type": "boolean",
             "description": "Whether it ran again by itself at each window (ADR-0188)."
           },
+          "retry_offline": {
+            "type": "boolean",
+            "description": "Whether it set aside the servers it never reached (ADR-0200)."
+          },
           "server_ids": {
             "type": "array",
             "items": {
@@ -61615,7 +61671,7 @@
           },
           "status": {
             "type": "string",
-            "description": "`pending` (no command yet), `skipped` (no command, `error` says\nwhy), or the command's state: `queued`, `sent`, `running`,\n`succeeded`, `failed`, `expired`, `cancelled`. A failed restore of\npinned sources makes it `failed`."
+            "description": "`pending` (no command yet), `skipped` (no command, `error` says\nwhy), or the command's state: `queued`, `sent`, `running`,\n`succeeded`, `failed`, `expired`, `cancelled`. A failed restore of\npinned sources makes it `failed`. With `retry_offline`, a server no\ncommand reached is `set_aside` until one does at a later window,\nand `expired` once given up (ADR-0200)."
           },
           "upgrade_phase": {
             "type": [
@@ -83713,7 +83769,7 @@
     },
     {
       "name": "campaigns",
-      "description": "Package or agent updates sent to many servers of one customer, in batches (`waves`), inside maintenance windows, stopping when a batch fails more than its failure threshold. Targets are frozen when the campaign is made; nothing is sent before it is started. A campaign is edited at any time: fully before its first batch, only its name, windows and failure threshold while a run is under way, and fully once finished, for its next run. A finished campaign runs again, all its servers or only those that failed, and keeps each past run under `/campaigns/{id}/runs`. It is deleted as a draft or once finished. Every server gets a signed command of its own, `apply_updates` (or `self_update` for an agent update campaign, or `software` for a software campaign), queued behind any other command of that server and checked by its agent, which runs package updates only when its administrator allowed them. On Windows servers an update approves Windows Update classifications (`classifications`) and holds updates (`hold`) and apps (`third_party[].hold`). A software campaign (`software`) installs or removes software of the catalogue (`/software`): each server gets the packages of its own manager (winget on Windows, apt on Debian and Ubuntu, dnf on RHEL and its derivatives), where its administrator allowed it (`monitorflow-agent software on`); the others are skipped with why. Packages that install from a mirror of the central server get it added to the servers' sources first and removed after (`sources` in `add` mode, pinned to the mirror's newest published snapshot when the campaign is saved). A `recurring` campaign runs again by itself at the first window that opens after each completed run, as \"run again\" does; a failed or stopped run ends the recurrence. Campaign commands are made by an administrator, not the AI: the risk rules and the approval queue do not apply to them. Reading needs a role on the customer as a whole (everything or the customer); creating and acting need an administrator role on it. Needs the key area \"updates\".\n\nA major upgrade campaign (`major_upgrade`, ADR-0182) moves servers to the next release of their distribution, Debian 12 to 13 for now: each server gets a Proxmox or local snapshot first (or none, only with `accept_limited_rollback`), then a signed `major_upgrade` command, which its agent runs only where the server allowed major upgrades from the web interface. A server is `upgrading` until it rebooted, its agent reports the new release and its checks are back to what they were. `/major-upgrades` shows the checks of each server beforehand."
+      "description": "Package or agent updates sent to many servers of one customer, in batches (`waves`), inside maintenance windows, stopping when a batch fails more than its failure threshold. Targets are frozen when the campaign is made; nothing is sent before it is started. A campaign is edited at any time: fully before its first batch, only its name, windows and failure threshold while a run is under way, and fully once finished, for its next run. A finished campaign runs again, all its servers or only those that failed, and keeps each past run under `/campaigns/{id}/runs`. It is deleted as a draft or once finished. Every server gets a signed command of its own, `apply_updates` (or `self_update` for an agent update campaign, or `software` for a software campaign), queued behind any other command of that server and checked by its agent, which runs package updates only when its administrator allowed them. On Windows servers an update approves Windows Update classifications (`classifications`) and holds updates (`hold`) and apps (`third_party[].hold`). A software campaign (`software`) installs or removes software of the catalogue (`/software`): each server gets the packages of its own manager (winget on Windows, apt on Debian and Ubuntu, dnf on RHEL and its derivatives), where its administrator allowed it (`monitorflow-agent software on`); the others are skipped with why. Packages that install from a mirror of the central server get it added to the servers' sources first and removed after (`sources` in `add` mode, pinned to the mirror's newest published snapshot when the campaign is saved). A `recurring` campaign runs again by itself at the first window that opens after each completed run, as \"run again\" does; a failed or stopped run ends the recurrence. With `retry_offline`, servers its commands never reached (offline for the whole window) are set aside, status `set_aside`, rather than counted as failed, tried again at each window that opens until one more window did not reach them either, and given up then as `expired` without failing the campaign (ADR-0200). Campaign commands are made by an administrator, not the AI: the risk rules and the approval queue do not apply to them. Reading needs a role on the customer as a whole (everything or the customer); creating and acting need an administrator role on it. Needs the key area \"updates\".\n\nA major upgrade campaign (`major_upgrade`, ADR-0182) moves servers to the next release of their distribution, Debian 12 to 13 for now: each server gets a Proxmox or local snapshot first (or none, only with `accept_limited_rollback`), then a signed `major_upgrade` command, which its agent runs only where the server allowed major upgrades from the web interface. A server is `upgrading` until it rebooted, its agent reports the new release and its checks are back to what they were. `/major-upgrades` shows the checks of each server beforehand."
     },
     {
       "name": "software",

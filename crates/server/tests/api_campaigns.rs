@@ -128,7 +128,7 @@ db_tests! {
             [
                 "agent_version", "command_ttl_s", "created_at", "created_by", "current_wave", "customer_id",
                 "customer_name", "error", "failure_threshold", "finished_at", "first_batch_at", "id", "major_upgrade", "name", "next_window",
-                "previous_runs", "progress", "recurring", "server_ids", "site_id", "software", "sources", "spec", "started_at", "state",
+                "previous_runs", "progress", "recurring", "retry_offline", "server_ids", "site_id", "software", "sources", "spec", "started_at", "state",
                 "wave_count", "wave_specs", "waves", "windows"
             ]
         );
@@ -146,8 +146,10 @@ db_tests! {
         assert_eq!(created["current_wave"], Value::Null);
         assert_eq!(
             created["progress"],
-            json!({"total": 2, "pending": 2, "in_progress": 0, "succeeded": 0, "failed": 0, "cancelled": 0, "expired": 0})
+            json!({"total": 2, "pending": 2, "in_progress": 0, "succeeded": 0, "failed": 0, "cancelled": 0, "expired": 0, "set_aside": 0})
         );
+        // Off unless asked (ADR-0200).
+        assert_eq!(created["retry_offline"], false);
         assert_eq!(created["first_batch_at"], Value::Null);
         // Its weekend window: open now, or the next to open.
         let next = &created["next_window"];
@@ -199,6 +201,15 @@ db_tests! {
         assert_eq!(list["next_cursor"], Value::Null);
         let (_, list) = h.send("GET", "/api/campaigns?state=draft", &admin, None).await;
         assert_eq!(list["campaigns"], json!([]));
+
+        // During a run, setting offline servers aside changes, as the threshold does.
+        let mut edit = h.body();
+        edit["retry_offline"] = json!(true);
+        edit["server_ids"] = created["server_ids"].clone();
+        edit["waves"] = created["wave_specs"].clone();
+        let (status, edited) = h.send("PUT", &format!("/api/campaigns/{id}"), &admin, Some(edit)).await;
+        assert_eq!(status, StatusCode::OK, "{edited}");
+        assert_eq!(edited["retry_offline"], true);
 
         // A command that expired before it started counts as failed, and as expired.
         sqlx::query("UPDATE commands SET state = 'expired', finished_at = now() WHERE campaign_id = $1")

@@ -117,6 +117,12 @@ pub struct CreateRequest {
     /// ends it until someone runs the campaign again.
     #[serde(default)]
     pub recurring: bool,
+    /// Set aside the servers its commands never reached (offline for the
+    /// whole window) and try them again at each following window of the
+    /// run, rather than count them as failed; not for major upgrades
+    /// (ADR-0200). `false` by default.
+    #[serde(default)]
+    pub retry_offline: bool,
 }
 
 /// Servers by status; `failed` includes expired commands and skipped
@@ -136,6 +142,9 @@ pub struct Progress {
     pub cancelled: i64,
     /// Of `failed`, the servers whose command expired before it started.
     pub expired: i64,
+    /// Servers set aside because no command reached them, waiting for
+    /// another window (ADR-0200); counted in `pending` or `in_progress`.
+    pub set_aside: i64,
 }
 
 impl Progress {
@@ -147,6 +156,7 @@ impl Progress {
         self.failed += c.failed;
         self.cancelled += c.cancelled;
         self.expired += c.expired;
+        self.set_aside += c.set_aside;
     }
 }
 
@@ -180,6 +190,9 @@ pub struct CampaignView {
     pub software: Option<SoftwareSpec>,
     /// Run again by itself at each window once a run completed (ADR-0188).
     pub recurring: bool,
+    /// Sets aside the servers it never reached and tries them again at the
+    /// following windows, rather than count them as failed (ADR-0200).
+    pub retry_offline: bool,
     /// The `server_ids` of the request, as last written; `null` for a
     /// campaign made before they were kept (ADR-0179).
     pub server_ids: Option<Vec<Uuid>>,
@@ -232,7 +245,9 @@ pub struct TargetView {
     /// `pending` (no command yet), `skipped` (no command, `error` says
     /// why), or the command's state: `queued`, `sent`, `running`,
     /// `succeeded`, `failed`, `expired`, `cancelled`. A failed restore of
-    /// pinned sources makes it `failed`.
+    /// pinned sources makes it `failed`. With `retry_offline`, a server no
+    /// command reached is `set_aside` until one does at a later window,
+    /// and `expired` once given up (ADR-0200).
     pub status: &'static str,
     /// The update command, see `/commands/{id}`; `null` before it is
     /// queued.
@@ -377,6 +392,7 @@ async fn views(state: &ApiState, rows: Vec<Listed>) -> Result<Vec<CampaignView>,
                     }),
                     software: c.software().cloned(),
                     recurring: c.recurring,
+                    retry_offline: c.retry_offline,
                     agent_version: c.agent_version,
                     major_upgrade: c.major_upgrade.map(|m| m.0),
                     server_ids: c.requested_server_ids,
@@ -564,6 +580,7 @@ async fn new_campaign(
         major_upgrade: request.major_upgrade,
         software,
         recurring: request.recurring,
+        retry_offline: request.retry_offline,
         created_by: Some(user.id),
     })
 }

@@ -466,6 +466,8 @@ function CampaignCard({
                 .filter(Boolean)
                 .join(" · ")}
             </span>
+          ) : (c.progress.set_aside ?? 0) > 0 ? (
+            <span className={own.dim}>{t("campaigns.card.setAside", { count: c.progress.set_aside ?? 0 })}</span>
           ) : (
             in_progress > 0 && <span className={own.dim}>{t("campaigns.progress.inProgress", { count: in_progress })}</span>
           )}
