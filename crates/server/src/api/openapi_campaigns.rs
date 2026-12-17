@@ -10,8 +10,8 @@ use super::openapi::{Common, ErrorBody};
 use super::{campaigns, commands, major_upgrades};
 use crate::campaign::{
     CampaignState, FailureThreshold, FailureUnit, MajorUpgradeSpec, MsiItem, MsiPropertyItem,
-    PinnedMirror, RunSettings, SoftwareItem, SoftwareSpec, SourcesMode, SourcesPin, UpdateSpec,
-    WaveSpec, Window,
+    NextWindow, PinnedMirror, RunSettings, SoftwareItem, SoftwareSpec, SourcesMode, SourcesPin,
+    UpdateSpec, WaveSpec, Window,
 };
 use crate::commands::major_upgrade::{Check, Progress};
 
@@ -20,14 +20,15 @@ use crate::commands::major_upgrade::{Check, Progress};
     paths(
         list_campaigns, create_campaign, campaign, update_campaign, delete_campaign,
         start_campaign, pause_campaign, resume_campaign, stop_campaign, relaunch_campaign,
-        campaign_runs, list_major_upgrades, leapp_preupgrade,
+        campaign_runs, campaign_next_window, list_major_upgrades, leapp_preupgrade,
     ),
     components(schemas(
         CampaignState, FailureThreshold, FailureUnit, PinnedMirror, SourcesMode, SourcesPin,
         UpdateSpec, WaveSpec, Window, campaigns::Progress, campaigns::TargetView,
         campaigns::WaveView, campaigns::RelaunchServers, RunSettings, MajorUpgradeSpec, Check,
         Progress, major_upgrades::ServerUpgrade, major_upgrades::MajorUpgradeList, SoftwareSpec,
-        SoftwareItem, MsiItem, MsiPropertyItem,
+        SoftwareItem, MsiItem, MsiPropertyItem, NextWindow, campaigns::WindowsRequest,
+        campaigns::NextWindowAnswer,
     )),
     modifiers(&Common),
     tags(
@@ -49,7 +50,10 @@ skipped with why. Packages that install from a mirror of the central server get 
 servers' sources first and removed after (`sources` in `add` mode, pinned to the mirror's newest \
 published snapshot when the campaign is saved). A `recurring` campaign runs again by itself at the \
 first window that opens after each completed run, as \"run again\" does; a failed or stopped run \
-ends the recurrence. Campaign commands are made by \
+ends the recurrence. With `retry_offline`, servers its commands never reached (offline for the \
+whole window) are set aside, status `set_aside`, rather than counted as failed, tried again at \
+each window that opens until one more window did not reach them either, and given up then as \
+`expired` without failing the campaign (ADR-0200). Campaign commands are made by \
 an administrator, not the AI: the risk rules and the approval queue do not apply to them. Reading \
 needs a role on the customer as a whole (everything or the customer); creating and acting need an \
 administrator role on it. Needs the key area \"updates\".\n\n\
@@ -78,6 +82,12 @@ fn campaign_in(state: &str) -> serde_json::Value {
         _ => "pending",
     };
     let count = |status: &str| -> u32 { u32::from(first == status) };
+    // Its weekend window: the one open, or once stopped the next Saturday's.
+    let next_window = if done {
+        serde_json::json!({"starts_at": "2026-11-14T21:00:00Z", "ends_at": "2026-11-15T03:00:00Z"})
+    } else {
+        serde_json::json!({"starts_at": "2026-11-08T21:00:00Z", "ends_at": "2026-11-09T03:00:00Z"})
+    };
     let server = |id: &str, name: &str, status: &str, command: Option<&str>| {
         serde_json::json!({
             "server_id": id,
@@ -102,7 +112,23 @@ fn campaign_in(state: &str) -> serde_json::Value {
     );
     second["exit_code"] = serde_json::Value::Null;
     second["finished_at"] = serde_json::Value::Null;
-    serde_json::json!({
+    // Servers by status, outside the big `json!` below for its recursion limit.
+    let progress = |total: u32, pending: u32, running: u32, succeeded: u32| {
+        serde_json::json!({
+            "total": total, "pending": pending, "in_progress": running, "succeeded": succeeded,
+            "failed": 0, "cancelled": 0, "expired": 0, "set_aside": 0
+        })
+    };
+    let campaign_progress = progress(
+        2,
+        1 + count("pending"),
+        count("running"),
+        count("succeeded"),
+    );
+    let first_progress = progress(1, count("pending"), count("running"), count("succeeded"));
+    let second_progress = progress(1, 1, 0, 0);
+    // Set after: one more field would pass `json!`'s recursion limit.
+    let mut campaign = serde_json::json!({
         "id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
         "customer_id": "0b8e6f3a-1c2d-4e5f-9a8b-7c6d5e4f3a2b",
         "customer_name": "acme",
@@ -127,10 +153,7 @@ fn campaign_in(state: &str) -> serde_json::Value {
         "wave_count": 2,
         "current_wave": if queued { Some(0) } else { None },
         "previous_runs": 0,
-        "progress": {
-            "total": 2, "pending": 1 + count("pending"), "in_progress": count("running"),
-            "succeeded": count("succeeded"), "failed": 0, "cancelled": 0, "expired": 0
-        },
+        "progress": campaign_progress,
         "created_by": "9a1b2c3d-4e5f-4a6b-8c7d-6e5f4a3b2c1d",
         "created_at": "2026-11-06T10:30:00Z",
         "started_at": started,
@@ -141,10 +164,7 @@ fn campaign_in(state: &str) -> serde_json::Value {
             "state": if done { "done" } else if queued { "running" } else { "pending" },
             "started_at": if queued { started } else { None },
             "finished_at": finished,
-            "progress": {
-                "total": 1, "pending": count("pending"), "in_progress": count("running"),
-                "succeeded": count("succeeded"), "failed": 0, "cancelled": 0, "expired": 0
-            },
+            "progress": first_progress,
             "servers": [server(
                 "1e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b",
                 "web-1",
@@ -156,13 +176,13 @@ fn campaign_in(state: &str) -> serde_json::Value {
             "state": "pending",
             "started_at": null,
             "finished_at": null,
-            "progress": {
-                "total": 1, "pending": 1, "in_progress": 0, "succeeded": 0, "failed": 0,
-                "cancelled": 0, "expired": 0
-            },
+            "progress": second_progress,
             "servers": [second]
         }]
-    })
+    });
+    campaign["next_window"] = next_window;
+    campaign["retry_offline"] = serde_json::json!(false);
+    campaign
 }
 
 fn draft() -> serde_json::Value {
@@ -298,7 +318,8 @@ outside 60 to 604800, a bad package name, batch, window, time zone, failure thre
 snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an \
 unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose \
 `sources` replace the servers' own, a mirror of its software without a published snapshot, or \
-`recurring` without a weekly, monthly or yearly window or for a major upgrade"),
+`recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for \
+a major upgrade"),
         (status = 403, body = ErrorBody, description = "`forbidden`: the caller reads the customer \
 without administering it as a whole. `api_key_scope`: the key lacks the area"),
         (status = 404, body = ErrorBody, description = "`not_found`: a customer the caller does not read"),
@@ -540,6 +561,36 @@ campaign still has commands in flight: relaunch it once they end`, or `the packa
 servers are not restored yet`"),
     ))]
 fn relaunch_campaign() {}
+
+/// When windows would next open
+///
+/// The maintenance window that `windows`, written as in a campaign's
+/// request, have open now, or the next one to open: windows that overlap
+/// or touch are one, as the runner counts them. Every campaign answers the
+/// same for its own windows as `next_window`; this is for windows not saved
+/// yet, as the campaign form types them. Nothing is read or stored.
+///
+/// Recurring windows follow the rule of maintenance windows (ADR-0151,
+/// ADR-0167), in their time zone, daylight saving included; the answer
+/// looks four years ahead and is `null` beyond, or without windows (a
+/// campaign without them may run at any time). It is shown, not obeyed:
+/// the runner decides with the windows themselves (ADR-0199).
+///
+/// Needs any role on a customer as a whole and the key area "updates".
+#[utoipa::path(post, path = "/api/v1/campaigns/next-window", tag = "campaigns",
+    request_body(content = campaigns::WindowsRequest, example = json!({"windows": [
+        {"kind": "weekly", "weekdays": [6, 7], "start": "22:00", "end": "04:00", "timezone": "Europe/Paris"}
+    ]})),
+    responses(
+        (status = 200, description = "The window open now or the next to open",
+            body = campaigns::NextWindowAnswer,
+            example = json!({"next_window": {"starts_at": "2026-12-19T21:00:00Z", "ends_at": "2026-12-20T03:00:00Z"}})),
+        (status = 400, body = ErrorBody, description = "`invalid`: a window is not one a campaign \
+takes (its days, hours or kind), its time zone is unknown, or there are more than 32"),
+        (status = 403, body = ErrorBody, description = "`forbidden`: the caller reads no customer as \
+a whole. `api_key_scope`: the key lacks the area"),
+    ))]
+fn campaign_next_window() {}
 
 /// List a campaign's past runs
 ///

@@ -1,7 +1,7 @@
 # ADR-0033: Update campaigns
 
 Date: 2026-10-24
-Status: accepted; amended by ADR-0179 (editing and deleting campaigns) and ADR-0167 (monthly and yearly windows); software campaigns, approvals and holds since ADR-0188
+Status: accepted; amended by ADR-0179 (editing and deleting campaigns) and ADR-0167 (monthly and yearly windows); software campaigns, approvals and holds since ADR-0188; the next window a campaign shows since ADR-0199; servers offline for a window set aside rather than failed, on request, since ADR-0200
 
 ## Context
 
@@ -53,7 +53,7 @@ Pausing and stopping cancel the campaign's commands still `queued` (not sent); `
 2. Otherwise, or for the new current wave, commands are queued only when a window is open for at least 60 more seconds (the shortest command TTL). Every target of the wave without a command and without an error gets one through `CommandStore::enqueue_in` in the same transaction, with `campaign_id` set and a TTL of `command_ttl_s` capped at the window's end, so an agent that connects late never starts outside the window. A target revoked since creation gets the error `server revoked` instead.
 3. After commit, the dispatcher is woken for the queued agents.
 
-The runner reads results by polling `commands`; nothing in the gRPC path changes. The "one in flight per server" rule stays the dispatcher's (ADR-0031): a campaign command queues behind any other command of its server. A command still queued when its window closes expires and counts as a failure: an agent offline for a whole window fails its wave, which an administrator sets the threshold for.
+The runner reads results by polling `commands`; nothing in the gRPC path changes. The "one in flight per server" rule stays the dispatcher's (ADR-0031): a campaign command queues behind any other command of its server. A command still queued when its window closes expires and counts as a failure: an agent offline for a whole window fails its wave, which an administrator sets the threshold for (unless the campaign sets such servers aside and tries them at the following windows, ADR-0200).
 
 Restarts lose nothing: state lives in the tables, a target gets a command in the same transaction that records it, and a wave is finished in the transaction that checks it, so running a step twice queues nothing twice. The current time is a parameter of `Runner::tick`, so tests drive windows with any clock.
 

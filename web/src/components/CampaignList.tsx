@@ -28,6 +28,7 @@ import {
   inGroup,
   isFinal,
   needsAttention,
+  nextWindowText,
   serverStatusWord,
   shortWindow,
   majorConfirmText,
@@ -465,6 +466,8 @@ function CampaignCard({
                 .filter(Boolean)
                 .join(" · ")}
             </span>
+          ) : (c.progress.set_aside ?? 0) > 0 ? (
+            <span className={own.dim}>{t("campaigns.card.setAside", { count: c.progress.set_aside ?? 0 })}</span>
           ) : (
             in_progress > 0 && <span className={own.dim}>{t("campaigns.progress.inProgress", { count: in_progress })}</span>
           )}
@@ -492,7 +495,7 @@ function when(c: Campaign, now: Date, window: string): [string, string] {
     case "paused":
       return [campaignStateWord(c.state), waveText(c)];
     case "scheduled":
-      return [t("campaigns.card.starts"), window];
+      return [t("campaigns.card.starts"), c.next_window ? nextWindowText(c.next_window, now) : window];
     case "draft":
       return [t("campaigns.card.notStarted"), window];
     default:

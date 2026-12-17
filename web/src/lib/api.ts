@@ -3491,6 +3491,8 @@ export interface CampaignProgress {
   cancelled: number;
   /** Of `failed`, the servers whose command expired before it started: nothing was installed. Absent from older servers. */
   expired?: number;
+  /** Servers set aside, never reached, waiting for another window (ADR-0200); in `pending` or `in_progress`. */
+  set_aside?: number;
 }
 
 /** One campaign of `GET /api/campaigns`. */
@@ -3526,6 +3528,8 @@ export interface Campaign {
   previous_runs?: number;
   /** Runs again by itself at each window once a run completed (ADR-0188); absent from older servers. */
   recurring?: boolean;
+  /** Sets aside the servers it never reached and tries them at the following windows (ADR-0200); absent from older servers. */
+  retry_offline?: boolean;
   created_by: string | null;
   created_at: string;
   /** When its start was asked; the first batch may wait for a window. */
@@ -3533,6 +3537,14 @@ export interface Campaign {
   /** When the first batch of its current or last run was queued; absent from older servers. */
   first_batch_at?: string | null;
   finished_at: string | null;
+  /** The window open now or the next to open (ADR-0199); null without windows. Absent from older servers. */
+  next_window?: NextWindow | null;
+}
+
+/** A maintenance window to come, or open now: start included, end excluded. */
+export interface NextWindow {
+  starts_at: string;
+  ends_at: string;
 }
 
 /** The settings a past run ran with: its request (ADR-0173). */
@@ -3637,7 +3649,9 @@ export type CampaignServerStatus =
   | "cancelled"
   | "skipped"
   /** A major upgrade started and not judged yet (ADR-0182). */
-  | "upgrading";
+  | "upgrading"
+  /** Never reached, set aside until a later window reaches it (ADR-0200). */
+  | "set_aside";
 
 export interface CampaignServer {
   server_id: string;
@@ -3710,6 +3724,8 @@ export interface CampaignRequest {
   software?: SoftwareSelection;
   /** Run again by itself at each window (ADR-0188): needs a weekly, monthly or yearly window. */
   recurring?: boolean;
+  /** Set aside the servers never reached rather than count them as failed (ADR-0200); not for major upgrades. */
+  retry_offline?: boolean;
 }
 
 /** A package of a server's latest report (ADR-0031). */
@@ -6309,6 +6325,14 @@ export const api = {
     request<CampaignDetail>(`/api/campaigns/${encodeURIComponent(id)}/relaunch`, {
       method: "POST",
       body: { servers },
+    }),
+
+  /** When windows not saved yet would next open (ADR-0199), as the campaign form types them. */
+  campaignNextWindow: (windows: CampaignWindow[], signal?: AbortSignal) =>
+    request<{ next_window: NextWindow | null }>("/api/campaigns/next-window", {
+      method: "POST",
+      body: { windows },
+      signal,
     }),
 
   /** The past runs of a campaign, newest first (ADR-0173). */

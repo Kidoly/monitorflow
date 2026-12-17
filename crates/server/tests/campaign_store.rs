@@ -90,6 +90,7 @@ fn campaign(t: &Tenant) -> NewCampaign {
         major_upgrade: None,
         software: None,
         recurring: false,
+        retry_offline: false,
         created_by: None,
     }
 }

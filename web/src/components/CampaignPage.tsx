@@ -30,6 +30,7 @@ import {
   failedServers,
   isFinal,
   needsAttention,
+  nextWindowText,
   serverStatusWord,
   shortWindow,
   stateLabel,
@@ -223,6 +224,7 @@ function Progress({ campaign }: { campaign: CampaignDetail }) {
     [failed > 0 ? own.barBad : own.dotMuted, t("campaigns.legend.failed", { count: failed }), failed > 0 || expired > 0 ? 1 : 0],
     [own.barFailed, t("campaigns.legend.cancelled", { count: cancelled }), cancelled],
     [own.barRunning, t("campaigns.legend.inProgress", { count: in_progress }), in_progress],
+    [own.dotMuted, t("campaigns.legend.setAside", { count: campaign.progress.set_aside ?? 0 }), campaign.progress.set_aside ?? 0],
     [own.dotMuted, t("campaigns.legend.pending", { count: pending }), final ? 0 : pending],
   ];
   return (
@@ -495,7 +497,14 @@ function Configuration({ campaign, site }: { campaign: CampaignDetail; site: str
     [
       t("campaigns.config.when"),
       windowsText(campaign),
-      [zones.join(", "), campaign.recurring === true && t("campaigns.fact.recurring")],
+      [
+        zones.join(", "),
+        campaign.recurring === true && t("campaigns.fact.recurring"),
+        // When it will run: not for a run that is over and will not come back.
+        !!campaign.next_window &&
+          (!isFinal(campaign.state) || campaign.recurring === true) &&
+          t("campaigns.summary.next", { when: nextWindowText(campaign.next_window) }),
+      ],
     ],
     [
       t("campaigns.config.safety"),
@@ -506,6 +515,7 @@ function Configuration({ campaign, site }: { campaign: CampaignDetail; site: str
           : t("campaigns.config.stopCount", { count: value }),
       [
         campaign.wave_count > 1 && t("campaigns.config.batchesWait"),
+        campaign.retry_offline === true && t("campaigns.config.offline"),
         t("campaigns.config.expiresAfter", { duration: formatDuration(campaign.command_ttl_s) }),
       ],
     ],

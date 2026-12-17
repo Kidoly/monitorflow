@@ -133,6 +133,7 @@ describe("CampaignForm", () => {
       command_ttl_s: 3600,
       failure_threshold: { value: 1, unit: "count" },
       windows: [{ kind: "weekly", weekdays: [6, 7], start: "22:00", end: "04:00", timezone: "Europe/Paris" }],
+      retry_offline: true,
     });
     expect(push).toHaveBeenCalledWith(expect.stringContaining(`id=${CAMPAIGN_ID}`));
   });
@@ -174,6 +175,42 @@ describe("CampaignForm", () => {
     expect(screen.getByRole("link", { name: "Open the campaign" })).toHaveAttribute("href", expect.stringContaining(`id=${CAMPAIGN_ID}`));
     expect(screen.queryByRole("button", { name: "Save as draft" })).not.toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("does not count offline servers as failures unless unticked", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch({ ...inventory, "POST /api/campaigns": { status: 201, body: detail() } });
+    render(<CampaignForm me={customerAdmin} />);
+    const form = await screen.findByRole("form", { name: "New campaign" });
+    const option = within(form).getByRole("switch", { name: /^Do not count offline servers as failures/ });
+    expect(option).toBeChecked();
+    const summary = screen.getByRole("complementary", { name: "What will happen" });
+    expect(summary).toHaveTextContent("Offline servers are set aside, not failed");
+    await user.type(within(form).getByLabelText("Name"), "Strict");
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
+    await user.click(option);
+    expect(summary).not.toHaveTextContent("set aside");
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
+    const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(call?.[1]?.body as string)).not.toHaveProperty("retry_offline");
+  });
+
+  it("says when the windows typed next open, as the server works it out", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch({
+      ...inventory,
+      "POST /api/campaigns/next-window": {
+        status: 200,
+        body: { next_window: { starts_at: "2099-01-03T21:00:00Z", ends_at: "2099-01-04T03:00:00Z" } },
+      },
+    });
+    render(<CampaignForm me={customerAdmin} />);
+    const summary = await screen.findByRole("complementary", { name: "What will happen" });
+    expect(summary).not.toHaveTextContent("Next window");
+    await user.click(screen.getByRole("button", { name: "Add window" }));
+    expect(await within(summary).findByText(/^Next window: .*Jan 3/)).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/next-window"));
+    expect(JSON.parse(call?.[1]?.body as string).windows).toHaveLength(1);
   });
 
   it("runs a campaign again at each window when asked, which needs a recurring window", async () => {
