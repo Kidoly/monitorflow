@@ -91,7 +91,7 @@ When the agent checks a SQL Server on another machine of the domain, SQL Server 
 
 Kerberos needs the server's full name in **"Address"** (`db1.example.com`) and SQL Server's service principal name, `MSSQLSvc/db1.example.com:1433`, registered in the domain, which SQL Server does itself when its service account may. With `127.0.0.1` or an address, Windows signs in with NTLM, which works for a SQL Server on the same machine and in most domains.
 
-A Windows sign-in runs only on the agent of a Windows server: the central server and relays run on Linux and cannot sign in to Windows, so the form offers it on Windows servers only, and the API refuses it with **"Checked from"** set to a probe.
+A Windows sign-in runs only on the agent of a Windows server: the central server and relays run on Linux and cannot sign in to Windows, so the form offers it on Windows servers only, and the API refuses it with **"Checked from"** set to the central server or a relay.
 
 **TCP must be on.** SQL Server Express ships with TCP/IP turned off: in SQL Server Configuration Manager, turn on TCP/IP for the instance, then restart it.
 
