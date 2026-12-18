@@ -1,6 +1,6 @@
 ---
 title: "Comment dessiner une carte de votre réseau en direct"
-description: "Obtenez la carte d’un site ou d’un client dessinée à partir de vos relais, de vos dépendances et des voisins LLDP et CDP de vos commutateurs, colorée par les incidents, arrangée à la main sur votre plan et affichée sur un écran mural."
+description: "Obtenez la carte d’un site ou d’un client dessinée à partir de vos relais, de vos dépendances et des voisins LLDP et CDP de vos switchs, colorée par les incidents, arrangée à la main sur votre plan et affichée sur un écran mural."
 slug: dessiner-des-cartes-reseau
 lang: fr
 translation: draw-network-maps
@@ -8,7 +8,7 @@ translation: draw-network-maps
 
 # Comment dessiner une carte de votre réseau en direct
 
-Une carte réseau montre ce qui est relié à quoi, aux couleurs du moment : le commutateur en rouge, les serveurs derrière lui injoignables, le lien montant à 95 %. MonitorFlow la dessine à partir de ce qu’il sait déjà, et vous l’arrangez comme vous voulez.
+Une carte réseau montre ce qui est relié à quoi, aux couleurs du moment : le switch en rouge, les serveurs derrière lui injoignables, le lien montant à 95 %. MonitorFlow la dessine à partir de ce qu’il sait déjà, et vous l’arrangez comme vous voulez.
 
 ## Créer une carte
 
@@ -19,15 +19,15 @@ Une carte réseau montre ce qui est relié à quoi, aux couleurs du moment : le
 Les liens viennent :
 
 - des **relais** : le serveur central, ses relais, et ce que chaque relais transporte ou vérifie ;
-- des **dépendances** que vous avez définies ou importées (« ces serveurs sont derrière ce commutateur ») ;
-- des **voisins** : ce que vos commutateurs et routeurs signalent en LLDP et CDP ;
+- des **dépendances** que vous avez définies ou importées (« ces serveurs sont derrière ce switch ») ;
+- des **voisins** : ce que vos switchs et routeurs signalent en LLDP et CDP ;
 - si vous le voulez, des **adresses trouvées par les analyses du réseau** que rien ne surveille encore, en gris.
 
 Dans l’éditeur de carte, **« Ce qui dessine la carte »** active ou désactive chacune de ces sources ; les adresses trouvées par les analyses sont désactivées au départ. Sur une carte de plusieurs sites, **« Une zone autour de chaque site »** (activée au départ) dessine chaque site dans sa propre zone.
 
-## Lire les voisins de vos commutateurs
+## Lire les voisins de vos switchs
 
-Les équipements surveillés en SNMP peuvent dire ce qui est branché sur chacun de leurs ports. Dans l’éditeur de carte, cliquez sur **« Lire les voisins maintenant »** : MonitorFlow interroge chaque équipement SNMP du lieu, depuis le relais ou le serveur central qui le vérifie. Un voisin qui est un serveur ou un équipement de la carte devient un lien entre eux, avec le trafic du port du commutateur ; les autres sont dessinés en gris, « Non surveillé ». Relisez-les après un recâblage.
+Les équipements surveillés en SNMP peuvent dire ce qui est branché sur chacun de leurs ports. Dans l’éditeur de carte, cliquez sur **« Lire les voisins maintenant »** : MonitorFlow interroge chaque équipement SNMP du lieu, depuis le relais ou le serveur central qui le vérifie. Un voisin qui est un serveur ou un équipement de la carte devient un lien entre eux, avec le trafic du port du switch ; les autres sont dessinés en gris, « Non surveillé ». Relisez-les après un recâblage.
 
 ## L’arranger
 
@@ -36,7 +36,7 @@ Cliquez sur **« Modifier la carte »**, puis :
 - **faites glisser** les nœuds où vous voulez ; **« Disposer à nouveau »** repart de zéro ;
 - **« Ajouter une zone »** pour un étage, une salle ou une baie : déplacez-la, redimensionnez-la par son coin, nommez-la et colorez-la ;
 - **« Ajouter une étiquette »** pour n’importe quel texte ;
-- **« Tracer un lien »**, puis cliquez sur deux nœuds : donnez-lui une étiquette et, pour un port de commutateur ou une interface de serveur, l’interface dont il montre le trafic ;
+- **« Tracer un lien »**, puis cliquez sur deux nœuds : donnez-lui une étiquette et, pour un port de switch ou une interface de serveur, l’interface dont il montre le trafic ;
 - sélectionnez un nœud et **« Retirer de la carte »** pour le masquer ; la liste du bas le remet ;
 - ajoutez un **arrière-plan** : un plan ou une photo, PNG, JPEG ou WebP jusqu’à 1 Mio, avec son opacité.
 
