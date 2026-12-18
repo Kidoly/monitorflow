@@ -25,7 +25,7 @@ Two checks run on every server, Linux and Windows, with nothing to add. The chec
 
 Available memory is what programs can still get without swapping, like the `available` column of `free`: the page cache does not count as used.
 
-These built-in checks run every minute. The line **"Built-in checks run every 1 min on every server of"** the site, under the list on the **Sensors** tab, changes that for the whole site.
+These built-in checks run every minute. To change that for a whole site, open **Settings › Sites**, then **"Alerts and checks"** for the site: under **"What is checked"**, the line **"Built-in checks run every 1 min (built-in) on every server of this site."** offers other intervals. For one server, change **"How often"** when you edit the check, as below.
 
 The catalogue also has **"Out of memory kills"**, not added by default. It counts lines matching `Out of memory|oom-kill` in `/var/log/kern.log`, so you know when the Linux kernel killed a process, even if memory looks fine a minute later.
 
@@ -41,7 +41,7 @@ It raises a warning on the first matching line written after it starts. `/var/lo
 
 ## Change the alert
 
-On the server's **Sensors** tab, open the menu of the **CPU usage** or **Memory** row and choose **"Edit"**. Set **"Warning at"** and **"Critical at"** in percent (leave one empty to have none), and **"For at least"** a number of minutes. Under **"Apply to"**, choose this server only or every server of the site. For a build server that runs at full speed on purpose, raise the CPU warning to 98% for 30 minutes, for that server only.
+On the server's **Sensors** tab, open the menu of the **CPU usage** or **Memory available** row and choose **"Edit"**: the sensor's page opens on its **"Configuration"** form. Set **"Warning at"** and **"Critical at"** in percent (leave one empty to have none), and **"For at least"** a number of minutes. Under **"Apply to"**, choose this server only or every server of the site (the site default), then **"Save"**. For a build server that runs at full speed on purpose, raise the CPU warning to 98% for 30 minutes, for that server only.
 
 For a whole site, open **Settings › Sites**, then **"Alerts and checks"** for the site, and use **"Edit"** under **"When to alert"**. A server's own value always wins over the site's.
 

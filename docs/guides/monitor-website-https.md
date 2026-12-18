@@ -40,7 +40,7 @@ The check runs on the agent of the server you add it to, unless **"Checked from"
 2. On its **"Sensors"** tab, choose **"Add a check"**.
 3. In **"Find a check"**, type `website` and pick **"A website answers"**.
 4. In **"Page address"**, enter the address as a visitor types it, like `https://www.example.com/`. In **"Text the page must hold"**, enter a text that only shows when the page works, like `Add to cart`, or leave it empty.
-5. Keep **"Raise critical when it fails"** ticked, choose **"This server only"** under **"Add to"**, and click **"Add check"**.
+5. Keep **"Raise a critical alert when it fails"** on, choose **"This server only"** under **"Add to"**, and click **"Add check"**.
 
 **"More options"** holds the rest: a text the page must not hold, the status codes that pass (`200-299` by default), whether redirects are followed, `GET` or `HEAD`, IPv4 or IPv6, extra headers (sent only to the host of the address, never over http after https), and a user name and password for a page behind a password. The password is sent over https only, kept sealed and never shown again; without a user name, it is sent as a bearer token, as many APIs want.
 
@@ -48,7 +48,7 @@ The **"Websites"** list of the **"Sensors"** tab then shows each site: whether i
 
 ## Change the alert
 
-On the **"Sensors"** tab, open the row's menu and choose **"Edit"**. **"Alert"** chooses critical or warning, **"For at least"** how many minutes the problem must last (`0` alerts on the first bad value), and **"Apply to"** this server only or every server of the site. The certificate's days left and the response time are edited as numbers: warn under 30 days rather than 14, for example.
+On the **"Sensors"** tab, open the row's menu and choose **"Edit"**. **"Alert"** chooses critical or warning, **"For at least"** how many minutes the problem must last (`0` alerts on the first bad value), and **"Apply to"** this server only or every server of the site. The certificate's days left and the response time have rules of their own, edited as numbers: warn under 30 days rather than 14, for example. They are not rows of the list: open one from its alert's page with **"Open sensor"**, then **"Edit"**; for a check added to every server of a site, they are under **"When to alert"** on the site's **"Alerts and checks"** page.
 
 ## Where the alert goes
 

@@ -30,7 +30,7 @@ A missing unit counts as stopped. The service check tells you cron runs; it cann
 1. Open **Fleet** and click the server.
 2. On its **Sensors** tab, choose **"Add a check"**.
 3. In **"Find a check"**, type `cron` and pick **"Cron running"**. Set **"Service"** to `cron` or `crond`.
-4. Leave **"Raise critical when it fails"** ticked, choose **"This server only"** or **"Every server of"** its site under **"Add to"**, then **"Add check"**.
+4. Leave **"Raise a critical alert when it fails"** on, choose **"This server only"** or **"Every server of"** its site under **"Add to"**, then **"Add check"**.
 
 For a whole site at once, open **Settings › Sites**, click **"Alerts and checks"** under the site, and use **"Add a check"** in **"What is checked"**.
 
@@ -55,7 +55,7 @@ sudo install -o root -g root -m 0755 check_backup_age /etc/monitorflow/scripts.d
 sudo -u monitorflow /etc/monitorflow/scripts.d/check_backup_age; echo $?
 ```
 
-The second line runs it as the agent's user, who must be able to list the folder. Then, on the **Sensors** tab, **"Add a check"**, pick **"Your own script"**, enter `check_backup_age` in **"Script"**, and choose **"How often"**: every 15 minutes or every hour is plenty. [How to monitor with your own script](monitor-with-your-own-script.md) explains the rules a script must follow.
+The last line runs it as the agent's user, who must be able to list the folder. Then, on the **Sensors** tab, **"Add a check"**, pick **"Your own script"**, enter `check_backup_age` in **"Script"**, and choose **"How often"**: every 15 minutes or every hour is plenty. [How to monitor with your own script](monitor-with-your-own-script.md) explains the rules a script must follow.
 
 ## Change the alert
 

@@ -29,7 +29,7 @@ A missing unit or service counts as stopped, so a check for the wrong name alert
 2. On its **Sensors** tab, choose **"Add a check"**.
 3. In **"Find a check"**, type `time` and pick **"Time sync running"** on Linux or **"Windows Time running"** on Windows.
 4. Check the **"Service"** field: on Linux, `systemctl list-units --type=service | grep -E 'chrony|timesyncd'` shows the one your server runs.
-5. Leave **"Raise critical when it fails"** ticked, choose **"This server only"** or **"Every server of"** its site under **"Add to"**, then **"Add check"**.
+5. Leave **"Raise a critical alert when it fails"** on, choose **"This server only"** or **"Every server of"** its site under **"Add to"**, then **"Add check"**.
 
 For a whole site at once, open **Settings › Sites**, click **"Alerts and checks"** under the site, and use **"Add a check"** in **"What is checked"**.
 

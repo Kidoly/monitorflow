@@ -27,14 +27,14 @@ Four entries of the check catalogue cover this, all on Linux:
 
 A missing unit counts as stopped. A port check connects from the agent, to `127.0.0.1` by default. On Ubuntu 22.10 and later, SSH starts on demand from `ssh.socket` and `ssh.service` may be inactive until the first login: enter `ssh.socket` as the service there.
 
-The log check counts lines written after it starts, and needs a file to read. RHEL and Rocky write these lines to `/var/log/secure`; a system without rsyslog keeps them only in the journal, with no `auth.log`. The agent's user must be able to read the file. On Debian and Ubuntu, `auth.log` belongs to the `adm` group, which reads every log in `/var/log`: `sudo usermod -aG adm monitorflow`, then `sudo systemctl restart monitorflow-agent`. Without access, the check reports "access denied" and tries again every five minutes.
+The log check counts lines written after it starts, and needs a file to read. RHEL and Rocky write these lines to `/var/log/secure`; a system without rsyslog keeps them only in the journal, with no `auth.log`. The agent's user must be able to read the file. On Debian and Ubuntu, `auth.log` belongs to the `adm` group, which reads every log in `/var/log`: `sudo usermod -aG adm monitorflow`, then `sudo systemctl restart monitorflow-agent`. Without access, the agent cannot start the check: its row stays at **"Waiting for first value"**, the agent's log (`journalctl -u monitorflow-agent`) says `access denied`, and the agent tries again every five minutes.
 
 ## Set it up
 
 1. Open **Fleet** and click the server.
 2. On its **Sensors** tab, choose **"Add a check"**.
 3. In **"Find a check"**, type `ssh` and pick **"SSH server running"**. Check the **"Service"** field: `ssh`, `sshd` or `ssh.socket`.
-4. Leave **"Raise critical when it fails"** ticked.
+4. Leave **"Raise a critical alert when it fails"** on.
 5. Under **"Add to"**, choose **"This server only"** or **"Every server of"** its site, then **"Add check"**.
 6. Do the same for **"SSH answers"**, **"fail2ban running"** and **"Failed SSH logins"**, whose **"Log file"** is `/var/log/secure` on RHEL and Rocky.
 

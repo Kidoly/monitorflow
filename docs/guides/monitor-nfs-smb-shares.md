@@ -33,7 +33,7 @@ On Linux clients, a mounted share is measured like a local disk, every check, at
 1. Open **Fleet** and click the file server.
 2. On its **Sensors** tab, choose **"Add a check"**.
 3. In **"Find a check"**, type `nfs` or `smb` and pick **"NFS answers"** or **"File sharing answers (SMB)"**.
-4. Leave **"Raise critical when it fails"** ticked, choose **"This server only"** under **"Add to"**, then **"Add check"**.
+4. Leave **"Raise a critical alert when it fails"** on, choose **"This server only"** under **"Add to"**, then **"Add check"**.
 5. Add the service: search `service`, pick **"A service is running"** (or **"A Windows service is running"**) and enter the unit or service name.
 6. On each client that mounts the share, add the same port check with the file server's name in **"Address"**.
 
