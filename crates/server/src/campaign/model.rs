@@ -378,7 +378,7 @@ impl MajorUpgradeSpec {
         }
         major_upgrade::step(&self.from, &self.to).ok_or_else(|| {
             format!(
-                "MonitorFlow cannot upgrade from {} to {}: one release at a time, Debian 12 to 13 for now",
+                "MonitorFlow cannot upgrade from {} to {}: it moves one release at a time, from Debian 12, Ubuntu 22.04 or 24.04, RHEL or AlmaLinux 8 or 9, or Rocky Linux 8",
                 self.from, self.to
             )
         })

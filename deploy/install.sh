@@ -491,7 +491,7 @@ main() {
     if enrolled; then
         [ -z "$MF_TOKEN" ] || say "already connected: MF_TOKEN is not used. If this machine was removed in the web interface, run the uninstall command it shows, then this one again"
     else
-        [ -n "$MF_TOKEN" ] || die "MF_TOKEN is required: copy the command from the web interface (Administration › Add servers)"
+        [ -n "$MF_TOKEN" ] || die "MF_TOKEN is required: copy the command from the web interface (Settings › Add servers)"
         case $MF_TOKEN in
             *[!A-Za-z0-9._-]* | *.*.*.*) die "MF_TOKEN is not a MonitorFlow token (mfe1.…)" ;;
             mfe1.?*.?*) ;;

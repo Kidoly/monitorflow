@@ -26,7 +26,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum EnrollError {
-    #[error("no identity in {} and no enrollment_token configured; copy an install command from the web interface (Administration › Add servers)", dir)]
+    #[error("no identity in {} and no enrollment_token configured; copy an install command from the web interface (Settings › Add servers)", dir)]
     NoToken { dir: String },
     #[error("enrollment_token: {0}")]
     BadToken(String),

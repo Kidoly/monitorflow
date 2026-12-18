@@ -26,7 +26,7 @@ pub const LATEST: &str = "latest";
 
 /// The answer when the cache is empty, for `curl` users and the guide.
 pub const NONE_CACHED: &str = "No agent release is cached on this server yet. A global \
-     administrator imports one in the web interface, under Administration, Server update.\n";
+     administrator imports one in the web interface, under Settings, Server update.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Found {
