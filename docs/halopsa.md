@@ -12,9 +12,9 @@ The connection is set up by a global administrator under Settings › Integratio
 4. Under Permissions, tick **all**: MonitorFlow asks for a token with the scope `all`.
 5. Save, then copy the **Client ID** and the **Client Secret**. Halo shows the secret once.
 
-The address to enter in MonitorFlow is the one of your Halo web interface, like `https://halo.example.com`, without `/api`. MonitorFlow signs in on `https://halo.example.com/auth/token` and calls `https://halo.example.com/api`. A hosted instance whose sign-in needs it also takes its tenant name.
+The address to enter in MonitorFlow is the one of your Halo web interface, like `https://halo.example.com`, without `/api`. MonitorFlow signs in on `https://halo.example.com/auth/token` and calls `https://halo.example.com/api`. A hosted instance whose sign-in needs it also takes its tenant name, under **Advanced**.
 
-**Test connection** signs in and reads the application's agent, without changing anything in Halo. The secret is sealed in the database (ADR-0125) and never shown again; to change it, enter a new one.
+**Test and save** signs in and reads the application's agent, without changing anything in Halo, then saves the connection. When the test fails, **Save anyway** saves it as it is. The secret is sealed in the database (ADR-0125) and never shown again; to change it, enter a new one. **Open and close tickets**, under **Advanced**, keeps the connection but stops every call to HaloPSA when turned off.
 
 ## Match customers and sites to HaloPSA clients
 
