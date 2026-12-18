@@ -143,9 +143,9 @@ Le jeton de ce secret n’expire pas, et supprimer le secret le révoque. Pour u
 
 ## Mise en place
 
-1. Dans le parc, choisissez « Ajouter un équipement ». Donnez-lui un nom comme `k8s-prod` et l’adresse du serveur d’API : l’hôte de `server:` dans votre kubeconfig, sans `https://` ni le port.
+1. Dans « Parc », cliquez sur « Ajouter », puis sur « Ajouter un équipement ». Donnez-lui un nom comme `k8s-prod` et l’adresse du serveur d’API : l’hôte de `server:` dans votre kubeconfig, sans `https://` ni le port.
 2. Sur la page de l’équipement, ouvrez l’onglet « Capteurs », choisissez « Ajouter un contrôle », puis « Cluster Kubernetes ».
-3. Laissez « Adresse à vérifier » vide pour utiliser l’adresse de l’équipement, et « Port » à `6443`, sauf si votre serveur d’API écoute ailleurs (443 sur la plupart des clusters managés).
+3. Laissez « Adresse à vérifier » vide pour utiliser l’adresse de l’équipement, et « Port » à `6443`, sauf si votre serveur d’API écoute ailleurs (443 sur la plupart des clusters managés). « Vérifié depuis » choisit le relais du site ou le serveur central : prenez celui qui joint l’API.
 4. Collez le jeton dans « Jeton du compte de service ».
 5. Collez la CA dans « CA du cluster » : le base64 affiché plus haut, le `certificate-authority-data` de votre kubeconfig, ou la CA en PEM. Ne la laissez vide que si le certificat de l’API est signé par une autorité à laquelle le serveur central ou le relais fait déjà confiance, comme pour certains clusters managés.
 6. Sous « Plus d’options », « Namespaces » prend une expression régulière comme `^(shop|billing)$` pour ne surveiller que ceux-là.
@@ -178,11 +178,11 @@ La réponse au `POST` ci-dessus indique `"secret_set": true` et ne renvoie jamai
 
 ## Modifier l’alerte
 
-Dans l’onglet « Capteurs » de l’équipement, les alertes recommandées sont des alertes ordinaires, une ligne chacune sous « Quand alerter ». Ouvrez le menu d’une ligne et choisissez « Modifier » : « Alerte » choisit critique ou avertissement, « Pendant au moins » le nombre de minutes que doit durer le problème, et « Appliquer à » cet équipement seul ou tous ceux du site. L’alerte de redémarrage se déclenche tout de suite exprès : un conteneur qui redémarre seul a planté. Dans un cluster où certains jobs redémarrent par conception, montez-la à quelques redémarrages, ou limitez « Namespaces ».
+Les alertes recommandées sont des alertes ordinaires. Dans l’onglet « Capteurs » de l’équipement, le contrôle Kubernetes tient sur une ligne : ouvrez son menu (« ⋯ ») et choisissez « Modifier » pour changer l’une de ses alertes, sur sa page. Pour en changer une autre, ouvrez-la depuis son incident : « Ouvrir le capteur » mène à la page de cette alerte, où « Modifier » ouvre le même formulaire. « Avertissement à » et « Critique à » fixent les seuils, « Pendant au moins » le nombre de minutes que doit durer le problème, et « Appliquer à » si le changement vaut pour cet équipement seul ou pour tout le site. L’alerte de redémarrage se déclenche tout de suite exprès : un conteneur qui redémarre seul a planté. Dans un cluster où certains jobs redémarrent par conception, montez-la à quelques redémarrages, ou limitez « Namespaces ».
 
 ## Où part l’alerte
 
-Chaque alerte s’affiche dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site ; « Envoyer un test » le vérifie. Une alerte critique non acquittée en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
+Chaque alerte s’affiche dans « Supervision › Incidents » et sur la page de l’équipement. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site ; « Envoyer un test » le vérifie. Une alerte critique non acquittée en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
 
 ## Quand l’alerte se déclenche
 

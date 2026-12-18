@@ -43,13 +43,13 @@ Avec « Ajouter les alertes recommandées » activé, ces alertes l'accompagne
 
 ### Vérifications de service et de port
 
-Cherchez « docker » dans le catalogue des vérifications pour les vérifications plus simples :
+Le catalogue des contrôles en propose aussi de plus simples ; cherchez « docker », « containerd » ou « port » pour les trouver :
 
 | Entrée du catalogue | Ce qu'elle fait | Alerte par défaut |
 | --- | --- | --- |
-| « Docker running » | Le service systemd `docker` est actif. Métrique `service_docker_active`, 1 s'il est actif | Critique s'il s'arrête, pendant 1 minute |
-| « containerd running » | Le service systemd `containerd`, sous Docker et Kubernetes, est actif. Métrique `service_containerd_active` | Critique s'il s'arrête, pendant 1 minute |
-| « A port answers » | Un port publié par un conteneur, comme `8080`, accepte les connexions TCP. Métrique `port_8080_up` | Critique en cas d'échec, pendant 1 minute |
+| « Docker actif » | Le service systemd `docker` est actif. Métrique `service_docker_active`, 1 s'il est actif | Critique s'il s'arrête, pendant 1 minute |
+| « containerd actif » | Le service systemd `containerd`, sous Docker et Kubernetes, est actif. Métrique `service_containerd_active` | Critique s'il s'arrête, pendant 1 minute |
+| « Un port répond » | Un port publié par un conteneur, comme `8080`, accepte les connexions TCP. Métrique `port_8080_up` | Critique en cas d'échec, pendant 1 minute |
 
 Celles-ci n'ont besoin d'aucun accès au moteur. Une vérification par port publié indique que l'application répond, et c'est ce que voient les utilisateurs.
 
@@ -80,16 +80,16 @@ Le même avertissement vaut : l'accès au socket Podman équivaut à être root
 
 ## Mise en place
 
-1. Ouvrez « Fleet » et cliquez sur le serveur.
-2. Dans l'onglet « Sensors », choisissez « Add a check ».
-3. Dans « Find a check », tapez `docker` et choisissez « Conteneurs Docker », le « Contrôle d’application ».
+1. Ouvrez « Parc » et cliquez sur le serveur.
+2. Dans l'onglet « Capteurs », choisissez « Ajouter un contrôle ».
+3. Dans « Trouver un contrôle », tapez `docker` et choisissez « Conteneurs Docker », le « Contrôle d’application ».
 4. Laissez « Conteneurs » vide pour surveiller tous les conteneurs censés tourner, ou saisissez une expression régulière comme `^web-` pour ne surveiller que ceux dont le nom commence par `web-`.
 5. Laissez « Ajouter les alertes recommandées » activé.
-6. Sous « Add to », choisissez « This server only », ou « Every server of » son site si tous font tourner Docker, puis cliquez sur « Add check ».
+6. Sous « Ajouter à », choisissez « Ce serveur seulement », ou « Chaque serveur de » suivi du nom de son site si tous font tourner Docker, puis cliquez sur « Ajouter le contrôle ».
 
 « Plus d’options » contient « Moteur » : « Docker » (par défaut, `/var/run/docker.sock`) ou « Podman ». Le contrôle tourne toujours sur l'agent du serveur lui-même, jamais depuis le serveur central ou un relais, car le socket est local.
 
-Pour les vérifications plus simples, ajoutez « Docker running » (« Service » contient `docker`) et « containerd running » de la même façon, avec « Raise critical when it fails » coché. Pour chaque port publié important, ajoutez « A port answers » avec le port côté hôte, la partie gauche de `-p 8080:80`. La vérification se connecte à `127.0.0.1`, qui atteint les ports publiés sur toutes les adresses. Pour tout un site, ouvrez « Settings › Sites », cliquez sur « Alerts and checks » sous le site, puis sur « Add a check ».
+Pour les vérifications plus simples, ajoutez « Docker actif » (« Service » contient `docker`) et « containerd actif » de la même façon, avec « Lever une alerte critique en cas d’échec » coché. Pour chaque port publié important, ajoutez « Un port répond » avec le port côté hôte, la partie gauche de `-p 8080:80`. La vérification se connecte à `127.0.0.1`, qui atteint les ports publiés sur toutes les adresses. Pour tout un site, ouvrez « Paramètres › Sites », cliquez sur « Alertes et contrôles » sous le site, puis sur « Ajouter un contrôle ».
 
 ### Par l'API
 
@@ -106,13 +106,13 @@ L'API publique ajoute le même contrôle : `POST /api/v1/servers/{id}/sensor_co
 
 ## Modifier l'alerte
 
-Dans l'onglet « Sensors », les alertes recommandées sont des alertes ordinaires, une ligne chacune sous « When to alert ». Ouvrez le menu d'une ligne et choisissez « Edit » : « Alert » choisit critique ou avertissement, « For at least » le nombre de minutes que doit durer le problème (un conteneur lent à démarrer après un déploiement peut demander 3 ou 5 minutes sur `container_running`), et « Apply to » ce serveur seul ou tous ceux du site. L'alerte de redémarrage se déclenche tout de suite exprès : un conteneur qui redémarre seul a planté.
+Les alertes recommandées sont des alertes ordinaires. Dans l'onglet « Capteurs » du serveur, le contrôle Docker tient sur une ligne : ouvrez son menu (« ⋯ ») et choisissez « Modifier » pour changer l'une de ses alertes, sur sa page. Pour en changer une autre, ouvrez-la depuis son incident : « Ouvrir le capteur » mène à la page de cette alerte, où « Modifier » ouvre le même formulaire. « Avertissement à » et « Critique à » fixent les seuils, « Pendant au moins » le nombre de minutes que doit durer le problème (un conteneur lent à démarrer après un déploiement peut demander 3 ou 5 minutes sur `container_running`), et « Appliquer à » si le changement vaut pour ce serveur seul ou pour tous les serveurs du site. L'alerte de redémarrage se déclenche tout de suite exprès : un conteneur qui redémarre seul a planté.
 
-Les vérifications de service et de port se règlent de la même façon : ouvrez le menu de la ligne et choisissez « Edit ». Pour un site, utilisez « When to alert » sur sa page « Alerts and checks ».
+Les contrôles de service et de port ont chacun leur ligne : ouvrez son menu et choisissez « Modifier », où « Alerte » choisit critique ou avertissement. Pour un site, « Quand alerter » sur sa page « Alertes et contrôles » liste chaque alerte du site, une ligne chacune.
 
 ## Où part l'alerte
 
-Chaque alerte s'affiche dans « Monitoring › Incidents » et sur la vue d'ensemble. Pour être prévenu, ajoutez un canal dans « Settings › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site ; « Send test » le vérifie. La même vérification en échec sur plusieurs serveurs, après une mise à jour par exemple, part en un seul message. Une alerte critique non acquittée en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « On call ».
+Chaque alerte s'affiche dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site ; « Envoyer un test » le vérifie. La même vérification en échec sur plusieurs serveurs, après une mise à jour par exemple, part en un seul message. Une alerte critique non acquittée en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 
@@ -135,9 +135,9 @@ Quand `docker_up` vaut 0, son étiquette `reason` dit pourquoi, et son étiquett
 | `timeout` | Le moteur n'a pas répondu à temps : il est peut-être bloqué ou surchargé |
 | `protocol` | Le moteur a répondu par une erreur |
 
-Cliquez sur « Acknowledge », puis vérifiez :
+Cliquez sur « Prendre en charge », puis vérifiez :
 
-1. **Pourquoi le moteur s'est arrêté :** `systemctl status docker` et `journalctl -u docker -n 50`, ou l'onglet « Logs » du serveur.
+1. **Pourquoi le moteur s'est arrêté :** `systemctl status docker` et `journalctl -u docker -n 50`, ou l'onglet « Journaux » du serveur.
 2. **Le disque :** `df -h /var/lib/docker`, puis `docker system df` pour les images, volumes et cache de construction.
 3. **Un conteneur arrêté ou qui redémarre :** `docker ps -a` montre son état, `docker logs <nom>` pourquoi, et `docker inspect <nom>` son code de sortie et s'il a été tué faute de mémoire (`OOMKilled`).
 4. **Un conteneur en échec de santé :** `docker inspect --format '{{json .State.Health}}' <nom>` montre les derniers résultats de son contrôle de santé.
@@ -150,4 +150,4 @@ MonitorFlow est libre et gratuit. Installez le serveur central sur une machine L
 curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh
 ```
 
-Ouvrez ensuite « Settings › Add servers » dans l'interface web et collez la commande affichée sur chaque serveur. Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).
+Ouvrez ensuite « Paramètres › Ajouter des serveurs » dans l'interface web et collez la commande affichée sur chaque serveur. Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).

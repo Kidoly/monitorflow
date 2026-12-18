@@ -143,9 +143,9 @@ That secret's token does not expire, and deleting the secret revokes it. To use 
 
 ## Set it up
 
-1. In the fleet, choose **"Add a device"**. Give it a name like `k8s-prod` and the address of the API server: the host of `server:` in your kubeconfig, without `https://` and the port.
+1. On **Fleet**, click **"Add"**, then **"Add a device"**. Give it a name like `k8s-prod` and the address of the API server: the host of `server:` in your kubeconfig, without `https://` and the port.
 2. On the device's page, open the **"Sensors"** tab, choose **"Add a check"**, then **"Kubernetes cluster"**.
-3. Leave **"Address to check"** empty to use the device's address, and **"Port"** at `6443` unless your API server listens elsewhere (443 on most managed clusters).
+3. Leave **"Address to check"** empty to use the device's address, and **"Port"** at `6443` unless your API server listens elsewhere (443 on most managed clusters). **"Checked from"** picks the relay of the site or the central server: choose one that reaches the API.
 4. Paste the token in **"Service account token"**.
 5. Paste the CA in **"Cluster CA"**: the base64 printed above, the `certificate-authority-data` of your kubeconfig, or the CA in PEM. Leave it empty only when the API's certificate is signed by an authority the central server or relay already trusts, as some managed clusters' are.
 6. Under **"More options"**, **"Namespaces"** takes a regular expression like `^(shop|billing)$` to watch only those.
@@ -178,11 +178,11 @@ The answer to the `POST` above says `"secret_set": true` and never returns the t
 
 ## Change the alert
 
-On the device's **"Sensors"** tab, the recommended alerts are ordinary alerts, one line each under **"When to alert"**. Open a line's menu and choose **"Edit"**: **"Alert"** chooses critical or warning, **"For at least"** how many minutes the problem must last, and **"Apply to"** this device only or every device of the site. The restart alert fires at once on purpose: a container that restarts by itself has crashed. In a cluster where some jobs restart by design, raise it to a few restarts, or narrow **"Namespaces"**.
+The recommended alerts are ordinary alerts. On the device's **"Sensors"** tab, the Kubernetes check is one row: open its menu (**⋯**) and choose **"Edit"** to change one of its alerts on its page. To change another, open it from its incident: **"Open sensor"** leads to that alert's page, where **"Edit"** opens the same form. **"Warning at"** and **"Critical at"** set the levels, **"For at least"** how many minutes the problem must last, and **"Apply to"** whether the change holds for this device only or for the whole site. The restart alert fires at once on purpose: a container that restarts by itself has crashed. In a cluster where some jobs restart by design, raise it to a few restarts, or narrow **"Namespaces"**.
 
 ## Where the alert goes
 
-Every alert shows in **Monitoring › Incidents** and on the server's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site; **"Send test"** checks it. A critical alert nobody acknowledges within 15 minutes also goes to the nearest administrators who set how they are reached on the **On call** page.
+Every alert shows in **Monitoring › Incidents** and on the device's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site; **"Send test"** checks it. A critical alert nobody acknowledges within 15 minutes also goes to the nearest administrators who set how they are reached on the **On call** page.
 
 ## When the alert fires
 
