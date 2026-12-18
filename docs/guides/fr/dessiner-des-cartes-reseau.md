@@ -23,7 +23,7 @@ Les liens viennent :
 - des **voisins** : ce que vos commutateurs et routeurs signalent en LLDP et CDP ;
 - si vous le voulez, des **adresses trouvées par les analyses du réseau** que rien ne surveille encore, en gris.
 
-Dans l’éditeur de carte, **« Ce qui dessine la carte »** active ou désactive chacune de ces sources ; les adresses trouvées par les analyses sont désactivées au départ. Sur une carte de plusieurs sites, **« Une zone autour de chaque site »** (activée au départ) dessine chaque site dans sa propre zone.
+Dans l’éditeur de carte, **« Ce qui dessine la carte »** active ou désactive chacune de ces sources ; les adresses trouvées par les analyses sont désactivées au départ. Sur une carte de plusieurs sites, **« Une zone autour de chaque site »** (activée au départ) dessine chaque site dans sa propre zone.
 
 ## Lire les voisins de vos commutateurs
 
@@ -45,10 +45,10 @@ Cliquez sur **« Enregistrer »**. Les serveurs ajoutés plus tard sont dispos
 ## Lire les couleurs
 
 - Un nœud a la couleur de son état : rouge critique, orange avertissement, bleu pris en charge, vert OK, gris foncé hors ligne ou injoignable, gris clair en silence, en attente de son agent ou non surveillé.
-- Un lien est aussi mauvais que la pire de ses deux extrémités : rouge si l’une est critique, hors ligne ou injoignable ou si son interface est coupée, orange sur un avertissement ou quand l’interface est utilisée à 90 % ou plus.
+- Un lien prend l’état le plus grave de ses deux extrémités : rouge si l’une est critique, hors ligne ou injoignable ou si son interface est coupée, orange sur un avertissement ou quand l’interface est utilisée à 90 % ou plus.
 - Un lien avec une interface montre son trafic et est d’autant plus épais qu’il est chargé.
 
-Cliquez sur un nœud pour ouvrir sa page. La carte se zoome à la molette ou avec les boutons **+** et **−** et se déplace en la faisant glisser ; **« Tout »** montre la carte entière.
+Cliquez sur un nœud pour ouvrir sa page. Zoomez avec la molette ou les boutons **+** et **−**, et déplacez la carte en la faisant glisser ; **« Tout »** montre la carte entière.
 
 ## La mettre sur un écran mural
 
