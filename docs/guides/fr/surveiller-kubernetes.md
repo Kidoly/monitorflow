@@ -30,7 +30,7 @@ Le cluster est un **équipement** dans MonitorFlow, et son contrôle « Cluster
 
 **Un job compte comme en échec** quand Kubernetes le marque `Failed` (ses nouvelles tentatives sont épuisées, ou il a dépassé son délai). Pour un CronJob, seule sa dernière exécution compte : un échec que l’exécution suivante a rattrapé appartient au passé. Le job est compté tant qu’il existe : supprimez-le, ou laissez son CronJob le remplacer, une fois le problème réglé.
 
-**Un pod compte comme ne tournant pas** quand il est en attente, en échec ou inconnu, ou qu’il tourne sans être prêt, comme un pod en `CrashLoopBackOff`. Les pods terminés (`Succeeded`), les pods en échec d’un job et ceux en cours de suppression sont laissés de côté. « Namespaces » limite les pods, les charges et les claims aux namespaces qui correspondent à une expression régulière ; les nœuds sont toujours ceux de tout le cluster.
+**Un pod compte comme ne tournant pas** quand il est en attente, en échec ou inconnu, ou qu’il tourne sans être prêt, comme un pod en `CrashLoopBackOff`. Les pods terminés (`Succeeded`), les pods en échec d’un job et ceux en cours de suppression sont laissés de côté. « Namespaces » limite les pods, les charges et les claims aux namespaces qui correspondent à une expression régulière ; les nœuds sont toujours ceux de tout le cluster.
 
 Les métriques portent le nom du contrôle : `monitorflow_kubernetes_node_ready`, `monitorflow_kubernetes_namespace_pods_not_running`, et ainsi de suite (avec un autre nom de contrôle, ce nom remplace `kubernetes`).
 
@@ -56,12 +56,12 @@ Une alerte couvre tous les nœuds, namespaces ou charges : un pod qui plante da
 
 La page de l’équipement liste ce qu’a lu le dernier contrôle, comme celle d’un vCenter liste ses machines virtuelles :
 
-- **Les nœuds**, avec leur état (« Prêt », « Pas prêt », « Isolé »), leurs rôles, la version du kubelet, le processeur et la mémoire, et leurs pods face au nombre qu’ils acceptent. Chaque nœud est associé au serveur que MonitorFlow surveille déjà quand c’en est un du même client : par son identifiant matériel (l’UUID SMBIOS que rapporte le kubelet, que l’agent rapporte aussi), puis une adresse, puis son nom d’hôte. Un nœud n’a pas de carte réseau dans l’API, l’adresse MAC ne l’associe donc pas. La colonne « Serveur » mène à ce serveur, et la page du serveur indique « Nœud Kubernetes worker-1 de k8s-prod ». « Pas celle-ci » annule pour de bon une mauvaise association ; un nœud sans serveur propose « Installer l’agent », comme une machine virtuelle.
+- **Les nœuds**, avec leur état (« Prêt », « Pas prêt », « Isolé »), leurs rôles, la version du kubelet, le processeur et la mémoire, et leurs pods face au nombre qu’ils acceptent. Chaque nœud est associé au serveur que MonitorFlow surveille déjà quand c’en est un du même client : par son identifiant matériel (l’UUID SMBIOS que rapporte le kubelet, que l’agent rapporte aussi), puis une adresse, puis son nom d’hôte. Un nœud n’a pas de carte réseau dans l’API, l’adresse MAC ne l’associe donc pas. La colonne « Serveur » mène à ce serveur, et la page du serveur indique « Nœud Kubernetes worker-1 de k8s-prod ». « Pas celle-ci » annule pour de bon une mauvaise association ; un nœud sans serveur propose « Installer l’agent », comme une machine virtuelle.
 - **Les namespaces**, avec leurs pods et combien ne tournent pas, ce qu’utilisent leurs pods, et leurs jobs en échec.
 - **Les charges de travail** : deployments, stateful sets et daemon sets avec leurs réplicas prêts et ce qu’utilisent leurs pods.
 - **Les jobs en échec**, avec leur CronJob, la raison de l’échec et sa date.
 
-L’utilisation du processeur et de la mémoire vient de **metrics-server**, que la plupart des clusters font tourner (`kubectl top nodes` répond quand c’est le cas). Sans lui, ou sans les droits ci-dessous, la page dit ce qu’elle n’a pas pu lire, et le reste est lu comme avant. Un nœud ou une charge que le cluster ne liste plus affiche « Plus vu depuis » et disparaît au bout d’un jour.
+L’utilisation du processeur et de la mémoire vient de **metrics-server**, que la plupart des clusters font tourner (`kubectl top nodes` répond quand c’est le cas). Sans lui, ou sans les droits ci-dessous, la page dit ce qu’elle n’a pas pu lire, et le reste est lu comme avant. Un nœud ou une charge que le cluster ne liste plus affiche « Plus vu depuis » et disparaît au bout d’un jour.
 
 ## Donner à MonitorFlow un compte en lecture seule
 
@@ -174,7 +174,7 @@ L’API publique ajoute le même contrôle : `POST /api/v1/servers/{id}/sensor_
 
 `GET /api/v1/servers/{id}/virtualization` sur l’équipement renvoie la page du cluster : ses nœuds, namespaces, charges et jobs en échec avec leurs nombres, et le serveur qu’est chaque nœud. `PUT /api/v1/virtual-objects/{id}/server` corrige l’association d’un nœud, et `POST /api/v1/virtual-objects/{id}/install-agent` ajoute le serveur en attente de son agent.
 
-La réponse au `POST` ci-dessus indique `"secret_set": true` et ne renvoie jamais le jeton ni la CA. Une mise à jour sans `token` garde les deux ; une mise à jour avec `token` remplace les deux, donnez donc aussi `ca_certificate`. Un jeton gardé ne suit jamais le contrôle vers une nouvelle adresse ou un nouveau port : si vous les changez, redonnez le jeton.
+La réponse au `POST` ci-dessus indique `"secret_set": true` et ne renvoie jamais le jeton ni la CA. Une mise à jour sans `token` garde les deux ; une mise à jour avec `token` remplace les deux, donnez donc aussi `ca_certificate`. Un jeton gardé ne suit jamais le contrôle vers une nouvelle adresse ou un nouveau port : si vous les changez, redonnez le jeton.
 
 ## Modifier l’alerte
 
@@ -182,7 +182,7 @@ Les alertes recommandées sont des alertes ordinaires. Dans l’onglet « Capte
 
 ## Où part l’alerte
 
-Chaque alerte s’affiche dans « Supervision › Incidents » et sur la page de l’équipement. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site ; « Envoyer un test » le vérifie. Une alerte critique non acquittée en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
+Chaque alerte s’affiche dans « Supervision › Incidents » et sur la page de l’équipement. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site ; « Envoyer un test » le vérifie. Une alerte critique non acquittée en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
 
 ## Quand l’alerte se déclenche
 
@@ -202,15 +202,15 @@ Quand `kubernetes_up` vaut 0, son étiquette `reason` dit pourquoi, et son étiq
 | `login` | Pas de jeton, ou l’API l’a refusé (401) : il a expiré, a été révoqué, ou appartient à un autre cluster |
 | `permission` | Le compte n’a pas le droit de lire quelque chose (403) : appliquez le ClusterRole et sa liaison ci-dessus |
 | `timeout` | L’API n’a pas répondu à temps |
-| `protocol` | L’API a répondu par une erreur, ou liste plus de 10 000 objets d’un type : limitez « Namespaces » |
+| `protocol` | L’API a répondu par une erreur, ou liste plus de 10 000 objets d’un type : limitez « Namespaces » |
 
 Cliquez sur « Prendre en charge », puis vérifiez :
 
-1. **Un nœud pas prêt :** `kubectl describe node <nom>` montre ses conditions et ses événements ; sur le nœud, `journalctl -u kubelet`.
+1. **Un nœud pas prêt :** `kubectl describe node <nom>` montre ses conditions et ses événements ; sur le nœud, `journalctl -u kubelet`.
 2. **Un pod qui ne tourne pas :** l’étiquette `pods` de l’incident le nomme et dit pourquoi (`CrashLoopBackOff`, `ImagePullBackOff`, `Pending`). `kubectl -n <namespace> describe pod <nom>` et `kubectl -n <namespace> logs <nom> --previous` en disent plus.
 3. **Une charge sans assez de réplicas :** `kubectl -n <namespace> rollout status deployment/<nom>`, puis ses pods comme ci-dessus.
 4. **Un claim en attente :** `kubectl -n <namespace> describe pvc <nom>` montre si sa storage class existe et ce qu’a répondu le provisionneur.
-5. **Un job en échec :** l’étiquette `jobs` de l’incident et le tableau « Jobs en échec » le nomment et disent pourquoi. `kubectl -n <namespace> describe job <nom>` et `kubectl -n <namespace> logs job/<nom>` en disent plus.
+5. **Un job en échec :** l’étiquette `jobs` de l’incident et le tableau « Jobs en échec » le nomment et disent pourquoi. `kubectl -n <namespace> describe job <nom>` et `kubectl -n <namespace> logs job/<nom>` en disent plus.
 
 ## Venir d’un autre outil
 
@@ -220,7 +220,7 @@ L’import transforme ce qui lit un cluster en ce contrôle, qui attend son jeto
 - Les modèles **Zabbix** « Kubernetes cluster state by HTTP », « Kubernetes nodes by HTTP » et leurs voisins deviennent un seul contrôle Kubernetes, à l’adresse de `{$KUBE.API.URL}`. Le jeton, une macro secrète, n’est jamais exporté.
 - Les jobs **Prometheus** qui collectent le serveur d’API (`kubernetes-apiservers`, ou des cibles sur le port 6443) deviennent le contrôle de cette adresse.
 
-## Pas encore de MonitorFlow ?
+## Pas encore de MonitorFlow ?
 
 MonitorFlow est libre et gratuit. Installez le serveur central sur une machine Linux en une ligne :
 

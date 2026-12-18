@@ -23,19 +23,19 @@ L’onglet Commandes du serveur indique s’il accepte les scripts de la bibliot
 
 Dans **Remédiation › Scripts**, **Nouveau script** :
 
-1. Donnez-lui un nom, comme `clear-app-cache` ; l’IA et les personnes l’appellent ainsi.
+1. Donnez-lui un nom, comme `clear-app-cache` ; l’IA et les personnes l’appellent ainsi.
 2. Choisissez **Shell (Linux)** ou **PowerShell (Windows)**, et le rôle minimum pour le lancer : opérateur, approbateur ou administrateur.
-3. Écrivez le script. Ajoutez des paramètres avec un type (texte, nombre entier, oui ou non, choix) et une valeur par défaut ; une valeur arrive dans le script par la variable d’environnement `MF_PARAM_<NOM>`, par exemple `"$MF_PARAM_DAYS"` en shell ou `$env:MF_PARAM_DAYS` en PowerShell. Elle n’est jamais collée dans le texte du script.
+3. Écrivez le script. Ajoutez des paramètres avec un type (texte, nombre entier, oui ou non, choix) et une valeur par défaut ; une valeur arrive dans le script par la variable d’environnement `MF_PARAM_<NOM>`, par exemple `"$MF_PARAM_DAYS"` en shell ou `$env:MF_PARAM_DAYS` en PowerShell. Elle n’est jamais collée dans le texte du script.
 4. Activez **L’IA peut le proposer comme correctif** si la remédiation IA peut s’en servir.
 
-Chaque modification du texte ou des paramètres crée une nouvelle version ; les précédentes restent sur la page du script, et une exécution indique la version qu’elle a lancée.
+Chaque modification du texte ou des paramètres crée une nouvelle version ; les précédentes restent sur la page du script, et une exécution indique la version qu’elle a lancée.
 
 ## Le lancer
 
 Sur la page du script, **Lancer…** : choisissez des serveurs, un site entier ou un service métier, donnez les valeurs, et lancez tout de suite ou à une heure choisie. MonitorFlow classe le script avec les mêmes règles de risque que les commandes IA, ligne par ligne :
 
-- une ligne que les règles interdisent, comme `rm -rf /`, refuse l’exécution ;
-- un script de commandes en lecture seule (`df -h`, `free -m`) est en lecture seule ; ce que les règles ne connaissent pas, boucles et variables comprises, est à impact élevé.
+- une ligne que les règles interdisent, comme `rm -rf /`, refuse l’exécution ;
+- un script de commandes en lecture seule (`df -h`, `free -m`) est en lecture seule ; ce que les règles ne connaissent pas, boucles et variables comprises, est à impact élevé.
 
 L’exécution part aussitôt si votre rôle peut approuver ce risque sur le site de chaque serveur (approbateur pour la lecture seule et l’impact faible, administrateur pour l’impact élevé). Sinon elle attend dans **Remédiation › Approbations**, sous « Scripts en attente d’approbation », jusqu’à 24 heures.
 
@@ -43,10 +43,10 @@ La page de l’exécution montre l’état de chaque serveur, son code de sortie
 
 ## Le lancer quand quelque chose arrive
 
-Dans **Remédiation › Automatisation**, **Nouvelle règle** : choisissez où elle s’applique (partout, un client ou un site), quand elle se déclenche (un incident s’ouvre, de toute métrique ou d’une seule ; un check échoue ; un serveur rejoint), le script et ses valeurs. La règle lance le script sur le serveur concerné :
+Dans **Remédiation › Automatisation**, **Nouvelle règle** : choisissez où elle s’applique (partout, un client ou un site), quand elle se déclenche (un incident s’ouvre, de toute métrique ou d’une seule ; un check échoue ; un serveur rejoint), le script et ses valeurs. La règle lance le script sur le serveur concerné :
 
-- les scripts en lecture seule partent aussitôt, ceux à impact faible si le site laisse les changements de l’IA s’exécuter seuls, les autres attendent une approbation comme une commande IA ;
-- au plus une fois par serveur et par délai de carence (60 minutes par défaut), et 50 fois par règle en une heure ;
+- les scripts en lecture seule partent aussitôt, ceux à impact faible si le site laisse les changements de l’IA s’exécuter seuls, les autres attendent une approbation comme une commande IA ;
+- au plus une fois par serveur et par délai de carence (60 minutes par défaut), et 50 fois par règle en une heure ;
 - « Voir ce qu’elle a fait » liste chaque événement pris, avec son exécution ou la raison pour laquelle elle l’a ignoré.
 
 ## Laisser l’IA s’en servir
