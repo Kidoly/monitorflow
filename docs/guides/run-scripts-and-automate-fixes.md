@@ -14,8 +14,8 @@ Every team has its fixes: clear a cache, rotate a log, restart a stuck service. 
 
 A server runs library scripts only if its administrator allowed it at install, as the agent's user and never as root. The web interface cannot turn this on, so a central server taken over cannot run code on servers that did not agree.
 
-- **Linux**: add `MF_ALLOW_SCRIPTS=1` to the install command (tick "Allow scripts from the script library" on the Add servers page), or run the installer again on an installed server with it. `MF_ALLOW_SCRIPTS=0` takes it back.
-- **Windows**: install the MSI with `ALLOW_SCRIPTS=1`, or run `monitorflow-agent.exe scripts on` as an administrator, then `Restart-Service MonitorFlowAgent`.
+- **Linux**: add `MF_ALLOW_SCRIPTS=1` to the install command (the "Allow scripts from the script library" switch under **Settings › Add servers** adds it), or run the installer again on an installed server with it. `MF_ALLOW_SCRIPTS=0` takes it back.
+- **Windows**: install the MSI with `ALLOW_SCRIPTS=1` (the same switch adds it to the Windows command), or run `monitorflow-agent.exe scripts on` as an administrator, then `Restart-Service MonitorFlowAgent`.
 
 The server's Commands tab says whether it accepts library scripts.
 
@@ -26,7 +26,7 @@ Under **Remediation › Scripts**, **New script**:
 1. Give it a name, like `clear-app-cache`; the AI and people call it by it.
 2. Choose **Shell (Linux)** or **PowerShell (Windows)**, and the least role that may run it: operator, approver or administrator.
 3. Write the script. Add parameters with a type (text, whole number, yes or no, choice) and a default; a value reaches the script as the environment variable `MF_PARAM_<NAME>`, for example `"$MF_PARAM_DAYS"` in shell or `$env:MF_PARAM_DAYS` in PowerShell. It is never pasted into the script's text.
-4. Tick **The AI may propose it as a fix** if AI remediation may use it.
+4. Turn on **The AI may propose it as a fix** if AI remediation may use it.
 
 Each change of the text or of the parameters makes a new version; earlier ones stay on the script's page, and a run names the version it ran.
 

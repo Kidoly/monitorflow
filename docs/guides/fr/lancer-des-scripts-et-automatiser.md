@@ -14,8 +14,8 @@ Chaque équipe a ses correctifs : vider un cache, faire tourner un journal, red
 
 Un serveur n’exécute les scripts de la bibliothèque que si son administrateur l’a autorisé à l’installation, sous l’utilisateur de l’agent et jamais en root. L’interface web ne peut pas l’activer : un serveur central compromis ne peut donc pas exécuter de code sur les serveurs qui n’ont pas donné leur accord.
 
-- **Linux** : ajoutez `MF_ALLOW_SCRIPTS=1` à la commande d’installation (cochez « Autoriser les scripts de la bibliothèque » sur la page Ajouter des serveurs), ou relancez l’installeur avec sur un serveur déjà installé. `MF_ALLOW_SCRIPTS=0` le retire.
-- **Windows** : installez le MSI avec `ALLOW_SCRIPTS=1`, ou lancez `monitorflow-agent.exe scripts on` en administrateur, puis `Restart-Service MonitorFlowAgent`.
+- **Linux** : ajoutez `MF_ALLOW_SCRIPTS=1` à la commande d’installation (l’interrupteur « Autoriser les scripts de la bibliothèque » de **Paramètres › Ajouter des serveurs** l’ajoute), ou relancez l’installeur avec sur un serveur déjà installé. `MF_ALLOW_SCRIPTS=0` le retire.
+- **Windows** : installez le MSI avec `ALLOW_SCRIPTS=1` (le même interrupteur l’ajoute à la commande Windows), ou lancez `monitorflow-agent.exe scripts on` en administrateur, puis `Restart-Service MonitorFlowAgent`.
 
 L’onglet Commandes du serveur indique s’il accepte les scripts de la bibliothèque.
 
@@ -26,7 +26,7 @@ Dans **Remédiation › Scripts**, **Nouveau script** :
 1. Donnez-lui un nom, comme `clear-app-cache` ; l’IA et les personnes l’appellent ainsi.
 2. Choisissez **Shell (Linux)** ou **PowerShell (Windows)**, et le rôle minimum pour le lancer : opérateur, approbateur ou administrateur.
 3. Écrivez le script. Ajoutez des paramètres avec un type (texte, nombre entier, oui ou non, choix) et une valeur par défaut ; une valeur arrive dans le script par la variable d’environnement `MF_PARAM_<NOM>`, par exemple `"$MF_PARAM_DAYS"` en shell ou `$env:MF_PARAM_DAYS` en PowerShell. Elle n’est jamais collée dans le texte du script.
-4. Cochez **L’IA peut le proposer comme correctif** si la remédiation IA peut s’en servir.
+4. Activez **L’IA peut le proposer comme correctif** si la remédiation IA peut s’en servir.
 
 Chaque modification du texte ou des paramètres crée une nouvelle version ; les précédentes restent sur la page du script, et une exécution indique la version qu’elle a lancée.
 
