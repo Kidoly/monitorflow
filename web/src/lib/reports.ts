@@ -56,7 +56,7 @@ export function periodOf(
 
 /**
  * A percentage with three decimals, never rounded up to 100: 99.9996 is
- * "99.999 %". Null is "Not measured", when all the time was planned
+ * "99.999%" ("99,999 %" in French). Null is "Not measured", when all the time was planned
  * maintenance.
  */
 export function formatAvailability(value: number | null): string {
@@ -64,7 +64,7 @@ export function formatAvailability(value: number | null): string {
   return formatPercent(Math.floor(value * 1000) / 1000, 3);
 }
 
-/** A target as set: "99.9 %". */
+/** A target as set: "99.9%", "99,9 %" in French. */
 export function formatTarget(value: number): string {
   return formatPercent(value, 0, 3);
 }

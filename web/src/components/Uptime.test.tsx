@@ -61,14 +61,14 @@ describe("UptimeSection", () => {
     const bars = await screen.findByRole("list", { name: "Daily uptime of mail-1" });
     expect(within(bars).getAllByRole("listitem")).toHaveLength(90);
     const last = within(bars).getAllByRole("listitem")[89]!;
-    expect(last).toHaveAccessibleName(/97\.083 %, down 42 min/);
+    expect(last).toHaveAccessibleName(/97\.083%, down 42 min/);
     expect(within(bars).getAllByRole("listitem")[0]).toHaveAccessibleName(/Not measured/);
     expect(screen.getByText("2 outages in 90 days", { exact: false })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Daily uptime of mail-1 · disk" })).toBeInTheDocument();
     // Every window writes its percentage, not only on hover.
-    expect(screen.getAllByText("90 days")[0]!.nextSibling).toHaveTextContent("97.000 %");
-    expect(screen.getAllByText("24 h")[0]!.nextSibling).toHaveTextContent("100.000 %");
-    expect(screen.getByRole("list", { name: "Legend" })).toHaveTextContent("Under 99 %");
+    expect(screen.getAllByText("90 days")[0]!.nextSibling).toHaveTextContent("97.000%");
+    expect(screen.getAllByText("24 h")[0]!.nextSibling).toHaveTextContent("100.000%");
+    expect(screen.getByRole("list", { name: "Legend" })).toHaveTextContent("Under 99%");
   });
 
   it("asks for the reader's customer and time zone, and speaks French", async () => {

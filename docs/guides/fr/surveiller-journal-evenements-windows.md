@@ -20,7 +20,7 @@ Le contrôle « Windows journalise une erreur » compte les nouveaux événeme
 
 | Entrée du catalogue | Journal |
 | --- | --- |
-| « Erreurs du journal d’événements System » | `System` : services, pilotes, disques, noyau |
+| « Erreurs du journal d’événements Système » | `System` : services, pilotes, disques, noyau |
 | « Erreurs du journal d’événements Application » | `Application` : applications et leurs services |
 
 Fonctionnement :
@@ -37,7 +37,7 @@ Les événements sont comptés, pas copiés, et les journaux Windows ne s’affi
 Depuis un serveur Windows où l’agent est installé :
 
 1. Ouvrez « Parc », cliquez sur le serveur et restez sur son onglet « Capteurs ».
-2. Cliquez sur « Ajouter un contrôle », tapez `event` dans « Trouver un contrôle » et choisissez « Erreurs du journal d’événements System » : le champ « Journal d’événements » contient `System`.
+2. Cliquez sur « Ajouter un contrôle », tapez `event` dans « Trouver un contrôle » et choisissez « Erreurs du journal d’événements Système » : le champ « Journal d’événements » contient `System`.
 3. Laissez activé « Lever un avertissement en cas d’échec ». Sous « Ajouter à », choisissez « Ce serveur seulement » ou « Chaque serveur de » son site, puis cliquez sur « Ajouter le contrôle ».
 4. Ajoutez de même « Erreurs du journal d’événements Application » si vous voulez les deux.
 

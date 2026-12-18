@@ -24,7 +24,7 @@ const REFRESH_MS = 60_000;
 
 const num = (o: VirtualObject, key: string): number | undefined => o.metrics[key];
 
-/** "Running", "Disconnected", "Not seen since 3 h ago". */
+/** "Running", "Disconnected", "Last seen 3 hours ago". */
 export function objectState(o: VirtualObject, now: Date): string {
   if (o.stale) return t("virtualization.state.stale", { when: formatRelative(o.seen_at, now) });
   switch (o.kind) {

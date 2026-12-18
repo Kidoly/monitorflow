@@ -77,7 +77,7 @@ export const fr: Translation<typeof en> = {
   },
   silenced: "En silence : personne n’est prévenu avant sa fin.",
   finished: "Toutes les personnes de la relance ont été prévenues ; personne n’a pris en charge.",
-  notCritical: "Plus critique : personne d’autre n’est prévenu.",
+  notCritical: "N’est plus critique : personne d’autre n’est prévenu.",
   personOnCall: "la personne d’astreinte de {name}",
   removedSchedule: "un planning retiré",
   removedChannel: "un canal retiré",
@@ -109,11 +109,11 @@ export const fr: Translation<typeof en> = {
   defaultText:
     "Les alertes critiques non prises en charge sous {minutes} vont aux administrateurs les plus proches du lieu, en personne. Les avertissements ne font pas l’objet de relances.",
   forPlace: "Relance pour {place}",
-  backToDefault: "Revenir au défaut…",
-  "useDefault.title": "Utiliser le défaut pour {place} ?",
+  backToDefault: "Revenir à la relance par défaut…",
+  "useDefault.title": "Utiliser la relance par défaut pour {place} ?",
   "useDefault.consequence":
     "Les alertes critiques que personne ne prend en charge vont aux administrateurs les plus proches après {minutes}.",
-  "useDefault.confirm": "Utiliser le défaut",
+  "useDefault.confirm": "Utiliser la relance par défaut",
   "chain.first": "Alerte critique",
   "chain.now": "Tout de suite",
   "chain.firstWho": "La personne d’astreinte et les canaux",

@@ -158,7 +158,7 @@ pub(super) fn section(doc: &mut Doc, uptime: &Uptime, from: civil::Date) {
     doc.paragraph(
         lang.pick(
             "Availability over the last 24 hours, 7, 30 and 90 days before the end of the period, and one bar per day of the period. Checks without an outage in 90 days are left out.",
-            "Disponibilité sur les dernières 24 heures, 7, 30 et 90 jours avant la fin de la période, et une barre par jour de la période. Les contrôles sans panne en 90 jours n’apparaissent pas.",
+            "Disponibilité sur les 24 heures et les 7, 30 et 90 jours avant la fin de la période, et une barre par jour de la période. Les contrôles sans panne en 90 jours n’apparaissent pas.",
         ),
         MUTED,
     );

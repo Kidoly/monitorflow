@@ -1,6 +1,6 @@
 ---
 title: "Comment être alerté quand un serveur tombe"
-description: "Sachez en quelques minutes qu’un serveur Linux ou Windows ne répond plus, sans rien configurer, et soyez prévenu par e-mail ou messagerie."
+description: "Sachez en quelques minutes qu’un serveur Linux ou Windows n’envoie plus rien, sans rien configurer, et soyez prévenu par e-mail ou messagerie."
 slug: alerte-serveur-hors-ligne
 lang: fr
 translation: server-down-alerts
@@ -39,7 +39,7 @@ Pour surveiller aussi un service de l’extérieur, et savoir quand il ne répon
 Le délai de 5 minutes est fixe : un bon réglage par défaut est plus simple qu’une option. Ce que vous choisissez, c’est quelles machines sont surveillées :
 
 - Sur la page du serveur, sous « Détails », « Alertes hors ligne » propose « Désactiver », pour une machine que vous éteignez exprès, comme une VM de test. La désactivation ferme une alerte hors ligne déjà ouverte.
-- Pour tout un site, ouvrez « Paramètres › Sites » : chaque site a son propre interrupteur, « Alerte si muet 5 min ».
+- Pour tout un site, ouvrez « Paramètres › Sites » : chaque site a son propre interrupteur, « Alerte après 5 min sans nouvelles ».
 - Pour une intervention prévue, utilisez plutôt un silence : sur la page du serveur, « Mettre en silence » et une durée, ou, pour un site ou pour tout, « Nouveau silence » sur la page « Silences », qu’ouvre le compteur « En silence » en haut de chaque page. Pendant un silence, les alertes s’ouvrent et s’affichent toujours, mais personne n’est prévenu. Ce qui est encore ouvert à la fin est envoyé.
 
 ## Où part l’alerte

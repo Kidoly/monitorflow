@@ -1,6 +1,6 @@
 ---
 title: "Passer de Zabbix ou Prometheus à MonitorFlow"
-description: "Importez vos hôtes, contrôles, seuils, maintenances et canaux de notification depuis Zabbix ou Prometheus, prévisualisez ce qui est repris, puis installez l’agent."
+description: "Importez vos hôtes, contrôles, seuils, fenêtres de maintenance et canaux de notification depuis Zabbix ou Prometheus, prévisualisez ce qui est repris, puis installez l’agent."
 slug: venir-d-un-autre-outil
 lang: fr
 translation: move-from-another-tool

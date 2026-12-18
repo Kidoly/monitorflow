@@ -41,7 +41,7 @@ ENV_FILE=$DEPLOY/.env
 BUNDLE=monitorflow-server-compose.tar.gz
 # What --add-server writes, for --join.
 JOIN_FILE=/root/monitorflow-join.tar
-LICENSE_HELP="Install its license key under Administration > License on the first central server. To get one, see https://github.com/Kidoly/monitorflow#licence"
+LICENSE_HELP="Install its license key under Settings › License on the first central server. To get one, see https://github.com/Kidoly/monitorflow#licence"
 # The compose project's fixed name, in docker-compose.yml.
 PROJECT=monitorflow
 
@@ -393,9 +393,9 @@ choose_certificate() {
     if [ "$certificate" = acme ]; then
         say "browser certificate: a public one by ACME, as $domain resolves publicly"
     elif acme_name "$domain"; then
-        say "browser certificate: this server's own CA, as $domain does not resolve to a public address"
+        say "browser certificate: this server's own certificate authority, as $domain does not resolve to a public address"
     else
-        say "browser certificate: this server's own CA, as public CAs do not issue for $domain"
+        say "browser certificate: this server's own certificate authority, as public certificate authorities do not issue for $domain"
     fi
 }
 
@@ -607,7 +607,7 @@ settle_certificate() {
     command -v curl >/dev/null 2>&1 || return 0
     wait_for_web && return
     if [ "$(env_get WEB_CERTIFICATE '')" = acme ] && ! web_request -sk; then
-        say "warning: no certificate from a public CA after two minutes. Ports 80 and 443 must be open to the internet for that. Using this server's own CA for now; once they are open, run this installer again"
+        say "warning: no certificate from a public certificate authority after two minutes. Ports 80 and 443 must be open to the internet for that. Using this server's own certificate authority for now; once they are open, run this installer again"
         env_set WEB_CERTIFICATE internal
         start
         wait_for_web && return
@@ -683,7 +683,7 @@ add_server() {
     mkdir "$tmp/join"
     compose exec -T server tar -C /var/lib/monitorflow -cf - server/ca server/secrets storage-tls >"$tmp/join/server.tar" \
         || die "cannot read the certificate authority or the secrets key from the server"
-    compose exec -T server cat /certs/ca.pem >"$tmp/join/db-ca.pem" || die "cannot read the database's CA"
+    compose exec -T server cat /certs/ca.pem >"$tmp/join/db-ca.pem" || die "cannot read the database's certificate authority"
     if [ "$(env_get WEB_CERTIFICATE '')" = internal ]; then
         compose exec -T web tar -C /data/caddy/pki/authorities -cf - local >"$tmp/join/caddy.tar" \
             || die "cannot read the browser certificate authority"
@@ -735,7 +735,7 @@ copy_join_data() {
     compose run --rm --no-deps -T $as_root --entrypoint tar server -C /var/lib/monitorflow -xf - \
         <"$tmp/join/server.tar" >/dev/null || die "cannot copy the certificate authority"
     compose run --rm --no-deps -T --user 0 -v "${PROJECT}_dbcerts:/dbcerts" --entrypoint sh server \
-        -c 'cat >/dbcerts/ca.pem' <"$tmp/join/db-ca.pem" >/dev/null || die "cannot copy the database's CA"
+        -c 'cat >/dbcerts/ca.pem' <"$tmp/join/db-ca.pem" >/dev/null || die "cannot copy the database's certificate authority"
     if [ -f "$tmp/join/caddy.tar" ]; then
         # shellcheck disable=SC2086
         compose run --rm --no-deps -T $as_root --entrypoint sh web \
@@ -822,7 +822,7 @@ uninstall() {
     [ -d "$ROOT" ] || { command -v docker >/dev/null 2>&1 && data_exists; } \
         || die "MonitorFlow is not installed on this machine"
     if [ "$purge" != 1 ] && has_tty; then
-        [ "$(ask "Delete the data too: database, metrics, logs, backups and the agents' CA? Type delete, or press Enter to keep it: ")" != delete ] || purge=1
+        [ "$(ask "Delete the data too: database, metrics, logs, backups and the agents' certificate authority? Type delete, or press Enter to keep it: ")" != delete ] || purge=1
     fi
     if command -v docker >/dev/null 2>&1; then
         if [ "$purge" = 1 ]; then
@@ -832,7 +832,7 @@ uninstall() {
         fi
     fi
     if joined; then
-        say "this was an added central server: free its place under Administration > License"
+        say "this was an added central server: free its place under Settings › License"
     fi
     if [ "$purge" = 1 ]; then
         rm -rf "$ROOT"

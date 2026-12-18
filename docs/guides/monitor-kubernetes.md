@@ -16,7 +16,7 @@ The cluster keeps trying, so problems last instead of failing loudly. A new imag
 
 ## What MonitorFlow checks
 
-The cluster is a **device** in MonitorFlow, and its **"Kubernetes cluster"** check reads its API from the central server or a relay of the site, as often as **"How often to check"** says. No agent goes into the cluster, and every request is a read: the check changes nothing there.
+The cluster is a **device** in MonitorFlow, and its **"Kubernetes cluster"** check reads its API from the central server or a relay of the site, as often as **"How often"** says. No agent goes into the cluster, and every request is a read: the check changes nothing there.
 
 | What | Metrics | One per |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ The device's page lists what the last check read, as a vCenter's page lists its 
 - **Workloads**: deployments, stateful sets and daemon sets with their ready replicas and what their pods use.
 - **Failed jobs**, with their cron job, why they failed and when.
 
-Processor and memory use come from **metrics-server**, which most clusters run (`kubectl top nodes` answers when it does). Without it, or without the rights below, the page says what it could not read, and the rest is read as before. A node or workload the cluster no longer lists shows "Not seen since" and goes after a day.
+Processor and memory use come from **metrics-server**, which most clusters run (`kubectl top nodes` answers when it does). Without it, or without the rights below, the page says what it could not read, and the rest is read as before. A node or workload the cluster no longer lists shows "Last seen 3 hours ago" and goes after a day.
 
 ## Give MonitorFlow a read-only account
 
@@ -137,7 +137,7 @@ kubectl auth can-i get secrets -A --as=system:serviceaccount:monitorflow:monitor
 
 A cluster set up with an earlier version of this file is still read: apply it again to add namespaces, jobs and metrics-server, and the page stops saying what it could not read.
 
-That secret's token does not expire, and deleting the secret revokes it. To use a token that expires instead, make one with `kubectl -n monitorflow create token monitorflow-reader --duration=8760h` and enter a new one on the check before it expires: the check then reports `up` 0 with the reason `login`.
+That secret's token does not expire, and deleting the secret revokes it. To use a token that expires instead, make one with `kubectl -n monitorflow create token monitorflow-reader --duration=8760h` and give the check a new one before it expires, through the API or by adding the check again: once a token has expired, the check reports `up` 0 with the reason `login`.
 
 **The network:** the central server or the relay that checks the cluster must reach its API server, usually on port 6443. A managed cluster (EKS, AKS, GKE) whose API is private is checked from a relay inside its network.
 
@@ -151,7 +151,7 @@ That secret's token does not expire, and deleting the secret revokes it. To use 
 6. Under **"More options"**, **"Namespaces"** takes a regular expression like `^(shop|billing)$` to watch only those.
 7. Leave **"Add the recommended alerts"** on and click **"Add check"**.
 
-The token and the CA are kept sealed together on the server, never shown again, never written in the audit log, and given only to the central server or relay that runs the check, over its encrypted link. The API's certificate is always verified: there is no way to skip it, as the token would then go to whoever answers.
+The token and the CA are kept sealed together on the central server, never shown again, never written in the audit log, and given only to the central server or relay that runs the check, over its encrypted link. The API's certificate is always verified: there is no way to skip it, as the token would then go to whoever answers.
 
 ### Through the API
 
@@ -172,7 +172,7 @@ The public API adds the same check: `POST /api/v1/servers/{id}/sensor_configs` o
 }
 ```
 
-`GET /api/v1/servers/{id}/virtualization` on the device returns the cluster's page: its nodes, namespaces, workloads and failed jobs with their numbers, and the server each node is. `PUT /api/v1/virtual-objects/{id}/server` corrects a node's match, and `POST /api/v1/virtual-objects/{id}/install-agent` adds the server waiting for its agent.
+`GET /api/v1/servers/{id}/virtualization` on the device returns the cluster's page: its nodes, namespaces, workloads and failed jobs with their numbers, and the server each node matches. `PUT /api/v1/virtual-objects/{id}/server` corrects a node's match, and `POST /api/v1/virtual-objects/{id}/install-agent` adds the server waiting for its agent.
 
 The answer to the `POST` above says `"secret_set": true` and never returns the token or the CA. An update without `token` keeps both; one with `token` replaces both, so give `ca_certificate` again with it. A kept token never follows the check to a new address or port: change those and give the token again.
 

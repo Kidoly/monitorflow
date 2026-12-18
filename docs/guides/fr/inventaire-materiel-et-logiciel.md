@@ -12,7 +12,7 @@ Avant un bulletin de sécurité, une demande de garantie ou une réunion de budg
 
 ## Ce que l’agent lit
 
-À partir de MonitorFlow 0.12, chaque agent envoie l’inventaire de son serveur à son démarrage, quand quelque chose change, et au moins une fois par jour. Il ne fait que lire ; sous Linux il tourne avec son propre utilisateur.
+À partir de MonitorFlow 0.12, chaque agent envoie l’inventaire de son serveur à son démarrage, quand quelque chose change, et au moins une fois par jour. Il ne fait que lire ; sous Linux il tourne avec son propre utilisateur.
 
 | | Linux | Windows |
 | --- | --- | --- |
@@ -37,10 +37,10 @@ Ouvrez un serveur et choisissez l’onglet **Inventaire**. Il montre le matérie
 
 La page **Inventaire** cherche sur tous les serveurs que vous voyez. Elle n’a pas d’élément dans la barre latérale : ouvrez-la à l’adresse `/inventory/` de MonitorFlow, comme `https://monitorflow.example.com/inventory/`, et ajoutez-la à vos favoris. Elle cherche par type :
 
-- **Logiciels** : saisissez un nom, comme `openssl`, et une version dans **Version inférieure à**, comme `3.0.15`, pour lister les serveurs encore sur une plus ancienne ; **Version à partir de** liste ceux sur cette version ou une plus récente, et **Nom exact** écarte les noms qui ne font que contenir le texte. La recherche couvre les paquets Linux, les mises à jour Windows, les applications winget, Flatpak et Snap, et les programmes Windows. Les versions sont comparées comme le fait Debian, ce qui convient aussi aux versions RPM et Windows.
+- **Logiciels** : saisissez un nom, comme `openssl`, et une version dans **Version inférieure à**, comme `3.0.15`, pour lister les serveurs encore sur une plus ancienne ; **Version à partir de** liste ceux sur cette version ou une plus récente, et **Nom exact** écarte les noms qui ne font que contenir le texte. La recherche couvre les paquets Linux, les mises à jour Windows, les applications winget, Flatpak et Snap, et les programmes Windows. Les versions sont comparées comme le fait Debian, ce qui convient aussi aux versions RPM et Windows.
 - **Disques, Modèles et BIOS, Processeurs, Barrettes mémoire, Cartes réseau, Services, Fonctionnalités Windows, Licences** : laissez le texte vide pour tout lister, ou saisissez une partie de n’importe quel champ (un modèle de disque, une version de BIOS, un nom de service).
 
-**Exporter en CSV** télécharge tous les résultats, jusqu’à 100 000 lignes, avec une colonne par élément et les détails sous forme de paires `nom=valeur`.
+**Exporter en CSV** télécharge tous les résultats, jusqu’à 100 000 lignes, un résultat par ligne : le serveur, son site, la source, le nom, la version et les détails sous forme de paires `nom=valeur`.
 
 ## Par l’API
 
@@ -49,5 +49,5 @@ Tout ce qui précède est dans l’API publique (tag `inventory`) : `GET /api/v
 ## S’il manque quelque chose
 
 - **« Pas encore d’inventaire »** : l’agent est antérieur à la version 0.12, ou ne s’est pas reconnecté depuis sa mise à jour. Il envoie son inventaire dès qu’il se connecte.
-- **Pas de numéro de série sous Linux** : l’agent ne tourne pas depuis le service de MonitorFlow, ou le firmware n’en a pas (beaucoup de machines virtuelles donnent une valeur bidon, qui est écartée).
-- **Pas de barrettes mémoire sous Linux** : les lire demande root ; la mémoire totale est affichée à la place.
+- **Pas de numéro de série sous Linux** : l’agent ne tourne pas depuis le service de MonitorFlow, ou le firmware n’en a pas (beaucoup de machines virtuelles donnent une valeur fictive, qui est écartée).
+- **Pas de barrettes mémoire sous Linux** : les lire demande root ; la mémoire totale est affichée à la place.

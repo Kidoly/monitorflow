@@ -503,7 +503,7 @@ main() {
     if [ -f "$CONF" ]; then
         [ -z "$MF_SERVER$MF_ENROLL$MF_MIRROR_URL$MF_MIRROR" ] || say "keeping the existing $CONF: MF_SERVER, MF_ENROLL, MF_MIRROR_URL and MF_MIRROR are not used"
     else
-        [ -n "$MF_SERVER" ] || die "MF_SERVER is required: the host:port of the server or relay the $MF_ROLE connects to"
+        [ -n "$MF_SERVER" ] || die "MF_SERVER is required: the host:port of the central server or relay the $MF_ROLE connects to"
         upstream_url=$(to_url "$MF_SERVER" MF_SERVER 7443)
         [ -z "$MF_ENROLL" ] || enroll_url=$(to_url "$MF_ENROLL" MF_ENROLL 7445)
     fi
@@ -546,8 +546,8 @@ main() {
     # A choice made here wins over the last one from the web interface.
     [ -z "$MF_ALLOW_COMMANDS" ] || rm -f "$DATA_DIR/ai-commands"
     drop_in "$MF_AI_COMMANDS_FROM_WEB" "$FROM_WEB" MONITORFLOW_COMMANDS_FROM_WEB \
-        "AI commands on this agent can be turned on and off from the web interface; MF_AI_COMMANDS_FROM_WEB=0 takes that back" \
-        "the web interface can now only turn AI commands off on this agent"
+        "AI commands on this machine can be turned on and off from the web interface; MF_AI_COMMANDS_FROM_WEB=0 takes that back" \
+        "the web interface can now only turn AI commands off on this machine"
     drop_in "$MF_ALLOW_SCRIPTS" "$ALLOW_SCRIPTS" MONITORFLOW_COMMANDS_SCRIPTS \
         "this agent will run scripts of the script library as its own user; MF_ALLOW_SCRIPTS=0 takes that back" \
         "this agent will refuse library scripts"
@@ -570,24 +570,24 @@ main() {
         root_actions=$MF_AI_ROOT_ACTIONS
         [ -n "$root_actions" ] || [ -z "$upstream_url" ] || root_actions=1
         toml_switch "$root_actions" "ai-commands root-actions" \
-            "AI commands may ask for root actions on this agent while AI commands are on; MF_AI_ROOT_ACTIONS=0 takes that back" \
-            "AI root actions are refused on this agent; MF_AI_ROOT_ACTIONS=1 allows them"
+            "AI commands may ask for root actions on this machine while AI commands are on; MF_AI_ROOT_ACTIONS=0 takes that back" \
+            "AI root actions are refused on this machine; MF_AI_ROOT_ACTIONS=1 allows them"
     fi
     # ADR-0182.
     toml_switch "$MF_MAJOR_UPGRADES_FROM_WEB" major-upgrades \
-        "major upgrades of the distribution can be started from the web interface on this agent; MF_MAJOR_UPGRADES_FROM_WEB=0 takes that back" \
-        "major upgrades from the web interface are refused on this agent"
+        "major upgrades of the distribution can be started from the web interface on this machine; MF_MAJOR_UPGRADES_FROM_WEB=0 takes that back" \
+        "major upgrades from the web interface are refused on this machine"
     # ADR-0188. Either value also forgets a "turn off" from the web interface.
     toml_switch "$MF_SOFTWARE_FROM_WEB" software \
-        "the central server can install and remove software of its catalogue on this agent; MF_SOFTWARE_FROM_WEB=0 takes that back" \
-        "software installs from the web interface are refused on this agent"
+        "the central server can install and remove software of its catalogue on this machine; MF_SOFTWARE_FROM_WEB=0 takes that back" \
+        "software installs from the web interface are refused on this machine"
     toml_switch "$MF_REMOTE_TERMINAL" "remote-access terminal" \
-        "people allowed on the central server can open a terminal on this host from its page; MF_REMOTE_TERMINAL=0 takes that back" \
-        "remote terminals are refused on this host"
+        "people allowed on the central server can open a terminal on this machine from its page; MF_REMOTE_TERMINAL=0 takes that back" \
+        "remote terminals are refused on this machine"
     # ADR-0198.
     toml_switch "$MF_REMOTE_FILES" "remote-access files" \
-        "people allowed on the central server can browse and transfer files on this host from its page; MF_REMOTE_FILES=0 takes that back" \
-        "file transfers are refused on this host"
+        "people allowed on the central server can browse and transfer files on this machine from its page; MF_REMOTE_FILES=0 takes that back" \
+        "file transfers are refused on this machine"
     case $MF_REMOTE_TERMINAL_USER in
         '') ;;
         none)
@@ -597,7 +597,7 @@ main() {
         *)
             "$BIN" --config "$CONF" remote-access terminal-user "$MF_REMOTE_TERMINAL_USER" >/dev/null
             if [ "$MF_REMOTE_TERMINAL_USER" = root ]; then
-                say "warning: remote terminals run as root, with every right on this host; MF_REMOTE_TERMINAL_USER=none takes that back"
+                say "warning: remote terminals run as root, with every right on this machine; MF_REMOTE_TERMINAL_USER=none takes that back"
             else
                 say "remote terminals run as $MF_REMOTE_TERMINAL_USER; MF_REMOTE_TERMINAL_USER=none takes that back"
             fi

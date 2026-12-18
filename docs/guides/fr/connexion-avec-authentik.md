@@ -86,7 +86,7 @@ Une fois le fournisseur enregistré, le panneau **Groupes et rôles** apparaît 
 | Rôle | Ce qu’il permet |
 | --- | --- |
 | Lecteur | Voit les serveurs, les métriques et les incidents. |
-| Opérateur | Change aussi les alertes et les contrôles, et lance les mises à jour. |
+| Opérateur | Modifie aussi les alertes et les contrôles, et lance les mises à jour. |
 | Approbateur | Approuve aussi les commandes IA à faible impact. |
 | Administrateur | Gère aussi les sites, les commandes d’installation et, sur tout, les utilisateurs. |
 

@@ -89,7 +89,7 @@ export const fr: Translation<typeof en> = {
   removedUser: "un utilisateur supprimé",
   "bar.until": "En silence jusqu’à {when}.",
   "bar.nobody":
-    "Personne n’est prévenu au sujet de {name} d’ici là. Les incidents s’ouvrent et s’affichent ici, et ce qui est encore ouvert à la fin est alors envoyé.",
+    "Personne n’est prévenu au sujet de {name} d’ici là. Les incidents continuent de s’ouvrir et de s’afficher ici, et ce qui est encore ouvert à la fin est alors envoyé.",
   "bar.with": "Avec {name} : ",
   "bar.line": "{because}, jusqu’à {when}.",
   "bar.planned": "Silence prévu du {from} au {to} : {because}.",

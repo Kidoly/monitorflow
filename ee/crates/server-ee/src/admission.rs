@@ -27,29 +27,29 @@ pub const HOW_TO_GET_ONE: &str = "To get one, see https://github.com/Kidoly/moni
 pub enum Refusal {
     #[error(
         "adding a central server needs a MonitorFlow Enterprise license. Install its license key \
-         under Administration > License, then try again. {HOW_TO_GET_ONE}. The first central \
+         under Settings › License, then try again. {HOW_TO_GET_ONE}. The first central \
          server keeps running"
     )]
     NoLicense,
     #[error(
         "the license expired on {0}: central servers already added keep running, but no other \
-         can be added. Install a new license key under Administration > License. {HOW_TO_GET_ONE}"
+         can be added. Install a new license key under Settings › License. {HOW_TO_GET_ONE}"
     )]
     Expired(civil::Date),
     #[error(
-        "the license key no longer verifies ({0}). Install it again under Administration > \
+        "the license key no longer verifies ({0}). Install it again under Settings › \
          License. {HOW_TO_GET_ONE}"
     )]
     Invalid(String),
     #[error(
         "the license allows {allowed} central servers, the first one included, and there are \
-         already {used}. Remove one you no longer use under Administration > License, or ask for \
+         already {used}. Remove one you no longer use under Settings › License, or ask for \
          a license with more. {HOW_TO_GET_ONE}"
     )]
     Full { allowed: u32, used: u32 },
     #[error(
         "the {0} subscription does not include the Enterprise edition, which adds central \
-         servers. Install an Enterprise license key under Administration > License. \
+         servers. Install an Enterprise license key under Settings › License. \
          {HOW_TO_GET_ONE}. The first central server keeps running"
     )]
     NotEnterprise(&'static str),

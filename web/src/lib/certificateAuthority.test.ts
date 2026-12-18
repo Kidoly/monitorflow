@@ -125,7 +125,7 @@ describe("in French", () => {
   it("counts, explains and warns in French", () => {
     setActiveLocale("fr");
     expect(progressSentence(rotation())).toBe(
-      "312 serveurs et relais sur 315 ont appris la nouvelle autorité de certification\u202f; 2 ne se sont pas connectés depuis le début du changement.",
+      "312 sur 315 serveurs et relais ont appris la nouvelle autorité de certification\u202f; 2 ne se sont pas connectés depuis le début du changement.",
     );
     expect(authorityNotice(authority({ cut_off: [peer({ cut_off: true })] }))).toBe(
       "1 serveur ou relais est à réinstaller après un changement d’autorité de certification.",

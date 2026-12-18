@@ -42,7 +42,7 @@ It is polite: at most 50 probes a second, one second of wait each, so a /24 take
 
 What the site already watches is listed under **Already monitored**, with how it was recognised: a device at the same address, or a server whose agent reports the same MAC address or has the same name. It is never proposed again. A machine proposed for the agent can also be added as a device.
 
-Click **Add** (or **Add as a device**) on one line, or **"Add all"** for every proposed device (the button says how many). A device gets its checks from the same place as the scan. **Dismiss** stops proposing an address for this scan; **"Show dismissed"** lists them, and **Restore** brings one back.
+Click **Add** (or **Add as a device**) on one line, or **"Add all N proposed devices"** for all of them (the button gives their number). A device gets its checks from the same place as the scan. **Dismiss** stops proposing an address for this scan; **"Show dismissed"** lists them, and **Restore** brings one back.
 
 ## Scans that run by themselves
 
@@ -51,6 +51,6 @@ A scan that runs every day compares what answered with the scan before: new addr
 ## Good to know
 
 - A relay that is not connected keeps its scan waiting, and starts it when it comes back.
-- A relay older than this feature says it does not run scans yet: update it, as on the Relays page.
+- A relay older than this feature says it does not run scans yet: update it under Settings › Relays.
 - MAC addresses, and so recognising a server by them, are only seen on the probe's own network.
 - Through the API, everything here is under `/api/v1/network-scans` (see the API documentation in Settings › API keys).

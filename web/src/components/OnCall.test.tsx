@@ -117,7 +117,7 @@ describe("OnCallPage", () => {
       </As>,
     );
     const card = await screen.findByRole("region", { name: "Ops" });
-    expect(within(card).getByText("Tout acme · Relève chaque lundi à 09:00, heure de Europe/Paris")).toBeInTheDocument();
+    expect(within(card).getByText("Tout acme · Relève chaque lundi à 09:00, fuseau Europe/Paris")).toBeInTheDocument();
     expect(within(card).getByText("D’astreinte maintenant").nextSibling).toHaveTextContent("alice");
     const turns = within(card).getByRole("list", { name: "Semaines à venir de Ops" });
     expect(within(turns).getAllByRole("listitem")[0]).toHaveTextContent(/^Maintenant → /);
@@ -187,7 +187,7 @@ describe("OnCallPage", () => {
       </As>,
     );
     // The intro just above already says alerts go to the channels besides.
-    expect(await screen.findByText("No schedule. Here is what a simple rotation between your 3 users would look like.")).toBeInTheDocument();
+    expect(await screen.findByText("No schedule. Here is what a simple schedule of your 3 users taking turns would look like.")).toBeInTheDocument();
     expect(screen.queryByText(/Times are shown in your time zone/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "New schedule" }));
     const form = screen.getByRole("form", { name: "New schedule" });
@@ -356,7 +356,7 @@ describe("OnCallPage", () => {
       "→Without acknowledgementAfter 15 minutesthe administrators of the place",
       "→+ Add a step",
     ]);
-    await userEvent.click(within(planning).getByRole("button", { name: "Create this rotation" }));
+    await userEvent.click(within(planning).getByRole("button", { name: "Create this schedule" }));
     const body = bodyOf(fetchMock.mock.calls.find((c) => c[1]?.method === "POST"));
     expect(body).toMatchObject({
       name: "All of acme",

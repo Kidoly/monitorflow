@@ -1,6 +1,6 @@
 ---
 title: "Comment tout surveiller avec votre propre script (Bash ou PowerShell)"
-description: "Transformez un script shell ou PowerShell en contrôle avec alerte : codes de sortie pour OK, avertissement et critique, lignes nom=valeur en métriques."
+description: "Transformez n’importe quel script shell ou PowerShell en contrôle avec alerte : codes de sortie pour OK, avertissement et critique, et lignes nom=valeur en métriques."
 slug: surveiller-avec-votre-script
 lang: fr
 translation: monitor-with-your-own-script

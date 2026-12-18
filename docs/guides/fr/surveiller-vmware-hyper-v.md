@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller VMware vSphere et Hyper-V"
-description: "Surveillez les hôtes, clusters, machines virtuelles et banques de données d’un vCenter, d’un hôte ESXi ou d’un hôte Hyper-V, soyez alerté des hôtes déconnectés, des banques pleines et des vieux instantanés, et reliez chaque machine virtuelle à son serveur."
+description: "Surveillez les hôtes, clusters, machines virtuelles et banques de données d’un vCenter, d’un hôte ESXi ou d’un hôte Hyper-V, soyez alerté des hôtes déconnectés, des banques de données pleines et des vieux instantanés, et reliez chaque machine virtuelle à son serveur."
 slug: surveiller-vmware-hyper-v
 lang: fr
 translation: monitor-vmware-hyper-v
@@ -83,7 +83,7 @@ Sur un Windows dans une autre langue, le groupe porte un nom traduit, comme « 
 
 ## Les machines virtuelles et les serveurs déjà surveillés
 
-MonitorFlow relie chaque machine virtuelle au serveur ou à l’équipement du même client qui lui correspond : par son identifiant matériel (que l’agent remonte), sa carte réseau, son adresse, ou son nom quand rien d’autre ne correspond. La ligne de la machine virtuelle nomme son serveur et la façon dont elle a été associée, et la page du serveur dit « Machine virtuelle web-01 sur l’hôte esx-02 de vcenter-1 ». Quand une association est fausse, **Pas celle-ci** la retire pour de bon ; **Associer automatiquement** la rend à l’association automatique.
+MonitorFlow relie chaque machine virtuelle au serveur ou à l’équipement du même client qui lui correspond : par son identifiant matériel (que l’agent remonte), sa carte réseau, son adresse, ou son nom quand rien d’autre ne correspond. La ligne de la machine virtuelle nomme son serveur et la façon dont elle a été associée, et la page du serveur dit « Machine virtuelle web-01 sur l’hôte esx-02 de vcenter-1 ». Quand une association est fausse, **Pas celui-ci** la retire pour de bon ; **Associer automatiquement** la rend à l’association automatique.
 
 Une machine virtuelle sans l’agent propose **Installer l’agent** : un serveur en attente de son agent est ajouté, au nom de la machine virtuelle, et sa page s’ouvre avec la commande d’installation.
 
