@@ -30,7 +30,7 @@ Une autorisation manquante cache seulement des objets de l'inventaire, sans jama
 
 ### 2. L'ajouter comme équipement
 
-Dans le parc, **Ajouter un équipement** : son nom et son adresse, puis cochez **C'est un vCenter ou un hôte ESXi** et saisissez l'utilisateur et le mot de passe. **Tester la connexion** : MonitorFlow se connecte depuis le relais du site (ou le serveur central) et montre ce qui répond et son certificat.
+Dans **Parc**, cliquez sur **Ajouter**, puis sur **Ajouter un équipement** : son nom et son adresse, puis activez **C’est un vCenter ou un hôte ESXi : lire ses hôtes, machines virtuelles et banques de données** et saisissez l'utilisateur et le mot de passe (le port est 443 sauf si vous le changez). **Tester la connexion** : MonitorFlow se connecte depuis ce que dit **Vérifié depuis**, le relais du site ou le serveur central, et montre ce qui répond et son certificat.
 
 La plupart des vCenter et des hôtes ESXi utilisent un certificat de leur propre autorité. MonitorFlow montre alors son **empreinte SHA-256** et n'envoie pas le mot de passe tant que vous ne lui faites pas confiance. Comparez-la avec celle qu'affiche le vCenter (ouvrez son adresse dans un navigateur et regardez les détails du certificat), ou lisez-la depuis une machine de confiance :
 
@@ -38,7 +38,7 @@ La plupart des vCenter et des hôtes ESXi utilisent un certificat de leur propre
 openssl s_client -connect vcenter.example.lan:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
 ```
 
-Cochez **J'ai comparé : faire confiance à ce certificat**, testez à nouveau : le résultat de la connexion indique ce que le compte voit. **Ajoutez l'équipement**.
+Activez **J’ai comparé : faire confiance à ce certificat**, testez à nouveau : le résultat de la connexion indique ce que le compte voit. Cliquez sur **Ajouter l’équipement**.
 
 Quand le certificat du vCenter change plus tard, sa page le dit avec la nouvelle empreinte : ouvrez les **Détails** de l'équipement, **vCenter › Modifier…**, testez et faites confiance au nouveau.
 
@@ -85,7 +85,7 @@ Sur un Windows en français, le groupe s'appelle « Administrateurs Hyper-V »
 
 MonitorFlow relie chaque machine virtuelle au serveur ou à l'équipement du même client qu'elle est : par son identifiant matériel (que l'agent remonte), sa carte réseau, son adresse, ou son nom quand rien d'autre ne correspond. La ligne de la machine virtuelle nomme son serveur et la façon dont elle a été associée, et la page du serveur dit « Machine virtuelle web-01 sur l'hôte esx-02 de vcenter-1 ». Quand une association est fausse, **Pas celle-ci** la retire pour de bon ; **Associer automatiquement** la rend à l'association automatique.
 
-Une machine virtuelle sans l'agent propose **Installer l'agent** : un serveur en attente de son agent est ajouté, au nom de la machine virtuelle, et sa page s'ouvre avec la commande d'installation.
+Une machine virtuelle sans l'agent propose **Installer l’agent** : un serveur en attente de son agent est ajouté, au nom de la machine virtuelle, et sa page s'ouvre avec la commande d'installation.
 
 ## Quand une alerte se déclenche
 

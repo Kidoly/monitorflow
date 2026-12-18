@@ -30,7 +30,7 @@ A missing permission only hides objects from the inventory; it never gives an er
 
 ### 2. Add it as a device
 
-In the fleet, **Add a device**: its name and address, then tick **It is a vCenter or an ESXi host** and enter the user and password. **Test the connection**: MonitorFlow connects from the relay of the site (or the central server) and shows what answers and its certificate.
+On **Fleet**, click **Add**, then **Add a device**: its name and address, then turn on **It is a vCenter or an ESXi host: read its hosts, virtual machines and datastores** and enter the user and password (the port is 443 unless you change it). **Test the connection**: MonitorFlow connects from where **Checked from** says, the relay of the site or the central server, and shows what answers and its certificate.
 
 Most vCenters and ESXi hosts use a certificate of their own authority. MonitorFlow then shows its **SHA-256 fingerprint** and does not send the password until you trust it. Compare it with the one the vCenter shows (open its address in a browser and look at the certificate's details), or read it from a machine you trust:
 
@@ -38,7 +38,7 @@ Most vCenters and ESXi hosts use a certificate of their own authority. MonitorFl
 openssl s_client -connect vcenter.example.lan:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
 ```
 
-Tick **I compared it: trust this certificate**, test again: the sign-in result lists what the account sees. **Add the device**.
+Turn on **I compared it: trust this certificate**, test again: the sign-in result lists what the account sees. Click **Add the device**.
 
 When the vCenter's certificate changes later, its page says so with the new fingerprint: open the device's **Details**, **vCenter › Change…**, test and trust the new one.
 
