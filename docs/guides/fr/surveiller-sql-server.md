@@ -14,7 +14,7 @@ Un ERP, un logiciel de comptabilité ou une application métier dépend souvent 
 
 SQL Server s’arrête après une mise à jour Windows qui a redémarré le serveur en laissant le service arrêté, quand un lecteur de données ou de journaux se remplit, quand le mot de passe du compte de service a changé, ou après un plantage. Les utilisateurs appellent : l’application « ne s’ouvre pas », et l’on cherche longtemps quel serveur est en cause.
 
-Les ennuis commencent souvent plus tôt : une session garde un verrou et les autres attendent derrière elle, le buffer pool est trop petit et les pages quittent la mémoire en quelques secondes, un journal de transactions ne peut plus grandir faute de place, un secondaire Always On prend du retard. Les compteurs de SQL Server le montrent en premier.
+Les ennuis commencent souvent plus tôt : une session garde un verrou et les autres attendent derrière elle, le pool de mémoires tampons (buffer pool) est trop petit et les pages quittent la mémoire en quelques secondes, un journal de transactions ne peut plus grandir faute de place, un secondaire Always On prend du retard. Les compteurs de SQL Server le montrent en premier.
 
 ## Ce que MonitorFlow vérifie
 
@@ -48,7 +48,7 @@ Avec « Ajouter les alertes recommandées » activé, ces alertes l’accompag
 | `monitorflow_mssql_ag_log_send_queue_bytes` (par base d’un secondaire) | Au-delà de 1 Gio | Aucun | 10 minutes |
 | `monitorflow_mssql_ag_secondary_lag_seconds` (par base d’un secondaire) | Au-delà de 300 (5 minutes) | Au-delà de 1800 (30 minutes) | 5 minutes |
 
-Les alertes Always On restent muettes sur un serveur sans groupe de disponibilité : les métriques n’existent pas. Une durée de vie des pages de 300 secondes est le plancher habituel d’un petit serveur ; sur un serveur doté de beaucoup de mémoire, relevez-le (une règle courante : 300 par tranche de 4 Go de buffer pool).
+Les alertes Always On restent muettes sur un serveur sans groupe de disponibilité : les métriques n’existent pas. Une durée de vie des pages de 300 secondes est le plancher habituel d’un petit serveur ; sur un serveur doté de beaucoup de mémoire, relevez-le (une règle courante : 300 par tranche de 4 Go de pool de mémoires tampons).
 
 ### Contrôles de service et de port
 
@@ -59,7 +59,7 @@ Deux contrôles plus simples gardent leur place, par exemple sur un serveur où 
 | « SQL Server actif » | Le service Windows `MSSQLSERVER`, l’instance par défaut, est démarré. Métrique `service_mssqlserver_active` : 1 démarré, 0 sinon | Critique s’il s’arrête, pendant 1 minute |
 | « SQL Server répond » | Le port 1433 accepte une connexion TCP sur 127.0.0.1. Métrique `port_1433_up` | Critique en cas d’échec, pendant 1 minute |
 
-**Les instances nommées** tournent sous `MSSQL$` suivi du nom de l’instance, par exemple `MSSQL$SQLEXPRESS` : saisissez le nom du service, pas son nom d’affichage. Un service absent compte comme arrêté : un mauvais nom déclenche une alerte. Pour l’Agent SQL Server, ajoutez « Un service Windows tourne » avec `SQLSERVERAGENT` (ou `SQLAgent$` suivi du nom de l’instance). Sous Linux, utilisez « Un service tourne » avec `mssql-server`.
+**Les instances nommées** tournent sous `MSSQL$` suivi du nom de l’instance, par exemple `MSSQL$SQLEXPRESS` : saisissez le nom du service, pas son nom d’affichage. Un service absent compte comme arrêté : un mauvais nom déclenche une alerte. Pour surveiller aussi l’Agent SQL Server, ajoutez « Un service Windows tourne » avec `SQLSERVERAGENT` (ou `SQLAgent$` suivi du nom de l’instance). Sous Linux, utilisez « Un service tourne » avec `mssql-server`.
 
 SQL Server écrit ses erreurs dans le journal d’événements Application : « Erreurs du journal d’événements Application » lève un avertissement à chaque nouvel événement d’erreur ou critique. L’espace disque de chaque lecteur est vérifié sans configuration.
 
@@ -76,7 +76,7 @@ GRANT VIEW SERVER STATE TO monitorflow;
 
 Sur un groupe de disponibilité, créez l’identifiant sur chaque réplica : les identifiants ne sont pas copiés avec les bases.
 
-**Un identifiant SQL Server demande l’authentification SQL Server activée.** Beaucoup de serveurs n’acceptent que les connexions Windows. Dans Management Studio, ouvrez « Propriétés › Sécurité » du serveur, choisissez « Mode d’authentification SQL Server et Windows », puis redémarrez le service. Ou connectez-vous plutôt avec un compte Windows.
+**Un identifiant SQL Server demande que l’authentification SQL Server soit activée.** Beaucoup de serveurs n’acceptent que les connexions Windows. Dans Management Studio, ouvrez « Propriétés › Sécurité » du serveur, choisissez « Mode d'authentification SQL Server et Windows », puis redémarrez le service. Ou connectez-vous plutôt avec un compte Windows.
 
 ### Ou se connecter avec un compte Windows
 
@@ -91,11 +91,11 @@ Quand l’agent vérifie un SQL Server sur une autre machine du domaine, SQL Ser
 
 Kerberos demande le nom complet du serveur dans « Adresse » (`db1.example.com`) et le nom de principal de service de SQL Server, `MSSQLSvc/db1.example.com:1433`, enregistré dans le domaine, ce que SQL Server fait lui-même quand son compte de service en a le droit. Avec `127.0.0.1` ou une adresse, Windows se connecte en NTLM, ce qui marche pour un SQL Server sur la même machine et dans la plupart des domaines.
 
-La connexion Windows ne tourne que sur l’agent d’un serveur Windows : le serveur central et les relais tournent sous Linux et ne peuvent pas se connecter à Windows. Le formulaire ne la propose donc que sur les serveurs Windows, et l’API la refuse quand « Vérifié depuis » désigne une sonde.
+La connexion Windows ne tourne que sur l’agent d’un serveur Windows : le serveur central et les relais tournent sous Linux et ne peuvent pas se connecter à Windows. Le formulaire ne la propose donc que sur les serveurs Windows, et l’API la refuse quand « Vérifié depuis » désigne le serveur central ou un relais.
 
 **TCP doit être activé.** SQL Server Express est livré avec TCP/IP désactivé : dans le Gestionnaire de configuration SQL Server, activez TCP/IP pour l’instance, puis redémarrez-la.
 
-**Une instance nommée** (`SQLEXPRESS`, `SALES`) choisit en général son port au démarrage. Saisissez son nom dans « Instance nommée » et laissez « Port » vide : à chaque contrôle, MonitorFlow demande à SQL Server Browser (le service `SQLBrowser`, port UDP 1434) le port de l’instance, et la suit donc quand son port change. SQL Server Browser doit tourner, et le pare-feu Windows accepter UDP 1434 depuis qui vérifie. Si vous avez donné un port fixe à l’instance, saisissez-le aussi dans « Port » : Browser n’est alors pas interrogé. Avec des cibles de ports sur l’agent, le port 1434 et celui de l’instance doivent tous deux en faire partie.
+**Une instance nommée** (`SQLEXPRESS`, `SALES`) choisit en général son port au démarrage. Saisissez son nom dans « Instance nommée » et laissez « Port » vide : à chaque contrôle, MonitorFlow demande à SQL Server Browser (le service `SQLBrowser`, port UDP 1434) le port de l’instance, et la suit donc quand son port change. SQL Server Browser doit tourner, et le pare-feu Windows accepter UDP 1434 depuis la machine qui fait le contrôle. Si vous avez donné un port fixe à l’instance, saisissez-le aussi dans « Port » : Browser n’est alors pas interrogé. Avec des cibles de ports sur l’agent, le port 1434 et celui de l’instance doivent tous deux en faire partie.
 
 ## Mise en place
 
@@ -106,9 +106,9 @@ La connexion Windows ne tourne que sur l’agent d’un serveur Windows : le se
 5. Dans « Se connecter avec », gardez « Une connexion SQL Server » : laissez « Nom d’utilisateur » vide pour `monitorflow` ou saisissez l’identifiant, et son mot de passe dans « Mot de passe ». Ou choisissez « Un compte Windows » et laissez « Nom d’utilisateur » et « Mot de passe » vides pour vous connecter avec le compte de l’agent.
 6. Laissez « Ajouter les alertes recommandées » activé, puis cliquez sur « Ajouter le contrôle ».
 
-Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses autres secrets. Il n’est jamais réaffiché, jamais écrit dans un journal, et l’API indique seulement s’il est défini. Le formulaire ne modifie pas un contrôle une fois ajouté : pour le diriger vers une autre adresse, supprimez-le et ajoutez-le de nouveau. Par l’API, une mise à jour qui change `host` ou `port` doit porter de nouveau le mot de passe : un mot de passe gardé ne part jamais vers une nouvelle adresse.
+Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses autres secrets. Il n’est jamais réaffiché, jamais écrit dans un journal, et l’API indique seulement s’il est défini. Le formulaire ne modifie pas un contrôle une fois ajouté : pour le diriger vers une autre adresse, supprimez-le et ajoutez-le de nouveau. Par l’API, une mise à jour qui change `host` ou `port` doit contenir de nouveau le mot de passe : un mot de passe gardé ne part jamais vers une nouvelle adresse.
 
-Dans « Plus d’options », « Chiffrement » vaut « Quand le serveur le propose » (par défaut : la session est chiffrée avec le certificat de SQL Server, même celui qu’il crée lui-même au démarrage, qui n’est pas vérifié), « Obligatoire, certificat vérifié » (le certificat doit être signé par une autorité de confiance de la machine, pour le nom saisi dans « Adresse »), « Strict (TDS 8.0), certificat vérifié » ou « Aucun ». Le chiffrement strict, à partir de SQL Server 2022, démarre TLS avant tout échange, comme un site web, et vérifie le certificat comme « Obligatoire, certificat vérifié » ; choisissez-le quand SQL Server a « Force Strict Encryption » activé, qui refuse tout autre client. Avec « Aucun », le mot de passe traverse le réseau en clair : réservez-le à un contrôle sur le serveur lui-même, et seulement si SQL Server refuse le chiffrement. Quand le chiffrement est demandé et que SQL Server ne le propose pas, le contrôle échoue plutôt que d’envoyer le mot de passe en clair.
+Dans « Plus d’options », « Chiffrement » vaut « Quand le serveur le propose » (par défaut : la session est chiffrée avec le certificat de SQL Server, même celui qu’il crée lui-même au démarrage, qui n’est pas vérifié), « Obligatoire, certificat vérifié » (le certificat doit être signé par une autorité de confiance de la machine, pour le nom saisi dans « Adresse »), « Strict (TDS 8.0), certificat vérifié » ou « Aucun ». Le chiffrement strict, à partir de SQL Server 2022, démarre TLS avant tout échange, comme un site web, et vérifie le certificat comme « Obligatoire, certificat vérifié » ; choisissez-le quand SQL Server a activé « Force Strict Encryption », qui refuse tout autre client. Avec « Aucun », le mot de passe traverse le réseau en clair : réservez-le à un contrôle sur le serveur lui-même, et seulement si SQL Server refuse le chiffrement. Quand le chiffrement est demandé et que SQL Server ne le propose pas, le contrôle échoue plutôt que d’envoyer le mot de passe en clair.
 
 Le contrôle tourne toutes les 60 secondes par défaut. Pour surveiller d’un coup tous les serveurs SQL Server d’un site, choisissez « Chaque serveur de » suivi du site sous « Ajouter à », si tous les serveurs du site font tourner SQL Server avec le même identifiant.
 
@@ -116,8 +116,8 @@ Le contrôle tourne toutes les 60 secondes par défaut. Pour surveiller d’un c
 
 « Vérifié depuis » choisit qui se connecte :
 
-- « L’agent de ce serveur » (par défaut) : l’agent de la machine SQL Server, Windows ou Linux, se connecte à `127.0.0.1`. Lui seul se connecte avec un compte Windows. Si son administrateur a défini des cibles de ports (`sensors.port_targets` dans `agent.toml`), l’adresse et le port doivent en faire partie.
-- « Le serveur central », ou « Relais » suivi du nom d’un relais du site : pour le vérifier de l’extérieur, comme les applications l’atteignent. Saisissez l’adresse du serveur dans « Adresse », et laissez le pare-feu Windows accepter le port depuis le serveur central ou le relais. Le serveur central ne se connecte jamais aux adresses link-local (`169.254.x.x`, `fe80::`).
+- « L’agent de ce serveur » (par défaut) : l’agent de la machine SQL Server, Windows ou Linux, se connecte à `127.0.0.1`. Lui seul peut se connecter avec un compte Windows. Si son administrateur a défini des cibles de ports (`sensors.port_targets` dans `agent.toml`), l’adresse et le port doivent en faire partie.
+- « Le serveur central », ou « Relais » suivi du nom d’un relais du site : pour le vérifier de l’extérieur, comme les applications l’atteignent. Saisissez l’adresse du serveur dans « Adresse », et autorisez le port dans le pare-feu Windows depuis le serveur central ou le relais. Le serveur central ne se connecte jamais aux adresses link-local (`169.254.x.x`, `fe80::`).
 
 Un équipement, une machine sans agent comme une Azure SQL Managed Instance, propose le même contrôle sous « Ajouter un contrôle » sur sa page : il tourne toujours depuis le serveur central ou un relais, vers l’adresse de l’équipement.
 
@@ -186,7 +186,7 @@ Quand `mssql_up` vaut 0, son étiquette `reason` dit pourquoi, et son étiquette
 | --- | --- |
 | `connect` | Rien ne répond à cette adresse et ce port : SQL Server est arrêté, TCP/IP est désactivé, l’instance écoute sur un autre port, ou un pare-feu refuse la connexion. Avec une instance nommée : SQL Server Browser n’a pas répondu sur UDP 1434, ne connaît pas l’instance, ou a donné un port hors des cibles de ports de l’agent |
 | `timeout` | Pas de réponse à temps : un pare-feu qui jette les paquets, ou un serveur trop chargé pour répondre |
-| `tls` | Le chiffrement a échoué : SQL Server n’en propose pas alors que le contrôle le demande, ou l’exige alors que « Chiffrement » vaut « Aucun », ou avec « Obligatoire, certificat vérifié » son certificat n’est pas de confiance ou pas pour le nom saisi dans « Adresse », de même en strict. Le strict demande SQL Server 2022 ou plus récent, avec un certificat configuré |
+| `tls` | Le chiffrement a échoué : SQL Server n’en propose pas alors que le contrôle le demande, ou l’exige alors que « Chiffrement » vaut « Aucun », ou, avec « Obligatoire, certificat vérifié » ou en strict, son certificat n’est pas de confiance ou ne correspond pas au nom saisi dans « Adresse ». Le strict demande SQL Server 2022 ou plus récent, avec un certificat configuré |
 | `login` | Mauvais identifiant ou mot de passe (erreur 18456), authentification SQL Server désactivée, ou mot de passe de l’identifiant expiré. Avec un compte Windows : pas d’identifiant pour lui dans SQL Server (erreur 18456), ou Windows a refusé la connexion (l’étiquette `error` donne son code) |
 | `permission` | Il manque `VIEW SERVER STATE` à l’identifiant (erreur 300) |
 | `protocol` | Autre chose a répondu sur ce port, ou SQL Server a répondu d’une façon que le contrôle ne lit pas |

@@ -23,7 +23,7 @@ Un lien d’agence saturé ralentit tout le monde, et le graphe de l’interface
 | **Sources et destinations** | Les adresses qui ont le plus envoyé et reçu |
 | **Applications** | Le protocole et le port du service, nommés quand ils sont connus : `tcp/443` est HTTPS |
 | **Protocoles** | TCP, UDP, ICMP, GRE… |
-| **Interfaces d’entrée et de sortie** | Les interfaces de l’équipement, nommées par sa vérification SNMP des interfaces |
+| **Interfaces d’entrée et de sortie** | Les interfaces de l’équipement, nommées par son contrôle SNMP des interfaces |
 
 Cliquez sur une adresse pour ne voir que son trafic dans toutes les vues. Les périodes vont de 1 heure à 30 jours. Chaque minute est gardée 48 heures, puis chaque heure 31 jours.
 
@@ -31,7 +31,7 @@ NetFlow v5 et v9, IPFIX et sFlow v5 sont lus. Quand l’équipement échantillon
 
 ## L’activer
 
-1. Ajoutez le routeur, le pare-feu ou le switch comme équipement s’il ne l’est pas encore (voir [équipements réseau](surveiller-equipements-reseau.md)). Sa vérification SNMP des interfaces nomme ses interfaces dans les flux.
+1. Ajoutez le routeur, le pare-feu ou le switch comme équipement s’il ne l’est pas encore (voir [équipements réseau](surveiller-equipements-reseau.md)). Son contrôle SNMP des interfaces nomme ses interfaces dans les flux.
 2. Ouvrez la page de l’équipement, onglet **« Flux »**.
 3. **« Reçus par »** : le relais de son site est choisi s’il y en a un, sinon le serveur central. **« Adresse source »** : seulement si l’équipement exporte depuis une autre adresse que la sienne, comme une interface de bouclage.
 4. Cliquez sur **« Recevoir les flux »**.
@@ -54,5 +54,5 @@ Sous les vues, **« Alerte sur une adresse »** ajoute une alerte : **« Au-
 
 - **« Rien reçu pour l’instant »** : vérifiez sur l’équipement que l’exportateur vise l’adresse du relais ou du serveur central que nomme **« Reçus par »**, sur l’un des trois ports, et qu’aucun pare-feu entre les deux ne bloque l’UDP.
 - **Une autre adresse** : certains équipements exportent depuis une interface de bouclage ou d’administration. Indiquez-la comme **« Adresse source »** (**« Modifier »** dans l’onglet **« Flux »**).
-- **Interfaces affichées « ifIndex 7 »** : l’équipement n’a pas de vérification SNMP des interfaces, ou elle n’a pas encore tourné.
-- **En venant de PRTG** : l’importeur liste les capteurs NetFlow, sFlow et IPFIX avec ce rappel ; activez plutôt les Flux sur chaque équipement.
+- **Interfaces affichées « ifIndex 7 »** : l’équipement n’a pas de contrôle SNMP des interfaces, ou il n’a pas encore tourné.
+- **Si vous venez de PRTG** : l’importeur liste les capteurs NetFlow, sFlow et IPFIX avec ce rappel ; activez plutôt les Flux sur chaque équipement.

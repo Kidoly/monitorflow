@@ -12,7 +12,7 @@ Redis travaille souvent en silence derrière une application : cache, sessions 
 
 ## Pourquoi c’est important
 
-Redis garde ses données en mémoire : rapide, mais fragile. Il s’arrête quand le noyau le tue faute de mémoire, quand un instantané ne peut pas être écrit sur un disque plein, ou après une mise à jour ou un redémarrage qui ne l’a pas relancé. Les applications traitent souvent un cache absent comme un chemin lent plutôt qu’une erreur : la panne peut passer inaperçue des heures.
+Redis garde ses données en mémoire : rapide, mais fragile. Il s’arrête quand le noyau le tue faute de mémoire, quand un instantané ne peut pas être écrit sur un disque plein, ou après une mise à jour ou un redémarrage qui ne l’a pas relancé. Les applications traitent souvent un cache absent comme un chemin lent plutôt qu’une erreur : la panne peut passer inaperçue pendant des heures.
 
 Avant de s’arrêter, il prévient souvent : la mémoire atteint `maxmemory` et des clés sont évincées, des clients sont refusés, le dernier instantané a échoué, un réplica a perdu son primaire. Redis indique tout cela dans `INFO`.
 
@@ -82,7 +82,7 @@ Sous un Redis plus ancien, ou sans utilisateurs ACL, laissez « Nom d’utilisa
 4. Gardez `127.0.0.1` dans « Adresse » et `6379` dans « Port » si Redis tourne sur ce serveur. Saisissez `monitorflow` dans « Nom d’utilisateur » et son mot de passe dans « Mot de passe », ou seulement le mot de passe, ou rien.
 5. Laissez « Ajouter les alertes recommandées » activé, puis cliquez sur « Ajouter le contrôle ».
 
-Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses autres secrets. Il n’est jamais réaffiché, jamais écrit dans un journal, et l’API indique seulement s’il est défini. Le formulaire ne modifie pas un contrôle une fois ajouté : pour le diriger vers une autre adresse, supprimez-le et ajoutez-le de nouveau. Par l’API, une mise à jour qui change `host` ou `port` doit porter de nouveau le mot de passe : un mot de passe gardé ne part jamais vers une nouvelle adresse.
+Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses autres secrets. Il n’est jamais réaffiché, jamais écrit dans un journal, et l’API indique seulement s’il est défini. Le formulaire ne modifie pas un contrôle une fois ajouté : pour le diriger vers une autre adresse, supprimez-le et ajoutez-le de nouveau. Par l’API, une mise à jour qui change `host` ou `port` doit contenir de nouveau le mot de passe : un mot de passe gardé ne part jamais vers une nouvelle adresse.
 
 Le contrôle tourne toutes les 60 secondes par défaut. Pour surveiller d’un coup tous les serveurs Redis d’un site, choisissez « Chaque serveur de » suivi du site sous « Ajouter à », ou ajoutez-le depuis « Paramètres › Sites », « Alertes et contrôles », si tous les serveurs du site font tourner Redis avec le même compte.
 

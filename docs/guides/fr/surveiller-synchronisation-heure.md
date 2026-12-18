@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller la synchronisation de l’heure (NTP) sous Linux et Windows"
-description: "Soyez alerté quand chrony, systemd-timesyncd ou le service de temps Windows s’arrête, et quand l’horloge dérive, avant l’échec des connexions."
+description: "Soyez alerté quand chrony, systemd-timesyncd ou le service de temps Windows s’arrête, et quand l’horloge d’un serveur dérive trop, avant l’échec des connexions et des certificats."
 slug: surveiller-synchronisation-heure
 lang: fr
 translation: monitor-time-sync
@@ -8,11 +8,11 @@ translation: monitor-time-sync
 
 # Comment surveiller la synchronisation de l’heure (NTP) sous Linux et Windows
 
-L’horloge d’un serveur dérive de quelques secondes par jour dès que rien ne la corrige. Pendant un temps, rien ne se voit. Puis les connexions Kerberos échouent, les certificats TLS semblent pas encore valides, les réplicas d’une base ne sont plus d’accord, et les journaux de deux machines ne concordent plus au moment où vous en avez le plus besoin. MonitorFlow vous prévient quand le service de temps s’arrête, et un court script peut surveiller la dérive elle-même.
+L’horloge d’un serveur dérive de quelques secondes par jour dès que rien ne la corrige. Pendant un temps, rien ne se voit. Puis les connexions Kerberos échouent, les certificats TLS semblent ne pas encore être valides, les réplicas d’une base ne sont plus d’accord, et les journaux de deux machines ne concordent plus au moment où vous en avez le plus besoin. MonitorFlow vous prévient quand le service de temps s’arrête, et un court script peut surveiller la dérive elle-même.
 
 ## Pourquoi c’est important
 
-Le service de temps s’arrête après une mise à jour, une erreur de configuration ou un conflit entre deux services qui veulent tous deux régler l’horloge. Quand quelqu’un s’en aperçoit, l’horloge a des minutes d’écart, et les symptômes pointent partout sauf vers elle : par défaut, un domaine Active Directory refuse les connexions au-delà de cinq minutes d’écart.
+Le service de temps s’arrête après une mise à jour, une erreur de configuration ou un conflit entre deux services qui veulent tous deux régler l’horloge. Une VM restaurée depuis un instantané ou reprise après une pause démarre aussi avec une heure fausse. Quand quelqu’un s’en aperçoit, l’horloge a des minutes d’écart, et les symptômes pointent partout sauf vers elle : par défaut, un domaine Active Directory refuse les connexions au-delà de cinq minutes d’écart.
 
 ## Ce que MonitorFlow vérifie
 
@@ -21,7 +21,7 @@ Le service de temps s’arrête après une mise à jour, une erreur de configura
 | « Synchronisation de l’heure active » | Linux | L’unité systemd `chrony` est active. Indiquez `chronyd` sous RHEL et Rocky, ou `systemd-timesyncd` si c’est le service de temps. Métrique `service_chrony_active` | Critique quand elle s’arrête, pendant 1 minute |
 | « Temps Windows actif » | Windows | Le service Windows `W32Time` tourne. Métrique `service_w32time_active` | Critique quand il s’arrête, pendant 1 minute |
 
-Une unité ou un service absent compte comme arrêté : une vérification avec un mauvais nom alerte aussitôt et vous montre l’erreur. MonitorFlow ne mesure pas lui-même l’écart de l’horloge. Un script le peut, comme ci-dessous.
+Une unité ou un service absent compte comme arrêté : un contrôle avec un mauvais nom alerte aussitôt et vous montre l’erreur. MonitorFlow ne mesure pas lui-même l’écart de l’horloge. Un script le peut, comme ci-dessous.
 
 ## Mise en place
 
@@ -31,9 +31,9 @@ Une unité ou un service absent compte comme arrêté : une vérification avec 
 4. Vérifiez le champ « Service » : sous Linux, `systemctl list-units --type=service | grep -E 'chrony|timesyncd'` affiche celui de votre serveur.
 5. Laissez « Lever une alerte critique en cas d’échec » activé, choisissez « Ce serveur seulement » ou « Chaque serveur de » suivi de son site sous « Ajouter à », puis « Ajouter le contrôle ».
 
-Pour tout un site, passez par « Paramètres › Sites », « Alertes et contrôles » sous le site, puis « Ajouter un contrôle ».
+Pour tout un site, passez par « Paramètres › Sites », « Alertes et contrôles » sous le site, puis « Ajouter un contrôle » dans « Ce qui est contrôlé ».
 
-**Surveiller l’écart avec chrony.** Ce script signale un avertissement quand l’horloge a plus de 0,1 s d’écart, un état critique au-delà de 1 s, et un état critique quand chrony n’est pas synchronisé. Sa ligne `offset_seconds=` est conservée comme métrique de la vérification :
+**Surveiller l’écart avec chrony.** Ce script signale un avertissement quand l’horloge a plus de 0,1 s d’écart, un état critique au-delà de 1 s, et un état critique quand chrony n’est pas synchronisé. Sa ligne `offset_seconds=` est conservée comme métrique du contrôle :
 
 ```sh
 #!/bin/sh
@@ -59,7 +59,7 @@ Ajoutez ensuite « Votre propre script » avec `check_clock` dans « Script 
 
 ## Modifier l’alerte
 
-Dans l’onglet « Capteurs », menu de la ligne, « Modifier » : « Alerte » choisit critique ou avertissement, « Pendant au moins » la durée en minutes, « Appliquer à » ce serveur ou tout le site. Sur la page « Alertes et contrôles » d’un site, c’est sous « Quand alerter », où la gravité s’appelle « Lever ».
+Dans l’onglet « Capteurs », menu de la ligne, « Modifier » : « Alerte » choisit critique ou avertissement, « Pendant au moins » le nombre de minutes que le problème doit durer, « Appliquer à » ce serveur ou tout le site. Sur la page « Alertes et contrôles » d’un site, c’est sous « Quand alerter », où la gravité s’appelle « Lever ».
 
 Pour changer les limites d’écart, modifiez les deux nombres de la dernière ligne du script. L’alerte d’un script est un avertissement par défaut : choisissez « Critique en cas d’échec » pour les contrôleurs de domaine et les serveurs de bases de données.
 
@@ -77,7 +77,7 @@ Critical: service_w32time_active W32Time is 0 on dc-1 (paris)
 Warning: script_check_clock_status is 1 on db-1 (paris)
 ```
 
-Par e-mail, l’objet reprend cette ligne après `[MonitorFlow]`, avec un lien vers l’alerte. « Prendre en charge » signale aux autres que vous vous en occupez. Vérifiez ensuite :
+Par e-mail, l’objet reprend cette ligne après `[MonitorFlow]`, avec un lien vers l’alerte. Cliquez sur « Prendre en charge » sur sa page pour signaler aux autres que vous vous en occupez, puis vérifiez :
 
 1. **Le service :** `systemctl status chrony` et `journalctl -u chrony -n 50`, ou `Get-Service W32Time` sous Windows. Deux services de temps qui se disputent l’horloge sont une cause fréquente.
 2. **Ses sources :** `chronyc sources` montre si un serveur de temps répond ; `w32tm /query /status` sous Windows. Un pare-feu qui bloque le port UDP 123 laisse le service tourner sans rien à suivre.

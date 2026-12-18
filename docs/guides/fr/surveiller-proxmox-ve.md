@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller Proxmox VE"
-description: "Surveillez vos hôtes Proxmox VE : l’interface web sur le port 8006, le service de cluster, et l’espace disque, le CPU et la mémoire des VM."
+description: "Surveillez vos hôtes Proxmox VE : l’interface web sur le port 8006, le service de cluster, et l’espace disque, le CPU et la mémoire dont dépendent toutes les VM."
 slug: surveiller-proxmox-ve
 lang: fr
 translation: monitor-proxmox-ve
@@ -8,11 +8,11 @@ translation: monitor-proxmox-ve
 
 # Comment surveiller Proxmox VE
 
-Un hôte Proxmox VE porte de nombreuses VM et conteneurs : s’il manque de disque ou de mémoire, ou perd son service de cluster, tous en pâtissent. MonitorFlow s’installe sur l’hôte comme sur tout serveur Linux, et surveille les services Proxmox en plus du disque, du CPU et de la mémoire.
+Un hôte Proxmox VE héberge de nombreux conteneurs et machines virtuelles : s’il manque de disque ou de mémoire, ou perd son service de cluster, tous en pâtissent. MonitorFlow s’installe sur l’hôte comme sur tout serveur Linux, et surveille les services Proxmox en plus du disque, du CPU et de la mémoire.
 
 ## Pourquoi c’est important
 
-Les problèmes commencent petits. Le stockage se remplit de snapshots et de sauvegardes jusqu’à figer les VM en écriture. La mémoire est surallouée et le noyau tue des processus. `pve-cluster` s’arrête après une coupure réseau ou un disque racine plein, et la configuration du cluster passe en lecture seule : impossible de démarrer, arrêter ou migrer une VM. `pveproxy` s’arrête et l’interface web avec lui, au pire moment.
+Sur Proxmox, les problèmes partent de peu. Le stockage se remplit d’instantanés et de sauvegardes jusqu’à figer les VM en écriture. La mémoire est surallouée et le noyau tue des processus. `pve-cluster` s’arrête après une coupure réseau ou un disque racine plein, et la configuration du cluster passe en lecture seule : impossible de démarrer, arrêter ou migrer une VM. `pveproxy` s’arrête et l’interface web avec lui, au pire moment.
 
 ## Ce que MonitorFlow vérifie
 
@@ -26,8 +26,8 @@ Proxmox VE repose sur Debian : l’agent Linux s’installe sur l’hôte, qui 
 
 Intégré, sans rien à ajouter :
 
-- **Espace disque** de chaque système de fichiers monté : avertissement au-delà de 85 %, critique au-delà de 95 %, pendant 5 minutes. Un stockage non monté, comme un pool LVM-thin, n’est pas mesuré. Voir [espace disque](surveiller-espace-disque.md).
-- **Activité disque :** avertissement quand un disque met plus de 200 ms en moyenne à répondre, pendant 10 minutes.
+- **Espace disque** de chaque système de fichiers monté : avertissement quand il est plein à plus de 85 %, critique au-delà de 95 %, pendant 5 minutes. Un stockage qui n’est pas un système de fichiers monté, comme un pool LVM-thin, n’est pas mesuré. Voir [espace disque](surveiller-espace-disque.md).
+- **Activité des disques :** avertissement quand un disque met plus de 200 ms en moyenne à répondre, pendant 10 minutes.
 - **Mémoire :** avertissement sous 10 % disponible, critique sous 5 %, pendant 5 minutes. **CPU :** avertissement au-delà de 90 % pendant 10 minutes. Voir [CPU et mémoire](surveiller-cpu-memoire.md).
 - **Hors ligne :** alerte critique quand l’hôte ne s’est pas signalé depuis 5 minutes. Voir [serveur hors ligne](alerte-serveur-hors-ligne.md).
 
@@ -51,7 +51,7 @@ MonitorFlow peut aussi prendre un instantané Proxmox de la VM ou du conteneur d
 
 ## Modifier l’alerte
 
-Dans l’onglet « Capteurs », ouvrez le menu de la ligne et choisissez « Modifier ». Pour un service, « Alerte » choisit critique ou avertissement ; pour le disque ou la mémoire, réglez « Avertissement à » et « Critique à » en pourcentage. « Pendant au moins » fixe la durée en minutes, et « Appliquer à » ce serveur seul ou tous ceux du site : un hôte dont le stockage est fait pour être plein peut ainsi avoir ses propres seuils. Pour un site, utilisez « Quand alerter » sur sa page « Alertes et contrôles ».
+Dans l’onglet « Capteurs », ouvrez le menu de la ligne et choisissez « Modifier ». Pour un service, « Alerte » choisit critique ou avertissement ; pour le disque ou la mémoire, réglez « Avertissement à » et « Critique à » en pourcentage. « Pendant au moins » fixe combien de minutes le problème doit durer, et « Appliquer à » ce serveur seul ou tous ceux du site : un hôte dont le stockage est fait pour être plein peut ainsi avoir ses propres seuils. Pour un site, utilisez « Quand alerter » sur sa page « Alertes et contrôles ».
 
 ## Où part l’alerte
 
