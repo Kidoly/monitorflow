@@ -35,16 +35,20 @@ There is nothing to add: the alerts apply to every disk of every server as soon 
 
 Defaults rarely fit every disk. A 2 TB data volume at 85% still has 300 GB free; a 1 GB `/boot` at 85% is nearly full.
 
-1. On the server's **Sensors** tab, open the menu of the disk's row and choose **"Edit"**.
+1. On the server's **Sensors** tab, open the menu of the disk's row, like **Disk used /var**, and choose **"Edit"**: the disk's page opens on its **"Configuration"** form.
 2. Set **"Warning at"** and **"Critical at"** in percent, and **"For at least"** a number of minutes.
-3. Under **"Apply to"**, choose this disk only, every disk of the server, or every server of the site (the site default). A value set for one disk wins over the one for every disk.
+3. Under **"Apply to"**, choose this disk only (**"this sensor only (/var)"**), every disk of the server, or every server of the site (the site default). A value set for one disk wins over the one for every disk.
 4. **"Save"**.
 
 To stop alerting on a disk, such as a scratch volume that is meant to fill up, choose **"Turn off…"** in its row menu. For a whole site, open **Settings › Sites**, then **"Alerts and checks"** for the site, and use **"Edit"** under **"When to alert"**.
 
-The slow-disk alert is changed the same way on the **Disk activity** rows. A busy disk that still answers fast is not a problem, so there is no alert on busy time.
+The slow-disk alert is changed the same way on the **Disk busy** rows, one per device like **Disk busy sda**: their **"Edit"** opens the rule on the average wait. A busy disk that still answers fast is not a problem, so there is no alert on busy time.
 
 An alert resolves when the value is back 2 points under its threshold, so a disk sitting at 85% does not open and close the alert in turn.
+
+## Warn before a disk is full
+
+A threshold tells you a disk is nearly full, not when it will be. On a site's **"Alerts and checks"** page, **"When to alert"** suggests **"Warn 3 days before a disk is full"**: from the trend of each disk over a day, a warning 3 days before it reaches 100%, and a critical alert 1 day before. **"Add"** turns it on for every server of the site; **"No thanks"** stops the offer. For one disk, choose **"When it will reach a value"** under **"Alert on"** in its **"Edit"** form.
 
 ## Where the alert goes
 

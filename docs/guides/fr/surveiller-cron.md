@@ -18,8 +18,8 @@ cron peut s'arrêter après une mise à jour, un paquet supprimé ou une erreur 
 
 | Entrée du catalogue | Ce qu'elle fait | Alerte à l'ajout |
 | --- | --- | --- |
-| « Cron running » | L'unité systemd `cron` (Debian, Ubuntu) ou `crond` (RHEL, Rocky) est active. Métrique `service_cron_active` ou `service_crond_active` | Critique quand elle s'arrête, pendant 1 minute |
-| « Your own script » | Exécute un script installé sur le serveur et lit son code de sortie : 0 OK, 1 avertissement, 2 critique, 3 inconnu. Métrique `script_<nom>_status` | Avertissement quand il signale un problème, pendant 1 minute |
+| « Cron actif » | L'unité systemd `cron` (Debian, Ubuntu) ou `crond` (RHEL, Rocky) est active. Métrique `service_cron_active` ou `service_crond_active` | Critique quand elle s'arrête, pendant 1 minute |
+| « Votre propre script » | Exécute un script installé sur le serveur et lit son code de sortie : 0 OK, 1 avertissement, 2 critique, 3 inconnu. Métrique `script_<nom>_status` | Avertissement quand il signale un problème, pendant 1 minute |
 
 Une unité absente compte comme arrêtée. La vérification du service vous dit que cron tourne ; elle ne peut pas dire si une tâche a fait son travail. Pour cela, vérifiez le résultat de la tâche : l'âge du fichier qu'elle écrit.
 
@@ -27,12 +27,12 @@ Une unité absente compte comme arrêtée. La vérification du service vous dit 
 
 **Le service cron :**
 
-1. Ouvrez « Fleet » et cliquez sur le serveur.
-2. Dans son onglet « Sensors », choisissez « Add a check ».
-3. Dans « Find a check », tapez `cron` et prenez « Cron running ». Indiquez `cron` ou `crond` dans « Service ».
-4. Laissez « Raise critical when it fails » coché, choisissez « This server only » ou « Every server of » suivi de son site sous « Add to », puis « Add check ».
+1. Ouvrez « Parc » et cliquez sur le serveur.
+2. Dans son onglet « Capteurs », choisissez « Ajouter un contrôle ».
+3. Dans « Trouver un contrôle », tapez `cron` et prenez « Cron actif ». Indiquez `cron` ou `crond` dans « Service ».
+4. Laissez « Lever une alerte critique en cas d’échec » activé, choisissez « Ce serveur seulement » ou « Chaque serveur de » suivi de son site sous « Ajouter à », puis « Ajouter le contrôle ».
 
-Pour tout un site, passez par « Settings › Sites », « Alerts and checks » sous le site, puis « Add a check ».
+Pour tout un site, passez par « Paramètres › Sites », « Alertes et contrôles » sous le site, puis « Ajouter un contrôle ».
 
 **Le résultat d'une tâche.** Ce script signale un état critique quand aucun fichier du dossier de sauvegarde n'a moins de 26 heures, ce qui laisse deux heures de marge à une tâche nocturne :
 
@@ -55,17 +55,17 @@ sudo install -o root -g root -m 0755 check_backup_age /etc/monitorflow/scripts.d
 sudo -u monitorflow /etc/monitorflow/scripts.d/check_backup_age; echo $?
 ```
 
-La dernière ligne l'exécute avec l'utilisateur de l'agent, qui doit pouvoir lister le dossier. Ensuite, dans l'onglet « Sensors », « Add a check », prenez « Your own script », saisissez `check_backup_age` dans « Script » et choisissez « How often » : toutes les 15 minutes ou toutes les heures suffit. [Comment surveiller avec votre propre script](surveiller-avec-votre-script.md) détaille les règles qu'un script doit suivre.
+La dernière ligne l'exécute avec l'utilisateur de l'agent, qui doit pouvoir lister le dossier. Ensuite, dans l'onglet « Capteurs », « Ajouter un contrôle », prenez « Votre propre script », saisissez `check_backup_age` dans « Script » et choisissez « Fréquence » : toutes les 15 minutes ou toutes les heures suffit. [Comment surveiller avec votre propre script](surveiller-avec-votre-script.md) détaille les règles qu'un script doit suivre.
 
 ## Modifier l'alerte
 
-Dans l'onglet « Sensors », menu de la ligne, « Edit » : « Alert » choisit critique ou avertissement, « For at least » la durée en minutes, « Apply to » ce serveur ou tout le site. Sur la page « Alerts and checks » d'un site, c'est sous « When to alert », où la gravité s'appelle « Raise ».
+Dans l'onglet « Capteurs », menu de la ligne, « Modifier » : « Alerte » choisit critique ou avertissement, « Pendant au moins » la durée en minutes, « Appliquer à » ce serveur ou tout le site. Sur la page « Alertes et contrôles » d'un site, c'est sous « Quand alerter », où la gravité s'appelle « Lever ».
 
-L'alerte d'un script est un avertissement par défaut ; une sauvegarde manquante mérite « Critical when it fails ». Avec une vérification toutes les heures, l'alerte s'ouvre au deuxième échec. Réglez « For at least » sur 0 pour être alerté dès le premier.
+L'alerte d'un script est un avertissement par défaut ; une sauvegarde manquante mérite « Critique en cas d’échec ». Avec une vérification toutes les heures, l'alerte s'ouvre au deuxième échec. Réglez « Pendant au moins » sur 0 pour être alerté dès le premier.
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Monitoring › Incidents », sur la vue d'ensemble et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Settings › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches, ou aux personnes désignées sur la page « On call ».
+Les alertes s'affichent aussitôt dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches, ou aux personnes désignées sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 
@@ -76,7 +76,7 @@ Critical: service_cron_active cron.service is 0 on db-1 (paris)
 Critical: script_check_backup_age_status is 2 on db-1 (paris)
 ```
 
-Par e-mail, l'objet reprend cette ligne après `[MonitorFlow]`, avec un lien vers l'alerte. « Acknowledge » signale aux autres que vous vous en occupez. Vérifiez ensuite :
+Par e-mail, l'objet reprend cette ligne après `[MonitorFlow]`, avec un lien vers l'alerte. « Prendre en charge » signale aux autres que vous vous en occupez. Vérifiez ensuite :
 
 1. **cron :** `systemctl status cron` (ou `crond`) et `journalctl -u cron -n 50`.
 2. **La tâche :** `grep CRON /var/log/syslog | tail` sous Debian et Ubuntu, ou `journalctl -u cron`, montre si elle a démarré. Lancez sa commande à la main avec son utilisateur pour voir l'erreur.
@@ -90,4 +90,4 @@ MonitorFlow est libre et gratuit. Installez le serveur central sur une machine L
 curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh
 ```
 
-Collez ensuite sur chaque serveur la commande de « Settings › Add servers ». Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).
+Collez ensuite sur chaque serveur la commande de « Paramètres › Ajouter des serveurs ». Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).

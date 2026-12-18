@@ -20,36 +20,36 @@ Deux vérifications tournent sur chaque serveur, Linux comme Windows, sans rien 
 
 | Vérification | Ce qu'elle mesure | Alerte par défaut |
 | --- | --- | --- |
-| « CPU usage » | Part du processeur utilisée, au total et par cœur (`cpu_usage_ratio`), et sous Linux la charge moyenne | Avertissement au-dessus de 90 % pendant 10 minutes. Pas de niveau critique |
-| « Memory » | Mémoire disponible (`memory_available_ratio`) et swap | Avertissement sous 10 % pendant 5 minutes, critique sous 5 % |
+| « Utilisation CPU » | Part du processeur utilisée, au total et par cœur (`cpu_usage_ratio`), et sous Linux la charge moyenne | Avertissement au-dessus de 90 % pendant 10 minutes. Pas de niveau critique |
+| « Mémoire » | Mémoire disponible (`memory_available_ratio`) et swap | Avertissement sous 10 % pendant 5 minutes, critique sous 5 % |
 
 La mémoire disponible est ce que les programmes peuvent obtenir sans swapper, comme la colonne `available` de `free` : le cache de pages ne compte pas.
 
-Ces vérifications tournent toutes les minutes. La ligne « Built-in checks run every 1 min on every server of », sous la liste de l'onglet « Sensors », change cette fréquence pour tout le site.
+Ces vérifications tournent toutes les minutes. Pour changer cette fréquence sur tout un site, ouvrez « Paramètres › Sites », puis « Alertes et contrôles » pour le site : sous « Ce qui est contrôlé », la ligne « Les contrôles intégrés tournent toutes les 1 min (intégré) sur chaque serveur de ce site. » propose d'autres fréquences. Pour un seul serveur, changez « Fréquence » en modifiant la vérification, comme plus bas.
 
-Le catalogue propose aussi « Out of memory kills », non ajoutée d'office. Elle compte les lignes `Out of memory|oom-kill` de `/var/log/kern.log` : vous savez quand le noyau a tué un processus, même si la mémoire semble normale une minute après.
+Le catalogue propose aussi « Processus tués faute de mémoire », non ajoutée d'office. Elle compte les lignes `Out of memory|oom-kill` de `/var/log/kern.log` : vous savez quand le noyau a tué un processus, même si la mémoire semble normale une minute après.
 
 ## Mise en place
 
 Le processeur et la mémoire n'ont besoin de rien. Pour ajouter la vérification des OOM kills sur un serveur Linux :
 
-1. Ouvrez « Fleet », cliquez sur le serveur et restez sur son onglet « Sensors ».
-2. Choisissez « Add a check », tapez `memory` dans « Find a check » et prenez « Out of memory kills ». Le formulaire est prérempli.
-3. Sous « Add to », choisissez « This server only » ou « Every server of » suivi du site, puis « Add check ».
+1. Ouvrez « Parc », cliquez sur le serveur et restez sur son onglet « Capteurs ».
+2. Choisissez « Ajouter un contrôle », tapez `mémoire` dans « Trouver un contrôle » et prenez « Processus tués faute de mémoire ». Le formulaire est prérempli.
+3. Sous « Ajouter à », choisissez « Ce serveur seulement » ou « Chaque serveur de » suivi du site, puis « Ajouter le contrôle ».
 
-Elle lève un avertissement dès la première ligne écrite après son ajout. `/var/log/kern.log` existe là où rsyslog l'écrit, comme sous Debian et Ubuntu, et l'utilisateur de l'agent doit faire partie du groupe `adm` pour le lire : voir [Comment surveiller les fichiers journaux](surveiller-fichiers-journaux.md). Les erreurs du noyau apparaissent aussi dans l'onglet « Logs » du serveur, qui reçoit les avertissements et erreurs du journal systemd.
+Elle lève un avertissement dès la première ligne écrite après son ajout. `/var/log/kern.log` existe là où rsyslog l'écrit, comme sous Debian et Ubuntu, et l'utilisateur de l'agent doit faire partie du groupe `adm` pour le lire : voir [Comment surveiller les fichiers journaux](surveiller-fichiers-journaux.md). Les erreurs du noyau apparaissent aussi dans l'onglet « Journaux » du serveur, qui reçoit les avertissements et erreurs du journal systemd.
 
 ## Modifier l'alerte
 
-Dans l'onglet « Sensors » du serveur, ouvrez le menu de la ligne « CPU usage » ou « Memory » et choisissez « Edit ». Réglez « Warning at » et « Critical at » en pourcentage (un champ vide supprime ce niveau), et « For at least » en minutes. Sous « Apply to », choisissez ce serveur seulement ou tous les serveurs du site. Pour un serveur de compilation qui tourne à plein exprès, montez l'avertissement à 98 % pendant 30 minutes, pour lui seul.
+Dans l'onglet « Capteurs » du serveur, ouvrez le menu de la ligne « Utilisation CPU » ou « Mémoire disponible » et choisissez « Modifier » : la page du capteur s'ouvre sur son formulaire « Configuration ». Réglez « Avertissement à » et « Critique à » en pourcentage (un champ vide supprime ce niveau), et « Pendant au moins » en minutes. Sous « Appliquer à », choisissez ce serveur seulement ou tous les serveurs du site (le défaut du site), puis « Enregistrer ». Pour un serveur de compilation qui tourne à plein exprès, montez l'avertissement à 98 % pendant 30 minutes, pour lui seul.
 
-Pour tout un site, ouvrez « Settings › Sites », puis « Alerts and checks », et utilisez « Edit » sous « When to alert ». La valeur propre à un serveur l'emporte toujours sur celle du site.
+Pour tout un site, ouvrez « Paramètres › Sites », puis « Alertes et contrôles », et utilisez « Modifier » sous « Quand alerter ». La valeur propre à un serveur l'emporte toujours sur celle du site.
 
 Une alerte se résout quand la valeur revient 2 points au-delà du seuil : une valeur posée sur la limite ne l'ouvre et ne la ferme pas en boucle.
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Monitoring › Incidents », sur la vue d'ensemble et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Settings › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches, ou aux personnes désignées sur la page « On call ».
+Les alertes s'affichent aussitôt dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches, ou aux personnes désignées sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 
@@ -60,11 +60,11 @@ Warning: cpu_usage_ratio total is 0.96 on app-2 (paris)
 Critical: memory_available_ratio is 0.04 on db-1 (paris)
 ```
 
-Un avertissement qui s'aggrave envoie `Escalated to critical: …`, puis `Resolved: …` à la fin. Cliquez sur « Acknowledge » sur la page de l'alerte pour signaler que vous vous en occupez, puis :
+Un avertissement qui s'aggrave envoie `Escalated to critical: …`, puis `Resolved: …` à la fin. Cliquez sur « Prendre en charge » sur la page de l'alerte pour signaler que vous vous en occupez, puis :
 
 1. **Trouvez le processus.** `top` trié par processeur ou mémoire sous Linux, le Gestionnaire des tâches ou `Get-Process | Sort-Object CPU -Descending` sous Windows.
-2. **Regardez la tendance.** « Open chart » dans le menu de la ligne : une montée lente sur des jours évoque une fuite, une marche une nouvelle tâche ou un déploiement.
-3. **Consultez le noyau.** Sous Linux, `dmesg` ou l'onglet « Logs » pour les OOM kills, et `free -h` pour le swap.
+2. **Regardez la tendance.** « Ouvrir le graphique » dans le menu de la ligne : une montée lente sur des jours évoque une fuite, une marche une nouvelle tâche ou un déploiement.
+3. **Consultez le noyau.** Sous Linux, `dmesg` ou l'onglet « Journaux » pour les OOM kills, et `free -h` pour le swap.
 
 ## Pas encore de MonitorFlow ?
 
@@ -74,4 +74,4 @@ MonitorFlow est libre et gratuit. Installez le serveur central sur une machine L
 curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh
 ```
 
-Collez ensuite sur chaque serveur la commande de « Settings › Add servers ». Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).
+Collez ensuite sur chaque serveur la commande de « Paramètres › Ajouter des serveurs ». Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).

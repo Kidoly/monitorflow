@@ -42,7 +42,7 @@ From a server with the agent installed:
 2. Click **"Add a check"**.
 3. In **"Find a check"**, type the service, like `spooler`.
 4. Choose the entry. In **"Service"**, check the name, or enter your own for the plain **"A Windows service is running"** check.
-5. Leave **"Raise critical when it fails"** ticked.
+5. Leave **"Raise a critical alert when it fails"** on.
 6. Under **"Add to"**, choose **"This server only"** or **"Every server of"** its site, then click **"Add check"**.
 
 For every server of a site, open **Settings › Sites**, then **"Alerts and checks"** for the site, and use **"Add a check"** under **"What is checked"**.

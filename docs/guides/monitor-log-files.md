@@ -42,7 +42,7 @@ Separately, every Linux server sends the warnings and errors of its systemd jour
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
 2. Choose **"Add a check"** and type `log` in **"Find a check"**. Pick a ready-made entry, or **"A log file gets a line"** for your own file.
 3. Fill in **"Log file"**, the full path, and **"Lines containing"**, the text or regular expression to look for, like `ERROR|FATAL` or `timeout after [0-9]+ ms`.
-4. Leave **"Raise warning when it fails"** ticked.
+4. Leave **"Raise a warning when it fails"** on.
 5. Under **"Add to"**, choose **"This server only"** or **"Every server of"** its site, then **"Add check"**.
 
 For a whole site, use **Settings › Sites**, then **"Alerts and checks"**, and **"Add a check"** there.

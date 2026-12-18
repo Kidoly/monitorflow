@@ -38,7 +38,7 @@ From a Windows server with the agent installed:
 
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
 2. Click **"Add a check"**, type `event` in **"Find a check"**, and choose **Errors in the System event log**. The **"Event log"** field holds `System`.
-3. Leave **"Raise warning when it fails"** ticked. Under **"Add to"**, choose **"This server only"** or **"Every server of"** its site, then click **"Add check"**.
+3. Leave **"Raise a warning when it fails"** on. Under **"Add to"**, choose **"This server only"** or **"Every server of"** its site, then click **"Add check"**.
 4. Add **Errors in the Application event log** the same way if you want both.
 
 To add it to every Windows server of a site, open **Settings › Sites**, then **"Alerts and checks"** for the site, and use **"Add a check"** there.

@@ -62,7 +62,7 @@ Then, in the web interface:
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
 2. Choose **"Add a check"**, type `script` in **"Find a check"**, and pick **"Your own script"**.
 3. In **"Script"**, enter the file name only: `check_backup.sh`. Choose **"How often"**: every hour is plenty for a daily backup.
-4. Leave **"Raise warning when it fails"** ticked, choose **"This server only"** or **"Every server of"** its site, and **"Add check"**.
+4. Leave **"Raise a warning when it fails"** on, choose **"This server only"** or **"Every server of"** its site, and **"Add check"**.
 
 A packaged plugin works too. The catalogue's **"Pending updates (check_apt)"** needs `check_apt` linked into the folder first: `ln -s /usr/lib/nagios/plugins/check_apt /etc/monitorflow/scripts.d/`. Link plugins one by one, never the whole folder.
 
