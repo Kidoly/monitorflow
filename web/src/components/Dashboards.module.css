@@ -400,18 +400,7 @@ a.tile:hover {
   color: var(--text-2, var(--text));
 }
 
-/* Editing: the toolbar under each panel, the header form and the panel form. */
-.tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  align-items: center;
-}
-
-.tools select {
-  width: auto;
-}
-
+/* Editing: the header form and the panel form; the toolbar under each panel is DashboardPanelFlow's. */
 .editHead,
 .form {
   display: flex;

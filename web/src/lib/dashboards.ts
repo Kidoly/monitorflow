@@ -315,10 +315,28 @@ export function withKind(panel: Panel, kind: PanelKind): Panel {
   }
 }
 
-/** A new chart of every server's CPU, the starting point of the panel form. */
-export function newPanel(taken: Iterable<string> = []): Panel {
+/** Columns of the dashboard grid on a wide screen. */
+const GRID_COLUMNS = 3;
+
+/**
+ * The width of a panel added after `panels`: the columns left free on the
+ * last row of the three-column grid (narrow after a large panel), or large
+ * when that row is full. Panels flow as the CSS grid places them: one wider
+ * than what is left of a row starts the next row.
+ */
+export function defaultWidth(panels: readonly Pick<Panel, "width">[]): Panel["width"] {
+  let used = 0;
+  for (const { width } of panels) {
+    used = used + width > GRID_COLUMNS ? width : used + width;
+    if (used >= GRID_COLUMNS) used = 0;
+  }
+  return used === 2 ? 1 : 2;
+}
+
+/** A new chart of every server's CPU, the starting point of the panel form, as wide as the last row leaves free. */
+export function newPanel(panels: readonly Pick<Panel, "id" | "width">[] = []): Panel {
   const panel = withKind(
-    { id: newPanelId(taken), title: "", kind: "chart", width: 2, servers: { kind: "all" }, instance: "total" },
+    { id: newPanelId(panels.map((p) => p.id)), title: "", kind: "chart", width: defaultWidth(panels), servers: { kind: "all" }, instance: "total" },
     "chart",
   );
   return { ...panel, title: suggestedTitle(panel) };
