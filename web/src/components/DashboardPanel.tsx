@@ -485,7 +485,10 @@ export function DashboardPanel({
                         data-tone={stateTone(cell.state)}
                         aria-label={state ? `${cell.hostname}: ${state}` : cell.hostname}
                       >
-                        <span className={styles.tileName}>{cell.hostname}</span>
+                        {/* A long name wraps rather than being cut; the tooltip spells it out too. */}
+                        <span className={styles.tileName} title={cell.hostname}>
+                          {cell.hostname}
+                        </span>
                         <span className={styles.tileState}>{state}</span>
                       </Link>
                     </li>
