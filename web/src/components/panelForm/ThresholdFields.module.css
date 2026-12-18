@@ -1,0 +1,83 @@
+/* The thresholds of the panel form (ADR-0214), in its main column. */
+.section {
+  gap: 8px;
+}
+
+.direction {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* Warning and critical side by side, one under the other when narrow. */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 10px 12px;
+  align-items: start;
+}
+
+/* A number with its unit inside the box: "80 %". */
+.box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: var(--control-h);
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--field, var(--bg));
+  color: var(--text);
+}
+
+.box:hover {
+  border-color: var(--faint);
+}
+
+.box.invalid {
+  border-color: var(--bad);
+}
+
+.box:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: var(--accent);
+}
+
+.box input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: calc(var(--control-h) - 2px);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  outline: none;
+}
+
+.unit {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.error {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--bad);
+}
+
+/* "Swap them", a button that reads as a link at the end of the message. */
+.swap {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-decoration: underline;
+  cursor: pointer;
+}

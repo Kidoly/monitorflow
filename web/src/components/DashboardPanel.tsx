@@ -14,6 +14,7 @@ import {
   panelColor,
   panelFormat,
   panelScale,
+  panelThresholds,
   panelUnit,
   stateColor,
   thresholdBands,
@@ -55,9 +56,9 @@ export function seriesLabel(panel: Panel, line: ChartLine): string {
 /** How a chart over time draws its series. */
 export const variantOf = (panel: Panel) => (panel.kind === "area" ? "area" : panel.kind === "columns" ? "columns" : "line");
 
-/** The panel's thresholds as dashed lines of a chart. */
+/** The panel's thresholds as dashed lines of a chart, those its unit allows (ADR-0214). */
 export function chartThresholds(panel: Panel): Threshold[] {
-  const { warning, critical } = panel.thresholds ?? {};
+  const { warning, critical } = panelThresholds(panel);
   return [
     ...(warning !== undefined ? [{ severity: "warning" as const, value: warning, label: t("display.panel.warning") }] : []),
     ...(critical !== undefined ? [{ severity: "critical" as const, value: critical, label: t("display.panel.critical") }] : []),
@@ -227,7 +228,7 @@ export function stateTone(state: ServerState | undefined): "bad" | "warn" | "inf
  * threshold; below it for metrics where low is bad. Null without one.
  */
 export function thresholdHint(panel: Panel): string | null {
-  const warning = panel.thresholds?.warning;
+  const { warning } = panelThresholds(panel);
   if (warning === undefined) return null;
   const value = panelFormat(panel)(warning);
   return lowIsBad(panel.metric ?? "") ? t("dashboards.panel.below", { value }) : t("dashboards.panel.beyond", { value });
