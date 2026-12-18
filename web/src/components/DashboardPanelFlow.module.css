@@ -1,0 +1,92 @@
+/*
+ * The panel area of a dashboard being edited (ADR-0216): where the panel
+ * form opens, the outline of a panel just added or changed, and the toolbar
+ * under each panel.
+ */
+
+/* Clear of the demo's sticky banner when scrolled to. */
+.slot,
+.cell {
+  scroll-margin: calc(var(--demo-banner-h, 0px) + 16px) 0 16px;
+}
+
+/* In the grid, the form takes a whole row, in place of the panel it changes. */
+.grid {
+  grid-column: 1 / -1;
+}
+
+.cell {
+  position: relative;
+  border-radius: var(--radius-panel);
+}
+
+/* A panel just added or changed: outlined, the outline fading over 2 s; static under reduced motion (globals.css), then removed. */
+.cell[data-placed] {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  animation: placed 2s ease-in forwards;
+}
+
+@keyframes placed {
+  from {
+    outline-color: var(--accent);
+  }
+
+  to {
+    outline-color: transparent;
+  }
+}
+
+/* "Added, remember to save", on the panel's top border until the next change. */
+.note {
+  position: absolute;
+  top: -11px;
+  right: 16px;
+  z-index: 1;
+  max-width: calc(100% - 32px);
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--selected-bg);
+  color: var(--selected-text);
+  border: 1px solid var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* Edit, Earlier, Later, the width and the ⋯ menu: no red button to wrap alone. */
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+/* The width and the menu wrap together, so the menu never ends up alone on a line. */
+.end {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.tools select {
+  width: auto;
+  height: var(--control-h-small);
+  padding: 0 6px 0 10px;
+  font-size: 13px;
+}
+
+/* The ⋯ button as tall as the buttons beside it, and greyed like them while a form is open. */
+.tools [aria-haspopup="menu"] {
+  width: var(--control-h-small);
+  height: var(--control-h-small);
+}
+
+.tools [aria-haspopup="menu"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

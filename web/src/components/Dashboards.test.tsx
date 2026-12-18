@@ -418,6 +418,11 @@ describe("PanelForm", () => {
     "GET /api/dashboard-metrics?metric=monitorflow_disk_used_ratio": { status: 200, body: { metrics: [], instances: ["/", "/var"] } },
   };
   const start: Panel = { id: "n", title: "", kind: "chart", width: 2, servers: { kind: "all" }, metric: "monitorflow_cpu_usage_ratio", combine: "each" };
+  /** Picks what the panel shows in the Show combobox. */
+  async function show(option: string) {
+    await userEvent.click(screen.getByRole("combobox", { name: "Show" }));
+    await userEvent.click(screen.getAllByRole("option", { name: option })[0]!);
+  }
   const form = (onDone = vi.fn(), initial = start) =>
     render(
       <PanelForm
@@ -441,24 +446,24 @@ describe("PanelForm", () => {
     const onDone = vi.fn();
     form(onDone);
     // The total is watched by default once the instances are known.
-    expect(await screen.findByRole("option", { name: "total" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Watches")).toHaveValue("total");
+    expect(await screen.findByRole("option", { name: "Total" })).toBeInTheDocument();
+    expect(screen.getByLabelText("CPU core")).toHaveValue("total");
     // Advanced is closed until asked for.
     const advanced = screen.getByText("Advanced").closest("details")!;
     expect(advanced).not.toHaveAttribute("open");
 
-    await userEvent.selectOptions(screen.getByLabelText("Show"), "metric:monitorflow_disk_used_ratio");
+    await show("Disk used in %");
     await userEvent.click(screen.getByRole("radio", { name: "Bars" }));
     await userEvent.click(screen.getByText("Advanced"));
-    await userEvent.selectOptions(await screen.findByLabelText("Watches"), "/var");
+    await userEvent.selectOptions(await screen.findByLabelText("Mount point"), "/var");
     expect(screen.getByLabelText("Title")).toHaveValue("Highest: Disk used /var");
-    await userEvent.type(screen.getByLabelText("Critical at"), "0.95");
+    await userEvent.type(screen.getByLabelText("Critical from"), "95");
 
     // The preview shows the panel with live data.
     const preview = screen.getByRole("region", { name: "Preview" });
     expect(await within(preview).findByRole("list", { name: "Highest: Disk used /var" })).toHaveTextContent("db-1");
 
-    await userEvent.selectOptions(screen.getByLabelText("Servers"), "list");
+    await userEvent.click(screen.getByRole("radio", { name: "Chosen servers" }));
     await userEvent.click(screen.getByRole("button", { name: "Add panel" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Choose at least one server.");
     await userEvent.click(screen.getByLabelText(/db-1/));
@@ -481,13 +486,13 @@ describe("PanelForm", () => {
     stubFetch({ ...catalog, "POST /api/dashboard-data": { status: 200, body: data([]) } });
     const onDone = vi.fn();
     form(onDone);
-    await screen.findByRole("option", { name: "total" });
-    await userEvent.selectOptions(screen.getByLabelText("Show"), "states");
-    expect(screen.getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["State grid", "Pie"]);
-    await userEvent.selectOptions(screen.getByLabelText("Show"), "alerts");
-    expect(screen.getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["Open alerts", "Alert timeline"]);
+    await screen.findByRole("option", { name: "Total" });
+    await show("Server states");
+    expect(within(screen.getByRole("radiogroup", { name: "Draw as" })).getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["State grid", "Pie"]);
+    await show("Alerts");
+    expect(within(screen.getByRole("radiogroup", { name: "Draw as" })).getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["Open alerts", "Alert timeline"]);
     await userEvent.click(screen.getByRole("radio", { name: "Alert timeline" }));
-    await userEvent.selectOptions(screen.getByLabelText("Show"), "text");
+    await show("Notes (text)");
     const text = screen.getByLabelText(/^Text/);
     await userEvent.clear(text);
     await userEvent.type(text, "Call **Bob**");
@@ -657,7 +662,7 @@ describe("Dashboards", () => {
     expect(screen.queryByText(/Drag a panel/)).toBeNull();
     await userEvent.click(add);
     const form = await screen.findByRole("form", { name: "New panel" });
-    await within(form).findByRole("option", { name: "total" });
+    await within(form).findByLabelText("CPU core");
     await userEvent.click(within(form).getByRole("button", { name: "Add panel" }));
     await userEvent.type(screen.getByLabelText("Name"), "Mine");
     // A viewer keeps it for itself: the only sharing offered.

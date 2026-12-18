@@ -224,7 +224,7 @@ describe("The dashboard editor's bar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add a panel" }));
     const form = await screen.findByRole("form", { name: "New panel" });
     expect(form).toHaveAttribute("id", "dashboard-panel-form");
-    await within(form).findByRole("option", { name: "total" });
+    await within(within(form).getByRole("combobox", { name: "CPU core" })).findByRole("option", { name: "Total" });
     await userEvent.click(screen.getByRole("button", { name: "Add the open panel" }));
     expect(screen.queryByRole("form", { name: "New panel" })).toBeNull();
     expect(screen.queryByText("A panel is being edited.")).toBeNull();

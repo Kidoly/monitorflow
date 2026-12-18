@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type DragEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent, type FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ApiError,
@@ -35,7 +35,6 @@ import {
   readyMades,
   serversWithin,
   sharingLabel,
-  widthLabel,
   withinOf,
 } from "@/lib/dashboards";
 import { t } from "@/i18n";
@@ -71,6 +70,7 @@ import {
   useLeavePrompt,
 } from "./DashboardEditBar";
 import { DashboardPanel } from "./DashboardPanel";
+import { ADD_KEY, PanelFormSlot, PanelStatus, PanelTools, PlacedNote, cellClass, editKey, usePanelFlow } from "./DashboardPanelFlow";
 import { DisplayLinks } from "./DisplayLinks";
 import styles from "./Dashboards.module.css";
 import { PanelForm } from "./PanelForm";
@@ -236,6 +236,7 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
   const [message, setMessage] = useState<{ tone: "bad" | "info"; text: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [dragged, setDragged] = useState<number | null>(null);
+  const flow = usePanelFlow(draft !== null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const moreMenu = useRef<HTMLSpanElement>(null);
 
@@ -407,9 +408,43 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
 
   function onDrop(event: DragEvent, to: number) {
     event.preventDefault();
-    if (dragged !== null && dragged !== to) setPanels(placePanel(panels, dragged, to));
+    if (dragged !== null && dragged !== to) arrange(placePanel(panels, dragged, to));
     setDragged(null);
   }
+
+  /** The panels moved, resized or removed: the note of the last one placed goes. */
+  function arrange(next: Panel[]) {
+    setPanels(next);
+    flow.arranged();
+  }
+
+  function openForm(target: number | "new") {
+    flow.open(target === "new" ? ADD_KEY : editKey(panels[target]!));
+    setEditing(target);
+  }
+
+  // The panel form, where it was asked for: in place of the panel it changes, or of Add a panel.
+  const panelForm = (target: number | "new") =>
+    draft && editing === target && servers ? (
+      <PanelFormSlot wide={target !== "new"}>
+        <PanelForm
+          initial={target === "new" ? newPanel(panels) : panels[target]!}
+          isNew={target === "new"}
+          servers={choosable}
+          within={within}
+          range={range}
+          onCancel={() => {
+            setEditing(null);
+            flow.cancel();
+          }}
+          onDone={(panel) => {
+            setPanels(target === "new" ? [...panels, panel] : panels.map((p, i) => (i === target ? panel : p)));
+            setEditing(null);
+            flow.done(panel, target === "new" ? "added" : "changed");
+          }}
+        />
+      </PanelFormSlot>
+    ) : null;
 
   // Viewing, a range is a look at another period, kept in the address; the star marks the dashboard's own.
   const rangeButtons = (
@@ -470,7 +505,10 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
         onSave={(e) => void save(e)}
         onCancel={cancel}
         onLeave={() => router.push(listHref)}
-        onDropPanel={() => setEditing(null)}
+        onDropPanel={() => {
+          setEditing(null);
+          flow.cancel();
+        }}
         menu={menu}
         menuRef={moreMenu}
         error={banner}
@@ -549,22 +587,6 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
         {stale && updatedAt && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
         {!data && error !== null && !isUnauthorized(error) && <Banner tone="bad">{t("dashboards.view.panelsFailed", { error: describeError(error) })}</Banner>}
 
-        {draft && editing !== null && servers && (
-          <PanelForm
-            key={editing}
-            initial={editing === "new" ? newPanel(panels.map((p) => p.id)) : panels[editing]!}
-            isNew={editing === "new"}
-            servers={choosable}
-            within={within}
-            range={range}
-            onCancel={() => setEditing(null)}
-            onDone={(panel) => {
-              setPanels(editing === "new" ? [...panels, panel] : panels.map((p, i) => (i === editing ? panel : p)));
-              setEditing(null);
-            }}
-          />
-        )}
-
         {draft && panels.length === 0 && editing === null && (
           <section className={styles.section} aria-labelledby="start-from">
             <div className={styles.boxHead}>
@@ -589,12 +611,14 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
             </ul>
           </section>
         )}
-        {panels.length === 0 ? (
+        {panels.length === 0 && editing === "new" ? (
+          panelForm("new")
+        ) : panels.length === 0 ? (
           <EmptyState
             title={t("dashboards.view.noPanels")}
             actions={
               draft ? (
-                <Button variant="k" onClick={() => setEditing("new")} disabled={!servers}>
+                <Button variant="k" data-flow={ADD_KEY} onClick={() => openForm("new")} disabled={!servers}>
                   {isNew ? t("dashboards.view.orAdd") : t("dashboards.view.addPanel")}
                 </Button>
               ) : (
@@ -606,73 +630,59 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
           </EmptyState>
         ) : (
           <div className={styles.grid}>
-            {panels.map((panel, index) => (
-              <div
-                key={panel.id}
-                className={styles[`w${panel.width}`]}
-                draggable={draft !== null && editing === null}
-                onDragStart={() => setDragged(index)}
-                onDragOver={(e) => draft && e.preventDefault()}
-                onDrop={(e) => onDrop(e, index)}
-                data-dragging={dragged === index || undefined}
-              >
-                <DashboardPanel panel={panel} data={byId.get(panel.id)} window={data} scope={scope} />
-                {draft && (
-                  <div className={styles.tools} role="group" aria-label={t("dashboards.view.arrange", { title: panel.title })}>
-                    <Button
-                      size="small"
-                      onClick={() => setEditing(index)}
-                      disabled={!servers || editing !== null}
-                      aria-label={t("dashboards.view.editPanel", { title: panel.title })}
-                    >
-                      {t("dashboards.view.edit")}
-                    </Button>
-                    <Button
-                      size="small"
-                      onClick={() => setPanels(movePanel(panels, index, -1))}
-                      disabled={index === 0}
-                      aria-label={t("dashboards.view.moveEarlier", { title: panel.title })}
-                    >
-                      {t("dashboards.view.earlier")}
-                    </Button>
-                    <Button
-                      size="small"
-                      onClick={() => setPanels(movePanel(panels, index, 1))}
-                      disabled={index === panels.length - 1}
-                      aria-label={t("dashboards.view.moveLater", { title: panel.title })}
-                    >
-                      {t("dashboards.view.later")}
-                    </Button>
-                    <select
-                      className={fieldClass}
-                      aria-label={t("dashboards.view.widthOf", { title: panel.title })}
-                      value={panel.width}
-                      onChange={(e) => setPanels(panels.map((p, i) => (i === index ? { ...p, width: Number(e.target.value) as Panel["width"] } : p)))}
-                    >
-                      {([1, 2, 3] as const).map((w) => (
-                        <option key={w} value={w}>
-                          {widthLabel(w)}
-                        </option>
-                      ))}
-                    </select>
-                    <Button size="small" variant="danger" onClick={() => setPanels(panels.filter((_, i) => i !== index))} aria-label={t("dashboards.view.removePanel", { title: panel.title })}
-                    >
-                      {t("dashboards.view.remove")}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            ))}
+            {panels.map((panel, index) =>
+              editing === index ? (
+                <Fragment key={panel.id}>{panelForm(index)}</Fragment>
+              ) : (
+                <div
+                  key={panel.id}
+                  className={`${styles[`w${panel.width}`]} ${cellClass}`}
+                  data-panel={panel.id}
+                  data-placed={flow.placed?.id === panel.id && flow.placed.outlined ? "" : undefined}
+                  draggable={draft !== null && editing === null}
+                  onDragStart={() => setDragged(index)}
+                  onDragOver={(e) => draft && e.preventDefault()}
+                  onDrop={(e) => onDrop(e, index)}
+                  data-dragging={dragged === index || undefined}
+                >
+                  {draft && flow.placed?.id === panel.id && <PlacedNote verb={flow.placed.verb} />}
+                  <DashboardPanel panel={panel} data={byId.get(panel.id)} window={data} scope={scope} />
+                  {draft && (
+                    <PanelTools
+                      panel={panel}
+                      first={index === 0}
+                      last={index === panels.length - 1}
+                      disabled={editing !== null}
+                      canEdit={servers !== null}
+                      onEdit={() => openForm(index)}
+                      onMove={(delta) => arrange(movePanel(panels, index, delta))}
+                      onWidth={(width) => arrange(panels.map((p, i) => (i === index ? { ...p, width } : p)))}
+                      onRemove={() => {
+                        arrange(panels.filter((_, i) => i !== index));
+                        flow.removed(panel, panels[index + 1] ?? panels[index - 1]);
+                      }}
+                    />
+                  )}
+                </div>
+              ),
+            )}
           </div>
         )}
-        {draft && panels.length > 0 && (
+        {draft && panels.length > 0 && editing === "new" && panelForm("new")}
+        {draft && panels.length > 0 && editing !== "new" && (
           <div className={styles.addRow}>
-            <Button variant="k" onClick={() => setEditing("new")} disabled={!servers || editing !== null || panels.length >= MAX_PANELS}>
+            <Button
+              variant="k"
+              data-flow={ADD_KEY}
+              onClick={() => openForm("new")}
+              disabled={!servers || editing !== null || panels.length >= MAX_PANELS}
+            >
               {t("dashboards.view.addPanel")}
             </Button>
             {panels.length >= MAX_PANELS && <span className={styles.muted}>{t("dashboards.view.maxPanels", { max: MAX_PANELS })}</span>}
           </div>
         )}
+        {draft && <PanelStatus said={flow.said} />}
         {draft && panels.length > 1 && <p className={admin.footnote}>{t("dashboards.view.footnote")}</p>}
         {!draft && saved?.can_link && <DisplayLinks dashboard={saved} />}
         <Toast message={toast} onClose={() => setToast(null)} />

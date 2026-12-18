@@ -119,11 +119,23 @@ export function panelFormat(panel: Panel): (value: number) => string {
 export type Level = "ok" | "warning" | "critical";
 
 /**
+ * The panel's thresholds its unit allows: a ratio's from 0 to 1 (ADR-0214).
+ * A dashboard saved before may hold 80 for 80 %, which would stretch a
+ * gauge to 8 000 %: such a threshold is left out until the panel is fixed.
+ */
+export function panelThresholds(panel: Panel): { warning?: number; critical?: number } {
+  const ratio = panelUnit(panel) === "ratio";
+  const possible = (v: number | undefined): v is number => v !== undefined && Number.isFinite(v) && (!ratio || (v >= 0 && v <= 1));
+  const { warning, critical } = panel.thresholds ?? {};
+  return { ...(possible(warning) && { warning }), ...(possible(critical) && { critical }) };
+}
+
+/**
  * Where `value` stands against the panel's thresholds: above them, or
  * below for metrics where low is bad; null without thresholds.
  */
 export function levelOf(panel: Panel, value: number | null): Level | null {
-  const limits = panel.thresholds;
+  const limits = panel.thresholds && panelThresholds(panel);
   if (!limits || value === null) return null;
   const low = lowIsBad(panel.metric ?? "");
   const beyond = (limit: number | undefined) => limit !== undefined && (low ? value <= limit : value >= limit);
@@ -156,7 +168,7 @@ export function levelColor(panel: Panel, value: number | null, index = 0): strin
 export function panelScale(panel: Panel, values: (number | null)[]): { min: number; max: number } {
   const known = values.filter((v): v is number => v !== null && Number.isFinite(v));
   const ratio = panelUnit(panel) === "ratio";
-  const limits = [panel.thresholds?.warning, panel.thresholds?.critical].filter((v): v is number => v !== undefined);
+  const limits = Object.values(panelThresholds(panel));
   const min = panel.min ?? (ratio ? 0 : Math.min(0, ...known));
   const top = Math.max(...known, ...limits, min + 1);
   const max = panel.max ?? (ratio ? Math.max(1, top) : top);
@@ -166,21 +178,26 @@ export function panelScale(panel: Panel, values: (number | null)[]): { min: numb
 /**
  * The thresholds as coloured stretches of a gauge's scale: amber from the
  * warning to the critical value, red beyond, or below for low-is-bad metrics.
+ * Each runs upwards within `min` to `max`; a stretch that is empty there, as
+ * the amber one of a pair saved in the wrong order, is left out, as `levelOf`
+ * never gives its level.
  */
 export function thresholdBands(panel: Panel, min: number, max: number): { from: number; to: number; color: string }[] {
-  const { warning, critical } = panel.thresholds ?? {};
+  const { warning, critical } = panelThresholds(panel);
   const warn = "var(--threshold-warn)";
   const crit = "var(--threshold-crit)";
-  if (lowIsBad(panel.metric ?? "")) {
-    return [
-      ...(critical !== undefined ? [{ from: min, to: critical, color: crit }] : []),
-      ...(warning !== undefined ? [{ from: critical ?? min, to: warning, color: warn }] : []),
-    ];
-  }
-  return [
-    ...(warning !== undefined ? [{ from: warning, to: critical ?? max, color: warn }] : []),
-    ...(critical !== undefined ? [{ from: critical, to: max, color: crit }] : []),
-  ];
+  const bands = lowIsBad(panel.metric ?? "")
+    ? [
+        ...(critical !== undefined ? [{ from: min, to: critical, color: crit }] : []),
+        ...(warning !== undefined ? [{ from: critical ?? min, to: warning, color: warn }] : []),
+      ]
+    : [
+        ...(warning !== undefined ? [{ from: warning, to: critical ?? max, color: warn }] : []),
+        ...(critical !== undefined ? [{ from: critical, to: max, color: crit }] : []),
+      ];
+  return bands
+    .map((b) => ({ ...b, from: Math.max(b.from, min), to: Math.min(b.to, max) }))
+    .filter((b) => b.from < b.to);
 }
 
 /** A heatmap cell's colour: its threshold's past one, else the panel's, stronger as the value rises. */
@@ -315,10 +332,28 @@ export function withKind(panel: Panel, kind: PanelKind): Panel {
   }
 }
 
-/** A new chart of every server's CPU, the starting point of the panel form. */
-export function newPanel(taken: Iterable<string> = []): Panel {
+/** Columns of the dashboard grid on a wide screen. */
+const GRID_COLUMNS = 3;
+
+/**
+ * The width of a panel added after `panels`: the columns left free on the
+ * last row of the three-column grid (narrow after a large panel), or large
+ * when that row is full. Panels flow as the CSS grid places them: one wider
+ * than what is left of a row starts the next row.
+ */
+export function defaultWidth(panels: readonly Pick<Panel, "width">[]): Panel["width"] {
+  let used = 0;
+  for (const { width } of panels) {
+    used = used + width > GRID_COLUMNS ? width : used + width;
+    if (used >= GRID_COLUMNS) used = 0;
+  }
+  return used === 2 ? 1 : 2;
+}
+
+/** A new chart of every server's CPU, the starting point of the panel form, as wide as the last row leaves free. */
+export function newPanel(panels: readonly Pick<Panel, "id" | "width">[] = []): Panel {
   const panel = withKind(
-    { id: newPanelId(taken), title: "", kind: "chart", width: 2, servers: { kind: "all" }, instance: "total" },
+    { id: newPanelId(panels.map((p) => p.id)), title: "", kind: "chart", width: defaultWidth(panels), servers: { kind: "all" }, instance: "total" },
     "chart",
   );
   return { ...panel, title: suggestedTitle(panel) };
@@ -575,7 +610,7 @@ export function sourceOf(panel: Panel): PanelSource {
   return "metric";
 }
 
-/** The ways to draw what a panel shows, the most useful first. */
+/** The ways to draw what a panel shows, the most useful first; `kindChoices` keeps a metric's to those suited to it. */
 export const KINDS_FOR: Record<PanelSource, readonly PanelKind[]> = {
   metric: ["chart", "area", "columns", "heatmap", "gauge", "figure", "bars", "top", "states", "pie", "table"],
   states: ["states", "pie"],

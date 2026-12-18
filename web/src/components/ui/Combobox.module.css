@@ -1,0 +1,190 @@
+/* The list opens under the field, over what follows, as wide as the field or 320 px. */
+.combobox {
+  position: relative;
+  min-width: 0;
+}
+
+/* The box draws the field (as `fieldClass`); the input inside it has no border of its own. */
+.box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control-h);
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--field);
+  color: var(--text);
+}
+
+.box:hover {
+  border-color: var(--faint);
+}
+
+.box:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  color: inherit;
+  text-overflow: ellipsis;
+}
+
+.input:focus-visible {
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--placeholder);
+}
+
+.chosenDetail {
+  flex: none;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-label);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.toggle:hover {
+  background: var(--hl);
+  color: var(--text);
+}
+
+.toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.popup {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  width: max(100%, min(320px, calc(100vw - 32px)));
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-box);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.list,
+.group {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.heading {
+  padding: 10px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.group:first-child > .heading {
+  padding-top: 6px;
+}
+
+.option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* The active option: the focus is in the field, so this is the visible focus. */
+.option[aria-selected="true"] {
+  background: var(--selected-bg);
+  color: var(--selected-text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* The option the field holds now. */
+.option[data-chosen] .label {
+  font-weight: 600;
+}
+
+.label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.option[aria-selected="true"] .hint,
+.option[aria-selected="true"] .detail {
+  color: var(--selected-text);
+}
+
+.detail {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.note {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+@media (forced-colors: active) {
+  .option[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toggle svg {
+    transition: transform 0.12s ease;
+  }
+}

@@ -17,6 +17,7 @@ import { Heatmap } from "@/components/ui/Heatmap";
 import { StateGrid } from "@/components/ui/StateGrid";
 import { Timeline } from "@/components/ui/Timeline";
 import { Markdown } from "@/components/ui/Markdown";
+import { MAX_SERIES, tickStride } from "@/components/ui/TimeChart";
 import { SkeletonLines } from "@/components/ui/PageState";
 import { formatSince } from "@/components/ui/time";
 
@@ -39,15 +40,20 @@ import mapStyles from "./Maps.module.css";
 
 /** Chart text in SVG units; the drawing is scaled so it matches the panel's text. */
 const TEXT = 16;
+/** Least size of the chart's text in pixels, on a small screen too. */
+const LEAST_TEXT = 12;
+/** Rough width of a character of the chart's text, in SVG units. */
+const CHAR = TEXT * 0.6;
 
 /**
  * Lines over time for a screen: the SVG is sized to the space it gets,
  * measured on load and when the window changes size (no ResizeObserver,
- * which old TVs lack), so its text stays as large as the panel's. Each
- * line's last value is in the legend, as nobody points at a wall.
+ * which old TVs lack), so its text stays as large as the panel's, and at
+ * least 12 px. Each line's last value is in the legend, as nobody points
+ * at a wall. Eight series at most, as on the dashboard page.
  */
 function ScreenChart({
-  series,
+  series: allSeries,
   start,
   end,
   step,
@@ -81,7 +87,7 @@ function ScreenChart({
     const measure = () => {
       const el = box.current;
       if (!el || el.clientWidth === 0 || el.clientHeight === 0) return;
-      const font = parseFloat(window.getComputedStyle(el).fontSize) || TEXT;
+      const font = Math.max(LEAST_TEXT, parseFloat(window.getComputedStyle(el).fontSize) || TEXT);
       const scale = font / TEXT;
       setSize({ w: el.clientWidth / scale, h: el.clientHeight / scale });
     };
@@ -90,14 +96,21 @@ function ScreenChart({
     return () => window.removeEventListener("resize", measure);
   }, []);
 
+  const series = allSeries.slice(0, MAX_SERIES);
   const shaped = shapeSeries(series, variant, start, end, step, additive);
   const values = shaped.series.flatMap((s) => s.points.map((p) => p[1])).filter((v): v is number => v !== null);
   const limits = thresholds.map((t) => t.value);
   const ticks = niceTicks(min ?? Math.min(0, ...values, ...limits), max ?? Math.max(...values, ...limits, 1), 3);
   const low = ticks[0]!;
   const high = ticks[ticks.length - 1]!;
-  const left = TEXT * 4.5;
-  const right = size.w - TEXT;
+  const yLabels = ticks.map((v) => (v === 0 ? "0" : format(v)));
+  const allTimeTicks = timeTicks(start, end);
+  const timeLabelWidth = Math.max(...allTimeTicks.map((tick) => tick.label.length * CHAR));
+  const left = Math.max(TEXT * 2.5, Math.max(...yLabels.map((label) => label.length * CHAR)) + TEXT * 0.75);
+  // The last time label is centred on the end of the plot: room for its half.
+  const right = size.w - Math.max(TEXT, timeLabelWidth / 2 + TEXT * 0.25);
+  // Every other tick at most, fewer when they would touch.
+  const stride = Math.max(2, tickStride(right - left, timeLabelWidth));
   const top = TEXT * 0.8;
   const bottom = size.h - TEXT * 1.8;
   const x = (t: number) => left + ((t - start) / Math.max(end - start, 1)) * (right - left);
@@ -108,16 +121,16 @@ function ScreenChart({
     <>
       <div ref={box} className={styles.plot}>
         <svg viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden="true">
-          {ticks.map((v) => (
+          {ticks.map((v, i) => (
             <g key={v}>
               <line className={styles.gridLine} x1={left} x2={right} y1={y(v)} y2={y(v)} />
               <text className={styles.axis} x={left - TEXT / 2} y={y(v) + TEXT / 3} textAnchor="end" fontSize={TEXT}>
-                {v === 0 ? "0" : format(v)}
+                {yLabels[i]}
               </text>
             </g>
           ))}
-          {timeTicks(start, end)
-            .filter((_, i) => i % 2 === 0)
+          {allTimeTicks
+            .filter((_, i) => i % stride === 0)
             .map((tick) => (
               <text key={tick.t} className={styles.axis} x={x(tick.t)} y={size.h - TEXT * 0.3} textAnchor="middle" fontSize={TEXT}>
                 {tick.label}
@@ -159,6 +172,9 @@ function ScreenChart({
           );
         })}
       </ul>}
+      {allSeries.length > MAX_SERIES && (
+        <p className={styles.muted}>{t("ui.chart.notShown", { count: allSeries.length - MAX_SERIES })}</p>
+      )}
     </>
   );
 }

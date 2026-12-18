@@ -356,17 +356,16 @@ a.tile:hover {
   border-color: var(--border-strong);
 }
 
+/* A long name wraps, even inside a word, rather than being cut. */
 .tileName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: 13px;
   font-weight: 500;
   color: var(--text);
 }
 
 .tileState {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .tile[data-tone="bad"] {
@@ -400,18 +399,7 @@ a.tile:hover {
   color: var(--text-2, var(--text));
 }
 
-/* Editing: the toolbar under each panel and the panel form (the bar above them: DashboardEditBar.module.css). */
-.tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  align-items: center;
-}
-
-.tools select {
-  width: auto;
-}
-
+/* Editing: the panel form (the toolbar under each panel: DashboardPanelFlow.module.css; the bar above them: DashboardEditBar.module.css). */
 .form {
   display: flex;
   flex-direction: column;
@@ -435,19 +423,10 @@ a.tile:hover {
   gap: 8px 16px;
 }
 
-.choices label,
-.serverList label {
+.choices label {
   display: flex;
   gap: 6px;
   align-items: center;
-}
-
-/* No scroll box of its own: the form shows at most a hundred servers and says how many more match. */
-.serverList {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 0;
 }
 
 .confirm {

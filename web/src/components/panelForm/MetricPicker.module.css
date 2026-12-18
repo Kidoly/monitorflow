@@ -1,0 +1,4 @@
+/* The Show field takes the whole line: metric labels are long, and its list opens as wide. */
+.wide {
+  grid-column: 1 / -1;
+}
