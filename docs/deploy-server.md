@@ -21,8 +21,9 @@ The rest of this page is reference. The server runs with Docker Compose: the ser
 ## Requirements
 
 - 2 vCPU and 4 GB of RAM for up to about 8,000 agents of 10 sensors each, as measured in the [load test](load-test.md) (more memory first beyond that), and disk for metrics and logs, kept 90 and 30 days by default (Administration › Settings changes that).
-- Inbound ports: 443 and 80 for browsers, 7443 and 7445 for agents and relays (7445 for their first connection), 7480 (package mirrors) for servers that update from the central server, and UDP 2055, 6343 and 4739 for devices that send their traffic flows to the central server rather than to a relay (open only while one does, ADR-0184). The installer stops and names a port that is taken.
-- For updates from the web interface: outbound HTTPS to `github.com` and `ghcr.io`, or to your own copy of the releases (see [Offline servers](#offline-servers)), and disk for the backups taken before each update.
+- Inbound ports: 443 and 80 for browsers, 7443 and 7445 for agents and relays (7445 for their first connection), 7480 (package mirrors and agent updates from the server's copy) for servers that use them, and UDP 2055, 6343 and 4739 for devices that send their traffic flows to the central server rather than to a relay (open only while one does, ADR-0184). The installer stops and names a port that is taken.
+- For the installer and updates from the web interface: outbound HTTPS to `github.com` and the download hosts it sends to (`*.githubusercontent.com`), `ghcr.io` and Docker Hub, or to your own copy of the releases (see [Offline servers](#offline-servers)), and disk for the backups taken before each update.
+- Every flow in and out, with the setting that changes its port, is in [Network flows](network-flows.md). The installer does not open the machine's firewall, and Docker's rules for published ports come before ufw's.
 - For notifications on phones: outbound HTTPS, direct rather than through a proxy, to the push services of the phones' browsers (`web.push.apple.com` and its subdomains, `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`). Without it, phones still work on the network but get no notifications; email and chat are not affected. See [How to get MonitorFlow alerts on your phone](guides/alerts-on-your-phone.md) and [ADR-0186](adr/0186-phones-and-push-notifications.md).
 - The `updater` service mounts the Docker socket, `/var/run/docker.sock`, which gives it root on the machine. It has no listener and only installs releases signed by the project's key. With rootless Docker, set `DOCKER_SOCKET` in `deploy/.env` to your socket.
 - OpenSSL 3, which the installer needs to check the release signature: Debian 12, Ubuntu 22.04, RHEL 9 and later have it[^0127].
@@ -73,7 +74,7 @@ The web image's Caddy forwards `/agent/*` to the server like `/api/*`. With a re
 
 The installer chooses from the name, says which it chose, and needs nothing from you[^0068]:
 
-- **A name that resolves to a public address** gets a public certificate by ACME, which needs ports 80 and 443 reachable from the internet. If no certificate comes within two minutes, the installer says so and uses the server's own CA for now. Open the ports and run it again.
+- **A name that resolves to a public address** gets a public certificate by ACME, which needs ports 80 and 443 reachable from the internet and outbound HTTPS to Let's Encrypt. If no certificate comes within two minutes, the installer says so and uses the server's own CA for now. Open the ports and run it again.
 - **An IP address, an internal name like `.lan`, or a name with no public address** gets a certificate from the server's own CA. Open `http://<name>/trust/` once on each device: the page has the certificate and the steps for each system. It arrives unencrypted, so check that it shows the fingerprint the installer printed.
 
 The choice is `WEB_CERTIFICATE` in `deploy/.env`. Running the installer again chooses again, so a name that gets public DNS later moves to ACME. Port 80 serves the ACME challenge and that page, and sends everything else to HTTPS.
@@ -220,7 +221,7 @@ The `db-migrate` service applies database migrations before the server starts. R
    curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh -s -- --add-server
    ```
 
-   It checks that the license has room, publishes PostgreSQL, VictoriaMetrics and VictoriaLogs on this machine's address (ports 5432, 8428 and 9428, each with TLS and a password; `MF_SHARE_ADDRESS` picks another address), and writes `/root/monitorflow-join.tar`. That file holds the keys of the certificate authority, the secrets key and the password of the server's database role, not the database owner's: copy it to the new machine over SSH, and delete both copies once done. Allow only the added central servers to reach those three ports in your firewall.
+   It checks that the license has room, publishes PostgreSQL, VictoriaMetrics and VictoriaLogs on this machine's address (ports 5432, 8428 and 9428, each with TLS and a password; `MF_SHARE_ADDRESS` picks another address), and writes `/root/monitorflow-join.tar`. That file holds the keys of the certificate authority, the secrets key and the password of the server's database role, not the database owner's: copy it to the new machine over SSH, and delete both copies once done. Allow only the added central servers to reach those three ports, on a firewall in front of the machine: Docker opens them ahead of ufw ([Network flows](network-flows.md#several-central-servers)).
 3. On the new machine, with the file in the current directory:
 
    ```sh
