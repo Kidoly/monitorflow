@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import styles from "./BarList.module.css";
 
@@ -9,6 +9,8 @@ export interface Bar {
   value: number | null;
   /** The bar's colour, a CSS value. */
   color: string;
+  /** Colours along the whole scale, the stops of a CSS gradient: the bar shows them up to its value. */
+  gradient?: string | null;
 }
 
 /**
@@ -40,7 +42,17 @@ export function BarList({
               <b className={styles.value}>{bar.value === null ? "–" : format(bar.value)}</b>
             </div>
             <div className={styles.track} aria-hidden="true">
-              <div className={styles.fill} style={{ width: `${(share * 100).toFixed(1)}%`, background: bar.color }} />
+              <div
+                className={`${styles.fill} ${bar.gradient ? styles.graded : styles.fade}`}
+                style={
+                  {
+                    width: `${(share * 100).toFixed(1)}%`,
+                    backgroundColor: bar.color,
+                    // Stretched to the whole track, so each colour sits at its value.
+                    ...(bar.gradient && share > 0 && { "--stops": bar.gradient, backgroundSize: `${(100 / share).toFixed(1)}% 100%` }),
+                  } as CSSProperties
+                }
+              />
             </div>
           </li>
         );

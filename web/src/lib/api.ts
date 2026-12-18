@@ -514,7 +514,7 @@ export interface Panel {
   /** The scale; from the values when absent. */
   min?: number;
   max?: number;
-  /** Where values turn amber and red, in the metric's unit. */
+  /** Where values turn orange and red, in the metric's unit. */
   thresholds?: { warning?: number; critical?: number };
   /** Whether a chart names its lines; true when absent. */
   legend?: boolean;

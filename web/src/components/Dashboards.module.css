@@ -329,7 +329,11 @@
   }
 }
 
-/* Servers: a tile per server, tinted by its state, the problems first. */
+/*
+ * Servers: a tile per server, the problems first. A known state fills its
+ * tile with its colour, shaded as Grafana's stat panels; waiting, silenced
+ * and the like stay quiet.
+ */
 .tiles {
   margin: 0;
   padding: 0;
@@ -354,13 +358,14 @@
 
 a.tile:hover {
   border-color: var(--border-strong);
+  filter: brightness(1.06);
 }
 
 /* A long name wraps, even inside a word, rather than being cut. */
 .tileName {
   overflow-wrap: anywhere;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
 }
 
@@ -369,34 +374,43 @@ a.tile:hover {
 }
 
 .tile[data-tone="bad"] {
-  border-color: var(--bad-border, var(--bad-bg));
-  background: var(--bad-bg);
-  color: var(--bad);
+  --tone: var(--bad-solid);
+  --on-tone: var(--on-bad-solid);
 }
 
 .tile[data-tone="warn"] {
-  border-color: var(--warn-border, var(--warn-bg));
-  background: var(--warn-bg);
-  color: var(--warn);
+  --tone: var(--warn-solid);
+  --on-tone: var(--on-warn-solid);
 }
 
 .tile[data-tone="info"] {
-  border-color: var(--info-border, var(--info-bg));
-  background: var(--info-bg);
-  color: var(--info);
+  --tone: var(--info-solid);
+  --on-tone: var(--on-info-solid);
 }
 
 .tile[data-tone="ok"] {
-  border-color: var(--ok-border, var(--ok-bg));
-  background: var(--ok-bg);
-  color: var(--ok);
+  --tone: var(--ok-solid);
+  --on-tone: var(--on-ok-solid);
 }
 
-/* Offline stands out from the quiet greys: a stronger grey, as in the mockup. */
+/* Offline: a strong grey, as Grafana's "no data". */
 .tile[data-tone="off"] {
-  border-color: var(--border-strong);
-  background: var(--hl);
-  color: var(--text-2, var(--text));
+  --tone: var(--border-strong);
+  --on-tone: var(--text);
+}
+
+.tile:is([data-tone="bad"], [data-tone="warn"], [data-tone="info"], [data-tone="ok"], [data-tone="off"]) {
+  border-color: transparent;
+  background: var(--tile-shade), var(--tone);
+  color: var(--on-tone);
+}
+
+.tile[data-tone] > .tileName {
+  color: inherit;
+}
+
+.tile[data-tone] > .tileState {
+  opacity: 0.85;
 }
 
 /* Editing: the panel form (the toolbar under each panel: DashboardPanelFlow.module.css; the bar above them: DashboardEditBar.module.css). */

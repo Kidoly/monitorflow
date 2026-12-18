@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { chartThresholds, thresholdHint } from "@/components/DashboardPanel";
 
 import type { Panel } from "./api";
-import { levelOf, panelScale, panelThresholds, thresholdBands } from "./dashboards";
+import { barGradient, levelColor, levelOf, panelScale, panelThresholds, thresholdBands } from "./dashboards";
 
 const cpu: Panel = {
   id: "a",
@@ -68,5 +68,27 @@ describe("thresholdBands", () => {
     expect(thresholdBands({ ...memory, thresholds: { warning: 0.2, critical: 0.1 } }, 0.15, 1)).toEqual([{ from: 0.15, to: 0.2, color: warn }]);
     // A threshold at the top of the scale draws nothing.
     expect(thresholdBands({ ...cpu, thresholds: { critical: 1 } }, 0, 1)).toEqual([]);
+  });
+});
+
+describe("barGradient", () => {
+  const disks = { ...cpu, kind: "bars" as const, thresholds: { warning: 0.8, critical: 0.9 } };
+  const ok = "var(--ok-solid)";
+
+  it("is plain green until the value reaches a threshold", () => {
+    expect(barGradient(disks, 0.5, 0, 1)).toBeNull();
+    expect(levelColor(disks, 0.5)).toBe(ok);
+  });
+
+  it("blends into amber then red at each threshold reached, along the whole scale", () => {
+    expect(barGradient(disks, 0.85, 0, 1)).toBe(`${ok} 0%, ${ok} 40.0%, ${warn} 80.0%`);
+    expect(barGradient(disks, 0.95, 0, 1)).toBe(`${ok} 0%, ${ok} 40.0%, ${warn} 80.0%, ${warn} 85.0%, ${crit} 90.0%`);
+  });
+
+  it("skips an amber that never shows, and leaves low-is-bad and plain bars alone", () => {
+    expect(barGradient({ ...disks, thresholds: { warning: 0.9, critical: 0.8 } }, 0.95, 0, 1)).toBe(`${ok} 0%, ${ok} 40.0%, ${crit} 80.0%`);
+    expect(barGradient({ ...memory, thresholds: { warning: 0.2, critical: 0.1 } }, 0.05, 0, 1)).toBeNull();
+    expect(barGradient({ ...cpu, kind: "bars" }, 0.95, 0, 1)).toBeNull();
+    expect(levelColor({ ...cpu, kind: "bars" }, 0.95)).toBe("var(--series-1)");
   });
 });

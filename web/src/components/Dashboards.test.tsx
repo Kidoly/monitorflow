@@ -204,8 +204,9 @@ describe("DashboardPanel", () => {
     expect(within(bars).getByRole("link", { name: "db-1" })).toHaveAttribute("href", "/servers/sensor?id=s1&sensor=disk_used_ratio&instance=%2Fvar");
     const fills = bars.querySelectorAll<HTMLElement>("li > div:last-child > div");
     expect(fills[0]!.style.width).toBe("95%");
-    expect(fills[0]!.style.background).toBe("var(--threshold-crit)");
-    expect(fills[1]!.style.background).toBe("var(--series-1)");
+    expect(fills[0]!.style.backgroundColor).toBe("var(--threshold-crit)");
+    // Within its thresholds: green, as Grafana colours from thresholds.
+    expect(fills[1]!.style.backgroundColor).toBe("var(--ok-solid)");
     // What the colour means, at the right of the title.
     expect(screen.getByText("Orange beyond 80%")).toBeInTheDocument();
   });
