@@ -15,7 +15,7 @@ Ce qui vaut pour tous les fournisseurs, comme l’administrateur local ou les an
 
 ## Avant de commencer
 
-- MonitorFlow doit être joint par une adresse stable, de préférence un nom DNS plutôt qu’une IP. L’URI de redirection en dépend : si l’adresse change, la connexion par authentik casse.
+- MonitorFlow doit être joint par une adresse stable, de préférence un nom DNS plutôt qu’une adresse IP. L’URI de redirection en dépend : si l’adresse change, la connexion par authentik casse.
 - Il vous faut un administrateur de tout dans MonitorFlow : lui seul ouvre **Paramètres › Connexion**.
 - Le serveur central doit joindre authentik en HTTPS, comme les navigateurs. MonitorFlow refuse un émetteur en `http://`.
 - Gardez les deux côtés ouverts : l’URI de redirection vient de MonitorFlow, l’identifiant et le secret client viennent d’authentik.
@@ -65,7 +65,7 @@ Cette liaison décide qui authentik laisse passer. Le rôle de chacun dans Monit
 | Secret client | *Client Secret* du fournisseur authentik |
 | Avancé › Portées | `openid profile email`. La valeur par défaut, `openid profile email groups`, convient aussi : MonitorFlow ne demande que les portées que le fournisseur annonce. |
 | Avancé › Claim des groupes | `groups`, la valeur par défaut |
-| Avancé › Autorité de certification | seulement si authentik présente un certificat non public (PEM de l’autorité) |
+| Avancé › Autorité de certification | seulement si authentik présente un certificat qu’aucune autorité publique n’a signé (l’autorité, en PEM) |
 
 1. Recopiez l’**URI de redirection** affichée (bouton **Copier**) dans le fournisseur authentik.
 2. Choisissez **Tester puis activer** : MonitorFlow lit le document de découverte et les clés de signature d’authentik, vérifie l’identifiant et le secret client, et n’enregistre le fournisseur activé que si le test réussit. **Tester la connexion** lance le test seul.
@@ -115,12 +115,12 @@ Les messages des tests viennent du serveur central, en anglais.
 | Symptôme | Cause probable | Correction |
 | --- | --- | --- |
 | Retour sur la page de connexion de MonitorFlow avec « Le fournisseur de connexion est injoignable ou sa réponse a été refusée », et `error=invalid_request` (« The request is otherwise malformed ») dans l’adresse de retour et le journal du serveur central | Aucun type de grant `authorization_code` sur le fournisseur (authentik 2026.8 et plus) | Cocher `authorization_code` et `refresh_token` |
-| Page d’erreur authentik « Redirect URI Error » | L’URI ne correspond pas exactement (IP au lieu du nom DNS, port, slash) | Recopier l’URI depuis MonitorFlow, en mode strict |
-| « Accès refusé » sur authentik | L’utilisateur n’est pas dans un groupe lié à l’application | Ajouter l’utilisateur au groupe |
+| Page d’erreur authentik « Redirect URI Error » | L’URI ne correspond pas exactement (adresse IP au lieu du nom DNS, port, barre oblique) | Recopier l’URI depuis MonitorFlow, en mode strict |
+| authentik refuse l’accès | L’utilisateur n’est pas dans un groupe lié à l’application | Ajouter l’utilisateur au groupe |
 | Le test échoue : « Could not reach the provider: … » | Le serveur central ne résout pas ou ne joint pas l’émetteur, ou ne fait pas confiance à son certificat | DNS interne, NAT de retour, champ **Autorité de certification** |
 | Le test échoue : « The provider signs ID tokens only with HS256… » ou « The provider publishes no signing key MonitorFlow can use… » | Aucune clé de signature sur le fournisseur authentik | Choisir un certificat dans *Clé de signature* |
 | Le test échoue : « The provider's token endpoint is not an https address » (ou un autre point d’accès) | authentik annonce des adresses en `http://`, souvent derrière un reverse proxy | Faire transmettre `X-Forwarded-Proto: https` à authentik par le proxy |
-| Le test échoue : « The provider refused the client ID or the client secret. » | Identifiant ou secret client erroné | Recopier l’identifiant et le secret |
+| Le test échoue : « The provider refused the client ID or the client secret » | Identifiant ou secret client erroné | Recopier l’identifiant et le secret |
 | Retour sur la page de connexion avec « Le fournisseur de connexion est injoignable ou sa réponse a été refusée », alors que le test avait réussi | Un autre refus pendant la connexion, par exemple un secret changé depuis dans authentik | Le journal du serveur central donne la raison, sur la ligne « OpenID Connect sign-in failed » |
 | « Votre compte n’est dans aucun des groupes qui donnent accès à MonitorFlow » | Claim `groups` absent ou vide, ou aucun des groupes de la personne n’est sous **Groupes et rôles** | Vérifier la portée `profile` du fournisseur, l’appartenance aux groupes et leurs noms dans MonitorFlow |
 | « Un autre compte porte déjà votre nom » | Un compte MonitorFlow a déjà ce nom d’utilisateur ; MonitorFlow ne rattache jamais un compte authentik à un compte existant par son nom | Renommer ou supprimer l’autre compte |

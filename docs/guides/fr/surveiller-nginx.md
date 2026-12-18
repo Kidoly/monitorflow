@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller nginx"
-description: "Soyez alerté quand nginx s’arrête, quand les ports 80 et 443 ne répondent plus ou quand son journal signale des erreurs critiques, sur chaque serveur Linux."
+description: "Soyez alerté quand nginx s’arrête, quand les ports 80 et 443 ne répondent plus ou quand son journal d’erreurs signale des erreurs critiques, sur chaque serveur Linux."
 slug: surveiller-nginx
 lang: fr
 translation: monitor-nginx

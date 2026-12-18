@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller Proxmox VE"
-description: "Surveillez vos hôtes Proxmox VE : l’interface web sur le port 8006, le service de cluster, et l’espace disque, le CPU et la mémoire dont dépendent toutes les VM."
+description: "Surveillez vos hôtes Proxmox VE : l’interface web sur le port 8006, le service de cluster, et l’espace disque, le CPU et la mémoire dont dépend chaque VM."
 slug: surveiller-proxmox-ve
 lang: fr
 translation: monitor-proxmox-ve

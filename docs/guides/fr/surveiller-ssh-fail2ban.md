@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller SSH et fail2ban sous Linux"
-description: "Soyez alerté quand le serveur SSH s’arrête, que le port 22 ne répond plus, que fail2ban cesse de bannir ou que les connexions ratées s’accumulent."
+description: "Soyez alerté quand le serveur SSH s’arrête, que le port 22 ne répond plus, que fail2ban cesse de bannir ou que les échecs de connexion s’accumulent sur un serveur Linux."
 slug: surveiller-ssh-fail2ban
 lang: fr
 translation: monitor-ssh-fail2ban

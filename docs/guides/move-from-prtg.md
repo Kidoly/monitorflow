@@ -30,7 +30,7 @@ Retyping hundreds of devices, sensors and limits is the hardest part of switchin
 | HTTP and HTTP advanced sensors | Website check of the page: its method, the keyword it must or must not hold, custom headers and timeout, with the response time limits as a threshold | Exact; approximated for a POST, a keyword given as a regular expression or Windows authentication. A password is not imported: set it in the check afterwards |
 | SSL certificate sensor | Website check of its host and port, with its days limits on the days left. A page of the same site checked already takes them instead | Approximated: the check also requests the page, whatever it answers |
 | Event log sensors | Event log check of the same log, levels, sources and event IDs | Exact, or approximated when a message filter or a count limit cannot be moved |
-| PostgreSQL, MySQL v2 and MySQL sensors | PostgreSQL or MySQL check of the device's address, with its default alerts: run by the server's agent, or from a probe for a device | Approximated: the sensor's own query is not run, only the connection, the response time and the database's usual measures. The password is not imported: enter it on the check |
+| PostgreSQL, MySQL v2 and MySQL sensors | PostgreSQL or MySQL check of the device's address, with its default alerts: run by the server's agent, or from a relay or the central server for a device | Approximated: the sensor's own query is not run, only the connection, the response time and the database's usual measures. The password is not imported: enter it on the check |
 | Microsoft SQL v2 sensor | SQL Server check of the device's address and port, with its default alerts, run as the PostgreSQL check is | Approximated: the sensor's own query is not run, only the connection, the response time and SQL Server's usual measures. The password is not imported: enter it on the check |
 | WMI Microsoft SQL Server sensors | SQL Server check of the server's agent, with its default alerts | Approximated: the check signs in to SQL Server instead of reading its counters over WMI. Create the login the [SQL Server guide](monitor-sql-server.md) describes and enter its password on the check |
 | Docker Container Status sensor | Docker check of the server's agent, limited to that container, with its default alerts | Exact; approximated, every container, when the container's name cannot be read |
@@ -58,7 +58,7 @@ You need to be an administrator of the site the servers go to, and one of:
 
 If PRTG sits behind a reverse proxy or a web application firewall that asks for a user and password (HTTP basic authentication) before PRTG's own login, fill in **Proxy user** and **Proxy password** too (`proxy_user` and `proxy_password` in the API). Both go with every request, beside the token or passhash.
 
-The token, passhash and proxy password are used for this one reading only: MonitorFlow never stores them nor writes them to a log. Use an `https://` address so it does not travel in clear text.
+The token, passhash and proxy password are used for this one reading only: MonitorFlow never stores them nor writes them to a log. Use an `https://` address so they do not travel in clear text.
 
 ## Read and preview
 

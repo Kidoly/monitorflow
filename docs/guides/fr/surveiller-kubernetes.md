@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller Kubernetes"
-description: "Suivez un cluster Kubernetes par son API avec un jeton en lecture seule : les nœuds et leurs conditions, les pods qui ne tournent pas ou redémarrent, les déploiements sans assez de réplicas prêts, les volume claims en attente et les jobs en échec, avec les nœuds, namespaces et charges de travail du cluster listés sur sa page."
+description: "Suivez un cluster Kubernetes par son API avec un jeton en lecture seule : les nœuds et leurs conditions, les pods qui ne tournent pas ou redémarrent, les déploiements sans assez de réplicas prêts, les volume claims en attente et les jobs en échec, avec les nœuds, les namespaces et les charges de travail du cluster listés sur sa page."
 slug: surveiller-kubernetes
 lang: fr
 translation: monitor-kubernetes
@@ -56,7 +56,7 @@ Une alerte couvre tous les nœuds, namespaces ou charges de travail : un pod qu
 
 La page de l’équipement liste ce qu’a lu le dernier contrôle, comme celle d’un vCenter liste ses machines virtuelles :
 
-- **Les nœuds**, avec leur état (« Prêt », « Pas prêt », « Isolé »), leurs rôles, la version du kubelet, le processeur et la mémoire, et leurs pods face au nombre qu’ils acceptent. Chaque nœud est associé au serveur que MonitorFlow surveille déjà quand c’en est un du même client : par son identifiant matériel (l’UUID SMBIOS que rapporte le kubelet, que l’agent rapporte aussi), puis une adresse, puis son nom d’hôte. Un nœud n’a pas de carte réseau dans l’API, les adresses MAC ne servent donc pas à l’associer. La colonne « Serveur » mène à ce serveur, et la page du serveur indique « Nœud Kubernetes worker-1 de k8s-prod ». « Pas celle-ci » annule pour de bon une mauvaise association ; un nœud sans serveur propose « Installer l’agent », comme une machine virtuelle.
+- **Les nœuds**, avec leur état (« Prêt », « Pas prêt », « Isolé »), leurs rôles, la version du kubelet, le processeur et la mémoire, et leurs pods face au nombre qu’ils acceptent. Chaque nœud est associé au serveur que MonitorFlow surveille déjà quand c’en est un du même client : par son identifiant matériel (l’UUID SMBIOS que rapporte le kubelet, que l’agent rapporte aussi), puis une adresse, puis son nom d’hôte. Un nœud n’a pas de carte réseau dans l’API, les adresses MAC ne servent donc pas à l’associer. La colonne « Serveur » mène à ce serveur, et la page du serveur indique « Nœud Kubernetes worker-1 de k8s-prod ». « Pas celui-ci » annule pour de bon une mauvaise association ; un nœud sans serveur propose « Installer l’agent », comme une machine virtuelle.
 - **Les namespaces**, avec leurs pods et combien ne tournent pas, ce qu’utilisent leurs pods, et leurs jobs en échec.
 - **Les charges de travail** : deployments, stateful sets et daemon sets avec leurs réplicas prêts et ce qu’utilisent leurs pods.
 - **Les jobs en échec**, avec leur CronJob, la raison de l’échec et sa date.

@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller Redis"
-description: "Suivez la mémoire, les évictions, les clients, les sauvegardes et la réplication de Redis, et soyez alerté quand il ne répond plus, avec le contrôle Redis prêt à l’emploi de MonitorFlow."
+description: "Suivez la mémoire, les évictions, les clients, les instantanés et la réplication de Redis, et soyez alerté quand il ne répond plus, avec le contrôle Redis prêt à l’emploi de MonitorFlow."
 slug: surveiller-redis
 lang: fr
 translation: monitor-redis

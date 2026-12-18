@@ -92,7 +92,7 @@ Everything here is also in the public API, under `/api/v1/imports`: list the sou
 
 ## Install the agents
 
-Imported servers show **Waiting for agent** in the fleet and raise no offline alerts. On a server's page, **Make an install command** gives a ready-to-paste command for that server. You can also use an install key of the site from **Settings › Add servers**: an agent that enrolls with the same host name, or the short form of it, takes over the imported server with all its checks and alerts.
+Imported servers show **Waiting for agent** in the fleet and raise no offline alerts. On a server's page, **Make an install command** gives a ready-to-paste command for that server. You can also use an install command of the site from **Settings › Add servers**: an agent that connects with the same host name, or the short form of it, takes over the imported server with all its checks and alerts.
 
 Imported devices need no agent: their checks start from a relay of the site or the central server. Where the preview says so, set their SNMP credentials, or the password of a vCenter, on the device's page.
 
