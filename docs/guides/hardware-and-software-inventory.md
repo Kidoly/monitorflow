@@ -37,14 +37,14 @@ Open a server and choose the **Inventory** tab. It shows the hardware, the disks
 
 The **Inventory** page searches every server you can see. It has no item in the sidebar: open it at the address `/inventory/` of MonitorFlow, such as `https://monitorflow.example.com/inventory/`, and bookmark it. It searches by kind:
 
-- **Software**: type a name, like `openssl`, and a version in **Version below**, like `3.0.15`, to list the servers still on an older one. It looks in Linux packages, Windows updates, winget, Flatpak and Snap apps, and Windows programs. Versions are compared the way Debian does, which suits RPM and Windows versions too.
-- **Disks, Models and BIOS, Processors, Network cards, Services, Windows features, Licences**: leave the text empty to list everything, or type part of any field (a disk model, a BIOS version, a service name).
+- **Software**: type a name, like `openssl`, and a version in **Version below**, like `3.0.15`, to list the servers still on an older one; **Version from** lists those on that version or a newer one, and **Exact name** leaves out names that only contain the text. It looks in Linux packages, Windows updates, winget, Flatpak and Snap apps, and Windows programs. Versions are compared the way Debian does, which suits RPM and Windows versions too.
+- **Disks, Models and BIOS, Processors, Memory modules, Network cards, Services, Windows features, Licences**: leave the text empty to list everything, or type part of any field (a disk model, a BIOS version, a service name).
 
 **Export CSV** downloads every match, up to 100,000 rows, with one column per piece and the details as `name=value` pairs.
 
 ## Through the API
 
-Everything above is in the public API (tag `inventory`): `GET /api/v1/servers/{id}/inventory`, `GET /api/v1/servers/{id}/inventory/changes`, `PUT /api/v1/servers/{id}/warranty` and `GET /api/v1/inventory?kind=software&q=openssl&version_below=3.0.15` (add `format=csv` for the file).
+Everything above is in the public API (tag `inventory`): `GET /api/v1/servers/{id}/inventory`, `GET /api/v1/servers/{id}/inventory/changes`, `PUT /api/v1/servers/{id}/warranty` and `GET /api/v1/inventory?kind=software&q=openssl&version_below=3.0.15` (also `version_at_least` and `exact=true`; add `format=csv` for the file).
 
 ## If something is missing
 
