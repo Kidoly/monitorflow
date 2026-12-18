@@ -1,13 +1,12 @@
 "use client";
 
-import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 
 import {
   type Combine,
   type DashboardData,
   type MapSummary,
   type Panel,
-  type PanelServers,
   type PanelUnit,
   type Server,
   type TimeRangeLabel,
@@ -22,7 +21,6 @@ import {
   FIGURE_COMBINES,
   KINDS_FOR,
   MAX_NAME,
-  MAX_NAMED_SERVERS,
   MAX_TABLE_COLUMNS,
   MAX_TABLE_ROWS,
   MAX_TEXT,
@@ -30,16 +28,15 @@ import {
   baseKind,
   combineLabel,
   defaultInstance,
-  placesOf,
   sourceOf,
   suggestedTitle,
   widthLabel,
-  withKind,
   withSource,
 } from "@/lib/dashboards";
 import { t } from "@/i18n";
 import { useMultiCustomer } from "@/lib/me";
 import { metricTitle, shortMetric } from "@/lib/metrics";
+import { checkLimits, limitTexts, withLimits } from "@/lib/panelThresholds";
 import { useScope } from "@/lib/scope";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
@@ -47,13 +44,14 @@ import { Switch } from "@/components/ui/Switch";
 import admin from "./AdminPages.module.css";
 import { DashboardPanel } from "./DashboardPanel";
 import styles from "./Dashboards.module.css";
-import { KindTiles } from "./KindTiles";
+import { KindChoice } from "./KindChoice";
 import { MetricPicker } from "./panelForm/MetricPicker";
 import picker from "./panelForm/MetricPicker.module.css";
+import { ServerPicker, ServersPreviewNote } from "./panelForm/ServerPicker";
+import { serverChoices, serversMessage, serversProblem } from "./panelForm/servers";
+import { ScaleFields, ThresholdFields } from "./panelForm/ThresholdFields";
 import { WatchesField } from "./panelForm/WatchesField";
 
-/** Servers listed at once in "Chosen servers"; the search narrows the rest. */
-const SHOWN_SERVERS = 100;
 /** How long the preview waits for the choices to settle. */
 const PREVIEW_DELAY_MS = 400;
 
@@ -131,14 +129,6 @@ function useMaps(wanted: boolean): MapSummary[] | null {
   return maps;
 }
 
-type ServersChoice = PanelServers["kind"];
-
-/** A number field's value, or undefined when empty or not a number. */
-const numberOf = (text: string): number | undefined => {
-  const value = Number(text.replace(",", "."));
-  return text.trim() === "" || !Number.isFinite(value) ? undefined : value;
-};
-
 /** The panel without `key`, so an absent field stays absent. */
 function without<K extends keyof Panel>(panel: Panel, key: K): Panel {
   const next = { ...panel };
@@ -177,15 +167,16 @@ export function PanelForm({
   const [draft, setDraft] = useState(initial);
   const [titleTyped, setTitleTyped] = useState(!isNew && initial.title !== suggestedTitle(initial));
   const [instanceChosen, setInstanceChosen] = useState(!isNew);
-  const [search, setSearch] = useState("");
+  const [serverTries, setServerTries] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // Thresholds and scale as typed, in the panel's display unit (ADR-0214).
+  const [limits, setLimits] = useState(() => limitTexts(initial));
   const { metrics, instances, error: catalogError } = useCatalog(within, draft.metric ?? draft.columns?.[0]?.metric);
-  const places = useMemo(() => placesOf(servers), [servers]);
 
   // A new panel watches the total when the metric has one, until told otherwise.
   const auto = !instanceChosen && draft.metric && draft.instance === undefined && instances ? defaultInstance(instances) : undefined;
   const watched = auto ? { ...draft, instance: auto } : draft;
-  const panel = auto && !titleTyped ? { ...watched, title: suggestedTitle(watched) } : watched;
+  const panel = withLimits(auto && !titleTyped ? { ...watched, title: suggestedTitle(watched) } : watched, limits);
   const source = sourceOf(panel);
   const maps = useMaps(source === "map");
 
@@ -194,24 +185,11 @@ export function PanelForm({
     setError(null);
   }
 
-  const chosen = panel.servers.kind === "list" ? panel.servers.ids : [];
-  const matches = servers.filter((s) => s.hostname.toLowerCase().includes(search.trim().toLowerCase()));
-  const previewReady = panel.servers.kind !== "list" || (chosen.length > 0 && chosen.length <= MAX_NAMED_SERVERS);
-  const preview = usePreview(panel, range, within, previewReady);
+  const serversShown = source !== "text" && source !== "map";
+  const serversBlocked = serversShown ? serversProblem(panel.servers) : null;
+  const preview = usePreview(panel, range, within, serversBlocked === null);
   const previewKey = JSON.stringify({ range, within, panel: { ...panel, title: panel.title.trim() || suggestedTitle(panel) } });
   const fresh = preview?.key === previewKey ? preview : undefined;
-
-  function setServersKind(kind: ServersChoice) {
-    const first = kind === "site" ? places.sites[0]?.id : kind === "customer" ? places.customers[0]?.id : undefined;
-    const next: PanelServers =
-      kind === "all" ? { kind } : kind === "list" ? { kind, ids: chosen } : { kind, id: first ?? "" };
-    change({ ...panel, servers: next });
-  }
-
-  function toggleServer(serverId: string, on: boolean) {
-    const ids = on ? [...chosen, serverId] : chosen.filter((x) => x !== serverId);
-    change({ ...panel, servers: { kind: "list", ids } });
-  }
 
   /** "states", "alerts", "text" or "metric:<name>", the value of the Show list. */
   const showValue = source === "metric" ? `metric:${panel.metric ?? panel.columns?.[0]?.metric ?? ""}` : source;
@@ -232,14 +210,11 @@ export function PanelForm({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (panel.servers.kind === "list" && panel.servers.ids.length === 0) return setError(t("dashboards.form.chooseOne"));
-    if (panel.servers.kind === "list" && panel.servers.ids.length > MAX_NAMED_SERVERS) {
-      return setError(
-        multiCustomer
-          ? t("dashboards.form.atMostPlaces", { max: MAX_NAMED_SERVERS })
-          : t("dashboards.form.atMostSite", { max: MAX_NAMED_SERVERS }),
-      );
-    }
+    if (blocked) return;
+    // The error shows by the list, which takes focus; without the list (notes, maps), at the bottom as before.
+    const serversWrong = serversProblem(panel.servers);
+    if (serversWrong && serversShown) return setServerTries((n) => n + 1);
+    if (serversWrong) return setError(serversMessage(serversWrong, serverChoices(servers, within, multiCustomer)));
     if (panel.kind === "text" && !panel.text?.trim()) return setError(t("dashboards.form.textRequired"));
     if (panel.kind === "map" && !panel.map_id) return setError(t("dashboards.form.mapRequired"));
     if (!panel.title.trim()) return setError(t("dashboards.form.titleRequired"));
@@ -249,18 +224,19 @@ export function PanelForm({
   const byTitle = (a: string, b: string) => metricTitle(a).localeCompare(metricTitle(b));
   const known = [...new Set([...(metrics ?? []), ...(panel.metric ? [panel.metric] : [])])];
   const metricName = (m: string) => (metricTitle(m) === shortMetric(m) ? m : metricTitle(m));
-  const serverChoices: [ServersChoice, string][] = [
-    ["all", within.kind === "all" ? t("dashboards.form.every") : t("dashboards.form.everyHere")],
-    ...(within.kind !== "site" && places.sites.length > 1 ? [["site", t("dashboards.form.oneSite")] as [ServersChoice, string]] : []),
-    ...(multiCustomer && within.kind === "all" && places.customers.length > 1
-      ? [["customer", t("dashboards.form.oneCustomer")] as [ServersChoice, string]]
-      : []),
-    ["list", t("dashboards.form.chosen")],
-  ];
   const metricShown = panel.metric !== undefined && panel.kind !== "table";
   const hasValues = metricShown;
   const combines = baseKind(panel.kind) === "chart" ? CHART_COMBINES : FIGURE_COMBINES;
   const maxCount = panel.kind === "table" ? MAX_TABLE_ROWS : 20;
+  const limitCheck = checkLimits(panel, limits);
+  // Add or Done waits for valid thresholds and scale, and says why.
+  const blocked = !hasValues
+    ? null
+    : !limitCheck.thresholdsOk
+      ? t(isNew ? "dashboards.form.fixThresholds" : "dashboards.form.fixThresholdsDone")
+      : !limitCheck.scaleOk
+        ? t(isNew ? "dashboards.form.fixScale" : "dashboards.form.fixScaleDone")
+        : null;
 
   return (
     <form className={styles.form} onSubmit={submit} aria-label={isNew ? t("dashboards.form.new") : t("dashboards.form.edit", { title: initial.title })}>
@@ -296,75 +272,17 @@ export function PanelForm({
                 {maps && maps.length === 0 && <span className={admin.fieldNote}>{t("dashboards.form.noMaps")}</span>}
               </label>
             )}
-            {source !== "text" && source !== "map" && (
-              <label className={admin.field}>
-                {t("dashboards.form.servers")}
-                <select className={fieldClass} value={panel.servers.kind} onChange={(e) => setServersKind(e.target.value as ServersChoice)}>
-                  {serverChoices.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {panel.servers.kind === "site" && (
-              <label className={admin.field}>
-                {t("dashboards.form.site")}
-                <select className={fieldClass} value={panel.servers.id} onChange={(e) => change({ ...panel, servers: { kind: "site", id: e.target.value } })}>
-                  {places.sites.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {panel.servers.kind === "customer" && (
-              <label className={admin.field}>
-                {t("dashboards.form.customer")}
-                <select
-                  className={fieldClass}
-                  value={panel.servers.id}
-                  onChange={(e) => change({ ...panel, servers: { kind: "customer", id: e.target.value } })}
-                >
-                  {places.customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
           </div>
 
-          {panel.servers.kind === "list" && (
-            <fieldset className={admin.fieldset}>
-              <legend className={admin.legend}>
-                {t("dashboards.form.chosen")}{" "}
-                <span className={admin.fieldNote}>{t("dashboards.form.chosenCount", { count: chosen.length, max: MAX_NAMED_SERVERS })}</span>
-              </legend>
-              <input
-                className={fieldClass}
-                type="search"
-                placeholder={t("dashboards.form.find")}
-                aria-label={t("dashboards.form.find")}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <div className={styles.serverList}>
-                {matches.slice(0, SHOWN_SERVERS).map((s) => (
-                  <label key={s.id}>
-                    <input type="checkbox" checked={chosen.includes(s.id)} onChange={(e) => toggleServer(s.id, e.target.checked)} />
-                    {s.hostname} <span className={admin.fieldNote}>{s.site_name}</span>
-                  </label>
-                ))}
-                {matches.length > SHOWN_SERVERS && (
-                  <span className={admin.fieldNote}>{t("dashboards.form.more", { count: matches.length - SHOWN_SERVERS })}</span>
-                )}
-                {matches.length === 0 && <span className={admin.fieldNote}>{t("dashboards.form.noMatch")}</span>}
-              </div>
-            </fieldset>
+          {serversShown && (
+            <ServerPicker
+              value={panel.servers}
+              onChange={(next) => change({ ...panel, servers: next })}
+              servers={servers}
+              within={within}
+              multiCustomer={multiCustomer}
+              tries={serverTries}
+            />
           )}
 
           {panel.kind === "text" && (
@@ -381,17 +299,16 @@ export function PanelForm({
             </label>
           )}
 
-          {KINDS_FOR[source].length > 1 && (
-            <fieldset className={admin.fieldset}>
-              <legend className={admin.legend}>{t("dashboards.form.drawAs")}</legend>
-              <KindTiles label={t("dashboards.form.drawAs")} kinds={KINDS_FOR[source]} value={panel.kind} onChange={(kind) => change(withKind(panel, kind))} />
-            </fieldset>
-          )}
+          {KINDS_FOR[source].length > 1 && <KindChoice panel={panel} titleTyped={titleTyped} onChange={change} />}
+
+          {hasValues && <ThresholdFields panel={panel} texts={limits} check={limitCheck} onChange={setLimits} />}
         </div>
 
         <section className={styles.preview} aria-label={t("dashboards.form.preview")}>
           <h3 className={admin.legend}>{t("dashboards.form.preview")}</h3>
-          {fresh?.error ? (
+          {serversBlocked ? (
+            <ServersPreviewNote problem={serversBlocked} />
+          ) : fresh?.error ? (
             <p className={styles.error} role="alert">
               {fresh.error}
             </p>
@@ -531,41 +448,9 @@ export function PanelForm({
                 ))}
               </select>
             </label>
-            {(["min", "max"] as const).map((end) => (
-              <label key={end} className={admin.field}>
-                {t(`dashboards.form.${end}`)}
-                <input
-                  className={fieldClass}
-                  inputMode="decimal"
-                  placeholder={t("dashboards.form.auto")}
-                  defaultValue={panel[end] ?? ""}
-                  onChange={(e) => {
-                    const value = numberOf(e.target.value);
-                    change(value === undefined ? without(panel, end) : { ...panel, [end]: value });
-                  }}
-                />
-              </label>
-            ))}
-            {(["warning", "critical"] as const).map((level) => (
-              <label key={level} className={admin.field}>
-                {t(`dashboards.form.${level}`)}
-                <input
-                  className={fieldClass}
-                  inputMode="decimal"
-                  placeholder={t("dashboards.form.none")}
-                  defaultValue={panel.thresholds?.[level] ?? ""}
-                  onChange={(e) => {
-                    const value = numberOf(e.target.value);
-                    const thresholds = { ...panel.thresholds, [level]: value };
-                    if (value === undefined) delete thresholds[level];
-                    change(Object.keys(thresholds).length ? { ...panel, thresholds } : without(panel, "thresholds"));
-                  }}
-                />
-              </label>
-            ))}
+            <ScaleFields panel={panel} texts={limits} check={limitCheck} onChange={setLimits} />
           </div>
         )}
-        {hasValues && <p className={admin.fieldNote}>{t("dashboards.form.thresholdsNote")}</p>}
 
         {hasValues && (
           <div className={styles.optionsRow}>
@@ -597,12 +482,17 @@ export function PanelForm({
       </details>
 
       <div className={admin.formFoot}>
-        <Button type="submit" variant="k">
+        <Button type="submit" variant="k" disabled={blocked !== null} aria-describedby={blocked !== null ? `${id}-blocked` : undefined}>
           {isNew ? t("dashboards.form.add") : t("dashboards.form.done")}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           {t("dashboards.form.cancel")}
         </Button>
+        {blocked !== null && (
+          <p id={`${id}-blocked`} className={admin.formError}>
+            {blocked}
+          </p>
+        )}
         {error && (
           <p className={admin.formError} role="alert">
             {error}

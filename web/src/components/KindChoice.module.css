@@ -1,0 +1,17 @@
+/* What else changed when another kind was chosen (ADR-0218). */
+.note {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--info-border);
+  border-radius: var(--radius-control);
+  background: var(--info-bg);
+  color: var(--info);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.note:empty {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

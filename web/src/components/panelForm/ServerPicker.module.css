@@ -1,0 +1,121 @@
+/* The servers of a panel: the kind, then the site, the customer or the chosen servers. */
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.place {
+  max-width: 360px;
+}
+
+/* The search and "Choose the N results" on one line, the button under it on a phone. */
+.findRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.findRow > .search {
+  flex: 1 1 220px;
+  width: auto;
+}
+
+/* The chosen servers, as in the mockup: round, tinted like a chosen row. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 3px 2px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--selected-bg);
+  color: var(--selected-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.chips button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chips button:hover {
+  background: var(--border-strong);
+}
+
+.chips button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.count {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.limit:not(:empty) {
+  margin-left: 6px;
+  color: var(--warn);
+}
+
+.error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--bad);
+}
+
+/* No scroll box of its own: the form shows at most a hundred servers and says how many more match. */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.list label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.site {
+  color: var(--muted);
+}
+
+.previewNote {
+  margin: 0;
+  padding: 32px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}

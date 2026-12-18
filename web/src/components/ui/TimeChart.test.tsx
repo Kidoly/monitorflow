@@ -1,11 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
 
 import { buckets, niceTicks, segments, stackSeries, timeTicks } from "./chartScale";
-import { TimeChart, type TimeSeries } from "./TimeChart";
+import { chartHeight, placeLabels, tickStride, TimeChart, type TimeSeries } from "./TimeChart";
 
 // 08:30 local time, then one sample every 10 minutes for 6 hours.
 const START = new Date(2026, 9, 22, 8, 30).getTime() / 1000;
@@ -21,7 +21,7 @@ const SERIES: TimeSeries[] = [
 const percent = (v: number) => `${v.toLocaleString("en", { maximumFractionDigits: 1 })} %`;
 
 function renderChart() {
-  render(
+  return render(
     <TimeChart
       title="Disk used"
       subtitle="Last 6 h"
@@ -45,6 +45,28 @@ function renderChart() {
 }
 
 const live = () => document.querySelector("[aria-live=polite]")!;
+
+/** jsdom lays nothing out: the chart's SVG is `width` pixels wide, and `resized` tells its ResizeObserver. */
+function shownAt(initial: number) {
+  const box = { width: initial, resized: null as (() => void) | null };
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const width = this instanceof SVGSVGElement ? box.width : 0;
+    return { x: 0, y: 0, top: 0, left: 0, width, height: 0, right: width, bottom: 0, toJSON: () => ({}) } as DOMRect;
+  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        box.resized = () => callback([], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  return box;
+}
+
+const timeLabels = () => [...screen.getByTestId("chart-time-ticks").querySelectorAll("text")];
 
 describe("TimeChart", () => {
   it("is a figure captioned with its series and thresholds", () => {
@@ -72,6 +94,66 @@ describe("TimeChart", () => {
     expect(screen.getByTestId("chart-band")).toHaveAttribute("opacity", "0.06");
     // The null sample of /home breaks its line in two.
     expect(screen.getAllByTestId("chart-series")[1]!.querySelectorAll("polyline")).toHaveLength(2);
+  });
+
+  it("lays itself out in pixels at the width it is shown, with fewer time ticks when narrow", () => {
+    const box = shownAt(300);
+    renderChart();
+    const svg = screen.getByRole("group", { name: /Disk used/ });
+    // One unit is one pixel, so the 12 px text is 12 px on screen.
+    expect(svg).toHaveAttribute("viewBox", "0 0 300 160");
+    expect(timeLabels().map((t) => t.textContent)).toEqual(["08:30", "10:30", "12:30", "14:30"]);
+    const xs = timeLabels().map((t) => Number(t.getAttribute("x")));
+    // "08:30" is about 36 px wide: neighbours stay well apart.
+    xs.slice(1).forEach((x, i) => expect(x - xs[i]!).toBeGreaterThan(52));
+    expect(Math.max(...xs) + 18).toBeLessThanOrEqual(300);
+
+    box.width = 1000;
+    act(() => box.resized!());
+    expect(svg).toHaveAttribute("viewBox", "0 0 1000 260");
+    expect(timeLabels()).toHaveLength(7);
+  });
+
+  it("follows the window's size where there is no ResizeObserver", () => {
+    const box = shownAt(1000);
+    vi.stubGlobal("ResizeObserver", undefined);
+    renderChart();
+    expect(timeLabels()).toHaveLength(7);
+    box.width = 180;
+    act(() => {
+      fireEvent(window, new Event("resize"));
+    });
+    expect(screen.getByRole("group", { name: /Disk used/ })).toHaveAttribute("viewBox", "0 0 180 160");
+    expect(timeLabels().map((t) => t.textContent)).toEqual(["08:30", "11:30", "14:30"]);
+  });
+
+  it("puts a marker's label on a second row rather than over another", () => {
+    shownAt(1000);
+    const { unmount } = renderChart();
+    const rows = () => screen.getAllByTestId("chart-marker").map((m) => m.querySelector("text")!.getAttribute("y"));
+    expect(rows()).toEqual(["14", "14"]);
+    unmount();
+    shownAt(320);
+    renderChart();
+    // "Opened 11:40" and "Now · open" no longer fit side by side.
+    expect(rows()).toEqual(["14", "30"]);
+    const now = screen.getAllByTestId("chart-marker")[1]!.querySelector("text")!;
+    expect(now).toHaveAttribute("text-anchor", "end");
+  });
+
+  it("keeps the readout inside a narrow chart", async () => {
+    const user = userEvent.setup();
+    shownAt(240);
+    renderChart();
+    screen.getByRole("slider").focus();
+    for (const key of ["{Home}", "{End}"]) {
+      await user.keyboard(key);
+      const box = document.querySelector("rect[rx='6']")!;
+      const left = Number(box.getAttribute("x"));
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(left + Number(box.getAttribute("width"))).toBeLessThanOrEqual(240);
+      expect(Number(box.getAttribute("y")) + Number(box.getAttribute("height"))).toBeLessThanOrEqual(160);
+    }
   });
 
   it("moves a cursor with the keyboard and announces the readout", async () => {
@@ -207,6 +289,37 @@ describe("chart scales", () => {
     render(<TimeChart title="CPU" series={series} step={60} variant="area" additive={false} />);
     expect(screen.getByText("2")).toBeInTheDocument();
     expect(screen.queryByText("3")).toBeNull();
+  });
+
+  it("keeps every time tick that fits, and a readable height", () => {
+    // A 6 h range on a wide page, a panel, the panel form's preview, a phone.
+    expect(tickStride(900, 36)).toBe(1);
+    expect(tickStride(300, 36)).toBe(2);
+    expect(tickStride(150, 36)).toBe(3);
+    expect(tickStride(80, 36)).toBe(6);
+    expect(chartHeight(1000)).toBe(260);
+    expect(chartHeight(300)).toBe(160);
+    expect(chartHeight(2000)).toBe(300);
+  });
+
+  it("places markers' labels beside their line, inside the drawing, apart", () => {
+    // Room for both on the first row; the last flips left of its line at the end.
+    expect(placeLabels([{ x: 100, width: 80 }, { x: 600, width: 80 }], 600)).toEqual([
+      { anchor: "start", row: 0 },
+      { anchor: "end", row: 0 },
+    ]);
+    // Given in any order, answered in that order.
+    expect(placeLabels([{ x: 260, width: 80 }, { x: 100, width: 80 }], 400)).toEqual([
+      { anchor: "start", row: 0 },
+      { anchor: "start", row: 0 },
+    ]);
+    // Too close: the second goes on the second row.
+    expect(placeLabels([{ x: 100, width: 80 }, { x: 150, width: 80 }], 400)).toEqual([
+      { anchor: "start", row: 0 },
+      { anchor: "start", row: 1 },
+    ]);
+    // Wider than the drawing: it stays on the first row.
+    expect(placeLabels([{ x: 50, width: 500 }], 300)).toEqual([{ anchor: "start", row: 0 }]);
   });
 
   it("breaks lines at nulls and long gaps", () => {

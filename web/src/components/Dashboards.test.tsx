@@ -457,13 +457,13 @@ describe("PanelForm", () => {
     await userEvent.click(screen.getByText("Advanced"));
     await userEvent.selectOptions(await screen.findByLabelText("Mount point"), "/var");
     expect(screen.getByLabelText("Title")).toHaveValue("Highest: Disk used /var");
-    await userEvent.type(screen.getByLabelText("Critical at"), "0.95");
+    await userEvent.type(screen.getByLabelText("Critical from"), "95");
 
     // The preview shows the panel with live data.
     const preview = screen.getByRole("region", { name: "Preview" });
     expect(await within(preview).findByRole("list", { name: "Highest: Disk used /var" })).toHaveTextContent("db-1");
 
-    await userEvent.selectOptions(screen.getByLabelText("Servers"), "list");
+    await userEvent.click(screen.getByRole("radio", { name: "Chosen servers" }));
     await userEvent.click(screen.getByRole("button", { name: "Add panel" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Choose at least one server.");
     await userEvent.click(screen.getByLabelText(/db-1/));
@@ -488,9 +488,9 @@ describe("PanelForm", () => {
     form(onDone);
     await screen.findByRole("option", { name: "Total" });
     await show("Server states");
-    expect(screen.getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["State grid", "Pie"]);
+    expect(within(screen.getByRole("radiogroup", { name: "Draw as" })).getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["State grid", "Pie"]);
     await show("Alerts");
-    expect(screen.getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["Open alerts", "Alert timeline"]);
+    expect(within(screen.getByRole("radiogroup", { name: "Draw as" })).getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual(["Open alerts", "Alert timeline"]);
     await userEvent.click(screen.getByRole("radio", { name: "Alert timeline" }));
     await show("Notes (text)");
     const text = screen.getByLabelText(/^Text/);

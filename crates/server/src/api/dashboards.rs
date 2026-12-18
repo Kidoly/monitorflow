@@ -23,6 +23,7 @@ use sqlx::PgExecutor;
 use uuid::Uuid;
 
 use super::auth::CurrentUser;
+use super::dashboard_data::low_is_bad;
 use super::metrics::check_metric;
 use super::roles::Role;
 use super::sensors::{body, parse_id};
@@ -198,7 +199,14 @@ pub struct TableColumn {
 
 /// Values at which a panel turns amber and red, in the metric's unit (a
 /// ratio from 0 to 1 for `_ratio` metrics). Above them, or below for
-/// metrics where low is bad (available, free).
+/// metrics where low is bad (available, free, up).
+///
+/// Checked when a dashboard is saved (ADR-0221): when the panel's values
+/// are a ratio (its `unit` is `ratio`, or it has none and the metric's
+/// name ends in `_ratio`), each threshold is within 0 to 1, except on a
+/// figure or gauge counting servers; with both set, `warning` is below
+/// `critical`, or above it where low is bad. Dashboards saved before
+/// still read, but are refused on their next save until fixed.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 #[schema(as = PanelThresholds)]
 #[serde(deny_unknown_fields)]
@@ -576,6 +584,61 @@ fn check_options(panel: &Panel) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuses thresholds a panel's values can never reach in a sensible
+/// order (ADR-0221). Only when a dashboard is saved: [`Spec::parse`] and
+/// the data request leave them alone, so a dashboard saved before still
+/// reads and draws. Run after [`check_panels`].
+fn check_thresholds(panels: &[Panel]) -> Result<(), String> {
+    for panel in panels {
+        check_panel_thresholds(panel).map_err(|e| format!("{} {e}", describe(panel)))?;
+    }
+    Ok(())
+}
+
+fn check_panel_thresholds(panel: &Panel) -> Result<(), String> {
+    let Some(Thresholds { warning, critical }) = panel.thresholds else {
+        return Ok(());
+    };
+    let metric = panel.metric.as_deref().unwrap_or_default();
+    if values_are_ratios(panel)
+        && [warning, critical]
+            .into_iter()
+            .flatten()
+            .any(|v| !(0.0..=1.0).contains(&v))
+    {
+        return Err("its values are ratios: give thresholds from 0 to 1 (0.8 for 80%).".into());
+    }
+    if let (Some(warning), Some(critical)) = (warning, critical) {
+        if low_is_bad(metric) {
+            if warning <= critical {
+                return Err(
+                    "low values are the bad ones here: its warning threshold is above the critical one."
+                        .into(),
+                );
+            }
+        } else if warning >= critical {
+            return Err("its warning threshold is below the critical one.".into());
+        }
+    }
+    Ok(())
+}
+
+/// Whether a panel's values are a ratio, as the web interface writes
+/// them: its unit, else the metric's name. A figure or gauge counting
+/// servers shows a count whatever the metric.
+fn values_are_ratios(panel: &Panel) -> bool {
+    if panel.kind.base() == PanelKind::Figure && panel.combine == Some(Combine::Count) {
+        return false;
+    }
+    match panel.unit {
+        Some(unit) => unit == Unit::Ratio,
+        None => panel
+            .metric
+            .as_deref()
+            .is_some_and(|m| m.ends_with("_ratio")),
+    }
+}
+
 /// Who a dashboard is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[schema(as = DashboardSharing)]
@@ -885,6 +948,7 @@ fn validate_request(request: &DashboardRequest) -> Result<(String, Spec), ApiErr
         )));
     }
     let spec = Spec::parse(request.spec.clone()).map_err(ApiError::Invalid)?;
+    check_thresholds(&spec.panels).map_err(ApiError::Invalid)?;
     Ok((name.to_owned(), spec))
 }
 
@@ -1271,5 +1335,198 @@ mod tests {
                 (seconds, step, rollup)
             );
         }
+    }
+
+    /// What saving a dashboard of this one panel answers: `Ok`, or the
+    /// sentence of the 400.
+    fn saved(panel: Value) -> Result<(), String> {
+        let request = DashboardRequest {
+            name: "Fleet".into(),
+            shared_with: Sharing::Personal,
+            spec: json!({ "version": 1, "range": "6h", "panels": [panel] }),
+            revision: None,
+        };
+        match validate_request(&request) {
+            Ok(_) => Ok(()),
+            Err(ApiError::Invalid(message)) => Err(message),
+            Err(other) => panic!("{other:?}"),
+        }
+    }
+
+    /// A gauge of `metric`, with `extra` fields over the defaults.
+    fn gauge(metric: &str, thresholds: Value, extra: Value) -> Value {
+        let mut panel = json!({"id": "a", "title": "Now", "kind": "gauge", "metric": metric,
+                               "combine": "avg", "thresholds": thresholds});
+        for (k, v) in extra.as_object().unwrap() {
+            panel[k] = v.clone();
+        }
+        panel
+    }
+
+    const CPU: &str = "monitorflow_cpu_usage_ratio";
+    const AVAILABLE: &str = "monitorflow_memory_available_ratio";
+    const SWAP_FREE: &str = "monitorflow_swap_free_bytes";
+    const TRAFFIC: &str = "monitorflow_network_receive_bytes_per_second";
+    const LOAD: &str = "monitorflow_cpu_load1";
+
+    #[test]
+    fn thresholds_are_saved_in_the_order_values_get_worse() {
+        for ok in [
+            // High is bad: warning below critical.
+            gauge(CPU, json!({"warning": 0.8, "critical": 0.95}), json!({})),
+            gauge(TRAFFIC, json!({"warning": 5e8, "critical": 1e9}), json!({})),
+            // Low is bad: warning above critical.
+            gauge(
+                AVAILABLE,
+                json!({"warning": 0.2, "critical": 0.1}),
+                json!({}),
+            ),
+            gauge(
+                SWAP_FREE,
+                json!({"warning": 2e9, "critical": 5e8}),
+                json!({}),
+            ),
+            gauge(
+                "monitorflow_service_web_up",
+                json!({"warning": 1, "critical": 0}),
+                json!({}),
+            ),
+            // One alone has no order.
+            gauge(CPU, json!({"critical": 0.5}), json!({})),
+            gauge(AVAILABLE, json!({"warning": 0.9}), json!({})),
+        ] {
+            assert_eq!(saved(ok.clone()), Ok(()), "{ok}");
+        }
+        for (bad, words) in [
+            (
+                gauge(CPU, json!({"warning": 0.95, "critical": 0.8}), json!({})),
+                "warning threshold is below the critical one",
+            ),
+            (
+                gauge(CPU, json!({"warning": 0.8, "critical": 0.8}), json!({})),
+                "below the critical one",
+            ),
+            (
+                gauge(TRAFFIC, json!({"warning": 2e9, "critical": 1e9}), json!({})),
+                "below the critical one",
+            ),
+            (
+                gauge(
+                    AVAILABLE,
+                    json!({"warning": 0.1, "critical": 0.2}),
+                    json!({}),
+                ),
+                "low values are the bad ones here",
+            ),
+            (
+                gauge(
+                    AVAILABLE,
+                    json!({"warning": 0.1, "critical": 0.1}),
+                    json!({}),
+                ),
+                "above the critical one",
+            ),
+            (
+                gauge(
+                    SWAP_FREE,
+                    json!({"warning": 5e8, "critical": 2e9}),
+                    json!({}),
+                ),
+                "above the critical one",
+            ),
+        ] {
+            let error = saved(bad.clone()).unwrap_err();
+            assert!(error.starts_with("Panel “Now”: "), "{error}");
+            assert!(error.contains(words), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn ratio_thresholds_are_from_0_to_1() {
+        for ok in [
+            gauge(CPU, json!({"warning": 0, "critical": 1}), json!({})),
+            gauge(AVAILABLE, json!({"warning": 1, "critical": 0}), json!({})),
+            // Other units have no bounds.
+            gauge(TRAFFIC, json!({"warning": -1, "critical": 1e12}), json!({})),
+            gauge(LOAD, json!({"warning": 4, "critical": 8}), json!({})),
+            // A unit says how values are written, whatever the name.
+            gauge(
+                CPU,
+                json!({"warning": 80, "critical": 95}),
+                json!({"unit": "number"}),
+            ),
+            // Counting servers is a count.
+            gauge(
+                CPU,
+                json!({"warning": 10, "critical": 20}),
+                json!({"combine": "count"}),
+            ),
+            json!({"id": "a", "title": "Now", "kind": "figure", "metric": CPU, "combine": "count",
+                   "thresholds": {"critical": 3}}),
+        ] {
+            assert_eq!(saved(ok.clone()), Ok(()), "{ok}");
+        }
+        for bad in [
+            gauge(CPU, json!({"warning": 80, "critical": 95}), json!({})),
+            gauge(CPU, json!({"warning": 0.8, "critical": 1.5}), json!({})),
+            gauge(CPU, json!({"critical": -0.1}), json!({})),
+            gauge(AVAILABLE, json!({"warning": 20}), json!({})),
+            // A ratio by its unit.
+            gauge(
+                LOAD,
+                json!({"warning": 4, "critical": 8}),
+                json!({"unit": "ratio"}),
+            ),
+            gauge(TRAFFIC, json!({"critical": 1.01}), json!({"unit": "ratio"})),
+            // Other kinds that take thresholds.
+            json!({"id": "a", "title": "Now", "kind": "chart", "metric": CPU, "combine": "each",
+                   "thresholds": {"warning": 80}}),
+            json!({"id": "a", "title": "Now", "kind": "bars", "metric": CPU, "order": "highest",
+                   "count": 5, "thresholds": {"critical": 95}}),
+            json!({"id": "a", "title": "Now", "kind": "states", "metric": CPU,
+                   "thresholds": {"warning": 2}}),
+        ] {
+            let error = saved(bad.clone()).unwrap_err();
+            assert!(error.contains("from 0 to 1"), "{bad}: {error}");
+        }
+        assert_eq!(
+            saved(gauge(
+                LOAD,
+                json!({"warning": 0.4, "critical": 0.8}),
+                json!({"unit": "ratio"})
+            )),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn impossible_thresholds_stored_before_still_read() {
+        // Saved before the check (ADR-0221): out of bounds and backwards.
+        let stored = json!({ "version": 1, "range": "6h", "panels": [
+            gauge(CPU, json!({"warning": 95, "critical": 80}), json!({})),
+            gauge(AVAILABLE, json!({"warning": 0.1, "critical": 0.2}), json!({"id": "b"})),
+        ]});
+        let spec = Spec::parse(stored.clone()).expect("read as before");
+        let kept: Vec<_> = spec.panels.iter().map(|p| p.thresholds).collect();
+        let pair = |warning, critical| {
+            Some(Thresholds {
+                warning: Some(warning),
+                critical: Some(critical),
+            })
+        };
+        assert_eq!(kept, [pair(95.0, 80.0), pair(0.1, 0.2)]);
+        // The data request checks panels the same way, so they still draw.
+        assert_eq!(check_panels(&spec.panels), Ok(()));
+        // Saving it again, as a copy does, is refused until fixed.
+        let request = DashboardRequest {
+            name: "Copy of Fleet".into(),
+            shared_with: Sharing::Personal,
+            spec: stored,
+            revision: None,
+        };
+        assert!(matches!(
+            validate_request(&request),
+            Err(ApiError::Invalid(e)) if e.contains("from 0 to 1")
+        ));
     }
 }
