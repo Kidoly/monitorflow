@@ -396,7 +396,7 @@ describe("AppShell", () => {
       expect(within(nav()).queryByLabelText(/need.? attention/)).not.toBeInTheDocument();
     });
 
-    it("swaps the sidebar for Settings and the current page inside a settings page", async () => {
+    it("swaps the sidebar for Settings and every settings page inside a settings page", async () => {
       setUrl(`/incidents/?state=open&customer=${ACME}`);
       renderWithStatuses(failedBackup);
       act(() => setUrl(`/settings/backups/?customer=${ACME}`));
@@ -408,9 +408,13 @@ describe("AppShell", () => {
       );
       const current = await within(nav()).findByRole("link", { name: /^Backups\s*Critical$/ });
       expect(current).toHaveAttribute("aria-current", "page");
-      const names = () => within(nav()).getAllByRole("link").map((a) => a.textContent);
-      // The other settings pages are on the Settings page, not here.
-      expect(names()).toEqual(["MonitorFlow", "Settings", "BackupsCritical", "Aalice"]);
+      // The other settings pages are listed too, in the same scope, only the current one marked.
+      expect(within(nav()).getByRole("link", { name: "Sites" })).toHaveAttribute(
+        "href",
+        expect.stringMatching(new RegExp(`^/settings/sites/?\\?customer=${ACME}$`)),
+      );
+      expect(within(nav()).getByRole("link", { name: "Users and roles" })).not.toHaveAttribute("aria-current");
+      expect(within(nav()).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page")).toEqual([current]);
     });
 
     it("marks the settings page under a page of the list", () => {

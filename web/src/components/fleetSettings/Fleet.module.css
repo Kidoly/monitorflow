@@ -9,11 +9,10 @@
   flex-direction: column;
   gap: 20px;
   width: 100%;
-  max-width: 960px;
-  margin-inline: auto;
+  min-width: 0;
 }
 
-/* Form screens and the narrower lists (relays, notifications) of the mockup. */
+/* A form screen: its fields stay readable on a wide page. */
 .narrow {
   max-width: 760px;
 }

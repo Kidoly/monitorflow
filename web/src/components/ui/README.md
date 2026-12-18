@@ -9,13 +9,13 @@ The shared pieces of the design (`docs/design/`, ADR-0202). Each file has a doc 
 - Borders: `--border` (cards, tables), `--border-soft` (rules between rows), `--border-strong` (controls, secondary buttons).
 - Tones `ok`, `warn`, `bad`, `info`, `neutral`: `--ok` text, `--ok-bg`, `--ok-border`, and `--ok-solid` for dots, bars and filled buttons (`--on-warn-solid`, `--on-bad-solid` for text on them).
 - `--accent` (checked boxes, focus, the chosen tile), `--selected-bg` / `--selected-text` (a chosen row or pill), `--primary` / `--on-primary` (the primary button).
-- Sizes: `--control-h` 40 px (fields and buttons, so they line up), `--control-h-small` 34 px, `--chip-h` 36 px (filter pills), `--row-h` 44 px; radii `--radius-label` 7, `--radius-control` 8, `--radius-box` 10, `--radius-tile` 12, `--radius-panel` 14, `--radius-pill` 999; `--content-max` 1120 px, `--form-max` 560 px.
+- Sizes: `--control-h` 40 px (fields and buttons, so they line up), `--control-h-small` 34 px, `--chip-h` 36 px (filter pills), `--row-h` 44 px; radii `--radius-label` 7, `--radius-control` 8, `--radius-box` 10, `--radius-tile` 12, `--radius-panel` 14, `--radius-pill` 999; `--form-max` 560 px (form screens; pages take the whole width).
 
 ## Components
 
 | Component | Use |
 |---|---|
-| `Page` | The column of a page's blocks inside `<main>`: 20 px apart, 1120 px wide at most, centred. |
+| `Page` | The column of a page's blocks inside `<main>`: 20 px apart, across the whole width. |
 | `PageHeader`, `RefreshLine` | Title line: the 28 px h1, status, actions; `RefreshLine` shows nothing while fresh and a muted "Updated 3 min ago" once a refresh fails. `detail` for detail pages (breadcrumb above, tint by status). |
 | `Button`, `ButtonLink`, `buttonClass`, `fieldClass` | 40 px. `variant` `default` (secondary: transparent, strong border) / `k` (the one primary of a page: light fill in dark, dark fill in light) / `ghost` / `danger`; `size` `small` (34 px) / `large`. `fieldClass` gives an input, select or textarea the 40 px field look. |
 | `SearchField` | `<SearchField label placeholder width shortcut ref value onChange />`: the input with its magnifier in a 40 px box; `shortcut="/"` shows the key (the page listens for it). Full width on a phone. |

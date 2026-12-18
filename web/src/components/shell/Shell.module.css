@@ -129,6 +129,8 @@
 }
 
 .flag {
+  display: inline-flex;
+  align-items: center;
   margin-left: auto;
   flex: none;
 }

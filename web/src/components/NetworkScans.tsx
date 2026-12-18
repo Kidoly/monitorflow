@@ -12,7 +12,6 @@ import { usePolledData } from "@/lib/usePolledData";
 import { ButtonLink } from "@/components/ui/Button";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { Missing } from "@/components/ui/Missing";
-import { cx } from "@/components/ui/cx";
 import { EmptyState, ErrorState, LoadingBlock, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 
@@ -65,7 +64,7 @@ export function NetworkScansPage() {
   ];
 
   return (
-    <div className={cx(o.column, o.wide)}>
+    <div className={o.column}>
       <div className={o.head}>
         <PageHeader
           title={t("discovery.title")}

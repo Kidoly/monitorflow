@@ -161,7 +161,7 @@ function Notifications() {
   );
   if (!data || isForbidden(error)) {
     return (
-      <div className={cx(fleet.page, styles.page)}>
+      <div className={fleet.page}>
         {header}
         <LoadState
           what={t("notifications.what")}
@@ -180,7 +180,7 @@ function Notifications() {
   // A form is a page of its own, "← Notifications" above it, as in the mockup.
   if (editing) {
     return (
-      <div className={cx(fleet.page, styles.page)}>
+      <div className={fleet.page}>
         <BackButton onClick={() => setEditing(null)}>{t("notifications.title")}</BackButton>
         <ChannelForm
           key={editing.channel?.id ?? editing.kind}
@@ -212,7 +212,7 @@ function Notifications() {
   }
 
   return (
-    <div className={cx(fleet.page, styles.page)}>
+    <div className={fleet.page}>
       {header}
       {data.channels.length === 0 ? (
         <Card look="warn" title={t("notifications.empty.title")} description={t("notifications.empty.body")} />

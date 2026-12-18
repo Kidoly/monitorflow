@@ -248,7 +248,7 @@ export function NetworkScanView() {
     );
 
   return (
-    <div className={cx(o.column, o.wide)}>
+    <div className={o.column}>
       <Link className={o.back} href={scopedHref(DISCOVERY_PATH, scope)}>
         {t("discovery.back")}
       </Link>

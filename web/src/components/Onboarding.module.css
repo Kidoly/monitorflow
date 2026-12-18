@@ -13,23 +13,13 @@
  * --radius-tile, --radius-box) fall back to today's.
  */
 
-/* The page's column, centred as in the mockup. */
+/* The page's column, across the page. */
 .column {
   display: flex;
   flex-direction: column;
   gap: 20px;
   width: 100%;
-  max-width: 860px;
   min-width: 0;
-  margin-inline: auto;
-}
-
-.narrow {
-  max-width: 760px;
-}
-
-.wide {
-  max-width: 1120px;
 }
 
 /* Title and the sentence under it, 6 px apart. */

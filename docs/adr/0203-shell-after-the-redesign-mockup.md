@@ -15,7 +15,9 @@ Another change replaces the colour tokens with the mockup's palette at the same 
 
 **The sidebar's items.** Monitoring keeps Fleet, Dashboards, Network maps, Incidents and On call. Inventory (`/inventory/`) and Reports (`/reports/`) lose their items and keep their pages and addresses: bookmarks, guides and links people share still open them, and nothing else links to them. A preference stored while they had items (`inventory` or `reports` in `hidden` or `order`) is ignored like any identifier the sidebar does not know (ADR-0137): it does nothing, and the editor keeps it stored as it is.
 
-**Inside a settings page** the sidebar is "← Settings", which opens the Settings page in the current scope, then the page one is on, marked current, with "Critical" or "Warning" when it needs someone. The Settings page lists and searches the others, in the order of ADR-0201. The way back to where one was in the app goes: the Settings page has the full sidebar.
+**Inside a settings page** the sidebar is "← Settings", which opens the Settings page in the current scope, then every settings page the person may open, in the groups and order of ADR-0201 under the app sidebar's small headings, the page one is on marked current, each with "Critical" or "Warning" when it needs someone. The search stays on the Settings page. The way back to where one was in the app goes: the Settings page has the full sidebar.
+
+*Amended for 0.16.1:* the first version showed only "← Settings" and the page one was on, as the mockup does. With one item the sidebar was empty and moving between settings pages took a detour through the Settings page each time, so the list came back, without its search.
 
 **Sizes and spacing** follow the mockup: the sidebar's padding is 24 by 16 px, the main column's 32 by 40 px (28 px under 1100 px, 16 px on a phone). Every colour is a token; the one shade the tokens lack, the text of an item that is not current, is a mix of `--text` and `--muted` kept in the shell's stylesheet. The rail of icons (ADR-0137), the count of open incidents, the scope switcher, the phone menu and the keyboard behaviour do not change.
 

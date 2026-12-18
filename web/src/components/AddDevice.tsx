@@ -113,7 +113,7 @@ export function ProbeSelect({
 export function AddDevicePage() {
   const scope = useScope();
   return (
-    <div className={cx(o.column, o.narrow)}>
+    <div className={o.column}>
       <Link className={o.back} href={scopedHref("/", scope)}>
         {t("devices.add.back")}
       </Link>

@@ -114,7 +114,7 @@ export function RelayList({ me }: { me: Me }) {
 
   const waiting = relays?.filter((relay) => relay.pending_names && administersCustomer(me, relay.customer_id)) ?? [];
   return (
-    <div className={cx(fleet.page, fleet.narrow)}>
+    <div className={fleet.page}>
       <PageHeader
         title={t("relays.title")}
         meta={relays || error ? <RefreshLine updatedAt={updatedAt} stale={stale} /> : undefined}

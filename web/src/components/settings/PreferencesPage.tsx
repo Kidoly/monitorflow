@@ -51,7 +51,7 @@ export function PreferencesPage() {
   const roles = names.charAt(0).toUpperCase() + names.slice(1);
 
   return (
-    <div className={cx(s.page, s.pageWide)}>
+    <div className={s.page}>
       <PageHeader
         title={t("settings.preferences.label")}
         meta={save === "saving" ? t("settings.preferences.saving") : undefined}

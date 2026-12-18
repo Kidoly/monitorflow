@@ -1,9 +1,5 @@
 /* Settings › Notifications (mockup: Notifications, FormEmail, FormChat, FormWebhookNotif). */
 
-.page {
-  max-width: 860px;
-}
-
 /* A channel: its dot, where it sends and how it went, then its buttons. */
 .channel {
   display: flex;
