@@ -106,7 +106,7 @@ A Windows sign-in runs only on the agent of a Windows server: the central server
 5. In **"Sign in with"**, keep **"A SQL Server login"**: leave **"User name"** empty for `monitorflow` or enter the login, and its password in **"Password"**. Or choose **"A Windows account"** and leave **"User name"** and **"Password"** empty to sign in as the agent's account.
 6. Leave **"Add the recommended alerts"** on, then click **"Add check"**.
 
-The password is kept sealed on the central server, encrypted like its other secrets. It is never shown again, never written to a log, and the API only says whether one is set. If you later change **"Address"** or **"Port"**, enter the password again.
+The password is kept sealed on the central server, encrypted like its other secrets. It is never shown again, never written to a log, and the API only says whether one is set. The form does not change a check once added: to point it at another address, remove it and add it again. Through the API, an update that changes `host` or `port` must carry the password again, so a kept password never goes to a new address.
 
 Under **"More options"**, **"Encryption"** is **"When the server offers it"** (the default: the session is encrypted with the certificate SQL Server has, even the one it makes itself at start, which is not verified), **"Required, certificate verified"** (the certificate must be signed by an authority the machine trusts, for the name in **"Address"**), **"Strict (TDS 8.0), certificate verified"**, or **"None"**. Strict encryption, from SQL Server 2022, starts TLS before anything else is said, as a website does, and the certificate is verified as with **"Required, certificate verified"**; choose it when SQL Server has **"Force Strict Encryption"** on, which refuses every other client. With **"None"**, the password crosses the network in clear: keep it for a check on the server itself, and only if SQL Server refuses encryption. When encryption is asked for and SQL Server does not offer it, the check fails rather than sending the password in clear.
 
@@ -119,7 +119,7 @@ The check runs every 60 seconds by default. To watch every SQL Server of a site 
 - **"This server's agent"** (the default): the agent on the SQL Server machine, Windows or Linux, connects to `127.0.0.1`. Only this one signs in with a Windows account. If its administrator set port targets (`sensors.port_targets` in `agent.toml`), the address and port must be among them.
 - **"The central server"**, or **"Relay"** followed by the name of a relay of the site: to check it from outside, the way applications reach it. Enter the server's address in **"Address"**, and let the Windows firewall accept the port from the central server or the relay. The central server never connects to link-local addresses (`169.254.x.x`, `fe80::`).
 
-A device, a machine without the agent, such as an Azure SQL Managed Instance, has the same check in its catalogue: it always runs from the central server or a relay, against the device's address.
+A device, a machine without the agent, such as an Azure SQL Managed Instance, offers the same check under **"Add a check"** on its page: it always runs from the central server or a relay, against the device's address.
 
 ### Through the API
 
@@ -150,16 +150,18 @@ A named instance, signing in as the agent's Windows account, with strict encrypt
 ### Service and port checks
 
 1. In **"Find a check"**, type `SQL Server` and pick **"SQL Server running"**. Keep `MSSQLSERVER` in **"Service"** or enter your named instance.
-2. Leave **"Raise critical when it fails"** ticked. Under **"Add to"**, choose **"This server only"** or **"Every server of"** the site, then click **"Add check"**.
+2. Leave **"Raise a critical alert when it fails"** on. Under **"Add to"**, choose **"This server only"** or **"Every server of"** the site, then click **"Add check"**.
 3. Do the same with **"SQL Server answers"**, with your port if it is not 1433.
 
 Add them to a whole site only if every server of the site runs SQL Server: on the others, the missing service raises an alert.
 
 ## Change the alert
 
-On the **Sensors** tab, the recommended alerts are ordinary alerts, one line each under **"When to alert"**. Open a line's menu and choose **"Edit"**: **"Alert"** sets critical or warning, **"For at least"** the minutes the problem must last (0 alerts at once; longer avoids an alert while Windows Update restarts the server), and **"Apply to"** this server or every server of the site. A server running nightly jobs may block for a few minutes on purpose: raise **"For at least"** of `processes_blocked` rather than removing it.
+The recommended alerts are ordinary alerts, one per metric. On the server's **Sensors** tab, the check is one row: when one of its alerts opens, the row shows that metric, and its menu's **"Edit"** opens that alert, as **"Open sensor"** does on the alert's page. **"Warning at"** and **"Critical at"** set the levels (empty for none), **"For at least"** the minutes the problem must last (0 alerts at once; longer avoids an alert while Windows Update restarts the server), and **"Apply to"** this server or every server of the site. **"Turn this alert off…"** stops that alert alone. A server running nightly jobs may block for a few minutes on purpose: raise **"For at least"** of `processes_blocked` rather than turning it off.
 
-The service and port checks work the same way: open the check's menu and choose **"Edit"**. On a site's **"Alerts and checks"** page, the same settings are under **"When to alert"**, with **"Raise"** for the severity.
+A check added to every server of a site lists all its alerts under **"When to alert"** on the site's **"Alerts and checks"** page, each with **"Edit"**. Through the API, `GET /api/v1/servers/{id}/thresholds` lists a server's alerts and `PUT /api/v1/thresholds/{id}` changes one.
+
+The service and port checks are changed from their own row: open its menu and choose **"Edit"**, where **"Alert"** sets critical or warning. On a site's **"Alerts and checks"** page, the same settings are under **"When to alert"**, with **"Raise"** for the severity.
 
 ## Where the alert goes
 

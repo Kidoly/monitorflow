@@ -85,7 +85,7 @@ The account must also be allowed in `pg_hba.conf` from where the check runs. On 
 4. Keep **"Address"** at `127.0.0.1` and **"Port"** at `5432` if PostgreSQL runs on this server. Keep `monitorflow` in **"User name"** and enter the account's password in **"Password"**.
 5. Leave **"Add the recommended alerts"** on, then click **"Add check"**.
 
-The password is kept sealed on the central server, encrypted like its other secrets. It is never shown again, never written to a log, and the API only says whether one is set. If you later change **"Address"** or **"Port"**, enter the password again.
+The password is kept sealed on the central server, encrypted like its other secrets. It is never shown again, never written to a log, and the API only says whether one is set. The form does not change a check once added: to point it at another address, remove it and add it again. Through the API, an update that changes `host` or `port` must carry the password again, so a kept password never goes to a new address.
 
 **"More options"** holds the rest:
 
@@ -100,9 +100,9 @@ The check runs every 60 seconds by default. To watch every database server of a 
 **"Checked from"** chooses who connects:
 
 - **"This server's agent"** (the default): the agent on the database server connects to `127.0.0.1`. If its administrator set port targets (`sensors.port_targets` in `agent.toml`), the address and port must be among them.
-- **"The central server"**, or **"Relay"** followed by the name of a relay of the site: to check it from outside, the way applications reach it. Enter the server's address in **"Address"**, make PostgreSQL listen on it (`listen_addresses` in `postgresql.conf`), and allow the central server's or relay's address in `pg_hba.conf`, like `host all monitorflow 10.0.0.5/32 scram-sha-256`. The central server never connects to link-local addresses (`169.254.x.x`, `fe80::`).
+- **"The central server"**, or **"Relay"** followed by the name of a relay of the site: to check it from outside, the way applications reach it. Enter the server's address in **"Address"**, make PostgreSQL listen on it (`listen_addresses` in `postgresql.conf`), and allow the central server's or relay's address in `pg_hba.conf`, like `host all monitorflow 192.0.2.5/32 scram-sha-256`. The central server never connects to link-local addresses (`169.254.x.x`, `fe80::`).
 
-A device, a machine without the agent, has the same check in its catalogue: it always runs from the central server or a relay, against the device's address.
+A device, a machine without the agent, offers the same check under **"Add a check"** on its page: it always runs from the central server or a relay, against the device's address.
 
 ### Through the API
 
@@ -120,16 +120,18 @@ The public API adds the same check: `POST /api/v1/servers/{id}/sensor_configs` w
 ### Service and port checks
 
 1. In **"Find a check"**, type `PostgreSQL` and pick **"PostgreSQL running"**. In **"Service"**, keep `postgresql` or enter your cluster unit.
-2. Leave **"Raise critical when it fails"** ticked. Under **"Add to"**, choose **"This server only"** or **"Every server of"** the site, then click **"Add check"**.
+2. Leave **"Raise a critical alert when it fails"** on. Under **"Add to"**, choose **"This server only"** or **"Every server of"** the site, then click **"Add check"**.
 3. Do the same with **"PostgreSQL answers"**. If PostgreSQL listens only on another address, enter it in **"Address"**.
 
 Add them to a whole site only if every server of the site runs PostgreSQL: on the others, the missing service raises an alert.
 
 ## Change the alert
 
-On the **Sensors** tab, the recommended alerts are ordinary alerts, one line each under **"When to alert"**. Open a line's menu and choose **"Edit"**: **"Alert"** sets critical or warning, **"For at least"** the minutes the problem must last (0 alerts at once), and **"Apply to"** this server or every server of the site. A busy server may need a higher connection threshold; a reporting database may hold long transactions on purpose.
+The recommended alerts are ordinary alerts, one per metric. On the server's **Sensors** tab, the check is one row: when one of its alerts opens, the row shows that metric, and its menu's **"Edit"** opens that alert, as **"Open sensor"** does on the alert's page. **"Warning at"** and **"Critical at"** set the levels (empty for none), **"For at least"** the minutes the problem must last (0 alerts at once), and **"Apply to"** this server or every server of the site. **"Turn this alert off…"** stops that alert alone. A busy server may need a higher connection threshold; a reporting database may hold long transactions on purpose.
 
-The service and port checks work the same way: open the check's menu and choose **"Edit"**. On a site's **"Alerts and checks"** page, the same settings are under **"When to alert"**, with **"Raise"** for the severity.
+A check added to every server of a site lists all its alerts under **"When to alert"** on the site's **"Alerts and checks"** page, each with **"Edit"**. Through the API, `GET /api/v1/servers/{id}/thresholds` lists a server's alerts and `PUT /api/v1/thresholds/{id}` changes one.
+
+The service and port checks are changed from their own row: open its menu and choose **"Edit"**, where **"Alert"** sets critical or warning. On a site's **"Alerts and checks"** page, the same settings are under **"When to alert"**, with **"Raise"** for the severity.
 
 ## Where the alert goes
 

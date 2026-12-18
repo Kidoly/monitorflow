@@ -64,10 +64,10 @@ Memory is checked on every server without setup: a warning under 10% available, 
 
 ## Give it an account
 
-The check needs only `INFO` and `PING`. On Redis 6 or later, create an ACL user that can run those two commands and nothing else:
+The check runs only `INFO`, after `AUTH`. On Redis 6 or later, create an ACL user that can run `INFO` and nothing else:
 
 ```
-ACL SETUSER monitorflow on >choose-a-long-password -@all +info +ping
+ACL SETUSER monitorflow on >choose-a-long-password -@all +info
 ```
 
 Save it with `ACL SAVE` if you use an ACL file, or `CONFIG REWRITE` otherwise, so it survives a restart.
@@ -82,7 +82,7 @@ On older Redis, or without ACL users, leave **"User name"** empty and enter the 
 4. Keep **"Address"** at `127.0.0.1` and **"Port"** at `6379` if Redis runs on this server. Enter `monitorflow` in **"User name"** and its password in **"Password"**, or only the password, or nothing.
 5. Leave **"Add the recommended alerts"** on, then click **"Add check"**.
 
-The password is kept sealed on the central server, encrypted like its other secrets. It is never shown again, never written to a log, and the API only says whether one is set. If you later change **"Address"** or **"Port"**, enter the password again.
+The password is kept sealed on the central server, encrypted like its other secrets. It is never shown again, never written to a log, and the API only says whether one is set. The form does not change a check once added: to point it at another address, remove it and add it again. Through the API, an update that changes `host` or `port` must carry the password again, so a kept password never goes to a new address.
 
 The check runs every 60 seconds by default. To watch every Redis server of a site at once, choose **"Every server of"** the site under **"Add to"**, or add it from **Settings › Sites**, **"Alerts and checks"**, if every server of the site runs Redis with the same account.
 
@@ -93,7 +93,7 @@ The check runs every 60 seconds by default. To watch every Redis server of a sit
 - **"This server's agent"** (the default): the agent on the server connects to `127.0.0.1`. If its administrator set port targets (`sensors.port_targets` in `agent.toml`), the address and port must be among them.
 - **"The central server"**, or **"Relay"** followed by the name of a relay of the site: to check it from outside, the way applications reach it. Enter the server's address in **"Address"**, make Redis listen on it (`bind` in `redis.conf`), and give it a password: with none, Redis's `protected-mode` refuses connections from other machines. Allow the central server's or relay's address in the firewall. The central server never connects to link-local addresses (`169.254.x.x`, `fe80::`).
 
-A device, a machine without the agent, has the same check in its catalogue: it always runs from the central server or a relay, against the device's address.
+A device, a machine without the agent, offers the same check under **"Add a check"** on its page: it always runs from the central server or a relay, against the device's address.
 
 ### Through the API
 
@@ -111,16 +111,18 @@ The public API adds the same check: `POST /api/v1/servers/{id}/sensor_configs` w
 ### Service and port checks
 
 1. In **"Find a check"**, type `Redis` and pick **"Redis running"**. In **"Service"**, keep `redis-server` or enter `redis`.
-2. Leave **"Raise critical when it fails"** ticked. Under **"Add to"**, choose **"This server only"** or **"Every server of"** the site, then click **"Add check"**.
+2. Leave **"Raise a critical alert when it fails"** on. Under **"Add to"**, choose **"This server only"** or **"Every server of"** the site, then click **"Add check"**.
 3. Do the same with **"Redis answers"**. If Redis listens only on another address (`bind` in `redis.conf`), enter it in **"Address"**.
 
 Add them to a whole site only if every server of the site runs Redis: on the others, the missing service raises an alert.
 
 ## Change the alert
 
-On the **Sensors** tab, the recommended alerts are ordinary alerts, one line each under **"When to alert"**. Open a line's menu and choose **"Edit"**: **"Alert"** sets critical or warning (a cache that only slows things down may deserve a warning), **"For at least"** the minutes the problem must last (0 alerts at once), and **"Apply to"** this server or every server of the site. A pure cache that evicts keys on purpose can do without the eviction alert: open its menu and turn it off.
+The recommended alerts are ordinary alerts, one per metric. On the server's **Sensors** tab, the check is one row: when one of its alerts opens, the row shows that metric, and its menu's **"Edit"** opens that alert, as **"Open sensor"** does on the alert's page. **"Warning at"** and **"Critical at"** set the levels (empty for none; a cache that only slows things down may deserve a warning alone), **"For at least"** the minutes the problem must last (0 alerts at once), and **"Apply to"** this server or every server of the site. A pure cache that evicts keys on purpose can do without the eviction alert: **"Turn this alert off…"** on it stops that alert alone.
 
-The service and port checks work the same way: open the check's menu and choose **"Edit"**. On a site's **"Alerts and checks"** page, the same settings are under **"When to alert"**, with **"Raise"** for the severity.
+A check added to every server of a site lists all its alerts under **"When to alert"** on the site's **"Alerts and checks"** page, each with **"Edit"**. Through the API, `GET /api/v1/servers/{id}/thresholds` lists a server's alerts and `PUT /api/v1/thresholds/{id}` changes one.
+
+The service and port checks are changed from their own row: open its menu and choose **"Edit"**, where **"Alert"** sets critical or warning. On a site's **"Alerts and checks"** page, the same settings are under **"When to alert"**, with **"Raise"** for the severity.
 
 ## Where the alert goes
 
@@ -146,7 +148,7 @@ When `redis_up` is 0, its `reason` label says why, and its `error` label gives R
 | `connect` | Nothing answers at that address and port: Redis stopped, listens elsewhere (`bind`, `port`), or a firewall refuses the connection |
 | `timeout` | No answer in time: a firewall that drops packets, or a Redis too busy to answer |
 | `login` | Wrong user name or password, or Redis asks for a password and none is set (`NOAUTH`) |
-| `permission` | The ACL user cannot run `INFO` or `PING` (`NOPERM`) |
+| `permission` | The ACL user cannot run `INFO` (`NOPERM`) |
 | `protocol` | Something else answered on that port, or Redis returned an error, like `protected-mode` refusing a connection from another machine |
 
 Click **"Acknowledge"** on the alert's page, then check:

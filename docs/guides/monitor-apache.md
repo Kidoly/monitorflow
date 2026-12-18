@@ -34,7 +34,7 @@ To catch errors early, add **"A log file gets a line"** on `/var/log/apache2/err
 2. On its **"Sensors"** tab, choose **"Add a check"**.
 3. In **"Find a check"**, type `apache` and pick **"Apache running"**.
 4. **"Service"** holds `apache2`. On RHEL, Rocky and other Red Hat family systems, replace it with `httpd`.
-5. Keep **"Raise critical when it fails"** ticked.
+5. Keep **"Raise a critical alert when it fails"** on.
 6. Under **"Add to"**, choose **"This server only"**, or **"Every server of"** its site when all run the same system.
 7. Click **"Add check"**.
 

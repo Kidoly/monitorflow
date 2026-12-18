@@ -45,29 +45,29 @@ Avec « Ajouter les alertes recommandées » activé, ces alertes l'accompagne
 
 Une alerte dont la métrique n'existe pas reste muette : sans `maxmemory`, AOF ni réplication, ces lignes ne se déclenchent jamais.
 
-### Vérifications de service et de port
+### Contrôles de service et de port
 
-Deux vérifications plus simples gardent leur place :
+Deux contrôles plus simples gardent leur place :
 
 | Entrée du catalogue | Ce qu'elle vérifie | Alerte par défaut |
 | --- | --- | --- |
-| « Redis running » | Le service systemd `redis-server` est actif. Métrique `service_redis_server_active` : 1 actif, 0 sinon | Critique s'il s'arrête, pendant 1 minute |
-| « Redis answers » | Le port 6379 accepte une connexion TCP sur 127.0.0.1. Métrique `port_6379_up` | Critique en cas d'échec, pendant 1 minute |
+| « Redis actif » | Le service systemd `redis-server` est actif. Métrique `service_redis_server_active` : 1 actif, 0 sinon | Critique s'il s'arrête, pendant 1 minute |
+| « Redis répond » | Le port 6379 accepte une connexion TCP sur 127.0.0.1. Métrique `port_6379_up` | Critique en cas d'échec, pendant 1 minute |
 
 L'unité s'appelle `redis-server` sous Debian et Ubuntu, `redis` sous RHEL et Rocky, où la métrique devient `service_redis_active`. Un service absent compte comme arrêté : un mauvais nom déclenche une alerte.
 
-Une vérification de port prouve que Redis accepte les connexions TCP, pas qu'il répond aux commandes : le contrôle Redis, lui, le vérifie. Pour le reste, voir [Comment tout surveiller avec votre propre script](surveiller-avec-votre-script.md).
+Un contrôle de port prouve que Redis accepte les connexions TCP, pas qu'il répond aux commandes : le contrôle Redis, lui, le vérifie. Pour le reste, voir [Comment tout surveiller avec votre propre script](surveiller-avec-votre-script.md).
 
 La mémoire est vérifiée sur chaque serveur sans configuration : avertissement sous 10 % disponible, critique sous 5 %, pendant 5 minutes. Sur un serveur Redis, c'est souvent le premier signe d'ennui.
 
-**Redis chiffré n'est pas encore vérifié.** Si Redis n'accepte que des connexions TLS, gardez pour l'instant les vérifications de service et de port.
+**Redis chiffré n'est pas encore vérifié.** Si Redis n'accepte que des connexions TLS, gardez pour l'instant les contrôles de service et de port.
 
 ## Lui donner un compte
 
-Le contrôle n'a besoin que de `INFO` et `PING`. Sous Redis 6 ou plus récent, créez un utilisateur ACL qui peut lancer ces deux commandes et rien d'autre :
+Le contrôle ne lance que `INFO`, après `AUTH`. Sous Redis 6 ou plus récent, créez un utilisateur ACL qui peut lancer `INFO` et rien d'autre :
 
 ```
-ACL SETUSER monitorflow on >choisissez-un-long-mot-de-passe -@all +info +ping
+ACL SETUSER monitorflow on >choisissez-un-long-mot-de-passe -@all +info
 ```
 
 Enregistrez-le avec `ACL SAVE` si vous utilisez un fichier ACL, sinon avec `CONFIG REWRITE`, pour qu'il survive à un redémarrage.
@@ -76,15 +76,15 @@ Sous un Redis plus ancien, ou sans utilisateurs ACL, laissez « Nom d’utilisa
 
 ## Mise en place
 
-1. Ouvrez « Fleet », cliquez sur le serveur et restez sur l'onglet « Sensors ».
-2. Cliquez sur « Add a check » et tapez `Redis` dans « Find a check ».
+1. Ouvrez « Parc », cliquez sur le serveur et restez sur l'onglet « Capteurs ».
+2. Cliquez sur « Ajouter un contrôle » et tapez `Redis` dans « Trouver un contrôle ».
 3. Choisissez « Redis », le « Contrôle d’application ».
 4. Gardez `127.0.0.1` dans « Adresse » et `6379` dans « Port » si Redis tourne sur ce serveur. Saisissez `monitorflow` dans « Nom d’utilisateur » et son mot de passe dans « Mot de passe », ou seulement le mot de passe, ou rien.
-5. Laissez « Ajouter les alertes recommandées » activé, puis cliquez sur « Add check ».
+5. Laissez « Ajouter les alertes recommandées » activé, puis cliquez sur « Ajouter le contrôle ».
 
-Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses autres secrets. Il n'est jamais réaffiché, jamais écrit dans un journal, et l'API indique seulement s'il est défini. Si vous changez plus tard « Adresse » ou « Port », saisissez de nouveau le mot de passe.
+Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses autres secrets. Il n'est jamais réaffiché, jamais écrit dans un journal, et l'API indique seulement s'il est défini. Le formulaire ne modifie pas un contrôle une fois ajouté : pour le diriger vers une autre adresse, supprimez-le et ajoutez-le de nouveau. Par l'API, une mise à jour qui change `host` ou `port` doit porter de nouveau le mot de passe : un mot de passe gardé ne part jamais vers une nouvelle adresse.
 
-Le contrôle tourne toutes les 60 secondes par défaut. Pour surveiller d'un coup tous les serveurs Redis d'un site, choisissez « Every server of » suivi du site sous « Add to », ou ajoutez-le depuis « Settings › Sites », « Alerts and checks », si tous les serveurs du site font tourner Redis avec le même compte.
+Le contrôle tourne toutes les 60 secondes par défaut. Pour surveiller d'un coup tous les serveurs Redis d'un site, choisissez « Chaque serveur de » suivi du site sous « Ajouter à », ou ajoutez-le depuis « Paramètres › Sites », « Alertes et contrôles », si tous les serveurs du site font tourner Redis avec le même compte.
 
 ### Où tourne le contrôle
 
@@ -93,7 +93,7 @@ Le contrôle tourne toutes les 60 secondes par défaut. Pour surveiller d'un cou
 - « L’agent de ce serveur » (par défaut) : l'agent du serveur se connecte à `127.0.0.1`. Si son administrateur a défini des cibles de ports (`sensors.port_targets` dans `agent.toml`), l'adresse et le port doivent en faire partie.
 - « Le serveur central », ou « Relais » suivi du nom d'un relais du site : pour le vérifier de l'extérieur, comme les applications l'atteignent. Saisissez l'adresse du serveur dans « Adresse », faites écouter Redis sur cette adresse (`bind` dans `redis.conf`), et donnez-lui un mot de passe : sans mot de passe, le `protected-mode` de Redis refuse les connexions des autres machines. Autorisez l'adresse du serveur central ou du relais dans le pare-feu. Le serveur central ne se connecte jamais aux adresses link-local (`169.254.x.x`, `fe80::`).
 
-Un équipement, une machine sans agent, a le même contrôle dans son catalogue : il tourne toujours depuis le serveur central ou un relais, vers l'adresse de l'équipement.
+Un équipement, une machine sans agent, propose le même contrôle sous « Ajouter un contrôle » sur sa page : il tourne toujours depuis le serveur central ou un relais, vers l'adresse de l'équipement.
 
 ### Par l'API
 
@@ -108,27 +108,29 @@ L'API publique ajoute le même contrôle : `POST /api/v1/servers/{id}/sensor_co
 }
 ```
 
-### Vérifications de service et de port
+### Contrôles de service et de port
 
-1. Dans « Find a check », tapez `Redis` et choisissez « Redis running ». Dans « Service », gardez `redis-server` ou saisissez `redis`.
-2. Laissez « Raise critical when it fails » coché. Sous « Add to », choisissez « This server only » ou « Every server of » suivi du site, puis cliquez sur « Add check ».
-3. Faites de même avec « Redis answers ». Si Redis n'écoute que sur une autre adresse (`bind` dans `redis.conf`), saisissez-la dans « Address ».
+1. Dans « Trouver un contrôle », tapez `Redis` et choisissez « Redis actif ». Dans « Service », gardez `redis-server` ou saisissez `redis`.
+2. Laissez « Lever une alerte critique en cas d’échec » activé. Sous « Ajouter à », choisissez « Ce serveur seulement » ou « Chaque serveur de » suivi du site, puis cliquez sur « Ajouter le contrôle ».
+3. Faites de même avec « Redis répond ». Si Redis n'écoute que sur une autre adresse (`bind` dans `redis.conf`), saisissez-la dans « Adresse ».
 
 Ne les ajoutez à tout un site que si tous ses serveurs font tourner Redis : sur les autres, le service absent déclenche une alerte.
 
 ## Modifier l'alerte
 
-Dans l'onglet « Sensors », les alertes recommandées sont des alertes ordinaires, une ligne chacune sous « When to alert ». Ouvrez le menu d'une ligne et choisissez « Edit » : « Alert » règle critique ou avertissement (un cache qui ne fait que ralentir peut mériter un avertissement), « For at least » le nombre de minutes que le problème doit durer (0 : tout de suite), « Apply to » ce serveur ou tous ceux du site. Un pur cache qui évince des clés exprès peut se passer de l'alerte d'éviction : ouvrez son menu et désactivez-la.
+Les alertes recommandées sont des alertes ordinaires, une par métrique. Dans l'onglet « Capteurs » du serveur, le contrôle tient sur une ligne : quand l'une de ses alertes s'ouvre, la ligne affiche cette métrique, et « Modifier » dans son menu ouvre cette alerte, comme le fait « Ouvrir le capteur » sur la page de l'alerte. « Avertissement à » et « Critique à » règlent les seuils (vides pour aucun ; un cache qui ne fait que ralentir peut ne mériter qu'un avertissement), « Pendant au moins » le nombre de minutes que le problème doit durer (0 : tout de suite), et « Appliquer à » ce serveur ou tous ceux du site. Un pur cache qui évince des clés exprès peut se passer de l'alerte d'éviction : « Désactiver cette alerte… » arrête celle-ci seule.
 
-Les vérifications de service et de port se règlent de la même façon : ouvrez le menu de la vérification et choisissez « Edit ». Sur la page « Alerts and checks » d'un site, les mêmes réglages sont sous « When to alert », avec « Raise » pour la gravité.
+Un contrôle ajouté à chaque serveur d'un site liste toutes ses alertes sous « Quand alerter » sur la page « Alertes et contrôles » du site, chacune avec « Modifier ». Par l'API, `GET /api/v1/servers/{id}/thresholds` liste les alertes d'un serveur et `PUT /api/v1/thresholds/{id}` en modifie une.
+
+Les contrôles de service et de port se règlent depuis leur propre ligne : ouvrez son menu et choisissez « Modifier », où « Alerte » règle critique ou avertissement. Sur la page « Alertes et contrôles » d'un site, les mêmes réglages sont sous « Quand alerter », avec « Lever » pour la gravité.
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Monitoring › Incidents ». Pour être prévenu, ajoutez un canal dans « Settings › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une alerte critique que personne n'acquitte en 15 minutes part aussi aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « On call ».
+Les alertes s'affichent aussitôt dans « Supervision › Incidents ». Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une alerte critique que personne n'acquitte en 15 minutes part aussi aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 
-Le message indique la vérification, sa valeur, et le serveur avec son site :
+Le message indique le contrôle, sa valeur, et le serveur avec son site :
 
 ```
 Critical: redis_up is 0 on cache-1 (paris)
@@ -146,12 +148,12 @@ Quand `redis_up` vaut 0, son étiquette `reason` dit pourquoi, et son étiquette
 | `connect` | Rien ne répond à cette adresse et ce port : Redis est arrêté, écoute ailleurs (`bind`, `port`), ou un pare-feu refuse la connexion |
 | `timeout` | Pas de réponse à temps : un pare-feu qui jette les paquets, ou un Redis trop occupé pour répondre |
 | `login` | Mauvais nom d'utilisateur ou mot de passe, ou Redis demande un mot de passe et aucun n'est saisi (`NOAUTH`) |
-| `permission` | L'utilisateur ACL ne peut pas lancer `INFO` ou `PING` (`NOPERM`) |
+| `permission` | L'utilisateur ACL ne peut pas lancer `INFO` (`NOPERM`) |
 | `protocol` | Autre chose a répondu sur ce port, ou Redis a renvoyé une erreur, comme le `protected-mode` qui refuse une connexion d'une autre machine |
 
-Cliquez sur « Acknowledge » sur la page de l'alerte, puis vérifiez :
+Cliquez sur « Prendre en charge » sur la page de l'alerte, puis vérifiez :
 
-1. **La cause de l'arrêt :** `systemctl status redis-server` et `journalctl -u redis-server -n 50`. L'onglet « Logs » du serveur affiche aussi les avertissements et erreurs du journal.
+1. **La cause de l'arrêt :** `systemctl status redis-server` et `journalctl -u redis-server -n 50`. L'onglet « Journaux » du serveur affiche aussi les avertissements et erreurs du journal.
 2. **La mémoire :** `journalctl -k | grep -i oom` montre si le noyau l'a tué. Vérifiez `maxmemory` et `maxmemory-policy` dans `redis.conf`.
 3. **L'espace disque :** `df -h`. Un instantané raté sur un disque plein peut amener Redis à refuser les écritures ; `redis-cli INFO persistence` montre la dernière erreur.
 4. **Le service tourne mais le port échoue :** vérifiez `bind` et `port` dans `redis.conf`, et le pare-feu local.
@@ -164,4 +166,4 @@ MonitorFlow est libre et gratuit. Installez le serveur central sur une machine L
 curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh
 ```
 
-Ouvrez ensuite « Settings › Add servers » dans l'interface web et collez la commande affichée sur chaque serveur. Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).
+Ouvrez ensuite « Paramètres › Ajouter des serveurs » dans l'interface web et collez la commande affichée sur chaque serveur. Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).

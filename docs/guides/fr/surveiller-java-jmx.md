@@ -12,7 +12,7 @@ Une application Java peut tourner et ne servir à rien en même temps : son pro
 
 ## Pourquoi c'est important
 
-Une JVM s'arrête rarement proprement. Sa heap se remplit, le ramasse-miettes passe de plus en plus souvent, les requêtes ralentissent, et seulement à la fin arrive une `OutOfMemoryError`. Une application web dont tous les threads Tomcat sont occupés met les requêtes en file et paraît en panne à ses utilisateurs alors que toutes les vérifications de service restent vertes. Un broker Kafka peut tourner des jours avec des partitions sous-répliquées, jusqu'à ce qu'un second broker tombe et que des données soient perdues.
+Une JVM s'arrête rarement proprement. Sa heap se remplit, le ramasse-miettes passe de plus en plus souvent, les requêtes ralentissent, et seulement à la fin arrive une `OutOfMemoryError`. Une application web dont tous les threads Tomcat sont occupés met les requêtes en file et paraît en panne à ses utilisateurs alors que tous les contrôles de service restent verts. Un broker Kafka peut tourner des jours avec des partitions sous-répliquées, jusqu'à ce qu'un second broker tombe et que des données soient perdues.
 
 Ce sont des chiffres que la JVM tient à jour : la heap utilisée par rapport à son maximum, le temps passé par chaque collecteur, les threads vivants et interbloqués, les threads occupés de Tomcat par rapport à `maxThreads`, les partitions sous-répliquées et hors ligne de Kafka.
 
@@ -54,9 +54,9 @@ Une alerte dont la métrique n'existe pas reste muette : sur une JVM sans Tomca
 
 La heap est mesurée comme la JVM la voit : elle monte et descend à chaque collecte. Les 10 minutes évitent qu'une JVM chargée mais saine déclenche une alerte. Une heap qui reste au-dessus de 90 % aussi longtemps collecte sans presque rien libérer.
 
-### Vérifications de service et de port
+### Contrôles de service et de port
 
-Le contrôle Java dit qu'une JVM va mal ; une vérification de service dit que son processus a disparu. Ajoutez « A service is running » avec l'unité systemd (`tomcat10`, `kafka`, celle de votre application) ou le service Windows, et une vérification du port de l'application, comme pour tout service. Voir [Comment tout surveiller avec votre propre script](surveiller-avec-votre-script.md) pour le reste.
+Le contrôle Java dit qu'une JVM va mal ; un contrôle de service dit que son processus a disparu. Ajoutez « Un service tourne » avec l'unité systemd (`tomcat10`, `kafka`, celle de votre application) ou le service Windows, et un contrôle du port de l'application, comme pour tout service. Voir [Comment tout surveiller avec votre propre script](surveiller-avec-votre-script.md) pour le reste.
 
 ## Ajouter Jolokia à la JVM
 
@@ -97,20 +97,20 @@ Les options `user` et `password` font demander à Jolokia une authentification H
 
 ## Mise en place
 
-1. Ouvrez « Fleet », cliquez sur le serveur et restez sur l'onglet « Sensors ».
-2. Cliquez sur « Add a check » et tapez `Java` dans « Find a check » (ou `JMX`, `Tomcat`, `Kafka`).
+1. Ouvrez « Parc », cliquez sur le serveur et restez sur l'onglet « Capteurs ».
+2. Cliquez sur « Ajouter un contrôle » et tapez `Java` dans « Trouver un contrôle » (ou `JMX`, `Tomcat`, `Kafka`).
 3. Choisissez « Java (JMX) », le « Contrôle d’application ».
 4. Gardez `127.0.0.1` dans « Adresse » et `8778` dans « Port » si Jolokia tourne sur ce serveur avec ses réglages par défaut. Saisissez `monitorflow` dans « Nom d’utilisateur » et son mot de passe dans « Mot de passe », ou laissez les deux vides si Jolokia n'en demande pas.
-5. « Lire aussi » garde « Tomcat et Kafka, s’ils tournent » ; choisissez « La JVM seule » pour les ignorer. Sous « More options », « Chemin » est celui de Jolokia (`/jolokia/`) et « Chiffrement » vaut « Aucun (HTTP) », ou « Obligatoire, certificat vérifié » pour Jolokia en HTTPS.
-6. Laissez « Ajouter les alertes recommandées » activé, puis cliquez sur « Add check ».
+5. « Lire aussi » garde « Tomcat et Kafka, s’ils tournent » ; choisissez « La JVM seule » pour les ignorer. Sous « Plus d’options », « Chemin » est celui de Jolokia (`/jolokia/`) et « Chiffrement » vaut « Aucun (HTTP) », ou « Obligatoire, certificat vérifié » pour Jolokia en HTTPS.
+6. Laissez « Ajouter les alertes recommandées » activé, puis cliquez sur « Ajouter le contrôle ».
 
-Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses autres secrets. Il n'est jamais réaffiché, jamais écrit dans un journal, et l'API indique seulement s'il est défini. Si vous changez plus tard « Adresse » ou « Port », saisissez de nouveau le mot de passe.
+Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses autres secrets. Il n'est jamais réaffiché, jamais écrit dans un journal, et l'API indique seulement s'il est défini. Le formulaire ne modifie pas un contrôle une fois ajouté : pour le diriger vers une autre adresse, supprimez-le et ajoutez-le de nouveau. Par l'API, une mise à jour qui change `host` ou `port` doit porter de nouveau le mot de passe : un mot de passe gardé ne part jamais vers une nouvelle adresse.
 
 **Le mot de passe ne part qu'en HTTPS, ou vers le serveur lui-même.** L'authentification Basic de Jolokia l'envoie avec chaque requête ; en HTTP simple depuis une autre machine, n'importe qui sur le réseau entre les deux pourrait le lire. Un contrôle avec un mot de passe et « Aucun (HTTP) » doit donc se connecter à `127.0.0.1` (ou `::1`, `localhost`) : depuis le serveur central ou un relais, donnez un certificat à Jolokia (ses options `protocol=https` et de keystore) et choisissez « Obligatoire, certificat vérifié ».
 
-**Un certificat auto-signé.** Le certificat HTTPS de Jolokia est souvent fait par lui-même ou par son keystore, sans autorité pour le signer. Depuis le serveur central ou un relais, un tel certificat est reconnu par son empreinte, comme celui d'un vCenter : avec « Obligatoire, certificat vérifié », « Tester le certificat » se connecte depuis le serveur central ou le relais qui fait le contrôle et affiche l'empreinte SHA-256 du certificat. Comparez-la avec celle qu'affiche le serveur Java (`keytool -list -v -keystore <keystore>`, ou `openssl s_client -connect <adresse>:8778 </dev/null | openssl x509 -noout -fingerprint -sha256`), puis activez « J’ai comparé : faire confiance à ce certificat ». L'empreinte va dans « Empreinte du certificat », sous « More options ». Le test ne lit Jolokia, avec le mot de passe, qu'une fois le certificat reconnu ; avant, il fait une poignée de main TLS et n'envoie rien. Un contrôle que fait l'agent prend l'empreinte de la même façon, saisie dans « Empreinte du certificat » : l'erreur du contrôle l'affiche.
+**Un certificat auto-signé.** Le certificat HTTPS de Jolokia est souvent fait par lui-même ou par son keystore, sans autorité pour le signer. Depuis le serveur central ou un relais, un tel certificat est reconnu par son empreinte, comme celui d'un vCenter : avec « Obligatoire, certificat vérifié », « Tester le certificat » se connecte depuis le serveur central ou le relais qui fait le contrôle et affiche l'empreinte SHA-256 du certificat. Comparez-la avec celle qu'affiche le serveur Java (`keytool -list -v -keystore <keystore>`, ou `openssl s_client -connect <adresse>:8778 </dev/null | openssl x509 -noout -fingerprint -sha256`), puis activez « J’ai comparé : faire confiance à ce certificat ». L'empreinte va dans « Empreinte du certificat », sous « Plus d’options ». Le test ne lit Jolokia, avec le mot de passe, qu'une fois le certificat reconnu ; avant, il fait une poignée de main TLS et n'envoie rien. Un contrôle que fait l'agent prend l'empreinte de la même façon, saisie dans « Empreinte du certificat » : l'erreur du contrôle l'affiche.
 
-Quand le certificat change (un nouveau keystore), le contrôle échoue avec « the certificate changed: its fingerprint is now ... » et ne lui envoie jamais le mot de passe. Dans l'onglet « Sensors », le bouton « Certificat » du contrôle le teste de nouveau ; comparez la nouvelle empreinte, faites-lui confiance, puis « Faire confiance à ce certificat » l'enregistre. Le mot de passe est gardé.
+Quand le certificat change (un nouveau keystore), le contrôle échoue avec « the certificate changed: its fingerprint is now ... » et ne lui envoie jamais le mot de passe. Comparez la nouvelle empreinte avec celle qu'affiche le serveur Java, puis donnez la nouvelle au contrôle : par l'API, une mise à jour avec la nouvelle empreinte dans `fingerprint` garde le mot de passe ; dans l'interface web, supprimez le contrôle et ajoutez-le de nouveau, en faisant confiance au nouveau certificat.
 
 Un contrôle lit une JVM. Un serveur qui en fait tourner deux (Tomcat et Kafka, par exemple) a besoin de deux agents Jolokia sur deux ports, et de deux contrôles avec deux noms.
 
@@ -121,7 +121,7 @@ Un contrôle lit une JVM. Un serveur qui en fait tourner deux (Tomcat et Kafka, 
 - « L’agent de ce serveur » (par défaut) : l'agent du serveur se connecte à `127.0.0.1`. Si son administrateur a défini des cibles de ports (`sensors.port_targets` dans `agent.toml`), l'adresse et le port doivent en faire partie.
 - « Le serveur central », ou « Relais » suivi du nom d'un relais du site : pour lire une JVM sur une machine sans agent. Faites écouter Jolokia sur l'adresse du serveur (`host=` dans les options de l'agent) en HTTPS, saisissez cette adresse dans « Adresse », et autorisez l'adresse du serveur central ou du relais dans le pare-feu. Le serveur central ne se connecte jamais aux adresses link-local (`169.254.x.x`, `fe80::`).
 
-Un équipement, une machine sans agent, a le même contrôle dans son catalogue : il tourne toujours depuis le serveur central ou un relais, vers l'adresse de l'équipement.
+Un équipement, une machine sans agent, propose le même contrôle sous « Ajouter un contrôle » sur sa page : il tourne toujours depuis le serveur central ou un relais, vers l'adresse de l'équipement.
 
 ### Par l'API
 
@@ -141,15 +141,17 @@ L'API publique ajoute le même contrôle : `POST /api/v1/servers/{id}/sensor_co
 
 ## Modifier l'alerte
 
-Dans l'onglet « Sensors », les alertes recommandées sont des alertes ordinaires, une ligne chacune sous « When to alert ». Ouvrez le menu d'une ligne et choisissez « Edit » : « Alert » règle critique ou avertissement, « For at least » le nombre de minutes que le problème doit durer (0 : tout de suite), « Apply to » ce serveur ou tous ceux du site. Un traitement par lots qui remplit sa heap exprès peut mériter un seuil plus haut, ou aucun : ouvrez son menu et modifiez-le, ou désactivez-le.
+Les alertes recommandées sont des alertes ordinaires, une par métrique. Dans l'onglet « Capteurs » du serveur, le contrôle tient sur une ligne : quand l'une de ses alertes s'ouvre, la ligne affiche cette métrique, et « Modifier » dans son menu ouvre cette alerte, comme le fait « Ouvrir le capteur » sur la page de l'alerte. « Avertissement à » et « Critique à » règlent les seuils (vides pour aucun), « Pendant au moins » le nombre de minutes que le problème doit durer (0 : tout de suite), et « Appliquer à » ce serveur ou tous ceux du site. « Désactiver cette alerte… » arrête cette alerte seule. Un traitement par lots qui remplit sa heap exprès peut mériter un seuil plus haut, ou aucun.
+
+Un contrôle ajouté à chaque serveur d'un site liste toutes ses alertes sous « Quand alerter » sur la page « Alertes et contrôles » du site, chacune avec « Modifier ». Par l'API, `GET /api/v1/servers/{id}/thresholds` liste les alertes d'un serveur et `PUT /api/v1/thresholds/{id}` en modifie une.
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Monitoring › Incidents ». Pour être prévenu, ajoutez un canal dans « Settings › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une alerte critique que personne n'acquitte en 15 minutes part aussi aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « On call ».
+Les alertes s'affichent aussitôt dans « Supervision › Incidents ». Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une alerte critique que personne n'acquitte en 15 minutes part aussi aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 
-Le message indique la vérification, sa valeur, et le serveur avec son site :
+Le message indique le contrôle, sa valeur, et le serveur avec son site :
 
 ```
 Critical: jmx_up is 0 on app-1 (paris)
@@ -172,11 +174,11 @@ Quand `jmx_up` vaut 0, son étiquette `reason` dit pourquoi, et son étiquette `
 | `permission` | La politique de Jolokia refuse de lire `java.lang:type=Memory` : autorisez `read` |
 | `protocol` | Autre chose a répondu sur ce port, ou rien à ce chemin (HTTP 404) : vérifiez « Chemin » |
 
-Cliquez sur « Acknowledge » sur la page de l'alerte, puis vérifiez :
+Cliquez sur « Prendre en charge » sur la page de l'alerte, puis vérifiez :
 
 1. **La mémoire :** une heap à son maximum avec un `gc_time_ratio` élevé a besoin d'un `-Xmx` plus grand, ou fuit. `jcmd <pid> GC.heap_info` montre la heap ; un vidage (`jcmd <pid> GC.heap_dump /tmp/heap.hprof`) montre ce qui la remplit.
 2. **Les interblocages et threads occupés :** `jcmd <pid> Thread.print` (ou `jstack <pid>`) affiche chaque thread et nomme les threads interbloqués à la fin.
-3. **La cause de l'arrêt :** `systemctl status` et `journalctl -u <unité> -n 50`, ou le journal de l'application pour une `OutOfMemoryError`. L'onglet « Logs » du serveur affiche aussi les avertissements et erreurs du journal.
+3. **La cause de l'arrêt :** `systemctl status` et `journalctl -u <unité> -n 50`, ou le journal de l'application pour une `OutOfMemoryError`. L'onglet « Journaux » du serveur affiche aussi les avertissements et erreurs du journal.
 4. **Kafka :** `kafka-topics.sh --describe --under-replicated-partitions` (ou `--under-min-isr-partitions`) liste les partitions, et les brokers qu'elles attendent.
 
 ## Pas encore de MonitorFlow ?
@@ -187,4 +189,4 @@ MonitorFlow est libre et gratuit. Installez le serveur central sur une machine L
 curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh
 ```
 
-Ouvrez ensuite « Settings › Add servers » dans l'interface web et collez la commande affichée sur chaque serveur. Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).
+Ouvrez ensuite « Paramètres › Ajouter des serveurs » dans l'interface web et collez la commande affichée sur chaque serveur. Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).

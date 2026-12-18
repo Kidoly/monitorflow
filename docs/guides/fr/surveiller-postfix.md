@@ -18,23 +18,23 @@ Postfix s'arrête après une mise à jour ou une erreur de configuration. Plus s
 
 | Entrée du catalogue | Ce qu'elle fait | Alerte à l'ajout |
 | --- | --- | --- |
-| « Postfix running » | L'unité systemd `postfix` est active. Métrique `service_postfix_active` | Critique quand elle s'arrête, pendant 1 minute |
-| « Mail server answers (SMTP) » | Le port 25 accepte les connexions TCP. Métrique `port_25_up` | Critique quand il échoue, pendant 1 minute |
-| « Your own script » | Exécute un script que vous installez et lit son code de sortie : 0 OK, 1 avertissement, 2 critique, 3 inconnu. Métrique `script_<nom>_status` | Avertissement quand il signale un problème, pendant 1 minute |
+| « Postfix actif » | L'unité systemd `postfix` est active. Métrique `service_postfix_active` | Critique quand elle s'arrête, pendant 1 minute |
+| « Le serveur de messagerie répond (SMTP) » | Le port 25 accepte les connexions TCP. Métrique `port_25_up` | Critique quand il échoue, pendant 1 minute |
+| « Votre propre script » | Exécute un script que vous installez et lit son code de sortie : 0 OK, 1 avertissement, 2 critique, 3 inconnu. Métrique `script_<nom>_status` | Avertissement quand il signale un problème, pendant 1 minute |
 
-Une unité absente compte comme arrêtée. La vérification de port se connecte depuis l'agent à `127.0.0.1` par défaut, ce qui convient à un Postfix qui écoute sur toutes les adresses ou seulement en local. Pour vérifier un autre serveur de messagerie, saisissez son nom dans « Address ».
+Une unité absente compte comme arrêtée. Le contrôle de port se connecte depuis l'agent à `127.0.0.1` par défaut, ce qui convient à un Postfix qui écoute sur toutes les adresses ou seulement en local. Pour vérifier un autre serveur de messagerie, saisissez son nom dans « Adresse ».
 
 ## Mise en place
 
-1. Ouvrez « Fleet » et cliquez sur le serveur.
-2. Dans son onglet « Sensors », choisissez « Add a check ».
-3. Dans « Find a check », tapez `postfix` et prenez « Postfix running ».
-4. Laissez « Raise critical when it fails » coché, choisissez « This server only » ou « Every server of » suivi de son site sous « Add to », puis « Add check ».
-5. Faites de même avec « Mail server answers (SMTP) ».
+1. Ouvrez « Parc » et cliquez sur le serveur.
+2. Dans son onglet « Capteurs », choisissez « Ajouter un contrôle ».
+3. Dans « Trouver un contrôle », tapez `postfix` et prenez « Postfix actif ».
+4. Laissez « Lever une alerte critique en cas d’échec » activé, choisissez « Ce serveur seulement » ou « Chaque serveur de » suivi de son site sous « Ajouter à », puis « Ajouter le contrôle ».
+5. Faites de même avec « Le serveur de messagerie répond (SMTP) ».
 
-Pour tout un site, passez par « Settings › Sites », « Alerts and checks » sous le site, puis « Add a check ».
+Pour tout un site, passez par « Paramètres › Sites », « Alertes et contrôles » sous le site, puis « Ajouter un contrôle ».
 
-**La file d'attente.** Ce script compte les messages en attente, avertit au-delà de 50 et signale un état critique au-delà de 500. Sa ligne `queue=` est conservée comme métrique de la vérification. Il utilise `postqueue -j`, à partir de Postfix 3.1, que tout utilisateur peut lancer sauf si `authorized_mailq_users` en décide autrement :
+**La file d'attente.** Ce script compte les messages en attente, avertit au-delà de 50 et signale un état critique au-delà de 500. Sa ligne `queue=` est conservée comme métrique du contrôle. Il utilise `postqueue -j`, à partir de Postfix 3.1, que tout utilisateur peut lancer sauf si `authorized_mailq_users` en décide autrement :
 
 ```sh
 #!/bin/sh
@@ -55,17 +55,17 @@ sudo install -o root -g root -m 0755 check_mailq /etc/monitorflow/scripts.d/
 sudo -u monitorflow /etc/monitorflow/scripts.d/check_mailq; echo $?
 ```
 
-Ajoutez ensuite « Your own script » avec `check_mailq` dans « Script », toutes les 5 minutes. Voir [Comment surveiller avec votre propre script](surveiller-avec-votre-script.md) pour les règles qu'un script suit.
+Ajoutez ensuite « Votre propre script » avec `check_mailq` dans « Script », toutes les 5 minutes. Voir [Comment surveiller avec votre propre script](surveiller-avec-votre-script.md) pour les règles qu'un script suit.
 
 ## Modifier l'alerte
 
-Dans l'onglet « Sensors », menu de la ligne, « Edit » : « Alert » choisit critique ou avertissement, « For at least » la durée en minutes, « Apply to » ce serveur ou tout le site. Sur la page « Alerts and checks » d'un site, c'est sous « When to alert », où la gravité s'appelle « Raise ».
+Dans l'onglet « Capteurs », menu de la ligne, « Modifier » : « Alerte » choisit critique ou avertissement, « Pendant au moins » la durée en minutes, « Appliquer à » ce serveur ou tout le site. Sur la page « Alertes et contrôles » d'un site, c'est sous « Quand alerter », où la gravité s'appelle « Lever ».
 
-Pour changer les limites de la file, modifiez les deux nombres du script. Un envoi groupé peut remplir la file une minute ; réglez « For at least » sur 15 minutes pour n'être prévenu que si elle ne se vide pas.
+Pour changer les limites de la file, modifiez les deux nombres du script. Les codes de sortie 1 et 2 ouvrent la même alerte, un avertissement sauf si « Alerte » indique critique. Un envoi groupé peut remplir la file une minute ; réglez « Pendant au moins » sur 15 minutes pour n'être prévenu que si elle ne se vide pas.
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Monitoring › Incidents », sur la vue d'ensemble et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Settings › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches, ou aux personnes désignées sur la page « On call ».
+Les alertes s'affichent aussitôt dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches, ou aux personnes désignées sur la page « Astreinte ».
 
 Un canal e-mail qui passe par le Postfix surveillé ne peut pas vous signaler son arrêt : ajoutez aussi un canal de messagerie instantanée ou un webhook.
 
@@ -79,7 +79,7 @@ Critical: port_25_up is 0 on mail-1 (paris)
 Warning: script_check_mailq_status is 1 on mail-1 (paris)
 ```
 
-Par e-mail, l'objet reprend cette ligne après `[MonitorFlow]`, avec un lien vers l'alerte. « Acknowledge » signale aux autres que vous vous en occupez. Vérifiez ensuite :
+Par e-mail, l'objet reprend cette ligne après `[MonitorFlow]`, avec un lien vers l'alerte. « Prendre en charge » signale aux autres que vous vous en occupez. Vérifiez ensuite :
 
 1. **Le service :** `systemctl status postfix` et `journalctl -u postfix -n 50`. `postfix check` signale les erreurs de configuration.
 2. **La file :** `mailq` liste les messages en attente avec la raison de chacun, comme une authentification refusée ou un hôte introuvable.
@@ -93,4 +93,4 @@ MonitorFlow est libre et gratuit. Installez le serveur central sur une machine L
 curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh
 ```
 
-Collez ensuite sur chaque serveur la commande de « Settings › Add servers ». Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).
+Collez ensuite sur chaque serveur la commande de « Paramètres › Ajouter des serveurs ». Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).
