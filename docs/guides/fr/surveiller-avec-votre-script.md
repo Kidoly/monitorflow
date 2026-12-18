@@ -16,7 +16,7 @@ Les vérifications intégrées voient qu'un service tourne et qu'un port répond
 
 ## Ce que MonitorFlow vérifie
 
-La vérification « A script reports OK », appelée « Your own script » dans le catalogue, exécute un script à chaque passage et lit :
+La vérification « Un script signale OK », appelée « Votre propre script » dans le catalogue, exécute un script à chaque passage et lit :
 
 - **Son code de sortie**, comme état (`script_…_status`) : `0` OK, `1` avertissement, `2` critique, `3` inconnu. Un script qui dépasse son délai, est tué, sort avec un autre code ou écrit plus de 64 Kio compte comme `3`.
 - **Les lignes de la forme `nom=valeur`** sur sa sortie standard, chacune enregistrée comme métrique du serveur, par exemple `age_seconds=5400`. Les noms utilisent des minuscules, des chiffres et `_`, commencent par une lettre, et 32 au plus sont gardés. Les autres lignes, comme un résumé en première ligne, sont ignorées.
@@ -59,22 +59,22 @@ Sous Windows, copiez un `.ps1` dans `C:\ProgramData\MonitorFlow\scripts.d` depui
 
 Ensuite, dans l'interface web :
 
-1. Ouvrez « Fleet », cliquez sur le serveur et restez sur son onglet « Sensors ».
-2. Choisissez « Add a check », tapez `script` dans « Find a check » et prenez « Your own script ».
-3. Dans « Script », saisissez seulement le nom du fichier : `check_backup.sh`. Pour une sauvegarde quotidienne, « How often » une fois par heure suffit.
-4. Laissez « Raise warning when it fails » coché, choisissez « This server only » ou « Every server of » suivi du site, puis « Add check ».
+1. Ouvrez « Parc », cliquez sur le serveur et restez sur son onglet « Capteurs ».
+2. Choisissez « Ajouter un contrôle », tapez `script` dans « Trouver un contrôle » et prenez « Votre propre script ».
+3. Dans « Script », saisissez seulement le nom du fichier : `check_backup.sh`. Pour une sauvegarde quotidienne, « Fréquence » une fois par heure suffit.
+4. Laissez « Lever un avertissement en cas d’échec » activé, choisissez « Ce serveur seulement » ou « Chaque serveur de » suivi du site, puis « Ajouter le contrôle ».
 
-Un plugin empaqueté fonctionne aussi. « Pending updates (check_apt) » demande d'abord de lier `check_apt` dans le dossier : `ln -s /usr/lib/nagios/plugins/check_apt /etc/monitorflow/scripts.d/`. Liez les plugins un par un, jamais tout le dossier.
+Un plugin empaqueté fonctionne aussi. « Mises à jour en attente (check_apt) » demande d'abord de lier `check_apt` dans le dossier : `ln -s /usr/lib/nagios/plugins/check_apt /etc/monitorflow/scripts.d/`. Liez les plugins un par un, jamais tout le dossier.
 
-Si la ligne reste sur « Waiting for first value », l'agent a refusé le script : absent, modifiable par d'autres, ou sans ligne `#!`. `sensors probe` donne la raison. Une fois corrigé, l'agent réessaie dans les 5 minutes.
+Si la ligne reste sur « En attente d’une première valeur », l'agent a refusé le script : absent, modifiable par d'autres, ou sans ligne `#!`. `sensors probe` donne la raison. Une fois corrigé, l'agent réessaie dans les 5 minutes.
 
 ## Modifier l'alerte
 
-Par défaut, tout état autre que OK pendant une minute lève un **avertissement**. Dans l'onglet « Sensors », ouvrez le menu de la ligne de la vérification et choisissez « Edit » : « Alert » la passe en critique, « For at least » fixe combien de temps l'état doit durer, « Timeout » laisse plus de temps à un script lent, et « Apply to » choisit ce serveur ou tout le site.
+Par défaut, tout état autre que OK pendant une minute lève un **avertissement**. Dans l'onglet « Capteurs », ouvrez le menu de la ligne de la vérification et choisissez « Modifier » : « Alerte » la passe en critique, « Pendant au moins » fixe combien de temps l'état doit durer, « Délai » laisse plus de temps à un script lent, et « Appliquer à » choisit ce serveur ou tout le site.
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Monitoring › Incidents », sur la vue d'ensemble et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Settings › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches, ou aux personnes désignées sur la page « On call ».
+Les alertes s'affichent aussitôt dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches, ou aux personnes désignées sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 
@@ -84,7 +84,7 @@ Le message donne le code d'état et le serveur :
 Warning: script_check_backup_status is 2 on files-1 (paris)
 ```
 
-Cliquez sur « Acknowledge » sur la page de l'alerte, puis lancez le script avec `monitorflow-agent sensors probe`, comme plus haut, pour voir sa sortie. Un état `3` signifie souvent que le script lui-même a échoué : une commande absente du `PATH` minimal, un fichier illisible pour l'utilisateur de l'agent, ou un délai dépassé.
+Cliquez sur « Prendre en charge » sur la page de l'alerte, puis lancez le script avec `monitorflow-agent sensors probe`, comme plus haut, pour voir sa sortie. Un état `3` signifie souvent que le script lui-même a échoué : une commande absente du `PATH` minimal, un fichier illisible pour l'utilisateur de l'agent, ou un délai dépassé.
 
 ## Pas encore de MonitorFlow ?
 
@@ -94,4 +94,4 @@ MonitorFlow est libre et gratuit. Installez le serveur central sur une machine L
 curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh
 ```
 
-Collez ensuite sur chaque serveur la commande de « Settings › Add servers ». Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).
+Collez ensuite sur chaque serveur la commande de « Paramètres › Ajouter des serveurs ». Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).

@@ -18,31 +18,31 @@ Le Bureau à distance cesse de répondre après un plantage du service, une mise
 
 | Vérification | Ce qu'elle vérifie | Alerte par défaut |
 | --- | --- | --- |
-| Remote Desktop answers (catalogue) | Le port 3389 accepte les connexions | Critique après 1 minute |
-| A Windows service is running, avec `TermService` | Le service Services Bureau à distance tourne | Critique après 1 minute |
+| « Le Bureau à distance répond » (catalogue) | Le port 3389 accepte les connexions | Critique après 1 minute |
+| « Un service Windows tourne », avec `TermService` | Le service Services Bureau à distance tourne | Critique après 1 minute |
 
-« Remote Desktop answers » se connecte au port 3389, par défaut sur le serveur lui-même (`127.0.0.1`). Elle s'appelle `port_3389` et son alerte surveille `port_3389_up`. Elle n'ouvre pas de session : le port répond, sans garantir que les connexions aboutissent.
+« Le Bureau à distance répond » se connecte au port 3389, par défaut sur le serveur lui-même (`127.0.0.1`). Elle s'appelle `port_3389` et son alerte surveille `port_3389_up`. Elle n'ouvre pas de session : le port répond, sans garantir que les connexions aboutissent.
 
-Le service Services Bureau à distance s'appelle `TermService`. Le catalogue n'a pas d'entrée pour lui : utilisez la vérification générique « A Windows service is running » avec ce nom. Elle s'appelle `service_termservice` et son alerte surveille `service_termservice_active`, avec `TermService` comme instance. Un service absent ou en pause compte comme arrêté.
+Le service Services Bureau à distance s'appelle `TermService`. Le catalogue n'a pas d'entrée pour lui : utilisez la vérification générique « Un service Windows tourne » avec ce nom. Elle s'appelle `service_termservice` et son alerte surveille `service_termservice_active`, avec `TermService` comme instance. Un service absent ou en pause compte comme arrêté.
 
 ## Mise en place
 
-1. Ouvrez « Fleet », cliquez sur le serveur Windows, restez sur l'onglet « Sensors » et cliquez sur « Add a check ».
-2. Dans « Find a check », tapez `remote desktop` et choisissez « Remote Desktop answers ». Gardez `3389` dans « Port » (ou votre port RDP) et `127.0.0.1` dans « Address ».
-3. Laissez cochée « Raise critical when it fails ». Sous « Add to », choisissez « This server only » ou « Every server of » son site, puis « Add check ».
-4. Recommencez avec « A Windows service is running », `TermService` dans « Service ».
+1. Ouvrez « Parc », cliquez sur le serveur Windows, restez sur l'onglet « Capteurs » et cliquez sur « Ajouter un contrôle ».
+2. Dans « Trouver un contrôle », tapez `bureau` et choisissez « Le Bureau à distance répond ». Gardez `3389` dans « Port » (ou votre port RDP) et `127.0.0.1` dans « Adresse ».
+3. Laissez activé « Lever une alerte critique en cas d’échec ». Sous « Ajouter à », choisissez « Ce serveur seulement » ou « Chaque serveur de » son site, puis « Ajouter le contrôle ».
+4. Recommencez avec « Un service Windows tourne », `TermService` dans « Service ».
 
-Une vérification sur `127.0.0.1` ne voit pas un pare-feu qui bloque le port 3389 depuis le réseau. Pour tester comme vous vous connectez, ajoutez la vérification de port sur **un autre serveur** du réseau, avec le nom du serveur Windows dans « Address ». Sur un serveur Windows, l'entrée « Remote Desktop answers » convient telle quelle ; sur un serveur Linux, prenez « A port answers » et saisissez `3389`.
+Une vérification sur `127.0.0.1` ne voit pas un pare-feu qui bloque le port 3389 depuis le réseau. Pour tester comme vous vous connectez, ajoutez la vérification de port sur **un autre serveur** du réseau, avec le nom du serveur Windows dans « Adresse ». Sur un serveur Windows, l'entrée « Le Bureau à distance répond » convient telle quelle ; sur un serveur Linux, prenez « Un port répond » et saisissez `3389`.
 
-Pour tous les serveurs Windows d'un site : « Settings › Sites », puis « Alerts and checks » pour ce site, et « Add a check ».
+Pour tous les serveurs Windows d'un site : « Paramètres › Sites », puis « Alertes et contrôles » pour ce site, et « Ajouter un contrôle ».
 
 ## Modifier l'alerte
 
-Dans l'onglet « Sensors », ouvrez le menu de la ligne et choisissez « Edit ». Réglez « Alert » (critique ou avertissement), « For at least » (en minutes ; 0 alerte dès la première mauvaise valeur) et « Apply to » (ce serveur ou tout le site). Pour un site, ces réglages sont sous « When to alert ». Pour un redémarrage prévu, utilisez « Silence for » sur la page du serveur.
+Dans l'onglet « Capteurs », ouvrez le menu de la ligne et choisissez « Modifier ». Réglez « Alerte » (critique ou avertissement), « Pendant au moins » (en minutes ; 0 alerte dès la première mauvaise valeur) et « Appliquer à » (ce serveur ou tout le site). Pour un site, ces réglages sont sous « Quand alerter », sur sa page « Alertes et contrôles ». Pour un redémarrage prévu, utilisez « Mettre en silence » sur la page du serveur.
 
 ## Où part l'alerte
 
-Chaque alerte s'affiche dans « Monitoring › Incidents ». Pour être prévenu, ajoutez un canal dans « Settings › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une même vérification en échec sur plusieurs serveurs part dans un seul message. Une alerte critique non acquittée en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « On call ».
+Chaque alerte s'affiche dans « Supervision › Incidents ». Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une même vérification en échec sur plusieurs serveurs part dans un seul message. Une alerte critique non acquittée en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 
@@ -51,7 +51,7 @@ Critical: port_3389_up is 0 on ts-1 (paris)
 Critical: service_termservice_active TermService is 0 on ts-1 (paris)
 ```
 
-Par e-mail, l'objet reprend cette ligne après `[MonitorFlow]`, avec un lien vers l'alerte. Cliquez sur « Acknowledge », puis vérifiez :
+Par e-mail, l'objet reprend cette ligne après `[MonitorFlow]`, avec un lien vers l'alerte. Cliquez sur « Prendre en charge », puis vérifiez :
 
 1. **Le service** : `Get-Service TermService`, et `Start-Service TermService` s'il s'est arrêté.
 2. **L'autorisation** : le Bureau à distance est-il toujours activé, dans les propriétés système ou par stratégie de groupe ?
@@ -66,4 +66,4 @@ MonitorFlow est libre et gratuit. Installez le serveur central sur une machine L
 curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh
 ```
 
-Ouvrez ensuite « Settings › Add servers » dans l'interface web, choisissez Windows, et lancez la ligne affichée dans PowerShell en tant qu'administrateur sur chaque serveur Windows. Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).
+Ouvrez ensuite « Paramètres › Ajouter des serveurs » dans l'interface web, choisissez Windows, et lancez la ligne affichée dans PowerShell en tant qu'administrateur sur chaque serveur Windows. Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).
