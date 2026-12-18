@@ -34,7 +34,6 @@ import {
   sourceOf,
   suggestedTitle,
   widthLabel,
-  withKind,
   withSource,
 } from "@/lib/dashboards";
 import { t } from "@/i18n";
@@ -48,7 +47,7 @@ import { Switch } from "@/components/ui/Switch";
 import admin from "./AdminPages.module.css";
 import { DashboardPanel } from "./DashboardPanel";
 import styles from "./Dashboards.module.css";
-import { KindTiles } from "./KindTiles";
+import { KindChoice } from "./KindChoice";
 import { ScaleFields, ThresholdFields } from "./panelForm/ThresholdFields";
 
 /** Servers listed at once in "Chosen servers"; the search narrows the rest. */
@@ -402,12 +401,7 @@ export function PanelForm({
             </label>
           )}
 
-          {KINDS_FOR[source].length > 1 && (
-            <fieldset className={admin.fieldset}>
-              <legend className={admin.legend}>{t("dashboards.form.drawAs")}</legend>
-              <KindTiles label={t("dashboards.form.drawAs")} kinds={KINDS_FOR[source]} value={panel.kind} onChange={(kind) => change(withKind(panel, kind))} />
-            </fieldset>
-          )}
+          {KINDS_FOR[source].length > 1 && <KindChoice panel={panel} titleTyped={titleTyped} onChange={change} />}
 
           {hasValues && <ThresholdFields panel={panel} texts={limits} check={limitCheck} onChange={setLimits} />}
         </div>

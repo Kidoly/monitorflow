@@ -38,6 +38,17 @@
   outline-offset: 2px;
 }
 
+/* The panel's own kind, kept although it does not suit its data (ADR-0218). */
+.tile[data-unsuited] {
+  border-style: dashed;
+}
+
+.unsuited {
+  color: var(--warn);
+  font-size: 11px;
+  line-height: 1.2;
+}
+
 .radio {
   position: absolute;
   opacity: 0;

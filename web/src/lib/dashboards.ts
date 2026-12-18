@@ -592,7 +592,7 @@ export function sourceOf(panel: Panel): PanelSource {
   return "metric";
 }
 
-/** The ways to draw what a panel shows, the most useful first. */
+/** The ways to draw what a panel shows, the most useful first; `kindChoices` keeps a metric's to those suited to it. */
 export const KINDS_FOR: Record<PanelSource, readonly PanelKind[]> = {
   metric: ["chart", "area", "columns", "heatmap", "gauge", "figure", "bars", "top", "states", "pie", "table"],
   states: ["states", "pie"],
