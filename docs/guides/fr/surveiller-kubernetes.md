@@ -56,12 +56,12 @@ Une alerte couvre tous les nœuds, namespaces ou charges : un pod qui plante da
 
 La page de l’équipement liste ce qu’a lu le dernier contrôle, comme celle d’un vCenter liste ses machines virtuelles :
 
-- **Les nœuds**, avec leur état (« Prêt », « Pas prêt », « Isolé »), leurs rôles, la version du kubelet, le processeur et la mémoire, et leurs pods face au nombre qu’ils acceptent. Chaque nœud est associé au serveur que MonitorFlow surveille déjà quand c’en est un du même client : par son identifiant matériel (l’UUID SMBIOS que rapporte le kubelet, que l’agent rapporte aussi), puis une adresse, puis son nom d’hôte. Un nœud n’a pas de carte réseau dans l’API, l’adresse MAC ne l’associe donc pas. La colonne « Serveur » mène à ce serveur, et la page du serveur indique « Nœud Kubernetes worker-1 de k8s-prod ». « Pas celle-ci » annule pour de bon une mauvaise association ; un nœud sans serveur propose « Installer l’agent », comme une machine virtuelle.
+- **Les nœuds**, avec leur état (« Prêt », « Pas prêt », « Isolé »), leurs rôles, la version du kubelet, le processeur et la mémoire, et leurs pods face au nombre qu’ils acceptent. Chaque nœud est associé au serveur que MonitorFlow surveille déjà quand c’en est un du même client : par son identifiant matériel (l’UUID SMBIOS que rapporte le kubelet, que l’agent rapporte aussi), puis une adresse, puis son nom d’hôte. Un nœud n’a pas de carte réseau dans l’API, l’adresse MAC ne l’associe donc pas. La colonne « Serveur » mène à ce serveur, et la page du serveur indique « Nœud Kubernetes worker-1 de k8s-prod ». « Pas celui-ci » annule pour de bon une mauvaise association ; un nœud sans serveur propose « Installer l’agent », comme une machine virtuelle.
 - **Les namespaces**, avec leurs pods et combien ne tournent pas, ce qu’utilisent leurs pods, et leurs jobs en échec.
 - **Les charges de travail** : deployments, stateful sets et daemon sets avec leurs réplicas prêts et ce qu’utilisent leurs pods.
 - **Les jobs en échec**, avec leur CronJob, la raison de l’échec et sa date.
 
-L’utilisation du processeur et de la mémoire vient de **metrics-server**, que la plupart des clusters font tourner (`kubectl top nodes` répond quand c’est le cas). Sans lui, ou sans les droits ci-dessous, la page dit ce qu’elle n’a pas pu lire, et le reste est lu comme avant. Un nœud ou une charge que le cluster ne liste plus affiche « Plus vu depuis » et disparaît au bout d’un jour.
+L’utilisation du processeur et de la mémoire vient de **metrics-server**, que la plupart des clusters font tourner (`kubectl top nodes` répond quand c’est le cas). Sans lui, ou sans les droits ci-dessous, la page dit ce qu’elle n’a pas pu lire, et le reste est lu comme avant. Un nœud ou une charge que le cluster ne liste plus affiche « Vu pour la dernière fois il y a 3 heures » et disparaît au bout d’un jour.
 
 ## Donner à MonitorFlow un compte en lecture seule
 

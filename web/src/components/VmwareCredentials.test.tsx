@@ -58,7 +58,7 @@ describe("VmwareCredentials", () => {
     expect(screen.queryByText(/Signed in/)).toBeNull();
     await user.click(screen.getByLabelText(/trust this certificate/));
     await user.click(screen.getByRole("button", { name: "Test the connection" }));
-    expect(await screen.findByText(/Signed in: 412 virtual machines, 12 hosts, 9 datastores/)).toBeTruthy();
+    expect(await screen.findByText(/Signed in\. Virtual machines: 412, hosts: 12, datastores: 9/)).toBeTruthy();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     const second = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
     expect(second.vmware).toEqual({ port: 443, user: "monitor@vsphere.local", password: "pw", fingerprint: PRINT });
