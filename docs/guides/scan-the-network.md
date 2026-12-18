@@ -15,7 +15,7 @@ Taking over a network rarely comes with a complete list of what is on it. Monito
 From the **central server** or a **relay of the site** (the relay by default, since it sits on the network it scans), MonitorFlow tries each address of the range:
 
 - one **ping**;
-- a **TCP connection** to a few ports: by default 22 (SSH), 23, 80, 135, 139, 443, 445, 3389 (RDP), 5985 (WinRM), 8080 and 8443;
+- a **TCP connection** to a few ports: by default 22 (SSH), 23, 80, 135, 139, 443, 445, 3389 (RDP), 5985 (WinRM), 8080 and 8443, or the ports you choose (at most 32);
 - **SNMP**, with the credentials of the devices you already watch on that site and any you give the scan;
 - the **name** from reverse DNS and, on the probe's own network, the **MAC address**.
 
@@ -24,10 +24,11 @@ It is polite: at most 50 probes a second, one second of wait each, so a /24 take
 ## Start a scan
 
 1. Open **Fleet** and click **"Scan the network"**, then **"New scan"**.
-2. Give it a name and the **addresses**: `192.168.1.0/24`, a range like `192.168.1.10-50`, or single addresses, separated by commas or lines (at most 1,024 addresses).
-3. Keep **Scanned from** as proposed, or pick the central server.
-4. Optionally give SNMP credentials to try, and choose to **scan again** every hour, day or week.
-5. Click **"Scan now"**. The page follows the scan as it goes.
+2. Give it a name and the **Addresses**: `192.168.1.0/24`, a range like `192.168.1.10-50`, or single addresses, separated by commas or lines (at most 1,024 addresses, a /22). **"Networks of this site:"** proposes the networks its servers and devices are on. A longer list can be split into several scans, run one after the other.
+3. Choose the **Site**, and keep **Scanned from** as proposed (its relay, "recommended"), or pick the central server.
+4. Choose the **TCP ports**: a preset (**Common**, **Linux**, **Windows**, **Network devices**) or your own list. With none, the scan tries only ping and SNMP.
+5. Optionally turn on **"Also query over SNMP"** to give other SNMP credentials to try, and choose to **Scan again** every hour, day or week.
+6. Click **"Scan now"**. The page follows the scan as it goes.
 
 ## What it proposes
 
@@ -39,13 +40,13 @@ It is polite: at most 50 probes a second, one second of wait each, so a /24 take
 | SNMP otherwise | **Add as a device** with the template detection suggests, which you can change |
 | Anything else | **Add as a device** with its ping and a check of each open port |
 
-What the site already watches is listed under **Already monitored**, with how it was recognised: a device at the same address, or a server whose agent reports the same MAC address or has the same name. It is never proposed again.
+What the site already watches is listed under **Already monitored**, with how it was recognised: a device at the same address, or a server whose agent reports the same MAC address or has the same name. It is never proposed again. A machine proposed for the agent can also be added as a device.
 
-Click **Add** on one line, or **"Add all"** for every proposed device. A device gets its checks from the same place as the scan. **Dismiss** stops proposing an address for this scan; **"Show dismissed"** brings it back.
+Click **Add** (or **Add as a device**) on one line, or **"Add all"** for every proposed device (the button says how many). A device gets its checks from the same place as the scan. **Dismiss** stops proposing an address for this scan; **"Show dismissed"** lists them, and **Restore** brings one back.
 
 ## Scans that run by themselves
 
-A scan that runs every day compares what answered with the scan before: new addresses are marked **New**, and those that stopped answering are listed as gone. Tick **"Send a notification when something new answers or something is gone"** to hear about it on the site's notification channels. It is off by default.
+A scan that runs every day compares what answered with the scan before: new addresses are marked **New**, and those that stopped answering are listed as gone. Turn on **"Send a notification when an address appears or is gone"** to hear about it on the site's notification channels; it is off by default, and offered only for a scan that runs again.
 
 ## Good to know
 
