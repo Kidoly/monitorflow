@@ -1,0 +1,171 @@
+/*
+ * The editor's bar (ADR-0215), after the editor mockup: held at the top of
+ * the window, across the whole width of <main>, on the page's background
+ * with a hairline under it. The negative margins undo <main>'s gutters
+ * (Shell.module.css `.main`), at the same breakpoints.
+ */
+.bar {
+  position: sticky;
+  top: var(--demo-banner-h, 0px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: -12px -40px 0;
+  padding: 12px 40px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+@media (max-width: 1099px) {
+  .bar {
+    margin-inline: -28px;
+    padding-inline: 28px;
+  }
+}
+
+@media (max-width: 799px) {
+  .bar {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.back {
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.back:hover {
+  color: var(--text);
+}
+
+.name {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nameLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+/* The name is the page's visible title: a field in the title's size. */
+.nameField {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 44px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.marker {
+  flex: none;
+}
+
+.marker:empty {
+  display: none;
+}
+
+.hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* RowMenu's ⋯ button, as tall and wide as the buttons beside it. */
+.more {
+  display: inline-flex;
+}
+
+.more > span > button[aria-haspopup="menu"] {
+  width: var(--control-h);
+  height: var(--control-h);
+  font-size: 18px;
+}
+
+/* Save waits for the open panel form: why, and the two ways out. */
+.blocked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+}
+
+.reason {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2, var(--text));
+}
+
+.star {
+  font-size: 0.85em;
+}
+
+/* Under the bar: who it is shared with, and the period. */
+.settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 24px;
+}
+
+.settings > * {
+  flex: 0 1 auto;
+  min-width: min(240px, 100%);
+}
+
+/* As a field of the admin forms (AdminPages.module.css `.field`). */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* A phone: the bar stays at the top of the page, not of the window, which it would fill. */
+@media (max-width: 640px) {
+  .bar {
+    position: static;
+  }
+
+  .settings > * {
+    flex: 1 1 100%;
+  }
+
+  .actions {
+    width: 100%;
+  }
+
+  .actions > :nth-child(2) {
+    flex: 1 1 auto;
+  }
+}

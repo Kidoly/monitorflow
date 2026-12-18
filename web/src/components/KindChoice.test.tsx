@@ -37,7 +37,7 @@ function Harness({ initial, typed = false }: { initial: Panel; typed?: boolean }
 /** The tiles' names, as a screen reader says them. */
 const labels = () => screen.getAllByRole("radio").map((r) => document.getElementById(r.getAttribute("aria-labelledby")!)!.textContent);
 /** The note of the kind choice (the preview has a status of its own while loading). */
-const note = () => within(screen.getByRole("radiogroup").closest("fieldset")!).getByRole("status");
+const note = () => within(screen.getByRole("radiogroup", { name: "Draw as" }).closest("fieldset")!).getByRole("status");
 
 describe("KindChoice", () => {
   it("offers the kinds suited to a percentage and says so in its heading", () => {

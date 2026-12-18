@@ -164,7 +164,7 @@ describe("after the form", () => {
     await editing();
     await userEvent.click(screen.getByRole("button", { name: "Add a panel" }));
     const form = await screen.findByRole("form", { name: "New panel" });
-    await within(form).findByRole("option", { name: "total" });
+    await within(within(form).getByRole("combobox", { name: "CPU core" })).findByRole("option", { name: "Total" });
     scrolled = [];
     await userEvent.click(within(form).getByRole("button", { name: "Add panel" }));
 

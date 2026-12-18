@@ -399,8 +399,7 @@ a.tile:hover {
   color: var(--text-2, var(--text));
 }
 
-/* Editing: the header form and the panel form; the toolbar under each panel is DashboardPanelFlow's. */
-.editHead,
+/* Editing: the panel form (the toolbar under each panel: DashboardPanelFlow.module.css; the bar above them: DashboardEditBar.module.css). */
 .form {
   display: flex;
   flex-direction: column;
@@ -412,14 +411,7 @@ a.tile:hover {
   box-shadow: var(--shadow-panel);
 }
 
-.editHead {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-  align-items: end;
-}
-
 @media (max-width: 640px) {
-  .editHead,
   .form {
     padding: 16px;
   }
@@ -563,7 +555,8 @@ a.tile:hover {
 
 .preview {
   position: sticky;
-  top: 16px;
+  /* Under the editor's bar, which is held at the top too. */
+  top: calc(var(--demo-banner-h, 0px) + var(--dashboard-bar-h, 0px) + 16px);
   display: flex;
   flex-direction: column;
   gap: 8px;

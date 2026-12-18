@@ -64,6 +64,9 @@ export function incidentHref(id: string): string {
 /** Dashboards (ADR-0095). */
 export const DASHBOARDS_PATH = "/dashboards/";
 
+/** The editor of a new dashboard (ADR-0215); `/dashboards/view/?new=1` before. */
+export const NEW_DASHBOARD_PATH = "/dashboards/new/";
+
 /** Link to the dashboard `id`. */
 export function dashboardHref(id: string): string {
   return `/dashboards/view/?id=${encodeURIComponent(id)}`;
