@@ -8,7 +8,7 @@ translation: monitor-traffic-flows
 
 # Comment voir quelles adresses et applications utilisent votre bande passante (NetFlow, sFlow, IPFIX)
 
-SNMP vous dit qu’un lien est plein. Les flux réseau vous disent **qui** le remplit et **avec quoi** : les adresses, les applications (HTTPS, SMB, RDP…) et les interfaces. Les routeurs, pare-feu et beaucoup de switchs les exportent en NetFlow, sFlow ou IPFIX ; MonitorFlow les reçoit sur le **relais du site** ou sur le **serveur central**.
+SNMP vous dit qu’un lien est plein. Les flux réseau vous disent **qui** le remplit et **avec quoi** : les adresses, les applications (HTTPS, SMB, RDP…) et les interfaces. Les routeurs, pare-feu et beaucoup de switchs les exportent en NetFlow, sFlow ou IPFIX ; MonitorFlow les reçoit sur le **relais du site** ou sur le **serveur central**.
 
 ## Pourquoi c’est important
 
@@ -42,7 +42,7 @@ Les relais et le serveur central reçoivent tous deux des flux. Chacun n’ouvre
 - **Un relais :** autorisez l’UDP 2055, 6343 et 4739 depuis les équipements sur le pare-feu du relais lui-même et sur tout pare-feu entre les deux. Le relais envoie ensuite ses totaux au serveur central par son lien chiffré habituel : rien de plus à ouvrir.
 - **Le serveur central :** l’installation Docker publie l’UDP 2055, 6343 et 4739 sur l’hôte. Autorisez-les dans le pare-feu de l’hôte et dans tout pare-feu entre les équipements et le serveur central.
 
-Les ports se règlent dans la section `[flows]` de `relay.toml` et de `server.toml` (`netflow_port`, `sflow_port`, `ipfix_port` ; 0 en désactive un). Avec l’installation Docker, `NETFLOW_PORT`, `SFLOW_PORT` et `IPFIX_PORT` dans son `.env` changent le côté hôte. [Flux réseau](https://github.com/Kidoly/monitorflow/blob/main/docs/network-flows.md) liste tous les ports qu’utilise MonitorFlow (en anglais).
+Les ports se règlent dans la section `[flows]` de `relay.toml` et de `server.toml` (`netflow_port`, `sflow_port`, `ipfix_port` ; 0 en désactive un). Avec l’installation Docker, `NETFLOW_PORT`, `SFLOW_PORT` et `IPFIX_PORT` dans son `.env` changent le côté hôte. [Flux réseau](https://github.com/Kidoly/monitorflow/blob/main/docs/network-flows.md) liste tous les ports qu’utilise MonitorFlow (en anglais).
 
 La première minute apparaît environ une minute après le début de l’envoi.
 
@@ -55,4 +55,4 @@ Sous les vues, **« Alerte sur une adresse »** ajoute une alerte : **« Au-
 - **« Rien reçu pour l’instant »** : vérifiez sur l’équipement que l’exportateur vise l’adresse du relais ou du serveur central que nomme **« Reçus par »**, sur l’un des trois ports, et qu’aucun pare-feu entre les deux ne bloque l’UDP.
 - **Une autre adresse** : certains équipements exportent depuis une interface de bouclage ou d’administration. Indiquez-la comme **« Adresse source »** (**« Modifier »** dans l’onglet **« Flux »**).
 - **Interfaces affichées « ifIndex 7 »** : l’équipement n’a pas de vérification SNMP des interfaces, ou elle n’a pas encore tourné.
-- **En venant de PRTG** : l’importeur liste les capteurs NetFlow, sFlow et IPFIX avec ce rappel ; activez plutôt les Flux sur chaque équipement.
+- **En venant de PRTG** : l’importeur liste les capteurs NetFlow, sFlow et IPFIX avec ce rappel ; activez plutôt les Flux sur chaque équipement.
