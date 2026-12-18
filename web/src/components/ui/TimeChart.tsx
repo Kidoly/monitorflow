@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useId, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useId, useLayoutEffect, useState } from "react";
 
 import { t } from "@/i18n";
 import { formatNumber } from "@/lib/format";
@@ -49,16 +49,100 @@ export interface Band {
 /** More series are not drawn; the palette has eight colours. */
 export const MAX_SERIES = 8;
 
-const W = 1000;
-const H = 260;
-const LEFT = 72;
-const RIGHT = 980;
+/** The drawing's width until it is measured (tests, before layout): as wide as a page. */
+const UNMEASURED = 1000;
+/** Rough width in pixels of a character of the chart's 12 px text, to keep labels apart. */
+const CHAR = 7.2;
+/** Above the plot: room for the top y label, or a row of markers' labels, two when they would touch. */
 const TOP = 20;
-const BOTTOM = 200;
+/** The height of a row of markers' labels. */
+const ROW = 16;
+/** Under the plot: the time labels. */
+const UNDER = 30;
+/** Least room between two time labels, in pixels. */
+const LABEL_GAP = 16;
+
+const textWidth = (text: string) => text.length * CHAR;
+
+/** The height of a chart `width` pixels wide: about a quarter of it, within reason. */
+export const chartHeight = (width: number) => Math.round(Math.min(300, Math.max(160, width * 0.26)));
+
+/**
+ * How many of the seven time ticks to keep, as a step through them: every
+ * one, every second, third or the two ends, whichever is the first whose
+ * labels do not touch on a plot `plotWidth` pixels wide.
+ */
+export function tickStride(plotWidth: number, labelWidth: number): number {
+  return [1, 2, 3, 6].find((stride) => (plotWidth * stride) / 6 >= labelWidth + LABEL_GAP) ?? 6;
+}
+
+/** Where a marker's label goes: right of its line (`start`) or left of it, on the first row or the second. */
+export interface LabelPlace {
+  anchor: "start" | "end";
+  row: 0 | 1;
+}
+
+/**
+ * Places labels (their line's x and their width, in pixels, any order) on
+ * a drawing `width` wide: right of the line, else left of it, inside the
+ * drawing and apart from the labels before them, on the first row where
+ * that fits, else on the second.
+ */
+export function placeLabels(labels: { x: number; width: number }[], width: number): LabelPlace[] {
+  const places: LabelPlace[] = [];
+  const ends = [-Infinity, -Infinity];
+  const order = labels.map((_, i) => i).sort((a, b) => labels[a]!.x - labels[b]!.x);
+  for (const i of order) {
+    const { x, width: w } = labels[i]!;
+    const sides = (
+      [
+        { anchor: "start", from: x + 4, to: x + 4 + w },
+        { anchor: "end", from: x - 4 - w, to: x - 4 },
+      ] as const
+    ).filter((side) => side.from >= 0 && side.to <= width);
+    // With no room on either row, it overlaps on the first, towards the middle.
+    places[i] = { anchor: x > width / 2 ? "end" : "start", row: 0 };
+    for (const row of [0, 1] as const) {
+      const side = sides.find((s) => s.from >= ends[row]! + LABEL_GAP / 2);
+      if (!side) continue;
+      places[i] = { anchor: side.anchor, row };
+      ends[row] = Math.max(ends[row]!, side.to);
+      break;
+    }
+  }
+  return places;
+}
+
+/**
+ * The rendered width of `node` in CSS pixels, followed as it changes; 0
+ * until it is measured. ResizeObserver where there is one, the window's
+ * resize where not (old TVs, tests).
+ */
+function useWidth(node: Element | null): number {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!node) return;
+    const measure = () => {
+      const next = node.getBoundingClientRect().width;
+      setWidth((current) => (Math.abs(current - next) < 0.5 ? current : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node]);
+  return width;
+}
 
 /**
  * A line chart drawn as SVG in a `<figure>`: five y ticks on a nice scale,
- * x ticks every sixth of the range, dashed thresholds, markers and a band.
+ * x ticks every sixth of the range (fewer when narrow), dashed thresholds,
+ * markers and a band. The SVG is laid out in pixels at the width it is
+ * shown, so its text stays 12 px in a narrow preview as on a wide page.
  * The plot is focusable: hover or ← → (Home, End, Escape) move a cursor
  * whose readout is also announced politely. Legend buttons
  * (`aria-pressed`) dim a series without removing it. Up to 8 series.
@@ -119,6 +203,8 @@ export function TimeChart({
   const series = allSeries.slice(0, MAX_SERIES);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [cursor, setCursor] = useState<number | null>(null);
+  const [svg, setSvg] = useState<SVGSVGElement | null>(null);
+  const measured = useWidth(svg);
 
   const times = [...new Set(series.flatMap((s) => s.points.map((p) => p[0])))].sort((a, b) => a - b);
   const start = startProp ?? times[0] ?? 0;
@@ -131,8 +217,26 @@ export function TimeChart({
   );
   const low = yTicks[0]!;
   const high = yTicks[yTicks.length - 1]!;
-  const x = (t: number) => LEFT + ((t - start) / Math.max(end - start, 1)) * (RIGHT - LEFT);
-  const y = (v: number) => BOTTOM - ((v - low) / (high - low)) * (BOTTOM - TOP);
+  // Laid out in pixels: one unit of the viewBox is one pixel on screen.
+  const width = measured > 0 ? measured : UNMEASURED;
+  const height = chartHeight(width);
+  const yLabels = yTicks.map((v) => (v === 0 ? "0" : format(v)));
+  const allTimeTicks = timeTicks(start, end);
+  const timeLabelWidth = Math.max(...allTimeTicks.map((tick) => textWidth(tick.label)));
+  const left = Math.max(40, Math.ceil(Math.max(...yLabels.map(textWidth)) + 14));
+  // The last time label is centred on the end of the plot.
+  const right = width - Math.max(8, Math.ceil(timeLabelWidth / 2) + 2);
+  const bottom = height - UNDER;
+  const stride = tickStride(right - left, timeLabelWidth);
+  const shownTimeTicks = allTimeTicks.filter((_, i) => i % stride === 0);
+  const x = (t: number) => left + ((t - start) / Math.max(end - start, 1)) * (right - left);
+  const shownMarkers = markers.filter((m) => m.t >= start && m.t <= end);
+  const markerPlaces = placeLabels(
+    shownMarkers.map((m) => ({ x: x(m.t), width: textWidth(m.label) })),
+    width,
+  );
+  const top = shownMarkers.length === 0 ? TOP / 2 : markerPlaces.some((p) => p.row === 1) ? TOP + ROW : TOP;
+  const y = (v: number) => bottom - ((v - low) / (high - low)) * (bottom - top);
   const daily = end - start > 86_400;
   const timeText = (t: number) => {
     const d = new Date(t * 1000);
@@ -161,8 +265,8 @@ export function TimeChart({
     const svg = event.currentTarget.ownerSVGElement;
     const rect = svg?.getBoundingClientRect();
     if (!rect || rect.width === 0 || times.length === 0) return;
-    const svgX = ((event.clientX - rect.left) / rect.width) * W;
-    setCursor(nearestIndex(times, start + ((svgX - LEFT) / (RIGHT - LEFT)) * (end - start)));
+    const svgX = ((event.clientX - rect.left) / rect.width) * width;
+    setCursor(nearestIndex(times, start + ((svgX - left) / (right - left)) * (end - start)));
   }
 
   function onKeyDown(event: KeyboardEvent<SVGRectElement>) {
@@ -213,7 +317,12 @@ export function TimeChart({
 
   const boxWidth = 40 + 6.5 * Math.max(timeText(at ?? start).length, ...readout.map((r) => r.s.label.length + 2 + (r.value === null ? 1 : format(r.value).length)));
   const boxHeight = 24 + 16 * readout.length;
-  const boxX = at === null || at === undefined ? 0 : x(at) + 8 + boxWidth > RIGHT ? x(at) - 8 - boxWidth : x(at) + 8;
+  // Beside the cursor, flipped to its left near the end, and always inside the drawing.
+  const boxX =
+    at === null || at === undefined
+      ? 0
+      : Math.max(0, Math.min(width - boxWidth, x(at) + 8 + boxWidth > right ? x(at) - 8 - boxWidth : x(at) + 8));
+  const boxY = Math.max(0, Math.min(top + 40, height - boxHeight));
 
   return (
     <figure className={styles.figure} aria-labelledby={titleId}>
@@ -222,23 +331,23 @@ export function TimeChart({
         <span className="visually-hidden">{summary}.</span>
       </figcaption>
       {/* A group, not an img: an img's children are hidden, the focusable cursor included. */}
-      <svg className={styles.svg} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={summary}>
+      <svg ref={setSvg} className={styles.svg} viewBox={`0 0 ${width} ${height}`} role="group" aria-label={summary}>
         <g aria-hidden="true">
           <g className={styles.grid} strokeWidth={1}>
             {yTicks.map((v) => (
-              <line key={v} x1={LEFT} y1={y(v)} x2={RIGHT} y2={y(v)} />
+              <line key={v} x1={left} y1={y(v)} x2={right} y2={y(v)} />
             ))}
           </g>
           <g textAnchor="end">
-            {yTicks.map((v) => (
-              <text key={v} x={LEFT - 8} y={y(v) + 4}>
-                {v === 0 ? "0" : format(v)}
+            {yTicks.map((v, i) => (
+              <text key={v} x={left - 8} y={y(v) + 4}>
+                {yLabels[i]}
               </text>
             ))}
           </g>
-          <g textAnchor="middle">
-            {timeTicks(start, end).map((tick) => (
-              <text key={tick.t} x={x(tick.t)} y={BOTTOM + 24}>
+          <g textAnchor="middle" data-testid="chart-time-ticks">
+            {shownTimeTicks.map((tick) => (
+              <text key={tick.t} x={x(tick.t)} y={bottom + 20}>
                 {tick.label}
               </text>
             ))}
@@ -247,9 +356,9 @@ export function TimeChart({
             <rect
               data-testid="chart-band"
               x={x(Math.max(band.start, start))}
-              y={TOP}
+              y={top}
               width={Math.max(0, x(Math.min(band.end ?? end, end)) - x(Math.max(band.start, start)))}
-              height={BOTTOM - TOP}
+              height={bottom - top}
               fill={band.severity === "critical" ? "var(--threshold-crit)" : "var(--threshold-warn)"}
               opacity={0.06}
             />
@@ -257,7 +366,7 @@ export function TimeChart({
           {thresholds.map((t) => (
             <g key={`${t.severity}-${t.value}`} className={styles[t.severity]} data-testid="chart-threshold">
               {/* No label on the line: the legend names it, and close lines' labels overlapped. */}
-              <line x1={LEFT} y1={y(t.value)} x2={RIGHT} y2={y(t.value)} strokeDasharray="4 3" strokeWidth={1.5} />
+              <line x1={left} y1={y(t.value)} x2={right} y2={y(t.value)} strokeDasharray="4 3" strokeWidth={1.5} />
             </g>
           ))}
           <ChartMarks
@@ -267,49 +376,47 @@ export function TimeChart({
             x={x}
             y={y}
             low={low}
-            right={RIGHT}
+            right={right}
             color={color}
             className={(i) => cx(hidden.has(series[i]!.label) && styles.off)}
             lineClassName={styles.line}
           />
-          {markers
-            .filter((m) => m.t >= start && m.t <= end)
-            .map((m) => {
-              const nearEnd = x(m.t) > RIGHT - 140;
-              return (
-                <g key={`${m.label}-${m.t}`} className={styles.marker} data-testid="chart-marker">
-                  <line
-                    x1={x(m.t)}
-                    y1={TOP - 8}
-                    x2={x(m.t)}
-                    y2={BOTTOM}
-                    strokeWidth={1.5}
-                    strokeDasharray={m.kind === "now" ? "3 3" : undefined}
-                  />
-                  <text x={nearEnd ? x(m.t) - 4 : x(m.t) + 4} y={TOP - 6} textAnchor={nearEnd ? "end" : "start"}>
-                    {m.label}
-                  </text>
-                </g>
-              );
-            })}
+          {shownMarkers.map((m, i) => {
+            const { anchor, row } = markerPlaces[i]!;
+            return (
+              <g key={`${m.label}-${m.t}`} className={styles.marker} data-testid="chart-marker">
+                <line
+                  x1={x(m.t)}
+                  y1={TOP - 8 + ROW * row}
+                  x2={x(m.t)}
+                  y2={bottom}
+                  strokeWidth={1.5}
+                  strokeDasharray={m.kind === "now" ? "3 3" : undefined}
+                />
+                <text x={anchor === "end" ? x(m.t) - 4 : x(m.t) + 4} y={TOP - 6 + ROW * row} textAnchor={anchor}>
+                  {m.label}
+                </text>
+              </g>
+            );
+          })}
           {at !== null && at !== undefined && (
             <>
-              <line className={styles.guide} x1={x(at)} y1={TOP} x2={x(at)} y2={BOTTOM} strokeDasharray="2 2" opacity={0.5} />
+              <line className={styles.guide} x1={x(at)} y1={top} x2={x(at)} y2={bottom} strokeDasharray="2 2" opacity={0.5} />
               <g className={styles.readout}>
-                <rect className={styles.box} x={boxX} y={TOP + 40} width={boxWidth} height={boxHeight} rx={6} />
-                <text className={styles.time} x={boxX + 8} y={TOP + 56}>
+                <rect className={styles.box} x={boxX} y={boxY} width={boxWidth} height={boxHeight} rx={6} />
+                <text className={styles.time} x={boxX + 8} y={boxY + 16}>
                   {timeText(at)}
                 </text>
                 {readout.map((r, i) => (
                   <g key={r.s.label}>
                     <rect
                       x={boxX + 8}
-                      y={TOP + 65 + 16 * i}
+                      y={boxY + 25 + 16 * i}
                       width={10}
                       height={3}
                       fill={color(series.indexOf(r.s))}
                     />
-                    <text x={boxX + 24} y={TOP + 71 + 16 * i}>
+                    <text x={boxX + 24} y={boxY + 31 + 16 * i}>
                       {r.s.label}
                       {"  "}
                       {r.value === null ? missingText("noData") : format(r.value)}
@@ -322,10 +429,10 @@ export function TimeChart({
         </g>
         <rect
           className={styles.plot}
-          x={LEFT}
-          y={TOP}
-          width={RIGHT - LEFT}
-          height={BOTTOM - TOP}
+          x={left}
+          y={top}
+          width={right - left}
+          height={bottom - top}
           tabIndex={0}
           role="slider"
           aria-label={t("ui.chart.cursor", { title })}
