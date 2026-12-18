@@ -136,7 +136,7 @@ describe("ServerUpdatePage", () => {
     });
     renderPage();
     expect(await screen.findByText("prêt")).toBeInTheDocument();
-    expect(screen.getByText("build local")).toBeInTheDocument();
+    expect(screen.getByText("construite localement")).toBeInTheDocument();
     expect(screen.getByText("Mis à jour")).toBeInTheDocument();
     // The version is in the facts and the heading: no green box repeats it.
     expect(screen.queryByText("Le serveur est en version 0.2.0.")).not.toBeInTheDocument();

@@ -79,7 +79,7 @@ export const fr: Translation<typeof en> = {
   "setup.creating": "Création…",
   "mismatch.title": "Les mots de passe diffèrent.",
   "mismatch.text": "Saisissez deux fois le même mot de passe.",
-  "welcome.invalidTitle": "Lien expiré",
+  "welcome.invalidTitle": "Lien non valide",
   "welcome.invalid": "Ce lien ne peut pas être utilisé.",
   "welcome.invalidText": "Il a déjà servi, a été remplacé par un plus récent, ou a expiré.",
   "welcome.askNew":

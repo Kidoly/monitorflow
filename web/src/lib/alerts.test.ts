@@ -296,7 +296,7 @@ describe("adding a check", () => {
     const shape = (suffix: string) => shapeOf(sensors, `monitorflow_http_shop_example_com_${suffix}`, null);
     expect(shape("up")).toMatchObject({ type: "event", noun: "website shop.example.com", text: "does not answer as expected" });
     expect(shape("cert_ok")).toMatchObject({ type: "event", noun: "the certificate of shop.example.com", text: "is not valid" });
-    expect(shape("cert_days_left")).toMatchObject({ type: "number", noun: "the days left on the certificate of shop.example.com" });
+    expect(shape("cert_days_left")).toMatchObject({ type: "number", noun: "the number of days left on the certificate of shop.example.com" });
     expect(shape("response_seconds")).toMatchObject({ type: "number", noun: "the response time of shop.example.com", unit: "s" });
     expect(checkTitle(sensors[0]!)).toBe("Website shop.example.com");
   });

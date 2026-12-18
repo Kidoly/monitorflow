@@ -8,7 +8,7 @@ translation: monitor-network-devices
 
 # Comment surveiller switchs, imprimantes, onduleurs et autres équipements réseau
 
-Tout ne peut pas faire tourner l’agent MonitorFlow. Un switch, un routeur, une imprimante, un onduleur ou un NAS méritent quand même d’être surveillés, tout comme une adresse vue depuis ailleurs : une agence qui perd son lien paraît normale de l’intérieur et injoignable depuis le serveur central. MonitorFlow les vérifie par le réseau, depuis le **relais de leur site** ou depuis le **serveur central**, et alerte comme pour un serveur.
+Tout ne peut pas faire tourner l’agent MonitorFlow. Un switch, un routeur, une imprimante, un onduleur ou un NAS méritent quand même d’être surveillés, tout comme une adresse vue depuis ailleurs : une agence qui perd son lien paraît normale de l’intérieur et hors service depuis le serveur central. MonitorFlow les vérifie par le réseau, depuis le **relais de leur site** ou depuis le **serveur central**, et alerte comme pour un serveur.
 
 ## Pourquoi c’est important
 
@@ -25,7 +25,7 @@ Un port de switch qui tombe coupe les serveurs derrière lui ; un onduleur sur
 
 Un port UDP qui n’est ni DNS ni NTP n’a pas de réponse à attendre : MonitorFlow le dit disponible tant que l’équipement ne le refuse pas. Un port qui reste muet et un port bloqué par un pare-feu se ressemblent.
 
-**Qui vérifie, et quoi ouvrir :** chaque contrôle d’un équipement tourne depuis ce que dit son **« Vérifié depuis »** : le relais de son site, ou le serveur central. Cette machine envoie les pings, ouvre les connexions TCP et envoie les requêtes UDP et SNMP (SNMP sur le port UDP 161 de l’équipement, sauf si vous changez **« Port »**). Autorisez-les depuis l’adresse de cette machine sur tout pare-feu entre les deux, et dans la liste d’accès SNMP de l’équipement lui-même. L’équipement ne se connecte jamais à MonitorFlow pour ces contrôles.
+**Qui vérifie, et quoi ouvrir :** chaque contrôle d’un équipement s’exécute depuis la machine qu’indique son **« Vérifié depuis »** : le relais de son site, ou le serveur central. Cette machine envoie les pings, ouvre les connexions TCP et envoie les requêtes UDP et SNMP (SNMP sur le port UDP 161 de l’équipement, sauf si vous changez **« Port »**). Autorisez-les depuis l’adresse de cette machine sur tout pare-feu entre les deux, et dans la liste d’accès SNMP de l’équipement lui-même. L’équipement ne se connecte jamais à MonitorFlow pour ces contrôles.
 
 ## Ajouter un équipement
 
@@ -48,11 +48,11 @@ Chaque type lève une alerte critique quand l’équipement ne répond plus en S
 
 | Type | Contrôles | Alertes |
 | --- | --- | --- |
-| Switch | SNMP, interfaces, températures | Un lien au-delà de 90 % en entrée ou en sortie pendant 10 minutes ; plus d’une erreur en entrée par seconde pendant 10 minutes ; au-delà de 70 °C, critique au-delà de 80 °C, pendant 5 minutes |
+| Switch | SNMP, interfaces, températures | Un lien au-delà de 90 % en entrée ou en sortie pendant 10 minutes ; plus d’une erreur en entrée par seconde pendant 10 minutes ; au-delà de 70 °C, critique au-delà de 80 °C, pendant 5 minutes |
 | Routeur | SNMP, interfaces, processeur, mémoire et stockage, températures | Celles du switch, et le processeur au-delà de 90 % pendant 10 minutes |
 | Pare-feu | SNMP, interfaces, processeur, mémoire et stockage, températures | Celles du routeur, et la mémoire au-delà de 95 % pendant 10 minutes |
-| NAS | SNMP, interfaces, processeur, mémoire et stockage, températures | Le processeur au-delà de 90 % et la mémoire au-delà de 95 %, pendant 10 minutes ; le stockage au-delà de 85 %, critique au-delà de 95 %, pendant 5 minutes ; les températures du switch |
-| Onduleur | SNMP, batterie de l’onduleur | Critique sur batterie et quand la batterie est faible ; moins de 20 minutes d’autonomie, critique sous 10 |
+| NAS | SNMP, interfaces, processeur, mémoire et stockage, températures | Le processeur au-delà de 90 % et la mémoire au-delà de 95 %, pendant 10 minutes ; le stockage au-delà de 85 %, critique au-delà de 95 %, pendant 5 minutes ; les températures du switch |
+| Onduleur | SNMP, batterie de l’onduleur | Critique sur batterie et quand la batterie est faible ; moins de 20 minutes d’autonomie, critique sous 10 |
 | Imprimante | SNMP, consommables de l’imprimante | Un consommable sous 10 %, critique sous 2 % |
 | Générique | SNMP, interfaces | Un lien au-delà de 90 % en entrée ou en sortie pendant 10 minutes |
 
@@ -66,7 +66,7 @@ Tout ce que l’équipement répond d’autre en SNMP, comme les sessions d’un
 
 ## Changer les identifiants
 
-Sur la page de l’équipement, ouvrez **« Détails »** : la ligne **SNMP** donne la version, l’utilisateur et le port, jamais un mot de passe. **« Modifier… »** les remplace ; un mot de passe ou une communauté laissés vides gardent ceux enregistrés. Un équipement ajouté sans SNMP propose **« Configurer SNMP… »** à cet endroit.
+Sur la page de l’équipement, ouvrez **« Détails »** : la ligne **SNMP** donne la version, l’utilisateur et le port, jamais un mot de passe. **« Modifier… »** les remplace ; un mot de passe ou une communauté laissés vides gardent ceux enregistrés. Un équipement ajouté sans SNMP propose **« Configurer SNMP… »** à cet endroit.
 
 ## Quand l’alerte se déclenche
 

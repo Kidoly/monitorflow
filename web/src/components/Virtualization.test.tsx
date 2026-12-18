@@ -72,7 +72,7 @@ describe("Virtualization", () => {
     expect(objectState(host, NOW)).toBe("Disconnected");
     expect(objectState(web, NOW)).toBe("Running");
     expect(objectState(ds, NOW)).toBe("Available");
-    expect(objectState(object({ stale: true, seen_at: new Date(NOW.getTime() - 3_600_000).toISOString() }), NOW)).toMatch(/^Not seen since/);
+    expect(objectState(object({ stale: true, seen_at: new Date(NOW.getTime() - 3_600_000).toISOString() }), NOW)).toMatch(/^Last seen 1 hour ago$/);
     expect(snapshots(build)).toBe("None");
     expect(snapshots(web)).toMatch(/^2, oldest /);
   });

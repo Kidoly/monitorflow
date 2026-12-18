@@ -15,7 +15,7 @@ Changer d’outil de supervision veut souvent dire tout ressaisir : des centaine
 | Dans votre outil actuel | Dans MonitorFlow |
 | --- | --- |
 | Hôtes, cibles | Serveurs en attente de leur agent, avec leur nom, leurs adresses et leur système. Un hôte sans agent, seulement pingé ou interrogé en SNMP, devient un équipement, vérifié depuis un relais du site ou le serveur central |
-| Éléments, jobs de collecte, sondes | Vérifications : services, ports TCP et UDP, pings, motifs dans les journaux, sites web, SNMP, bases de données, Docker, Java, Kubernetes et VMware ; processeur, mémoire, disques et trafic réseau sont déjà mesurés sur chaque serveur |
+| Éléments, jobs de collecte, sondes | Contrôles : services, ports TCP et UDP, pings, motifs dans les journaux, sites web, SNMP, bases de données, Docker, Java, Kubernetes et VMware ; processeur, mémoire, disques et trafic réseau sont déjà mesurés sur chaque serveur |
 | Déclencheurs, règles d’alerte | Alertes avec niveaux d’avertissement et critique, durée avant alerte et marge de retour |
 | Dépendances des déclencheurs | Dépendances : ce qui est derrière quoi |
 | Maintenances, silences, intervalles de mise en sourdine | Silences pour les périodes ponctuelles, fenêtres de maintenance pour les récurrentes |

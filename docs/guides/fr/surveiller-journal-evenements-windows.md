@@ -20,7 +20,7 @@ La vérification « Windows journalise une erreur » compte les nouveaux évé
 
 | Entrée du catalogue | Journal |
 | --- | --- |
-| « Erreurs du journal d’événements System » | `System` : services, pilotes, disques, noyau |
+| « Erreurs du journal d’événements Système » | `System` : services, pilotes, disques, noyau |
 | « Erreurs du journal d’événements Application » | `Application` : applications et leurs services |
 
 Fonctionnement :
@@ -35,7 +35,7 @@ Les événements sont comptés, pas copiés, et les journaux Windows ne s'affich
 ## Mise en place
 
 1. Ouvrez « Parc », cliquez sur le serveur, restez sur l'onglet « Capteurs » et cliquez sur « Ajouter un contrôle ».
-2. Dans « Trouver un contrôle », tapez `event` et choisissez « Erreurs du journal d’événements System » : le champ « Journal d’événements » contient `System`.
+2. Dans « Trouver un contrôle », tapez `event` et choisissez « Erreurs du journal d’événements Système » : le champ « Journal d’événements » contient `System`.
 3. Laissez activé « Lever un avertissement en cas d’échec ». Sous « Ajouter à », choisissez « Ce serveur seulement » ou « Chaque serveur de » son site, puis « Ajouter le contrôle ».
 4. Ajoutez de même « Erreurs du journal d’événements Application » si vous voulez les deux.
 

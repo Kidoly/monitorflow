@@ -622,7 +622,7 @@ describe("TokensAdmin", () => {
     const section = await screen.findByRole("form", { name: "Default install source" });
     expect(await within(section).findByRole("radio", { name: "GitHub" })).toBeDisabled();
     expect(section).toHaveTextContent("A global administrator changes it.");
-    expect(section).toHaveTextContent("set in the server configuration: agent_install_source");
+    expect(section).toHaveTextContent("set in this server's configuration: agent_install_source");
     expect(section).toHaveTextContent("This server holds no agent release yet");
     expect(within(section).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });

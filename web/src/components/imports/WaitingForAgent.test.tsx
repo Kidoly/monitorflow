@@ -70,7 +70,7 @@ describe("WaitingForAgent", () => {
         <WaitingForAgent server={server} />
       </As>,
     );
-    expect(screen.getByText(/once it enrolls as web-01/)).toBeInTheDocument();
+    expect(screen.getByText(/once it connects as web-01/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Make an install command" }));
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
     expect(body).toMatchObject({ role: "agent", peer_id: "web-01", site_id: "site-1" });
