@@ -127,13 +127,14 @@ pub fn cause(cause: &Cause, language: Language) -> String {
     )
 }
 
-/// The causes of an outage, joined.
+/// The causes of an outage, joined; French puts a no-break space before
+/// the semicolon (the PDF's fonts have no narrow one).
 pub fn causes(causes: &[Cause], language: Language) -> String {
     causes
         .iter()
         .map(|c| cause(c, language))
         .collect::<Vec<_>>()
-        .join("; ")
+        .join(language.pick("; ", "\u{a0}; "))
 }
 
 #[cfg(test)]
@@ -185,6 +186,12 @@ mod tests {
         );
         c.kind = "offline".into();
         assert_eq!(cause(&c, Language::En), "web-1: offline");
+        let two = [c.clone(), c];
+        assert_eq!(causes(&two, Language::En), "web-1: offline; web-1: offline");
+        assert_eq!(
+            causes(&two, Language::Fr),
+            "web-1\u{a0}: hors ligne\u{a0}; web-1\u{a0}: hors ligne"
+        );
     }
 
     #[test]
