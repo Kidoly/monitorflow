@@ -132,7 +132,7 @@ describe("SensorPage", () => {
     expect(screen.getByRole("group", { name: "Résumé" })).toHaveTextContent(/Actuel94,2 %.*Au-delà du seuil critique depuis2 h 52 min/);
     const configuration = screen.getByRole("region", { name: "Configuration" });
     expect(configuration).toHaveTextContent(/Fréquence\s*toutes les 30 s\s*Délai\s*10 s/);
-    expect(configuration).toHaveTextContent(/S’applique depuis\s*Ce serveur/);
+    expect(configuration).toHaveTextContent(/Règle appliquée\s*Ce serveur/);
     const incidents = screen.getByRole("region", { name: "Incidents de ce capteur" });
     expect(incidents).toHaveTextContent("ouverts : 1 · sur 30 jours : 2");
   });

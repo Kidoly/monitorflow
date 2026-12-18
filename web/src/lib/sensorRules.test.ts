@@ -101,9 +101,9 @@ describe("sensor rules", () => {
     expect(applyToChoices(disk, "/var", "web-1", "paris").map((c) => c.label)).toEqual([
       "ce capteur uniquement (/var)",
       "chaque disque sur web-1",
-      "chaque serveur de paris (défaut du site)",
+      "chaque serveur de paris (valeur du site)",
     ]);
-    expect(LEVEL_LABELS.site).toBe("Défaut du site");
+    expect(LEVEL_LABELS.site).toBe("Valeur du site");
   });
 
   it("offers this sensor only where it has several instances, and preselects the level in effect", () => {
