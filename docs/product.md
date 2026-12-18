@@ -21,7 +21,7 @@ Two audiences with one product: a company running its own servers, and a managed
 
 ## Non-goals for the first version
 
-- Windows agents (planned later).
+- Windows agents (planned later; shipped since, in Phase 6, ADR-0047).
 - A custom time-series database.
 
 ## Roadmap
@@ -37,7 +37,7 @@ Each phase delivers something usable on its own. No dates are set.
 | 5 | AI remediation | Context gathering, risk tiers, approval queue, audit log, snapshot-based rollback |
 | 6 | Windows agent | Sensor support and Windows update management; AI remediation with PowerShell came with Windows parity (ADR-0084) |
 
-Detailed task lists per phase are in [roadmap.md](roadmap.md).
+Phases 7 to 20 followed: packaging, simplicity, notifications, Windows parity, production hardening, monitoring depth, the Enterprise edition and licensing, integrations, agentless checks, and managing servers (remote access, scripts, software, inventory). Detailed task lists per phase, and their status, are in [roadmap.md](roadmap.md).
 
 ## Business model
 
@@ -55,13 +55,13 @@ Revenue comes from the Enterprise edition, from subscriptions that sell stabilit
 | Premium | Tested channel | Priority response, remote assistance | Option: the Enterprise tier | Critical environments, large MSPs |
 | Enterprise | Tested channel | As Premium | Yes: a license key for a number of central servers and a period | High availability, large MSPs |
 
-Support subscriptions are counted per managed server (or per relay site for MSPs). The Enterprise edition is counted per central server. Without a subscription nothing nags: a single central server never needs a license key, and only Administration › License mentions one. A license that expires stops adding central servers and moves the central server back to the regular channel, never stops monitoring, alerts or the central servers already running. Above the number of managed servers covered, only a calm note on the License page says so. One license key carries the tier, the customer, the servers covered and the dates (ADR-0147). Prices are on the website, not in the product.
+Support subscriptions are counted per managed server (or per relay site for MSPs). The Enterprise edition is counted per central server. Without a subscription nothing nags: a single central server never needs a license key, and only Settings › License mentions one. A license that expires stops adding central servers and moves the central server back to the regular channel, never stops monitoring, alerts or the central servers already running. Above the number of managed servers covered, only a calm note on the License page says so. One license key carries the tier, the customer, the servers covered and the dates (ADR-0147). Prices are on the website, not in the product.
 
 ### What the subscription sells
 
 - **Enterprise edition** (Enterprise tier): more than one central server on one database, added with one command, so the platform survives the loss of a host (ADR-0089, ADR-0100).
 - **Tested update channel** for the platform itself: releases the owner promotes after they ran longer than the regular channel (ADR-0147).
-- **Validated distribution snapshots:** apt and dnf snapshots tested on reference servers before campaigns use them.
+- **Validated distribution snapshots** (planned, not built yet): apt and dnf snapshots tested on reference servers before campaigns use them.
 - **Support with response times**, by tier.
 
 ### Other revenue ideas
