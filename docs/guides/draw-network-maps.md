@@ -8,7 +8,7 @@ translation: dessiner-des-cartes-reseau
 
 # How to draw a live map of your network
 
-A network map shows what is linked to what, in the colours of the moment: the switch in red, the servers behind it unreachable, the uplink at 95 %. MonitorFlow draws it from what it already knows, and you arrange it as you like.
+A network map shows what is linked to what, in the colours of the moment: the switch in red, the servers behind it unreachable, the uplink at 95%. MonitorFlow draws it from what it already knows, and you arrange it as you like.
 
 ## Make a map
 
@@ -45,7 +45,7 @@ Click **"Save"**. Servers added later are laid out under what you placed.
 ## Read the colours
 
 - A node has the colour of its state: red critical, amber warning, blue acknowledged, green OK, dark grey offline or unreachable, light grey silenced, waiting for its agent or not watched.
-- A link is as bad as the worse of its two ends: red when one is critical, offline or unreachable or its interface is down, amber on a warning or when the interface is used at 90 % or more.
+- A link is as bad as the worse of its two ends: red when one is critical, offline or unreachable or its interface is down, amber on a warning or when the interface is used at 90% or more.
 - A link with an interface shows its traffic and is thicker the busier it is.
 
 Click a node to open its page. The map zooms with the wheel or the **+** and **−** buttons and moves by dragging; **"All"** shows the whole map.

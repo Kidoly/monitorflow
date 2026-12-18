@@ -40,7 +40,7 @@ The **Inventory** page searches every server you can see. It has no item in the 
 - **Software**: type a name, like `openssl`, and a version in **Version below**, like `3.0.15`, to list the servers still on an older one; **Version from** lists those on that version or a newer one, and **Exact name** leaves out names that only contain the text. It looks in Linux packages, Windows updates, winget, Flatpak and Snap apps, and Windows programs. Versions are compared the way Debian does, which suits RPM and Windows versions too.
 - **Disks, Models and BIOS, Processors, Memory modules, Network cards, Services, Windows features, Licences**: leave the text empty to list everything, or type part of any field (a disk model, a BIOS version, a service name).
 
-**Export CSV** downloads every match, up to 100,000 rows, with one column per piece and the details as `name=value` pairs.
+**Export CSV** downloads every match, up to 100,000 rows, one row per match: the server, its site, the source, the name, the version and the details as `name=value` pairs.
 
 ## Through the API
 
