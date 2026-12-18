@@ -35,7 +35,7 @@ Votre propre compte MonitorFlow garde son mot de passe : c'est l'**administrateu
 
 1. Ouvrez **Paramètres › Connexion**, choisissez **+ Ajouter**, puis **Annuaire LDAP**. Sous **Annuaire**, choisissez **Active Directory** ou **OpenLDAP et autres** : les filtres suivent.
 2. Saisissez l'**Adresse de l'annuaire** (`ldaps://dc1.example.com`, ou `ldap://dc1.example.com` avec StartTLS), un **Compte de service** qui peut chercher les personnes et les groupes, son mot de passe et la **Base des personnes**. Sous **Avancé**, saisissez la **Base des groupes** (vide, les groupes sont cherchés sous la base des personnes), et laissez **Compter les groupes contenus dans des groupes** activé si vos groupes en contiennent d'autres.
-3. Choisissez **Tester la connexion**. Pour voir ce qu'une personne obtiendrait, saisissez son nom d'utilisateur et son mot de passe de l'annuaire sous **Avancé**, dans **Essayer une personne (facultatif)** : le test affiche ses groupes et les rôles qu'elle aurait. Rien n'est enregistré.
+3. Choisissez **Tester la connexion**. Pour voir ce qu'une personne obtiendrait, saisissez son nom d'utilisateur et son mot de passe de l'annuaire sous **Avancé**, dans **Tester avec une personne (facultatif)** : le test affiche ses groupes et les rôles qu'elle aurait. Rien n'est enregistré.
 4. Choisissez **Tester puis activer**.
 
 Les personnes d'un annuaire se connectent avec le formulaire habituel, avec leur nom d'utilisateur et leur mot de passe de l'annuaire.
