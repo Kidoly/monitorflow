@@ -94,7 +94,7 @@ describe("AutoUpdatePage", () => {
         <AutoUpdatePage />
       </As>,
     );
-    expect(await screen.findByRole("heading", { name: "Mises à jour des agents et relais" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Mises à jour des agents" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Progression" })).toHaveTextContent(/Version cible\s:\s0\.3\.0 \(celle du serveur central\)/);
     expect(screen.getByText("Automatique : activé")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mettre en pause" })).toBeInTheDocument();
