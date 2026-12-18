@@ -40,6 +40,7 @@ import {
 import { t } from "@/i18n";
 import { useMultiCustomer } from "@/lib/me";
 import { metricTitle, shortMetric } from "@/lib/metrics";
+import { checkLimits, limitTexts, withLimits } from "@/lib/panelThresholds";
 import { useScope } from "@/lib/scope";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
@@ -48,6 +49,7 @@ import admin from "./AdminPages.module.css";
 import { DashboardPanel } from "./DashboardPanel";
 import styles from "./Dashboards.module.css";
 import { KindTiles } from "./KindTiles";
+import { ScaleFields, ThresholdFields } from "./panelForm/ThresholdFields";
 
 /** Servers listed at once in "Chosen servers"; the search narrows the rest. */
 const SHOWN_SERVERS = 100;
@@ -130,12 +132,6 @@ function useMaps(wanted: boolean): MapSummary[] | null {
 
 type ServersChoice = PanelServers["kind"];
 
-/** A number field's value, or undefined when empty or not a number. */
-const numberOf = (text: string): number | undefined => {
-  const value = Number(text.replace(",", "."));
-  return text.trim() === "" || !Number.isFinite(value) ? undefined : value;
-};
-
 /** The panel without `key`, so an absent field stays absent. */
 function without<K extends keyof Panel>(panel: Panel, key: K): Panel {
   const next = { ...panel };
@@ -176,13 +172,15 @@ export function PanelForm({
   const [instanceChosen, setInstanceChosen] = useState(!isNew);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Thresholds and scale as typed, in the panel's display unit (ADR-0214).
+  const [limits, setLimits] = useState(() => limitTexts(initial));
   const { metrics, instances, error: catalogError } = useCatalog(within, draft.metric ?? draft.columns?.[0]?.metric);
   const places = useMemo(() => placesOf(servers), [servers]);
 
   // A new panel watches the total when the metric has one, until told otherwise.
   const auto = !instanceChosen && draft.metric && draft.instance === undefined && instances ? defaultInstance(instances) : undefined;
   const watched = auto ? { ...draft, instance: auto } : draft;
-  const panel = auto && !titleTyped ? { ...watched, title: suggestedTitle(watched) } : watched;
+  const panel = withLimits(auto && !titleTyped ? { ...watched, title: suggestedTitle(watched) } : watched, limits);
   const source = sourceOf(panel);
   const maps = useMaps(source === "map");
 
@@ -229,6 +227,7 @@ export function PanelForm({
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (blocked) return;
     if (panel.servers.kind === "list" && panel.servers.ids.length === 0) return setError(t("dashboards.form.chooseOne"));
     if (panel.servers.kind === "list" && panel.servers.ids.length > MAX_NAMED_SERVERS) {
       return setError(
@@ -260,6 +259,15 @@ export function PanelForm({
   const hasValues = metricShown;
   const combines = baseKind(panel.kind) === "chart" ? CHART_COMBINES : FIGURE_COMBINES;
   const maxCount = panel.kind === "table" ? MAX_TABLE_ROWS : 20;
+  const limitCheck = checkLimits(panel, limits);
+  // Add or Done waits for valid thresholds and scale, and says why.
+  const blocked = !hasValues
+    ? null
+    : !limitCheck.thresholdsOk
+      ? t(isNew ? "dashboards.form.fixThresholds" : "dashboards.form.fixThresholdsDone")
+      : !limitCheck.scaleOk
+        ? t(isNew ? "dashboards.form.fixScale" : "dashboards.form.fixScaleDone")
+        : null;
 
   return (
     <form className={styles.form} onSubmit={submit} aria-label={isNew ? t("dashboards.form.new") : t("dashboards.form.edit", { title: initial.title })}>
@@ -400,6 +408,8 @@ export function PanelForm({
               <KindTiles label={t("dashboards.form.drawAs")} kinds={KINDS_FOR[source]} value={panel.kind} onChange={(kind) => change(withKind(panel, kind))} />
             </fieldset>
           )}
+
+          {hasValues && <ThresholdFields panel={panel} texts={limits} check={limitCheck} onChange={setLimits} />}
         </div>
 
         <section className={styles.preview} aria-label={t("dashboards.form.preview")}>
@@ -553,41 +563,9 @@ export function PanelForm({
                 ))}
               </select>
             </label>
-            {(["min", "max"] as const).map((end) => (
-              <label key={end} className={admin.field}>
-                {t(`dashboards.form.${end}`)}
-                <input
-                  className={fieldClass}
-                  inputMode="decimal"
-                  placeholder={t("dashboards.form.auto")}
-                  defaultValue={panel[end] ?? ""}
-                  onChange={(e) => {
-                    const value = numberOf(e.target.value);
-                    change(value === undefined ? without(panel, end) : { ...panel, [end]: value });
-                  }}
-                />
-              </label>
-            ))}
-            {(["warning", "critical"] as const).map((level) => (
-              <label key={level} className={admin.field}>
-                {t(`dashboards.form.${level}`)}
-                <input
-                  className={fieldClass}
-                  inputMode="decimal"
-                  placeholder={t("dashboards.form.none")}
-                  defaultValue={panel.thresholds?.[level] ?? ""}
-                  onChange={(e) => {
-                    const value = numberOf(e.target.value);
-                    const thresholds = { ...panel.thresholds, [level]: value };
-                    if (value === undefined) delete thresholds[level];
-                    change(Object.keys(thresholds).length ? { ...panel, thresholds } : without(panel, "thresholds"));
-                  }}
-                />
-              </label>
-            ))}
+            <ScaleFields panel={panel} texts={limits} check={limitCheck} onChange={setLimits} />
           </div>
         )}
-        {hasValues && <p className={admin.fieldNote}>{t("dashboards.form.thresholdsNote")}</p>}
 
         {hasValues && (
           <div className={styles.optionsRow}>
@@ -619,12 +597,17 @@ export function PanelForm({
       </details>
 
       <div className={admin.formFoot}>
-        <Button type="submit" variant="k">
+        <Button type="submit" variant="k" disabled={blocked !== null} aria-describedby={blocked !== null ? `${id}-blocked` : undefined}>
           {isNew ? t("dashboards.form.add") : t("dashboards.form.done")}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           {t("dashboards.form.cancel")}
         </Button>
+        {blocked !== null && (
+          <p id={`${id}-blocked`} className={admin.formError}>
+            {blocked}
+          </p>
+        )}
         {error && (
           <p className={admin.formError} role="alert">
             {error}

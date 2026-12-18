@@ -452,7 +452,7 @@ describe("PanelForm", () => {
     await userEvent.click(screen.getByText("Advanced"));
     await userEvent.selectOptions(await screen.findByLabelText("Watches"), "/var");
     expect(screen.getByLabelText("Title")).toHaveValue("Highest: Disk used /var");
-    await userEvent.type(screen.getByLabelText("Critical at"), "0.95");
+    await userEvent.type(screen.getByLabelText("Critical from"), "95");
 
     // The preview shows the panel with live data.
     const preview = screen.getByRole("region", { name: "Preview" });

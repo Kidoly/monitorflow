@@ -1,9 +1,12 @@
-/* A dial (ADR-0178); sizes are in the SVG's own units, so it scales. */
+/*
+ * A dial (ADR-0178); sizes are in the SVG's own units, so it scales. Its
+ * marks are drawn inside the box (ADR-0214), so nothing spills over the card.
+ */
 .gauge {
   display: block;
   width: 100%;
   max-height: 100%;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .track,
