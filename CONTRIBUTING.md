@@ -14,11 +14,14 @@ Thanks for your interest. Before a first pull request can be merged, contributor
 ```
 docker compose -f deploy/docker-compose.dev.yml up -d
 cp .env.example .env
+set -a && . ./.env && set +a
 cargo build --workspace
 scripts/check.sh
 ```
 
 Requires `rustup`, `protoc`, and Docker. The Rust version is pinned in `rust-toolchain.toml`; rustup installs it on first use.
+
+The tests that need PostgreSQL, VictoriaMetrics or VictoriaLogs run only when `DATABASE_URL`, `VICTORIAMETRICS_URL` or `VICTORIALOGS_URL` is in the environment as they are built: nothing reads `.env` for that, hence the `set -a` line. Without them, those tests are reported as ignored, with the reason.
 
 ### Web interface
 
@@ -38,7 +41,7 @@ npm run build      # static files in web/out
 
 ### Static demo
 
-`npm run build:demo` builds a read-only demo of the web interface with made-up data and no server, in `web/out`. The website repository publishes it at `demo.<domain>`. See [docs/demo.md](docs/demo.md).
+`npm run build:demo` builds a read-only demo of the web interface with made-up data and no server, in `web/out`. The website repository publishes it at `/demo/` of the website. See [docs/demo.md](docs/demo.md).
 
 ### Architecture diagram
 
