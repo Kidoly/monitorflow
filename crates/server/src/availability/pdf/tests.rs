@@ -160,6 +160,44 @@ fn periods_in_words() {
         period_words(hours.0, hours.1, &TimeZone::UTC, Language::Fr),
         "9 novembre 2026 08:00 au 9 novembre 2026 12:30"
     );
+    let first = (at("2026-12-01T00:00:00Z"), at("2026-12-08T00:00:00Z"));
+    assert_eq!(
+        period_words(first.0, first.1, &TimeZone::UTC, Language::Fr),
+        "1er décembre 2026 au 7 décembre 2026"
+    );
+    assert_eq!(
+        period_words(first.0, first.1, &TimeZone::UTC, Language::En),
+        "1 December 2026 to 7 December 2026"
+    );
+}
+
+#[test]
+fn the_summary_agrees_with_its_numbers() {
+    let mut r = report(0);
+    r.summary.machines = 0;
+    r.summary.services_met = 2;
+    r.summary.services_missed = 1;
+    let text = summary_text(&r, Language::Fr);
+    assert!(
+        text.starts_with("0 serveur ou équipement surveillé sur cette période."),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("2 services sur 3 ont atteint leur objectif."),
+        "{text}"
+    );
+    r.summary.services_met = 0;
+    r.summary.services_missed = 3;
+    let text = summary_text(&r, Language::Fr);
+    assert!(
+        text.ends_with("0 service sur 3 a atteint son objectif."),
+        "{text}"
+    );
+    let text = summary_text(&r, Language::En);
+    assert!(
+        text.ends_with("0 of 3 services met their target."),
+        "{text}"
+    );
 }
 
 #[test]

@@ -24,7 +24,7 @@ Le catalogue a une entrée pour chaque élément, à ajouter sur chaque contrôl
 | Serveur DNS actif | Le service `DNS` tourne | Critique après 1 minute |
 | LDAP répond | Le port 389 accepte les connexions | Critique après 1 minute |
 | Temps Windows actif | Le service `W32Time` tourne | Critique après 1 minute |
-| Erreurs du journal d’événements System | Les événements critiques et d’erreur écrits dans le journal Système | Avertissement à chaque nouvelle erreur |
+| Erreurs du journal d’événements Système | Les événements critiques et d’erreur écrits dans le journal Système | Avertissement à chaque nouvelle erreur |
 
 Les contrôles de service portent le nom du service : `service_ntds`, `service_dns` et `service_w32time`, dont les alertes surveillent `service_ntds_active` et ainsi de suite, avec le nom du service comme instance. Un service absent ou en pause compte comme arrêté. Le contrôle de port, `port_389`, se connecte au port 389 du serveur et son alerte surveille `port_389_up`. Le contrôle du journal d’événements, `eventlog_system`, compte les nouveaux événements critiques et d’erreur et son alerte surveille `eventlog_system_matches`.
 
@@ -37,7 +37,7 @@ Depuis un contrôleur de domaine où l’agent est installé :
 1. Ouvrez **Parc**, cliquez sur le serveur et restez sur son onglet **Capteurs**.
 2. Cliquez sur **« Ajouter un contrôle »**, tapez `active directory` dans **« Trouver un contrôle »** et choisissez **Active Directory actif**. Le champ **« Service »** contient `NTDS`.
 3. Laissez **« Lever une alerte critique en cas d’échec »** activé, choisissez **« Ce serveur seulement »** sous **« Ajouter à »**, puis cliquez sur **« Ajouter le contrôle »**.
-4. Faites de même pour **Serveur DNS actif**, **LDAP répond**, **Temps Windows actif** et **Erreurs du journal d’événements System**.
+4. Faites de même pour **Serveur DNS actif**, **LDAP répond**, **Temps Windows actif** et **Erreurs du journal d’événements Système**.
 
 Si vos contrôleurs de domaine ont leur propre site dans MonitorFlow, ajoutez les contrôles une fois pour tous : ouvrez **Paramètres › Sites**, puis **« Alertes et contrôles »** pour ce site, et utilisez **« Ajouter un contrôle »** sur cette page. Chaque contrôleur de domaine ajouté plus tard au site les reçoit aussi.
 

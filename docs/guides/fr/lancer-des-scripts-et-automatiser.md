@@ -43,7 +43,7 @@ La page de l’exécution montre l’état de chaque serveur, son code de sortie
 
 ## Le lancer quand quelque chose arrive
 
-Dans **Remédiation › Automatisation**, **Nouvelle règle** : choisissez où elle s’applique (partout, un client ou un site), quand elle se déclenche (un incident s’ouvre, de toute métrique ou d’une seule ; un check échoue ; un serveur rejoint), le script et ses valeurs. La règle lance le script sur le serveur concerné :
+Dans **Remédiation › Automatisation**, **Nouvelle règle** : choisissez où elle s’applique (partout, un client ou un site), quand elle se déclenche (un incident s’ouvre, de toute métrique ou d’une seule ; un contrôle échoue ; un serveur rejoint le parc), le script et ses valeurs. La règle lance le script sur le serveur concerné :
 
 - les scripts en lecture seule partent aussitôt, ceux à impact faible si le site laisse les changements de l’IA s’exécuter seuls, les autres attendent une approbation comme une commande IA ;
 - au plus une fois par serveur et par délai de carence (60 minutes par défaut), et 50 fois par règle en une heure ;

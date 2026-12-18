@@ -131,7 +131,7 @@ The recommended alerts are ordinary alerts, one per metric. On the server's **Se
 
 A check added to every server of a site lists all its alerts under **"When to alert"** on the site's **"Alerts and checks"** page, each with **"Edit"**. Through the API, `GET /api/v1/servers/{id}/thresholds` lists a server's alerts and `PUT /api/v1/thresholds/{id}` changes one.
 
-The service and port checks are changed from their own row: open its menu and choose **"Edit"**, where **"Alert"** sets critical or warning. On a site's **"Alerts and checks"** page, the same settings are under **"When to alert"**, with **"Raise"** for the severity.
+Each service or port check is changed from its own row: open its menu and choose **"Edit"**, where **"Alert"** sets critical or warning. On a site's **"Alerts and checks"** page, the same settings are under **"When to alert"**, with **"Raise"** for the severity.
 
 ## Where the alert goes
 

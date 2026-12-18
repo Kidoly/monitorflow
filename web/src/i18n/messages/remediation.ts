@@ -74,7 +74,7 @@ export const en = {
   "close.commands_off_windows":
     "AI commands are off on this server. The Commands tab of its page turns them on, or gives the command to run there.",
   "close.device": "This is a device without an agent, so no command can run on it",
-  "close.offline": "The host stopped reporting, so no command can reach it",
+  "close.offline": "The server stopped reporting, so no command can reach it",
   "close.system_unsupported": "This server's system does not run AI commands yet",
   "close.agent_too_old": "This server's agent is too old for AI commands; it updates by itself",
   "close.root_actions_off":
@@ -303,7 +303,7 @@ export const fr: Translation<typeof en> = {
   "close.commands_off_windows":
     "Les commandes IA sont désactivées sur ce serveur. L’onglet Commandes de sa page les active, ou donne la commande à y lancer.",
   "close.device": "C’est un équipement sans agent : aucune commande ne peut s’y exécuter",
-  "close.offline": "L’hôte ne remonte plus rien : aucune commande ne peut l’atteindre",
+  "close.offline": "Le serveur ne remonte plus rien : aucune commande ne peut l’atteindre",
   "close.system_unsupported": "Le système de ce serveur n’exécute pas encore de commandes IA",
   "close.agent_too_old": "L’agent de ce serveur est trop ancien pour les commandes IA ; il se met à jour tout seul",
   "close.root_actions_off":
@@ -372,12 +372,12 @@ export const fr: Translation<typeof en> = {
   "aiOff.body": "Aucune nouvelle commande n’est proposée, et celles en attente ici restent suspendues jusqu’à sa réactivation.",
   "aiOff.turnOn": "Activer l’IA",
   "aiOff.askAdmin": "Un administrateur global peut l’activer dans Paramètres › IA.",
-  "queue.noneIntro": "Les commandes de l’IA qui modifient un serveur attendent ici votre accord.",
+  "queue.noneIntro": "Les commandes de l’IA qui modifient un serveur attendent ici votre approbation.",
   "queue.someIntro": "Une commande approuvée s’exécute une fois, et la décision va au journal d’audit.",
   "queue.all": "Tous",
   "queue.high": "Impact élevé",
   "queue.low": "Faible",
-  "queue.nothingText": "Aucune commande n’attend votre accord.",
+  "queue.nothingText": "Aucune commande n’attend votre approbation.",
   "card.ai": "L’IA :",
   "card.details": "Détails",
   "card.hideDetails": "Masquer les détails",

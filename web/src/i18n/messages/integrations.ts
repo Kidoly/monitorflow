@@ -96,7 +96,7 @@ export const en = {
   saving: "Saving…",
   save: "Save",
   cancel: "Cancel",
-  waitsUntilOn: "It waits until the integration is on.",
+  waitsUntilOn: "Nothing is sent until the integration is on.",
   sentAgain: {
     one: "{count} event will be sent again, with the same IDs.",
     other: "{count} events will be sent again, with the same IDs.",
@@ -225,7 +225,7 @@ export const fr: Translation<typeof en> = {
   saving: "Enregistrement…",
   save: "Enregistrer",
   cancel: "Annuler",
-  waitsUntilOn: "Il attend que l’intégration soit active.",
+  waitsUntilOn: "Rien n’est envoyé tant que l’intégration n’est pas active.",
   sentAgain: {
     one: "{count} événement sera renvoyé, avec les mêmes ID.",
     other: "{count} événements seront renvoyés, avec les mêmes ID.",

@@ -115,7 +115,7 @@ Les alertes fournies, modifiables sur la page de l’équipement comme tout seui
 
 ## Les machines et les serveurs déjà surveillés
 
-MonitorFlow relie chaque machine au serveur ou à l’équipement qu’elle est, au sein du même client, comme pour VMware : sur Azure par son identifiant matériel (l’ID de VM est celui que l’agent remonte), sur AWS et Google Cloud par l’adresse MAC d’une carte réseau (sur Google Cloud, `42:01` suivi de l’adresse interne), puis par une adresse ou le nom d’hôte. La ligne de la machine nomme son serveur et la façon dont elle y a été associée ; **Pas celle-ci** et **Associer automatiquement** le corrigent. Une machine sans l’agent a **Installer l’agent**.
+MonitorFlow relie chaque machine au serveur ou à l’équipement qu’elle est, au sein du même client, comme pour VMware : sur Azure par son identifiant matériel (l’ID de VM est celui que l’agent remonte), sur AWS et Google Cloud par l’adresse MAC d’une carte réseau (sur Google Cloud, `42:01` suivi de l’adresse interne), puis par une adresse ou le nom d’hôte. La ligne de la machine nomme son serveur et la façon dont elle y a été associée ; **Pas celui-ci** et **Associer automatiquement** le corrigent. Une machine sans l’agent a **Installer l’agent**.
 
 ## Quand une alerte se déclenche
 

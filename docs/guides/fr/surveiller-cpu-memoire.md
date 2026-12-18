@@ -41,7 +41,7 @@ Il lève un avertissement dès la première ligne correspondante écrite après 
 
 ## Modifier l’alerte
 
-Dans l’onglet « Capteurs » du serveur, ouvrez le menu de la ligne « Utilisation CPU » ou « Mémoire disponible » et choisissez « Modifier » : la page du capteur s’ouvre sur son formulaire « Configuration ». Réglez « Avertissement à » et « Critique à » en pourcentage (un champ vide supprime ce niveau), et « Pendant au moins » en minutes. Sous « Appliquer à », choisissez ce serveur seulement ou tous les serveurs du site (le défaut du site), puis « Enregistrer ». Pour un serveur de compilation qui tourne à plein exprès, montez l’avertissement à 98 % pendant 30 minutes, pour lui seul.
+Dans l’onglet « Capteurs » du serveur, ouvrez le menu de la ligne « Utilisation CPU » ou « Mémoire disponible » et choisissez « Modifier » : la page du capteur s’ouvre sur son formulaire « Configuration ». Réglez « Avertissement à » et « Critique à » en pourcentage (un champ vide supprime ce niveau), et « Pendant au moins » en minutes. Sous « Appliquer à », choisissez ce serveur seulement ou tous les serveurs du site (la valeur du site), puis « Enregistrer ». Pour un serveur de compilation qui tourne à plein exprès, montez l’avertissement à 98 % pendant 30 minutes, pour lui seul.
 
 Pour tout un site, ouvrez « Paramètres › Sites », puis « Alertes et contrôles » pour le site, et utilisez « Modifier » sous « Quand alerter ». La valeur propre à un serveur l’emporte toujours sur celle du site.
 

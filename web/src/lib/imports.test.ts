@@ -70,7 +70,7 @@ describe("imports", () => {
         members: [{ server: "web-01" }, { server: "db-01", check: { name: "port_5432", instance: "" } }],
       },
     });
-    expect(itemTitle(service, [])).toBe("Shop: up while at least 1 of web-01, db-01 port_5432 is, target 99.9 %");
+    expect(itemTitle(service, [])).toBe("Shop: up while at least 1 of web-01, db-01 port_5432 is, target 99.9%");
     const dependency = item("dependency:app-01/port_443:sw-core", [], {
       kind: "dependency",
       hosts: ["app-01", "sw-core"],

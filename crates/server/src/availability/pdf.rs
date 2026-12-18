@@ -296,8 +296,14 @@ fn month(index: i8, language: Language) -> &'static str {
 }
 
 fn day(at: &ZonedDateTime, language: Language) -> String {
+    // French writes the first of a month "1er".
+    let first = if at.day() == 1 && language == Language::Fr {
+        "er"
+    } else {
+        ""
+    };
     format!(
-        "{} {} {}",
+        "{}{first} {} {}",
         at.day(),
         month(at.month() - 1, language),
         at.year()
@@ -331,9 +337,10 @@ pub fn period_words(from: Timestamp, to: Timestamp, zone: &TimeZone, language: L
     format!("{} {to_word} {}", clock(&a), clock(&b))
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
+/// `n` and its noun; French takes the singular for 0 as for 1.
+fn plural(n: usize, one: &str, many: &str, language: Language) -> String {
+    if n == 1 || (n == 0 && language == Language::Fr) {
+        format!("{n} {one}")
     } else {
         format!("{n} {many}")
     }
@@ -562,7 +569,8 @@ pub fn summary_text(report: &Report, lang: Language) -> String {
             plural(
                 s.machines,
                 "server or device was",
-                "servers and devices were"
+                "servers and devices were",
+                lang
             )
         ),
         Language::Fr => format!(
@@ -570,7 +578,8 @@ pub fn summary_text(report: &Report, lang: Language) -> String {
             plural(
                 s.machines,
                 "serveur ou équipement surveillé",
-                "serveurs et équipements surveillés"
+                "serveurs et équipements surveillés",
+                lang
             )
         ),
     };
@@ -586,13 +595,13 @@ pub fn summary_text(report: &Report, lang: Language) -> String {
         (Language::En, n) => format!(
             "There {} {}, {} in all; the longest lasted {}.",
             if n == 1 { "was" } else { "were" },
-            plural(n, "outage", "outages"),
+            plural(n, "outage", "outages", lang),
             d(s.down_seconds),
             d(longest)
         ),
         (Language::Fr, n) => format!(
             "Il y a eu {}, {} en tout\u{a0}; la plus longue a duré {}.",
-            plural(n, "panne", "pannes"),
+            plural(n, "panne", "pannes", lang),
             d(s.down_seconds),
             d(longest)
         ),
@@ -617,17 +626,16 @@ pub fn summary_text(report: &Report, lang: Language) -> String {
             Language::En => format!(
                 "{} of {} met {} target.",
                 s.services_met,
-                plural(targets, "service", "services"),
+                plural(targets, "service", "services", lang),
                 if targets == 1 { "its" } else { "their" }
             ),
             Language::Fr => format!(
-                "{} sur {} {} son objectif.",
-                s.services_met,
-                plural(targets, "service", "services"),
+                "{} sur {targets} {} objectif.",
+                plural(s.services_met, "service", "services", lang),
                 if s.services_met > 1 {
-                    "ont atteint"
+                    "ont atteint leur"
                 } else {
-                    "a atteint"
+                    "a atteint son"
                 }
             ),
         });

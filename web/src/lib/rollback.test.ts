@@ -44,7 +44,7 @@ describe("rollback", () => {
     ]);
     expect(covers(zfs)).toBe("/ and rpool/ROOT/debian/var/lib");
     expect(snapshotSpace(zfs)).toBe("2.0 GiB");
-    expect(snapshotSpace(set("lvm", [{ size_bytes: 8 * GIB, used_percent: 12.34 }]))).toBe("8.0 GiB, 12 % used");
+    expect(snapshotSpace(set("lvm", [{ size_bytes: 8 * GIB, used_percent: 12.34 }]))).toBe("8.0 GiB, 12% used");
     expect(snapshotSpace(set("lvm", [{ invalid: true }]))).toBe("Full: can't be rolled back to");
     expect(snapshotSpace(set("lvm_thin", [{}]))).toBe("Shares the thin pool");
   });
@@ -67,6 +67,6 @@ describe("rollback in French", () => {
     expect(listWords(["/", "/usr", "/var"])).toBe("/, /usr et /var");
     expect(formatBytes(2 * GIB)).toBe("2,0 Gio");
     expect(snapshotSpace(set("lvm", [{ size_bytes: 8 * GIB, used_percent: 12.34 }]))).toBe("8,0 Gio, 12\u00a0% utilisés");
-    expect(snapshotSpace(set("lvm_thin", [{}]))).toBe("Partage le pool thin");
+    expect(snapshotSpace(set("lvm_thin", [{}]))).toBe("Partage le thin pool");
   });
 });

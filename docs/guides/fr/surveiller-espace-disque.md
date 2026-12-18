@@ -37,7 +37,7 @@ Les valeurs par défaut conviennent rarement à tous les disques : un volume de
 
 1. Dans l’onglet « Capteurs » du serveur, ouvrez le menu de la ligne du disque, comme « Disque utilisé /var », et choisissez « Modifier » : la page du disque s’ouvre sur son formulaire « Configuration ».
 2. Réglez « Avertissement à » et « Critique à » en pourcentage, et « Pendant au moins » en minutes.
-3. Sous « Appliquer à », choisissez ce disque seulement (« ce capteur uniquement (/var) »), tous les disques du serveur, ou tous les serveurs du site (la valeur par défaut du site). Une valeur propre à un disque l’emporte sur celle de tous les disques.
+3. Sous « Appliquer à », choisissez ce disque seulement (« ce capteur uniquement (/var) »), tous les disques du serveur, ou tous les serveurs du site (la valeur du site). Une valeur propre à un disque l’emporte sur celle de tous les disques.
 4. « Enregistrer ».
 
 Pour ne plus être alerté sur un disque, comme un volume de travail fait pour se remplir, choisissez « Désactiver… » dans le menu de sa ligne. Pour tout un site, ouvrez « Paramètres › Sites », puis « Alertes et contrôles » pour le site, et utilisez « Modifier » sous « Quand alerter ».

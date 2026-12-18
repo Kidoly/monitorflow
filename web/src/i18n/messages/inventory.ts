@@ -190,7 +190,7 @@ export const fr: Translation<typeof en> = {
   "column.serial": "Numéro de série",
   "column.size": "Taille",
   "column.media": "Type",
-  "column.firmware": "Firmware",
+  "column.firmware": "Micrologiciel",
   "column.interface": "Interface",
   "column.slot": "Emplacement",
   "column.speed": "Vitesse",
