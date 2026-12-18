@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller MongoDB"
-description: "Soyez alerté quand MongoDB s'arrête ou n'accepte plus de connexions sur un serveur Linux, avec les contrôles du service mongod et du port 27017."
+description: "Soyez alerté quand MongoDB s'arrête ou n'accepte plus de connexions sur un serveur Linux, avec les contrôles du service mongod et du port 27017 de MonitorFlow."
 slug: surveiller-mongodb
 lang: fr
 translation: monitor-mongodb
@@ -12,7 +12,7 @@ Quand `mongod` s'arrête, les applications qui en dépendent échouent sur des d
 
 ## Pourquoi c'est important
 
-MongoDB s'arrête pour les mêmes raisons que toute base : volume de données plein, noyau qui le tue faute de mémoire, mise à jour qui a changé le format de configuration, redémarrage sans service activé. Sa consommation de mémoire grandit avec les données en cache : un serveur stable depuis des mois peut basculer quand les données grossissent.
+MongoDB s'arrête pour les mêmes raisons que toute base : volume de données plein, noyau qui le tue faute de mémoire, mise à jour qui a changé le format de configuration, redémarrage alors que le service n'est pas activé. Sa consommation de mémoire grandit avec les données qu'il met en cache : un serveur stable depuis des mois peut finir par tomber quand les données grossissent.
 
 ## Ce que MonitorFlow vérifie
 
@@ -43,7 +43,7 @@ Dans l'onglet « Capteurs », ouvrez le menu du contrôle et choisissez « Mo
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Supervision › Incidents ». Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une alerte critique que personne n'acquitte en 15 minutes part aussi aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
+Les alertes s'affichent aussitôt dans « Supervision › Incidents ». Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une alerte critique que personne ne prend en charge dans les 15 minutes part aussi aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 

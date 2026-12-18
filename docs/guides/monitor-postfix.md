@@ -55,7 +55,7 @@ sudo install -o root -g root -m 0755 check_mailq /etc/monitorflow/scripts.d/
 sudo -u monitorflow /etc/monitorflow/scripts.d/check_mailq; echo $?
 ```
 
-Then add **"Your own script"** with `check_mailq` in **"Script"**, every 5 minutes. See [How to monitor with your own script](monitor-with-your-own-script.md) for the rules a script follows.
+Then add **"Your own script"** with `check_mailq` in **"Script"**, every 5 minutes. See [How to monitor anything with your own script](monitor-with-your-own-script.md) for the rules a script follows.
 
 ## Change the alert
 
@@ -65,7 +65,7 @@ To change the queue limits, edit the two numbers in the script. Exit codes 1 and
 
 ## Where the alert goes
 
-Alerts show at once in **Monitoring › Incidents** and on the server's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site. A critical alert nobody acknowledges within 15 minutes is also told to the nearest administrators, or to whoever the **On call** page names.
+Alerts show at once in **Monitoring › Incidents** and on the server's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site. A critical alert nobody acknowledges within 15 minutes also goes to the nearest administrators, or to whoever the **On call** page names.
 
 An email channel that goes through the Postfix you are watching cannot tell you it stopped: add a chat channel or a webhook too.
 

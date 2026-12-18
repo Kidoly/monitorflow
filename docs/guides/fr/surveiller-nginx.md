@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller nginx"
-description: "Soyez alerté quand nginx s'arrête, quand les ports 80 et 443 ne répondent plus ou quand son journal signale des erreurs critiques."
+description: "Soyez alerté quand nginx s'arrête, quand les ports 80 et 443 ne répondent plus ou quand son journal signale des erreurs critiques, sur chaque serveur Linux."
 slug: surveiller-nginx
 lang: fr
 translation: monitor-nginx
@@ -8,11 +8,11 @@ translation: monitor-nginx
 
 # Comment surveiller nginx
 
-nginx se trouve devant l'essentiel de ce qu'offre un serveur Linux : sites, API, proxys inverses. Quand il s'arrête, tout ce qui est derrière disparaît. MonitorFlow surveille le service nginx, ses ports et son journal d'erreurs.
+nginx se trouve devant l'essentiel de ce qu'offre un serveur Linux : sites, API, proxys inverses. Quand il s'arrête, tout ce qui est derrière disparaît d'un coup. MonitorFlow surveille le service nginx, ses ports et son journal d'erreurs.
 
 ## Pourquoi c'est important
 
-nginx plante rarement seul. Il s'arrête à cause de son environnement : une faute dans la configuration qui l'empêche de redémarrer, un certificat déplacé, un disque plein, une mise à jour. Vu de l'extérieur, c'est pareil : le site est inaccessible, et un visiteur le remarque en premier. Le journal d'erreurs l'annonçait souvent : lignes `[crit]` sur des fichiers illisibles, `[emerg]` quand une configuration ne se charge pas.
+nginx plante rarement seul. Il s'arrête à cause de son environnement : une faute dans la configuration qui l'empêche de redémarrer, un certificat déplacé, un disque plein, une mise à jour de paquet. Vu de l'extérieur, c'est pareil : le site est inaccessible, et un visiteur le remarque en premier. Le journal d'erreurs l'annonçait souvent bien avant : lignes `[crit]` sur des fichiers que nginx ne peut pas ouvrir, `[emerg]` quand une configuration ne se charge pas.
 
 ## Ce que MonitorFlow vérifie
 
@@ -36,9 +36,9 @@ Un service absent compte comme arrêté. Un contrôle de port ouvre seulement un
 5. Sous « Ajouter à », choisissez « Ce serveur seulement » ou « Chaque serveur de » son site.
 6. Cliquez sur « Ajouter le contrôle ».
 
-Procédez de même pour les deux ports et « Erreurs critiques de nginx ». Un contrôle de port se connecte à `127.0.0.1` ; si nginx écoute ailleurs, indiquez l'adresse dans « Adresse ». Pour tout un site, ouvrez « Paramètres › Sites », cliquez sur « Alertes et contrôles » sous le site, puis sur « Ajouter un contrôle ».
+Procédez de même pour les deux contrôles de port et « Erreurs critiques de nginx ». Un contrôle de port se connecte à `127.0.0.1` ; si nginx écoute ailleurs, indiquez l'adresse dans « Adresse ». Pour tout un site, ouvrez « Paramètres › Sites », cliquez sur « Alertes et contrôles » sous le site, puis sur « Ajouter un contrôle ».
 
-**Si le contrôle du journal affiche « access denied ».** Sous Debian et Ubuntu, les journaux de nginx appartiennent au groupe `adm`, dont l'utilisateur de l'agent, `monitorflow`, ne fait pas partie. Lancez `sudo usermod -aG adm monitorflow`, puis `sudo systemctl restart monitorflow-agent`. Le groupe `adm` lit aussi d'autres journaux de `/var/log`. L'agent retente le contrôle toutes les 5 minutes.
+**Si le contrôle du journal affiche « access denied ».** Sous Debian et Ubuntu, les journaux de nginx appartiennent au groupe `adm`, dont l'utilisateur de l'agent, `monitorflow`, ne fait pas partie. Lancez `sudo usermod -aG adm monitorflow`, puis `sudo systemctl restart monitorflow-agent`. Notez que le groupe `adm` peut aussi lire d'autres journaux de `/var/log`. L'agent retente le contrôle toutes les 5 minutes.
 
 ## Modifier l'alerte
 
@@ -46,7 +46,7 @@ Dans l'onglet « Capteurs », ouvrez le menu de la ligne et choisissez « Mod
 
 ## Où part l'alerte
 
-Chaque alerte s'affiche dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site ; « Envoyer un test » le vérifie. Si nginx tombe sur plusieurs serveurs à la fois, un seul message part. Une alerte critique non acquittée en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
+Chaque alerte s'affiche dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site ; « Envoyer un test » le vérifie. Si nginx tombe sur plusieurs serveurs à la fois, un seul message part. Une alerte critique que personne ne prend en charge dans les 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 

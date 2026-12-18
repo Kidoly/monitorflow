@@ -12,7 +12,7 @@ Un site web, un CRM ou un outil de tickets peut tourner des années sur un serve
 
 ## Pourquoi c'est important
 
-MySQL et MariaDB s'arrêtent pour des raisons ordinaires : disque rempli de journaux binaires, noyau qui tue le serveur faute de mémoire, mise à jour qui laisse une configuration refusée, récupération longue après un redémarrage. L'application affiche « Error establishing a database connection » ou une page blanche, et le premier signalement vient d'un client.
+MySQL et MariaDB s'arrêtent pour des raisons ordinaires : disque rempli de journaux binaires, noyau qui tue le serveur faute de mémoire, mise à jour qui laisse une configuration refusée, récupération après plantage qui s'éternise au redémarrage. L'application affiche « Error establishing a database connection » ou une page blanche, et le premier signalement vient d'un client.
 
 Les ennuis commencent souvent plus tôt : les connexions atteignent `max_connections`, les requêtes lentes s'accumulent, le buffer pool est trop petit pour les données, un réplica cesse de copier. L'état du serveur le montre en premier.
 
@@ -20,7 +20,7 @@ Les ennuis commencent souvent plus tôt : les connexions atteignent `max_connec
 
 ### Le contrôle MySQL ou MariaDB
 
-L'entrée « MySQL ou MariaDB » du catalogue (un « Contrôle d’application ») fonctionne avec MySQL 5.7 ou plus récent et MariaDB 10.3 ou plus récent. Chaque minute, il se connecte et lit :
+L'entrée « MySQL ou MariaDB » du catalogue (un « Contrôle d’application ») fonctionne avec MySQL 5.7 ou plus récent et MariaDB 10.3 ou plus récent. Chaque minute, le contrôle se connecte et lit :
 
 - s'il répond et si la connexion du compte réussit, et en combien de temps ;
 - les connexions par rapport à `max_connections`, et les requêtes en cours ;
@@ -63,7 +63,7 @@ L'espace disque est vérifié sur chaque serveur sans configuration : avertisse
 
 ## Créer un compte en lecture seule
 
-`PROCESS` et `REPLICATION CLIENT` suffisent au contrôle. Ils lui permettent de lire l'état et la réplication, pas vos données. Quand l'agent fait tourner le contrôle sur le serveur de bases, créez le compte pour `localhost` :
+`PROCESS` et `REPLICATION CLIENT` suffisent au contrôle. Ils lui permettent de lire l'état et la réplication, pas vos données. Quand l'agent fait tourner le contrôle sur le serveur de base de données, créez le compte pour `localhost` :
 
 ```sql
 CREATE USER 'monitorflow'@'localhost' IDENTIFIED BY 'choisissez-un-long-mot-de-passe';
@@ -78,23 +78,23 @@ La taille des schémas ne couvre que ceux que le compte voit. Pour en inclure un
 
 ## Mise en place
 
-1. Ouvrez « Parc », cliquez sur le serveur et restez sur l'onglet « Capteurs ».
+1. Ouvrez « Parc », cliquez sur le serveur de base de données et restez sur l'onglet « Capteurs ».
 2. Cliquez sur « Ajouter un contrôle » et tapez `MariaDB` ou `MySQL` dans « Trouver un contrôle ».
 3. Choisissez « MySQL ou MariaDB », le « Contrôle d’application ».
 4. Gardez `127.0.0.1` dans « Adresse » et `3306` dans « Port » si la base tourne sur ce serveur. Gardez `monitorflow` dans « Nom d’utilisateur » et saisissez le mot de passe du compte dans « Mot de passe ».
 5. Laissez « Ajouter les alertes recommandées » activé, puis cliquez sur « Ajouter le contrôle ».
 
-Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses autres secrets. Il n'est jamais réaffiché, jamais écrit dans un journal, et l'API indique seulement s'il est défini. Le formulaire ne modifie pas un contrôle une fois ajouté : pour le diriger vers une autre adresse, supprimez-le et ajoutez-le de nouveau. Par l'API, une mise à jour qui change `host` ou `port` doit porter de nouveau le mot de passe : un mot de passe gardé ne part jamais vers une nouvelle adresse.
+Le mot de passe est conservé sur le serveur central, chiffré comme ses autres secrets. Il n'est jamais réaffiché, jamais écrit dans un journal, et l'API indique seulement s'il est défini. Le formulaire ne modifie pas un contrôle une fois ajouté : pour le diriger vers une autre adresse, supprimez-le et ajoutez-le de nouveau. Par l'API, une mise à jour qui change `host` ou `port` doit fournir de nouveau le mot de passe : un mot de passe gardé ne part jamais vers une nouvelle adresse.
 
 Sous « Plus d’options », « Chiffrement » vaut « Quand le serveur le propose » (par défaut : chiffré si le serveur le propose, certificat non vérifié), « Obligatoire, certificat vérifié » ou « Aucun ».
 
-Le contrôle tourne toutes les 60 secondes par défaut. Pour surveiller d'un coup tous les serveurs de bases d'un site, choisissez « Chaque serveur de » suivi du site sous « Ajouter à », ou ajoutez-le depuis « Paramètres › Sites », « Alertes et contrôles », si tous les serveurs du site font tourner la base avec le même compte.
+Le contrôle tourne toutes les 60 secondes par défaut. Pour surveiller d'un coup tous les serveurs de base de données d'un site, choisissez « Chaque serveur de » suivi du site sous « Ajouter à », ou ajoutez-le depuis « Paramètres › Sites », « Alertes et contrôles », si tous les serveurs du site font tourner la base avec le même compte.
 
 ### Où tourne le contrôle
 
 « Vérifié depuis » choisit qui se connecte :
 
-- « L’agent de ce serveur » (par défaut) : l'agent du serveur de bases se connecte à `127.0.0.1`. Si son administrateur a défini des cibles de ports (`sensors.port_targets` dans `agent.toml`), l'adresse et le port doivent en faire partie.
+- « L’agent de ce serveur » (par défaut) : l'agent du serveur de base de données se connecte à `127.0.0.1`. Si son administrateur a défini des cibles de ports (`sensors.port_targets` dans `agent.toml`), l'adresse et le port doivent en faire partie.
 - « Le serveur central », ou « Relais » suivi du nom d'un relais du site : pour la vérifier de l'extérieur, comme les applications l'atteignent. Saisissez l'adresse du serveur dans « Adresse », faites écouter la base sur cette adresse (`bind-address`, et pas de `skip-networking`), et créez le compte pour l'adresse du serveur central ou du relais. Le serveur central ne se connecte jamais aux adresses link-local (`169.254.x.x`, `fe80::`).
 
 Un équipement, une machine sans agent, propose le même contrôle sous « Ajouter un contrôle » sur sa page : il tourne toujours depuis le serveur central ou un relais, vers l'adresse de l'équipement.
@@ -126,11 +126,11 @@ Les alertes recommandées sont des alertes ordinaires, une par métrique. Dans l
 
 Un contrôle ajouté à chaque serveur d'un site liste toutes ses alertes sous « Quand alerter » sur la page « Alertes et contrôles » du site, chacune avec « Modifier ». Par l'API, `GET /api/v1/servers/{id}/thresholds` liste les alertes d'un serveur et `PUT /api/v1/thresholds/{id}` en modifie une.
 
-Les contrôles de service et de port se règlent depuis leur propre ligne : ouvrez son menu et choisissez « Modifier », où « Alerte » règle critique ou avertissement. Sur la page « Alertes et contrôles » d'un site, les mêmes réglages sont sous « Quand alerter », avec « Lever » pour la gravité.
+Les contrôles de service et de port se règlent chacun depuis sa propre ligne : ouvrez son menu et choisissez « Modifier », où « Alerte » règle critique ou avertissement. Sur la page « Alertes et contrôles » d'un site, les mêmes réglages sont sous « Quand alerter », avec « Lever » pour la gravité.
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Supervision › Incidents ». Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une alerte critique que personne n'acquitte en 15 minutes part aussi aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
+Les alertes s'affichent aussitôt dans « Supervision › Incidents ». Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une alerte critique que personne ne prend en charge dans les 15 minutes part aussi aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 
@@ -145,7 +145,7 @@ Critical: port_3306_up is 0 on db-2 (lyon)
 
 Un e-mail reprend cette ligne en objet, après `[MonitorFlow]`, avec un lien vers l'alerte. Un message commençant par `Resolved:` suit quand la base revient.
 
-Quand `mysql_up` vaut 0, son étiquette `reason` dit pourquoi, et son étiquette `error` donne les mots du serveur :
+Quand `mysql_up` vaut 0, son étiquette `reason` dit pourquoi, et son étiquette `error` reprend le message du serveur :
 
 | `reason` | Que vérifier |
 | --- | --- |

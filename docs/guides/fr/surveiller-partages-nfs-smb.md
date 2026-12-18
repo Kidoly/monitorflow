@@ -12,7 +12,7 @@ Quand un serveur de fichiers ne répond plus, toutes les machines qui en dépend
 
 ## Pourquoi c'est important
 
-Un serveur de fichiers s'arrête après une mise à jour, un changement réseau ou un service planté. Les clients ne plantent pas : leurs processus attendent le montage, une sauvegarde ne finit jamais. Le premier signalement est « le serveur est lent », pas « le partage est tombé ».
+Un serveur de fichiers s'arrête après une mise à jour, un changement réseau ou un service planté. Les clients ne plantent pas : leurs processus attendent le montage, une sauvegarde ne finit jamais, une application web ne répond plus. Le premier signalement est « le serveur est lent », pas « le partage est tombé ».
 
 ## Ce que MonitorFlow vérifie
 
@@ -24,9 +24,9 @@ Un serveur de fichiers s'arrête après une mise à jour, un changement réseau 
 | « Un service Windows tourne » | Windows | `LanmanServer`, le service de partage de fichiers de Windows | Critique quand il s'arrête, pendant 1 minute |
 | « Espace disque » | Linux | Intégré : espace utilisé sur chaque point de montage, partages NFS et SMB compris. Métrique `disk_used_ratio` | Avertissement au-delà de 85 % d'occupation, critique au-delà de 95 %, pendant 5 minutes |
 
-Une vérification de port se connecte depuis l'agent, à `127.0.0.1` par défaut : sur le serveur de fichiers, elle vérifie qu'il répond. Sur un client, saisissez le nom du serveur de fichiers dans « Adresse » : elle vérifie que le client le joint à travers le réseau. Si l'administrateur du client a limité les destinations des vérifications de port (`port_targets` dans `agent.toml`), le serveur de fichiers doit figurer dans cette liste.
+Un contrôle de port se connecte depuis l'agent, à `127.0.0.1` par défaut : sur le serveur de fichiers, il vérifie que celui-ci répond. Sur un client, saisissez plutôt le nom du serveur de fichiers dans « Adresse » : il vérifie que le client le joint, à travers le réseau et les pare-feu entre les deux. Si l'administrateur du client a limité les destinations des contrôles de port (`port_targets` dans `agent.toml`), le serveur de fichiers doit figurer dans cette liste.
 
-Sur les clients Linux, un partage monté est mesuré comme un disque local, à chaque vérification, sur son point de montage. Un partage bloqué est ignoré pour ce tour au lieu de bloquer l'agent : un serveur qui ne répond plus se voit donc sur la vérification de port, pas sur l'espace disque. Windows ignore les lecteurs réseau.
+Sur les clients Linux, un partage monté est mesuré comme un disque local, à chaque contrôle, sur son point de montage. Un partage bloqué est ignoré pour ce tour au lieu de bloquer l'agent : un serveur qui ne répond plus se voit donc sur le contrôle de port, pas sur l'espace disque. Windows ignore les lecteurs réseau connectés.
 
 ## Mise en place
 
@@ -35,21 +35,21 @@ Sur les clients Linux, un partage monté est mesuré comme un disque local, à c
 3. Dans « Trouver un contrôle », tapez `nfs` ou `smb` et prenez « NFS répond » ou « Le partage de fichiers répond (SMB) ».
 4. Laissez « Lever une alerte critique en cas d’échec » activé, choisissez « Ce serveur seulement » sous « Ajouter à », puis « Ajouter le contrôle ».
 5. Ajoutez le service : cherchez `service`, prenez « Un service tourne » (ou « Un service Windows tourne ») et saisissez le nom de l'unité ou du service.
-6. Sur chaque client qui monte le partage, ajoutez la même vérification de port avec le nom du serveur de fichiers dans « Adresse ».
+6. Sur chaque client qui monte le partage, ajoutez le même contrôle de port avec le nom du serveur de fichiers dans « Adresse ».
 
 L'espace disque ne demande rien : il est déjà mesuré sur chaque serveur. 
 
 ## Modifier l'alerte
 
-Dans l'onglet « Capteurs », ouvrez le menu de la ligne de la vérification et choisissez « Modifier ». Pour un port ou un service, « Alerte » bascule entre critique et avertissement et « Pendant au moins » fixe combien de minutes le problème doit durer. Pour l'espace d'un partage, réglez « Avertissement à » et « Critique à » en pourcentage. « Appliquer à » choisit ce seul point de montage, le serveur, ou tous les serveurs du site. Sur la page « Alertes et contrôles » d'un site, les mêmes réglages sont sous « Quand alerter », où la gravité s'appelle « Lever ».
+Dans l'onglet « Capteurs », ouvrez le menu de la ligne du contrôle et choisissez « Modifier ». Pour un port ou un service, « Alerte » bascule entre critique et avertissement et « Pendant au moins » fixe combien de minutes le problème doit durer. Pour l'espace d'un partage, réglez « Avertissement à » et « Critique à » en pourcentage. « Appliquer à » choisit ce seul point de montage, le serveur, ou tous les serveurs du site. Sur la page « Alertes et contrôles » d'un site, les mêmes réglages sont sous « Quand alerter », où la gravité s'appelle « Lever ».
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches, ou aux personnes désignées sur la page « Astreinte ».
+Les alertes s'affichent aussitôt dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. Une alerte critique que personne ne prend en charge dans les 15 minutes est aussi transmise aux administrateurs les plus proches, ou aux personnes désignées sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 
-Le message donne la métrique, sa valeur, le serveur qui exécute la vérification et son site :
+Le message donne la métrique du contrôle, sa valeur, le serveur qui exécute le contrôle et son site :
 
 ```
 Critical: port_2049_up is 0 on app-1 (paris)

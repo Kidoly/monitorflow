@@ -8,7 +8,7 @@ translation: surveiller-equipements-reseau
 
 # How to monitor switches, printers, UPSs and other network devices
 
-Not everything can run the MonitorFlow agent. A switch, a router, a printer, a UPS or a NAS is still worth watching, and so is an address seen from somewhere else: a branch office that loses its link looks fine from inside and dead from the central server. MonitorFlow checks these over the network, from the **relay of their site** or from the **central server**, and alerts like for any server.
+Not everything can run the MonitorFlow agent. A switch, a router, a printer, a UPS or a NAS is still worth watching, and so is an address seen from somewhere else: a branch office that loses its link looks fine from inside and dead from the central server. MonitorFlow checks these over the network, from the **relay of their site** or from the **central server**, and alerts as it does for any server.
 
 ## Why it matters
 

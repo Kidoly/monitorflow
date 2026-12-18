@@ -8,7 +8,7 @@ translation: monitor-postgresql
 
 # Comment surveiller PostgreSQL
 
-Quand PostgreSQL s'arrête, les applications qui en dépendent s'arrêtent aussi, et le premier signe est souvent une page d'erreur vue par un autre. MonitorFlow se connecte à PostgreSQL avec un compte en lecture seule, lit son état, et vous prévient en une à deux minutes quand il ne répond plus ou commence à peiner.
+Quand PostgreSQL s'arrête, les applications qui en dépendent s'arrêtent aussi, et le premier signe est souvent une page d'erreur vue par quelqu'un d'autre. MonitorFlow se connecte à PostgreSQL avec un compte en lecture seule, lit son état, et vous prévient en une à deux minutes quand il ne répond plus ou commence à peiner.
 
 ## Pourquoi c'est important
 
@@ -58,7 +58,7 @@ Deux contrôles plus simples gardent leur place, par exemple sur un serveur où 
 
 Un service absent compte comme arrêté : une faute de frappe dans le nom de l'unité déclenche une alerte au lieu de passer inaperçue.
 
-**Sous Debian et Ubuntu, vérifiez l'unité du cluster.** `postgresql.service` y est une unité parapluie qui reste active même base arrêtée. Le serveur tourne sous `postgresql@<version>-<cluster>`, par exemple `postgresql@16-main` (`systemctl list-units 'postgresql@*'` affiche le vôtre) : saisissez ce nom. Sous RHEL et Rocky, `postgresql` convient (`postgresql-16` avec les paquets de la communauté).
+**Sous Debian et Ubuntu, vérifiez l'unité du cluster.** `postgresql.service` y est une unité parapluie qui reste active même quand la base est arrêtée. Le serveur tourne sous `postgresql@<version>-<cluster>`, par exemple `postgresql@16-main` (`systemctl list-units 'postgresql@*'` affiche le vôtre) : saisissez plutôt ce nom. Sous RHEL et Rocky, `postgresql` convient (`postgresql-16` avec les paquets de la communauté).
 
 Un contrôle de port prouve que PostgreSQL accepte les connexions TCP, pas qu'il répond aux requêtes : le contrôle PostgreSQL, lui, le vérifie. Pour le reste, appelez `pg_isready` ou votre propre requête depuis un script. Voir [Comment tout surveiller avec votre propre script](surveiller-avec-votre-script.md).
 
@@ -73,19 +73,19 @@ CREATE ROLE monitorflow LOGIN PASSWORD 'choisissez-un-long-mot-de-passe';
 GRANT pg_monitor TO monitorflow;
 ```
 
-`pg_monitor` lui permet de voir toutes les sessions, la réplication et la taille des bases, sans lire ni modifier vos données. Sans lui, le contrôle fonctionne, mais PostgreSQL cache ce qu'exécutent les autres rôles : les chiffres ne couvrent que les sessions du contrôle.
+`pg_monitor` lui permet de voir toutes les sessions, la réplication et la taille des bases, sans lire ni modifier vos données. Sans lui, le contrôle fonctionne quand même, mais PostgreSQL cache ce qu'exécutent les autres rôles : les chiffres ne couvrent que les sessions du contrôle.
 
 Le compte doit aussi être autorisé dans `pg_hba.conf` depuis l'endroit où tourne le contrôle. Sur le serveur lui-même, la ligne habituelle `host all all 127.0.0.1/32 scram-sha-256` suffit. Rechargez PostgreSQL après une modification (`systemctl reload` avec votre unité).
 
 ## Mise en place
 
-1. Ouvrez « Parc », cliquez sur le serveur et restez sur l'onglet « Capteurs ».
+1. Ouvrez « Parc », cliquez sur le serveur de base de données et restez sur l'onglet « Capteurs ».
 2. Cliquez sur « Ajouter un contrôle » et tapez `PostgreSQL` dans « Trouver un contrôle ».
 3. Choisissez « PostgreSQL », le « Contrôle d’application ».
 4. Gardez `127.0.0.1` dans « Adresse » et `5432` dans « Port » si PostgreSQL tourne sur ce serveur. Gardez `monitorflow` dans « Nom d’utilisateur » et saisissez le mot de passe du compte dans « Mot de passe ».
 5. Laissez « Ajouter les alertes recommandées » activé, puis cliquez sur « Ajouter le contrôle ».
 
-Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses autres secrets. Il n'est jamais réaffiché, jamais écrit dans un journal, et l'API indique seulement s'il est défini. Le formulaire ne modifie pas un contrôle une fois ajouté : pour le diriger vers une autre adresse, supprimez-le et ajoutez-le de nouveau. Par l'API, une mise à jour qui change `host` ou `port` doit porter de nouveau le mot de passe : un mot de passe gardé ne part jamais vers une nouvelle adresse.
+Le mot de passe est conservé sur le serveur central, chiffré comme ses autres secrets. Il n'est jamais réaffiché, jamais écrit dans un journal, et l'API indique seulement s'il est défini. Le formulaire ne modifie pas un contrôle une fois ajouté : pour le diriger vers une autre adresse, supprimez-le et ajoutez-le de nouveau. Par l'API, une mise à jour qui change `host` ou `port` doit fournir de nouveau le mot de passe : un mot de passe gardé ne part jamais vers une nouvelle adresse.
 
 « Plus d’options » contient le reste :
 
@@ -93,13 +93,13 @@ Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses au
 - « Chiffrement » : « Quand le serveur le propose » (par défaut : chiffré si PostgreSQL le propose, certificat non vérifié), « Obligatoire, certificat vérifié » ou « Aucun ».
 - « Lente après (secondes) » : une requête qui dure plus longtemps compte comme lente, 30 par défaut.
 
-Le contrôle tourne toutes les 60 secondes par défaut. Pour surveiller d'un coup tous les serveurs de bases d'un site, choisissez « Chaque serveur de » suivi du site sous « Ajouter à », ou ajoutez-le depuis « Paramètres › Sites », « Alertes et contrôles », si tous les serveurs du site font tourner PostgreSQL avec le même compte.
+Le contrôle tourne toutes les 60 secondes par défaut. Pour surveiller d'un coup tous les serveurs de base de données d'un site, choisissez « Chaque serveur de » suivi du site sous « Ajouter à », ou ajoutez-le depuis « Paramètres › Sites », « Alertes et contrôles », si tous les serveurs du site font tourner PostgreSQL avec le même compte.
 
 ### Où tourne le contrôle
 
 « Vérifié depuis » choisit qui se connecte :
 
-- « L’agent de ce serveur » (par défaut) : l'agent du serveur de bases se connecte à `127.0.0.1`. Si son administrateur a défini des cibles de ports (`sensors.port_targets` dans `agent.toml`), l'adresse et le port doivent en faire partie.
+- « L’agent de ce serveur » (par défaut) : l'agent du serveur de base de données se connecte à `127.0.0.1`. Si son administrateur a défini des cibles de ports (`sensors.port_targets` dans `agent.toml`), l'adresse et le port doivent en faire partie.
 - « Le serveur central », ou « Relais » suivi du nom d'un relais du site : pour le vérifier de l'extérieur, comme les applications l'atteignent. Saisissez l'adresse du serveur dans « Adresse », faites écouter PostgreSQL sur cette adresse (`listen_addresses` dans `postgresql.conf`), et autorisez l'adresse du serveur central ou du relais dans `pg_hba.conf`, par exemple `host all monitorflow 192.0.2.5/32 scram-sha-256`. Le serveur central ne se connecte jamais aux adresses link-local (`169.254.x.x`, `fe80::`).
 
 Un équipement, une machine sans agent, propose le même contrôle sous « Ajouter un contrôle » sur sa page : il tourne toujours depuis le serveur central ou un relais, vers l'adresse de l'équipement.
@@ -131,11 +131,11 @@ Les alertes recommandées sont des alertes ordinaires, une par métrique. Dans l
 
 Un contrôle ajouté à chaque serveur d'un site liste toutes ses alertes sous « Quand alerter » sur la page « Alertes et contrôles » du site, chacune avec « Modifier ». Par l'API, `GET /api/v1/servers/{id}/thresholds` liste les alertes d'un serveur et `PUT /api/v1/thresholds/{id}` en modifie une.
 
-Les contrôles de service et de port se règlent depuis leur propre ligne : ouvrez son menu et choisissez « Modifier », où « Alerte » règle critique ou avertissement. Sur la page « Alertes et contrôles » d'un site, les mêmes réglages sont sous « Quand alerter », avec « Lever » pour la gravité.
+Les contrôles de service et de port se règlent chacun depuis sa propre ligne : ouvrez son menu et choisissez « Modifier », où « Alerte » règle critique ou avertissement. Sur la page « Alertes et contrôles » d'un site, les mêmes réglages sont sous « Quand alerter », avec « Lever » pour la gravité.
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Supervision › Incidents ». Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une alerte critique que personne n'acquitte en 15 minutes part aussi aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
+Les alertes s'affichent aussitôt dans « Supervision › Incidents ». Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une alerte critique que personne ne prend en charge dans les 15 minutes part aussi aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
 
@@ -150,7 +150,7 @@ Critical: port_5432_up is 0 on db-1 (paris)
 
 Un e-mail reprend cette ligne en objet, après `[MonitorFlow]`, avec un lien vers l'alerte. Un message commençant par `Resolved:` suit quand PostgreSQL revient.
 
-Quand `postgresql_up` vaut 0, son étiquette `reason` dit pourquoi, et son étiquette `error` donne les mots de PostgreSQL :
+Quand `postgresql_up` vaut 0, son étiquette `reason` dit pourquoi, et son étiquette `error` reprend le message de PostgreSQL :
 
 | `reason` | Que vérifier |
 | --- | --- |
