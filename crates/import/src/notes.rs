@@ -667,7 +667,7 @@ pub const NOTES: &[(&str, &str)] = &[
     ),
     (
         "prtg_paused_by_rule",
-        "Paused by a schedule or a dependency in PRTG, which MonitorFlow does not have.",
+        "Paused by a schedule in PRTG, which MonitorFlow does not have.",
     ),
     (
         "prtg_paused_sensor",
