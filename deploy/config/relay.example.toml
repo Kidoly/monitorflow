@@ -30,8 +30,8 @@ upstream_url = "https://monitorflow.example.com:7443"
 # heartbeat_interval = 30
 
 [buffer]
-# Store-and-forward (ADR-0027): agents' sample batches are kept on disk while
-# the upstream is unreachable, and sent in order once it is back.
+# Store-and-forward (ADR-0027): agents' sample and log batches are kept on
+# disk while the upstream is unreachable, and sent in order once it is back.
 # Total size on disk; when full, the oldest records are dropped (1 GiB).
 # max_bytes = 1073741824
 # Seconds a record is kept, at most 7 days: the server drops older samples.
@@ -43,7 +43,9 @@ upstream_url = "https://monitorflow.example.com:7443"
 # Plain HTTP listener serving the relay's copy of the package mirrors
 # (ADR-0034), only when [mirror] is enabled. Public, signed packages only;
 # agents check the signatures. Agents behind this relay use
-# http://<relay>:7480/apt/<mirror>/current/ or /dnf/<mirror>/current/.
+# http://<relay>:7480/apt/<mirror>/current/ or /dnf/<mirror>/current/, and
+# the same listener serves agent releases (/agent/<version>/) and the MSI
+# files of the software catalogue (/software/<sha256>.msi).
 # Must not collide with another listener on this host, such as the server's
 # own mirror listener.
 # mirror_listen_addr = "0.0.0.0:7480"
@@ -69,8 +71,8 @@ upstream_url = "https://monitorflow.example.com:7443"
 # public_url = "http://relay.example.com:7480"
 # Seconds between syncs, at least 60.
 # sync_interval = 900
-# Mirror names to copy, like ["debian", "rocky9"]; empty copies every mirror
-# the upstream lists.
+# Mirror names to copy, like ["debian-12", "debian-12-security"]; empty
+# copies every mirror the upstream lists.
 # MONITORFLOW_MIRROR_MIRRORS takes a comma-separated list.
 # mirrors = []
 # Snapshots kept per mirror, including the current one, at least 1.
@@ -79,6 +81,13 @@ upstream_url = "https://monitorflow.example.com:7443"
 # max_downloads = 4
 # Seconds a request may go without progress.
 # request_timeout = 600
+# Largest total size of one snapshot, as its metadata lists it (512 GiB); a
+# larger one fails the sync.
+# max_snapshot_bytes = 549755813888
+# Bytes of packages kept for on-demand mirrors (ADR-0142), which the relay
+# fetches when a server first asks for them. Unset by default: 100 GiB or
+# half the disk of mirror_dir, whichever is smaller. To set 50 GiB:
+# cache_max_bytes = 53687091200
 
 [tls]
 # Written by enrollment; each unset path defaults under data_dir.

@@ -2,17 +2,17 @@
 
 ## Getting started
 
-1. In the web interface, open Administration › Add servers and choose the site.
-2. Copy the install command it shows. It looks like this:
+1. In the web interface, open Settings › Add servers, choose the site, then **Create install command**.
+2. Copy the install command it shows; the page shows it once. It looks like this:
 
    ```
    curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install.sh \
-     | sudo MF_SERVER=monitorflow.example.com:7443 MF_TOKEN=mfe1.… sh
+     | sudo MF_AI_COMMANDS_FROM_WEB=1 MF_SERVER=monitorflow.example.com:7443 MF_TOKEN=mfe1.… sh
    ```
 
-3. Paste it on each Linux server; the same command serves every server of the site. On Windows, the page shows a PowerShell line instead.
+3. Paste it on each Linux server; the same command serves every server of the site. For Windows servers, choose Windows above the command: it shows PowerShell lines instead.
 
-The server appears in the fleet within seconds, under its own name. To remove it, use Remove on its page, which shows the uninstall command.
+The server appears in the fleet within seconds, under its own name. To remove it, use "Remove …" on its page, which then shows the uninstall command.
 
 The agent only connects out, and never listens on a port: to 7443 of the central server or its relay, to 7445 of the central server for its first connection, and to 7480 for packages of the Linux mirrors and agent updates from the server's copy. Every flow, with the setting that changes its port, is in [Network flows](network-flows.md#agents).
 
@@ -20,11 +20,11 @@ The rest of this page is reference. Background is in architecture §4 (least pri
 
 ## Quick install
 
-The command works on any Linux distribution with systemd, x86_64 or aarch64. The installer[^0052] downloads the static agent for the machine's architecture and `SHA256SUMS` from the same place, verifies the release signature `SHA256SUMS.sig` against the release keys it carries (with OpenSSL 3; without it, it warns and checks checksums only)[^0053], checks the checksum before it changes anything, and then installs the binary, user, directories, `agent.toml`, sudo rules checked with `visudo`, and the systemd unit `monitorflow-agent`. It hands the token to the first start only, and waits until the agent has its identity. The web interface builds the command from the source you pick there ([Install sources](#install-sources)); give it the relay's address there if the agent connects through one.
+The command works on any Linux distribution with systemd, x86_64 or aarch64. The installer[^0052] downloads the static agent for the machine's architecture and `SHA256SUMS` from the same place, verifies the release signature `SHA256SUMS.sig` against the release keys it carries (with OpenSSL 3; without it, it warns and checks checksums only)[^0053], checks the checksum before it changes anything, and then installs the binary, user, directories, `agent.toml`, sudo rules checked with `visudo`, and the systemd unit `monitorflow-agent`. It hands the token to the first start only, and waits until the agent has its identity. The web interface builds the command from the source you pick under Command options ([Install sources](#install-sources)); give it the relay's address there, under "Connect through a relay", if the agent connects through one. The agent has no proxy setting: it connects straight to `MF_SERVER`.
 
 The agent monitors any distribution[^0063]. Updates and package sources need the Debian or RHEL family with apt or dnf present; on any other server the server page says "Package updates aren't available on this system; monitoring works normally", and campaigns leave the server out.
 
-One command serves every server of a site, for 30 days by default[^0073]. Each server connects under its own name, made unique with `-2`, `-3`… when another server already has it. When the command was created with "Approve new servers before they appear", new servers wait under Waiting for approval on the same page until an administrator approves them. Revoking the command stops new installs; servers already installed keep working. For one server under a name you choose, and for relays, single-use tokens remain under Advanced.
+One command serves every server of a site, for 30 days by default[^0073]. Each server connects under its own name, made unique with `-2`, `-3`… when another server already has it. When the command was created with "Approve new servers before they appear", new servers wait under Waiting for approval on the same page until an administrator approves them. Revoking the command stops new installs; servers already installed keep working. For one server under a name you choose, single-use tokens remain under Advanced options at the bottom of the page; relays have a command of their own ([Installing a relay](deploy-relay.md)).
 
 | Variable | Meaning |
 | --- | --- |
@@ -67,17 +67,25 @@ curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/instal
 
 **Ansible and other tools.** Run the site's install command as it is on every server: it adds new servers and upgrades the others.
 
+## Identity and certificates
+
+The first connection gives the agent its identity: a key and a certificate in `/var/lib/monitorflow/agent/tls/`, which only the agent's user reads. The certificate is valid for 7 days, and the agent renews it by itself once two thirds of that time have passed, through its relay if it has one[^0010][^0028]. There is nothing to set up.
+
+While the central server or the relay cannot be reached, the agent keeps up to 50,000 samples in memory and sends them once the link is back; past that, the oldest are dropped, and a restart loses them. A relay keeps its agents' samples on disk instead ([Installing a relay](deploy-relay.md#what-runs)).
+
+An agent that stays stopped or cut off until its certificate expires cannot connect again, and its log says "the certificate has expired and can no longer be renewed". Remove the server on its page, run the uninstall command it then shows, and run the site's install command again: the server comes back under its name, in the same site, with its history[^0062]. Removing a server revokes its certificate at once.
+
 ## System logs
 
 On Linux, the agent forwards the warnings and errors of the systemd journal (priority warning and above, every unit and the kernel) to the central server, where they show in the Logs tab of the server's page and in the context AI remediation reads[^0091]. There is nothing to set up. The unit puts the agent's user in the `systemd-journal` group, which may read the journal and nothing else. An agent installed before this release forwards only its own lines and says so in the Logs tab until you run the install command again, or `usermod -aG systemd-journal monitorflow` and restart it.
 
-The agent remembers where it stopped in `/var/lib/monitorflow/agent/journal.cursor`, so lines written while it was stopped or updating are sent at the next start, within a day. Each agent sends at most 1,000 lines at once, then 10 a second; lines over that are dropped, and the Logs tab says how many. While the central server cannot be reached, the agent stops reading and the journal keeps the lines. The server removes passwords, keys and tokens it recognises from the lines before it stores them, and keeps them as long as its other logs (Administration › Settings, "Keep logs").
+The agent remembers where it stopped in `/var/lib/monitorflow/agent/journal.cursor`, so lines written while it was stopped or updating are sent at the next start, within a day. Each agent sends at most 1,000 lines at once, then 10 a second; lines over that are dropped, and the Logs tab says how many. While the central server cannot be reached, the agent stops reading and the journal keeps the lines. The server removes passwords, keys and tokens it recognises from the lines before it stores them, and keeps them as long as its other logs (Settings › General, Data retention, "Logs").
 
 To stop forwarding on one server, remove the group with a drop-in: `systemctl edit monitorflow-agent`, then add `[Service]` and an empty `SupplementaryGroups=`. The agent then sends only its own lines. Windows event logs are not forwarded yet.
 
 ## Install sources
 
-The Add servers page offers the commands from three sources[^0054]. A global administrator picks the default under Administration › Settings; any command can use another. The configuration can fix the default instead: `agent_install_source` (`AGENT_INSTALL_SOURCE` in the compose `.env`), and `agent_download_url` (`AGENT_DOWNLOAD_URL`) for the custom URL.
+The Add servers page offers the commands from three sources[^0054]. A global administrator picks the default under Default install source, in Advanced options at the bottom of the page; any command can use another, under its Command options ("Download from"). The configuration can fix the default instead: `agent_install_source` (`AGENT_INSTALL_SOURCE` in the compose `.env`), and `agent_download_url` (`AGENT_DOWNLOAD_URL`) for the custom URL.
 
 | Source | Servers download from | Servers need |
 | --- | --- | --- |
@@ -87,7 +95,7 @@ The Add servers page offers the commands from three sources[^0054]. A global adm
 
 Every source serves the same signed files, and the installer checks the release signature whatever the source (with OpenSSL 3).
 
-**This server.** For sites without Internet access. The server keeps whole releases in its cache, the one self-updates use[^0053], and serves them behind the web interface. Once per release, on a machine with Internet access, download every asset of the release from its GitHub page into one directory: `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig`, `VERSION`, `monitorflow-agent-linux-x86_64`, `monitorflow-agent-linux-aarch64`, `monitorflow-agent.service`, `monitorflow-agent-sudoers`, `monitorflow-agent-windows-x86_64.exe` and `monitorflow-agent-windows-x86_64.msi`. Then choose all of them under Administration › Server update in the web interface. From a shell, copy the directory to the central server and import it ([deploy-server.md](deploy-server.md#agent-releases-on-the-server) for the compose variant):
+**This server.** For sites without Internet access. The server keeps whole releases in its cache, the one self-updates use[^0053], and serves them behind the web interface. Once per release, on a machine with Internet access, download every asset of the release from its GitHub page into one directory. The server keeps `install.sh`, `SHA256SUMS`, `SHA256SUMS.sig`, `VERSION`, `monitorflow-agent-linux-x86_64`, `monitorflow-agent-linux-aarch64`, `monitorflow-agent.service`, `monitorflow-agent-sudoers`, `monitorflow-agent-windows-x86_64.exe`, `monitorflow-agent-windows-x86_64.msi`, and for relays `monitorflow-relay-linux-x86_64`, `monitorflow-relay-linux-aarch64`, `monitorflow-relay.service` and `monitorflow-relay-sudoers`; it leaves the other assets out, like `install-server.sh`. Then choose all of them under Settings › Server update in the web interface. From a shell, copy the directory to the central server and import it ([deploy-server.md](deploy-server.md#agent-releases-on-the-server) for the compose variant):
 
 ```
 monitorflow-server agent-release import --dir ./monitorflow-0.16.1
@@ -111,7 +119,7 @@ curl -fsSL https://files.example.net/monitorflow/0.2.0/install.sh \
   | sudo MF_DOWNLOAD_URL=https://files.example.net/monitorflow/0.2.0 MF_SERVER=… MF_TOKEN=… sh
 ```
 
-Keep one directory per version: `MF_DOWNLOAD_URL` names the version, and `MF_VERSION` applies to GitHub only. The installer accepts only HTTPS; the server must trust the web server's certificate. The signature makes the copy safe to serve from anywhere: an installer fetched from GitHub refuses files that the project did not sign. Set this URL as the custom URL under Administration › Settings, or as the server's `agent_download_url`, and the web interface's commands and agents' self-updates use it.
+Keep one directory per version: `MF_DOWNLOAD_URL` names the version, and `MF_VERSION` applies to GitHub only. The installer accepts only HTTPS; the server must trust the web server's certificate. The signature makes the copy safe to serve from anywhere: an installer fetched from GitHub refuses files that the project did not sign. Set this URL as the custom URL under Default install source on the Add servers page, or as the server's `agent_download_url`, and the web interface's commands and agents' self-updates use it.
 
 ## Without systemd
 
@@ -135,7 +143,7 @@ MONITORFLOW_ENROLLMENT_TOKEN=mfe1.… monitorflow-agent pin-ca
 
 Start from `deploy/config/agent.example.toml`. The file name in `/etc/sudoers.d` must stay free of dots, or sudo skips it. Do not create `/var/lib/monitorflow/sources-backup/`: the helper does, as root[^0032].
 
-From your init system, run `monitorflow-agent --config /etc/monitorflow/agent.toml` as `monitorflow`, with `MONITORFLOW_ENROLLMENT_TOKEN` in its environment the first time, so the token never stays on disk[^0007]. Everything works but the `systemd` sensor and self-updates, which fail and leave the running version in place: update with a new binary at the same path, then restart it.
+From your init system, run `monitorflow-agent --config /etc/monitorflow/agent.toml` as `monitorflow`, with `MONITORFLOW_ENROLLMENT_TOKEN` in its environment the first time, so the token never stays on disk[^0007]. Everything works but what needs systemd: the `systemd` sensor, [system logs](#system-logs), the AI root actions that vacuum the journal or restart a service, major upgrades, and self-updates, which fail and leave the running version in place: update with a new binary at the same path, then restart it.
 
 ## Sudo rules
 
@@ -152,6 +160,9 @@ What the rules allow:
 | `monitorflow-agent snapshots inspect`, `… snapshots take`, `… snapshots delete` | The storage part of each package report, `take_snapshot` and `delete_snapshot`: local snapshots before a change (below) |
 | `monitorflow-agent root-action` | `root_action`: one AI root action of a fixed catalog ([below](#ai-root-actions)) |
 | `monitorflow-agent major-upgrade` | `major_upgrade`: a major upgrade of the distribution, only where the server allowed it (below) |
+| `monitorflow-agent packages software` | `software`: installs or removes software of the catalogue, only where the server allowed it ([below](#software-from-the-catalogue)) |
+| `monitorflow-agent remote-shell` | Remote terminals as the account `terminal_user` names ([below](#remote-terminals)) |
+| `monitorflow-agent remote-files` | The Files tab as that account ([below](#files)) |
 
 There are no wildcards. The agent never runs `apt-get` or `dnf` through sudo: the `packages update` helper reads the kind of update and the package names on stdin, refuses names that are not package names (options, paths, shell characters), and runs `apt-get update` and the upgrade, or `dnf upgrade`, itself[^0036]. Security-only updates use `dnf upgrade --security` on dnf, and on apt the packages whose candidate comes from a `-security` suite. Flatpak and Snap apps go through the same helper, which runs `flatpak update --system` or `snap refresh` with the app IDs it checked and found installed[^0140]; the agent reads their inventory as its own user, so they need no sudo line of their own.
 
@@ -212,11 +223,11 @@ The outcome is in `/var/lib/monitorflow/self-update/status.json`, and the watchd
 
 **Starting an update.** On a server's page, administrators of its customer see "Update agent to …" when the server holds a newer release than the agent runs; the Commands tab follows the update and shows "rolled back to …" if it came back. The API takes the same command: `POST /api/servers/{id}/commands` with `{"kind": "self_update", "version": "0.16.1"}`, and optionally `"allow_downgrade": true` and `"health_timeout_s"` (30 to 3600).
 
-**Many servers at once.** An update campaign can update agents instead of packages: choose "The MonitorFlow agent" and a version in the new campaign form (`agent_version` in `POST /api/campaigns`). Waves, maintenance windows and the failure threshold work as for package updates; a rolled-back server counts as failed.
+**Many servers at once.** An update campaign can update agents instead of packages: choose "MonitorFlow agent" and a version in the new campaign form (`agent_version` in `POST /api/campaigns`). Waves, maintenance windows and the failure threshold work as for package updates; a rolled-back server counts as failed.
 
 **Automatic updates.** On by default[^0055]. Every 5 minutes the server moves online agents to the newest stable release it holds, never newer than the server itself, never to a pre-release and never backwards. Each site starts with one agent, as a first test; once it is updated and connected again, the site's other agents follow, a quarter of the site at a time. A server is updated automatically at most once per version: one that rolled back stays on its version until an administrator updates it or a newer release comes. When 2 updates of a release have failed (the threshold is a setting), its rollout halts everywhere and waits for a global administrator. Relays are updated the same way and first: an agent behind a relay waits until the relay runs the target version ([Installing a relay](deploy-relay.md#self-update)).
 
-Updates › Agent updates (global administrators) shows the version being rolled out, its progress per site, and a halted rollout with the reason and a "Resume" button; global administrators can turn automatic updates off for the whole server, pause them all at once, or change the failure threshold there. Under Admin › Sites, the site's administrators can override the server-wide setting for one site: "Server default", "On" or "Off". `auto_update.enabled` in `server.toml` (or `MONITORFLOW_AUTO_UPDATE_ENABLED`) wins over the web interface and locks the switch there. Updates are audited as `agent.auto_update`, the start and halt of a rollout as `auto_update.rollout_started` and `auto_update.halted`, changes as `settings.auto_update`, `auto_update.resume` and `site.agent_auto_update`.
+Updates › Agent updates (global administrators) shows the version being rolled out, its progress per site, and a halted rollout with the reason and a "Resume" button; global administrators can turn automatic updates off for the whole server, pause them all at once, or change the failure threshold there. Under Settings › Sites, the site's administrators can override the server-wide setting for one site, under Automatic updates: "Like the server", "Yes" or "No". `auto_update.enabled` in `server.toml` (or `MONITORFLOW_AUTO_UPDATE_ENABLED`) wins over the web interface and locks the switch there. Updates are audited as `agent.auto_update`, the start and halt of a rollout as `auto_update.rollout_started` and `auto_update.halted`, changes as `settings.auto_update`, `auto_update.resume` and `site.agent_auto_update`.
 
 **Where agents download from.** The command lists, in order: the mirror listener of the agent's relay, when the relay mirrors and reported its `mirror.public_url` (relays copy the two newest releases the server holds, each cycle of their mirror sync, and check their signature first), the server's own copy at `<mirror_public_url>/agent/<version>/` when it holds that version, then `agent_download_url` (for GitHub, the release of that version; a self-hosted URL as it is, skipped by the agent if it serves another version). For sites without Internet access, give the server a copy of each release on its mirror listener, from a directory holding the release files:
 
@@ -251,7 +262,7 @@ Rocky Linux 9 to 10 is not offered: ELevate publishes no `leapp-data-rocky` for 
 
 - **Ubuntu** also needs the next LTS offered: `Prompt=lts` in `/etc/update-manager/release-upgrades` and `do-release-upgrade -c` finding it, which happens once that LTS has its first point release (24.04.1, 26.04.1). `ubuntu-release-upgrader-core` must be installed.
 - **RHEL and its derivatives** need leapp installed: `dnf install leapp-upgrade` on RHEL; on Rocky Linux and AlmaLinux, the ELevate repository and data first, `dnf install https://repo.almalinux.org/elevate/elevate-release-latest-el8.noarch.rpm` (`el9` on 9), then `dnf install leapp-upgrade leapp-data-rocky` (or `leapp-data-almalinux`). Held packages are dnf's version locks, broken ones what `dnf check` reports, and third-party repositories are listed: leapp does not use them.
-- **On the mirrors**, Ubuntu and the RHEL family go back to their own sources for the upgrade: their tools take the new release from the distribution and would leave the mirror files on the old one. The campaign sends "Revert package sources" to the server before its snapshot, and once its upgrade is done, points it at the mirrors of the new release, as "Use the mirrors" on its page does. Where the mirrors do not carry the new release yet, the server keeps its own sources, the `mirror` check says so beforehand as a warning, and the audit log says so after (`campaign.sources_kept_own`). When the upgrade fails, or the campaign stops or pauses before it, the server gets back the mirror sources it had. The server must reach its distribution's own repositories for the upgrade: one that only reaches the mirrors cannot use these tools.
+- **On the mirrors**, Ubuntu and the RHEL family go back to their own sources for the upgrade: their tools take the new release from the distribution and would leave the mirror files on the old one. The campaign sends "Revert package sources" to the server before its snapshot, and once its upgrade is done, points it at the mirrors of the new release, as "Use the … mirror" on its Updates tab does. Where the mirrors do not carry the new release yet, the server keeps its own sources, the `mirror` check says so beforehand as a warning, and the audit log says so after (`campaign.sources_kept_own`). When the upgrade fails, or the campaign stops or pauses before it, the server gets back the mirror sources it had. The server must reach its distribution's own repositories for the upgrade: one that only reaches the mirrors cannot use these tools.
 
 `monitorflow-agent major-upgrade checks`, as any user on the server, prints the same checks. `GET /api/major-upgrades` returns the same.
 
@@ -291,7 +302,7 @@ Campaigns and the API install and remove software of the catalogue on Linux serv
 - apt: `apt-get -q update`, then `apt-get -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --no-upgrade install <names>`, or the same options with `remove <names>`, with `DEBIAN_FRONTEND=noninteractive`;
 - dnf: `dnf -q -y install <names>` or `dnf -q -y remove <names>`.
 
-A package installed already is skipped ("nginx is installed already"), and so is one to remove that is not installed. Never `purge`, `autoremove` or a package file. With "Reboot if needed", the server restarts a minute later when the change asks for it.
+A package installed already is skipped ("nginx is installed already"), and so is one to remove that is not installed. Never `purge`, `autoremove` or a package file. With "Allow reboot", the server restarts a minute later when the change asks for it.
 
 **Packages from a mirror.** An apt or dnf entry can name a mirror of the central server it installs from, for software outside the distribution's own repositories. A campaign of such software adds that mirror to each server's sources first (`configure_sources` in `add` mode, pinned to the mirror's newest published snapshot when the campaign is saved), installs, then puts the server's sources back, as pinned update campaigns do. Every Linux server of the campaign must then be of that mirror's distribution. A single command cannot do it: it would install from the server's own sources.
 
@@ -299,16 +310,17 @@ Hosts installed before software installs lack the sudo line: run the install com
 
 ## Pointing a server at the mirrors
 
-On the central server, set `mirror_public_url` to the URL this server reaches the mirror listener at, for example `http://mirror.example.net:7480`. Then an administrator of the server's customer runs:
+On the central server, set the URL servers reach the mirror listener at, for example `http://mirror.example.net:7480`: "Package address" under Settings › General, or `mirror_public_url`. Then an administrator of the server's customer opens the server's Updates tab and chooses "Use the … mirror" under Package sources; "Go back to its own sources" undoes it. A site's page does the same for every server of the site. Through the API:
 
 ```
+POST /api/servers/{id}/sources/use-mirror
 POST /api/servers/{id}/sources   {"mirrors": [{"name": "debian-12"}], "mode": "replace"}
 DELETE /api/servers/{id}/sources
 ```
 
-The first request points the server at the mirrors, `current` snapshot by default. The second restores the sources the server had before. Follow the result with `GET /api/commands/{id}`. A failed post-check (`apt-get update` or `dnf makecache`) reverts the server on its own and reports the error. The server must be able to reach `mirror_public_url`, unless its agent connects through a relay that serves the mirrors.
+The first request points the server at the mirrors of its distribution, as the button does. The second names the mirrors, `current` snapshot by default. The third restores the sources the server had before. Follow the result with `GET /api/commands/{id}`. A failed post-check (`apt-get update` or `dnf makecache`) reverts the server on its own and reports the error. The server must be able to reach `mirror_public_url`, unless its agent connects through a relay that serves the mirrors.
 
-Behind a relay with mirroring enabled (`[mirror] enabled = true`), set `mirror.public_url` in the relay's configuration to the URL the servers of its site reach the relay's `mirror_listen_addr` at, for example `http://relay.example.net:7480`. The relay reports it to the server with the snapshots it holds, and `GET /api/relays/{id}` shows it as `mirror_url`. Sources then point at the relay when it holds every snapshot requested (for `current`, any snapshot of the mirror), and at `mirror_public_url` otherwise[^0037]. The choice is made when the command is queued: if the relay later drops the snapshot or stops mirroring, send the sources again.
+Behind a relay with mirroring enabled (`[mirror] enabled = true`), the servers of its site reach the relay's `mirror_listen_addr` at its first server name on that port, or at `mirror.public_url` in the relay's configuration when set, for example `http://relay.example.net:7480` ([Installing a relay](deploy-relay.md#mirrors)). The relay reports that URL to the server with the snapshots it holds, and `GET /api/relays/{id}` shows it as `mirror_url`. Sources then point at the relay when it holds every snapshot requested (for `current`, any snapshot of the mirror), and at `mirror_public_url` otherwise[^0037]. The choice is made when the command is queued: if the relay later drops the snapshot or stops mirroring, send the sources again.
 
 ## Script checks
 
@@ -324,14 +336,14 @@ Arguments set through the API are refused unless the server allows them: add `sc
 
 ## Windows
 
-The Windows agent is the same binary built for `x86_64-pc-windows-msvc`[^0047]. CI uploads it as the `monitorflow-agent-windows-x86_64` artifact, and its MSI package as `monitorflow-agent-windows-x86_64-msi`. It runs as the service `MonitorFlowAgent` under its virtual account `NT SERVICE\MonitorFlowAgent`, which has no administrator rights.
+The Windows agent is the same binary built for `x86_64-pc-windows-msvc`[^0047]. Each release carries it as `monitorflow-agent-windows-x86_64.exe`, and its MSI package as `monitorflow-agent-windows-x86_64.msi`; CI uploads them as the `monitorflow-agent-windows-x86_64` and `monitorflow-agent-windows-x86_64-msi` artifacts. It runs as the service `MonitorFlowAgent` under its virtual account `NT SERVICE\MonitorFlowAgent`, which has no administrator rights.
 
 ### Install with the MSI
 
-The package[^0050] does every manual step below: binary, service, failure actions, folders and ACLs, and it registers the `MonitorFlowAgent` event source. In an elevated PowerShell, with a token from the web interface:
+The package[^0050] does every manual step below: binary, service, failure actions, folders and ACLs, the [Windows Update service](#windows-update-service) `MonitorFlowUpdate`, and it registers the `MonitorFlowAgent` event source. The Add servers page gives the lines that download and install it. By hand, in an elevated PowerShell, with a token from the web interface:
 
 ```powershell
-msiexec /i monitorflow-agent-0.16.1-x64.msi /qn /l*v install.log `
+msiexec /i monitorflow-agent-windows-x86_64.msi /qn /l*v install.log `
   UPSTREAM_URL=https://relay.example.com:7443 ENROLLMENT_TOKEN=mfe1.…
 ```
 
@@ -352,9 +364,7 @@ An invalid URL makes the install fail and roll back; `install.log` has the custo
 
 The package refuses to install when someone other than an administrator made `%ProgramData%\MonitorFlow` or put something in it first, as any user of the server can: the install stops and rolls back (msiexec exits with 1603). Look at what the folder holds and who owns it (`Get-ChildItem -Recurse -Force "$env:ProgramData\MonitorFlow" | Get-Acl | Format-Table Path, Owner`), remove it if it is not yours, or after checking it give it to the administrators with `icacls "$env:ProgramData\MonitorFlow" /setowner *S-1-5-32-544 /T`, then install again.
 
-Installing a newer package upgrades in place: the service restarts with the new binary, and `agent.toml` and the identity are kept. `msiexec /x monitorflow-agent-0.16.1-x64.msi /qn` (or Apps and Features) removes the binary and the service and keeps `%ProgramData%\MonitorFlow`, so a reinstall keeps the same identity. When the service stops on an error, the Application event log has the reason, from the source `MonitorFlowAgent`.
-
-The package does not install the Windows Update service yet[^0050]: add it by hand as in [Windows Update service](#windows-update-service).
+Installing a newer package upgrades in place: the service restarts with the new binary, and `agent.toml` and the identity are kept. `msiexec /x monitorflow-agent-windows-x86_64.msi /qn` (or Apps and Features) removes the binary and both services and keeps `%ProgramData%\MonitorFlow`, so a reinstall keeps the same identity; "Remove …" on the server's page gives a line that also deletes it (`REMOVE_DATA=1`). When the service stops on an error, the Application event log has the reason, from the source `MonitorFlowAgent`.
 
 ### Install by hand
 
@@ -395,6 +405,8 @@ Get-Content "$data\agent\logs\agent.log" -Wait
 
 As a service, the agent logs to `<data_dir>\logs\agent.log`. At 16 MiB the file moves to `agent.log.1`, replacing the older one. If the service stops at once, for example because the configuration is invalid, the System event log has the control manager's event 7024 with service-specific error 1, and `agent.log` has the reason when logging had started. `Stop-Service MonitorFlowAgent` stops the agent cleanly. `sc.exe delete MonitorFlowAgent` removes the service.
 
+Make the first connection and run the agent through the service only. Started from an elevated console, the agent writes its identity as `Administrators`, and the service can then not read it. If that happened, delete `$data\agent\tls` and connect again with a new token. Without the `service` argument, `monitorflow-agent.exe` runs in the console until Ctrl+C. That is meant for `sensors probe`, for example `monitorflow-agent.exe sensors probe port --param port=3389`.
+
 ### Log files
 
 The "A log file gets a line" check reads only files in the folders listed in `log_dirs`, which is empty on Windows: there is no common folder of text logs. List the folders in `agent.toml`, give the service read access to them, and restart the agent:
@@ -406,8 +418,6 @@ Restart-Service MonitorFlowAgent
 ```
 
 The agent opens log files so that their program can still write, rename and delete them. It follows a file renamed or truncated by its rotation, reads UTF-8 and UTF-16 files with a byte order mark, and resumes where it stopped after a restart. Paths start with a drive letter: shares (`\\server\share`) and wildcards are not supported, so logs named by date, like IIS's, cannot be watched yet[^0085].
-
-Make the first connection and run the agent through the service only. Started from an elevated console, the agent writes its identity as `Administrators`, and the service can then not read it. If that happened, delete `$data\agent\tls` and connect again with a new token. Without the `service` argument, `monitorflow-agent.exe` runs in the console until Ctrl+C. That is meant for `sensors probe`, for example `monitorflow-agent.exe sensors probe port --param port=3389`.
 
 ### Windows Update service
 
@@ -441,7 +451,7 @@ Without them the server's Updates tab shows winget as not installed, with the re
 | Feature | State |
 | --- | --- |
 | First connection, certificate renewal, stream, inventory | As on Linux; `os_family` is `windows`, the version comes from the registry, like `Windows Server 2022 Datacenter 21H2 build 20348.2849` |
-| Sensors | `cpu`, `memory`, `disk`, `port`, `script` (PowerShell or a program), `log`, `windows_service` and `eventlog`[^0048]. `systemd` is refused as "not supported on this platform" in the agent's configuration acknowledgement |
+| Sensors | `cpu`, `memory`, `disk`, `diskio`, `net`, `port`, `script` (PowerShell or a program), `log`, `windows_service` and `eventlog`[^0048], website and plugin checks, and `hyperv` for the virtual machines of a Hyper-V host, once the agent's account is in "Hyper-V Administrators" ([Monitor VMware and Hyper-V](guides/monitor-vmware-hyper-v.md))[^0156]. `systemd` is refused as "not supported on this platform" in the agent's configuration acknowledgement |
 | Update reports | Pending and installed software updates by KB number, with title, classification, MSRC severity, size and restart state, plus whether Windows waits for a restart. Needs the update service (above) |
 | `apply_updates`, update campaigns | Through the update service. All pending updates except feature upgrades, `security_only` for the Security Updates classification, or named KB numbers or update IDs (`KB5034441`). Restarts only with `allow_reboot`, one minute after the result. Windows servers may join any campaign: pinned mirror snapshots do not apply to them |
 | `configure_sources`, `revert_sources` | Refused by the API for Windows servers, and by the agent with "package sources are not supported on Windows yet" |
@@ -465,6 +475,8 @@ The first line sets `[commands] shell = true` in `agent.toml` and leaves the res
 To let administrators turn AI commands on and off from the server's page instead, run `ai-commands from-web on` the same way, then restart the service; `ai-commands from-web off` takes it back. The MSI's `AI_COMMANDS_FROM_WEB=1` does the same at install[^0098].
 
 To let the agent run scripts of the script library, run `monitorflow-agent.exe scripts on` the same way, then restart the service; `scripts off` takes it back. The MSI's `ALLOW_SCRIPTS=1` does the same at install[^0189].
+
+Each command runs in Windows PowerShell 5.1 from the system directory, as `NT SERVICE\MonitorFlowAgent`, from `C:\`, with the system `PATH`, and is stopped with everything it started at the time limit. That account is not an administrator: it reads services, processes, the System and Application event logs, disks and network state, but cannot restart most services. To let AI restart one service after approval, grant the account that right on that service, for example with `sc.exe sdshow` and `sc.exe sdset`, adding `(A;;RPWPLCRC;;;S-1-5-80-546755567-1596817566-60379001-3258130523-3598288828)` (the service SID of `MonitorFlowAgent`). Without it, the command fails with "access denied" and the incident goes to a person.
 
 ### Remote terminals
 
@@ -495,8 +507,6 @@ Restart-Service MonitorFlowAgent
 
 The desktop is the size of that browser tab and follows it when the window changes size; the Full screen button gives it the whole screen and, in Chrome and Edge, sends keys such as the Windows key and Alt+Tab to the server (hold Escape to leave full screen). The Windows password is typed in that tab only. Closing the tab ends the session. The Remote desktop tab of the server's page keeps the list of past sessions and their replays.
 
-Each command runs in Windows PowerShell 5.1 from the system directory, as `NT SERVICE\MonitorFlowAgent`, from `C:\`, with the system `PATH`, and is stopped with everything it started at the time limit. That account is not an administrator: it reads services, processes, the System and Application event logs, disks and network state, but cannot restart most services. To let AI restart one service after approval, grant the account that right on that service, for example with `sc.exe sdshow` and `sc.exe sdset`, adding `(A;;RPWPLCRC;;;S-1-5-80-546755567-1596817566-60379001-3258130523-3598288828)` (the service SID of `MonitorFlowAgent`). Without it, the command fails with "access denied" and the incident goes to a person.
-
 ### Files
 
 People of the same roles can browse a server's folders from its Files tab, download and send files, rename, move, create folders and delete, where the server allows it[^0198]:
@@ -515,17 +525,19 @@ Restart-Service MonitorFlowAgent
 
 ### Software from the catalogue on Windows
 
-Campaigns and the API install and remove software of the catalogue (winget packages) on Windows servers whose administrator allowed it[^0188]. The update service installs them as LocalSystem, with PowerShell 7 and the `Microsoft.WinGet.Client` module, as for third-party updates[^0139]. In an elevated PowerShell:
+Campaigns and the API install and remove software of the catalogue on Windows servers whose administrator allowed it: winget packages, and MSI files uploaded to the catalogue[^0188]. The update service installs them as LocalSystem. winget packages need PowerShell 7 and the `Microsoft.WinGet.Client` module, as for third-party updates[^0139]. An MSI file comes from the mirror listener of the server's relay or of the central server, over plain HTTP; the update service checks its size and SHA-256 against the signed command, then runs `msiexec /i <file> /qn /norestart`, or `msiexec /x {ProductCode} /qn /norestart` to remove it. In an elevated PowerShell:
 
 ```powershell
 & "$env:ProgramFiles\MonitorFlow\monitorflow-agent.exe" software on
 Restart-Service MonitorFlowAgent
 ```
 
-It sets `[commands] software = true` in `agent.toml`; `software off` takes it back. The update service reads the file at each request, so `software off` stops installs at once, and the agent reports the change after the restart. Nothing on the central server can change this setting. The MSI's `SOFTWARE_FROM_WEB=1` does the same at install.
+It sets `[commands] software = true` in `agent.toml`; `software off` takes it back. The update service reads the file at each request, so `software off` stops installs at once, and the agent reports the change after the restart. As on Linux, the server's page can only turn it off, and `software on` turns it on again. The MSI's `SOFTWARE_FROM_WEB=1` does the same at install.
 
 [^0007]: [ADR-0007: Enrollment bootstrap](adr/0007-enrollment-bootstrap.md)
+[^0010]: [ADR-0010: Certificate renewal driven by the peer](adr/0010-certificate-renewal.md)
 [^0025]: [ADR-0025: Relay forwarding model](adr/0025-relay-forwarding.md)
+[^0028]: [ADR-0028: Renewal through relays and relay chaining](adr/0028-relay-renewal-and-chaining.md)
 [^0031]: [ADR-0031: Command channel, package updates and package reports](adr/0031-command-channel-and-updates.md)
 [^0032]: [ADR-0032: Package source configuration](adr/0032-package-source-configuration.md)
 [^0035]: [ADR-0035: Source configuration commands](adr/0035-source-configuration-commands.md)
@@ -540,6 +552,7 @@ It sets `[commands] software = true` in `agent.toml`; `software off` takes it ba
 [^0053]: [ADR-0053: Signed releases and agent self-update](adr/0053-agent-self-update.md)
 [^0054]: [ADR-0054: Agent install sources](adr/0054-agent-install-sources.md)
 [^0055]: [ADR-0055: Automatic agent and relay updates](adr/0055-automatic-updates.md)
+[^0062]: [ADR-0062: Remove a server](adr/0062-remove-a-server.md)
 [^0063]: [ADR-0063: Agent on any Linux](adr/0063-agent-on-any-linux.md)
 [^0064]: [ADR-0064: AI setup in the interface](adr/0064-ai-setup-in-the-interface.md)
 [^0073]: [ADR-0073: Reusable install keys per site](adr/0073-reusable-install-keys.md)
@@ -560,6 +573,7 @@ It sets `[commands] software = true` in `agent.toml`; `software off` takes it ba
 [^0108]: [ADR-0108: Root helpers verify signed commands](adr/0108-root-helpers-verify-signed-commands.md)
 [^0111]: [ADR-0111: Agent-side limit on where port checks connect](adr/0111-port-check-targets.md)
 [^0150]: [ADR-0150: Website checks](adr/0150-website-checks.md)
+[^0156]: [ADR-0156: VMware and Hyper-V](adr/0156-vmware-and-hyper-v.md)
 [^0112]: [ADR-0112: Script arguments need the host's consent](adr/0112-script-arguments-policy.md)
 [^0126]: [ADR-0126: Containers without capabilities, third-party images by digest](adr/0126-container-hardening-and-pinned-images.md)
 [^0139]: [ADR-0139: Third-party updates on Windows through winget](adr/0139-winget-updates.md)
