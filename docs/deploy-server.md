@@ -45,13 +45,15 @@ On the first start the server creates its CA and its own certificate for `SERVER
 
 ## Setup link
 
-The installer prints the one-time setup link, and so does the server in its log while no user exists[^0071]. It works once and for 24 hours. To print a new one, run the installer again or, from `/opt/monitorflow`:
+The installer prints the one-time setup link, and so does the server in its log while no user exists[^0071]. It works once and for 24 hours. The link is the whole address, with the part after `#`: the bare address leads to a page that says it has no setup link. To print a new one, run the installer again or, from any directory:
 
 ```
-docker compose -f deploy/docker-compose.yml exec server monitorflow-server setup-link
+sudo docker compose -f /opt/monitorflow/deploy/docker-compose.yml exec server monitorflow-server setup-link
 ```
 
-The same command line creates users and single-use tokens, for scripts: `monitorflow-server user add` and `token create`, with `--help`.
+The same command line creates users and single-use tokens, for scripts: `monitorflow-server user add` and `token create`, with `--help`. To create the first administrator without a browser, `user add --username admin --role admin` asks for the password twice (or reads it from the first line of its input).
+
+Release 0.16.1 lost the link's code when the browser's language was not English, and showed the page without a setup link; open the link in an English browser, or create the administrator with `user add`.
 
 ## Agent releases on the server
 
