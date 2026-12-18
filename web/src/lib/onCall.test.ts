@@ -37,7 +37,7 @@ describe("onCall", () => {
   it("speaks French", () => {
     setActiveLocale("fr");
     expect(handoffRule({ rotation: "weekly", handoff_day: 5, handoff_time: "17:30", time_zone: "Europe/Paris" })).toBe(
-      "Relève chaque vendredi à 17:30, heure de Europe/Paris",
+      "Relève chaque vendredi à 17:30, fuseau Europe/Paris",
     );
     expect(placeName({ customer_name: null, site_name: null }, false)).toBe("Tout");
     expect(problemText("no_access", "bob", "Tous les sites")).toBe("bob ne voit plus tous les sites");

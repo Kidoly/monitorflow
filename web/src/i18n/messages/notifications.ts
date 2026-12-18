@@ -170,7 +170,7 @@ export const fr: Translation<typeof en> = {
   url: "URL",
   urlKept: "{origin}/…, enregistrée ; laissez vide pour la garder",
   urlNote:
-    "Reçoit un POST JSON par évènement. Mattermost affiche son texte tel quel. Son chemin n’est plus affiché : il contient souvent un jeton.",
+    "Reçoit un POST JSON par événement. Mattermost affiche son texte tel quel. Son chemin n’est plus affiché : il contient souvent un jeton.",
   signingSecret: "Secret de signature (facultatif)",
   generate: "Générer",
   signingNote:
