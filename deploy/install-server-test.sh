@@ -278,7 +278,8 @@ in_host curl -fsSk -c /tmp/cookies -H 'content-type: application/json' -H 'x-mon
     "https://$guessed/api/setup" >/dev/null
 check "the link creates the administrator" api auth/me
 compose exec -T server monitorflow-server token create --role agent --id ci --site kept --create-site >/dev/null
-check "the page's command works in /opt/monitorflow" compose exec -T server monitorflow-server setup-link
+# The setup page's command (web/src/components/SetupHint.tsx), from any directory; root needs no sudo.
+check "the setup page's command works from anywhere" in_host docker compose -f /opt/monitorflow/deploy/docker-compose.yml exec -T server monitorflow-server setup-link
 check "the mirror tools run after an install" mirror_runs "$base_mirror"
 serverdata_ca=$(ca)
 fingerprint=$(printed_fingerprint "$work/install.log")

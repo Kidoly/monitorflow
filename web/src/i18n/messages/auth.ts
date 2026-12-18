@@ -19,7 +19,7 @@ export const en = {
   "setupPending.noAccount": "No account yet.",
   "setupPending.text": "Create the administrator with the setup link.",
   "setupHint.text":
-    "Open the setup link printed by the installer or in the server log. To print a new one, run this on the server:",
+    "Open the setup link the installer printed, the whole address with the part after #. It is also in the server log. To print a new one, run this on the central server:",
   "setupHint.copy": "Copy the command",
   "setup.linkNeeded": "Setup link needed",
   "setup.noLink": "This address has no setup link.",
@@ -67,7 +67,7 @@ export const fr: Translation<typeof en> = {
   "setupPending.noAccount": "Aucun compte pour l’instant.",
   "setupPending.text": "Créez l’administrateur avec le lien d’installation.",
   "setupHint.text":
-    "Ouvrez le lien d’installation affiché par l’installateur ou dans le journal du serveur. Pour en afficher un nouveau, lancez ceci sur le serveur :",
+    "Ouvrez le lien d’installation affiché par l’installateur, l’adresse entière avec la partie après #. Il est aussi dans le journal du serveur. Pour en afficher un nouveau, lancez ceci sur le serveur central :",
   "setupHint.copy": "Copier la commande",
   "setup.linkNeeded": "Lien d’installation nécessaire",
   "setup.noLink": "Cette adresse ne contient pas de lien d’installation.",
