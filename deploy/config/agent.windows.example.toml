@@ -2,7 +2,8 @@
 # Default path: C:\ProgramData\MonitorFlow\agent.toml (override with --config
 # or MONITORFLOW_CONFIG). Every key can be overridden by an environment
 # variable: MONITORFLOW_ plus the key in upper case, nested keys joined by "_"
-# (log.level -> MONITORFLOW_LOG_LEVEL). Commented-out keys show their default
+# (log.level -> MONITORFLOW_LOG_LEVEL), except [remote] and [plugins], which
+# only this file sets. Commented-out keys show their default
 # when %ProgramData% is C:\ProgramData. Use single quotes for paths, so
 # backslashes stay as they are.
 
@@ -69,13 +70,35 @@ script_dir = 'C:\ProgramData\MonitorFlow\scripts.d'
 # shell = false
 # Let administrators turn `shell` on and off from the server's page in
 # the web interface (ADR-0098). Without it the web interface can only turn
-# it off. `monitorflow-agent.exe ai-commands from-web on|off` sets it.
+# it off. `monitorflow-agent.exe ai-commands from-web on|off` and the MSI
+# property AI_COMMANDS_FROM_WEB=1 set it.
 # from_web = false
 # Run scripts of the central server's script library in Windows
 # PowerShell 5.1 as the agent's account (ADR-0189). Off unless enabled
 # here; the web interface cannot turn it on. `monitorflow-agent.exe
 # scripts on|off` and the MSI property ALLOW_SCRIPTS=1 set it.
 # scripts = false
+# Let the central server install and remove software from its catalogue
+# with winget or msiexec (ADR-0188). `monitorflow-agent.exe software on`,
+# as an administrator, and the MSI property SOFTWARE_FROM_WEB=1 set it. The
+# web interface can only turn it off.
+# software = false
+
+[remote]
+# Let people of the roles the central server allows open Windows PowerShell
+# on this host from its page (ADR-0190), through the agent's connection, as
+# the agent's account. The MSI property REMOTE_TERMINAL=1 and
+# `monitorflow-agent.exe remote-access terminal on|off` set it.
+# terminal = false
+# Let them browse and transfer files on this host from its Files tab
+# (ADR-0198). The MSI property REMOTE_FILES=1 and `monitorflow-agent.exe
+# remote-access files on|off` set it.
+# files = false
+# Let them open this host's desktop, through its own Remote Desktop service
+# on 127.0.0.1:3389 and nothing else (ADR-0190). The MSI property
+# REMOTE_DESKTOP=1 and `monitorflow-agent.exe remote-access desktop on|off`
+# set it. Remote Desktop must be turned on in Windows; no port opens.
+# desktop = false
 
 [plugins]
 # Run the check plugins the central server gives this machine (ADR-0103):

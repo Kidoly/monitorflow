@@ -1,7 +1,9 @@
 # MonitorFlow agent configuration.
 # Default path: /etc/monitorflow/agent.toml (override with --config or MONITORFLOW_CONFIG).
 # Every key can be overridden by an environment variable: MONITORFLOW_ plus the
-# key in upper case, nested keys joined by "_" (log.level -> MONITORFLOW_LOG_LEVEL).
+# key in upper case, nested keys joined by "_" (log.level -> MONITORFLOW_LOG_LEVEL),
+# except packages.major_upgrades, commands.root_actions, [remote] and [plugins],
+# which only this file sets.
 # Commented-out keys show their default.
 
 # gRPC endpoint of a relay or the central server. Required. Must be https:
@@ -13,7 +15,8 @@ upstream_url = "https://relay.example.com:7443"
 # is a relay.
 # enroll_url = "https://monitorflow.example.com:7445"
 
-# Local state: identity, sequence numbers, pending samples.
+# Local state: identity, sensor configuration, command journal, and where the
+# journal and log sensors stopped. Samples waiting to be sent stay in memory.
 # data_dir = "/var/lib/monitorflow/agent"
 
 # One-time enrollment token from the web interface. Only needed on the first
@@ -87,12 +90,13 @@ upstream_url = "https://relay.example.com:7443"
 [packages]
 # Seconds between two reports of the installed packages and the reboot
 # state; one is also sent at start and after every update (ADR-0031).
-# Updates run apt-get or dnf through `sudo -n` with the command lines
-# listed in ADR-0031, which the sudoers rules must allow.
+# Updates run through the root helper, `sudo -n /usr/bin/monitorflow-agent
+# packages update` (ADR-0036), which the installer's sudoers rule allows.
 # report_interval = 21600
 # "Allow major upgrades from the web interface" (ADR-0182): let the
-# central server move this host to the next release of its distribution,
-# Debian 12 to 13 for now, through the root helper `major-upgrade`. Off
+# central server move this host to the next release of its distribution
+# (Debian, Ubuntu LTS, RHEL, Rocky Linux, AlmaLinux), through the root
+# helper `major-upgrade`. Off
 # unless enabled here; the installer's MF_MAJOR_UPGRADES_FROM_WEB and
 # `monitorflow-agent major-upgrades on|off` set it.
 # major_upgrades = false
@@ -140,7 +144,8 @@ upstream_url = "https://relay.example.com:7443"
 # The local account terminals run as, on Linux, instead of the agent's
 # user: a root helper checks each signed command, then starts that
 # account's login shell. Never root unless named here. The installer's
-# MF_REMOTE_TERMINAL_USER and `remote-access terminal-user` set it.
+# MF_REMOTE_TERMINAL_USER and `remote-access terminal-user` set it. Unset
+# by default: the agent's user.
 # terminal_user = "ops"
 # Let them browse, download, send, rename, move and delete files on this
 # host from its Files tab (ADR-0198), as the account terminals run as. A
