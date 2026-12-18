@@ -37,14 +37,14 @@ Ouvrez un serveur et choisissez l’onglet **Inventaire**. Il montre le matérie
 
 La page **Inventaire** cherche sur tous les serveurs que vous voyez. Elle n’a pas d’élément dans la barre latérale : ouvrez-la à l’adresse `/inventory/` de MonitorFlow, comme `https://monitorflow.example.com/inventory/`, et ajoutez-la à vos favoris. Elle cherche par type :
 
-- **Logiciels** : saisissez un nom, comme `openssl`, et une version dans **Version inférieure à**, comme `3.0.15`, pour lister les serveurs encore sur une plus ancienne. La recherche couvre les paquets Linux, les mises à jour Windows, les applications winget, Flatpak et Snap, et les programmes Windows. Les versions sont comparées comme le fait Debian, ce qui convient aussi aux versions RPM et Windows.
-- **Disques, Modèles et BIOS, Processeurs, Cartes réseau, Services, Fonctionnalités Windows, Licences** : laissez le texte vide pour tout lister, ou saisissez une partie de n’importe quel champ (un modèle de disque, une version de BIOS, un nom de service).
+- **Logiciels** : saisissez un nom, comme `openssl`, et une version dans **Version inférieure à**, comme `3.0.15`, pour lister les serveurs encore sur une plus ancienne ; **Version à partir de** liste ceux sur cette version ou une plus récente, et **Nom exact** écarte les noms qui ne font que contenir le texte. La recherche couvre les paquets Linux, les mises à jour Windows, les applications winget, Flatpak et Snap, et les programmes Windows. Les versions sont comparées comme le fait Debian, ce qui convient aussi aux versions RPM et Windows.
+- **Disques, Modèles et BIOS, Processeurs, Barrettes mémoire, Cartes réseau, Services, Fonctionnalités Windows, Licences** : laissez le texte vide pour tout lister, ou saisissez une partie de n’importe quel champ (un modèle de disque, une version de BIOS, un nom de service).
 
 **Exporter en CSV** télécharge tous les résultats, jusqu’à 100 000 lignes, avec une colonne par élément et les détails sous forme de paires `nom=valeur`.
 
 ## Par l’API
 
-Tout ce qui précède est dans l’API publique (tag `inventory`) : `GET /api/v1/servers/{id}/inventory`, `GET /api/v1/servers/{id}/inventory/changes`, `PUT /api/v1/servers/{id}/warranty` et `GET /api/v1/inventory?kind=software&q=openssl&version_below=3.0.15` (ajoutez `format=csv` pour le fichier).
+Tout ce qui précède est dans l’API publique (tag `inventory`) : `GET /api/v1/servers/{id}/inventory`, `GET /api/v1/servers/{id}/inventory/changes`, `PUT /api/v1/servers/{id}/warranty` et `GET /api/v1/inventory?kind=software&q=openssl&version_below=3.0.15` (et aussi `version_at_least` et `exact=true` ; ajoutez `format=csv` pour le fichier).
 
 ## S’il manque quelque chose
 

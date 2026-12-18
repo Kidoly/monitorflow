@@ -29,24 +29,24 @@ C'est intégré, sous Linux comme sous Windows, et rien n'est à ouvrir sur le s
 
 Il n'y a rien à ajouter. Pour vérifier que c'est actif sur un serveur :
 
-1. Ouvrez « Fleet » et cliquez sur le serveur.
-2. Dans les informations en haut de sa page, « Offline alerts » indique « On ».
+1. Ouvrez « Parc » et cliquez sur le serveur.
+2. Cliquez sur « Détails » en haut de sa page : « Alertes hors ligne » indique « Activées ».
 
-Pour surveiller aussi un service de l'extérieur, et savoir quand il ne répond plus alors que l'agent tourne toujours, ajoutez une vérification de port sur un autre serveur. Ouvrez cet autre serveur, choisissez « Add a check », prenez « A port answers », puis saisissez le port et, dans « Address », le nom ou l'adresse IP du serveur à surveiller. Une alerte critique s'ouvre quand le port ne répond plus pendant une minute.
+Pour surveiller aussi un service de l'extérieur, et savoir quand il ne répond plus alors que l'agent tourne toujours, ajoutez une vérification de port sur un autre serveur. Ouvrez cet autre serveur, choisissez « Ajouter un contrôle », prenez « Un port répond », puis saisissez le port et, dans « Adresse », le nom ou l'adresse IP du serveur à surveiller. Une alerte critique s'ouvre quand le port ne répond plus pendant une minute.
 
 ## Modifier l'alerte
 
 Le délai de 5 minutes est fixe : un bon réglage par défaut est plus simple qu'une option. Ce que vous choisissez, c'est quelles machines sont surveillées :
 
-- Sur la page du serveur, « Offline alerts » propose « Turn off », pour une machine que vous éteignez exprès, comme une VM de test. La désactivation ferme une alerte hors ligne déjà ouverte.
-- Pour tout un site, ouvrez « Settings › Sites » : chaque site a son propre interrupteur.
-- Pour une intervention prévue, utilisez plutôt un silence : sur la page du serveur, « Silence for » une durée, ou « Monitoring › Silences » pour un site ou pour tout. Pendant un silence, les alertes s'ouvrent et s'affichent toujours, mais personne n'est prévenu. Ce qui est encore ouvert à la fin est envoyé.
+- Sur la page du serveur, sous « Détails », « Alertes hors ligne » propose « Désactiver », pour une machine que vous éteignez exprès, comme une VM de test. La désactivation ferme une alerte hors ligne déjà ouverte.
+- Pour tout un site, ouvrez « Paramètres › Sites » : chaque site a son propre interrupteur, « Alerte si muet 5 min ».
+- Pour une intervention prévue, utilisez plutôt un silence : sur la page du serveur, « Mettre en silence » et une durée, ou, pour un site ou pour tout, « Nouveau silence » sur la page « Silences », qu'ouvre le compteur « En silence » en haut de chaque page. Pendant un silence, les alertes s'ouvrent et s'affichent toujours, mais personne n'est prévenu. Ce qui est encore ouvert à la fin est envoyé.
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Monitoring › Incidents » et sur la vue d'ensemble. Pour être prévenu, ajoutez un canal dans « Settings › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. « Send test » envoie un message d'essai.
+Les alertes s'affichent aussitôt dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. « Envoyer un test » envoie aussitôt un message d'essai.
 
-Plusieurs serveurs d'un site qui tombent ensemble sont envoyés dans un seul message. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « On call », où vous pouvez aussi créer un planning d'astreinte et une relance.
+Plusieurs serveurs d'un site qui tombent ensemble sont envoyés dans un seul message. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte », où vous pouvez aussi créer un planning d'astreinte et une relance.
 
 ## Quand l'alerte se déclenche
 
@@ -58,7 +58,7 @@ Critical: web-1 (paris) is offline
 
 Par e-mail, l'objet reprend cette ligne après `[MonitorFlow]`, et le corps contient un lien vers l'alerte. Quand le serveur revient, un second message indique `Resolved: web-1 (paris) is back online`.
 
-Cliquez sur « Acknowledge » sur la page de l'alerte pour signaler aux autres que vous vous en occupez. Vérifiez ensuite, dans cet ordre :
+Cliquez sur « Prendre en charge » sur la page de l'alerte pour signaler aux autres que vous vous en occupez. Vérifiez ensuite, dans cet ordre :
 
 1. **La machine est-elle allumée ?** Faites un ping, ou ouvrez sa console dans votre hyperviseur ou votre cloud.
 2. **L'agent tourne-t-il ?** Sous Linux, `systemctl status monitorflow-agent` et `journalctl -u monitorflow-agent`. Sous Windows, `Get-Service MonitorFlowAgent`, et le journal de l'agent dans `C:\ProgramData\MonitorFlow\agent\logs\agent.log`.
@@ -72,4 +72,4 @@ MonitorFlow est libre et gratuit. Installez le serveur central sur une machine L
 curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh
 ```
 
-Collez ensuite sur chaque serveur la commande de « Settings › Add servers ». Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).
+Collez ensuite sur chaque serveur la commande de « Paramètres › Ajouter des serveurs ». Voir [Installer le serveur](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-server.md) et [Installer l'agent](https://github.com/Kidoly/monitorflow/blob/main/docs/deploy-agent.md) (en anglais).

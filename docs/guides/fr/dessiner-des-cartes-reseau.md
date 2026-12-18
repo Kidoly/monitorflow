@@ -23,6 +23,8 @@ Les liens viennent :
 - des **voisins** : ce que vos commutateurs et routeurs signalent en LLDP et CDP ;
 - si vous le voulez, des **adresses trouvées par les analyses du réseau** que rien ne surveille encore, en gris.
 
+Dans l’éditeur de carte, **« Ce qui dessine la carte »** active ou désactive chacune de ces sources ; les adresses trouvées par les analyses sont désactivées au départ. Sur une carte de plusieurs sites, **« Une zone autour de chaque site »** (activée au départ) dessine chaque site dans sa propre zone.
+
 ## Lire les voisins de vos commutateurs
 
 Les équipements surveillés en SNMP peuvent dire ce qui est branché sur chacun de leurs ports. Dans l’éditeur de carte, cliquez sur **« Lire les voisins maintenant »** : MonitorFlow interroge chaque équipement SNMP du lieu, depuis le relais ou le serveur central qui le vérifie. Un voisin qui est un serveur ou un équipement de la carte devient un lien entre eux, avec le trafic du port du commutateur ; les autres sont dessinés en gris, « Non surveillé ». Relisez-les après un recâblage.
@@ -42,7 +44,7 @@ Cliquez sur **« Enregistrer »**. Les serveurs ajoutés plus tard sont dispos
 
 ## Lire les couleurs
 
-- Un nœud a la couleur de son état : rouge critique, orange avertissement, gris hors ligne, injoignable ou non surveillé, vert OK.
+- Un nœud a la couleur de son état : rouge critique, orange avertissement, bleu pris en charge, vert OK, gris foncé hors ligne ou injoignable, gris clair en silence, en attente de son agent ou non surveillé.
 - Un lien est aussi mauvais que la pire de ses deux extrémités : rouge si l’une est critique, hors ligne ou injoignable ou si son interface est coupée, orange sur un avertissement ou quand l’interface est utilisée à 90 % ou plus.
 - Un lien avec une interface montre son trafic et est d’autant plus épais qu’il est chargé.
 
@@ -50,7 +52,7 @@ Cliquez sur un nœud pour ouvrir sa page. La carte se zoome à la molette ou ave
 
 ## La mettre sur un écran mural
 
-1. Créez un tableau de bord, ajoutez un panneau et, dans **Afficher**, choisissez **« Une carte réseau »**, puis la carte. Donnez au panneau toute la largeur.
+1. Créez un tableau de bord, ajoutez un panneau et, dans **Afficher**, choisissez **« Une carte réseau »**, puis la carte. Réglez sa **Largeur** sur **« Pleine largeur »**.
 2. Sur le tableau de bord, créez un **lien d’affichage** et ouvrez-le sur l’écran.
 
 L’écran n’a besoin d’aucune connexion, montre la carte en lecture seule et toujours ajustée, se rafraîchit toutes les 30 secondes et dit clairement quand il a perdu la connexion. Pour une réunion, **« Plein écran »** sur la page de la carte suffit.

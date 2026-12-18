@@ -34,7 +34,7 @@ When you are on call, the alert should wake you on your phone, and dealing with 
 4. Tap **Turn on notifications** and allow them when the phone asks.
 5. Tap **Send test**. A notification should show within seconds.
 
-The **On call** page of the full interface says, under "How you are reached", how many of your phones get notifications, and its **Send test** tests them too.
+The **On call** page of the full interface shows, under "How you are reached", how many of your phones get notifications (next to **Phone**), and its **Send a test alert** tests them too.
 
 ## What a notification looks like
 

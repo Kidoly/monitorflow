@@ -22,27 +22,27 @@ Your own MonitorFlow account keeps its password: it is the **local administrator
 
 ## Add an OpenID Connect provider
 
-1. In MonitorFlow, open **Settings › Sign-in** and choose **Add OpenID Connect provider**. Copy the **Redirect URI** it shows, `https://<your MonitorFlow>/api/auth/oidc/callback`.
+1. In MonitorFlow, open **Settings › Sign-in**, choose **+ Add**, then **OpenID Connect**. Copy the **Redirect URI** it shows, `https://<your MonitorFlow>/api/auth/oidc/callback`: the address of the web interface (the server's `web_url`, else `https://` and its first server name) followed by `/api/auth/oidc/callback`.
 2. In your provider, create a client (an application) for MonitorFlow:
    - **Keycloak**: Clients › Create client, type OpenID Connect, client authentication on, standard flow only. Paste the redirect URI. Under Client scopes › dedicated scope, add a "Group Membership" mapper named `groups` with "Full group path" off.
    - **authentik**: Applications › Create with provider, OAuth2/OpenID, confidential, redirect URI in strict mode, a signing key (RS256). The `profile` scope already sends the groups. Step by step: [How to sign in to MonitorFlow with authentik](sign-in-with-authentik.md).
    - **Entra ID**: App registrations › New registration, web redirect URI, then Token configuration › Add groups claim (security groups) and a client secret.
 3. Back in MonitorFlow, fill in a **name** (the button will say "Sign in with" it), the **issuer address**, the **client ID** and the **client secret**. The issuer is the address of the provider's discovery document without `/.well-known/openid-configuration`, for example `https://id.example.com/realms/acme` for Keycloak or `https://auth.example.com/application/o/monitorflow/` for authentik.
-4. If your provider's certificate comes from a private certificate authority, paste that authority under **Advanced**.
-5. Choose **Test connection**. MonitorFlow reads the discovery document and the signing keys, and checks the client ID and secret. Then choose **Save and turn on**: it is only possible once the test passed.
+4. If your provider's certificate comes from a private certificate authority, paste that authority under **Advanced**, in **Certificate authority**.
+5. Choose **Test then turn on**. MonitorFlow reads the discovery document and the signing keys, checks the client ID and secret, and saves the provider turned on only if the test passes. **Test connection** runs the test alone, and **Save without turning on** keeps the provider off.
 
 ## Add an LDAP directory
 
-1. Open **Settings › Sign-in** and choose **Add LDAP directory**. Pick **Active Directory** or **OpenLDAP and others**: the filters follow.
-2. Fill in the **directory address** (`ldaps://dc1.example.com`, or `ldap://dc1.example.com` with StartTLS), a **service account** that may search people and groups, its password, the **people base** and the **groups base**. Keep **Count groups inside groups** on if your groups contain other groups.
-3. Choose **Test connection**. To see what a person would get, type their directory username and password under **Try a person**: the test shows their groups and the roles they would have. Nothing is saved.
-4. Choose **Save and turn on**.
+1. Open **Settings › Sign-in**, choose **+ Add**, then **LDAP directory**. Under **Directory**, pick **Active Directory** or **OpenLDAP and others**: the filters follow.
+2. Fill in the **Directory address** (`ldaps://dc1.example.com`, or `ldap://dc1.example.com` with StartTLS), a **Service account** that may search people and groups, its password and the **People base**. Under **Advanced**, fill in the **Groups base** (left empty, groups are searched under the people base), and keep **Count groups inside groups** on if your groups contain other groups.
+3. Choose **Test connection**. To see what a person would get, type their directory username and password under **Advanced**, in **Try a person (optional)**: the test shows their groups and the roles they would have. Nothing is saved.
+4. Choose **Test then turn on**.
 
 People of a directory sign in with the usual form, with their directory username and password.
 
 ## Give roles to groups
 
-Under **Groups and roles**, add one line per group: its name as the provider sends it, and a role (viewer, operator, approver or administrator). With more than one site or customer, **Where** limits the role to a place: everything or one site, and for an MSP also a customer with all its sites. With a single site there is nothing to pick until a second site exists: the role applies to everything.
+Once the provider is saved, **Groups and roles** shows under its form (open it again later with **Edit** in the provider's **⋯** menu). Choose **Add a group** for each group, then **Save groups**. Each line has a **Group**, its name as the provider sends it, and a **Role** (viewer, operator, approver or administrator). With more than one site or customer, **Where** limits the role to a place: everything or one site, and for an MSP also a customer with all its sites. With a single site there is nothing to pick until a second site exists: the role applies to everything.
 
 - Someone in none of these groups cannot sign in.
 - If someone's groups give roles on one site and nowhere else, they see that site alone.

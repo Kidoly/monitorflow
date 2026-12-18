@@ -55,7 +55,7 @@ Cette liaison décide qui authentik laisse passer. Le rôle de chacun dans Monit
 
 ## 2. Côté MonitorFlow
 
-**Paramètres › Connexion › Ajouter un fournisseur OpenID Connect**
+**Paramètres › Connexion › + Ajouter › OpenID Connect**
 
 | Champ | Valeur |
 | --- | --- |
@@ -68,19 +68,19 @@ Cette liaison décide qui authentik laisse passer. Le rôle de chacun dans Monit
 | Avancé › Autorité de certification | seulement si authentik présente un certificat non public (PEM de l’autorité) |
 
 1. Recopiez l’**URI de redirection** affichée (bouton **Copier**) dans le fournisseur authentik.
-2. Choisissez **Tester la connexion** : MonitorFlow lit le document de découverte et les clés de signature d’authentik, et vérifie l’identifiant et le secret client. Choisissez ensuite **Enregistrer et activer**, possible seulement une fois le test réussi.
+2. Choisissez **Tester puis activer** : MonitorFlow lit le document de découverte et les clés de signature d’authentik, vérifie l’identifiant et le secret client, et n’enregistre le fournisseur activé que si le test réussit. **Tester la connexion** lance le test seul.
 3. Gardez le compte administrateur local : il reste utilisable si authentik est en panne.
 
 Le test ne passe pas par la page de connexion d’authentik. Une fois les groupes enregistrés (étape 3), essayez une vraie connexion dans une fenêtre de navigation privée.
 
 ## 3. Donner des rôles aux groupes
 
-Une fois le fournisseur enregistré, le panneau **Groupes et rôles** apparaît sous son formulaire ; rouvrez-le plus tard avec **Modifier**. Tant qu’il est vide, personne ne peut se connecter par authentik.
+Une fois le fournisseur enregistré, le panneau **Groupes et rôles** apparaît sous son formulaire ; rouvrez-le plus tard avec **Modifier** dans le menu **⋯** du fournisseur. Tant qu’il est vide, personne ne peut se connecter par authentik.
 
 1. Choisissez **Ajouter un groupe**.
 2. Sous **Groupe**, saisissez le nom d’un groupe authentik tel que le claim `groups` l’envoie, par exemple `monitorflow-admins`. Majuscules et minuscules ne comptent pas.
 3. Sous **Rôle**, choisissez lecteur, opérateur, approbateur ou administrateur.
-4. Si MonitorFlow gère plusieurs clients, choisissez sous **Où** à quoi le rôle s’applique : **Tout**, tout un client (« Tout acme ») ou un seul site (« Site paris »). Avec une seule entreprise, ce choix n’apparaît pas : le rôle vaut sur tout.
+4. Si MonitorFlow a plusieurs sites ou plusieurs clients, choisissez sous **Où** à quoi le rôle s’applique : **Tout**, tout un client (« Tout acme ») ou un seul site (« Site paris »). Avec un seul site d’une seule entreprise, ce choix n’apparaît pas : le rôle vaut sur tout.
 5. Choisissez **Enregistrer les groupes**.
 
 | Rôle | Ce qu’il permet |

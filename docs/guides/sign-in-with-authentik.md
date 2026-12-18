@@ -55,7 +55,7 @@ This binding decides whom authentik lets through. Each person's role in MonitorF
 
 ## 2. In MonitorFlow
 
-**Settings › Sign-in › Add OpenID Connect provider**
+**Settings › Sign-in › + Add › OpenID Connect**
 
 | Field | Value |
 | --- | --- |
@@ -68,19 +68,19 @@ This binding decides whom authentik lets through. Each person's role in MonitorF
 | Advanced › Certificate authority | only if authentik shows a certificate a public authority did not sign (the authority, in PEM) |
 
 1. Copy the **Redirect URI** it shows (**Copy** button) into the authentik provider.
-2. Choose **Test connection**: MonitorFlow reads authentik's discovery document and signing keys, and checks the client ID and secret. Then choose **Save and turn on**, only possible once the test passed.
+2. Choose **Test then turn on**: MonitorFlow reads authentik's discovery document and signing keys, checks the client ID and secret, and saves the provider turned on only if the test passes. **Test connection** runs the test alone.
 3. Keep the local administrator account: it still works when authentik is down.
 
 The test does not go through authentik's login page. Once the groups are saved (step 3), try a real sign-in in a private browser window.
 
 ## 3. Give roles to groups
 
-Once the provider is saved, the **Groups and roles** panel shows under its form; open it again later with **Edit**. While it is empty, nobody can sign in through authentik.
+Once the provider is saved, the **Groups and roles** panel shows under its form; open it again later with **Edit** in the provider's **⋯** menu. While it is empty, nobody can sign in through authentik.
 
 1. Choose **Add a group**.
 2. Under **Group**, type the name of an authentik group as the `groups` claim sends it, for example `monitorflow-admins`. Upper and lower case do not matter.
 3. Under **Role**, pick viewer, operator, approver or administrator.
-4. If MonitorFlow serves several customers, pick under **Where** what the role covers: **Everything**, a whole customer ("All of acme") or one site ("Site paris"). A single company does not see this choice: the role covers everything.
+4. If MonitorFlow has several sites or several customers, pick under **Where** what the role covers: **Everything**, a whole customer ("All of acme") or one site ("Site paris"). With a single site of a single company this choice does not show: the role covers everything.
 5. Choose **Save groups**.
 
 | Role | What it allows |
