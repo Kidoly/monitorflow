@@ -180,6 +180,7 @@ The French column is what the French interface says for each word, so a term rea
 | English | French |
 | --- | --- |
 | Fleet | Parc |
+| Switch | Switch (switchs), never « commutateur » |
 | Site | Site |
 | Incident | Incident |
 | Alert | Alerte |
