@@ -16,7 +16,7 @@ Beaucoup de pannes s'annoncent. Un contrôleur de disque consigne des erreurs pe
 
 ## Ce que MonitorFlow vérifie
 
-La vérification « Windows journalise une erreur » compte les nouveaux événements **critiques** et **d'erreur** d'un journal. Le catalogue propose deux entrées :
+Le contrôle « Windows journalise une erreur » compte les nouveaux événements **critiques** et **d'erreur** d'un journal. Le catalogue propose deux entrées où le journal est déjà indiqué :
 
 | Entrée du catalogue | Journal |
 | --- | --- |
@@ -25,8 +25,8 @@ La vérification « Windows journalise une erreur » compte les nouveaux évé
 
 Fonctionnement :
 
-- Seuls les événements écrits après l'ajout de la vérification comptent : l'historique ne déclenche pas d'alerte pour les erreurs du mois dernier.
-- À chaque passage, l'agent compte les événements écrits depuis le précédent. La vérification porte le nom du journal, par exemple `eventlog_system`, et son alerte surveille `eventlog_system_matches`, le nombre de nouvelles erreurs.
+- Seuls les événements écrits après le démarrage du contrôle comptent. L'historique déjà présent dans le journal ne compte pas : ajouter le contrôle ne déclenche donc pas d'alerte pour les erreurs du mois dernier.
+- À chaque passage, l'agent compte les événements correspondants écrits depuis le précédent. Le contrôle porte le nom du journal, par exemple `eventlog_system`, et son alerte surveille `eventlog_system_matches`, le nombre de nouvelles erreurs.
 - Par défaut, l'alerte est un **avertissement** dès la première nouvelle erreur, et se résout quand un passage n'en trouve aucune.
 - L'agent lit `Application` et `System` par défaut. Un autre journal, comme `Microsoft-Windows-TaskScheduler/Operational`, doit d'abord figurer dans `event_channels`, sous `[sensors]` dans le fichier `agent.toml` du serveur, agent redémarré : ce qu'il peut lire se décide sur le serveur lui-même.
 
@@ -34,9 +34,11 @@ Les événements sont comptés, pas copiés, et les journaux Windows ne s'affich
 
 ## Mise en place
 
-1. Ouvrez « Parc », cliquez sur le serveur, restez sur l'onglet « Capteurs » et cliquez sur « Ajouter un contrôle ».
-2. Dans « Trouver un contrôle », tapez `event` et choisissez « Erreurs du journal d’événements System » : le champ « Journal d’événements » contient `System`.
-3. Laissez activé « Lever un avertissement en cas d’échec ». Sous « Ajouter à », choisissez « Ce serveur seulement » ou « Chaque serveur de » son site, puis « Ajouter le contrôle ».
+Depuis un serveur Windows où l'agent est installé :
+
+1. Ouvrez « Parc », cliquez sur le serveur et restez sur son onglet « Capteurs ».
+2. Cliquez sur « Ajouter un contrôle », tapez `event` dans « Trouver un contrôle » et choisissez « Erreurs du journal d’événements System » : le champ « Journal d’événements » contient `System`.
+3. Laissez activé « Lever un avertissement en cas d’échec ». Sous « Ajouter à », choisissez « Ce serveur seulement » ou « Chaque serveur de » son site, puis cliquez sur « Ajouter le contrôle ».
 4. Ajoutez de même « Erreurs du journal d’événements Application » si vous voulez les deux.
 
 Pour tous les serveurs Windows d'un site : « Paramètres › Sites », puis « Alertes et contrôles » pour ce site, et « Ajouter un contrôle ».
@@ -46,28 +48,32 @@ Pour tous les serveurs Windows d'un site : « Paramètres › Sites », puis 
 Dans l'onglet « Capteurs », ouvrez le menu de la ligne et choisissez « Modifier » :
 
 - « Alerte » : avertissement ou critique sur une erreur ;
-- « Pendant au moins » : 0 alerte dès la première erreur ; quelques minutes, et l'alerte ne s'ouvre que si les erreurs continuent d'un passage à l'autre, ce qui calme un journal bavard ;
+- « Pendant au moins » : 0 alerte dès la première erreur ; quelques minutes, et l'alerte ne s'ouvre que si les erreurs continuent d'un passage à l'autre, ce qui calme un journal où une erreur isolée est courante ;
 - « Appliquer à » : ce serveur seulement, ou tous les serveurs du site.
 
-Pour un site, ces réglages sont sous « Quand alerter », sur sa page « Alertes et contrôles ». Commencez par le journal Système, d'ordinaire plus calme, et ajoutez le journal Application là où ses erreurs ont un sens.
+Pour un site, ces réglages sont sous « Quand alerter », sur sa page « Alertes et contrôles ».
+
+Commencez par le journal Système, d'ordinaire plus calme, et ajoutez le journal Application là où ses erreurs ont un sens.
 
 ## Où part l'alerte
 
-Chaque alerte s'affiche dans « Supervision › Incidents ». Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Une même vérification en alerte sur plusieurs serveurs part dans un seul message. Un avertissement est signalé une fois ; une alerte critique non acquittée en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
+Chaque alerte s'affiche dans « Supervision › Incidents ». Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, un client ou un site. Un même contrôle en alerte sur plusieurs serveurs part dans un seul message. Un avertissement est signalé une fois ; une alerte critique non acquittée en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ».
 
 ## Quand l'alerte se déclenche
+
+Le message donne le nombre de nouvelles erreurs et le serveur avec son site :
 
 ```
 Warning: eventlog_system_matches is 3 on app-1 (paris)
 ```
 
-Par e-mail, l'objet reprend cette ligne après `[MonitorFlow]`, avec un lien vers l'alerte. Cliquez sur « Prendre en charge », puis :
+Par e-mail, l'objet reprend cette ligne après `[MonitorFlow]`, avec un lien vers l'alerte. Cliquez sur « Prendre en charge » sur la page de l'alerte, puis :
 
-1. Ouvrez l'**Observateur d'événements**, ou lancez `Get-WinEvent -FilterHashtable @{LogName='System'; Level=1,2} -MaxEvents 20` pour les derniers événements critiques et d'erreur.
+1. Ouvrez l'**Observateur d'événements** sur le serveur, ou lancez `Get-WinEvent -FilterHashtable @{LogName='System'; Level=1,2} -MaxEvents 20` dans PowerShell pour les derniers événements critiques et d'erreur.
 2. Regardez la **source** et l'**ID de l'événement** : ils désignent le service, le pilote ou l'application en cause.
-3. Pour un service arrêté, ajoutez une vérification qu'il tourne : voir [Comment surveiller les services Windows](surveiller-services-windows.md).
+3. Pour un service arrêté, ajoutez un contrôle qui vérifie qu'il tourne : voir [Comment surveiller les services Windows](surveiller-services-windows.md).
 
-Pour des fichiers journaux texte, voir [Comment surveiller les fichiers journaux](surveiller-fichiers-journaux.md).
+Pour des fichiers journaux texte plutôt que des journaux d'événements, voir [Comment surveiller les fichiers journaux](surveiller-fichiers-journaux.md).
 
 ## Pas encore de MonitorFlow ?
 

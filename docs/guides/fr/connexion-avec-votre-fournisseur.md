@@ -12,7 +12,7 @@ Vos collègues ont déjà un compte, un mot de passe et un second facteur chez l
 
 ## Ce qu'il vous faut
 
-- Un administrateur de tout dans MonitorFlow.
+- Un administrateur global de MonitorFlow (un administrateur de tout).
 - L'un de ces fournisseurs :
   - un fournisseur **OpenID Connect** : Microsoft Entra ID, Google, Okta, Keycloak, authentik, Zitadel ou tout autre qui suit la norme ;
   - un **annuaire LDAP** joignable en **LDAPS** (port 636) ou en **StartTLS** (port 389) : Active Directory, OpenLDAP, FreeIPA. Le LDAP en clair est refusé.
@@ -24,17 +24,17 @@ Votre propre compte MonitorFlow garde son mot de passe : c'est l'**administrateu
 
 1. Dans MonitorFlow, ouvrez **Paramètres › Connexion**, choisissez **+ Ajouter**, puis **OpenID Connect**. Copiez l'**URI de redirection** affichée, `https://<votre MonitorFlow>/api/auth/oidc/callback` : l'adresse de l'interface web (le `web_url` du serveur, sinon `https://` et son premier nom de serveur) suivie de `/api/auth/oidc/callback`.
 2. Chez votre fournisseur, créez un client (une application) pour MonitorFlow :
-   - **Keycloak** : Clients › Create client, type OpenID Connect, authentification du client activée, flux standard seulement. Collez l'URI de redirection. Dans Client scopes › portée dédiée, ajoutez un mapper « Group Membership » nommé `groups`, sans le chemin complet des groupes.
+   - **Keycloak** : Clients › Create client, type OpenID Connect, authentification du client activée, flux standard seulement. Collez l'URI de redirection. Dans Client scopes › portée dédiée, ajoutez un mapper « Group Membership » nommé `groups`, avec « Full group path » désactivé.
    - **authentik** : Applications › Create with provider, OAuth2/OpenID, confidentiel, URI de redirection en mode strict, une clé de signature (RS256). La portée `profile` envoie déjà les groupes. Pas à pas : [Comment se connecter à MonitorFlow avec authentik](connexion-avec-authentik.md).
    - **Entra ID** : App registrations › New registration, URI de redirection web, puis Token configuration › Add groups claim (groupes de sécurité) et un secret client.
-3. De retour dans MonitorFlow, saisissez un **nom** (le bouton dira « Se connecter avec » ce nom), l'**adresse de l'émetteur**, l'**identifiant client** et le **secret client**. L'émetteur est l'adresse du document de découverte du fournisseur, sans `/.well-known/openid-configuration` : par exemple `https://id.example.com/realms/acme` pour Keycloak ou `https://auth.example.com/application/o/monitorflow/` pour authentik.
+3. De retour dans MonitorFlow, saisissez le **Nom** (le bouton dira « Se connecter avec » ce nom), l'**Adresse de l'émetteur**, l'**Identifiant client** et le **Secret client**. L'émetteur est l'adresse du document de découverte du fournisseur, sans `/.well-known/openid-configuration` : par exemple `https://id.example.com/realms/acme` pour Keycloak ou `https://auth.example.com/application/o/monitorflow/` pour authentik.
 4. Si le certificat de votre fournisseur vient d'une autorité de certification privée, collez cette autorité sous **Avancé**, dans **Autorité de certification**.
 5. Choisissez **Tester puis activer**. MonitorFlow lit le document de découverte et les clés de signature, vérifie l'identifiant et le secret client, et n'enregistre le fournisseur activé que si le test réussit. **Tester la connexion** lance le test seul, et **Enregistrer sans activer** garde le fournisseur désactivé.
 
 ## Ajouter un annuaire LDAP
 
 1. Ouvrez **Paramètres › Connexion**, choisissez **+ Ajouter**, puis **Annuaire LDAP**. Sous **Annuaire**, choisissez **Active Directory** ou **OpenLDAP et autres** : les filtres suivent.
-2. Saisissez l'**Adresse de l'annuaire** (`ldaps://dc1.example.com`, ou `ldap://dc1.example.com` avec StartTLS), un **Compte de service** qui peut chercher les personnes et les groupes, son mot de passe et la **Base des personnes**. Sous **Avancé**, saisissez la **Base des groupes** (vide, les groupes sont cherchés sous la base des personnes), et laissez **Compter les groupes contenus dans des groupes** activé si vos groupes en contiennent d'autres.
+2. Saisissez l'**Adresse de l'annuaire** (`ldaps://dc1.example.com`, ou `ldap://dc1.example.com` avec StartTLS), un **Compte de service** qui peut chercher les personnes et les groupes, son mot de passe et la **Base des personnes**. Sous **Avancé**, saisissez la **Base des groupes** (laissée vide, les groupes sont cherchés sous la base des personnes), et laissez **Compter les groupes contenus dans des groupes** activé si vos groupes en contiennent d'autres.
 3. Choisissez **Tester la connexion**. Pour voir ce qu'une personne obtiendrait, saisissez son nom d'utilisateur et son mot de passe de l'annuaire sous **Avancé**, dans **Essayer une personne (facultatif)** : le test affiche ses groupes et les rôles qu'elle aurait. Rien n'est enregistré.
 4. Choisissez **Tester puis activer**.
 
@@ -53,5 +53,5 @@ Une fois le fournisseur enregistré, **Groupes et rôles** s'affiche sous son fo
 
 - **« Le fournisseur de connexion est injoignable »** : le fournisseur est en panne ou son certificat a changé. Connectez-vous avec l'administrateur local, puis relancez **Tester la connexion**.
 - **« Votre compte n'est dans aucun des groupes qui donnent accès »** : ajoutez la personne à un groupe sous **Groupes et rôles**, ou vérifiez le nom du groupe chez le fournisseur.
-- **« Un autre compte porte déjà votre nom »** : MonitorFlow ne rattache jamais le compte d'un fournisseur à un compte existant par son nom, car le fournisseur pourrait alors le prendre. Renommez ou supprimez l'autre compte.
+- **« Un autre compte porte déjà votre nom »** : MonitorFlow ne rattache jamais le compte d'un fournisseur à un compte existant par son nom, car le fournisseur pourrait alors s'en emparer. Renommez ou supprimez l'autre compte.
 - Chaque changement de ces paramètres, et chaque connexion par un fournisseur, figure dans le journal d'audit.

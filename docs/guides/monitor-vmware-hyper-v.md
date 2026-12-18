@@ -50,7 +50,7 @@ Every 5 minutes, one request reads the whole inventory. The device's page lists:
 | --- | --- |
 | **Hosts** | Connected, disconnected, not responding or in maintenance; processor and memory in use; overall and hardware status; alarms |
 | **Clusters** | Hosts in use out of all hosts; alarms |
-| **Virtual machines** | Running or stopped; processor, memory and storage; snapshots and the oldest one's age; alarms; the server it is |
+| **Virtual machines** | Running or stopped; processor, memory and storage; snapshots and the oldest one's age; alarms; the matching server |
 | **Datastores** | Free space and capacity; reachable or not; alarms |
 
 Alerts that come with it, changed on the device's page like any threshold:
@@ -73,7 +73,7 @@ Add-LocalGroupMember -Group "Hyper-V Administrators" -Member "NT SERVICE\Monitor
 Restart-Service MonitorFlowAgent
 ```
 
-The agent only runs a fixed script that reads; it takes no command from the server. On the server's page, **Watch Hyper-V** adds the check every 5 minutes. Each virtual machine shows its state, processor, memory, storage, checkpoints (Hyper-V's snapshots) and replication health, with these alerts:
+On Windows in another language, the group has a translated name, such as "Administrateurs Hyper-V" in French: use that name in the command. The agent only runs a fixed script that reads; it takes no command from the server. On the server's page, **Watch Hyper-V** adds the check every 5 minutes. Each virtual machine shows its state, processor, memory, storage, checkpoints (Hyper-V's snapshots) and replication health, with these alerts:
 
 | Alert | Default |
 | --- | --- |
@@ -83,7 +83,7 @@ The agent only runs a fixed script that reads; it takes no command from the serv
 
 ## Virtual machines and the servers you already monitor
 
-MonitorFlow ties each virtual machine to the server or device of the same customer it is: by its hardware ID (the agent reports it), its network card, its address, or its name when nothing else matches. The virtual machine's line names its server and how it was matched, and the server's page says "Virtual machine web-01 on host esx-02 of vcenter-1". When a match is wrong, **Not this one** removes it for good; **Match automatically** hands it back.
+MonitorFlow ties each virtual machine to the matching server or device of the same customer: by its hardware ID (the agent reports it), its network card, its address, or its name when nothing else matches. The virtual machine's line names its server and how it was matched, and the server's page says "Virtual machine web-01 on host esx-02 of vcenter-1". When a match is wrong, **Not this one** removes it for good; **Match automatically** hands it back.
 
 A virtual machine without the agent has **Install the agent**: it adds a server waiting for its agent, named after the virtual machine, and opens its page with the install command.
 

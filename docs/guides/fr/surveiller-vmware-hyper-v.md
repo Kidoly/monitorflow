@@ -50,7 +50,7 @@ Toutes les 5 minutes, une requête lit tout l'inventaire. La page de l'équipeme
 | --- | --- |
 | **Hôtes** | Connecté, déconnecté, ne répond pas ou en maintenance ; processeur et mémoire utilisés ; état général et matériel ; alarmes |
 | **Clusters** | Hôtes en service sur le total ; alarmes |
-| **Machines virtuelles** | En marche ou arrêtée ; processeur, mémoire et stockage ; instantanés et l'âge du plus ancien ; alarmes ; le serveur qu'elle est |
+| **Machines virtuelles** | En marche ou arrêtée ; processeur, mémoire et stockage ; instantanés et l'âge du plus ancien ; alarmes ; le serveur qui lui correspond |
 | **Banques de données** | Espace libre et capacité ; accessible ou non ; alarmes |
 
 Les alertes qui viennent avec, modifiables sur la page de l'équipement comme tout seuil :
@@ -73,7 +73,7 @@ Add-LocalGroupMember -Group "Hyper-V Administrators" -Member "NT SERVICE\Monitor
 Restart-Service MonitorFlowAgent
 ```
 
-Sur un Windows en français, le groupe s'appelle « Administrateurs Hyper-V ». L'agent ne lance qu'un script fixe qui lit ; il ne prend aucune commande du serveur. Sur la page du serveur, **Surveiller Hyper-V** ajoute le contrôle toutes les 5 minutes. Chaque machine virtuelle montre son état, son processeur, sa mémoire, son stockage, ses points de contrôle (les instantanés de Hyper-V) et l'état de sa réplication, avec ces alertes :
+Sur un Windows dans une autre langue, le groupe porte un nom traduit, comme « Administrateurs Hyper-V » en français : mettez ce nom dans la commande. L'agent ne lance qu'un script fixe qui lit ; il ne prend aucune commande du serveur. Sur la page du serveur, **Surveiller Hyper-V** ajoute le contrôle toutes les 5 minutes. Chaque machine virtuelle montre son état, son processeur, sa mémoire, son stockage, ses points de contrôle (les instantanés de Hyper-V) et l'état de sa réplication, avec ces alertes :
 
 | Alerte | Par défaut |
 | --- | --- |
@@ -83,17 +83,17 @@ Sur un Windows en français, le groupe s'appelle « Administrateurs Hyper-V »
 
 ## Les machines virtuelles et les serveurs déjà surveillés
 
-MonitorFlow relie chaque machine virtuelle au serveur ou à l'équipement du même client qu'elle est : par son identifiant matériel (que l'agent remonte), sa carte réseau, son adresse, ou son nom quand rien d'autre ne correspond. La ligne de la machine virtuelle nomme son serveur et la façon dont elle a été associée, et la page du serveur dit « Machine virtuelle web-01 sur l'hôte esx-02 de vcenter-1 ». Quand une association est fausse, **Pas celle-ci** la retire pour de bon ; **Associer automatiquement** la rend à l'association automatique.
+MonitorFlow relie chaque machine virtuelle au serveur ou à l'équipement du même client qui lui correspond : par son identifiant matériel (que l'agent remonte), sa carte réseau, son adresse, ou son nom quand rien d'autre ne correspond. La ligne de la machine virtuelle nomme son serveur et la façon dont elle a été associée, et la page du serveur dit « Machine virtuelle web-01 sur l'hôte esx-02 de vcenter-1 ». Quand une association est fausse, **Pas celle-ci** la retire pour de bon ; **Associer automatiquement** la rend à l'association automatique.
 
 Une machine virtuelle sans l'agent propose **Installer l’agent** : un serveur en attente de son agent est ajouté, au nom de la machine virtuelle, et sa page s'ouvre avec la commande d'installation.
 
 ## Quand une alerte se déclenche
 
-- **Banque de données pleine** : cherchez d'abord les vieux instantanés de ses machines virtuelles, puis les disques fins qui ont grossi ; déplacez une machine virtuelle vers une autre banque.
+- **Banque de données pleine** : cherchez d'abord les vieux instantanés de ses machines virtuelles, puis les disques à provisionnement dynamique qui ont grossi ; déplacez une machine virtuelle vers une autre banque.
 - **Hôte déconnecté** : vérifiez le réseau de gestion de l'hôte et ses services `hostd` et `vpxa` ; ses machines virtuelles tournent toujours.
 - **Vieil instantané** : demandez qui l'a pris avant de le supprimer ; un outil de sauvegarde peut l'avoir laissé après un échec.
 - **Hyper-V ne peut pas être lu** : le message dit pourquoi, le plus souvent l'appartenance au groupe ci-dessus.
 
 ## Venir d'un autre outil
 
-L'import lit les hôtes Zabbix avec le modèle VMware (l'URL et l'utilisateur du vCenter ; saisissez le mot de passe ensuite) et les capteurs VMware et Hyper-V de PRTG. Voir [venir d'un autre outil](venir-d-un-autre-outil.md) et [migrer depuis PRTG](migrer-depuis-prtg.md).
+L'import lit les hôtes Zabbix avec le modèle VMware (l'URL et l'utilisateur du vCenter ; saisissez le mot de passe ensuite) et les capteurs VMware et Hyper-V de PRTG. Voir [comment passer de Zabbix ou Prometheus](venir-d-un-autre-outil.md) et [de PRTG](migrer-depuis-prtg.md).

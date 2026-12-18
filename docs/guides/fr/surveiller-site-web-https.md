@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller un site web en HTTPS"
-description: "Sachez quand votre site ne répond plus comme il le devrait : son code de réponse, le texte de la page, son temps de réponse, ses redirections et l'expiration de son certificat."
+description: "Sachez quand votre site ne répond plus comme il le devrait : son code de statut, le texte de la page, son temps de réponse, ses redirections et l'expiration de son certificat."
 slug: surveiller-site-web-https
 lang: fr
 translation: monitor-website-https
@@ -32,17 +32,17 @@ Chaque contrôle de site web vient avec ces alertes, modifiables comme les autre
 
 Un certificat expiré ne masque pas le reste : la page est tout de même lue, vous voyez donc à la fois son code de statut et ce qui ne va pas avec le certificat.
 
-Le contrôle tourne sur l'agent du serveur auquel vous l'ajoutez, sauf si **« Vérifié depuis »** désigne le serveur central ou un relais du site. Ajoutez-le au serveur web pour vérifier le site tel qu'il le sert, à un autre serveur pour le vérifier à travers le réseau, ou faites-le vérifier de l'extérieur par le serveur central ou un relais, comme un visiteur. Un équipement, qui n'a pas d'agent, reçoit aussi des contrôles de site web, lancés depuis le serveur central ou un relais. Chaque serveur peut limiter où ses contrôles se connectent avec `port_targets` dans son `agent.toml`, redirections comprises ; partout par défaut.
+Le contrôle tourne sur l'agent du serveur auquel vous l'ajoutez, sauf si **« Vérifié depuis »** désigne le serveur central ou un relais du site. Ajoutez-le au serveur web pour vérifier le site tel qu'il le sert, à un autre serveur pour le vérifier à travers le réseau, ou faites-le vérifier de l'extérieur par le serveur central ou un relais, comme un visiteur. Un équipement, qui n'a pas d'agent, reçoit aussi des contrôles de site web, lancés depuis le serveur central ou un relais. Chaque serveur peut limiter où ses contrôles se connectent avec `port_targets` dans son `agent.toml`, redirections comprises ; partout par défaut. Le serveur central ne contrôle jamais une adresse locale au lien, ou link-local (`169.254.x.x`, `fe80::`), où les machines cloud servent leurs propres identifiants, même après une redirection.
 
 ## Mise en place
 
-1. Ouvrez **Fleet** et cliquez sur le serveur qui fera le contrôle : le serveur web, ou un autre qui atteint le site.
+1. Ouvrez **Parc** et cliquez sur le serveur qui fera le contrôle : le serveur web, ou un autre qui atteint le site.
 2. Dans son onglet **« Capteurs »**, choisissez **« Ajouter un contrôle »**.
 3. Dans **« Trouver un contrôle »**, tapez `site` et choisissez **« Un site web répond »**.
 4. Dans **« Adresse de la page »**, saisissez l'adresse comme la tape un visiteur, par exemple `https://www.example.com/`. Dans **« Texte que la page doit contenir »**, saisissez un texte qui n'apparaît que quand la page fonctionne, comme `Ajouter au panier`, ou laissez vide.
 5. Laissez **« Lever une alerte critique en cas d’échec »** activé, choisissez **« Ce serveur seulement »** sous **« Ajouter à »**, et cliquez sur **« Ajouter le contrôle »**.
 
-**« Plus d’options »** contient le reste : un texte que la page ne doit pas contenir, les codes de statut acceptés (`200-299` par défaut), le suivi des redirections, `GET` ou `HEAD`, IPv4 ou IPv6, des en-têtes supplémentaires, et un nom d'utilisateur et un mot de passe pour une page protégée. Le mot de passe n'est envoyé qu'en https, gardé scellé et jamais réaffiché ; sans nom d'utilisateur, il est envoyé comme jeton bearer, comme beaucoup d'API l'attendent.
+**« Plus d’options »** contient le reste : un texte que la page ne doit pas contenir, les codes de statut acceptés (`200-299` par défaut), le suivi des redirections, `GET` ou `HEAD`, IPv4 ou IPv6, des en-têtes supplémentaires (envoyés seulement à l'hôte de l'adresse, jamais en http après https), et un nom d'utilisateur et un mot de passe pour une page protégée. Le mot de passe n'est envoyé qu'en https, gardé scellé et jamais réaffiché ; sans nom d'utilisateur, il est envoyé comme jeton bearer, comme beaucoup d'API l'attendent.
 
 La liste **« Sites web »** de l'onglet **« Capteurs »** montre ensuite chaque site : s'il répond, pourquoi sinon, son code de statut, son temps de réponse, où mènent ses redirections, et son certificat avec ses jours restants, sa date d'expiration et qui l'a émis.
 
@@ -63,7 +63,7 @@ Warning: http_www_example_com_cert_days_left is 12 on web-1 (paris)
 
 Par e-mail, l'objet reprend cette ligne après `[MonitorFlow]`, avec un lien vers l'alerte. Cliquez sur « Prendre en charge », puis vérifiez :
 
-1. **D'où vient l'échec :** si seule la vérification depuis un autre serveur échoue, regardez le réseau, le pare-feu ou le DNS entre les deux.
+1. **D'où vient l'échec :** si seul le contrôle depuis un autre serveur échoue, regardez le réseau, le pare-feu ou le DNS entre les deux.
 2. **Le serveur web :** voir [nginx](surveiller-nginx.md) ou [Apache](surveiller-apache.md).
 3. **Ce qu'il dit :** la liste **« Sites web »** dit pourquoi le dernier contrôle a échoué, par exemple « A répondu 503, qui n’est pas attendu », et ce qui ne va pas avec le certificat. Vérifiez que le renouvellement s'exécute et que le serveur web a été rechargé ensuite.
 

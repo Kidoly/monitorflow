@@ -8,7 +8,7 @@ translation: server-down-alerts
 
 # Comment être alerté quand un serveur tombe
 
-Un serveur qui ne répond plus, c'est l'alerte que tout le monde attend, et pourtant la plus facile à manquer : personne ne regarde une machine qui marche, et une panne la nuit se découvre le matin, par un utilisateur. MonitorFlow vous prévient en quelques minutes, sans aucune vérification à ajouter.
+Un serveur qui ne répond plus, c'est l'alerte que tout le monde attend, et pourtant la plus facile à manquer : personne ne regarde une machine qui marche, et une panne la nuit se découvre le matin, par un utilisateur. MonitorFlow vous prévient en quelques minutes, sans aucun contrôle à ajouter.
 
 ## Pourquoi c'est important
 
@@ -23,7 +23,7 @@ L'agent de chaque serveur garde une connexion ouverte vers le serveur central et
 - 5 minutes, c'est plus long qu'un redémarrage de l'agent, une mise à jour ou un redémarrage du serveur central : les opérations courantes ne déclenchent rien. Après un redémarrage du serveur central, les serveurs ont 5 minutes pour se reconnecter.
 - Quand un site passe par un **relais** et que ce relais s'arrête, une seule alerte s'ouvre pour le relais, avec le nombre de serveurs qui ne peuvent plus se signaler derrière lui. Vous recevez un message, pas un par serveur.
 
-C'est intégré, sous Linux comme sous Windows, et rien n'est à ouvrir sur le serveur : l'agent ne fait que des connexions sortantes.
+C'est intégré. Chaque serveur ajouté à MonitorFlow en dispose, sous Linux comme sous Windows, et rien n'est à ouvrir sur le serveur : l'agent ne fait que des connexions sortantes.
 
 ## Mise en place
 
@@ -32,7 +32,7 @@ Il n'y a rien à ajouter. Pour vérifier que c'est actif sur un serveur :
 1. Ouvrez « Parc » et cliquez sur le serveur.
 2. Cliquez sur « Détails » en haut de sa page : « Alertes hors ligne » indique « Activées ».
 
-Pour surveiller aussi un service de l'extérieur, et savoir quand il ne répond plus alors que l'agent tourne toujours, ajoutez une vérification de port sur un autre serveur. Ouvrez cet autre serveur, choisissez « Ajouter un contrôle », prenez « Un port répond », puis saisissez le port et, dans « Adresse », le nom ou l'adresse IP du serveur à surveiller. Une alerte critique s'ouvre quand le port ne répond plus pendant une minute.
+Pour surveiller aussi un service de l'extérieur, et savoir quand il ne répond plus alors que l'agent tourne toujours, ajoutez un contrôle de port sur un autre serveur. Ouvrez cet autre serveur, choisissez « Ajouter un contrôle », prenez « Un port répond », puis saisissez le port et, dans « Adresse », le nom ou l'adresse IP du serveur à surveiller. Une alerte critique s'ouvre quand le port ne répond plus pendant une minute.
 
 ## Modifier l'alerte
 
@@ -44,9 +44,9 @@ Le délai de 5 minutes est fixe : un bon réglage par défaut est plus simple q
 
 ## Où part l'alerte
 
-Les alertes s'affichent aussitôt dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : e-mail, webhook, Slack, Teams ou Discord, pour tout, pour un client ou pour un site. « Envoyer un test » envoie aussitôt un message d'essai.
+Les alertes s'affichent aussitôt dans « Supervision › Incidents » et sur la page du serveur. Pour être prévenu, ajoutez un canal dans « Paramètres › Notifications » : une adresse e-mail, un webhook, ou un canal Slack, Teams ou Discord, pour tout, pour un client ou pour un site. « Envoyer un test » envoie aussitôt un message d'essai.
 
-Plusieurs serveurs d'un site qui tombent ensemble sont envoyés dans un seul message. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte », où vous pouvez aussi créer un planning d'astreinte et une relance.
+Plusieurs serveurs d'un site qui tombent ensemble sont envoyés dans un seul message. Une alerte critique que personne n'acquitte en 15 minutes est aussi transmise, en personne, aux administrateurs les plus proches qui ont indiqué comment les joindre sur la page « Astreinte ». Créez-y un planning d'astreinte et une relance pour choisir qui est prévenu, et quand.
 
 ## Quand l'alerte se déclenche
 
@@ -62,7 +62,7 @@ Cliquez sur « Prendre en charge » sur la page de l'alerte pour signaler aux 
 
 1. **La machine est-elle allumée ?** Faites un ping, ou ouvrez sa console dans votre hyperviseur ou votre cloud.
 2. **L'agent tourne-t-il ?** Sous Linux, `systemctl status monitorflow-agent` et `journalctl -u monitorflow-agent`. Sous Windows, `Get-Service MonitorFlowAgent`, et le journal de l'agent dans `C:\ProgramData\MonitorFlow\agent\logs\agent.log`.
-3. **Joint-il le serveur central ?** L'agent a besoin des ports 7443 et 7445 du serveur central, ou de son relais. Un changement de pare-feu ou de DNS en est souvent la cause.
+3. **Peut-il joindre le serveur central ?** L'agent a besoin des ports 7443 et 7445 du serveur central, ou de son relais. Un changement de pare-feu ou de DNS en est souvent la cause.
 
 ## Pas encore de MonitorFlow ?
 

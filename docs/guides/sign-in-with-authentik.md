@@ -88,7 +88,7 @@ Once the provider is saved, the **Groups and roles** panel shows under its form;
 | Viewer | Sees servers, metrics and incidents. |
 | Operator | Also changes alerts and checks, and runs updates. |
 | Approver | Also approves low-impact AI commands. |
-| Administrator | Also manages sites, install tokens and, on everything, users. |
+| Administrator | Also manages sites, install commands and, on everything, users. |
 
 For example, at an MSP:
 
@@ -118,7 +118,7 @@ The "Give roles to groups" section of [How to sign in to MonitorFlow with your o
 | The test fails: "Could not reach the provider: …" | The central server cannot resolve or reach the issuer, or does not trust its certificate | Internal DNS, NAT loopback, the **Certificate authority** field |
 | The test fails: "The provider signs ID tokens only with HS256…" or "The provider publishes no signing key MonitorFlow can use…" | No signing key on the authentik provider | Pick a certificate under *Signing key* |
 | The test fails: "The provider's token endpoint is not an https address" (or another endpoint) | authentik announces `http://` addresses, often behind a reverse proxy | Have the proxy send `X-Forwarded-Proto: https` to authentik |
-| The test fails: "The provider refused the client ID or the client secret." | Wrong client ID or secret | Copy the client ID and secret again |
+| The test fails: "The provider refused the client ID or the client secret" | Wrong client ID or secret | Copy the client ID and secret again |
 | Back on the login page with "The sign-in provider could not be reached or its answer was refused", though the test passed | Another refusal during the sign-in, such as a secret changed in authentik since | The central server's log gives the reason, on the "OpenID Connect sign-in failed" line |
 | "Your account is in none of the groups that give access to MonitorFlow" | The `groups` claim is missing or empty, or none of the person's groups is under **Groups and roles** | Check the provider's `profile` scope, the group memberships and their names in MonitorFlow |
 | "Another account already has your name" | A MonitorFlow account already has this username; MonitorFlow never joins an authentik account to an existing account by its name | Rename or remove the other account |
