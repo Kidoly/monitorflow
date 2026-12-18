@@ -18,23 +18,23 @@ Remote Desktop stops answering after a service crash, an update that changed a s
 
 | Check | What it checks | Alert by default |
 | --- | --- | --- |
-| Remote Desktop answers (catalogue) | Port 3389 accepts connections | Critical after 1 minute |
-| A Windows service is running, with `TermService` | The Remote Desktop Services service is running | Critical after 1 minute |
+| **"Remote Desktop answers"** (catalogue) | Port 3389 accepts connections | Critical after 1 minute |
+| **"A Windows service is running"**, with `TermService` | The Remote Desktop Services service is running | Critical after 1 minute |
 
-**Remote Desktop answers** connects to port 3389 and counts it as up when the connection is accepted. By default it connects to the server itself (`127.0.0.1`). The check is named `port_3389`, and its alert watches `port_3389_up`. It does not open a session: it tells you the port answers, not that sign-ins work.
+**"Remote Desktop answers"** connects to port 3389 and counts it as up when the connection is accepted. By default it connects to the server itself (`127.0.0.1`). The check is named `port_3389`, and its alert watches `port_3389_up`. It does not open a session: it tells you the port answers, not that sign-ins work.
 
 **Remote Desktop Services** has the service name `TermService`. The catalogue has no entry for it, so use the plain **"A Windows service is running"** check with that name. It is named `service_termservice`, and its alert watches `service_termservice_active` with `TermService` as instance. A missing or paused service counts as not running.
 
 ## Set it up
 
-On the server itself, from a Windows server with the agent installed:
+On a Windows server with the agent installed:
 
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
-2. Click **"Add a check"**, type `remote desktop` in **"Find a check"**, and choose **Remote Desktop answers**. Keep `3389` in **"Port"** and `127.0.0.1` in **"Address"**; enter another port if you moved RDP to one.
+2. Click **"Add a check"**, type `remote desktop` in **"Find a check"**, and choose **"Remote Desktop answers"**. Keep `3389` in **"Port"** and `127.0.0.1` in **"Address"**; enter another port if you moved RDP to one.
 3. Leave **"Raise a critical alert when it fails"** on. Under **"Add to"**, choose **"This server only"** or **"Every server of"** its site, then click **"Add check"**.
 4. Click **"Add a check"** again, type `windows service`, choose **"A Windows service is running"**, enter `TermService` in **"Service"**, and add it the same way.
 
-A check on `127.0.0.1` does not see a firewall that blocks port 3389 from the network. To test the way you connect, add the port check on **another server** of the same network and enter the Windows server's name or address in **"Address"**. On another Windows server, the **Remote Desktop answers** entry works as is. On a Linux server, choose the plain **"A port answers"** check and enter `3389`.
+A check on `127.0.0.1` does not see a firewall that blocks port 3389 from the network. To test the way you connect, add the port check on **another server** of the same network and enter the Windows server's name or address in **"Address"**. On another Windows server, the **"Remote Desktop answers"** entry works as is. On a Linux server, choose the plain **"A port answers"** check and enter `3389`.
 
 For every Windows server of a site, open **Settings › Sites**, then **"Alerts and checks"** for the site, and use **"Add a check"** there.
 
