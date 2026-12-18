@@ -76,7 +76,8 @@
 .tools select {
   width: auto;
   height: var(--control-h-small);
-  padding: 0 6px 0 10px;
+  --select-chevron-inset: 10px;
+  padding-left: 10px;
   font-size: 13px;
 }
 

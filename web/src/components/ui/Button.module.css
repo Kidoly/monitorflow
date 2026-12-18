@@ -126,7 +126,3 @@ textarea.field {
   line-height: 1.5;
   white-space: pre-wrap;
 }
-
-select.field {
-  padding-right: 8px;
-}

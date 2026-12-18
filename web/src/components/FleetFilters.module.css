@@ -73,9 +73,9 @@
   opacity: 0.6;
 }
 
+/* The chevron as far in as the chip's text (globals.css). */
 .select {
-  appearance: auto;
-  padding-right: 10px;
+  --select-chevron-inset: 14px;
 }
 
 /* A chosen site: the selection tint. */
