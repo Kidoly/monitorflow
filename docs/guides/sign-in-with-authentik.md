@@ -88,7 +88,7 @@ Once the provider is saved, the **Groups and roles** panel shows under its form;
 | Viewer | Sees servers, metrics and incidents. |
 | Operator | Also changes alerts and checks, and runs updates. |
 | Approver | Also approves low-impact AI commands. |
-| Administrator | Also manages sites, install tokens and, on everything, users. |
+| Administrator | Also manages sites, install commands and, on everything, users. |
 
 For example, at an MSP:
 
