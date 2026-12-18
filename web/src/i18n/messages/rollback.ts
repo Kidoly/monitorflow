@@ -4,7 +4,7 @@ import type { Catalog, Translation } from "../catalog";
 export const en = {
   and: "{items} and {last}",
   full: "Full: can't be rolled back to",
-  used: "{size}, {percent} % used",
+  used: "{size}, {percent}% used",
   thinPool: "Shares the thin pool",
   "steps.zfs":
     "A mounted / can't be rolled back, so boot a rescue system first and import the pool, then run these as root. Everything written to these datasets since the snapshot is lost. zfs refuses while a dataset has newer snapshots; delete them first if you are sure.",
@@ -57,7 +57,7 @@ export const fr: Translation<typeof en> = {
   and: "{items} et {last}",
   full: "Plein : retour arrière impossible",
   used: "{size}, {percent} % utilisés",
-  thinPool: "Partage le pool thin",
+  thinPool: "Partage le thin pool",
   "steps.zfs":
     "Un / monté ne peut pas revenir en arrière : démarrez d’abord un système de secours et importez le pool, puis lancez ces commandes en root. Tout ce qui a été écrit dans ces datasets depuis l’instantané est perdu. zfs refuse tant qu’un dataset a des instantanés plus récents ; supprimez-les d’abord si vous êtes sûr.",
   "steps.lvm":
@@ -70,7 +70,7 @@ export const fr: Translation<typeof en> = {
   "signal.mac": "par sa carte réseau",
   "signal.hostname": "par son nom uniquement ; vérifiez que c’est le bon",
   change: "Modifier",
-  another: "Une autre",
+  another: "Un autre",
   map: "Associer à une VM ou un conteneur",
   limited: "Limité",
   notMapped:
@@ -105,5 +105,5 @@ export const fr: Translation<typeof en> = {
   save: "Enregistrer",
   unmap: "Dissocier",
   cancel: "Annuler",
-  notListed: "Absente de la liste",
+  notListed: "Pas dans la liste",
 };
