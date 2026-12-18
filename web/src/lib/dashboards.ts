@@ -46,7 +46,7 @@ export function stateColor(state: ServerState): string {
     case "acknowledged":
       return "var(--series-1)";
     case "ok":
-      return "var(--ok-solid)";
+      return "var(--threshold-ok)";
     case "offline":
       return "var(--muted)";
     default:
@@ -161,7 +161,7 @@ export function levelColor(panel: Panel, value: number | null, index = 0): strin
     case "warning":
       return "var(--threshold-warn)";
     case "ok":
-      return "var(--ok-solid)";
+      return "var(--threshold-ok)";
     default:
       return panelColor(panel, index);
   }
@@ -180,8 +180,8 @@ export function barGradient(panel: Panel, value: number | null, min: number, max
   // A warning at or past the critical value never shows, as in `levelOf`.
   const amber = critical !== undefined && warning !== undefined && warning >= critical ? undefined : warning;
   const at = (v: number) => `${(Math.min(Math.max((v - min) / (max - min || 1), 0), 1) * 100).toFixed(1)}%`;
-  const stops = ["var(--ok-solid) 0%"];
-  let [last, color] = [min, "var(--ok-solid)"];
+  const stops = ["var(--threshold-ok) 0%"];
+  let [last, color] = [min, "var(--threshold-ok)"];
   for (const [limit, next] of [
     [amber, "var(--threshold-warn)"],
     [critical, "var(--threshold-crit)"],

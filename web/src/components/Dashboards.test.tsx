@@ -206,7 +206,7 @@ describe("DashboardPanel", () => {
     expect(fills[0]!.style.width).toBe("95%");
     expect(fills[0]!.style.backgroundColor).toBe("var(--threshold-crit)");
     // Within its thresholds: green, as Grafana colours from thresholds.
-    expect(fills[1]!.style.backgroundColor).toBe("var(--ok-solid)");
+    expect(fills[1]!.style.backgroundColor).toBe("var(--threshold-ok)");
     // What the colour means, at the right of the title.
     expect(screen.getByText("Orange beyond 80%")).toBeInTheDocument();
   });

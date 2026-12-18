@@ -73,7 +73,7 @@ describe("thresholdBands", () => {
 
 describe("barGradient", () => {
   const disks = { ...cpu, kind: "bars" as const, thresholds: { warning: 0.8, critical: 0.9 } };
-  const ok = "var(--ok-solid)";
+  const ok = "var(--threshold-ok)";
 
   it("is plain green until the value reaches a threshold", () => {
     expect(barGradient(disks, 0.5, 0, 1)).toBeNull();

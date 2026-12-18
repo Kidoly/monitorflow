@@ -30,7 +30,7 @@
   position: relative;
   width: 100%;
   height: 1.1em;
-  background: var(--ok-solid);
+  background: var(--threshold-ok);
   background-clip: content-box;
   opacity: 1;
 }
@@ -44,7 +44,7 @@
   bottom: 0.15em;
   left: 0;
   background: var(--surface);
-  opacity: 0.3;
+  opacity: 0.2;
 }
 
 .warning,

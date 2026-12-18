@@ -11,24 +11,31 @@
  * a solid colour for dots, bars and a tinted button (--ok-solid). Warning
  * is orange, as the panels' hints say ("Orange beyond 80 %").
  *
- * Gradients, as Grafana draws them: a bar fades in from --bar-fade (the
- * card, part see-through) to its colour; --tile-shade goes over a tile
- * filled with a solid colour, whose text is --on-*-solid. Comma rgba(),
- * which the 2019 TVs of ADR-0099 read.
+ * Charts and tiles take Grafana's colours: --threshold-ok, -warn and
+ * -crit for values; --tile-* fill a dashboard's state tile, darker at the
+ * top left as Grafana's stat panels, the same in both themes, its text
+ * --on-tile-*. A bar fades in from --bar-fade (the card, part see-through)
+ * to its colour; --tile-shade goes over a small filled square. Comma
+ * rgba(), which the 2019 TVs of ADR-0099 read.
  */
 :root{
   --bg:#f4f5f7; --surface:#ffffff; --sunken:#f7f8fa; --field:#ffffff; --sidebar:#f4f5f7; --nav-active:#e8eaee; --hl:#f2f3f6;
   --text:#17181b; --text-2:#3a3d44; --text-3:#4a4d55; --muted:#5f626b; --faint:#6b6e77; --placeholder:#8b8e96;
   --border:#e2e4e8; --border-soft:#eceef1; --border-strong:#c8cbd2;
-  --ok:#0f6b43; --ok-bg:#e6f6ee; --ok-border:#b5e2cb; --ok-solid:#1f9d6b; --on-ok-solid:#04140d;
+  --ok:#0f6b43; --ok-bg:#e6f6ee; --ok-border:#b5e2cb; --ok-solid:#1f9d6b;
   --warn:#9c4500; --warn-bg:#fff1e6; --warn-border:#f6c7a0; --warn-solid:#e8700a; --on-warn-solid:#1a0e05;
   --bad:#a1202f; --bad-bg:#fdecee; --bad-border:#f3c1c7; --bad-solid:#c42b3b; --on-bad-solid:#ffffff;
-  --info:#1f4fb4; --info-bg:#eaf0fd; --info-border:#c3d3f6; --info-solid:#2f6fe0; --on-info-solid:#ffffff;
+  --info:#1f4fb4; --info-bg:#eaf0fd; --info-border:#c3d3f6; --info-solid:#2f6fe0;
   --neutral:#3a3d44; --neutral-bg:#eff0f3; --neutral-border:#d9dce1;
   --accent:#2f6fe0; --on-accent:#ffffff; --selected-bg:#eaf0fd; --selected-text:#173f99;
   --primary:#17181b; --on-primary:#ffffff; --switch-off:#8b8e96; --switch-knob-off:#ffffff; --check-border:#a3a6ae; --code-bg:#f4f5f7;
-  --chart-grid:#e6e8ec; --threshold-warn:#dc6a07; --threshold-crit:#d03b3b;
+  --chart-grid:#e6e8ec; --threshold-ok:#56a64b; --threshold-warn:#dc6a07; --threshold-crit:#d03b3b;
   --bar-fade:rgba(255,255,255,.55); --tile-shade:linear-gradient(120deg, rgba(0,0,0,0), rgba(0,0,0,.08));
+  --tile-ok:linear-gradient(120deg, #37872d, #56a64b); --on-tile-ok:#ffffff;
+  --tile-warn:linear-gradient(120deg, #fa6400, #ff9830); --on-tile-warn:#1a0e05;
+  --tile-bad:linear-gradient(120deg, #c4162a, #e02f44); --on-tile-bad:#ffffff;
+  --tile-info:linear-gradient(120deg, #1f60c4, #3274d9); --on-tile-info:#ffffff;
+  --tile-off:linear-gradient(120deg, #464c54, #5c636c); --on-tile-off:#ffffff;
   --series-1:#2a78d6; --series-2:#eb6834; --series-3:#1baf7a; --series-4:#eda100; --series-5:#e87ba4; --series-6:#008300; --series-7:#6250d6; --series-8:#e34948;
   --zone-1:#2a78d6; --zone-2:#0c8599; --zone-3:#6f4ee0; --zone-4:#b03fc4; --zone-5:#8a6a4c; --zone-6:#6c727c; --zone-7:#1f3a8a; --zone-8:#16181d;
   --shadow-panel:0 1px 2px rgb(16 24 40 / .04); --shadow-nav:0 1px 2px rgb(16 24 40 / .06), 0 0 0 1px rgb(16 24 40 / .04);
@@ -43,14 +50,14 @@
   --bg:#0f1012; --surface:#17181b; --sunken:#131416; --field:#0f1012; --sidebar:#0f1012; --nav-active:#1d1f23; --hl:#1a1b1f;
   --text:#e7e7ea; --text-2:#c9cbd0; --text-3:#b9bbc1; --muted:#9a9ca3; --faint:#8a8c93; --placeholder:#6b6e75;
   --border:#26282d; --border-soft:#222428; --border-strong:#33363c;
-  --ok:#6fdcae; --ok-bg:#11241b; --ok-border:#1f4a35; --ok-solid:#34c38f; --on-ok-solid:#06140e;
+  --ok:#6fdcae; --ok-bg:#11241b; --ok-border:#1f4a35; --ok-solid:#34c38f;
   --warn:#fdbb84; --warn-bg:#2c1c11; --warn-border:#5f3a1d; --warn-solid:#fb8c3c; --on-warn-solid:#1a0e05;
   --bad:#f8a5ad; --bad-bg:#2a1416; --bad-border:#5b2a30; --bad-solid:#f2495c; --on-bad-solid:#1a0a0c;
-  --info:#a9c1f5; --info-bg:#141c2e; --info-border:#2a3b63; --info-solid:#5b8def; --on-info-solid:#0a1228;
+  --info:#a9c1f5; --info-bg:#141c2e; --info-border:#2a3b63; --info-solid:#5b8def;
   --neutral:#d0d2d8; --neutral-bg:#1f2125; --neutral-border:#2c2f35;
   --accent:#5b8def; --on-accent:#ffffff; --selected-bg:#16203a; --selected-text:#dbe6ff;
   --primary:#e7e7ea; --on-primary:#111111; --switch-off:#33363c; --switch-knob-off:#c9cbd0; --check-border:#4a4d55; --code-bg:#0b0c0e;
-  --chart-grid:#26282d; --threshold-warn:#fb8c3c; --threshold-crit:#f2495c;
+  --chart-grid:#26282d; --threshold-ok:#73bf69; --threshold-warn:#fb8c3c; --threshold-crit:#f2495c;
   --bar-fade:rgba(23,24,27,.6); --tile-shade:linear-gradient(120deg, rgba(255,255,255,.12), rgba(255,255,255,0));
   --zone-1:#4d94ec; --zone-2:#2bb3c8; --zone-3:#9a85ff; --zone-4:#d47ce8; --zone-5:#bb9572; --zone-6:#9aa1ab; --zone-7:#8b9be0; --zone-8:#e7e7ea;
   --shadow-panel:none; --shadow-nav:none; --shadow-menu:0 12px 32px rgb(0 0 0 / .5), 0 0 0 1px #2c2f35;
@@ -59,14 +66,14 @@
   --bg:#0f1012; --surface:#17181b; --sunken:#131416; --field:#0f1012; --sidebar:#0f1012; --nav-active:#1d1f23; --hl:#1a1b1f;
   --text:#e7e7ea; --text-2:#c9cbd0; --text-3:#b9bbc1; --muted:#9a9ca3; --faint:#8a8c93; --placeholder:#6b6e75;
   --border:#26282d; --border-soft:#222428; --border-strong:#33363c;
-  --ok:#6fdcae; --ok-bg:#11241b; --ok-border:#1f4a35; --ok-solid:#34c38f; --on-ok-solid:#06140e;
+  --ok:#6fdcae; --ok-bg:#11241b; --ok-border:#1f4a35; --ok-solid:#34c38f;
   --warn:#fdbb84; --warn-bg:#2c1c11; --warn-border:#5f3a1d; --warn-solid:#fb8c3c; --on-warn-solid:#1a0e05;
   --bad:#f8a5ad; --bad-bg:#2a1416; --bad-border:#5b2a30; --bad-solid:#f2495c; --on-bad-solid:#1a0a0c;
-  --info:#a9c1f5; --info-bg:#141c2e; --info-border:#2a3b63; --info-solid:#5b8def; --on-info-solid:#0a1228;
+  --info:#a9c1f5; --info-bg:#141c2e; --info-border:#2a3b63; --info-solid:#5b8def;
   --neutral:#d0d2d8; --neutral-bg:#1f2125; --neutral-border:#2c2f35;
   --accent:#5b8def; --on-accent:#ffffff; --selected-bg:#16203a; --selected-text:#dbe6ff;
   --primary:#e7e7ea; --on-primary:#111111; --switch-off:#33363c; --switch-knob-off:#c9cbd0; --check-border:#4a4d55; --code-bg:#0b0c0e;
-  --chart-grid:#26282d; --threshold-warn:#fb8c3c; --threshold-crit:#f2495c;
+  --chart-grid:#26282d; --threshold-ok:#73bf69; --threshold-warn:#fb8c3c; --threshold-crit:#f2495c;
   --bar-fade:rgba(23,24,27,.6); --tile-shade:linear-gradient(120deg, rgba(255,255,255,.12), rgba(255,255,255,0));
   --zone-1:#4d94ec; --zone-2:#2bb3c8; --zone-3:#9a85ff; --zone-4:#d47ce8; --zone-5:#bb9572; --zone-6:#9aa1ab; --zone-7:#8b9be0; --zone-8:#e7e7ea;
   --shadow-panel:none; --shadow-nav:none; --shadow-menu:0 12px 32px rgb(0 0 0 / .5), 0 0 0 1px #2c2f35;

@@ -331,7 +331,7 @@
 
 /*
  * Servers: a tile per server, the problems first. A known state fills its
- * tile with its colour, shaded as Grafana's stat panels; waiting, silenced
+ * tile with Grafana's colours, darker at the top left; waiting, silenced
  * and the like stay quiet.
  */
 .tiles {
@@ -340,7 +340,7 @@
   list-style: none;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
-  gap: 8px;
+  gap: 6px;
 }
 
 .tile {
@@ -350,7 +350,7 @@
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--neutral-border, var(--border));
-  border-radius: var(--radius-control);
+  border-radius: 4px;
   background: var(--neutral-bg);
   color: var(--neutral);
   text-decoration: none;
@@ -358,7 +358,7 @@
 
 a.tile:hover {
   border-color: var(--border-strong);
-  filter: brightness(1.06);
+  filter: brightness(1.08);
 }
 
 /* A long name wraps, even inside a word, rather than being cut. */
@@ -374,34 +374,34 @@ a.tile:hover {
 }
 
 .tile[data-tone="bad"] {
-  --tone: var(--bad-solid);
-  --on-tone: var(--on-bad-solid);
+  --tone: var(--tile-bad);
+  --on-tone: var(--on-tile-bad);
 }
 
 .tile[data-tone="warn"] {
-  --tone: var(--warn-solid);
-  --on-tone: var(--on-warn-solid);
+  --tone: var(--tile-warn);
+  --on-tone: var(--on-tile-warn);
 }
 
 .tile[data-tone="info"] {
-  --tone: var(--info-solid);
-  --on-tone: var(--on-info-solid);
+  --tone: var(--tile-info);
+  --on-tone: var(--on-tile-info);
 }
 
 .tile[data-tone="ok"] {
-  --tone: var(--ok-solid);
-  --on-tone: var(--on-ok-solid);
+  --tone: var(--tile-ok);
+  --on-tone: var(--on-tile-ok);
 }
 
 /* Offline: a strong grey, as Grafana's "no data". */
 .tile[data-tone="off"] {
-  --tone: var(--border-strong);
-  --on-tone: var(--text);
+  --tone: var(--tile-off);
+  --on-tone: var(--on-tile-off);
 }
 
 .tile:is([data-tone="bad"], [data-tone="warn"], [data-tone="info"], [data-tone="ok"], [data-tone="off"]) {
   border-color: transparent;
-  background: var(--tile-shade), var(--tone);
+  background: var(--tone);
   color: var(--on-tone);
 }
 
@@ -410,7 +410,7 @@ a.tile:hover {
 }
 
 .tile[data-tone] > .tileState {
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 /* Editing: the panel form (the toolbar under each panel: DashboardPanelFlow.module.css; the bar above them: DashboardEditBar.module.css). */
