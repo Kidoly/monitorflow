@@ -58,7 +58,7 @@ an administrator, not the AI: the risk rules and the approval queue do not apply
 needs a role on the customer as a whole (everything or the customer); creating and acting need an \
 administrator role on it. Needs the key area \"updates\".\n\n\
 A major upgrade campaign (`major_upgrade`, ADR-0182) moves servers to the next release of their \
-distribution, Debian 12 to 13 for now: each server gets a Proxmox or local snapshot first (or none, \
+distribution, one release at a time (Debian 12 to 13, Ubuntu LTS to the next LTS, RHEL and AlmaLinux 8 to 9 and 9 to 10, Rocky Linux 8 to 9): each server gets a Proxmox or local snapshot first (or none, \
 only with `accept_limited_rollback`), then a signed `major_upgrade` command, which its agent runs \
 only where the server allowed major upgrades from the web interface. A server is `upgrading` until \
 it rebooted, its agent reports the new release and its checks are back to what they were. \

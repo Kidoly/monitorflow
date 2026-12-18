@@ -86,7 +86,7 @@ Everything installable in one line, updatable in two clicks, and usable without 
 - [x] Notifications: email and webhook channels configured in the interface with a test button, for incidents, approvals and failed updates (ADR revising the product non-goal).
 - [x] Reusable install command per site: an install key valid for N hosts or days, hostname as the ID, optional approval of new hosts; single-use tokens under Advanced (ADR).
 - [x] Editable server address in install commands: a public address setting defaulted to the first server name, picked or edited on the tokens page (the published ports are already used).
-- [x] Relay onboarding without typing: Relays › Add relay, server names reported by the relay and confirmed instead of typed (ADR), mirroring as a checkbox, "Add servers behind this relay".
+- [x] Relay onboarding without typing: Settings › Relays, Add a relay, server names reported by the relay and confirmed instead of typed (ADR), mirroring as a checkbox, "Add servers behind this relay".
 - [x] Edit thresholds and add checks in the interface, per server or per site, in plain words.
 - [x] Users, customers and roles in the interface: create customers, invite users by one-time link, grant and revoke roles.
 - [x] One-click backups: daily backup of the database and `serverdata` with retention, back up now and download in Settings, `--restore` in the server installer; replaces the unpruned update dumps.
@@ -151,8 +151,8 @@ Mostly follow-ups that the ADRs postponed.
 
 The open questions in `docs/product.md`.
 
-- [x] Subscription tiers and licensing (ADR-0147): one license key per subscription (Basic, Standard, Premium, Enterprise) with the customer, the managed and central servers it covers and its dates, checked offline; Administration › License says the plan, what it includes and the support contact; subscribers follow tested releases, promoted by the release workflow. Nothing ever stops without one.
-- [x] Enterprise edition: licensed high availability (ADR-0100). The Enterprise directory `ee/` and its license; an offline license key, checked with a key pair of its own, on an Administration › License page; `install-server.sh --join` to add a central server, which starts only with a license that has room. A missing or expired license stops adding central servers, never monitoring or the ones running.
+- [x] Subscription tiers and licensing (ADR-0147): one license key per subscription (Basic, Standard, Premium, Enterprise) with the customer, the managed and central servers it covers and its dates, checked offline; Settings › License says the plan, what it includes and the support contact; subscribers follow tested releases, promoted by the release workflow. Nothing ever stops without one.
+- [x] Enterprise edition: licensed high availability (ADR-0100). The Enterprise directory `ee/` and its license; an offline license key, checked with a key pair of its own, on a Settings › License page; `install-server.sh --join` to add a central server, which starts only with a license that has room. A missing or expired license stops adding central servers, never monitoring or the ones running.
 - [ ] Billing.
 - [x] Final product name: MonitorFlow.
 - [x] "How to monitor" guides in English and French for the showcase website, to bring search traffic: about 25 subjects from the check catalogue, in `docs/guides/`.

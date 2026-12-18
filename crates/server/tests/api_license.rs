@@ -1,4 +1,4 @@
-//! Administration › License (ADR-0100, ADR-0147): installing, reading and removing a
+//! Settings › License (ADR-0100, ADR-0147): installing, reading and removing a
 //! license key, who may, and the audit entries. Signed with a throwaway
 //! key pair, never the real one. Ignored without `DATABASE_URL`.
 #![cfg(feature = "enterprise")]

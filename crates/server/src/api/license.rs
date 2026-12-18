@@ -1,4 +1,4 @@
-//! Administration › License (ADR-0100, ADR-0147): the subscription's
+//! Settings › License (ADR-0100, ADR-0147): the subscription's
 //! license key, pasted or uploaded, and where it stands in plain words.
 //! Global administrators only. Nothing ever needs one but adding central
 //! servers.
