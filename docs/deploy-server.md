@@ -53,7 +53,7 @@ sudo docker compose -f /opt/monitorflow/deploy/docker-compose.yml exec server mo
 
 The same command line creates users and single-use tokens, for scripts: `monitorflow-server user add` and `token create`, with `--help`. To create the first administrator without a browser, `user add --username admin --role admin` asks for the password twice (or reads it from the first line of its input).
 
-Release 0.16.1 lost the link's code when the browser's language was not English, and showed the page without a setup link; open the link in an English browser, or create the administrator with `user add`.
+Release 0.16.1 lost the link's code when the browser's language was not English, and showed the page without a setup link; 0.16.2 fixes it. On 0.16.1, open the link in an English browser, or create the administrator with `user add`.
 
 ## Agent releases on the server
 
