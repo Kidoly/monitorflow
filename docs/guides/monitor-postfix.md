@@ -55,17 +55,17 @@ sudo install -o root -g root -m 0755 check_mailq /etc/monitorflow/scripts.d/
 sudo -u monitorflow /etc/monitorflow/scripts.d/check_mailq; echo $?
 ```
 
-Then add **"Your own script"** with `check_mailq` in **"Script"**, every 5 minutes. See [How to monitor with your own script](monitor-with-your-own-script.md) for the rules a script follows.
+Then add **"Your own script"** with `check_mailq` in **"Script"**, every 5 minutes. See [How to monitor anything with your own script](monitor-with-your-own-script.md) for the rules a script follows.
 
 ## Change the alert
 
 On the **Sensors** tab, open the check's row menu and choose **"Edit"**. **"Alert"** switches between critical and warning, **"For at least"** sets how many minutes the problem must last, and **"Apply to"** chooses this server or every server of the site. On a site's **"Alerts and checks"** page, the same settings are under **"When to alert"**, where the severity is called **"Raise"**.
 
-To change the queue limits, edit the two numbers in the script. Exit codes 1 and 2 open the same alert, a warning unless **"Alert"** says critical. A short burst of mail can fill the queue for a minute; set **"For at least"** to 15 minutes to be told only when it does not drain.
+To change the queue limits, edit the two numbers in the script. Exit codes 1, 2 and 3 (unknown, as when `postqueue` fails) open the same alert, a warning unless **"Alert"** says critical. A short burst of mail can fill the queue for a minute; set **"For at least"** to 15 minutes to be told only when it does not drain.
 
 ## Where the alert goes
 
-Alerts show at once in **Monitoring › Incidents** and on the server's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site. A critical alert nobody acknowledges within 15 minutes is also told to the nearest administrators, or to whoever the **On call** page names.
+Alerts show at once in **Monitoring › Incidents** and on the server's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site. A critical alert nobody acknowledges within 15 minutes also goes to the nearest administrators, or to whoever the **On call** page names.
 
 An email channel that goes through the Postfix you are watching cannot tell you it stopped: add a chat channel or a webhook too.
 

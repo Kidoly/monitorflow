@@ -93,7 +93,7 @@ export const fr: Translation<typeof en> = {
   noFlowYet: "Rien reçu pour l’instant. Vérifiez que l’exportateur envoie vers {probe} sur le port UDP 2055, 6343 ou 4739.",
   change: "Modifier",
   stop: "Ne plus recevoir",
-  "stop.title": "Ne plus recevoir les flux de {name} ?",
+  "stop.title": "Ne plus recevoir les flux de {name} ?",
   "stop.consequence": "Ses datagrammes sont ignorés dès maintenant. Ce qui a été reçu reste jusqu’à son expiration.",
   "stop.confirm": "Ne plus recevoir",
   "stop.pending": "Arrêt…",

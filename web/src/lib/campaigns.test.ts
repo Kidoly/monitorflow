@@ -94,7 +94,7 @@ describe("validateCampaign", () => {
     // Midnight as an end is the end of the day.
     expect(validateCampaign(valid({ windows: [{ ...weekly, start: "00:00", end: "00:00" }] }), ["s1"])).toEqual([]);
     expect(validateCampaign(valid({ windows: [{ ...weekly, end: "22:00" }] }), ["s1"])).toEqual([
-      "Window 1: it must end at another time than it starts.",
+      "Window 1: it must end at a different time than it starts.",
     ]);
     expect(validateCampaign(valid({ windows: [{ ...weekly, weekdays: [], timezone: "" }] }), ["s1"])).toHaveLength(2);
     const once = { kind: "once" as const, starts_at: "2026-11-02T04:00:00Z", ends_at: "2026-11-01T20:00:00Z" };
@@ -552,10 +552,10 @@ describe("software and update approvals (ADR-0188)", () => {
       expect(validateCampaign(apps([bad]), ["s1"]), bad).toEqual([`Invalid winget ID "${bad}".`]);
     }
     expect(validateCampaign(valid({ software: { action: "install", catalog_ids: [] } }), ["s1"])).toEqual([
-      "Choose at least one software of the catalogue.",
+      "Choose at least one package of the catalogue.",
     ]);
     expect(validateCampaign(valid({ software: { action: "install", catalog_ids: ids(101) } }), ["s1"])).toEqual([
-      "At most 100 software at once.",
+      "At most 100 packages at once.",
     ]);
   });
 
@@ -616,7 +616,7 @@ describe("software and update approvals (ADR-0188)", () => {
     expect(draft).toMatchObject({ update: "software", softwareAction: "install", softwareIds: [SEVEN] });
     expect(requestFromCampaign(saved, draft).software).toEqual({ action: "install", catalog_ids: [SEVEN] });
     expect(describeUpdate(saved.spec, null, null, software)).toBe("Install software: 7-Zip");
-    expect(campaignSubline(saved)).toBe("2 batches · installs 1 software");
+    expect(campaignSubline(saved)).toBe("2 batches · installs 1 package");
 
     const approved = detail({
       spec: {

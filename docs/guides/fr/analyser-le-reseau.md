@@ -46,7 +46,7 @@ Cliquez sur **Ajouter** (ou **Ajouter comme équipement**) sur une ligne, ou sur
 
 ## Les analyses qui tournent seules
 
-Une analyse quotidienne compare ce qui a répondu avec l’analyse précédente : les nouvelles adresses sont marquées **Nouveau**, celles qui ne répondent plus sont listées comme disparues. Activez **« Me prévenir quand une adresse apparaît ou disparaît »** pour l’apprendre sur les canaux de notification du site ; c’est désactivé par défaut, et proposé seulement pour une analyse qui se répète.
+Une analyse quotidienne compare ce qui a répondu avec l’analyse précédente : les nouvelles adresses sont marquées **Nouveau**, celles qui ne répondent plus sont listées comme disparues. Activez **« Envoyer une notification quand une adresse apparaît ou disparaît »** pour l’apprendre sur les canaux de notification du site ; c’est désactivé par défaut, et proposé seulement pour une analyse qui se répète.
 
 ## Bon à savoir
 

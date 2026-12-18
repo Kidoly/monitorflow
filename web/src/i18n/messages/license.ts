@@ -150,7 +150,7 @@ export const fr: Translation<typeof en> = {
   what: "la licence",
   notIncluded: "Cette version de MonitorFlow n’inclut pas l’édition Enterprise. Tout le reste fonctionne normalement.",
   "none.about": "Voir les abonnements",
-  "community.tag": "Gratuit · actuelle",
+  "community.tag": "Gratuite · actuelle",
   "community.everything": "Toutes les fonctions",
   "community.unlimited": "Serveurs et utilisateurs illimités",
   "community.help": "Aide de la communauté",

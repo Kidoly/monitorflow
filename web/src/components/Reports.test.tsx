@@ -115,9 +115,9 @@ describe("periods", () => {
   });
 
   it("write percentages without rounding up to full", () => {
-    expect(formatAvailability(99.9996)).toBe("99.999 %");
+    expect(formatAvailability(99.9996)).toBe("99.999%");
     expect(formatAvailability(null)).toBe("Not measured");
-    expect(formatTarget(99.9)).toBe("99.9 %");
+    expect(formatTarget(99.9)).toBe("99.9%");
     setActiveLocale("fr");
     expect(formatAvailability(99.95)).toBe("99,950 %");
   });
@@ -137,7 +137,7 @@ describe("Reports page", () => {
     expect(within(summary).getByText("0 of 1")).toBeInTheDocument();
     const services = screen.getByRole("region", { name: "Business services" });
     expect(within(services).getByText("Missed")).toBeInTheDocument();
-    expect(within(services).getByText("99.95 %")).toBeInTheDocument();
+    expect(within(services).getByText("99.95%")).toBeInTheDocument();
     expect(within(services).getByText("Exceeded by 19 min")).toBeInTheDocument();
     const outages = screen.getByRole("region", { name: "Outages" });
     expect(within(outages).getByText("mail-1: check service_postfix")).toBeInTheDocument();

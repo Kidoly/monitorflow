@@ -61,7 +61,7 @@ The device's page lists what the last check read, as a vCenter's page lists its 
 - **Workloads**: deployments, stateful sets and daemon sets with their ready replicas and what their pods use.
 - **Failed jobs**, with their cron job, why they failed and when.
 
-Processor and memory use come from **metrics-server**, which most clusters run (`kubectl top nodes` answers when it does). Without it, or without the rights below, the page says what it could not read, and the rest is read as before. A node or workload the cluster no longer lists shows "Not seen since" and goes after a day.
+Processor and memory use come from **metrics-server**, which most clusters run (`kubectl top nodes` answers when it does). Without it, or without the rights below, the page says what it could not read, and the rest is read as before. A node or workload the cluster no longer lists shows "Last seen 3 hours ago" and goes after a day.
 
 ## Give MonitorFlow a read-only account
 

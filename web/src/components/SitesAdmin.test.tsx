@@ -247,7 +247,7 @@ describe("SitesAdmin", () => {
     expect(screen.getByText(/Le nom d’un site ne peut plus changer/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Mises à jour des agents" })).toHaveAttribute("href", "/admin/updates");
     // Without the right to change them, what applies now.
-    expect(within(own).getByRole("region", { name: "paris" })).toHaveTextContent(/Mises à jour auto\s*Manuelles/);
+    expect(within(own).getByRole("region", { name: "paris" })).toHaveTextContent(/Mises à jour automatiques\s*Manuelles/);
   });
 
   it("links each site to the fleet scoped on it", async () => {

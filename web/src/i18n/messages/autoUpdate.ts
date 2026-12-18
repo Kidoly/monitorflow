@@ -13,7 +13,7 @@ export const en = {
   "summary.noRelease": "The server holds no release yet: a global administrator imports one under Settings › Server update.",
   refused: "{what}: {reason}.",
   failed: "{what} failed. {error}",
-  title: "Agent and relay updates",
+  title: "Agent updates",
   intro: "MonitorFlow brings every agent and relay to the central server's version, a few at a time.",
   howItWorks: "How it works",
   "state.on": "Automatic: on",
@@ -153,10 +153,10 @@ export const en = {
 export const fr: Translation<typeof en> = {
   "role.title": "Les mises à jour automatiques demandent un administrateur global",
   "role.text":
-    "Elles s’appliquent à tous les clients. Les administrateurs de site peuvent les remplacer pour un site, sous Sites.",
+    "Elles s’appliquent à tous les clients. Les administrateurs de site peuvent les régler autrement pour un site, sous Sites.",
   "phase.canary": "Pilote",
   "phase.rolling": "En cours",
-  "phase.blocked": "Pilote échoué",
+  "phase.blocked": "Échec du pilote",
   "summary.halted": "Interrompu : {reason}.",
   "summary.tooManyFailed": "trop de mises à jour ont échoué",
   "summary.serverOlder":
@@ -165,7 +165,7 @@ export const fr: Translation<typeof en> = {
     "Le serveur ne détient encore aucune version : un administrateur global en importe une sous Paramètres › Mise à jour du serveur.",
   refused: "{what} : {reason}.",
   failed: "{what} : échec. {error}",
-  title: "Mises à jour des agents et relais",
+  title: "Mises à jour des agents",
   intro: "MonitorFlow met chaque agent et relais à la version du serveur central, par petits lots.",
   howItWorks: "Comment ça marche",
   "state.on": "Automatique : activé",
@@ -175,7 +175,7 @@ export const fr: Translation<typeof en> = {
   resumeShort: "Reprendre",
   summaryLabel: "Progression",
   "target.same": "Version cible : {version} (celle du serveur central)",
-  "target.older": "Version cible : {version} (la dernière version détenue ; le serveur central est en {server})",
+  "target.older": "Version cible : {version} (la dernière version détenue ; le serveur central est en {server})",
   releaseNotes: "Notes de version",
   "upToDate.agents": { one: "agent à jour", other: "agents à jour" },
   relaysUpToDate: { one: "{up} / {count} relais à jour", other: "{up} / {count} relais à jour" },
@@ -229,7 +229,7 @@ export const fr: Translation<typeof en> = {
   "tile.failed": "En échec",
   settings: "Paramètres",
   explainMore:
-    "Il n’installe jamais une version plus récente que lui et ne revient jamais en arrière. Chaque site reçoit d’abord un serveur, puis un quart de ses serveurs à la fois, et chaque serveur est tenté une fois par version. Une mise à jour redémarre l’agent ou le relais quelques secondes, jamais le serveur\u00a0: elle n’attend donc pas de fenêtre de maintenance. Pour des serveurs qui ne doivent changer que dans une fenêtre, désactivez leur site sous Sites et mettez-les à jour avec une campagne.",
+    "Il n’installe jamais une version plus récente que lui et ne revient jamais en arrière. Sur chaque site, un serveur est mis à jour d’abord, puis un quart de ses serveurs à la fois, et chaque serveur n’a qu’une tentative par version. Une mise à jour redémarre l’agent ou le relais quelques secondes, jamais le serveur\u00a0: elle n’attend donc pas de fenêtre de maintenance. Pour des serveurs qui ne doivent changer que dans une fenêtre, désactivez leur site sous Sites et mettez-les à jour avec une campagne.",
   off: "Désactivées",
   bySite: "Par site",
   "column.agentsUpToDate": "Agents à jour",
@@ -242,9 +242,9 @@ export const fr: Translation<typeof en> = {
   safety: "Arrêt de sécurité",
   safetyNote:
     "Compté pour chaque version depuis le début ou la reprise de son déploiement, sur tous les sites : le déploiement s’arrête alors partout. Un site dont la première mise à jour échoue s’arrête aussi, seul.",
-  overridesNote: "Activez ou désactivez les mises à jour automatiques d’un site ; les autres suivent le réglage ci-dessous.",
+  overridesNote: "Activez ou désactivez les mises à jour automatiques d’un site ; les autres suivent le réglage ci-dessous.",
   overridesLink: "Ouvrir les réglages par site",
-  pauseNote: "Aucune nouvelle mise à jour ne démarre ; celles en cours se terminent. Tout reprend là où ça s’était arrêté.",
+  pauseNote: "Aucune nouvelle mise à jour ne démarre ; celles en cours se terminent. Tout reprend là où ça s’était arrêté.",
   resumeNote: "Les mises à jour reprennent là où elles s’étaient arrêtées.",
   disable: "Désactiver les mises à jour automatiques",
   disableNote:

@@ -57,7 +57,7 @@ export const en = {
   "next.distrustConsequence": "It retires the old certificate authority without waiting. {them}",
   "next.distrustConfirm": "Stop trusting it now",
   reinstall:
-    "Install it again with a single-use token for its name, under Show single-use tokens on the Add servers page, to keep its history. An install command would add it as a new machine.",
+    "Install each one again with a single-use token for its name, under Show single-use tokens on the Add servers page, to keep its history. An install command would add it as a new machine.",
   waitedUntil: "Stops being waited for on {date}",
   "notice.emergency": "An emergency change of the certificate authority is under way.",
   "notice.restored":
@@ -155,18 +155,18 @@ export const fr: Translation<typeof en> = {
     one: "Le serveur ou relais ({count}) a basculé vers la nouvelle autorité de certification.",
     other: "Les {count} serveurs et relais ont basculé vers la nouvelle autorité de certification.",
   },
-  "progress.learnedLeft": "{done} {machines} sur {total} ont appris la nouvelle autorité de certification ; il en reste {left}.",
+  "progress.learnedLeft": "{done} sur {total} {machines} ont appris la nouvelle autorité de certification ; il en reste {left}.",
   "progress.movedLeft":
-    "{done} {machines} sur {total} ont basculé vers la nouvelle autorité de certification ; il en reste {left}.",
+    "{done} sur {total} {machines} ont basculé vers la nouvelle autorité de certification ; il en reste {left}.",
   "progress.learnedOffline": {
-    one: "{done} {machines} sur {total} ont appris la nouvelle autorité de certification ; {count} ne s’est pas connecté depuis {when}.",
+    one: "{done} sur {total} {machines} ont appris la nouvelle autorité de certification ; {count} ne s’est pas connecté depuis {when}.",
     other:
-      "{done} {machines} sur {total} ont appris la nouvelle autorité de certification ; {count} ne se sont pas connectés depuis {when}.",
+      "{done} sur {total} {machines} ont appris la nouvelle autorité de certification ; {count} ne se sont pas connectés depuis {when}.",
   },
   "progress.movedOffline": {
-    one: "{done} {machines} sur {total} ont basculé vers la nouvelle autorité de certification ; {count} ne s’est pas connecté depuis {when}.",
+    one: "{done} sur {total} {machines} ont basculé vers la nouvelle autorité de certification ; {count} ne s’est pas connecté depuis {when}.",
     other:
-      "{done} {machines} sur {total} ont basculé vers la nouvelle autorité de certification ; {count} ne se sont pas connectés depuis {when}.",
+      "{done} sur {total} {machines} ont basculé vers la nouvelle autorité de certification ; {count} ne se sont pas connectés depuis {when}.",
   },
   "progress.sinceStart": "le début du changement",
   "progress.sinceSwitch": "la bascule",
@@ -184,7 +184,7 @@ export const fr: Translation<typeof en> = {
   "next.distrustConsequence": "L’ancienne autorité de certification est retirée sans attendre. {them}",
   "next.distrustConfirm": "Ne plus l’approuver maintenant",
   reinstall:
-    "Réinstallez-la avec un jeton à usage unique à son nom, sous Afficher les jetons à usage unique sur la page Ajouter des serveurs, pour garder son historique. Une commande d’installation l’ajouterait comme une nouvelle machine.",
+    "Réinstallez chacun avec un jeton à usage unique à son nom, sous Afficher les jetons à usage unique sur la page Ajouter des serveurs, pour garder son historique. Une commande d’installation l’ajouterait comme une nouvelle machine.",
   waitedUntil: "N’est plus attendu à partir du {date}",
   "notice.emergency": "Un changement d’urgence de l’autorité de certification est en cours.",
   "notice.restored":

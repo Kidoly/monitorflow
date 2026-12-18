@@ -106,7 +106,7 @@ describe("PluginsPage", () => {
     expect(within(list).getByText(/signed by Acme IT/)).toBeInTheDocument();
     expect(within(list).getByText("Asks for: Connects to the address in its Server setting")).toBeInTheDocument();
     expect(within(list).getByText("Used where: Everywhere")).toBeInTheDocument();
-    expect(within(list).getByText("2 channel(s)")).toBeInTheDocument();
+    expect(within(list).getByText("2 channels")).toBeInTheDocument();
     expect(within(list).getByRole("button", { name: "Remove ntfy" })).toBeInTheDocument();
     // Another file still drops under the list.
     expect(screen.getByText(/Drop another plugin file here/)).toBeInTheDocument();

@@ -61,7 +61,7 @@ La page de l’équipement liste ce qu’a lu le dernier contrôle, comme celle 
 - **Les charges de travail** : deployments, stateful sets et daemon sets avec leurs réplicas prêts et ce qu’utilisent leurs pods.
 - **Les jobs en échec**, avec leur CronJob, la raison de l’échec et sa date.
 
-L’utilisation du processeur et de la mémoire vient de **metrics-server**, que la plupart des clusters font tourner (`kubectl top nodes` répond quand c’est le cas). Sans lui, ou sans les droits ci-dessous, la page dit ce qu’elle n’a pas pu lire, et le reste est lu comme avant. Un nœud ou une charge de travail que le cluster ne liste plus affiche « Plus vu depuis » et disparaît au bout d’un jour.
+L’utilisation du processeur et de la mémoire vient de **metrics-server**, que la plupart des clusters font tourner (`kubectl top nodes` répond quand c’est le cas). Sans lui, ou sans les droits ci-dessous, la page dit ce qu’elle n’a pas pu lire, et le reste est lu comme avant. Un nœud ou une charge de travail que le cluster ne liste plus affiche « Vu pour la dernière fois il y a 3 heures » et disparaît au bout d’un jour.
 
 ## Donner à MonitorFlow un compte en lecture seule
 
