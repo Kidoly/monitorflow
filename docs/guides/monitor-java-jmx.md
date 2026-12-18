@@ -119,7 +119,7 @@ One check reads one JVM. A server running two (Tomcat and Kafka, say) needs two 
 **"Checked from"** chooses who connects:
 
 - **"This server's agent"** (the default): the agent on the server connects to `127.0.0.1`. If its administrator set port targets (`sensors.port_targets` in `agent.toml`), the address and port must be among them.
-- **"The central server"**, or **"Relay"** followed by the name of a relay of the site: to read a JVM on a machine without the agent. Make Jolokia listen on the server's address (`host=` in the agent's options) over HTTPS, enter that address in **"Address"**, and allow the central server's or relay's address in the firewall. The central server never connects to link-local addresses (`169.254.x.x`, `fe80::`).
+- **"The central server"**, or **"Relay"** followed by the name of a relay of the site: to read a JVM on a machine without the agent. Make Jolokia listen on the server's address (`host=` in Jolokia's options) over HTTPS, enter that address in **"Address"**, and allow the central server's or relay's address in the firewall. The central server never connects to link-local addresses (`169.254.x.x`, `fe80::`).
 
 A device, a machine without the agent, offers the same check under **"Add a check"** on its page: it always runs from the central server or a relay, against the device's address.
 

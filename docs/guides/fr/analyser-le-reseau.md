@@ -8,7 +8,7 @@ translation: scan-the-network
 
 # Comment trouver ce qui est sur votre réseau
 
-Reprendre un réseau vient rarement avec la liste complète de ce qui s’y trouve. MonitorFlow peut chercher pour vous : donnez-lui une plage d’adresses, il liste ce qui répond, avec ce qu’il propose pour chaque adresse. Rien n’est ajouté sans votre accord.
+Quand on reprend un réseau, on a rarement la liste complète de ce qui s’y trouve. MonitorFlow peut chercher pour vous : donnez-lui une plage d’adresses, il liste ce qui répond, avec ce qu’il propose pour chaque adresse. Rien n’est ajouté sans votre accord.
 
 ## Ce que fait une analyse
 
@@ -51,6 +51,6 @@ Une analyse quotidienne compare ce qui a répondu avec l’analyse précédente�
 ## Bon à savoir
 
 - Un relais déconnecté garde son analyse en attente et la lance à son retour.
-- Un relais plus ancien que cette fonction indique qu’il ne mène pas encore d’analyses : mettez-le à jour, comme sur la page Relais.
+- Un relais plus ancien que cette fonction indique qu’il ne mène pas encore d’analyses : mettez-le à jour dans Paramètres › Relais.
 - Les adresses MAC, et donc la reconnaissance d’un serveur par elles, ne se voient que sur le réseau même de la sonde.
 - Par l’API, tout cela est sous `/api/v1/network-scans` (voir la documentation de l’API dans Paramètres › Clés d’API).
