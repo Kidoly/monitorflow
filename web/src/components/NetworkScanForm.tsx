@@ -406,7 +406,7 @@ export function NewNetworkScanPage() {
   const scope = useScope();
   const sites = useScannableSites();
   return (
-    <div className={cx(o.column, o.wide)}>
+    <div className={o.column}>
       <Link className={o.back} href={scopedHref(DISCOVERY_PATH, scope)}>
         {t("discovery.back")}
       </Link>
@@ -465,7 +465,7 @@ export function EditNetworkScanPage() {
   }
   const allowed = sites?.some((s) => s.id === scan.site_id);
   return (
-    <div className={cx(o.column, o.wide)}>
+    <div className={o.column}>
       <Link className={o.back} href={scopedHref(discoveryHref(scan.id), scope)}>
         {t("discovery.backTo", { name: scan.name })}
       </Link>

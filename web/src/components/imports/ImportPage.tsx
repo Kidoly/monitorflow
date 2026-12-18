@@ -72,7 +72,7 @@ function Imports() {
   const [params, setParams] = useUrlParams();
   const id = params.get("id");
   return (
-    <div className={cx(o.column, id ? undefined : o.narrow)}>
+    <div className={o.column}>
       <div className={o.head}>
         <PageHeader title={t("imports.title")} />
         <p className={o.lead}>{t("imports.intro")}</p>

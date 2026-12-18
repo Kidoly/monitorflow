@@ -7,15 +7,13 @@
  * take the new look as soon as it lands.
  */
 
-/* → Page: one column of blocks 20 px apart, 760 px wide at most. */
+/* → Page: one column of blocks 20 px apart, across the page. */
 .page {
   display: flex;
   flex-direction: column;
   gap: 20px;
   width: 100%;
-  max-width: 760px;
   min-width: 0;
-  margin-inline: auto;
 }
 
 /* PageHeader's `sub`: the grey sentence under the title. */

@@ -6,19 +6,13 @@
  * merged; each block names the shared component that replaces it.
  */
 
-/* Page: the 760 px column of these pages, centred. */
+/* Page: the column of these pages, across the page. */
 .page {
   display: flex;
   flex-direction: column;
   gap: 20px;
   width: 100%;
-  max-width: 760px;
   min-width: 0;
-  margin-inline: auto;
-}
-
-.pageWide {
-  max-width: 860px;
 }
 
 /* PageHeader's description: the grey sentence under the title. */

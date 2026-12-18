@@ -3,7 +3,5 @@
   flex-direction: column;
   gap: 20px;
   width: 100%;
-  max-width: var(--content-max);
   min-width: 0;
-  margin-inline: auto;
 }

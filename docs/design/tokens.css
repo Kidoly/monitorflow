@@ -30,7 +30,7 @@
   --mono:"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --radius-label:7px; --radius-control:8px; --radius-box:10px; --radius-tile:12px; --radius-panel:14px; --radius-pill:999px;
   --row-h:44px; --thead-h:40px; --control-h:40px; --control-h-small:34px; --chip-h:36px; --label-h:24px;
-  --sidebar-w:240px; --gutter:40px; --content-max:1120px; --form-max:560px; --main-pad:32px 40px 56px;
+  --sidebar-w:240px; --gutter:40px; --form-max:560px; --main-pad:32px 40px 56px;
 }
 :root[data-theme="dark"]{
   --bg:#0f1012; --surface:#17181b; --sunken:#131416; --field:#0f1012; --sidebar:#0f1012; --nav-active:#1d1f23; --hl:#1a1b1f;

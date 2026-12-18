@@ -11,7 +11,6 @@ import { buttonClass } from "@/components/ui/Button";
 
 import admin from "./AdminPages.module.css";
 import s from "./settings/Access.module.css";
-import { cx } from "./ui/cx";
 import { ErrorState, LoadingBlock, PageHeader } from "./ui/PageState";
 
 const METHODS = ["get", "post", "put", "patch", "delete"] as const;
@@ -106,7 +105,7 @@ export function ApiDocsPage() {
   );
   if (!data) {
     return (
-      <div className={cx(s.page, s.pageWide)}>
+      <div className={s.page}>
         {back}
         {header}
         {error ? (
@@ -119,7 +118,7 @@ export function ApiDocsPage() {
   }
   const schemas = data.components?.schemas ?? {};
   return (
-    <div className={cx(s.page, s.pageWide)}>
+    <div className={s.page}>
       {back}
       {header}
       {data.info.description && (

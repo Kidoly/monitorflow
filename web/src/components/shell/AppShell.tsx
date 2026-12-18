@@ -64,7 +64,7 @@ export function initials(username: string): string {
  * `<main id="main">`, drawn after the redesign mockup (ADR-0203): the
  * name, then small muted section headings over the items, the current
  * one on a raised tone. Inside a settings page the sidebar is "← Settings"
- * and that page. The sidebar follows the person's preferences
+ * and every settings page, grouped, that one marked. The sidebar follows the person's preferences
  * (ADR-0137): icons only or with labels (by default icons only under
  * 1100 px), items hidden or reordered. At its foot, the person's button
  * leads to Preferences (language, theme, sidebar, password, sign out),
@@ -162,7 +162,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <span className={styles.brandFull}>MonitorFlow</span>
         </Link>
         {inSettings ? (
-          <SettingsSidebar pathname={pathname} />
+          <SettingsSidebar me={me} pathname={pathname} />
         ) : (
           <>
             {(multiCustomer(me) || sites.length > 1) && (

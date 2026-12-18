@@ -1,10 +1,8 @@
 /* The approval queue and the audit log (ADR-0045), after the redesign mockup. */
 
-/* Approvals is a column of cards: 760 px at most, centred. */
+/* Approvals is a column of cards across the page. */
 .narrow {
   width: 100%;
-  max-width: 760px;
-  margin-inline: auto;
 }
 
 /* The grey count after a title: "Approvals 2". */
