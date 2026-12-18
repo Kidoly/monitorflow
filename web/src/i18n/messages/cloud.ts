@@ -111,7 +111,7 @@ export const fr: Translation<typeof en> = {
   "col.disk": "Disques",
   "col.checks": "Contrôles d’état",
   rate: "{in} entrant, {out} sortant",
-  disk: "{read} lu, {written} écrit",
+  disk: "{read} en lecture, {written} en écriture",
   "checks.ok": "Réussis",
   "checks.failed": "{count} en échec",
   "checks.none": "Non contrôlé",
