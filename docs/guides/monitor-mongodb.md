@@ -32,7 +32,7 @@ Memory and disk space are checked on every server without setup: a disk warning 
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
 2. Click **"Add a check"** and type `MongoDB` in **"Find a check"**.
 3. Pick **"MongoDB running"**. Keep `mongod` in **"Service"** unless your unit has another name.
-4. Leave **"Raise critical when it fails"** ticked. Under **"Add to"**, choose **"This server only"** or **"Every server of"** the site, then click **"Add check"**.
+4. Leave **"Raise a critical alert when it fails"** on. Under **"Add to"**, choose **"This server only"** or **"Every server of"** the site, then click **"Add check"**.
 5. Do the same with **"MongoDB answers"**. If MongoDB listens only on another address (`net.bindIp` in `/etc/mongod.conf`), enter it in **"Address"**.
 
 The checks run every 60 seconds by default. For a whole site, open **Settings › Sites**, click **"Alerts and checks"** under the site and use **"Add a check"** there, but only if every server of the site runs MongoDB: on the others, the missing service raises an alert.

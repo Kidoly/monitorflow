@@ -29,7 +29,7 @@ A missing unit counts as stopped. The port check connects from the agent to `127
 1. Open **Fleet** and click the server.
 2. On its **Sensors** tab, choose **"Add a check"**.
 3. In **"Find a check"**, type `postfix` and pick **"Postfix running"**.
-4. Leave **"Raise critical when it fails"** ticked, choose **"This server only"** or **"Every server of"** its site under **"Add to"**, then **"Add check"**.
+4. Leave **"Raise a critical alert when it fails"** on, choose **"This server only"** or **"Every server of"** its site under **"Add to"**, then **"Add check"**.
 5. Do the same with **"Mail server answers (SMTP)"**.
 
 For a whole site at once, open **Settings › Sites**, click **"Alerts and checks"** under the site, and use **"Add a check"** in **"What is checked"**.
@@ -61,7 +61,7 @@ Then add **"Your own script"** with `check_mailq` in **"Script"**, every 5 minut
 
 On the **Sensors** tab, open the check's row menu and choose **"Edit"**. **"Alert"** switches between critical and warning, **"For at least"** sets how many minutes the problem must last, and **"Apply to"** chooses this server or every server of the site. On a site's **"Alerts and checks"** page, the same settings are under **"When to alert"**, where the severity is called **"Raise"**.
 
-To change the queue limits, edit the two numbers in the script. A short burst of mail can fill the queue for a minute; set **"For at least"** to 15 minutes to be told only when it does not drain.
+To change the queue limits, edit the two numbers in the script. Exit codes 1 and 2 open the same alert, a warning unless **"Alert"** says critical. A short burst of mail can fill the queue for a minute; set **"For at least"** to 15 minutes to be told only when it does not drain.
 
 ## Where the alert goes
 

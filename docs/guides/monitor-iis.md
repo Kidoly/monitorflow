@@ -37,7 +37,7 @@ From a Windows server with the agent installed:
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
 2. Click **"Add a check"**.
 3. In **"Find a check"**, type `iis` and choose **IIS running**. The **"Service"** field holds `W3SVC`.
-4. Leave **"Raise critical when it fails"** ticked. Under **"Add to"**, choose **"This server only"** or **"Every server of"** its site, then click **"Add check"**.
+4. Leave **"Raise a critical alert when it fails"** on. Under **"Add to"**, choose **"This server only"** or **"Every server of"** its site, then click **"Add check"**.
 5. Click **"Add a check"** again, type `https`, and choose **Web server answers (HTTPS)**. Keep `443` in **"Port"**. If the site listens only on one address, enter it in **"Address"**. Add the HTTP one too if you serve port 80.
 
 To check from outside, add the port check on another server with the web server's name in **"Address"**: it also catches a firewall blocking the port.
@@ -48,7 +48,7 @@ For every web server of a site, open **Settings › Sites**, then **"Alerts and 
 
 On the server's **Sensors** tab, open the check's row menu and choose **"Edit"**. Set **"Alert"** to critical or warning, change **"For at least"** (in minutes; 0 alerts on the first bad value), and choose under **"Apply to"** whether it is for this server only or every server of the site. A site's settings are under **"When to alert"** on its **"Alerts and checks"** page.
 
-During a planned restart, use **"Silence for"** on the server's page.
+During a planned restart, use **"Silence"** on the server's page.
 
 ## Where the alert goes
 

@@ -32,7 +32,7 @@ A service that is not installed counts as stopped. A port check only opens a TCP
 1. Open **Fleet** and click the server.
 2. On its **"Sensors"** tab, choose **"Add a check"**.
 3. In **"Find a check"**, type `nginx` and pick **"nginx running"**. The **"Service"** field holds `nginx`.
-4. Keep **"Raise critical when it fails"** ticked.
+4. Keep **"Raise a critical alert when it fails"** on.
 5. Under **"Add to"**, choose **"This server only"** or **"Every server of"** its site.
 6. Click **"Add check"**.
 

@@ -104,13 +104,13 @@ The `user` and `password` options make Jolokia ask for HTTP Basic authentication
 5. **"Also read"** keeps **"Tomcat and Kafka, where they run"**; choose **"The JVM only"** to skip them. Under **"More options"**, **"Path"** is Jolokia's (`/jolokia/`) and **"Encryption"** is **"None (HTTP)"** or **"Required, certificate verified"** for Jolokia over HTTPS.
 6. Leave **"Add the recommended alerts"** on, then click **"Add check"**.
 
-The password is kept sealed on the central server, encrypted like its other secrets. It is never shown again, never written to a log, and the API only says whether one is set. If you later change **"Address"** or **"Port"**, enter the password again.
+The password is kept sealed on the central server, encrypted like its other secrets. It is never shown again, never written to a log, and the API only says whether one is set. The form does not change a check once added: to point it at another address, remove it and add it again. Through the API, an update that changes `host` or `port` must carry the password again, so a kept password never goes to a new address.
 
 **The password goes over HTTPS only, or to the server itself.** Jolokia's Basic authentication sends it with every request; over plain HTTP from another machine, anyone on the network between could read it. So a check with a password and **"None (HTTP)"** must connect to `127.0.0.1` (or `::1`, `localhost`): from the central server or a relay, give Jolokia a certificate (its `protocol=https` and keystore options) and choose **"Required, certificate verified"**.
 
 **A self-signed certificate.** Jolokia's HTTPS certificate is often one it or its keystore made itself, which no authority signed. From the central server or a relay, such a certificate is trusted by its fingerprint, as a vCenter's is: with **"Required, certificate verified"** chosen, **"Test the certificate"** connects from the central server or relay that runs the check and shows the certificate's SHA-256 fingerprint. Compare it with the one the Java server shows (`keytool -list -v -keystore <keystore>`, or `openssl s_client -connect <address>:8778 </dev/null | openssl x509 -noout -fingerprint -sha256`), then switch on **"I compared it: trust this certificate"**. The fingerprint goes in **"Certificate fingerprint"**, under **"More options"**. The test reads Jolokia, with the password, only once the certificate is trusted; before that, it does a TLS handshake and sends nothing. A check whose agent runs it takes the fingerprint the same way, typed in **"Certificate fingerprint"**: the check's error shows it.
 
-When the certificate changes (a new keystore), the check fails with "the certificate changed: its fingerprint is now ..." and never sends the password to it. On the **Sensors** tab, the check's **"Certificate"** button tests it again; compare the new fingerprint, trust it, then **"Trust this certificate"** saves it. The password is kept.
+When the certificate changes (a new keystore), the check fails with "the certificate changed: its fingerprint is now ..." and never sends the password to it. Compare the new fingerprint with the one the Java server shows, then give the check the new one: through the API, an update with the new `fingerprint` keeps the password; in the web interface, remove the check and add it again, trusting the new certificate.
 
 One check reads one JVM. A server running two (Tomcat and Kafka, say) needs two Jolokia agents on two ports, and two checks with two names.
 
@@ -121,7 +121,7 @@ One check reads one JVM. A server running two (Tomcat and Kafka, say) needs two 
 - **"This server's agent"** (the default): the agent on the server connects to `127.0.0.1`. If its administrator set port targets (`sensors.port_targets` in `agent.toml`), the address and port must be among them.
 - **"The central server"**, or **"Relay"** followed by the name of a relay of the site: to read a JVM on a machine without the agent. Make Jolokia listen on the server's address (`host=` in the agent's options) over HTTPS, enter that address in **"Address"**, and allow the central server's or relay's address in the firewall. The central server never connects to link-local addresses (`169.254.x.x`, `fe80::`).
 
-A device, a machine without the agent, has the same check in its catalogue: it always runs from the central server or a relay, against the device's address.
+A device, a machine without the agent, offers the same check under **"Add a check"** on its page: it always runs from the central server or a relay, against the device's address.
 
 ### Through the API
 
@@ -141,7 +141,9 @@ The public API adds the same check: `POST /api/v1/servers/{id}/sensor_configs` w
 
 ## Change the alert
 
-On the **Sensors** tab, the recommended alerts are ordinary alerts, one line each under **"When to alert"**. Open a line's menu and choose **"Edit"**: **"Alert"** sets critical or warning, **"For at least"** the minutes the problem must last (0 alerts at once), and **"Apply to"** this server or every server of the site. A batch job that fills its heap on purpose may want a higher heap threshold, or none: open its menu and change it, or turn it off.
+The recommended alerts are ordinary alerts, one per metric. On the server's **Sensors** tab, the check is one row: when one of its alerts opens, the row shows that metric, and its menu's **"Edit"** opens that alert, as **"Open sensor"** does on the alert's page. **"Warning at"** and **"Critical at"** set the levels (empty for none), **"For at least"** the minutes the problem must last (0 alerts at once), and **"Apply to"** this server or every server of the site. **"Turn this alert off…"** stops that alert alone. A batch job that fills its heap on purpose may want a higher heap threshold, or none.
+
+A check added to every server of a site lists all its alerts under **"When to alert"** on the site's **"Alerts and checks"** page, each with **"Edit"**. Through the API, `GET /api/v1/servers/{id}/thresholds` lists a server's alerts and `PUT /api/v1/thresholds/{id}` changes one.
 
 ## Where the alert goes
 

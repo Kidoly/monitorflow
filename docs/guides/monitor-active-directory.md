@@ -36,7 +36,7 @@ From a domain controller with the agent installed:
 
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
 2. Click **"Add a check"**, type `active directory` in **"Find a check"**, and choose **Active Directory running**. The **"Service"** field holds `NTDS`.
-3. Leave **"Raise critical when it fails"** ticked, choose **"This server only"** under **"Add to"**, and click **"Add check"**.
+3. Leave **"Raise a critical alert when it fails"** on, choose **"This server only"** under **"Add to"**, and click **"Add check"**.
 4. Do the same for **DNS Server running**, **LDAP answers**, **Windows Time running** and **Errors in the System event log**.
 
 If your domain controllers have a site of their own in MonitorFlow, add the checks once for all of them: open **Settings › Sites**, then **"Alerts and checks"** for that site, and use **"Add a check"** there. Every domain controller added to the site later gets them too.
