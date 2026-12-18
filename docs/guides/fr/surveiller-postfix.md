@@ -61,7 +61,7 @@ Ajoutez ensuite « Votre propre script » avec `check_mailq` dans « Script 
 
 Dans l’onglet « Capteurs », ouvrez le menu de la ligne du contrôle et choisissez « Modifier ». « Alerte » bascule entre critique et avertissement, « Pendant au moins » fixe combien de minutes le problème doit durer, et « Appliquer à » choisit ce serveur ou tous les serveurs du site. Sur la page « Alertes et contrôles » d’un site, les mêmes réglages sont sous « Quand alerter », où la gravité s’appelle « Lever ».
 
-Pour changer les limites de la file, modifiez les deux nombres du script. Les codes de sortie 1 et 2 ouvrent la même alerte, un avertissement sauf si « Alerte » indique critique. Un envoi groupé peut remplir la file une minute ; réglez « Pendant au moins » sur 15 minutes pour n’être prévenu que si elle ne se vide pas.
+Pour changer les limites de la file, modifiez les deux nombres du script. Les codes de sortie 1, 2 et 3 (inconnu, par exemple quand `postqueue` échoue) ouvrent la même alerte, un avertissement sauf si « Alerte » indique critique. Un envoi groupé peut remplir la file une minute ; réglez « Pendant au moins » sur 15 minutes pour n’être prévenu que si elle ne se vide pas.
 
 ## Où part l’alerte
 
