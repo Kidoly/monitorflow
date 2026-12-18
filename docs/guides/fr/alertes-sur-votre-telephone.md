@@ -22,7 +22,7 @@ Pendant l’astreinte, l’alerte doit vous réveiller sur votre téléphone, et
 
 - Le serveur central doit joindre le service push de votre téléphone en **HTTPS sortant** (port 443) : `web.push.apple.com` et ses sous-domaines pour iPhone et iPad, `fcm.googleapis.com` pour Chrome sur Android, `updates.push.services.mozilla.com` pour Firefox, `*.notify.windows.com` pour Edge. Il s’y connecte directement, pas par un proxy. Sans cela, tout ce qui suit fonctionne sauf les notifications elles-mêmes, et la page du téléphone indique que le service push est injoignable.
 - Votre téléphone doit ouvrir l’adresse de l’interface web, sur le réseau local, un VPN ou Internet, et faire confiance à son certificat (voir la page de confiance de votre serveur).
-- Pour être prévenu, vous devez être dans un planning d’astreinte (Surveillance › Astreinte). Une équipe où chacun veut toutes les alertes peut faire un planning avec tout le monde « d’astreinte en même temps ».
+- Pour être prévenu, vous devez être dans un planning d’astreinte (Supervision › Astreinte). Une équipe où chacun veut toutes les alertes peut faire un planning avec tout le monde « d’astreinte en même temps ».
 
 ## Mise en place
 
@@ -34,7 +34,7 @@ Pendant l’astreinte, l’alerte doit vous réveiller sur votre téléphone, et
 4. Appuyez sur **Activer les notifications** et autorisez-les quand le téléphone le demande.
 5. Appuyez sur **Envoyer un test**. Une notification doit s’afficher en quelques secondes.
 
-La page **Astreinte** de l’interface complète indique, sous « Comment vous joindre », combien de vos téléphones reçoivent les notifications, et son bouton **Envoyer un test** les teste aussi.
+La page **Astreinte** de l’interface complète indique, sous « Comment vous joindre », combien de vos téléphones reçoivent les notifications (à côté de **Téléphone**), et son bouton **Envoyer une alerte de test** les teste aussi.
 
 ## À quoi ressemble une notification
 
