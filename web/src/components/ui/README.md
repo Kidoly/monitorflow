@@ -35,6 +35,10 @@ The shared pieces of the design (`docs/design/`, ADR-0202). Each file has a doc 
 | `DataTable`, `PrimaryCell`, `useUrlSort`, `problemsFirst` | List tables: 40 px head in small capitals, 44 px rows, sortable `<th aria-sort>`, sub-lines, row actions, expanded rows, Load more 50, skeleton rows; `rowGroup={(row) => "Needs a look · 1"}` opens each run of rows with a group line; `bare` inside a `TableBox` or a `flush` `Card`. |
 | `TableBox` | A titled card around a `bare` `DataTable`: `title`, `meta` (a grey count), `actions` at the right. |
 | `BulkBar` | The bar of a selection in a list. |
+| `RowMenu` | The `⋯` button of a table row and its menu, driven by the keyboard too; `label` names the row ("Actions for Disk used /var"); `trigger` makes it a small labelled button ("Silence ▾"). |
+| `Reason` | Why something is not OK, in the server's sentence; `short` keeps one line in a table cell, the whole sentence in the tooltip. |
+| `Missing`, `missingText` | The word for a missing value: "None", "Not set", "Never", "Unknown", "Not yet", "No data". |
+| `Hint`, `InfoTip`, `Tooltip` | `<Hint tone label>`: a short badge for a state that is not the default ("Rollback limited ⓘ"), explained in a tooltip on hover or focus; `InfoTip` the ⓘ that explains a section's normal state; `Tooltip` any short text with a longer one. Text only, never an action. |
 | `FactsBox` | The two-column facts list of detail pages. |
 | `Breadcrumb`, `Tabs`, `TabPanel` | Detail page navigation; tabs are words with a 2 px underline on the chosen one. |
 | `Switch` | Every yes/no setting: `<Switch checked onChange label note />`. Real checkboxes (styled globally, 18 px, the accent when checked) stay for picking items in a list. |
@@ -46,5 +50,10 @@ The shared pieces of the design (`docs/design/`, ADR-0202). Each file has a doc 
 | `RelativeTime` | `<time>` reading "12 s ago", exact time in the title. `time.ts` also has `formatDuration` ("2 h 52 min") and `formatDay` ("10:12 today"). |
 | `Banner`, `LoadingBlock`, `EmptyState`, `ErrorState`, `StaleBanner`, `NotFound`, `NoPermission` | Page states. `Banner tone` has the tone's background and border. Every empty state names its next action as a button; `NoMatches` in `FilterBar.tsx` is the one for filtered lists. |
 | `TimeChart` | SVG line chart with thresholds, markers, band, keyboard cursor and legend toggles. |
+| `Sparkline` | A small line of recent values in a table cell, without axes; the status stays in words next to it. |
+| `ChartMarks`, `shapeSeries` | The lines, areas or columns of a dashboard chart in an SVG, after `shapeSeries` gathers and stacks the series. |
+| `Gauge`, `BarList`, `Donut`, `Heatmap`, `StateGrid`, `Timeline` | Dashboard panels: a dial with threshold bands, horizontal bars, a ring of shares, a row of cells per series over time, a square per server, alert stretches per server. Drawn so a 2019 TV shows them too (ADR-0099). |
+| `Markdown` | The small Markdown of text panels and, with `variant="ai"`, of the AI's diagnosis; built from React elements, never from HTML. |
+| `Logo` | The MonitorFlow logo, decorative: the name always sits next to it. |
 
 Polling: `usePolledData` in `src/lib/usePolledData.ts` (15 s, keeps the last payload, `stale` on failure). URL state: `src/lib/urlState.ts`; scope (`?customer=`): `src/lib/scope.ts`. Tests mock `next/navigation` with `src/test/navigation.ts`.

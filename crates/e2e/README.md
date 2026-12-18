@@ -47,7 +47,8 @@ docker compose -f deploy/docker-compose.dev.yml up -d postgres
 DATABASE_URL=postgres://monitorflow:monitorflow@localhost:5432/monitorflow cargo test -p monitorflow-e2e
 ```
 
-The agent only starts on debian and rhel family distributions. The test
-writes a fake debian os-release in its temp dir and points the agent at it
-with `MONITORFLOW_OS_RELEASE_PATH` (a variable meant for tests only), so it
-runs on any Linux host.
+The agent reports the family and version of its host's distribution, and
+the test checks them. It writes a fake os-release in its temp dir (Debian 12,
+then an unknown distribution for step 5) and points the agent at it with
+`MONITORFLOW_OS_RELEASE_PATH` (a variable meant for tests only), so it runs
+on any Linux host.
