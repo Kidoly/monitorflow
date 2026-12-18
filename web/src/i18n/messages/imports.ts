@@ -57,7 +57,7 @@ export const en = {
   "note.disk_free_as_used":
     "Read as space used, which counts the space kept for the system as used.",
   "note.log_dirs":
-    "The agent reads only logs under the directories its configuration allows.",
+    "The agent reads only logs under the folders its configuration allows.",
   "note.server_elsewhere":
     "A server of this name is in a site you do not administer.",
   "note.refused": "MonitorFlow refuses it: {reason}.",
@@ -67,7 +67,10 @@ export const en = {
   "note.snmp_object": "An SNMP object outside the common MIBs MonitorFlow reads: interfaces, host resources, UPS, temperature sensors and printer supplies.",
   "note.snmp_no_oid": "No OID could be read from this custom SNMP sensor.",
   "note.snmp_lookup_missing": "The lookup {name} was not among the files read: import its .ovl file with the configuration, or pick the channel's names of values after the import.",
-  "note.snmp_custom_more": "{count} more channels are left out: a custom SNMP check has at most 10.",
+  "note.snmp_custom_more": {
+    one: "{count} more channel is left out: a custom SNMP check has at most 10.",
+    other: "{count} more channels are left out: a custom SNMP check has at most 10.",
+  },
   "note.snmp_string_one": "Only the first text condition is kept: a channel expects one text.",
   "note.snmp_string_length": "A check of the text's length or of a number in it becomes a check of the text.",
   "note.snmp_preprocessing": "The preprocessing step {step} is left out.",
@@ -109,7 +112,7 @@ export const en = {
   "note.per_cpu_load":
     "The source compares the load per processor; MonitorFlow compares the load itself.",
   "note.script":
-    "Commands run by the source are not moved: put the script in the agent's scripts directory and add a custom script check.",
+    "Commands run by the source are not moved: put the script in the agent's scripts folder and add a custom script check.",
   "note.no_target": "Notifications of this kind cannot be sent by MonitorFlow.",
   "note.chat_token":
     "The source posts with an app token; MonitorFlow needs an incoming webhook URL. Add a channel with one.",
@@ -127,8 +130,10 @@ export const en = {
     "Zabbix fits a {fit} trend; MonitorFlow fits a straight line.",
   "note.zabbix_trend":
     "Zabbix averages its hourly trends; MonitorFlow averages the values themselves over the same {seconds} seconds.",
-  "note.zabbix_values_window":
-    "Zabbix reads the last {count} values; MonitorFlow reads the last {seconds} seconds, the time they take.",
+  "note.zabbix_values_window": {
+    one: "Zabbix reads the last value; MonitorFlow reads the last {seconds} seconds, the time it takes.",
+    other: "Zabbix reads the last {count} values; MonitorFlow reads the last {seconds} seconds, the time they take.",
+  },
   "note.window_rounded":
     "MonitorFlow reads windows of 1 minute to 1 day; this one is {seconds} seconds.",
   "note.prometheus_deriv":
@@ -377,7 +382,7 @@ export const en = {
   "field.proxy_password": "Proxy password",
   "waiting.title": "Waiting for its agent",
   "waiting.note":
-    "This server was imported. Install the agent on it: once it enrolls as {name}, it takes over the checks and alerts below.",
+    "This server was imported. Install the agent on it: once it connects as {name}, it takes over the checks and alerts below.",
   "waiting.make": "Make an install command",
   "waiting.making": "Making…",
   "start.which": "Which tool?",
@@ -444,7 +449,7 @@ export const fr: Translation<typeof en> = {
   "note.disk_free_as_used":
     "Lu comme l’espace utilisé, qui compte comme utilisé l’espace réservé au système.",
   "note.log_dirs":
-    "L’agent ne lit que les journaux des répertoires que sa configuration autorise.",
+    "L’agent ne lit que les journaux des dossiers que sa configuration autorise.",
   "note.server_elsewhere":
     "Un serveur de ce nom est dans un site que vous n’administrez pas.",
   "note.refused": "MonitorFlow le refuse : {reason}.",
@@ -455,14 +460,17 @@ export const fr: Translation<typeof en> = {
   "note.snmp_object": "Un objet SNMP hors des MIB courantes que lit MonitorFlow : interfaces, ressources de l’hôte, onduleur, capteurs de température et consommables d’imprimante.",
   "note.snmp_no_oid": "Aucun OID n’a pu être lu dans ce capteur SNMP personnalisé.",
   "note.snmp_lookup_missing": "La table de correspondance {name} ne figurait pas dans les fichiers lus : importez son fichier .ovl avec la configuration, ou choisissez les noms des valeurs du canal après l’import.",
-  "note.snmp_custom_more": "{count} canaux de plus sont laissés de côté : un contrôle SNMP personnalisé en a 10 au plus.",
+  "note.snmp_custom_more": {
+    one: "{count} canal de plus est laissé de côté : un contrôle SNMP personnalisé en a 10 au plus.",
+    other: "{count} canaux de plus sont laissés de côté : un contrôle SNMP personnalisé en a 10 au plus.",
+  },
   "note.snmp_string_one": "Seule la première condition sur le texte est gardée : un canal attend un seul texte.",
   "note.snmp_string_length": "Un contrôle de la longueur du texte ou d’un nombre qu’il contient devient un contrôle du texte.",
   "note.snmp_preprocessing": "L’étape de prétraitement {step} est laissée de côté.",
   "note.snmp_walk_table": "Un seul contrôle de table, avec une ligne par entrée, remplace un élément par ligne.",
   "note.snmp_exporter_override": "Les surcharges et expressions régulières du module sont laissées de côté.",
   "note.dns_as_udp": "MonitorFlow vérifie que le serveur DNS répond à une requête ; il ne compare pas l’enregistrement.",
-  "note.no_address": "Aucune adresse à laquelle MonitorFlow peut le vérifier.",
+  "note.no_address": "Aucune adresse à laquelle MonitorFlow puisse le vérifier.",
   "note.device_no_agent": "Il devient un équipement, sans agent pour mesurer cela.",
   "note.snmp_of_agent": "MonitorFlow interroge SNMP sur les équipements ; sur un serveur, son agent le mesure lui-même.",
   "note.snmp_credentials": "Les identifiants SNMP ne sont pas repris : saisissez-les sur la page de l’équipement et ses contrôles SNMP démarrent.",
@@ -491,13 +499,13 @@ export const fr: Translation<typeof en> = {
   "note.app_kubernetes_exporter": "MonitorFlow lit lui-même l’API du cluster au lieu de collecter {exporter} : saisissez sur le contrôle le jeton du compte de service et la CA du cluster. Les autres métriques ne sont pas reprises.",
   "note.virtual_partial": "MonitorFlow lit l’état, le processeur, la mémoire, le stockage et les instantanés de chaque machine virtuelle ; le trafic par carte réseau et la latence du stockage ne sont pas mesurés.",
   "note.builtin_net": "Chaque serveur mesure déjà le trafic de ses interfaces réseau.",
-  "note.no_equivalent": "MonitorFlow n’a pas de vérification de ce genre.",
+  "note.no_equivalent": "MonitorFlow n’a pas de contrôle de ce genre.",
   "note.expression":
-    "MonitorFlow ne sait pas lire cette expression ; ajoutez une vérification et une alerte à la main si vous en avez besoin.",
+    "MonitorFlow ne sait pas lire cette expression ; ajoutez un contrôle et une alerte à la main si vous en avez besoin.",
   "note.per_cpu_load":
     "La source compare la charge par processeur ; MonitorFlow compare la charge elle-même.",
   "note.script":
-    "Les commandes lancées par la source ne sont pas reprises : placez le script dans le répertoire de scripts de l’agent et ajoutez une vérification par script.",
+    "Les commandes lancées par la source ne sont pas reprises : placez le script dans le dossier des scripts de l’agent et ajoutez un contrôle par script.",
   "note.no_target":
     "MonitorFlow ne sait pas envoyer de notifications de ce genre.",
   "note.chat_token":
@@ -516,8 +524,10 @@ export const fr: Translation<typeof en> = {
     "Zabbix ajuste une tendance {fit}, MonitorFlow une droite.",
   "note.zabbix_trend":
     "Zabbix fait la moyenne de ses tendances horaires, MonitorFlow celle des valeurs elles-mêmes sur les mêmes {seconds} secondes.",
-  "note.zabbix_values_window":
-    "Zabbix lit les {count} dernières valeurs, MonitorFlow les {seconds} dernières secondes, le temps qu’elles prennent.",
+  "note.zabbix_values_window": {
+    one: "Zabbix lit la dernière valeur, MonitorFlow les {seconds} dernières secondes, le temps qu’elle prend.",
+    other: "Zabbix lit les {count} dernières valeurs, MonitorFlow les {seconds} dernières secondes, le temps qu’elles prennent.",
+  },
   "note.window_rounded":
     "MonitorFlow lit des fenêtres de 1 minute à 1 jour, celle-ci fait {seconds} secondes.",
   "note.prometheus_deriv":
@@ -563,8 +573,8 @@ export const fr: Translation<typeof en> = {
 
   "note.prtg_from_server": "Vérifié par l’agent du serveur lui-même, pas depuis une sonde : un problème réseau entre les deux n’est pas vu.",
   "note.prtg_port_only": "MonitorFlow vérifie que le port {port} accepte les connexions ; PRTG lui parlait aussi {protocol}.",
-  "note.prtg_sensor_type": "MonitorFlow n’a pas de vérification comme ce capteur PRTG ({type}).",
-  "note.flow_sensor": "Les flux réseau ne sont pas une vérification : ouvrez l’onglet Flux de l’équipement, activez la réception et dirigez son exportateur NetFlow, sFlow ou IPFIX vers le serveur central ou le relais indiqué.",
+  "note.prtg_sensor_type": "MonitorFlow n’a pas de contrôle comme ce capteur PRTG ({type}).",
+  "note.flow_sensor": "Les flux réseau ne sont pas un contrôle : ouvrez l’onglet Flux de l’équipement, activez la réception et dirigez son exportateur NetFlow, sFlow ou IPFIX vers le serveur central ou le relais indiqué.",
   "note.prtg_no_setting": "Les réglages du capteur ne disent pas ce qu’il vérifie.",
   "note.prtg_limit": "MonitorFlow n’a pas de seuil pour les limites du canal {channel}.",
   "note.prtg_every_disk": "Pas de lecteur ni de point de montage dans son nom : le seuil s’applique à tous les disques du serveur.",
@@ -574,7 +584,7 @@ export const fr: Translation<typeof en> = {
   "note.prtg_same_port": "Un autre capteur de cet équipement vérifie déjà le port {port}.",
   "note.prtg_not_on_device": "Il appartient à une sonde ou à un groupe, pas à un équipement.",
   "note.prtg_paused": "En pause dans PRTG sans fin prévue : le silence dure 30 jours, le plus long que MonitorFlow permet.",
-  "note.prtg_paused_by_rule": "En pause dans PRTG par un horaire, que MonitorFlow n’a pas.",
+  "note.prtg_paused_by_rule": "En pause dans PRTG par un planning, que MonitorFlow n’a pas.",
   "note.dependency_whole_check": "Tout le contrôle en dépend : dans la source, seul {trigger} en dépendait.",
   "note.dependency_unmapped": "Il dépend de {parent}, qui n’est pas repris.",
   "note.dependency_group": "Le groupe {group} en dépend dans PRTG : chacun de ses équipements aussi.",
@@ -594,9 +604,9 @@ export const fr: Translation<typeof en> = {
   "note.scan_cut": "Une analyse essaie au plus 1 024 adresses : les 1 024 premières des {count} que la source analysait sont gardées.",
   "note.scan_skipped": "Une analyse ne prend que des adresses IP, des blocs et des plages : {entries} est laissé de côté.",
   "note.scan_ports_cut": "Une analyse essaie au plus 32 ports : les 32 premiers des {count} sont gardés.",
-  "note.scan_every_hour": "La source analysait avec un délai de {delay} ; MonitorFlow analyse toutes les heures, la fréquence la plus proche qu’il permet.",
-  "note.scan_every_day": "La source analysait avec un délai de {delay} ; MonitorFlow analyse tous les jours, la fréquence la plus proche qu’il permet.",
-  "note.scan_every_week": "La source analysait avec un délai de {delay} ; MonitorFlow analyse toutes les semaines, la fréquence la plus proche qu’il permet.",
+  "note.scan_every_hour": "La source analysait à un intervalle de {delay} ; MonitorFlow analyse toutes les heures, la fréquence la plus proche qu’il permet.",
+  "note.scan_every_day": "La source analysait à un intervalle de {delay} ; MonitorFlow analyse tous les jours, la fréquence la plus proche qu’il permet.",
+  "note.scan_every_week": "La source analysait à un intervalle de {delay} ; MonitorFlow analyse toutes les semaines, la fréquence la plus proche qu’il permet.",
   "note.scan_proposes": "La source ajoutait elle-même ce qu’elle trouvait ({action}) ; MonitorFlow propose ce qu’une analyse trouve, et une personne l’ajoute.",
   "note.scan_snmp_refused": "Les identifiants SNMP ne sont pas repris, car MonitorFlow les refuse : {reason}.",
   "note.zabbix_snmp_old": "MonitorFlow n’utilise pas SNMPv1 : l’analyse essaie la communauté en SNMPv2c.",
@@ -614,7 +624,7 @@ export const fr: Translation<typeof en> = {
   "note.am_months_weekly": "Des jours de la semaine de certains mois seulement : les fenêtres hebdomadaires de MonitorFlow valent tous les mois.",
   "note.am_years": "Limité à certaines années : la fenêtre vaut de la première à la dernière.",
   "note.am_route_labels": "La route visait aussi d’autres étiquettes ({matchers}) : MonitorFlow retient toutes les notifications de ces serveurs.",
-  "note.prtg_schedule_unknown": "En pause selon le planning {schedule}, dont les périodes ne sont pas dans la source ou sont une grille horaire : il ne peut pas être déplacé.",
+  "note.prtg_schedule_unknown": "En pause selon le planning {schedule}, dont les périodes ne sont pas dans la source ou sont une grille horaire : il ne peut pas être repris.",
   "origin.host": "Hôte",
   "origin.item": "Élément",
   "origin.trigger": "Déclencheur",
@@ -689,9 +699,9 @@ export const fr: Translation<typeof en> = {
   "listNote.approximated":
     "MonitorFlow fait quelque chose de proche ; chaque ligne dit en quoi il diffère.",
   showLines: { one: "Afficher la ligne", other: "Afficher les {count} lignes" },
-  "listNote.not_movable": "Ceci reste derrière ; chaque ligne dit pourquoi.",
+  "listNote.not_movable": "Ces éléments ne sont pas repris ; chaque ligne dit pourquoi.",
   "kind.server": "Serveurs",
-  "kind.check": "Vérifications",
+  "kind.check": "Contrôles",
   "kind.threshold": "Alertes",
   "kind.dependency": "Dépend de",
   "kind.silence": "Silences",
@@ -720,8 +730,8 @@ export const fr: Translation<typeof en> = {
   "channel.webhook": "Webhook",
   "count.server": { one: "{count} serveur", other: "{count} serveurs" },
   "count.check": {
-    one: "{count} vérification",
-    other: "{count} vérifications",
+    one: "{count} contrôle",
+    other: "{count} contrôles",
   },
   "count.threshold": { one: "{count} alerte", other: "{count} alertes" },
   "count.service": { one: "{count} service métier", other: "{count} services métier" },
@@ -748,9 +758,9 @@ export const fr: Translation<typeof en> = {
     other: "{count} éléments n’ont pas pu être créés :",
   },
   "done.agents": {
-    one: "Le serveur attend son agent : installez-le avec le nom du serveur, et il reprend ses vérifications.",
+    one: "Le serveur attend son agent : installez-le avec le nom du serveur, et il reprend ses contrôles.",
     other:
-      "{count} serveurs attendent leur agent : installez-le sur chacun avec son nom, et il reprend ses vérifications.",
+      "{count} serveurs attendent leur agent : installez-le sur chacun avec son nom, et il reprend ses contrôles.",
   },
   "done.addServers": "Commandes d’installation",
   "done.removed": "Supprimé : {what}.",
@@ -758,7 +768,7 @@ export const fr: Translation<typeof en> = {
   "undo.trigger": "Annuler cet import…",
   "undo.title": "Annuler cet import ?",
   "undo.consequence":
-    "Supprime les serveurs qui attendent encore leur agent et les vérifications, alertes, silences et canaux créés par cet import. Les serveurs dont l’agent est arrivé restent, avec leurs vérifications.",
+    "Supprime les serveurs qui attendent encore leur agent et les contrôles, alertes, silences et canaux créés par cet import. Les serveurs dont l’agent est arrivé restent, avec leurs contrôles.",
   "undo.confirm": "Annuler l’import",
   "field.url": "Adresse",
   "field.token": "Jeton d’API",
@@ -771,7 +781,7 @@ export const fr: Translation<typeof en> = {
   "field.password": "Mot de passe",
   "waiting.title": "En attente de son agent",
   "waiting.note":
-    "Ce serveur a été importé. Installez-y l’agent : dès qu’il s’inscrit sous le nom {name}, il reprend les vérifications et alertes ci-dessous.",
+    "Ce serveur a été importé. Installez-y l’agent : dès qu’il se connecte sous le nom {name}, il reprend les contrôles et alertes ci-dessous.",
   "waiting.make": "Créer une commande d’installation",
   "waiting.making": "Création…",
   "start.which": "Depuis quel outil ?",
