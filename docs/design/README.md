@@ -2,15 +2,29 @@
 
 Target stack: Next.js static export, React 19, TypeScript, CSS Modules, CSS custom properties on `:root`, no component library, hand-written SVG charts.
 
+## Status: history, and where the current reference is
+
+This folder is the design handoff the web interface was first built from, in October 2026. The December 2026 redesign replaced most of its looks and some of its structure (ADR-0202, ADR-0203, ADR-0204, then ADR-0213 to ADR-0221 for settings rows and dashboards). The redesign mockup itself is not in this repository.
+
+What is current:
+
+- `tokens.css`, kept identical to `web/src/app/tokens.css` (ADR-0202);
+- the shared components of `web/src/components/ui/` and their README;
+- "The system in one paragraph" and "Shared components" below, updated for the redesign;
+- the ADRs above, and the pages themselves: the read-only demo build of [demo.md](../demo.md) shows them without a server.
+
+What is history, kept as it was handed off: `screens/*.html`, "Screen list and routes" and "Interaction notes", and `simplicity-audit.md` with its pictures in `simplicity-audit/`, an audit of October 2026 whose tasks became Phase 8 of the [roadmap](../roadmap.md). Where they differ from the pages, the pages and the ADRs win; the main differences are listed under each section.
+
 ## What is in this folder
 
 - `tokens.css`: every colour, size and font as CSS variables, light and dark (`data-theme="dark"` on `<html>`, or `prefers-color-scheme` when unset). Since ADR-0202 the dark set follows the December 2026 redesign mockup and the light set is its counterpart.
-- `screens/*.html`: one self-contained HTML file per screen (open in a browser), the reference for structure; colours and sizes now follow `tokens.css` (ADR-0202). Files ending in `.dark.html` are the same screen with the dark token set. `00-design-system.html` shows every component in isolation. `09-page-states.html` shows loading, empty, error, stale, not-found, no-permission and the phone layout.
+- `screens/*.html` (history): one self-contained HTML file per screen (open in a browser), the reference for structure when the pages were first built; colours and sizes now follow `tokens.css` (ADR-0202), and the fleet, the sidebar and Settings changed structure since (ADR-0203, ADR-0204). Files ending in `.dark.html` are the same screen with the dark token set. `00-design-system.html` shows every component in isolation. `09-page-states.html` shows loading, empty, error, stale, not-found, no-permission and the phone layout.
+- `simplicity-audit.md` and `simplicity-audit/` (history): the audit of October 2026 behind Phase 8 of the roadmap, with the screenshots it was made from.
 - The markup in each screen is the intended DOM: real `<nav>`, `<table>`, `<button>`, `<a>`, `<label>`, `aria-current`, `aria-sort`, `role="tablist"`. Reproduce its structure and class roles in CSS Modules; copy numeric values (sizes, paddings, radii) exactly, do not round them.
 
 ## The system in one paragraph
 
-Layered neutral surfaces (ADR-0202): the page (`--bg`, `#0f1012` in dark), cards and tables on `--surface` with a 1 px `--border` and a 14 px radius, a darker `--sunken` for table group rows, segmented controls and choice tiles, `--hl` for a hovered row. In light mode panels carry a very soft `--shadow-panel`; dark mode relies on the step between surfaces. Fields, selects and secondary buttons are 40 px with an 8 px radius and `--border-strong`; the one primary button of a page is the light fill on dark (`--primary`). Inter 14 px / 1.5, the h1 28 px bold; a page is 1120 px wide at most, with 32 x 40 px around it. Status is never a symbol or a colour alone: it is a word inside a tinted label (the tone's background, border and text, contrast >= 4.5:1): Online / Offline / Revoked, OK / Warning / Critical / Unknown, Pending / Approved / Installed / Failed / Rejected, Read-only / Low-impact / High-impact / Forbidden. Tables have 44 px rows under a 40 px head in small capitals, five columns or fewer; secondary facts go in a grey sub-line under the main cell. Each list page is: title line -> counters (stat tiles) -> filter row (round quick-filter pills with counts, selects, the search at the right) -> one table with row actions at the right. Detail pages are: breadcrumb -> title with status label and actions -> a two-column facts box -> tabs or a big chart -> tables. Forms sit in a 560 px card under a "← Back" link, rare settings folded under "Advanced", the buttons at the bottom.
+Layered neutral surfaces (ADR-0202): the page (`--bg`, `#0f1012` in dark), cards and tables on `--surface` with a 1 px `--border` and a 14 px radius, a darker `--sunken` for table group rows, segmented controls and choice tiles, `--hl` for a hovered row. In light mode panels carry a very soft `--shadow-panel`; dark mode relies on the step between surfaces. Fields, selects and secondary buttons are 40 px with an 8 px radius and `--border-strong`; the one primary button of a page is the light fill on dark (`--primary`). Inter 14 px / 1.5, the h1 28 px bold; a page takes the whole width of the main column, with 32 x 40 px around it, and only forms keep a readable width (`--form-max`, ADR-0202 as amended for 0.16.1). Status is never a symbol or a colour alone: it is a word inside a tinted label (the tone's background, border and text, contrast >= 4.5:1): Online / Offline / Revoked, OK / Warning / Critical / Unknown, Pending / Approved / Installed / Failed / Rejected, Read-only / Low-impact / High-impact / Forbidden. Tables have 44 px rows under a 40 px head in small capitals, five columns or fewer; secondary facts go in a grey sub-line under the main cell. Each list page is: title line -> counters (stat tiles) -> filter row (round quick-filter pills with counts, selects, the search at the right) -> one table with row actions at the right. Detail pages are: breadcrumb -> title with status label and actions -> a two-column facts box -> tabs or a big chart -> tables. Forms sit in a 560 px card under a "← Back" link, rare settings folded under "Advanced", the buttons at the bottom.
 
 ## Shared components
 
@@ -36,6 +50,8 @@ Page code builds on `web/src/components/ui/`; its README lists each component wi
 
 ## Screen list and routes
 
+History: the handoff's screens and the routes it gave them. Since then, sign-in is `/login/`, campaigns are `/campaigns/`, mirrors and agent updates stay under `/admin/`, and the old `/admin/` settings pages lead to their `/settings/` page. The fleet is one table, "Needs a look" first, then "Online", the site a column, with quick filters (ADR-0204), not servers grouped by site. A server's page has more tabs (Logs, Dependencies, Terminal, Files, Desktop, Inventory, and Flows for a device).
+
 | File | Route | Notes |
 |---|---|---|
 | 01-sign-in | /signin/ | two error states: wrong credentials, server unreachable |
@@ -56,6 +72,8 @@ Page code builds on `web/src/components/ui/`; its README lists each component wi
 | 14-users-roles | /settings/users/ | counters, users table with Grants / Disable |
 
 ## Interaction notes
+
+History: the handoff's notes. Since then, table rows are 44 px under a 40 px head (ADR-0202), quick filters with counts are round pills (ADR-0202), the fleet groups its rows into "Needs a look" and "Online" (ADR-0204), and inside a settings page the sidebar is "← Settings" and the list of settings pages (ADR-0203).
 
 Interaction notes: navigation and shell
 
@@ -103,6 +121,6 @@ Interaction notes: coming next
 ## Rules that are easy to get wrong
 
 - `.btn-k` (black button) is also used on `<a>`: declare it with higher specificity than the global `a` colour rule, or scope link colour with `a:not(.btn)`.
-- Group headers (except the fleet's sites, ADR-0130), topology diagrams, side-by-side boxes of different heights and open confirmation dialogs were removed on purpose; do not add them back.
+- Topology diagrams, side-by-side boxes of different heights and open confirmation dialogs were removed on purpose; do not add them back. Group rows came back with the redesign, as `DataTable` `rowGroup`: the fleet's "Needs a look" and "Online" (ADR-0204) and the table group rows of the system paragraph above.
 - No icons for status. Pills in a filter row are for quick filters with a count (ADR-0202); other filters stay selects. Panels carry `--shadow-panel` and nothing heavier; menus carry `--shadow-menu`.
 - No hex colour in page CSS: use a token, or add one to both `tokens.css` files.

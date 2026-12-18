@@ -95,7 +95,7 @@ scripts/license-sign.sh --key ~/monitorflow-license/license-signing.pem \
 - `--expires`: the last day it is valid, in UTC. Monitoring never stops after it: the server goes back to the regular update channel and no central server can be added.
 - `--format 1`: an Enterprise key in the format of ADR-0100, for a customer whose servers are older than ADR-0147 and say "this license needs a newer version of MonitorFlow".
 
-The script reads the private key, never copies it, and checks the signature with its public half before writing. Send the file: the customer pastes or uploads it under Administration › License, or installs it with `PUT /api/v1/license`.
+The script reads the private key, never copies it, and checks the signature with its public half before writing. Send the file: the customer pastes or uploads it under Settings › License, or installs it with `PUT /api/v1/license`.
 
 ### Rotating it
 
@@ -103,9 +103,15 @@ Append the new public key to `ee/license-keys.pem`, keep the old one, and releas
 
 ## Publishing
 
-1. Set `version` in `[workspace.package]` of `Cargo.toml` and merge it.
+1. Set `version` in `[workspace.package]` of `Cargo.toml`, and the other files that carry it, in the same pull request:
+   - `Cargo.lock`: the `version` of every MonitorFlow crate;
+   - `plugins/Cargo.lock`: the `monitorflow-plugin-sdk` entry;
+   - `.github/ISSUE_TEMPLATE/bug_report.yml`: the `placeholder` of the version field;
+   - `docs/deploy-agent.md`: the version in its example commands and file names.
+
+   `cargo metadata --format-version 1 >/dev/null`, run at the root and in `plugins/`, rewrites the two lock files without building anything. Then merge it.
 2. Tag the merge commit `v<version>` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. Use a lightweight tag, not `git tag -a`: the release page then shows the merge commit's verified signature, which an unsigned annotated tag hides. Only an admin can push it.
-3. `release.yml` checks that the tag matches `Cargo.toml`, builds the files and the images, pushes the images to GHCR and writes `images.json`. The `release` job then waits for approval: open the run in the Actions tab, Review deployments, tick `release`, Approve. It signs `SHA256SUMS` with `RELEASE_SIGNING_KEY` and publishes the GitHub Release. It fails without the secret in the environment, or when the secret's public half is not in `deploy/release-keys.pem`.
+3. `release.yml` checks that the tag matches `Cargo.toml`, builds the files and the images, pushes the images to GHCR and writes `images.json`. The `release` job then waits for approval: open the run in the Actions tab, Review deployments, tick `release`, Approve. It signs `SHA256SUMS` with `RELEASE_SIGNING_KEY` and publishes the GitHub Release. It fails without the secret in the environment, or when the secret's public half is not in `deploy/release-keys.pem`. A version with a suffix, like `0.2.0-rc.1`, is published as a pre-release, which `releases/latest` never names.
 
 ## The tested channel
 
@@ -153,7 +159,7 @@ openssl pkeyutl -verify -pubin -inkey deploy/release-keys.pem -rawin -in SHA256S
 
 If a release changes the systemd unit or the sudo rules, say in its notes that hosts must run the installer again: a self-update replaces the binary only. A change to `deploy/docker-compose.yml` needs no note: since ADR-0087 the updater puts the release's compose files in place after an update from the web interface, and puts the previous ones back if they do not work. It cannot pin an image `.env` lacks: a release whose compose file needs a new image must still say that servers run the server installer again.
 
-The first release with the mirror tools (ADR-0067) is such a release. Its notes must say:
+The first release with the mirror tools (ADR-0067), 0.2.0, was such a release. Its notes said:
 
 > **Existing servers: run the server installer again.** Package mirrors need a new compose file, which an update from the web interface does not change. `curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh` refreshes it, pins and starts the mirror tools, and keeps your settings and data; it also installs this release if the server does not run it yet. It opens port 7480 for package mirrors: set `MIRROR_PORT` in `deploy/.env` first if that port is taken. Until then the server works as before, and Add a mirror says the tools are not running.
 
