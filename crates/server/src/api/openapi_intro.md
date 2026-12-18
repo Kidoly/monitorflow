@@ -2,13 +2,13 @@ The public API of MonitorFlow, for scripts and integrations: a ticketing tool re
 
 ## API keys
 
-An administrator makes a key under **Admin › API keys**: a global administrator for anything, a customer's administrator for that customer, a site's administrator for that site. The key is shown once, when it is made: `mfk_` followed by 43 characters. MonitorFlow keeps only a hash of it, so a lost key cannot be shown again; make another one.
+An administrator makes a key under **Settings › API keys** with **New key**: a global administrator for anything, a customer's administrator for that customer, a site's administrator for that site. The key is shown once, when it is made: `mfk_` followed by 43 characters. MonitorFlow keeps only a hash of it, so a lost key cannot be shown again; make another one.
 
 What a key may do is chosen when it is made and never changes. To change it, make another key and turn the first one off.
 
 - **Access**: "Read only" (viewer, the default), "Read and change" (operator), "Approve commands" (approver) or "Administer" (administrator).
 - **Reach**: everything, one customer or one site. Outside its reach, servers, sites and incidents do not exist for the key: they answer 404, and lists leave them out.
-- **Areas**, all by default: `servers` (servers and relays, their metrics and logs), `alerts` (incidents, silences, on-call, follow-up, sensors, thresholds and check settings, offline alerts, notification channels), `updates` (commands, campaigns, packages, package sources, mirrors, rollback, update settings), `remediation` (AI remediation and AI commands), `dashboards`, and `administration` (everything else). A route outside the key's areas answers 403 `api_key_scope`. Any key may list servers, relays, sites and customers within its reach, to turn names into IDs. Each operation below says which area it belongs to.
+- **Areas**, all by default: `servers` (servers, relays and devices, their metrics, logs, inventory and files, virtual machines, network scans, the SNMP library, remote sessions), `alerts` (incidents, silences, maintenance windows, on-call, follow-up, sensors, thresholds and check settings, offline alerts, dependencies, business services, availability and report schedules, notification channels), `updates` (commands, campaigns, packages, package sources, software, mirrors, rollback, agent releases, server update, automatic updates, major upgrades), `remediation` (AI remediation, AI commands, scripts and automation rules), `dashboards` (dashboards and maps), and `administration` (everything else, like sites, users, integrations, HaloPSA and plugins). A route outside the key's areas answers 403 `api_key_scope`. Any key may list servers, relays, sites and customers within its reach, to turn names into IDs. Each operation below says which area it belongs to.
 - **Expiry**: 30 days, 90 days, 1 year (the default) or never.
 
 A key acts as the person who made it, narrowed to its reach and access, checked again on every request. It never does more than its maker could at that moment: a maker who loses a role loses it for the key too, a maker who is disabled finds the key refused, and a maker who is deleted takes the key with them. The keys list shows when each key was last used, to the minute. Anyone who could have made a key can turn it off; it stops at its next request.
@@ -25,23 +25,23 @@ curl -H "Authorization: Bearer mfk_…" https://monitorflow.example.com/api/v1/s
 
 Keys work only under `/api/v1`; the web interface's own paths refuse them. A request with a key needs no CSRF header. A missing, malformed, unknown or expired key, or one whose maker is disabled, answers 401 `unauthenticated`.
 
-Signing in and out, first-run setup, password and acknowledge links, display links and screens, API keys themselves, a person's own on-call contact, and inviting users or issuing their password links are not part of the public API: they answer 404 under `/api/v1`. They are for people in a browser, or they hand out a credential that would outlive the key.
+Signing in and out, a person's own preferences and password, first-run setup, password and acknowledge links, display links and screens, API keys themselves, a person's own on-call contact, and inviting users or issuing their password links are not part of the public API: they answer 404 under `/api/v1`. They are for people in a browser, or they hand out a credential that would outlive the key.
 
 ## Versions and changes
 
 `/api/v1` is a contract. Within v1, MonitorFlow only adds: new fields in answers, new optional parameters, new routes, new values of `code`. Fields are never renamed or removed and their types never change. Your client must ignore fields it does not know. When a change would break v1, MonitorFlow keeps the old shape in v1 and makes a v2 only when that becomes unreasonable.
 
-This document is served by every central server at `/api/v1/openapi.json`, without a key.
+This document is served by every central server at `/api/v1/openapi.json`, without a key. Swagger UI at `/api/v1/swagger/` shows it and sends requests with a key pasted under **Authorize**. In the web interface, **Documentation** on the API keys page shows it too, with a **Try it out** link to Swagger UI.
 
 ## Conventions
 
-- Bodies are JSON objects with `snake_case` field names. Send `Content-Type: application/json`. Bodies are at most 64 KiB; a larger one answers 413. Most routes refuse a body with a field they do not know, with 400 `invalid`.
+- Bodies are JSON objects with `snake_case` field names. Send `Content-Type: application/json`. Bodies are at most 64 KiB, except file uploads (plugins, MIB files, software, releases, imports, files sent to a server), which say their own limit; a larger one answers 413. Most routes refuse a body with a field they do not know, with 400 `invalid`.
 - IDs are UUIDs. Times are RFC 3339 in UTC, like `2026-11-14T09:30:00Z`. Durations are in seconds (`_s`) or milliseconds (`_ms`), as the field name says.
 - An ID that is not a UUID answers 404, like an ID that does not exist.
 
 ## Pagination
 
-Lists that can grow without bound take `limit` and `cursor` and answer `next_cursor`: servers, relays, incidents, a server's commands and packages, campaigns, tokens, remediation incidents and events. Pass `next_cursor` as `cursor` to get the next page, with the same filters; it is `null` on the last page. Cursors are opaque: do not build or change them. A server or incident added between two pages neither repeats nor shifts the others. There are no page numbers or totals.
+Lists that can grow without bound take `limit` and `cursor` and answer `next_cursor`: servers, relays, incidents, a server's commands, packages, inventory changes and third-party apps, campaigns, tokens, remediation incidents and events. Pass `next_cursor` as `cursor` to get the next page, with the same filters; it is `null` on the last page. Cursors are opaque: do not build or change them. A server or incident added between two pages neither repeats nor shifts the others. There are no page numbers or totals.
 
 Lists that stay small (sites, customers, silences, approvals, dashboards) answer in full.
 
@@ -65,6 +65,7 @@ Every error answers with a status and a JSON body:
 | `invalid` | 400 | A parameter or field is wrong; `error` says which and why |
 | `unauthenticated` | 401 | No key, or one that is unknown, expired or turned off, or whose maker is disabled |
 | `invalid_credentials` | 401 | Wrong username or password (signing in, not in v1) |
+| `no_access` | 403 | The directory took the password, but none of the person's groups gives access (signing in, not in v1) |
 | `forbidden` | 403 | The key's access, or its maker's roles, do not allow this on something it can see |
 | `api_key_scope` | 403 | The route is outside the key's areas |
 | `cross_site` | 403 | A browser request without the CSRF header (sessions only) |
@@ -77,8 +78,10 @@ Every error answers with a status and a JSON body:
 | `internal` | 500 | Something failed on the central server; the details are in its log |
 | `metrics_unavailable` | 502 | The metrics database is unreachable, failing or not configured |
 | `logs_unavailable` | 502 | The logs database is unreachable, failing or not configured |
+| `psa_unavailable` | 502 | HaloPSA refused or did not answer; `error` says why, in its words |
 | `metrics_timeout` | 504 | The metrics database did not answer in time |
 | `logs_timeout` | 504 | The logs database did not answer in time |
+| `files_off`, `agent_offline`, `agent_busy`, `files_session_closed`, `exists`, `permission_denied`, `not_text`, `too_large`, `cross_device`, `not_a_file`, `not_a_folder`, `not_empty`, `files_failed` | 403 to 503 | The files of a server could not be read or changed; each files operation lists the codes it answers |
 
 ## Acting on many at once
 
@@ -102,7 +105,7 @@ The checkboxes of the web interface's incident and fleet lists act on many items
 
 ## Idempotency keys
 
-A `POST`, `PUT` or `DELETE` made with a key may carry `Idempotency-Key`: 1 to 255 visible ASCII characters, a UUID usually. The first request with a value runs and its answer is kept for 24 hours. The same request again (same method, path, query and body) gets that answer back with `Idempotent-Replayed: true`, instead of running a second time. A script that lost its connection can then retry without opening two silences or queuing two updates.
+A `POST`, `PUT`, `PATCH` or `DELETE` made with a key may carry `Idempotency-Key`: 1 to 255 visible ASCII characters, a UUID usually. The first request with a value runs and its answer is kept for 24 hours. The same request again (same method, path, query and body) gets that answer back with `Idempotent-Replayed: true`, instead of running a second time. A script that lost its connection can then retry without opening two silences or queuing two updates.
 
 - The same value with another request answers 422 `idempotency_key_reused`.
 - While the first request is still running, a retry answers 409 `idempotency_in_progress`; try again a moment later.
@@ -110,7 +113,7 @@ A `POST`, `PUT` or `DELETE` made with a key may carry `Idempotency-Key`: 1 to 25
 - Answers that hand out a secret once (tokens, install keys, signing secrets) are not stored: a replay says it was done, without the secret.
 - Values belong to a key: two keys never see each other's answers.
 
-Without the header, writes behave as usual. Most are safe to repeat anyway, like acknowledging an incident or setting a value; the operations that are not say so.
+A multipart upload (the files of an agent release) and a file sent to a server ignore the header and run each time. Without the header, writes behave as usual. Most are safe to repeat anyway, like acknowledging an incident or setting a value; the operations that are not say so.
 
 ## Rate limits
 
