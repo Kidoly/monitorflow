@@ -122,7 +122,7 @@ It asks one question, the public name: the name browsers and agents will use to 
 
 ### 3. Create the administrator
 
-Open the one-time link in your browser and choose the administrator's name and password. The link works once, for 24 hours.
+Open the one-time link in your browser, the whole address with the part after `#`, and choose the administrator's name and password. The link works once, for 24 hours.
 
 ### 4. Trust the certificate (IP address or internal name only)
 
@@ -177,7 +177,13 @@ On a distribution Docker's script does not cover, install Docker Engine 23 or la
 
 **The installer says "port … is already in use".** Another program uses that port. `sudo ss -ltnp` shows which one. Stop it, or follow the installer's message to use another port, then run the installer again.
 
-**The one-time link has expired or was lost.** Run the server installer again: it keeps your settings and data and prints a new link.
+**The setup page says "This address has no setup link", or the link has expired or was lost.** The link is the whole address the installer printed, with the part after `#`. To print a new one, run this on the central server, or run the server installer again (it keeps your settings and data):
+
+```sh
+sudo docker compose -f /opt/monitorflow/deploy/docker-compose.yml exec server monitorflow-server setup-link
+```
+
+Without a browser, the same command line creates the administrator, and asks for the password twice: `sudo docker compose -f /opt/monitorflow/deploy/docker-compose.yml exec server monitorflow-server user add --username admin --role admin`. Then sign in at `https://<name>/login/`. Release 0.16.1 lost the link's code in a browser that is not in English; open it in an English browser, or use this command.
 
 **The browser says the connection is not private.** You used an IP address or an internal name. Do step 4: open `http://<name>/trust/` on that computer.
 
