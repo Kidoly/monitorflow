@@ -4,7 +4,7 @@ A relay forwards the streams of the agents of a site to the central server, buff
 
 ## Getting started
 
-You need a machine with systemd, x86_64 or aarch64, that the site's agents reach on port 7443 (and 7480 if it serves mirrors), and that reaches the server on 7443 and 7445. A relay that receives traffic flows from devices of its site also takes UDP 2055, 6343 and 4739 from them, open only while some device sends it flows (`[flows]` in its configuration changes the ports)[^0184].
+You need a machine with systemd, x86_64 or aarch64, that the site's agents reach on port 7443 (and 7480 if it serves mirrors), and that reaches the central server on 7443, on 7445 for its first connection, and on 7480 if it serves mirrors. The site's servers still reach the central server on 7445 once, for their own first connection: relays do not take first connections. A relay that receives traffic flows from devices of its site also takes UDP 2055, 6343 and 4739 from them, open only while some device sends it flows (`[flows]` in its configuration changes the ports)[^0184]. Every flow, with the setting that changes its port, is in [Network flows](network-flows.md#relays).
 
 1. Under Administration › Relays, choose **Add relay**, pick the site and paste the command on the relay's machine. The relay appears on the same page, with the addresses it found.
 2. Tick the names agents reach it at, then **Confirm names**. Within seconds it accepts agents[^0066].

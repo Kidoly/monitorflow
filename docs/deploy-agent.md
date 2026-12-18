@@ -14,6 +14,8 @@
 
 The server appears in the fleet within seconds, under its own name. To remove it, use Remove on its page, which shows the uninstall command.
 
+The agent only connects out, and never listens on a port: to 7443 of the central server or its relay, to 7445 of the central server for its first connection, and to 7480 for packages of the Linux mirrors and agent updates from the server's copy. Every flow, with the setting that changes its port, is in [Network flows](network-flows.md#agents).
+
 The rest of this page is reference. Background is in architecture §4 (least privilege) and §7 (packages)[^0031][^0032][^0035][^0036]. For Windows, see [Windows](#windows) at the end.
 
 ## Quick install
