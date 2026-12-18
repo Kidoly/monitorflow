@@ -127,8 +127,9 @@ try {
   await signInAsRoot();
   check((await me()).body?.username === "root", "the local administrator signs in with a password");
   await page.goto(`${WEB}/settings/sign-in/`);
-  await page.getByRole("button", { name: "Add OpenID Connect provider" }).click();
-  const form = page.getByRole("form", { name: "New OpenID Connect provider" });
+  await page.getByRole("button", { name: "Add a sign-in provider" }).click();
+  await page.getByRole("menuitem", { name: "OpenID Connect", exact: true }).click();
+  const form = page.getByRole("form", { name: "OpenID Connect provider" });
   await form.getByLabel(/^Name/).fill("Keycloak");
   await form.getByLabel(/^Issuer address/).fill("https://localhost:28543/realms/mf");
   await form.getByLabel(/^Client ID/).fill("monitorflow");
@@ -137,10 +138,14 @@ try {
     await form.getByText(`${WEB}/api/auth/oidc/callback`).isVisible(),
     "the form shows the redirect URI to enter in the provider",
   );
-  await form.getByText("Advanced").click();
+  await form.locator("summary", { hasText: "Advanced" }).click();
   await form.getByLabel(/^Certificate authority/).fill(CA);
-  const turnOn = form.getByRole("button", { name: "Save and turn on" });
-  check(await turnOn.isDisabled(), "Save and turn on waits for a passing test");
+  // A new provider is turned on only through a passing test: there is no plain "turn on".
+  const turnOn = form.getByRole("button", { name: "Test then turn on" });
+  check(
+    (await turnOn.isVisible()) && (await form.getByRole("button", { name: "Save without turning on" }).isVisible()),
+    "a new provider is either tested then turned on, or saved off",
+  );
   await form.getByRole("button", { name: "Test connection" }).click();
   await form.getByText("Connection works").waitFor();
   check(await form.getByText(/answered with \d+ signing key/).isVisible(), "Test connection reads Keycloak's discovery and keys");
@@ -175,7 +180,7 @@ try {
   check(removal.status === 409, "the last local administrator cannot be removed, even by a provider's administrator");
   await page.goto(`${WEB}/settings/users/`);
   await shows(
-    page.getByText("Roles follow this account's groups in Keycloak, under Settings › Sign-in."),
+    page.getByText("Roles managed by the groups of Keycloak"),
     "the Users page says alice's roles follow her Keycloak groups",
   );
   await page.goto(`${WEB}/settings/preferences/`);
