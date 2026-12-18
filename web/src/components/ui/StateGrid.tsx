@@ -31,9 +31,9 @@ export function StateGrid({
         {squares.map((s) => (
           <li key={s.key} className={styles.item}>
             {s.href ? (
-              <Link href={s.href} className={styles.square} title={s.name} aria-label={s.name} style={{ background: s.color, opacity: s.opacity }} />
+              <Link href={s.href} className={styles.square} title={s.name} aria-label={s.name} style={{ backgroundColor: s.color, opacity: s.opacity }} />
             ) : (
-              <span className={styles.square} title={s.name} aria-label={s.name} role="img" style={{ background: s.color, opacity: s.opacity }} />
+              <span className={styles.square} title={s.name} aria-label={s.name} role="img" style={{ backgroundColor: s.color, opacity: s.opacity }} />
             )}
           </li>
         ))}
@@ -42,7 +42,7 @@ export function StateGrid({
         <ul className={styles.legend}>
           {legend.map((l) => (
             <li key={l.key}>
-              <i className={styles.swatch} style={{ background: l.color }} aria-hidden="true" />
+              <i className={styles.swatch} style={{ backgroundColor: l.color }} aria-hidden="true" />
               {l.label}
             </li>
           ))}

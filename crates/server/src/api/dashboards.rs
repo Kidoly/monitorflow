@@ -197,7 +197,7 @@ pub struct TableColumn {
     pub instance: Option<String>,
 }
 
-/// Values at which a panel turns amber and red, in the metric's unit (a
+/// Values at which a panel turns orange and red, in the metric's unit (a
 /// ratio from 0 to 1 for `_ratio` metrics). Above them, or below for
 /// metrics where low is bad (available, free, up).
 ///

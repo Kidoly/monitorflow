@@ -5,7 +5,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@/i18n";
 import type { DashboardData, MapLive, Panel, PanelData } from "@/lib/api";
 import { endWords } from "@/lib/dependencies";
-import { heatColor, levelColor, panelAdditive, panelColor, panelFormat, panelScale, thresholdBands, worstFirst } from "@/lib/dashboards";
+import { barGradient, heatColor, levelColor, panelAdditive, panelColor, panelFormat, panelScale, thresholdBands, worstFirst } from "@/lib/dashboards";
 import { formatSensorValue } from "@/lib/sensors";
 import { incidentTitle } from "@/lib/incidents";
 import { BarList } from "@/components/ui/BarList";
@@ -306,7 +306,8 @@ export function ScreenPanel({
           </p>
         </Frame>
       );
-    case "top":
+    case "top": {
+      const scale = panelScale(panel, data.rows.map((r) => r.value));
       return (
         <Frame panel={panel}>
           {data.rows.length === 0 ? (
@@ -314,12 +315,13 @@ export function ScreenPanel({
           ) : panel.kind === "bars" ? (
             <BarList
               label={panel.title}
-              {...panelScale(panel, data.rows.map((r) => r.value))}
+              {...scale}
               format={format}
               bars={data.rows.map((row) => ({
                 key: `${row.server_id}/${row.instance ?? ""}`,
                 value: row.value,
                 color: levelColor(panel, row.value),
+                gradient: barGradient(panel, row.value, scale.min, scale.max),
                 label: row.instance && !panel.instance ? `${row.hostname} ${row.instance}` : row.hostname,
               }))}
             />
@@ -339,6 +341,7 @@ export function ScreenPanel({
           )}
         </Frame>
       );
+    }
     case "table": {
       const columns = panel.columns ?? [];
       return (

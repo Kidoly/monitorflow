@@ -74634,7 +74634,7 @@
       },
       "PanelThresholds": {
         "type": "object",
-        "description": "Values at which a panel turns amber and red, in the metric's unit (a\nratio from 0 to 1 for `_ratio` metrics). Above them, or below for\nmetrics where low is bad (available, free, up).\n\nChecked when a dashboard is saved (ADR-0221): when the panel's values\nare a ratio (its `unit` is `ratio`, or it has none and the metric's\nname ends in `_ratio`), each threshold is within 0 to 1, except on a\nfigure or gauge counting servers; with both set, `warning` is below\n`critical`, or above it where low is bad. Dashboards saved before\nstill read, but are refused on their next save until fixed.",
+        "description": "Values at which a panel turns orange and red, in the metric's unit (a\nratio from 0 to 1 for `_ratio` metrics). Above them, or below for\nmetrics where low is bad (available, free, up).\n\nChecked when a dashboard is saved (ADR-0221): when the panel's values\nare a ratio (its `unit` is `ratio`, or it has none and the metric's\nname ends in `_ratio`), each threshold is within 0 to 1, except on a\nfigure or gauge counting servers; with both set, `warning` is below\n`critical`, or above it where low is bad. Dashboards saved before\nstill read, but are refused on their next save until fixed.",
         "properties": {
           "critical": {
             "type": [

@@ -29,14 +29,33 @@
 }
 
 .track {
-  height: 0.5em;
-  margin-top: 0.2em;
-  border-radius: 0.25em;
+  height: 0.75em;
+  margin-top: 0.25em;
+  border-radius: 0.2em;
   background: var(--chart-grid);
   overflow: hidden;
 }
 
 .fill {
   height: 100%;
-  border-radius: 0.25em;
+  border-radius: 0.2em;
+}
+
+/* One colour: fades in from the card, the value's end the brightest. */
+.fade {
+  background-image: linear-gradient(90deg, var(--bar-fade), transparent);
+}
+
+/*
+ * Colours along the whole scale (Grafana's gradient bars), mixed in Oklab
+ * where the browser can: green into orange without a muddy middle.
+ */
+.graded {
+  background-image: linear-gradient(90deg, var(--stops));
+}
+
+@supports (background-image: linear-gradient(90deg in oklab, red, blue)) {
+  .graded {
+    background-image: linear-gradient(90deg in oklab, var(--stops));
+  }
 }

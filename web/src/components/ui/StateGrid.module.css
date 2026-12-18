@@ -20,6 +20,7 @@
   width: 1.45em;
   height: 1.45em;
   border-radius: 0.25em;
+  background-image: var(--tile-shade);
 }
 
 a.square:hover,
@@ -43,6 +44,7 @@ a.square:focus-visible {
 
 .swatch {
   display: inline-block;
+  background-image: var(--tile-shade);
   width: 0.7em;
   height: 0.7em;
   margin-right: 0.35em;

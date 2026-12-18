@@ -46,7 +46,7 @@ export function stateColor(state: ServerState): string {
     case "acknowledged":
       return "var(--series-1)";
     case "ok":
-      return "var(--series-3)";
+      return "var(--threshold-ok)";
     case "offline":
       return "var(--muted)";
     default:
@@ -149,16 +149,48 @@ export function panelColor(panel: Panel, index = 0): string {
   return `var(--series-${(((panel.color ?? 1) - 1 + index) % 8) + 1})`;
 }
 
-/** A value's colour: its threshold's when it is beyond one, else the panel's. */
+/**
+ * A value's colour: its threshold's when it is beyond one, green when the
+ * panel has thresholds and the value is within them (as Grafana colours
+ * from thresholds), else the panel's.
+ */
 export function levelColor(panel: Panel, value: number | null, index = 0): string {
   switch (levelOf(panel, value)) {
     case "critical":
       return "var(--threshold-crit)";
     case "warning":
       return "var(--threshold-warn)";
+    case "ok":
+      return "var(--threshold-ok)";
     default:
       return panelColor(panel, index);
   }
+}
+
+/**
+ * A bar's colours along the whole scale, as Grafana's gradient bars: the
+ * stops of a gradient from green, blending into amber at the warning and
+ * red at the critical value, up to the last threshold the value reached.
+ * Only where high is bad, and once the value reached a threshold; null
+ * otherwise, and the bar fades into its `levelColor`.
+ */
+export function barGradient(panel: Panel, value: number | null, min: number, max: number): string | null {
+  if (!panel.thresholds || value === null || lowIsBad(panel.metric ?? "")) return null;
+  const { warning, critical } = panelThresholds(panel);
+  // A warning at or past the critical value never shows, as in `levelOf`.
+  const amber = critical !== undefined && warning !== undefined && warning >= critical ? undefined : warning;
+  const at = (v: number) => `${(Math.min(Math.max((v - min) / (max - min || 1), 0), 1) * 100).toFixed(1)}%`;
+  const stops = ["var(--threshold-ok) 0%"];
+  let [last, color] = [min, "var(--threshold-ok)"];
+  for (const [limit, next] of [
+    [amber, "var(--threshold-warn)"],
+    [critical, "var(--threshold-crit)"],
+  ] as const) {
+    if (limit === undefined || limit <= last || value < limit) continue;
+    stops.push(`${color} ${at((last + limit) / 2)}`, `${next} ${at(limit)}`);
+    [last, color] = [limit, next];
+  }
+  return stops.length > 1 ? stops.join(", ") : null;
 }
 
 /**

@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { buckets, stackSeries, type StackedSeries } from "./chartScale";
 
 /** How a chart over time draws its series (ADR-0178). */
@@ -92,8 +94,22 @@ export function ChartMarks({
   const floor = (v: number) => y(Math.max(v, low));
   // Stacked series sit on those before them; overlapping ones on the axis.
   const stacked = series.some((s) => s.base.some((b) => b !== 0));
+  // An area that stands alone fades from its line down to the axis.
+  const fade = variant === "area" && !stacked;
+  const brightest = series.length > 1 ? 0.25 : 0.4;
+  const gradient = `area${useId().replace(/[^\w-]/g, "")}`;
   return (
     <>
+      {fade && (
+        <defs>
+          {series.map((s, i) => (
+            <linearGradient key={s.label} id={`${gradient}-${i}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor={color(i)} stopOpacity={brightest} />
+              <stop offset="1" stopColor={color(i)} stopOpacity={0.02} />
+            </linearGradient>
+          ))}
+        </defs>
+      )}
       {series.map((s, i) => (
         <g key={s.label} className={className?.(i)} data-testid="chart-series">
           {variant === "columns"
@@ -121,8 +137,8 @@ export function ChartMarks({
                     {variant === "area" && (
                       <polygon
                         points={[...top, ...[...run].reverse().map((k) => `${x(s.points[k]![0])},${floor(s.base[k]!)}`)].join(" ")}
-                        fill={color(i)}
-                        fillOpacity={stacked ? 0.55 : series.length > 1 ? 0.12 : 0.22}
+                        fill={fade ? `url(#${gradient}-${i})` : color(i)}
+                        fillOpacity={fade ? 1 : 0.55}
                         stroke="none"
                       />
                     )}

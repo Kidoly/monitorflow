@@ -7,6 +7,7 @@ import { t } from "@/i18n";
 import type { ChartLine, DashboardData, Panel, PanelAlert, PanelData, ServerState } from "@/lib/api";
 import { endWords } from "@/lib/dependencies";
 import {
+  barGradient,
   heatColor,
   levelColor,
   lowIsBad,
@@ -377,6 +378,7 @@ export function DashboardPanel({
     }
     case "top": {
       const hint = panel.kind === "bars" ? thresholdHint(panel) : null;
+      const scale = panelScale(panel, data.rows.map((r) => r.value));
       return (
         <Frame panel={panel} note={missing} aside={hint && data.rows.length > 0 && <span className={styles.hint}>{hint}</span>}>
           {data.rows.length === 0 ? (
@@ -384,12 +386,13 @@ export function DashboardPanel({
           ) : panel.kind === "bars" ? (
             <BarList
               label={panel.title}
-              {...panelScale(panel, data.rows.map((r) => r.value))}
+              {...scale}
               format={format}
               bars={data.rows.map((row) => ({
                 key: `${row.server_id}/${row.instance ?? ""}`,
                 value: row.value,
                 color: levelColor(panel, row.value),
+                gradient: barGradient(panel, row.value, scale.min, scale.max),
                 label: (
                   <>
                     <Link href={scopedHref(sensorHref(row.server_id, metric, row.instance ?? ""), scope)}>{row.hostname}</Link>
