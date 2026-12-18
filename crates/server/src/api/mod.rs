@@ -214,7 +214,7 @@
 //! | GET | `/api/metrics/query` | read | [`metrics::QueryResult`], see below |
 //! | GET | `/api/metrics/query_range` | read | [`metrics::QueryResult`], see below |
 //! | GET | `/api/dashboards` | any role | [`dashboards::DashboardList`]: the user's own, its sites' and its customers' as a whole (ADR-0095) |
-//! | POST | `/api/dashboards` | the owner, or modify the site or customer | body [`dashboards::DashboardRequest`]; 201 [`dashboards::DashboardView`]; panels may name only what the editor reads, within the sharing; audited |
+//! | POST | `/api/dashboards` | the owner, or modify the site or customer | body [`dashboards::DashboardRequest`]; 201 [`dashboards::DashboardView`]; panels may name only what the editor reads, within the sharing; thresholds within 0 to 1 for ratios and in the order values get worse, on save only (ADR-0221); audited |
 //! | GET | `/api/dashboards/{id}` | see it | [`dashboards::DashboardView`] with its `spec` and `revision` |
 //! | PUT | `/api/dashboards/{id}` | edit it, and the new sharing | body [`dashboards::DashboardRequest`] with `revision`; 409 when someone saved since; audited |
 //! | DELETE | `/api/dashboards/{id}` | edit it | 204; audited |
