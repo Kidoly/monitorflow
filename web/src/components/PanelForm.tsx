@@ -45,9 +45,12 @@ import admin from "./AdminPages.module.css";
 import { DashboardPanel } from "./DashboardPanel";
 import styles from "./Dashboards.module.css";
 import { KindChoice } from "./KindChoice";
+import { MetricPicker } from "./panelForm/MetricPicker";
+import picker from "./panelForm/MetricPicker.module.css";
 import { ServerPicker, ServersPreviewNote } from "./panelForm/ServerPicker";
 import { serverChoices, serversMessage, serversProblem } from "./panelForm/servers";
 import { ScaleFields, ThresholdFields } from "./panelForm/ThresholdFields";
+import { WatchesField } from "./panelForm/WatchesField";
 
 /** How long the preview waits for the choices to settle. */
 const PREVIEW_DELAY_MS = 400;
@@ -220,8 +223,6 @@ export function PanelForm({
 
   const byTitle = (a: string, b: string) => metricTitle(a).localeCompare(metricTitle(b));
   const known = [...new Set([...(metrics ?? []), ...(panel.metric ? [panel.metric] : [])])];
-  const common = COMMON_METRICS.filter((m) => known.includes(m));
-  const others = known.filter((m) => !common.includes(m)).sort(byTitle);
   const metricName = (m: string) => (metricTitle(m) === shortMetric(m) ? m : metricTitle(m));
   const metricShown = panel.metric !== undefined && panel.kind !== "table";
   const hasValues = metricShown;
@@ -242,35 +243,21 @@ export function PanelForm({
       <div className={styles.editor}>
         <div className={styles.editorChoices}>
           <div className={admin.formGrid}>
-            <label className={admin.field}>
-              {t("dashboards.form.show")}
-              <select className={fieldClass} value={showValue} onChange={(e) => show(e.target.value)}>
-                <optgroup label={t("dashboards.form.health")}>
-                  <option value="states">{t("dashboards.form.showStates")}</option>
-                  <option value="alerts">{t("dashboards.form.showAlerts")}</option>
-                  <option value="text">{t("dashboards.form.showText")}</option>
-                  <option value="map">{t("dashboards.form.showMap")}</option>
-                </optgroup>
-                {common.length > 0 && (
-                  <optgroup label={t("dashboards.form.common")}>
-                    {common.map((m) => (
-                      <option key={m} value={`metric:${m}`}>
-                        {metricName(m)}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                <optgroup label={t("dashboards.form.allMetrics")}>
-                  {others.map((m) => (
-                    <option key={m} value={`metric:${m}`}>
-                      {metricTitle(m) === shortMetric(m) ? m : `${metricTitle(m)} (${shortMetric(m)})`}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
+            <div className={`${admin.field} ${picker.wide}`}>
+              <label id={`${id}-show`} htmlFor={`${id}-show-input`}>
+                {t("dashboards.form.show")}
+              </label>
+              <MetricPicker
+                id={`${id}-show-input`}
+                labelledBy={`${id}-show`}
+                metrics={metrics}
+                current={panel.metric ?? panel.columns?.[0]?.metric}
+                value={showValue}
+                onChange={show}
+              />
               {catalogError && <span className={admin.fieldNote}>{t("dashboards.form.metricsFailed", { error: catalogError })}</span>}
               {metrics && metrics.length === 0 && <span className={admin.fieldNote}>{t("dashboards.form.noMetrics")}</span>}
-            </label>
+            </div>
             {source === "map" && (
               <label className={admin.field}>
                 {t("dashboards.form.map")}
@@ -357,26 +344,17 @@ export function PanelForm({
               ))}
             </select>
           </label>
-          {metricShown && (
-            <label className={admin.field}>
-              {t("dashboards.form.watches")}
-              <select
-                className={fieldClass}
-                value={panel.instance ?? ""}
-                onChange={(e) => {
-                  setInstanceChosen(true);
-                  const rest = without(panel, "instance");
-                  change(e.target.value ? { ...rest, instance: e.target.value } : rest);
-                }}
-              >
-                <option value="">{t("dashboards.form.all")}</option>
-                {[...new Set([...(instances ?? []), ...(panel.instance ? [panel.instance] : [])])].map((i) => (
-                  <option key={i} value={i}>
-                    {i}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {metricShown && panel.metric && (
+            <WatchesField
+              metric={panel.metric}
+              instances={instances}
+              value={panel.instance}
+              onChange={(instance) => {
+                setInstanceChosen(true);
+                const rest = without(panel, "instance");
+                change(instance ? { ...rest, instance } : rest);
+              }}
+            />
           )}
           {(baseKind(panel.kind) === "chart" || baseKind(panel.kind) === "figure") && panel.kind !== "heatmap" && (
             <label className={admin.field}>

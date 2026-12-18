@@ -38,6 +38,7 @@ The shared pieces of the design (`docs/design/`, ADR-0202). Each file has a doc 
 | `FactsBox` | The two-column facts list of detail pages. |
 | `Breadcrumb`, `Tabs`, `TabPanel` | Detail page navigation; tabs are words with a 2 px underline on the chosen one. |
 | `Switch` | Every yes/no setting: `<Switch checked onChange label note />`. Real checkboxes (styled globally, 18 px, the accent when checked) stay for picking items in a list. |
+| `Combobox` | `<Combobox id labelledBy groups={[{ key, label, options: [{ value, label, detail, hint, keywords, chosenLabel }], shortcuts }]} value onChange placeholder note />`: a field that opens a grouped list and narrows it as one types (label, detail, group and `keywords`, accents ignored), for a choice among dozens; a few choices stay a `<select>`. `detail` sits at the right (a unit), `hint` shows on the active option only (a technical name); `shortcuts` groups repeat options found elsewhere and hide while searching. ARIA 1.2 combobox: the focus stays in the field, arrows, Home, End, Enter, Escape. |
 | `SegmentedControl` | One choice among two to five short options (theme, source, scope), on a sunken track, the chosen one filled. |
 | `InlineConfirm` | In-place confirmation with a reason and a danger button naming the target. |
 | `SecretField` | A secret shown once, with Copy. |
