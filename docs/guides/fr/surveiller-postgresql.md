@@ -91,7 +91,7 @@ Le mot de passe est gardé scellé sur le serveur central, chiffré comme ses au
 
 - « Base de données » : la base à laquelle se connecter, `postgres` par défaut.
 - « Chiffrement » : « Quand le serveur le propose » (par défaut : chiffré si PostgreSQL le propose, certificat non vérifié), « Obligatoire, certificat vérifié » ou « Aucun ».
-- « Lente après (secondes) » : une requête qui dure plus longtemps compte comme lente, 30 par défaut.
+- « Requête lente après (secondes) » : une requête qui dure plus longtemps compte comme lente, 30 par défaut.
 
 Le contrôle tourne toutes les 60 secondes par défaut. Pour surveiller d'un coup tous les serveurs de bases d'un site, choisissez « Chaque serveur de » suivi du site sous « Ajouter à », ou ajoutez-le depuis « Paramètres › Sites », « Alertes et contrôles », si tous les serveurs du site font tourner PostgreSQL avec le même compte.
 

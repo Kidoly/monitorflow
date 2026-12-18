@@ -24,7 +24,7 @@ Une entrée du catalogue par élément, à ajouter sur chaque contrôleur :
 | Serveur DNS actif | Le service `DNS` tourne | Critique après 1 minute |
 | LDAP répond | Le port 389 accepte les connexions | Critique après 1 minute |
 | Temps Windows actif | Le service `W32Time` tourne | Critique après 1 minute |
-| Erreurs du journal d’événements System | Événements critiques et d'erreur du journal Système | Avertissement à chaque nouvelle erreur |
+| Erreurs du journal d’événements Système | Événements critiques et d'erreur du journal Système | Avertissement à chaque nouvelle erreur |
 
 Les contrôles de service s'appellent `service_ntds`, `service_dns` et `service_w32time` ; leurs alertes surveillent `service_ntds_active` et ainsi de suite, avec le nom du service comme instance. Un service absent ou en pause compte comme arrêté. `port_389` se connecte au port 389 du serveur (alerte sur `port_389_up`). `eventlog_system` compte les nouveaux événements critiques et d'erreur (alerte sur `eventlog_system_matches`).
 
@@ -35,7 +35,7 @@ Le contrôle du service de temps indique qu'il tourne, pas l'écart de l'horloge
 1. Ouvrez « Parc », cliquez sur le contrôleur, restez sur l'onglet « Capteurs » et cliquez sur « Ajouter un contrôle ».
 2. Dans « Trouver un contrôle », tapez `active directory` et choisissez « Active Directory actif » : le champ « Service » contient `NTDS`.
 3. Laissez « Lever une alerte critique en cas d’échec » activé, choisissez « Ce serveur seulement » sous « Ajouter à », puis « Ajouter le contrôle ».
-4. Faites de même pour « Serveur DNS actif », « LDAP répond », « Temps Windows actif » et « Erreurs du journal d’événements System ».
+4. Faites de même pour « Serveur DNS actif », « LDAP répond », « Temps Windows actif » et « Erreurs du journal d’événements Système ».
 
 Si vos contrôleurs ont leur propre site dans MonitorFlow, ajoutez les contrôles une fois pour tous : « Paramètres › Sites », puis « Alertes et contrôles » pour ce site, et « Ajouter un contrôle ». Un contrôleur ajouté plus tard au site les reçoit aussi.
 
