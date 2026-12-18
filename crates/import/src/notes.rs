@@ -212,7 +212,7 @@ pub const NOTES: &[(&str, &str)] = &[
     ),
     (
         "log_dirs",
-        "The agent reads only logs under the directories its configuration allows.",
+        "The agent reads only logs under the folders its configuration allows.",
     ),
     (
         "server_elsewhere",
@@ -400,7 +400,7 @@ pub const NOTES: &[(&str, &str)] = &[
     ),
     (
         "script",
-        "Commands run by the source are not moved: put the script in the agent's scripts directory and add a custom script check.",
+        "Commands run by the source are not moved: put the script in the agent's scripts folder and add a custom script check.",
     ),
     (
         "no_target",
@@ -667,7 +667,7 @@ pub const NOTES: &[(&str, &str)] = &[
     ),
     (
         "prtg_paused_by_rule",
-        "Paused by a schedule or a dependency in PRTG, which MonitorFlow does not have.",
+        "Paused by a schedule in PRTG, which MonitorFlow does not have.",
     ),
     (
         "prtg_paused_sensor",
