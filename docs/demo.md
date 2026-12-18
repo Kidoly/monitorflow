@@ -38,3 +38,14 @@ The website repository, `Kidoly/monitorflow-website`, checks out `web/` of this 
 ## Screenshots in the README
 
 The screenshots and the short animation in the README (`docs/images/screens/`) are taken from this demo, in English, in the light and the dark theme, at 1280 by 800 pixels with the banner hidden. Retake them from the demo when a screen they show changes, so they never show real servers or addresses.
+
+`web/scripts/readme-screens.ts` takes them all. It drives Chromium with `playwright-core`, which is not a dependency of the web interface: install it in a folder of its own, for example with `npm install --prefix ~/pw playwright-core`, and give that folder to the script. It also needs `ffmpeg` and `img2webp` (from the `webp` tools).
+
+```
+cd web
+npm run build:demo
+python3 -m http.server -d out 4173 --bind 127.0.0.1 &
+node scripts/readme-screens.ts <folder with node_modules/playwright-core> http://127.0.0.1:4173
+```
+
+It writes `fleet`, `incident`, `ai-diagnosis`, `dashboard`, `campaign` and `uptime`, each as `<name>.png` and `<name>-dark.png` (256 colours), and the tour as `tour.webp` and `tour-dark.webp` (960 by 600 pixels, a cursor moving from the fleet to a dashboard). `--only=fleet,tour` takes only some of them, `--browser=<path>` names the Chromium to drive (default `/usr/bin/chromium`) and `--out=<folder>` writes elsewhere. Look at every image before committing it: the pages and the clicks are found by their English words, so a renamed button stops the script, and a moved one changes the picture.

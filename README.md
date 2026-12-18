@@ -26,7 +26,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/tour-dark.webp">
-  <img alt="A short tour of the web interface: the fleet, a server, an incident, the AI's proposal waiting for approval, and a dashboard." src="docs/images/screens/tour.webp" width="100%">
+  <img alt="A short tour of the web interface: the fleet searched for db-0, the server db-02, the Incidents page, its disk incident, the AI's command waiting for approval with its details, and the Operations overview dashboard." src="docs/images/screens/tour.webp" width="100%">
 </picture>
 
 > [!NOTE]
@@ -36,11 +36,11 @@
 
 ### Your whole fleet on one page
 
-Every server and whether it is online, grouped by site, offline first. What is wrong with each one is under Incidents.
+Every server and whether it is online, the ones that need a look first, with their site and agent version. What is wrong with each one is under Incidents.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/fleet-dark.png">
-  <img alt="The fleet page: servers grouped by site, each one online or offline, with when they were last seen." src="docs/images/screens/fleet.png" width="100%">
+  <img alt="The fleet page: quick filters (Offline, Agent out of date, Linux, Windows) above the servers; app-04, offline with an agent out of date, under Needs a look, then the online servers, each with its system, agent version, site and last contact." src="docs/images/screens/fleet.png" width="100%">
 </picture>
 
 ### Incidents that tell the whole story
@@ -49,16 +49,16 @@ When a limit is crossed, an incident opens with the graph around it, its thresho
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/incident-dark.png">
-  <img alt="An incident page: disk used at 96% on db-02, with the graph around the incident, the threshold and the timeline." src="docs/images/screens/incident.png" width="100%">
+  <img alt="An incident page: disk used at 96% on /var/lib/postgresql of db-02, critical, with the Acknowledge button, the AI's command awaiting approval, and the graph around the incident with its warning and critical thresholds." src="docs/images/screens/incident.png" width="100%">
 </picture>
 
 ### An AI that proposes, a person who decides
 
-The AI diagnoses the alert and proposes a command. Rules, not the AI, decide how risky it is, and nothing runs before someone approves it. Every step goes to an audit log.
+The AI diagnoses the alert and proposes commands. Rules, not the AI, decide how risky each one is. Read-only commands, and clearing the package cache or vacuuming the journal, run at once; anything else waits for a person to approve it, unless a site lets low-impact commands run on their own. Every step goes to an audit log.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/ai-diagnosis-dark.png">
-  <img alt="The approvals page: the AI's diagnosis of a full disk, its reasoning, the proposed command, the rule that classified it and the rollback snapshot." src="docs/images/screens/ai-diagnosis.png" width="100%">
+  <img alt="The Approvals page, details open: the AI's command to delete old PostgreSQL logs on db-02, its diagnosis and reasoning, the rule that rated it low impact, the rollback snapshot, the Approve, Edit and Reject buttons, and a script waiting for approval below." src="docs/images/screens/ai-diagnosis.png" width="100%">
 </picture>
 
 ### Dashboards for the team and the wall screen
@@ -67,16 +67,16 @@ Build your own, and show them on a TV with a display link that needs no sign-in.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/dashboard-dark.png">
-  <img alt="A dashboard with open alerts, average CPU, CPU of the web servers, fullest disks and least memory available." src="docs/images/screens/dashboard.png" width="100%">
+  <img alt="The Operations overview dashboard: its five open alerts, the average CPU, the CPU of the web servers and the fullest disks." src="docs/images/screens/dashboard.png" width="100%">
 </picture>
 
 ### Updates in waves, during your hours
 
-MonitorFlow keeps copies of the Debian, Ubuntu and RHEL package repositories, and updates servers batch by batch. A campaign stops by itself if too many fail.
+MonitorFlow keeps copies of the Debian, Ubuntu, Rocky Linux and AlmaLinux package repositories, and updates servers batch by batch. A campaign stops by itself if too many fail.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/campaign-dark.png">
-  <img alt="An update campaign in its second batch: 7 servers updated, 4 in progress, 10 pending." src="docs/images/screens/campaign.png" width="100%">
+  <img alt="The Security updates campaign, running on the Datacenter site every day from 00:00 to 23:59: 7 of 21 servers updated, 3 in progress, 1 set aside and 11 waiting, with when each batch started and the 7 servers that succeeded." src="docs/images/screens/campaign.png" width="100%">
 </picture>
 
 ### Uptime you can show
@@ -85,7 +85,7 @@ MonitorFlow keeps copies of the Debian, Ubuntu and RHEL package repositories, an
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/uptime-dark.png">
-  <img alt="The uptime report: one bar per day over 90 days for each server, with its uptime over 24 hours, 7, 30 and 90 days." src="docs/images/screens/uptime.png" width="100%">
+  <img alt="The uptime on the Reports page: one bar per day over the last 90 days for each server, its uptime over 24 hours, 7, 30 and 90 days, and this month's uptime, outages and down time." src="docs/images/screens/uptime.png" width="100%">
 </picture>
 
 ## How it works
