@@ -442,19 +442,10 @@ a.tile:hover {
   gap: 8px 16px;
 }
 
-.choices label,
-.serverList label {
+.choices label {
   display: flex;
   gap: 6px;
   align-items: center;
-}
-
-/* No scroll box of its own: the form shows at most a hundred servers and says how many more match. */
-.serverList {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 0;
 }
 
 .confirm {
