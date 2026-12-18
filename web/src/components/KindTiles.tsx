@@ -1,6 +1,7 @@
 import { type ReactNode, useId } from "react";
 
 import type { PanelKind } from "@/lib/api";
+import { t } from "@/i18n";
 import { kindLabel } from "@/lib/dashboards";
 
 import styles from "./KindTiles.module.css";
@@ -140,29 +141,50 @@ function KindPicture({ kind }: { kind: PanelKind }) {
 
 /**
  * Ways to draw a panel as tiles with a picture, one of them chosen: a
- * group of radio buttons, so the keyboard moves between them.
+ * group of radio buttons, so the keyboard moves between them. Each radio
+ * is named by its visible words and carries its kind as its value. Kinds
+ * in `unsuited` are marked as not suited to the panel's data (ADR-0218).
  */
 export function KindTiles({
   kinds,
   value,
   onChange,
   label,
+  unsuited = [],
 }: {
   kinds: readonly PanelKind[];
   value: PanelKind;
   onChange: (kind: PanelKind) => void;
   label: string;
+  unsuited?: readonly PanelKind[];
 }) {
   const name = useId();
   return (
     <div className={styles.tiles} role="radiogroup" aria-label={label}>
-      {kinds.map((kind) => (
-        <label key={kind} className={styles.tile} data-checked={kind === value || undefined}>
-          <input className={styles.radio} type="radio" name={name} checked={kind === value} onChange={() => onChange(kind)} />
-          <KindPicture kind={kind} />
-          <span>{kindLabel(kind)}</span>
-        </label>
-      ))}
+      {kinds.map((kind) => {
+        const off = unsuited.includes(kind);
+        return (
+          <label key={kind} className={styles.tile} data-checked={kind === value || undefined} data-unsuited={off || undefined}>
+            <input
+              className={styles.radio}
+              type="radio"
+              name={name}
+              value={kind}
+              checked={kind === value}
+              aria-labelledby={`${name}-${kind}`}
+              aria-describedby={off ? `${name}-${kind}-unsuited` : undefined}
+              onChange={() => onChange(kind)}
+            />
+            <KindPicture kind={kind} />
+            <span id={`${name}-${kind}`}>{kindLabel(kind)}</span>
+            {off && (
+              <span id={`${name}-${kind}-unsuited`} className={styles.unsuited}>
+                {t("dashboards.form.unsuited")}
+              </span>
+            )}
+          </label>
+        );
+      })}
     </div>
   );
 }
