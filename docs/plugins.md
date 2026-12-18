@@ -1,6 +1,6 @@
 # Write a plugin
 
-A plugin adds a check or a notification channel to MonitorFlow without changing MonitorFlow. It is one WebAssembly module and a manifest, signed with your key. An administrator installs the file from Administration › Plugins, sees what it asks for, and turns it on where it should be used.[^adr]
+A plugin adds a check or a notification channel to MonitorFlow without changing MonitorFlow. It is one WebAssembly module and a manifest, signed with your key. A global administrator installs the file from Settings › Plugins, sees what it asks for, and turns it on where it should be used.[^adr]
 
 A plugin runs in a sandbox. It cannot read files, start programs or open connections. It gets its settings as input, returns a result, and can make HTTP requests only to the hosts its manifest lists. MonitorFlow makes those requests for it.
 
@@ -72,7 +72,7 @@ Build:
 cargo build --release --target wasm32-unknown-unknown
 ```
 
-Two complete examples are in [`plugins/examples`](../plugins/examples): `http-json`, a check, and `ntfy`, a channel.
+Two complete examples are in [`plugins/examples`](../plugins/examples): `http-json`, a check, and `ntfy`, a channel. Build both with the same command from the `plugins` directory.
 
 ## The manifest
 
@@ -101,7 +101,7 @@ Two complete examples are in [`plugins/examples`](../plugins/examples): `http-js
 | `title`, `description` | What administrators read: up to 60 and 500 characters |
 | `abi` | `1` |
 | `capabilities.http` | Up to 16 hosts the plugin may call: `api.example.com` (ports 80 and 443), `api.example.com:8443`, or `{settings.KEY}` for the host and port of the address in a `url` setting. Nothing else is reachable |
-| `settings` | Up to 20 fields of the form administrators fill in: `key` (`a-z`, digits, `_`), `label`, `type`, `required`, `default`, `help` |
+| `settings` | Up to 20 fields of the form administrators fill in: `key` (1 to 32 of `a-z`, digits and `_`, starting with a letter, not `plugin`), `label` (up to 60 characters), `type`, `required`, `default` (a string, like `"true"` or `"8080"`), `help` (up to 300 characters) |
 
 Setting types are `text`, `url` (http or https, no user name or password), `number`, `bool` (`true` or `false`) and `secret`. A secret is never shown again after it is saved, and only channels may have them for now: a check's settings travel to the servers it runs on.
 
@@ -109,7 +109,7 @@ Administrators see your capabilities in words before installing, like "Connects 
 
 ## Samples
 
-A check returns samples named after a suffix: `free_bytes` of a check called `storage` becomes the metric `storage_free_bytes`. A suffix is lowercase letters, digits and `_`. A sample may set `instance` (what it is about, like a volume) and up to 16 labels. Values must be finite numbers. Report "down" as a value, like `up` 0, rather than an error: an error means the check itself could not run, and shows as such.
+A check returns up to 100 samples, each named after a suffix added to the check's name: `free_bytes` of a check named `disk_api_space` becomes the metric `monitorflow_disk_api_space_free_bytes`. The web interface names a check after the plugin and its first setting. A suffix is lowercase letters, digits and `_`, starting with a letter. A sample may set `instance` (what it is about, like a volume) and up to 16 labels. Values must be finite numbers. Report "down" as a value, like `up` 0, rather than an error: an error means the check itself could not run, and shows as such.
 
 ## Limits
 
@@ -148,9 +148,11 @@ It checks everything an install checks and writes `disk-api-1.0.0.mfplugin`. `mo
 
 ## Install it
 
-A global administrator adds your public key once under Administration › Plugins › Publishers, then uploads the file on the same page, reads what it asks for, installs it and chooses where it may be used. An update is a newer version signed with the same key. Plugins signed with MonitorFlow's own key need no publisher.
+A global administrator adds your public key once under Settings › Plugins, with **Trust a publisher** under "Trusted publishers". Then they drop the file on the same page (or **Choose a file**), read what it asks for, **Install** it and choose where it may be used with **Where**: everywhere, or some customers and sites. An update is a newer version signed with the same key. Plugins signed with MonitorFlow's own key need no publisher. The public API does the same under `/api/v1/plugins` (tag `plugins` in the API documentation).
 
 Then, where it is turned on, a check plugin is among the checks operators can add to a server or a site, and a channel plugin among the kinds of channel administrators can create.
+
+Each server's own `agent.toml` has the last word on check plugins, under `[plugins]`: `checks = false` runs none, and `official_only = true` runs only those signed with MonitorFlow's own key. `port_targets`, when set, limits where their requests may go, as for port and website checks.
 
 ## Other languages
 
