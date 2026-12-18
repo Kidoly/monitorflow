@@ -32,20 +32,27 @@ NetFlow v5 et v9, IPFIX et sFlow v5 sont lus. Quand l’équipement échantillon
 ## L’activer
 
 1. Ajoutez le routeur, le pare-feu ou le switch comme équipement s’il ne l’est pas encore (voir [équipements réseau](surveiller-equipements-reseau.md)). Sa vérification SNMP des interfaces nomme ses interfaces dans les flux.
-2. Ouvrez la page de l’équipement, onglet **Flux**.
-3. **Reçus par** : le relais de son site est choisi s’il y en a un. **Adresse source** : seulement si l’équipement exporte depuis une autre adresse que la sienne, comme une interface de bouclage.
+2. Ouvrez la page de l’équipement, onglet **« Flux »**.
+3. **« Reçus par »** : le relais de son site est choisi s’il y en a un, sinon le serveur central. **« Adresse source »** : seulement si l’équipement exporte depuis une autre adresse que la sienne, comme une interface de bouclage.
 4. Cliquez sur **« Recevoir les flux »**.
 5. Sur l’équipement, exportez les flux vers l’adresse de ce relais (ou du serveur central), sur le port UDP **2055** (NetFlow), **6343** (sFlow) ou **4739** (IPFIX). Chaque port accepte tous les formats.
 
-Le relais n’ouvre ces ports que tant qu’un équipement lui envoie des flux, et n’accepte que les datagrammes de ces équipements. Autorisez-les dans les pare-feu entre les équipements et le relais. La première minute apparaît environ une minute après le début de l’envoi.
+Les relais et le serveur central reçoivent tous deux des flux. Chacun n’ouvre ces ports que tant qu’au moins un équipement est réglé pour lui envoyer ses flux, et n’accepte que les datagrammes venant des adresses de ces équipements. C’est l’équipement qui envoie à MonitorFlow, pas l’inverse : ouvrez donc l’UDP de l’équipement vers celui qui reçoit.
+
+- **Un relais :** autorisez l’UDP 2055, 6343 et 4739 depuis les équipements sur le pare-feu du relais lui-même et sur tout pare-feu entre les deux. Le relais envoie ensuite ses totaux au serveur central par son lien chiffré habituel : rien de plus à ouvrir.
+- **Le serveur central :** l’installation Docker publie l’UDP 2055, 6343 et 4739 sur l’hôte. Autorisez-les dans le pare-feu de l’hôte et dans tout pare-feu entre les équipements et le serveur central.
+
+Les ports se règlent dans la section `[flows]` de `relay.toml` et de `server.toml` (`netflow_port`, `sflow_port`, `ipfix_port` ; 0 en désactive un). Avec l’installation Docker, `NETFLOW_PORT`, `SFLOW_PORT` et `IPFIX_PORT` dans son `.env` changent le côté hôte. [Flux réseau](https://github.com/Kidoly/monitorflow/blob/main/docs/network-flows.md) liste tous les ports qu’utilise MonitorFlow (en anglais).
+
+La première minute apparaît environ une minute après le début de l’envoi.
 
 ## Être alerté
 
-Sous les vues, **Alerte sur une adresse** ajoute une alerte en un clic : « au-dessus de 100 Mbit/s pendant 5 minutes » ouvre un incident quand une adresse, quelle qu’elle soit, envoie ou reçoit plus que cela pendant toute la durée. C’est un seuil de l’équipement, sur la métrique « Trafic d’une adresse » : vous pouvez le modifier, le mettre en silence ou ajouter un niveau critique dans l’onglet **Capteurs** comme les autres.
+Sous les vues, **« Alerte sur une adresse »** ajoute une alerte : **« Au-dessus de (Mbit/s) »** et **« Pendant (minutes) »**, 100 et 5 sauf si vous les changez, puis **« Ajouter l’alerte »**. Elle ouvre un incident quand une adresse, quelle qu’elle soit, envoie ou reçoit plus que ce débit pendant toute la durée. C’est un seuil de l’équipement, sur la métrique « Trafic d’une adresse » : vous pouvez le modifier, le mettre en silence ou ajouter un niveau critique dans l’onglet **« Capteurs »** comme les autres.
 
 ## Quand rien n’apparaît
 
-- **« Rien reçu pour l’instant »** : vérifiez sur l’équipement que l’exportateur vise l’adresse du relais et le bon port, et qu’aucun pare-feu ne bloque l’UDP.
-- **Une autre adresse** : certains équipements exportent depuis une interface de bouclage ou d’administration. Indiquez-la comme **Adresse source**.
+- **« Rien reçu pour l’instant »** : vérifiez sur l’équipement que l’exportateur vise l’adresse du relais ou du serveur central que nomme **« Reçus par »**, sur l’un des trois ports, et qu’aucun pare-feu entre les deux ne bloque l’UDP.
+- **Une autre adresse** : certains équipements exportent depuis une interface de bouclage ou d’administration. Indiquez-la comme **« Adresse source »** (**« Modifier »** dans l’onglet **« Flux »**).
 - **Interfaces affichées « ifIndex 7 »** : l’équipement n’a pas de vérification SNMP des interfaces, ou elle n’a pas encore tourné.
 - **En venant de PRTG** : l’importeur liste les capteurs NetFlow, sFlow et IPFIX avec ce rappel ; activez plutôt les Flux sur chaque équipement.
