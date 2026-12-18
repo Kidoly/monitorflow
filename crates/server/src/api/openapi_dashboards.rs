@@ -36,7 +36,10 @@ panel `text`; `states`, `pie` and `timeline` answer their own kind. A table colu
 `thresholds` (`warning`, `critical`) that colour figures, gauges and bars and draw lines on \
 charts, `legend` (charts over time only) and `color`, the first colour of the eight of the \
 palette. Alerts panels take none of them. Dashboards saved before these kinds and fields existed \
-read unchanged.\n\n\
+read unchanged. Thresholds are checked when a dashboard is saved: from 0 to 1 when the panel's \
+values are a ratio, and with both set, `warning` below `critical`, or above it for metrics where \
+low is bad; a dashboard saved before with other thresholds still reads, but is refused on its \
+next save until they are fixed.\n\n\
 Display links, which show dashboards on a wall screen without signing in, are made, listed and \
 turned off only in the web interface, by an administrator of the dashboards' site or customer (or \
 of anything for their own). A link's secret is in the URL fragment, shown once; a screen trades it \
