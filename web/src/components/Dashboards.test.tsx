@@ -12,7 +12,7 @@ import { router, setUrl } from "@/test/navigation";
 
 import { sentBodies } from "./sentBodies";
 import { DashboardPanel, emptyReason, seriesLabel, stateTone, thresholdHint } from "./DashboardPanel";
-import { DashboardView, DashboardsPage } from "./Dashboards";
+import { DashboardNew, DashboardView, DashboardsPage } from "./Dashboards";
 import { PanelForm } from "./PanelForm";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
@@ -637,7 +637,7 @@ describe("Dashboards", () => {
   });
 
   it("adds a panel to a new dashboard and creates it", async () => {
-    setUrl("/dashboards/view/?new=1");
+    setUrl("/dashboards/new/");
     const fetchMock = stubFetch({
       "GET /api/servers": { status: 200, body: { servers: [server("s1", "web-1")], next_cursor: null } },
       "GET /api/dashboard-metrics": { status: 200, body: { metrics: ["monitorflow_cpu_usage_ratio"], instances: [] } },
@@ -647,10 +647,10 @@ describe("Dashboards", () => {
     });
     render(
       <As user={viewer}>
-        <DashboardView />
+        <DashboardNew />
       </As>,
     );
-    const add = await screen.findByRole("button", { name: "Or add panels one by one" });
+    const add = await screen.findByRole("button", { name: "Add a panel" });
     // "Only me" once, in the Shared with field: no badge, no note; no moving help without panels.
     expect(screen.getAllByText("Only me")).toHaveLength(1);
     expect(screen.queryByText(/Only you see it/)).toBeNull();
@@ -676,7 +676,7 @@ describe("Dashboards", () => {
   });
 
   it("starts a new dashboard from a layout", async () => {
-    setUrl("/dashboards/view/?new=1");
+    setUrl("/dashboards/new/");
     const fetchMock = stubFetch({
       "GET /api/servers": { status: 200, body: { servers: [server("s1", "web-1")], next_cursor: null } },
       "POST /api/dashboard-data": { status: 200, body: data([]) },
@@ -684,7 +684,7 @@ describe("Dashboards", () => {
     });
     render(
       <As user={viewer}>
-        <DashboardView />
+        <DashboardNew />
       </As>,
     );
     const layouts = await screen.findByRole("region", { name: "Start from a layout" });
@@ -711,7 +711,8 @@ describe("Dashboards", () => {
         <DashboardView />
       </As>,
     );
-    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await userEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete Web" }));
     await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/dashboards/"));
     expect(fetchMock.mock.calls.some((c) => c[1]?.method === "DELETE")).toBe(true);

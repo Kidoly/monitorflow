@@ -40,6 +40,7 @@ The shared pieces of the design (`docs/design/`, ADR-0202). Each file has a doc 
 | `Switch` | Every yes/no setting: `<Switch checked onChange label note />`. Real checkboxes (styled globally, 18 px, the accent when checked) stay for picking items in a list. |
 | `SegmentedControl` | One choice among two to five short options (theme, source, scope), on a sunken track, the chosen one filled. |
 | `InlineConfirm` | In-place confirmation with a reason and a danger button naming the target. |
+| `Toast` | `<Toast message onClose />`: a short confirmation at the bottom right of the window ("Dashboard saved") in a `role="status"` region, with a × to close; it goes after 4 s, not while hovered or focused, and appears without sliding when reduced motion is asked. `message` null shows nothing. |
 | `SecretField` | A secret shown once, with Copy. |
 | `RelativeTime` | `<time>` reading "12 s ago", exact time in the title. `time.ts` also has `formatDuration` ("2 h 52 min") and `formatDay` ("10:12 today"). |
 | `Banner`, `LoadingBlock`, `EmptyState`, `ErrorState`, `StaleBanner`, `NotFound`, `NoPermission` | Page states. `Banner tone` has the tone's background and border. Every empty state names its next action as a button; `NoMatches` in `FilterBar.tsx` is the one for filtered lists. |

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type DragEvent, type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type DragEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ApiError,
@@ -20,7 +20,6 @@ import {
 } from "@/lib/api";
 import {
   DASHBOARD_REFRESH_MS,
-  MAX_NAME,
   MAX_PANELS,
   RANGES,
   copyName,
@@ -42,7 +41,7 @@ import {
 import { t } from "@/i18n";
 import { displayHref } from "@/lib/display";
 import { modifiesCustomer, modifiesSite, multiCustomer, useMe, useMultiCustomer } from "@/lib/me";
-import { DASHBOARDS_PATH, dashboardHref, readyMadeHref } from "@/lib/routes";
+import { DASHBOARDS_PATH, NEW_DASHBOARD_PATH, dashboardHref, readyMadeHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
 import { usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
@@ -52,11 +51,25 @@ import { InfoTip } from "@/components/ui/Hint";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { Page } from "@/components/ui/Page";
 import { Banner, EmptyState, ErrorState, LoadingBlock, NotFound, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
+import type { RowMenuItem } from "@/components/ui/RowMenu";
 import { Label } from "@/components/ui/StatusLabel";
 import { TableBox } from "@/components/ui/TableBox";
 import { formatDay } from "@/components/ui/time";
+import { Toast } from "@/components/ui/Toast";
 
 import admin from "./AdminPages.module.css";
+import {
+  DashboardEditBar,
+  DefaultMark,
+  EditSettings,
+  MoreMenu,
+  PeriodChoice,
+  createdNow,
+  forgetCreated,
+  rememberCreated,
+  unsaved,
+  useLeavePrompt,
+} from "./DashboardEditBar";
 import { DashboardPanel } from "./DashboardPanel";
 import { DisplayLinks } from "./DisplayLinks";
 import styles from "./Dashboards.module.css";
@@ -94,7 +107,7 @@ export function DashboardsPage() {
       sortValue: (d) => d.updated_at,
     },
   ];
-  const newHref = scopedHref(`${DASHBOARDS_PATH}view/?new=1`, scope);
+  const newHref = scopedHref(NEW_DASHBOARD_PATH, scope);
   return (
     <Page>
       <PageHeader
@@ -143,7 +156,8 @@ export function DashboardsPage() {
             </ButtonLink>
           }
         >
-          {t("dashboards.list.noneText")}
+          {/* The same words as the Shared with list: one company has sites, not customers. */}
+          {multi ? t("dashboards.list.noneText") : t("dashboards.list.noneTextOne")}
         </EmptyState>
       ) : (
         <TableBox title={t("dashboards.list.mine")} meta={data.dashboards.length}>
@@ -154,13 +168,25 @@ export function DashboardsPage() {
   );
 }
 
-/** The page of one dashboard: `?id=`, `?ready=` or `?new=1`. */
+/** The page of one dashboard: `?id=` or `?ready=`. */
 export function DashboardView() {
   const params = useSearchParams();
+  const router = useRouter();
+  const { customerId, siteId } = useScope();
   const id = params.get("id");
   const ready = params.get("ready");
+  // A new dashboard was `?new=1` here before it had its own address: links and bookmarks still work.
   const isNew = params.get("new") === "1";
-  return <DashboardPage key={`${id}/${ready}/${isNew}`} id={id} ready={ready} isNew={isNew} />;
+  useEffect(() => {
+    if (isNew) router.replace(scopedHref(NEW_DASHBOARD_PATH, { customerId, siteId }));
+  }, [isNew, router, customerId, siteId]);
+  if (isNew) return <LoadingBlock label={t("dashboards.view.loading")} />;
+  return <DashboardPage key={`${id}/${ready}`} id={id} ready={ready} isNew={false} />;
+}
+
+/** `/dashboards/new/`: the editor of a new dashboard (ADR-0215). */
+export function DashboardNew() {
+  return <DashboardPage id={null} ready={null} isNew />;
 }
 
 /** What the editor changes before Save. */
@@ -199,7 +225,9 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
   const builtIn = readyMade(ready);
   const valid = isNew || builtIn !== undefined || (id !== null && UUID.test(id));
 
-  const [saved, setSaved] = useState<Dashboard | null>(null);
+  // A dashboard just created shows at once, saying it was saved.
+  const [saved, setSaved] = useState<Dashboard | null>(() => createdNow(id));
+  const [toast, setToast] = useState<string | null>(() => (createdNow(id) ? t("dashboards.view.saved") : null));
   const [loadError, setLoadError] = useState<unknown>(null);
   const [draft, setDraft] = useState<Draft | null>(isNew ? EMPTY : null);
   const [servers, setServers] = useState<Server[] | null>(null);
@@ -208,6 +236,17 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
   const [message, setMessage] = useState<{ tone: "bad" | "info"; text: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [dragged, setDragged] = useState<number | null>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const moreMenu = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (createdNow(id)) forgetCreated();
+  }, [id]);
+
+  // Chosen from the ⋯ menu: the confirmation takes the focus.
+  useEffect(() => {
+    if (confirmDelete) deleteButton.current?.focus();
+  }, [confirmDelete]);
 
   useEffect(() => {
     if (!id || !UUID.test(id) || isNew) return;
@@ -253,7 +292,8 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
   );
   const within = useMemo(() => JSON.parse(withinKey) as Within, [withinKey]);
   const urlRange = params.get("range");
-  const range: TimeRangeLabel = isRange(urlRange) ? urlRange : (shown?.spec.range ?? "6h");
+  // Editing shows the period being chosen, the one Save keeps; viewing, the address may override it.
+  const range: TimeRangeLabel = !draft && isRange(urlRange) ? urlRange : (shown?.spec.range ?? "6h");
   const panels = shown?.spec.panels ?? [];
   const request = JSON.stringify({ range, within, panels });
   const fetcher = useCallback(
@@ -270,6 +310,9 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
   }, [shown?.name]);
 
   const choosable = useMemo(() => (servers ? serversWithin(servers, within) : []), [servers, within]);
+
+  const dirty = editDraft !== null && unsaved(editDraft, saved ?? EMPTY);
+  useLeavePrompt(dirty);
 
   if (!valid || (loadError instanceof ApiError && loadError.status === 404)) {
     return (
@@ -319,7 +362,14 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
       setSaved(result);
       setDraft(null);
       setEditing(null);
-      if (!saved) router.replace(scopedHref(dashboardHref(result.id), scope));
+      if (saved) {
+        // The saved period is what shows now, not an override from before.
+        setParams({ range: null });
+        setToast(t("dashboards.view.saved"));
+      } else {
+        rememberCreated(result);
+        router.replace(scopedHref(dashboardHref(result.id), scope));
+      }
     } catch (e) {
       setMessage({ tone: "bad", text: describeError(e) });
     } finally {
@@ -361,127 +411,136 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
     setDragged(null);
   }
 
+  // Viewing, a range is a look at another period, kept in the address; the star marks the dashboard's own.
   const rangeButtons = (
     <div className={styles.ranges} role="group" aria-label={t("dashboards.view.range")}>
       {RANGES.map((r) => (
-        <Button key={r} size="small" aria-pressed={r === range} onClick={() => setParams({ range: r === shown.spec.range ? null : r })}>
+        <Button
+          key={r}
+          size="small"
+          aria-pressed={r === range}
+          title={r === shown.spec.range ? t("dashboards.view.defaultRange") : undefined}
+          onClick={() => setParams({ range: r === shown.spec.range ? null : r })}
+        >
           {rangeLabel(r)}
+          {r === shown.spec.range && <DefaultMark />}
         </Button>
       ))}
     </div>
   );
 
+  const listHref = scopedHref(DASHBOARDS_PATH, scope);
+  // Copy and Delete for those who may change it; a dashboard they cannot change keeps Copy in sight.
+  const menu: RowMenuItem[] =
+    canEdit && saved
+      ? [
+          ...(draft ? [] : [{ label: t("dashboards.view.copy"), onSelect: () => void copy() }]),
+          { label: t("dashboards.view.delete"), danger: true, onSelect: () => setConfirmDelete(true) },
+        ]
+      : [];
+  const deleteBox = confirmDelete && saved && (
+    <div className={styles.confirm} role="group" aria-label={t("dashboards.view.deleteGroup")}>
+      <span>{t("dashboards.view.deleteText", { name: saved.name })}</span>
+      <Button
+        onClick={() => {
+          setConfirmDelete(false);
+          moreMenu.current?.querySelector("button")?.focus();
+        }}
+        disabled={busy}
+      >
+        {t("dashboards.view.cancel")}
+      </Button>
+      <Button ref={deleteButton} variant="danger" onClick={() => void remove()} disabled={busy}>
+        {t("dashboards.view.deleteNamed", { name: saved.name })}
+      </Button>
+    </div>
+  );
+  const banner = message && <Banner tone={message.tone}>{message.text}</Banner>;
+
   const header = draft ? (
-    <form className={styles.editHead} onSubmit={(e) => void save(e)} aria-label={t("dashboards.view.form")}>
-      <label className={admin.field}>
-        {t("dashboards.view.name")}
-        <input
-          className={fieldClass}
-          required
-          maxLength={MAX_NAME}
-          value={draft.name}
-          placeholder={t("dashboards.view.namePlaceholder")}
-          onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-        />
-      </label>
-      <label className={admin.field}>
-        {t("dashboards.view.sharedWith")}
-        <select
-          className={fieldClass}
-          value={sharingValue(draft.shared_with)}
-          onChange={(e) => {
-            const option = sharingOptions(me, servers ?? [], draft.shared_with).find((o) => o.value === e.target.value);
-            if (option) setDraft({ ...draft, shared_with: option.sharing });
-          }}
-        >
-          {sharingOptions(me, servers ?? [], draft.shared_with).map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        {/* "Only me" says it all; a shared one adds who may change it. */}
-        {draft.shared_with.kind !== "personal" && <span className={admin.fieldNote}>{t("dashboards.view.everyone")}</span>}
-      </label>
-      <label className={admin.field}>
-        {t("dashboards.view.opensOn")}
-        <select
-          className={fieldClass}
-          value={draft.spec.range}
-          onChange={(e) => setDraft({ ...draft, spec: { ...draft.spec, range: e.target.value as TimeRangeLabel } })}
-        >
-          {RANGES.map((r) => (
-            <option key={r} value={r}>
-              {t("dashboards.view.last", { range: rangeLabel(r) })}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className={admin.formFoot}>
-        <Button type="submit" variant="k" disabled={busy || editing !== null}>
-          {busy ? t("dashboards.view.saving") : t("dashboards.view.save")}
-        </Button>
-        <Button variant="ghost" onClick={cancel} disabled={busy}>
-          {t("dashboards.view.cancel")}
-        </Button>
-      </div>
-    </form>
-  ) : null;
+    <>
+      <DashboardEditBar
+        heading={isNew ? t("dashboards.view.new") : t("dashboards.view.editing", { name: saved?.name ?? draft.name })}
+        backHref={listHref}
+        name={draft.name}
+        onName={(name) => setDraft({ ...draft, name })}
+        dirty={dirty}
+        busy={busy}
+        panelOpen={editing === null ? null : editing === "new" ? "new" : "edit"}
+        onSave={(e) => void save(e)}
+        onCancel={cancel}
+        onLeave={() => router.push(listHref)}
+        onDropPanel={() => setEditing(null)}
+        menu={menu}
+        menuRef={moreMenu}
+        error={banner}
+      >
+        {deleteBox}
+      </DashboardEditBar>
+      <EditSettings>
+        <label className={admin.field}>
+          {t("dashboards.view.sharedWith")}
+          <select
+            className={fieldClass}
+            value={sharingValue(draft.shared_with)}
+            onChange={(e) => {
+              const option = sharingOptions(me, servers ?? [], draft.shared_with).find((o) => o.value === e.target.value);
+              if (option) setDraft({ ...draft, shared_with: option.sharing });
+            }}
+          >
+            {sharingOptions(me, servers ?? [], draft.shared_with).map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          {/* "Only me" says it all; a shared one adds who may change it. */}
+          {draft.shared_with.kind !== "personal" && <span className={admin.fieldNote}>{t("dashboards.view.everyone")}</span>}
+        </label>
+        <PeriodChoice value={draft.spec.range} onChange={(r) => setDraft({ ...draft, spec: { ...draft.spec, range: r } })} />
+      </EditSettings>
+    </>
+  ) : (
+    <>
+      <Link href={listHref} className={styles.back}>
+        ← {t("dashboards.list.title")}
+      </Link>
+      <PageHeader
+        title={shown.name}
+        status={
+          <Label tone="neutral">
+            {builtIn ? t("dashboards.view.readyMade") : sharingLabel(saved?.shared_with ?? shown.shared_with, multiCustomer(me))}
+          </Label>
+        }
+        meta={panels.length > 0 ? <RefreshLine updatedAt={updatedAt} stale={stale} intervalMs={DASHBOARD_REFRESH_MS} /> : undefined}
+        actions={
+          <>
+            {panels.length > 0 && rangeButtons}
+            {panels.length > 0 && (saved || builtIn) && (
+              <ButtonLink href={scopedHref(displayHref(saved ? { id: saved.id } : { ready: builtIn!.id }), scope)}>
+                {t("dashboards.view.show")}
+              </ButtonLink>
+            )}
+            {canEdit && <Button onClick={startEditing}>{t("dashboards.view.edit")}</Button>}
+            {menu.length > 0 ? (
+              <MoreMenu ref={moreMenu} items={menu} disabled={busy} />
+            ) : (
+              <Button onClick={() => void copy()} disabled={busy}>
+                {t("dashboards.view.copy")}
+              </Button>
+            )}
+          </>
+        }
+      />
+      {deleteBox}
+      {banner}
+    </>
+  );
 
   return (
     <Page>
       <div className={`${styles.contents} ${styles.palette}`}>
-        <Link href={scopedHref(DASHBOARDS_PATH, scope)} className={styles.back}>
-          ← {t("dashboards.list.title")}
-        </Link>
-        <PageHeader
-          title={shown.name || t("dashboards.view.new")}
-          status={
-            // While editing, the Shared with field says it.
-            !draft && (
-              <Label tone="neutral">
-                {builtIn ? t("dashboards.view.readyMade") : sharingLabel(saved?.shared_with ?? shown.shared_with, multiCustomer(me))}
-              </Label>
-            )
-          }
-          meta={panels.length > 0 ? <RefreshLine updatedAt={updatedAt} stale={stale} intervalMs={DASHBOARD_REFRESH_MS} /> : undefined}
-          actions={
-            <>
-              {panels.length > 0 && rangeButtons}
-              {!draft && (
-                <>
-                  {panels.length > 0 && (saved || builtIn) && (
-                    <ButtonLink href={scopedHref(displayHref(saved ? { id: saved.id } : { ready: builtIn!.id }), scope)}>
-                      {t("dashboards.view.show")}
-                    </ButtonLink>
-                  )}
-                  {canEdit && <Button onClick={startEditing}>{t("dashboards.view.edit")}</Button>}
-                  <Button onClick={() => void copy()} disabled={busy}>
-                    {t("dashboards.view.copy")}
-                  </Button>
-                  {canEdit && saved && !confirmDelete && (
-                    <Button variant="danger" onClick={() => setConfirmDelete(true)}>
-                      {t("dashboards.view.delete")}
-                    </Button>
-                  )}
-                </>
-              )}
-            </>
-          }
-        />
-        {confirmDelete && saved && (
-          <div className={styles.confirm} role="group" aria-label={t("dashboards.view.deleteGroup")}>
-            <span>{t("dashboards.view.deleteText", { name: saved.name })}</span>
-            <Button onClick={() => setConfirmDelete(false)} disabled={busy}>
-              {t("dashboards.view.cancel")}
-            </Button>
-            <Button variant="danger" onClick={() => void remove()} disabled={busy}>
-              {t("dashboards.view.deleteNamed", { name: saved.name })}
-            </Button>
-          </div>
-        )}
         {header}
-        {message && <Banner tone={message.tone}>{message.text}</Banner>}
         {cleaned && cleaned.dropped > 0 && (
           <Banner tone="info">
             {t("dashboards.view.dropped", { count: cleaned.dropped })}
@@ -616,6 +675,7 @@ function DashboardPage({ id, ready, isNew }: { id: string | null; ready: string 
         )}
         {draft && panels.length > 1 && <p className={admin.footnote}>{t("dashboards.view.footnote")}</p>}
         {!draft && saved?.can_link && <DisplayLinks dashboard={saved} />}
+        <Toast message={toast} onClose={() => setToast(null)} />
       </div>
     </Page>
   );

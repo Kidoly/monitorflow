@@ -262,7 +262,7 @@ export function PanelForm({
   const maxCount = panel.kind === "table" ? MAX_TABLE_ROWS : 20;
 
   return (
-    <form className={styles.form} onSubmit={submit} aria-label={isNew ? t("dashboards.form.new") : t("dashboards.form.edit", { title: initial.title })}>
+    <form id="dashboard-panel-form" className={styles.form} onSubmit={submit} aria-label={isNew ? t("dashboards.form.new") : t("dashboards.form.edit", { title: initial.title })}>
       <div className={styles.editor}>
         <div className={styles.editorChoices}>
           <div className={admin.formGrid}>
