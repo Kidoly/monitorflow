@@ -12,15 +12,15 @@
 
 2. Open the link and choose the administrator's name and password. You land on a site `main`, ready for servers.
 
-3. Under Administration › Add servers, copy the install command and paste it on each server to monitor. They appear in the fleet within seconds.
+3. Under Settings › Add servers, copy the install command and paste it on each server to monitor. They appear in the fleet within seconds.
 
-Everything else happens in the web interface: Administration › Settings gathers what can be changed, and each page says what it needs.
+Everything else happens in the web interface: Settings, at the bottom of the sidebar, gathers what can be changed, and each page says what it needs.
 
 The rest of this page is reference. The server runs with Docker Compose: the server, the web interface behind Caddy, PostgreSQL, VictoriaMetrics and VictoriaLogs on one machine[^0051], and the updater that installs new releases from the web interface[^0056]. For agents, see [Installing the agent](deploy-agent.md).
 
 ## Requirements
 
-- 2 vCPU and 4 GB of RAM for up to about 8,000 agents of 10 sensors each, as measured in the [load test](load-test.md) (more memory first beyond that), and disk for metrics and logs, kept 90 and 30 days by default (Administration › Settings changes that).
+- 2 vCPU and 4 GB of RAM for up to about 8,000 agents of 10 sensors each, as measured in the [load test](load-test.md) (more memory first beyond that), and disk for metrics and logs, kept 90 and 30 days by default (Settings › General changes that).
 - Inbound ports: 443 and 80 for browsers, 7443 and 7445 for agents and relays (7445 for their first connection), 7480 (package mirrors and agent updates from the server's copy) for servers that use them, and UDP 2055, 6343 and 4739 for devices that send their traffic flows to the central server rather than to a relay (open only while one does, ADR-0184). The installer stops and names a port that is taken.
 - For the installer and updates from the web interface: outbound HTTPS to `github.com` and the download hosts it sends to (`*.githubusercontent.com`), `ghcr.io` and Docker Hub, or to your own copy of the releases (see [Offline servers](#offline-servers)), and disk for the backups taken before each update.
 - Every flow in and out, with the setting that changes its port, is in [Network flows](network-flows.md). The installer does not open the machine's firewall, and Docker's rules for published ports come before ufw's.
@@ -36,11 +36,12 @@ Everything lives in `/opt/monitorflow/deploy`: the compose file, and `.env` with
 
 - **Without a terminal**, as under automation, it uses `MF_PUBLIC_NAME`, or its guess: the machine's full name if that resolves to a public address, else its IP address. To choose: `curl … | sudo MF_PUBLIC_NAME=monitor.example.com sh`.
 - **Run it again at any time.** Settings and secrets stay, the stack comes back up, and a newer release is installed through the updater, with a backup and a rollback. The compose file follows the release. After editing `.env`, run it again too.
-- **Moving to a new machine:** `curl … | sudo sh -s -- --restore monitorflow-backup-….tar.gz` installs, then restores the backup. Give the old server's name, so agents find it.
-- **Removing it:** `curl … | sudo sh -s -- --uninstall` removes the containers and, on a terminal, asks whether to delete the data. Without a terminal, or if you press Enter, the data stays in Docker volumes and `.env` stays too, and running the installer brings all of it back. `--uninstall --purge` deletes them without asking. Docker stays installed.
+- **Changing the name:** edit `DOMAIN` and `SERVER_NAMES` in `.env` and run the installer again. It chooses the browser certificate for the new name, and the server's certificate gets the new names as it starts. Keep the old name in `SERVER_NAMES` and in your DNS while servers and relays reach the central server by it: it is in their configuration (`upstream_url`). New install commands use the first name of `SERVER_NAMES`, unless Settings › General names another under Server address.
+- **Moving to a new machine:** on the old one, take a backup (Settings › Backups, **Back up now**) and download it. On the new one, `curl … | sudo sh -s -- --restore monitorflow-backup-….tar.gz` installs, then restores the backup. Give the old server's name, so agents find it, and point that name to the new machine in your DNS; if agents reach the old server by its IP address, give the new machine that address. Then remove the old one.
+- **Removing it:** `curl … | sudo sh -s -- --uninstall` removes the containers and, on a terminal, asks whether to delete the data. Without a terminal, or if you press Enter, the data stays in Docker volumes and `.env` stays too, and running the installer brings all of it back. `--uninstall --purge` deletes them without asking, but not a `BACKUP_DIR` outside `/opt/monitorflow`. Docker stays installed.
 - It checks `SHA256SUMS.sig` against the release keys it carries, with OpenSSL 3, and so the compose files and the image digests of `images.json`[^0056]; on a machine without OpenSSL 3 it stops before installing anything[^0127]. `MF_VERSION=0.2.0` installs a given release, and `MF_DOWNLOAD_URL` a copy of the release files on your own https server, which then also serves updates.
 
-On the first start the server creates its CA and its own certificate for `SERVER_NAMES` in the `serverdata` volume, and `db-certs` the certificates of the database link in `dbcerts`. `storage-certs` has that CA issue the certificate of VictoriaMetrics and VictoriaLogs, and creates their password, in `storagetls`; the server renews the certificate by itself[^0087]. A name added to `SERVER_NAMES` later gets a new server certificate at the next start.
+On the first start the server creates its CA and its own certificate for `SERVER_NAMES` in the `serverdata` volume, and `db-certs` the certificates of the database link in `dbcerts`. `storage-certs` has that CA issue the certificate of VictoriaMetrics and VictoriaLogs, and creates their password, in `storagetls`; the server renews the certificate by itself[^0087]. A name added to `SERVER_NAMES` later gets a new server certificate at the next start. That certificate, which agents and relays connect to, lasts 90 days and is issued again only at a start that finds it within 30 days of its end. Updates and reboots restart the server; one that ran for two months without either needs `docker compose -f deploy/docker-compose.yml restart server`.
 
 ## Setup link
 
@@ -54,19 +55,20 @@ The same command line creates users and single-use tokens, for scripts: `monitor
 
 ## Agent releases on the server
 
-The server serves agent releases to servers at `https://<DOMAIN>/agent/<version>/` and `https://<DOMAIN>/agent/latest/`[^0054], and to self-updating agents[^0053]. It holds only the releases you import. In the web interface, open Administration › Server update, then choose every asset of a release downloaded from its GitHub page, or give the URL of a directory holding them on a web server of your site. The import checks the release signature against the keys built into the server, then every file, and needs no Internet access.
+The server serves agent releases to servers at `https://<DOMAIN>/agent/<version>/` and `https://<DOMAIN>/agent/latest/`[^0054], and to self-updating agents[^0053]. It holds only the releases you import. In the web interface, open Settings › Server update, then under **Import a release** choose every asset of a release downloaded from its GitHub page, or give the URL of a directory holding them on a web server of your site. The import checks the release signature against the keys built into the server, then every file, and needs no Internet access.
 
-From a shell, for scripts, copy the files to the central server first:
+From a shell, for scripts, copy the files to the central server first. The server's container is read-only, so they go through `tar`, as the installer sends them:
 
 ```
-docker compose -f deploy/docker-compose.yml cp ./monitorflow-0.3.0 server:/tmp/release
+tar -C ./monitorflow-0.3.0 -cf - . | docker compose -f deploy/docker-compose.yml exec -T server \
+  sh -c 'rm -rf /tmp/release && mkdir /tmp/release && tar -C /tmp/release -xf -'
 docker compose -f deploy/docker-compose.yml exec server monitorflow-server agent-release import --dir /tmp/release
 docker compose -f deploy/docker-compose.yml exec server monitorflow-server agent-release list
 ```
 
 An update of the server from the web interface imports its release this way by itself ([Updating](#updating)).
 
-Then choose "This server" as the default install source under Administration › Settings, or set `AGENT_INSTALL_SOURCE=central` in `deploy/.env`. Releases stay in the `mirrors` volume.
+Then choose "This server" as the default install source under Settings › Add servers, **Advanced options**, **Default install source**, or set `AGENT_INSTALL_SOURCE=central` in `deploy/.env`. Releases stay in the `mirrors` volume.
 
 The web image's Caddy forwards `/agent/*` to the server like `/api/*`. With a reverse proxy of your own, forward both paths to the API listener.
 
@@ -76,6 +78,8 @@ The installer chooses from the name, says which it chose, and needs nothing from
 
 - **A name that resolves to a public address** gets a public certificate by ACME, which needs ports 80 and 443 reachable from the internet and outbound HTTPS to Let's Encrypt. If no certificate comes within two minutes, the installer says so and uses the server's own CA for now. Open the ports and run it again.
 - **An IP address, an internal name like `.lan`, or a name with no public address** gets a certificate from the server's own CA. Open `http://<name>/trust/` once on each device: the page has the certificate and the steps for each system. It arrives unencrypted, so check that it shows the fingerprint the installer printed.
+
+That CA belongs to the web service and lives in the `caddydata` volume, apart from the certificate authority agents and relays use. The web service renews its certificate by itself, from either source.
 
 The choice is `WEB_CERTIFICATE` in `deploy/.env`. Running the installer again chooses again, so a name that gets public DNS later moves to ACME. Port 80 serves the ACME challenge and that page, and sends everything else to HTTPS.
 
@@ -95,28 +99,28 @@ Volumes are prefixed with the project name, like `monitorflow_serverdata`.
 | `backups` | Backups: daily, on request and before each update, the 7 newest kept; `BACKUP_DIR` in `deploy/.env` puts them in a directory of the machine instead, which the updater makes `root:root`, mode `0700`: copy them from there, as the page cannot download them[^0129] |
 | `update`, `updater` | Update requests and status, and the updater's own state |
 
-The updater backs up the database and `serverdata` every day and keeps the 7 newest backups[^0058]. **Administration, Backups** shows the last one, takes one now and downloads any of them. A backup holds the CA keys and the secrets key, which opens the passwords, webhook URLs, signing secrets and AI key stored in the database[^0125]: whoever has the file can impersonate the server and reach those services, so keep copies somewhere safe. A copy of the database alone does not reveal them. Metrics, logs and the mirror repositories are not in backups; the mirror signing key is.
+The updater backs up the database and `serverdata` every day and keeps the 7 newest backups[^0058]: the first one 5 minutes after it starts, then a day after the last one that succeeded, or an hour after one that failed. **Settings › Backups** shows the last one and when the next one runs, takes one now (**Back up now**) and downloads any of them. A backup holds the CA keys and the secrets key, which opens the passwords, webhook URLs, signing secrets and AI key stored in the database[^0125]: whoever has the file can impersonate the server and reach those services, so keep copies somewhere safe. A copy of the database alone does not reveal them. Metrics, logs and the mirror repositories are not in backups; the mirror signing key is.
 
-To restore one, on a fresh install or on this one: `deploy/restore.sh <file>`. The server's database role and its rights are not taken from the backup: they are created again when the server starts, as at every start[^0109]. A backup taken before the certificate authority changed brings the old one back, and the restore says so: servers and relays that moved cannot connect to it.
+To restore one, on a fresh install or on this one, copy it to the central server and run `deploy/restore.sh <file>` from `/opt/monitorflow`. It stops the server and the web interface, replaces the database and `serverdata`, and starts everything again; data written since the backup is lost. It refuses a backup taken by a newer release than the installed one. On a first central server that shares its database ([Adding a central server](#adding-a-central-server)), name both compose files: `COMPOSE_FILE=/opt/monitorflow/deploy/docker-compose.yml:/opt/monitorflow/deploy/docker-compose.shared.yml deploy/restore.sh <file>`. The server's database role and its rights are not taken from the backup: they are created again when the server starts, as at every start[^0109]. A backup taken before the certificate authority changed brings the old one back, and the restore says so: servers and relays that moved cannot connect to it.
 
-The certificate authority in `serverdata` lasts 10 years. **Administration, Certificate authority** changes it in one click, and the server starts a change by itself six months before it expires; every server and relay moves to the new one over its own connection, with nothing to do on them[^0088]. Use **Emergency change** if its key may have leaked. Install commands made before a change stop working after it: copy new ones. With several server instances, stop all but one before changing it, then copy `serverdata/ca` to the others.
+The certificate authority in `serverdata` lasts 10 years. **Settings › Certificate authority** changes it in one click (**Start the change…**), and the server starts a change by itself six months before it expires; every server and relay moves to the new one over its own connection, with nothing to do on them[^0088]. Use **Emergency change** if its key may have leaked. Install commands made before a change stop working after it: copy new ones. With added central servers, the change refuses while they run: see the end of [Adding a central server](#adding-a-central-server).
 
 ## Updating
 
 ### From the web interface
 
-The server looks for a new release once a day. When it finds one, global administrators see a line above every page that leads to this update, and channels that cover everything get one notification. On a server without Internet access nothing happens and nothing complains.
+The server looks for a new release once a day. When it finds one, global administrators see a line above every page that leads to this update, and channels that cover everything get one notification. On a server without Internet access nothing happens and nothing complains. With a subscription, whose license key is under Settings › License, the server is offered tested releases, once they ran longer; without one, every release as soon as it is published[^0147].
 
-In **Administration, Server update** (global administrators):
+In **Settings › Server update** (global administrators):
 
 1. **Check for updates.** The server fetches the latest release from GitHub, or from `RELEASE_URL` when set (else `AGENT_DOWNLOAD_URL`), checks its signature and shows the version, the release notes and what changes: the server, the web interface, the updater and the agent release.
 2. **Update to …**, then confirm. The updater:
    - verifies the release again with the keys built into it, and refuses anything that is not newer than the running server;
    - pulls the release's images by digest;
    - takes a backup (`monitorflow-backup-<time>-update.tar.gz`), as on the Backups page;
-   - pins the images in `deploy/.env` (`SERVER_IMAGE`, `WEB_IMAGE`, `UPDATER_IMAGE`);
+   - pins the images in `deploy/.env` (`SERVER_IMAGE`, `WEB_IMAGE`, `UPDATER_IMAGE`, `MIRROR_IMAGE`);
    - applies database migrations with the new version, as the role that owns the database (the `db-migrate` service)[^0109];
-   - recreates `server` and `web` and waits until the server is healthy and reports the new version;
+   - recreates `server`, `web` and the mirror tools (`mirror`) and waits until the server is healthy and reports the new version;
    - adds the release's agents to the server's cache, so agents can follow[^0053];
    - replaces itself last;
    - when the release changes `docker-compose.yml`, the new updater puts it in place, restarts what it changes, and checks that the server reaches its metrics and logs. If that fails, it puts the previous file back, and the page says so[^0087]. When the file moves to a new PostgreSQL major version, the database moves first: see [below](#a-new-postgresql-version).
@@ -125,7 +129,7 @@ The update is audited (`server.update`). The page follows it, keeps the last sta
 
 A deployment built from a checkout ([below](#from-a-checkout)) updates the same way: the first update switches it to the published images.
 
-The compose file follows the release, data kept; local changes belong in `docker-compose.override.yml`. A checkout keeps its own: `git pull`, then `docker compose -f deploy/docker-compose.yml up -d --wait`.
+The compose file follows the release, data kept; local changes belong in `deploy/docker-compose.override.yml`. Compose reads that file only when a command names it, and the installer names only its own files: start the stack with `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.override.yml up -d --wait`, which updates from the web interface then keep, and run that again after each run of the installer. A checkout keeps its own: `git pull`, then `docker compose -f deploy/docker-compose.yml up -d --wait`.
 
 ### A new PostgreSQL version
 
@@ -163,19 +167,22 @@ Migrations are forward-only: a server refuses a database migrated by a newer ver
 
 ### Restoring after a failed update
 
-Download the backup named on the page from **Administration, Backups**, then on the central server: `deploy/restore.sh <file>`. That backup is kept until the next update, whatever its age.
+Download the backup named on the page from **Settings › Backups** (with `BACKUP_DIR`, take it from that directory), then on the central server, from `/opt/monitorflow`: `deploy/restore.sh <file>`. That backup is kept until the next update, whatever its age.
 
 ### Offline servers
 
 Without Internet access, Check for updates says that no update can be checked. Update by hand with the same updater, which still verifies the release, backs up the database and rolls back:
 
-1. On a machine with access, download the release files into a directory: at least `SHA256SUMS`, `SHA256SUMS.sig`, `VERSION` and `images.json`, and the agent files for the agent cache (`https://github.com/Kidoly/monitorflow/releases/download/v<version>/<name>`).
-2. Pull each image of `images.json` for the server's platform and save them:
+1. On a machine with access, download the release files into a directory: at least `SHA256SUMS`, `SHA256SUMS.sig`, `VERSION`, `images.json` and `monitorflow-server-compose.tar.gz`, and the agent files for the agent cache (`https://github.com/Kidoly/monitorflow/releases/download/v<version>/<name>`).
+2. In that directory, pull the images of `images.json` and those of PostgreSQL, VictoriaMetrics and VictoriaLogs that the release's compose file names, for the server's platform, and save them:
    ```
-   for ref in $(jq -r '.images[]' images.json); do docker pull --platform linux/amd64 "$ref"; done
-   docker save --platform linux/amd64 -o monitorflow-images.tar $(jq -r '.images[]' images.json)
+   { jq -r '.images[]' images.json
+     tar -xzOf monitorflow-server-compose.tar.gz deploy/docker-compose.yml \
+       | sed -n 's/^ *image: \([^$]*@sha256:[0-9a-f]*\)$/\1/p'; } >images.txt
+   for ref in $(cat images.txt); do docker pull --platform linux/amd64 "$ref"; done
+   docker save --platform linux/amd64 -o monitorflow-images.tar $(cat images.txt)
    ```
-3. Copy the directory and the archive to the server, load the images, and run the update:
+3. Copy the directory to `/opt/monitorflow/release` on the server, and the archive next to it. From `/opt/monitorflow`, load the images and run the update:
    ```
    docker load -i monitorflow-images.tar
    docker compose -f deploy/docker-compose.yml run --rm -v "$PWD/release:/release:ro" updater update --dir /release
@@ -186,11 +193,10 @@ Without Internet access, Check for updates says that no update can be checked. U
    docker compose -f deploy/docker-compose.yml run --rm --no-deps updater install-compose
    docker compose -f deploy/docker-compose.yml up -d --wait
    ```
-   The compose files may name new images of PostgreSQL, VictoriaMetrics or VictoriaLogs: save them in step 2 too, with the release's `docker-compose.yml` next to `images.json` and `docker compose -f docker-compose.yml config --images` added to the list.
 
 Loaded images keep their digests only with Docker's containerd image store, the default of new installations since Docker Engine 29 (`docker info -f '{{.DriverStatus}}'` lists `io.containerd.snapshotter.v1`). With the older store the updater cannot find them by digest and tries to pull them, which fails offline; the update then stops before changing anything.
 
-To serve releases to several offline servers, copy the release files to a web server of the site and set `RELEASE_URL` in `deploy/.env` (http or https: the signature protects the files). The images still come from the archive.
+To serve releases to several offline servers, copy the release files to a web server of the site and set `RELEASE_URL` in `deploy/.env` (http or https: the signature protects the files). The images still come from the archive. A server with a subscription is offered tested releases: it also needs `tested.json` and `tested.json.sig` from the latest GitHub release in that directory, and finds no release without them; the release they name must be the one the directory holds.
 
 ### From a checkout
 
@@ -200,13 +206,14 @@ To run your own builds instead of the published images, you need Docker with the
 git clone https://github.com/Kidoly/monitorflow.git && cd monitorflow
 cp deploy/.env.example deploy/.env && chmod 600 deploy/.env
 # Set DOMAIN, SERVER_NAMES, POSTGRES_PASSWORD and POSTGRES_APP_PASSWORD
-# (openssl rand -hex 24, once for each).
+# (openssl rand -hex 24, once for each), and WEB_CERTIFICATE=internal
+# for an IP address or a name without public DNS.
 docker compose -f deploy/docker-compose.yml up -d --build --wait
 ```
 
 The first build compiles the server and the web interface, which takes several minutes. To update, `git pull` and run the last command again.
 
-A checkout does not move the database to a new PostgreSQL major version: the volume of the new version starts empty. Before pulling one, take a backup (**Administration, Backups**, **Back up now**) and download it; after `up`, restore it with `deploy/restore.sh <file>`. The previous version's volume stays until you remove it.
+A checkout does not move the database to a new PostgreSQL major version: the volume of the new version starts empty. Before pulling one, take a backup (**Settings › Backups**, **Back up now**) and download it; after `up`, restore it with `deploy/restore.sh <file>`. The previous version's volume stays until you remove it.
 
 The `db-migrate` service applies database migrations before the server starts. Remove the `*_IMAGE` lines from `deploy/.env` first if an update had pinned published images; going back to a build older than the release you ran is a downgrade, which the database refuses.
 
@@ -214,7 +221,7 @@ The `db-migrate` service applies database migrations before the server starts. R
 
 *Enterprise edition (ADR-0100).* A second central server on the same database keeps MonitorFlow working when one machine stops: agents, relays and browsers reach either under the same name, and alerts, notifications and updates go on from the other (ADR-0089). A single central server needs none of this, and no license key.
 
-1. Install the license key of your Enterprise subscription under Administration › License. It says how many central servers it allows, the first one included.
+1. Install the license key of your Enterprise subscription under Settings › License. It says how many central servers it allows, the first one included.
 2. On the first central server:
 
    ```sh
@@ -231,7 +238,7 @@ The `db-migrate` service applies database migrations before the server starts. R
    It runs the server and the web interface only, on the first machine's database and stores. It never changes the database's schema: the first central server does, which is why that one is updated first. The server starts only if the license has a place for it; otherwise both commands say why and change nothing.
 4. Add the new machine's address to the public name in your DNS, so the name has one address per central server. Agents and relays try each address; nothing changes on them.
 
-Once added, a central server keeps running and restarting even after the license expires or is removed: expiry only stops adding others, and administrators see a notice. Administration › License lists the central servers added; removing one there frees its place for another.
+Once added, a central server keeps running and restarting even after the license expires or is removed: expiry only stops adding others, and administrators see a notice. Settings › License lists the central servers added; removing one there frees its place for another.
 
 A central server added before the server had a database role of its own[^0109] was given the database owner's password, which PostgreSQL no longer accepts from another machine. After updating the first central server, run `--add-server` on it again, copy the new file to each added machine and run `--join monitorflow-join.tar` there once. Until then the added central server cannot connect to the database, and the installer run on it with no option says so and changes nothing. Then change `POSTGRES_PASSWORD` on the first central server, since the old one was on those machines: `docker compose -f deploy/docker-compose.yml exec postgres psql -U monitorflow -c "ALTER ROLE monitorflow PASSWORD '<new>'"`, the same value in `deploy/.env`, and the installer again.
 
@@ -241,20 +248,22 @@ What stays on the first central server: backups, updates from the web interface,
 
 ## Other settings
 
-Administration › Settings changes these with no file and no restart, each change in the audit log. Each page's default suits most servers.
+Settings › General changes these with no file and no restart, each change in the audit log. Each default suits most servers.
 
 | Setting | Default | Locks it in `deploy/.env` |
 | --- | --- | --- |
-| Metrics kept | 90 days | `METRICS_RETENTION` |
-| Logs kept | 30 days | `LOGS_RETENTION` |
-| Sign out after | 12 hours | `SESSION_LIFETIME`, in seconds |
-| Sign out when idle | 30 minutes | `SESSION_IDLE_TIMEOUT`, in seconds |
+| Server address, in install commands | The first name of `SERVER_NAMES` | None |
 | Package address | `http://DOMAIN:MIRROR_PORT` | `MIRROR_PUBLIC_URL` |
-| Install source | GitHub | `AGENT_INSTALL_SOURCE`, `AGENT_DOWNLOAD_URL` |
+| Sign out after | 12 hours | `SESSION_LIFETIME`, in seconds |
+| Sign out when idle for | 30 minutes | `SESSION_IDLE_TIMEOUT`, in seconds |
+| Data retention, metrics | 90 days | `METRICS_RETENTION` |
+| Data retention, logs | 30 days | `LOGS_RETENTION` |
+
+The default install source of agents is under Settings › Add servers, **Advanced options**, **Default install source**: GitHub, or the custom URL when `AGENT_DOWNLOAD_URL` is set. `AGENT_INSTALL_SOURCE` locks the source, and `AGENT_DOWNLOAD_URL` the custom URL.
 
 A locked value shows as locked, with the line to remove[^0069]. After editing `.env`, run the installer again. Retention takes effect by restarting VictoriaMetrics and VictoriaLogs for a few seconds, through the updater; a shorter value deletes older data.
 
-Every other server setting has a `MONITORFLOW_*` variable (see `deploy/config/server.example.toml`). For sections that need files, like `[ai]` with its `api_key_file`, which then takes precedence over the web interface, or `[[proxmox.clusters]]`, mount your own `server.toml` at `/etc/monitorflow/server.toml` and the files it names in a `docker-compose.override.yml`. The variables the compose file sets still apply on top.
+Every other server setting has a `MONITORFLOW_*` variable (see `deploy/config/server.example.toml`). `deploy/.env` fills in only the variables the compose file names: set the others in the `environment` of `server` in `deploy/docker-compose.override.yml`, started as [Updating](#from-the-web-interface) says. For sections that need files, like `[ai]` with its `api_key_file`, which then takes precedence over the web interface, or `[[proxmox.clusters]]`, mount your own `server.toml` at `/etc/monitorflow/server.toml`, and the files it names, in the same override file. The variables the compose file sets still apply on top.
 
 ## Limits
 
@@ -278,4 +287,5 @@ Every other server setting has a `MONITORFLOW_*` variable (see `deploy/config/se
 [^0125]: [ADR-0125: Outbound secrets are sealed at rest](adr/0125-secrets-sealed-at-rest.md)
 [^0127]: [ADR-0127: The server installer always checks the release signature](adr/0127-server-installer-requires-signature.md)
 [^0129]: [ADR-0129: A host backup directory belongs to root alone](adr/0129-private-host-backup-dir.md)
+[^0147]: [ADR-0147: Subscription tiers, their license key and the tested channel](adr/0147-subscription-tiers-and-the-tested-channel.md)
 [^0196]: [ADR-0196: Moving the database to a new PostgreSQL major version](adr/0196-postgresql-major-versions.md)
