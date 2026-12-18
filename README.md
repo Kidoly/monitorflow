@@ -96,7 +96,7 @@ MonitorFlow keeps copies of the Debian, Ubuntu and RHEL package repositories, an
 </picture>
 
 - **An agent runs on each server.** It measures CPU, memory, disks, services, ports and logs, and sends them to the central server.
-- **Agents only connect out.** Your servers never accept incoming connections: nothing to open in their firewall. Every connection is encrypted and both sides prove who they are with certificates (this is called mutual TLS, or mTLS).
+- **Agents only connect out.** The agent never listens on a port, not even for the remote terminal or desktop: nothing to open in your servers' firewall. Its connection is encrypted and both sides prove who they are with certificates (this is called mutual TLS, or mTLS); only package downloads are plain HTTP, as every package is signed.
 - **A relay is optional.** At a remote site, one relay passes on the traffic of the servers behind it, and keeps their data while the link is down.
 - **The central server does the rest.** It stores metrics and logs, opens an alert when a limit is crossed, and notifies you by email, webhook, Slack, Teams or Discord.
 - **It keeps servers up to date.** It keeps copies of the Debian, Ubuntu, Rocky Linux and AlmaLinux package repositories, and updates Linux and Windows servers batch by batch, during the hours you choose.
@@ -107,7 +107,7 @@ MonitorFlow keeps copies of the Debian, Ubuntu and RHEL package repositories, an
 ### 1. Check the requirements
 
 - A Linux machine for the central server, x86_64 or ARM64, with OpenSSL 3 (Debian 12, Ubuntu 22.04, RHEL 9 and later have it): 2 vCPU and 4 GB of RAM watch up to about 8,000 servers (measured in the [load test](docs/load-test.md), 10 sensors each); add memory first beyond that. Docker is installed for you if it is missing.
-- Ports your browsers and servers can reach on it: **443** and **80** (web interface), **7443** and **7445** (agents and relays), **7480** (packages, if you use updates).
+- Ports your browsers and servers can reach on it: **443** and **80** (web interface), **7443** and **7445** (agents and relays), **7480** (packages and agent updates, if you use them), and UDP **2055**, **6343** and **4739** only for devices that send it their traffic flows. It reaches out too, for example to GitHub for updates. [Network flows](docs/network-flows.md) lists every flow.
 - Servers to watch: any Linux with systemd (x86_64 or ARM64), or Windows (x64). Package updates on Linux need the Debian or RHEL family (apt or dnf); other distributions are monitored only.
 
 ### 2. Install the central server
@@ -181,7 +181,7 @@ On a distribution Docker's script does not cover, install Docker Engine 23 or la
 
 **The browser says the connection is not private.** You used an IP address or an internal name. Do step 4: open `http://<name>/trust/` on that computer.
 
-**A server does not appear in the fleet.** The agent installer prints the reason and the end of the agent's log. Most often the server cannot reach ports 7443 and 7445 of the central server, or the command was revoked or has expired. Fix it, create a new command under **Settings › Add servers** if needed, and run it again. `journalctl -u monitorflow-agent` shows the agent's log. If the command was created with approval, the server waits under **Waiting for approval** on that page until you approve it.
+**A server does not appear in the fleet.** The agent installer prints the reason and the end of the agent's log. Most often the server cannot reach port 7443 of the central server (or of its relay) and port 7445 of the central server, or the command was revoked or has expired. Fix it, create a new command under **Settings › Add servers** if needed, and run it again. `journalctl -u monitorflow-agent` shows the agent's log. If the command was created with approval, the server waits under **Waiting for approval** on that page until you approve it.
 
 </details>
 

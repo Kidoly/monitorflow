@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { Fragment } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -45,6 +46,26 @@ describe("SetupForm", () => {
     expect(JSON.parse(call?.[1]?.body as string)).toEqual({ token: TOKEN, username: "admin", password: PASSWORD });
   });
 
+  it("keeps the link's token when the page mounts again, as switching to the browser's language does", async () => {
+    const fetchMock = stubFetch({
+      ...PENDING,
+      "POST /api/setup": { status: 200, body: { id: "u1", username: "admin", roles: [] } },
+    });
+    // LocaleProvider draws the page in English, then again under a new key in the person's language.
+    const { rerender } = render(<Fragment key="en"><SetupForm /></Fragment>);
+    await screen.findByLabelText("Username");
+    expect(window.location.hash).toBe("");
+    rerender(<Fragment key="fr"><SetupForm /></Fragment>);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Password"), PASSWORD);
+    await user.type(screen.getByLabelText("Confirm password"), PASSWORD);
+    expect(screen.queryByText("This address has no setup link.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Create and sign in" }));
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    const call = fetchMock.mock.calls.find(([url, init]) => url === "/api/setup" && init?.method === "POST");
+    expect(JSON.parse(call?.[1]?.body as string)).toEqual({ token: TOKEN, username: "admin", password: PASSWORD });
+  });
+
   it("checks that both passwords match before sending", async () => {
     const fetchMock = stubFetch(PENDING);
     await fill(PASSWORD, "something else entirely");
@@ -56,7 +77,7 @@ describe("SetupForm", () => {
     stubFetch({ ...PENDING, "POST /api/setup": { status: 410, body: { error: "gone" } } });
     await fill();
     expect(await screen.findByText("This setup link is no longer valid.")).toBeInTheDocument();
-    expect(screen.getByText(/monitorflow-server setup-link/)).toBeInTheDocument();
+    expect(screen.getByText("sudo docker compose -f /opt/monitorflow/deploy/docker-compose.yml exec server monitorflow-server setup-link")).toBeInTheDocument();
   });
 
   it("shows the server's reason for a refused username or password", async () => {
