@@ -39,11 +39,15 @@ Other services, like `pvedaemon` or `pvestatd`, can be watched with the plain **
 2. Open **Fleet** and click the host.
 3. On its **"Sensors"** tab, choose **"Add a check"**.
 4. In **"Find a check"**, type `proxmox` and pick **"Proxmox cluster service running"**. **"Service"** holds `pve-cluster`.
-5. Keep **"Raise critical when it fails"** ticked.
-6. Under **"Add to"**, choose **"Every server of"** the site that holds your hosts, or **"This server only"**.
+5. Keep **"Raise a critical alert when it fails"** ticked.
+6. Under **"Add to"**, choose **"Every server of"** and the name of the site that holds your hosts, or **"This server only"**.
 7. Click **"Add check"**.
 
 Add the two web interface checks the same way. For all hosts at once, open **Settings › Sites**, click **"Alerts and checks"** under the site, and use **"Add a check"** there.
+
+## Snapshots before changes
+
+MonitorFlow can also take a Proxmox snapshot of a server's VM or container before an AI remediation command or an update campaign changes it, so the change can be rolled back. This uses the Proxmox API, not the agent, and is off by default: turn it on in the `[proxmox]` section of the central server's `server.toml`, with one `[[proxmox.clusters]]` entry per cluster (any node's API address and an API token). Give the token `VM.Snapshot`, `VM.Snapshot.Rollback` and `VM.Audit` on the VMs and containers, and `Datastore.Audit`; its secret goes in a file that only the central server reads. [`server.example.toml`](https://github.com/Kidoly/monitorflow/blob/main/deploy/config/server.example.toml) lists every setting. Each server is matched to its VM or container by itself; the **"Rollback"** line of the server's **"Details"** shows the match and corrects it.
 
 ## Change the alert
 

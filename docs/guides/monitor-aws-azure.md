@@ -81,15 +81,15 @@ MonitorFlow asks Cloud Monitoring five lists per project every 5 minutes, whatev
 
 ## Add the account
 
-In the fleet, **Add a device**: a name such as *AWS production*, then tick **It is a cloud account**. Pick the provider and enter what it asks:
+On **Fleet**, click **Add**, then **Add a device**: a name such as *AWS production*, then turn on **It is a cloud account: read the virtual machines of an AWS account, an Azure subscription or a Google Cloud project**. Pick the **Provider** and enter what it asks:
 
 | Provider | Fields |
 | --- | --- |
 | AWS | Access key ID, secret access key, regions (like `eu-west-3, us-east-1`) |
 | Azure | Directory (tenant) ID, application (client) ID, client secret, subscription ID |
-| Google Cloud | The service account's key file, project ID (the key's own project is filled in) |
+| Google Cloud | Service account key (JSON file), project ID (the key's own project is filled in) |
 
-**Test the credentials**: the central server signs in once and says how many machines it sees, how many run, and whether metrics can be read. **Add the device**. There is no address to type and no ping: the account's page shows its machines within 5 minutes.
+**Test the credentials**: the central server signs in once and says how many machines it sees, how many run, and whether metrics can be read. Click **Add the device**. There is no address to type and no ping: the account's page shows its machines within 5 minutes.
 
 The secret is stored sealed, never shown again and never written in the logs or the audit log. On the device's **Details**, **Cloud account › Change…** changes the regions, the project or the secret; a new access key, another tenant or another service account needs its own secret. Relays never get cloud credentials: the account is always read by the central server.
 

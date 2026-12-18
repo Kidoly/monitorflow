@@ -81,15 +81,15 @@ MonitorFlow demande à Cloud Monitoring cinq listes par projet toutes les 5 minu
 
 ## Ajouter le compte
 
-Dans le parc, **Ajouter un équipement** : un nom comme *AWS production*, puis cochez **C'est un compte cloud**. Choisissez le fournisseur et remplissez ce qu'il demande :
+Dans **Parc**, cliquez sur **Ajouter**, puis sur **Ajouter un équipement** : un nom comme *AWS production*, puis activez **C’est un compte cloud : lire les machines virtuelles d’un compte AWS, d’un abonnement Azure ou d’un projet Google Cloud**. Choisissez le **Fournisseur** et remplissez ce qu'il demande :
 
 | Fournisseur | Champs |
 | --- | --- |
 | AWS | ID de clé d'accès, clé d'accès secrète, régions (comme `eu-west-3, us-east-1`) |
 | Azure | ID de l'annuaire (locataire), ID d'application (client), secret client, ID d'abonnement |
-| Google Cloud | Le fichier de clé du compte de service, ID du projet (celui de la clé est rempli) |
+| Google Cloud | Clé du compte de service (fichier JSON), ID du projet (celui de la clé est rempli) |
 
-**Tester les identifiants** : le serveur central se connecte une fois et dit combien de machines il voit, combien tournent, et si les métriques sont lisibles. **Ajouter l'équipement**. Il n'y a pas d'adresse à taper ni de ping : la page du compte montre ses machines dans les 5 minutes.
+**Tester les identifiants** : le serveur central se connecte une fois et dit combien de machines il voit, combien tournent, et si les métriques sont lisibles. Cliquez sur **Ajouter l’équipement**. Il n'y a pas d'adresse à taper ni de ping : la page du compte montre ses machines dans les 5 minutes.
 
 Le secret est enregistré scellé, n'est plus jamais affiché et n'est jamais écrit dans les journaux ni dans le journal d'audit. Dans les **Détails** de l'équipement, **Compte cloud › Modifier…** change les régions, le projet ou le secret ; une nouvelle clé d'accès, un autre locataire ou un autre compte de service demande son propre secret. Les relais ne reçoivent jamais d'identifiants cloud : le compte est toujours lu par le serveur central.
 
@@ -115,7 +115,7 @@ Les alertes fournies, modifiables sur la page de l'équipement comme tout seuil�
 
 ## Les machines et les serveurs déjà surveillés
 
-MonitorFlow relie chaque machine au serveur ou à l'équipement du même client qu'elle est, comme pour VMware : sur Azure par son identifiant matériel (l'ID de VM est celui que l'agent remonte), sur AWS et Google Cloud par l'adresse MAC d'une carte réseau (sur Google Cloud, `42:01` suivi de l'adresse interne), puis par une adresse ou le nom d'hôte. La ligne de la machine nomme son serveur et la façon dont il a été trouvé ; **Pas celle-ci** et **Associer automatiquement** le corrigent. Une machine sans l'agent a **Installer l'agent**.
+MonitorFlow relie chaque machine au serveur ou à l'équipement du même client qu'elle est, comme pour VMware : sur Azure par son identifiant matériel (l'ID de VM est celui que l'agent remonte), sur AWS et Google Cloud par l'adresse MAC d'une carte réseau (sur Google Cloud, `42:01` suivi de l'adresse interne), puis par une adresse ou le nom d'hôte. La ligne de la machine nomme son serveur et la façon dont il a été trouvé ; **Pas celle-ci** et **Associer automatiquement** le corrigent. Une machine sans l'agent a **Installer l’agent**.
 
 ## Quand une alerte se déclenche
 

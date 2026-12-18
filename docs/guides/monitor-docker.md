@@ -43,7 +43,7 @@ With **"Add the recommended alerts"** on, these alerts come with it:
 
 ### Service and port checks
 
-Search for "docker" in the check catalogue for the simpler checks:
+The check catalogue has simpler checks too; search for "docker", "containerd" or "port" to find them:
 
 | Catalogue entry | What it does | Alert by default |
 | --- | --- | --- |
@@ -85,11 +85,11 @@ The same warning applies: access to the Podman socket equals root.
 3. In **"Find a check"**, type `docker` and pick **"Docker containers"**, the **"Application check"**.
 4. Leave **"Containers"** empty to watch every container meant to run, or enter a regular expression like `^web-` to watch only those whose names start with `web-`.
 5. Leave **"Add the recommended alerts"** on.
-6. Under **"Add to"**, choose **"This server only"**, or **"Every server of"** its site if all run Docker, then click **"Add check"**.
+6. Under **"Add to"**, choose **"This server only"**, or **"Every server of"** and its site's name if all run Docker, then click **"Add check"**.
 
 **"More options"** holds **"Engine"**: **"Docker"** (the default, `/var/run/docker.sock`) or **"Podman"**. The check always runs on the server's own agent, never from the central server or a relay, as the socket is local.
 
-For the simpler checks, add **"Docker running"** (**"Service"** holds `docker`) and **"containerd running"** the same way, with **"Raise critical when it fails"** ticked. For each published port that matters, add **"A port answers"** with the host-side port, the left part of `-p 8080:80`. The check connects to `127.0.0.1`, which reaches ports published on every address. For a whole site, open **Settings › Sites**, click **"Alerts and checks"** under the site, and use **"Add a check"** there.
+For the simpler checks, add **"Docker running"** (**"Service"** holds `docker`) and **"containerd running"** the same way, with **"Raise a critical alert when it fails"** ticked. For each published port that matters, add **"A port answers"** with the host-side port, the left part of `-p 8080:80`. The check connects to `127.0.0.1`, which reaches ports published on every address. For a whole site, open **Settings › Sites**, click **"Alerts and checks"** under the site, and use **"Add a check"** there.
 
 ### Through the API
 
@@ -106,9 +106,9 @@ The public API adds the same check: `POST /api/v1/servers/{id}/sensor_configs` w
 
 ## Change the alert
 
-On the **"Sensors"** tab, the recommended alerts are ordinary alerts, one line each under **"When to alert"**. Open a line's menu and choose **"Edit"**: **"Alert"** chooses critical or warning, **"For at least"** how many minutes the problem must last (a container slow to start after a deployment may need 3 or 5 on `container_running`), and **"Apply to"** this server only or every server of the site. The restart alert fires at once on purpose: a container that restarts by itself has crashed.
+The recommended alerts are ordinary alerts. On the server's **"Sensors"** tab, the Docker check is one row: open its menu (**⋯**) and choose **"Edit"** to change one of its alerts on its page. To change another, open it from its incident: **"Open sensor"** leads to that alert's page, where **"Edit"** opens the same form. **"Warning at"** and **"Critical at"** set the levels, **"For at least"** how many minutes the problem must last (a container slow to start after a deployment may need 3 or 5 on `container_running`), and **"Apply to"** whether the change holds for this server only or for every server of the site. The restart alert fires at once on purpose: a container that restarts by itself has crashed.
 
-The service and port checks work the same way: open the row's menu and choose **"Edit"**. For a site, use **"When to alert"** on its **"Alerts and checks"** page.
+The service and port checks have a row each: open its menu and choose **"Edit"**, where **"Alert"** chooses critical or warning. For a site, **"When to alert"** on its **"Alerts and checks"** page lists every alert of the site, one line each.
 
 ## Where the alert goes
 
