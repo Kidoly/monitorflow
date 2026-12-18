@@ -23,17 +23,17 @@ To look at it, serve `web/out` with any static file server, for example `python3
 ## How it works
 
 - `request` in `web/src/lib/api.ts` hands every call to `web/src/lib/demo/handler.ts` when the flag is on. Pages are not changed, so a new page works in the demo as soon as its reads are answered there.
-- The data is in `web/src/lib/demo/`: about thirty servers on two sites with one relay, a few open incidents, an AI proposal waiting for approval, the audit log, an update campaign in its second wave, mirrors, notification channels, an on-call rotation, a dashboard and two network scans, one done and one running from the relay. Times are relative to when the page loads, and metric curves are worked out from the time (a daily cycle plus noise), so the demo never looks stale.
+- The data is in `web/src/lib/demo/`: about thirty servers on two sites with one relay, a few open incidents, an AI proposal waiting for approval, the audit log, an update campaign in its second batch, mirrors, notification channels, an on-call rotation, a dashboard and two network scans, one done and one running from the relay. Times are relative to when the page loads, and metric curves are worked out from the time (a daily cycle plus noise), so the demo never looks stale.
 - Two servers, web-01 (Debian) and files-01 (Windows), allow remote terminals and files: their Files tab browses made-up folders and reads a few text files; downloads and every change are refused like other writes.
 - Addresses are in documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) and names under `example.com`.
 - The visitor is signed in as `demo`, an administrator of everything. Sign-in, setup and password pages send to the fleet.
-- Every POST, PUT, PATCH and DELETE fails with "This is a demo: changes are not saved.", shown like any other API error, in the reader's language. The few POSTs that only read (dashboard data) are answered, and the person's preferences are kept for the tab so the theme and language can be switched.
+- Every POST, PUT, PATCH and DELETE fails with "This is a demo: changes are not saved.", shown like any other API error, in the reader's language. The few POSTs that only read (dashboard and display data, the AI's model list, a network scan's preview, a campaign's next window, what an acknowledge link acknowledges) are answered, and the person's preferences are kept for the tab so the theme and language can be switched. **Create install command** on Add servers answers with a made-up command, kept nowhere, so the page can be seen.
 - A read the demo does not answer gets a 404, which pages show as an error. When a new endpoint is added, add its answer to `handler.ts`.
 - Without the flag, the build inlines an empty value: the demo branch, its data and its banner are compiled away, and the normal build behaves as before.
 
 ## Where it is published
 
-The website repository, `Kidoly/monitorflow-website`, checks this repository out, runs `npm run build:demo` in `web/` with `NEXT_PUBLIC_MONITORFLOW_SITE_URL` set to the site's address, and publishes `web/out` as static files at `demo.<domain>`.
+The website repository, `Kidoly/monitorflow-website`, checks out `web/` of this repository (`main` by default), runs `npm run build:demo` there with `NEXT_PUBLIC_MONITORFLOW_BASE_PATH=/demo` and `NEXT_PUBLIC_MONITORFLOW_SITE_URL` set to the site's address, and publishes `web/out` with the website, at `/demo/`.
 
 ## Screenshots in the README
 
