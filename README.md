@@ -183,7 +183,7 @@ On a distribution Docker's script does not cover, install Docker Engine 23 or la
 sudo docker compose -f /opt/monitorflow/deploy/docker-compose.yml exec server monitorflow-server setup-link
 ```
 
-Without a browser, the same command line creates the administrator, and asks for the password twice: `sudo docker compose -f /opt/monitorflow/deploy/docker-compose.yml exec server monitorflow-server user add --username admin --role admin`. Then sign in at `https://<name>/login/`. Release 0.16.1 lost the link's code in a browser that is not in English; open it in an English browser, or use this command.
+Without a browser, the same command line creates the administrator, and asks for the password twice: `sudo docker compose -f /opt/monitorflow/deploy/docker-compose.yml exec server monitorflow-server user add --username admin --role admin`. Then sign in at `https://<name>/login/`. Release 0.16.1 lost the link's code in a browser that is not in English; 0.16.2 fixes it. On 0.16.1, open the link in an English browser, or use this command.
 
 **The browser says the connection is not private.** You used an IP address or an internal name. Do step 4: open `http://<name>/trust/` on that computer.
 
