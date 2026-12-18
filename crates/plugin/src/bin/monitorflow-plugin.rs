@@ -80,7 +80,7 @@ fn keygen(out: &Path) -> anyhow::Result<()> {
         out.display()
     );
     println!();
-    println!("Public key, to paste under Administration > Plugins > Publishers:");
+    println!("Public key, to paste under Settings › Plugins › Trusted publishers:");
     println!("{}", key.to_base64());
     println!();
     println!("The same key in PEM:");

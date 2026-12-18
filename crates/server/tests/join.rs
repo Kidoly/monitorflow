@@ -120,7 +120,7 @@ db_tests! {
         let key = Key::new();
         let why = admit(&pool, &key, "host2").await.unwrap_err();
         assert!(why.starts_with("Adding a central server needs a MonitorFlow Enterprise license"), "{why}");
-        assert!(why.contains("Administration > License"), "{why}");
+        assert!(why.contains("Settings › License"), "{why}");
         assert!(why.contains("https://github.com/Kidoly/monitorflow#licence"), "{why}");
         assert!(why.contains("The first central server keeps running"), "{why}");
         assert!(added(&pool).await.is_empty());

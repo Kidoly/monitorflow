@@ -114,7 +114,7 @@ else
 fi
 {
     echo "MonitorFlow $name subscription for $customer: $covers, until $expires."
-    echo "Install it under Administration > License."
+    echo "Install it under Settings › License."
     echo
     echo "-----BEGIN MONITORFLOW LICENSE-----"
     openssl base64 -in "$work/license.json"
