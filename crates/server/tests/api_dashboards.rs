@@ -472,4 +472,56 @@ db_tests! {
         let last = w.vm.seen().pop().unwrap();
         assert!(last.contains(r#"site=~"a1|a2\\.x""#), "{last}");
     }
+
+    #[sqlx::test]
+    async fn impossible_thresholds_are_refused_on_save_and_stored_ones_still_read(pool: PgPool) {
+        let w = world(&pool).await;
+        let admin = login(&w.app, "admin").await;
+        let gauge = |thresholds: Value| json!([
+            { "id": "g", "title": "CPU now", "kind": "gauge", "metric": "monitorflow_cpu_usage_ratio",
+              "combine": "max", "thresholds": thresholds, "servers": { "kind": "all" }, "width": 1 }
+        ]);
+        let personal = json!({ "kind": "personal" });
+        // Percent for a ratio, then backwards (ADR-0221).
+        for (thresholds, words) in [
+            (json!({ "warning": 80, "critical": 95 }), "from 0 to 1"),
+            (json!({ "warning": 0.95, "critical": 0.8 }), "below the critical one"),
+        ] {
+            let (status, body) = send(&w.app, &admin, "POST", "/api/dashboards",
+                Some(dashboard("CPU", personal.clone(), gauge(thresholds)))).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+            assert!(body["error"].as_str().unwrap().contains(words), "{body}");
+        }
+
+        // One stored before the check still opens and draws.
+        let (status, saved) = send(&w.app, &admin, "POST", "/api/dashboards",
+            Some(dashboard("CPU", personal.clone(), gauge(json!({ "warning": 0.8, "critical": 0.95 }))))).await;
+        assert_eq!(status, StatusCode::CREATED, "{saved}");
+        let id = saved["id"].as_str().unwrap();
+        // Floats, as the API writes them back.
+        let impossible = gauge(json!({ "warning": 95.0, "critical": 80.0 }));
+        sqlx::query("UPDATE dashboards SET spec = jsonb_set(spec, '{panels}', $2) WHERE id = $1")
+            .bind(Uuid::parse_str(id).unwrap())
+            .bind(&impossible)
+            .execute(&w.pool).await.unwrap();
+        let uri = format!("/api/dashboards/{id}");
+        let (status, stored) = send(&w.app, &admin, "GET", &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{stored}");
+        assert_eq!(stored["spec"]["panels"], impossible);
+        let request = json!({ "range": "1h", "within": { "kind": "all" }, "panels": impossible });
+        let (status, body) = send(&w.app, &admin, "POST", "/api/dashboard-data", Some(request)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        // Saving it again, or a copy of it, is refused until fixed.
+        let mut again = dashboard("CPU", personal.clone(), impossible.clone());
+        again["revision"] = stored["revision"].clone();
+        let (status, body) = send(&w.app, &admin, "PUT", &uri, Some(again.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let copy = dashboard("Copy of CPU", personal.clone(), impossible);
+        let (status, _) = send(&w.app, &admin, "POST", "/api/dashboards", Some(copy)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        again["spec"]["panels"] = gauge(json!({ "warning": 0.8, "critical": 0.95 }));
+        let (status, body) = send(&w.app, &admin, "PUT", &uri, Some(again)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
 }
