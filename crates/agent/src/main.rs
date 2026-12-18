@@ -831,7 +831,7 @@ async fn set_terminal_user(path: &Path, account: String) -> anyhow::Result<()> {
             .await??;
     let what = match &user {
         Some(user) if user == "root" => {
-            "remote terminals run as root, with every right on this host".to_owned()
+            "remote terminals run as root, with every right on this machine".to_owned()
         }
         Some(user) => format!("remote terminals run as {user}"),
         None => "remote terminals run as the agent's user".to_owned(),

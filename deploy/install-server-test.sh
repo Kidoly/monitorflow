@@ -284,7 +284,7 @@ check "the mirror tools run after an install" mirror_runs "$base_mirror"
 serverdata_ca=$(ca)
 fingerprint=$(printed_fingerprint "$work/install.log")
 trust_ca "$guessed"
-check "it chose the internal CA and says why" grep -q "this server's own CA, as public CAs do not issue for $guessed" "$work/install.log"
+check "it chose the internal CA and says why" grep -q "this server's own certificate authority, as public certificate authorities do not issue for $guessed" "$work/install.log"
 check "and remembers it" test "$(env_value WEB_CERTIFICATE)" = internal
 check "it prints the trust page" grep -q "http://$guessed/trust/" "$work/install.log"
 check "the trust page comes before the setup link" bash -c \
@@ -417,7 +417,7 @@ echo "== ACME that fails"
 docker stop "$host-pebble" >/dev/null
 VARS=MF_PUBLIC_NAME=$public installer acme | tee "$work/acme-failed.log"
 check "it reports the URL" report_cleanly "$work/acme-failed.log"
-check "it says so" grep -q 'no certificate from a public CA' "$work/acme-failed.log"
+check "it says so" grep -q 'no certificate from a public certificate authority' "$work/acme-failed.log"
 check "it falls back to the internal CA" test "$(env_value WEB_CERTIFICATE)" = internal
 trust_ca "$guessed"
 check "it prints the trust page" grep -q "http://$public/trust/" "$work/acme-failed.log"
