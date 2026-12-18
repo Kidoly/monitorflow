@@ -29,7 +29,7 @@ Guides are also available [in French](fr/README.md).
 - [How to run scripts on your servers and automate fixes](run-scripts-and-automate-fixes.md): Keep shell and PowerShell scripts in MonitorFlow, run them on a server, a business service or a whole site, now or tonight, read each server's output, and run them by themselves when an incident opens.
 - [How to draw a live map of your network](draw-network-maps.md): Get a map of a site or a customer drawn from your relays, dependencies and switches' LLDP and CDP neighbours, coloured by incidents, arranged by hand on your floor plan, and shown on a wall screen.
 - [How to see which addresses and applications use your bandwidth (NetFlow, sFlow, IPFIX)](monitor-traffic-flows.md): Receive NetFlow, sFlow or IPFIX from your routers, firewalls and switches on a relay or the central server, see the largest addresses, applications and interfaces over time, and get alerted when one address uses too much.
-- [How to know what each server is made of and what it runs](hardware-and-software-inventory.md): See the model, serial number, disks, BIOS, installed software, services and licences of every server, find which servers have an old OpenSSL, follow changes and export them as CSV.
+- [How to know what each server is made of and what it runs](hardware-and-software-inventory.md): See the model, serial number, processors, memory, disks, network cards, BIOS, installed software, services, Windows features and licences of every server, find which servers have an old OpenSSL, follow changes over time and export them as CSV.
 
 ## Databases
 
@@ -46,7 +46,7 @@ Guides are also available [in French](fr/README.md).
 - [How to monitor a website over HTTPS](monitor-website-https.md): Know when your website stops answering as it should: its status code, the text on the page, how long it takes, its redirects and when its certificate expires.
 - [How to monitor Docker](monitor-docker.md): Watch each Docker or Podman container: whether it runs, its restarts, its health check, its processor and memory, and get alerted when the engine or a container stops.
 - [How to monitor a Java application (JMX, Tomcat, Kafka)](monitor-java-jmx.md): Watch a JVM's heap, garbage collection, threads and deadlocks, Tomcat's connectors and a Kafka broker's partitions through Jolokia, and get alerted when it runs out of memory or stops answering, with MonitorFlow's ready-made Java check.
-- [How to monitor Kubernetes](monitor-kubernetes.md): Watch a Kubernetes cluster through its API with a read-only token: nodes and their conditions, pods that do not run or restart, deployments short of ready replicas and volume claims left pending.
+- [How to monitor Kubernetes](monitor-kubernetes.md): Watch a Kubernetes cluster through its API with a read-only token: nodes and their conditions, pods that do not run or restart, deployments short of ready replicas, volume claims left pending and jobs that failed, with the cluster's nodes, namespaces and workloads listed on its page.
 - [How to monitor Proxmox VE](monitor-proxmox-ve.md): Watch your Proxmox VE hosts: the web interface on port 8006, the cluster service, and the disk space, CPU and memory every VM depends on.
 - [How to monitor VMware vSphere and Hyper-V](monitor-vmware-hyper-v.md): Watch the hosts, clusters, virtual machines and datastores of a vCenter, an ESXi host or a Hyper-V host, get alerted on disconnected hosts, full datastores and old snapshots, and tie each virtual machine to its server.
 - [How to monitor AWS, Azure and Google Cloud virtual machines](monitor-aws-azure.md): Watch the EC2 instances of an AWS account, the virtual machines of an Azure subscription and the Compute Engine instances of a Google Cloud project: their state, status checks, processor, network and disks, with read-only credentials, and tie each one to its server.
@@ -69,6 +69,6 @@ Guides are also available [in French](fr/README.md).
 
 ## Administration
 
-- [How to sign in to MonitorFlow with your own identity provider](sign-in-with-your-identity-provider.md): Let your colleagues sign in with the accounts and second factor they already have: OpenID Connect (Entra ID, Google, Keycloak, authentik) or an LDAP directory over TLS.
+- [How to sign in to MonitorFlow with your own identity provider](sign-in-with-your-identity-provider.md): Let your colleagues sign in to MonitorFlow with the accounts and second factor they already have: OpenID Connect (Entra ID, Google, Keycloak, authentik) or an LDAP directory over TLS.
 - [How to sign in to MonitorFlow with authentik](sign-in-with-authentik.md): Connect MonitorFlow to authentik over OpenID Connect: the provider and application in authentik, the provider in MonitorFlow, roles from groups and the usual errors.
 - [How to get MonitorFlow alerts on your phone](alerts-on-your-phone.md): Install MonitorFlow on your phone's home screen, get push notifications when you are on call, and acknowledge or silence an alert in two taps, without a store or an outside service.

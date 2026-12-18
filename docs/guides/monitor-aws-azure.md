@@ -115,7 +115,7 @@ Alerts that come with it, changed on the device's page like any threshold:
 
 ## Machines and the servers you already monitor
 
-MonitorFlow ties each machine to the server or device of the same customer it is, as for VMware: on Azure by its hardware ID (the VM ID is the one the agent reports), on AWS and Google Cloud by a network card's MAC address (on Google Cloud, `42:01` followed by the internal address), then by an address or the host name. The machine's line names its server and how it was matched; **Not this one** and **Match automatically** correct it. A machine without the agent has **Install the agent**.
+MonitorFlow ties each machine to the server or device it is, within the same customer, as for VMware: on Azure by its hardware ID (the VM ID is the one the agent reports), on AWS and Google Cloud by a network card's MAC address (on Google Cloud, `42:01` followed by the internal address), then by an address or the host name. The machine's line names its server and how it was matched; **Not this one** and **Match automatically** correct it. A machine without the agent has **Install the agent**.
 
 ## When an alert fires
 

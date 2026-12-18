@@ -22,7 +22,7 @@ When you are on call, the alert should wake you on your phone, and dealing with 
 
 - The central server must reach your phone's push service over **outbound HTTPS** (port 443): `web.push.apple.com` and its subdomains for iPhone and iPad, `fcm.googleapis.com` for Chrome on Android, `updates.push.services.mozilla.com` for Firefox, `*.notify.windows.com` for Edge. It connects to them directly, not through a proxy. Without this, everything below works except the notifications themselves, and the phone's page says the push service is unreachable.
 - Your phone must open the web interface's address, on the local network, a VPN or the Internet, and trust its certificate (see the trust page of your server).
-- To be told, you need to be on an on-call schedule (Monitoring › On call). A team where everyone wants every alert can make one schedule with all of them "on call at once".
+- To be told, you need to be on an on-call schedule (Monitoring › On call). A team of up to five where everyone wants every alert can make one schedule and set its **On call at once** to the number of people.
 
 ## Set it up
 
@@ -39,7 +39,7 @@ The **On call** page of the full interface shows, under "How you are reached", h
 ## What a notification looks like
 
 > **MonitorFlow**
-> Critical: disk_used_percent /var is 97.25 on web-1 (paris)
+> Critical: disk_used_ratio /var is 0.97 on web-1 (paris)
 > [Acknowledge] [Silence…]
 
 It says what and where, never a password or a link that acts by itself. Several alerts sent together are one notification that opens their list, and you get at most three per minute: the third says how many more there are. When the alert resolves, its notification is replaced by the resolution.
@@ -53,12 +53,12 @@ It says what and where, never a password or a link that acts by itself. Several 
 
 ## When it does not work
 
-- **"Add MonitorFlow to the Home Screen first"**: on iPhone and iPad, Safari offers notifications only to the app opened from the home screen.
-- **"Notifications are blocked"**: allow them for MonitorFlow in the phone's settings (or the site's settings of the browser), then tap Turn on notifications again.
+- **"On an iPhone or iPad, add MonitorFlow to the Home Screen first"**: Safari offers notifications only to the app opened from the home screen.
+- **"Notifications are blocked"**: allow them for MonitorFlow in the phone's settings (or the browser's site settings), then tap Turn on notifications again.
 - **"Could not connect to …push…" or "No answer from …"**: the central server cannot reach the push service; open outbound HTTPS to it in the firewall.
 - **"The push service no longer knows this phone"**: the browser dropped its subscription (app data cleared, reinstalled). Open the app on that phone and turn notifications on again.
 - **Nothing arrives, no error**: check that you are on call now (On call tab), that a silence does not cover the alert, and that the phone is not in a focus or do-not-disturb mode.
 
 ## For administrators
 
-The server signs its notifications with its own key, made on first use and kept sealed in the database, so every central server of a cluster sends with the same one. Nothing is sent through a service of ours: Apple, Google, Mozilla or Microsoft carry an encrypted message they cannot read. Every change to a phone is in the audit log (`user.phone_add`, `user.phone_push_on`, `user.phone_push_off`, `user.phone_rename`, `user.phone_remove`), and so are acknowledgements and silences, as from anywhere. Native applications in the stores are planned; the design is in [ADR-0186](../adr/0186-phones-and-push-notifications.md).
+The server signs its notifications with its own key, made on first use and kept sealed in the database, so every central server of a cluster sends with the same one. Nothing is sent through a service of ours: Apple, Google, Mozilla or Microsoft carry an encrypted message they cannot read. Every change to a phone is in the audit log (`user.phone_add`, `user.phone_push_on`, `user.phone_push_off`, `user.phone_rename`, `user.phone_remove`), and so are acknowledgements and silences, wherever they come from. Native applications in the stores are planned; the design is in [ADR-0186](../adr/0186-phones-and-push-notifications.md).
