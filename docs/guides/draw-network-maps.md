@@ -23,6 +23,8 @@ Links come from:
 - **neighbours**: what your switches and routers report over LLDP and CDP;
 - optionally, **addresses found by network scans** that nothing watches yet, in grey.
 
+In the map editor, **"What draws the map"** turns each of these on or off; addresses found by scans start off. On a map of several sites, **"A zone around each site"** (on at first) draws each site in a zone of its own.
+
 ## Read your switches' neighbours
 
 Devices watched over SNMP can say what is plugged into each of their ports. In the map editor, click **"Read neighbours now"**: MonitorFlow asks each SNMP device of the place, from the relay or central server that checks it. A neighbour that is a server or device of the map becomes a link between them, showing the traffic of the switch's port; any other is drawn in grey, "Not watched". Read them again after recabling.
@@ -42,7 +44,7 @@ Click **"Save"**. Servers added later are laid out under what you placed.
 
 ## Read the colours
 
-- A node has the colour of its state: red critical, amber warning, grey offline, unreachable or not watched, green OK.
+- A node has the colour of its state: red critical, amber warning, blue acknowledged, green OK, dark grey offline or unreachable, light grey silenced, waiting for its agent or not watched.
 - A link is as bad as the worse of its two ends: red when one is critical, offline or unreachable or its interface is down, amber on a warning or when the interface is used at 90 % or more.
 - A link with an interface shows its traffic and is thicker the busier it is.
 
@@ -50,7 +52,7 @@ Click a node to open its page. The map zooms with the wheel or the **+** and **â
 
 ## Put it on a wall screen
 
-1. Make a dashboard, add a panel, and in **Show** choose **"A network map"**, then the map. Give the panel the full width.
+1. Make a dashboard, add a panel, and in **Show** choose **"A network map"**, then the map. Set its **Width** to **"Full width"**.
 2. On the dashboard, make a **display link** and open it on the screen.
 
 The screen needs no sign-in, shows the map read-only and always fitted, refreshes every 30 seconds and says plainly when it lost its connection. For a meeting, **"Full screen"** on the map's page is enough.
