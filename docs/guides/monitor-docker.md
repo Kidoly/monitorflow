@@ -89,7 +89,7 @@ The same warning applies: access to the Podman socket equals root.
 
 **"More options"** holds **"Engine"**: **"Docker"** (the default, `/var/run/docker.sock`) or **"Podman"**. The check always runs on the server's own agent, never from the central server or a relay, as the socket is local.
 
-For the simpler checks, add **"Docker running"** (**"Service"** holds `docker`) and **"containerd running"** the same way, with **"Raise a critical alert when it fails"** ticked. For each published port that matters, add **"A port answers"** with the host-side port, the left part of `-p 8080:80`. The check connects to `127.0.0.1`, which reaches ports published on every address. For a whole site, open **Settings › Sites**, click **"Alerts and checks"** under the site, and use **"Add a check"** there.
+For the simpler checks, add **"Docker running"** (**"Service"** holds `docker`) and **"containerd running"** the same way, with **"Raise a critical alert when it fails"** on. For each published port that matters, add **"A port answers"** with the host-side port, the left part of `-p 8080:80`. The check connects to `127.0.0.1`, which reaches ports published on every address. For a whole site, open **Settings › Sites**, click **"Alerts and checks"** under the site, and use **"Add a check"** there.
 
 ### Through the API
 
