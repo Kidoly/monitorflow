@@ -105,7 +105,7 @@ export const fr: Translation<typeof en> = {
   "actions": "Actions pour {what}",
   "suggest.title": "Suggestions",
   "suggest.proxmox_host": "L’hôte Proxmox sur lequel il tourne",
-  "suggest.network_device": "Un commutateur, routeur ou pare-feu du même site",
+  "suggest.network_device": "Un switch, routeur ou pare-feu du même site",
   "suggest.add": "Ajouter",
   "suggest.adding": "Ajout…",
   "form.part": "Ce qui en dépend",
