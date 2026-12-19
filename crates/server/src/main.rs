@@ -108,6 +108,13 @@ enum Command {
     /// give the role of `database_url` its rights, then exit. The compose
     /// file runs it before the server (ADR-0109).
     Migrate,
+    /// Install Claude Code with Anthropic's installer if needed, then sign
+    /// it in to your Claude plan, for AI through a Claude subscription
+    /// (ADR-0222). Interactive: run it with `docker exec -it`.
+    ClaudeLogin,
+    /// Sign Claude Code out, to sign in to another account with
+    /// `claude-login`.
+    ClaudeLogout,
 }
 
 #[derive(Subcommand, Debug)]
@@ -382,6 +389,8 @@ async fn main() -> anyhow::Result<()> {
         Some(Command::StorageCerts) => return storage_certs_command(&config).await,
         Some(Command::StorageCheck) => return storage_check_command(&config).await,
         Some(Command::Migrate) => return migrate_command(&config).await,
+        Some(Command::ClaudeLogin) => return claude_login_command(&config).await,
+        Some(Command::ClaudeLogout) => return claude_logout_command(&config).await,
         Some(
             Command::User { .. }
             | Command::Customer(_)
@@ -410,7 +419,9 @@ async fn main() -> anyhow::Result<()> {
             | Command::AgentRelease(_)
             | Command::StorageCerts
             | Command::StorageCheck
-            | Command::Migrate,
+            | Command::Migrate
+            | Command::ClaudeLogin
+            | Command::ClaudeLogout,
         )
         | None => {}
     }
@@ -1305,6 +1316,78 @@ fn read_password() -> anyhow::Result<Secret> {
 /// Opens `<data_dir>/ca/`, creating the CA on first use.
 fn storage_urls(config: &ServerConfig) -> [&str; 2] {
     [&config.victoriametrics_url, &config.victorialogs_url]
+}
+
+/// Claude Code for the `claude_subscription` provider, in `[ai]
+/// claude_home`.
+fn claude_code(
+    config: &ServerConfig,
+) -> anyhow::Result<monitorflow_ai::subscription::SubscriptionProvider> {
+    use monitorflow_ai::subscription::{SubscriptionOptions, SubscriptionProvider};
+    Ok(SubscriptionProvider::new(SubscriptionOptions::new(
+        config.ai.claude_home.clone(),
+    ))?)
+}
+
+async fn claude_login_command(config: &ServerConfig) -> anyhow::Result<()> {
+    let mut claude = claude_code(config)?;
+    let mut status = claude.status().await;
+    if !status.installed {
+        println!(
+            "Installing Claude Code with Anthropic's installer ({}) in {}.",
+            monitorflow_ai::subscription::INSTALLER_URL,
+            claude.home().display()
+        );
+        claude.install().await?;
+        // Found where the installer put it.
+        claude = claude_code(config)?;
+        status = claude.status().await;
+        if !status.installed {
+            anyhow::bail!("Claude Code is still not found after its installer ran");
+        }
+    }
+    if !status.signed_in {
+        println!(
+            "\nSigning Claude Code in to your Claude plan. Open the link it shows in a browser, \
+             sign in, then paste the code you get back here.\n"
+        );
+        claude.sign_in().await?;
+        status = claude.status().await;
+        if !status.signed_in {
+            anyhow::bail!("Claude Code is not signed in; run this command again");
+        }
+    } else {
+        println!(
+            "Claude Code is already signed in. To use another account, run \
+             `monitorflow-server claude-logout` first."
+        );
+    }
+    // The account's e-mail address stays out of the terminal, as from logs: the AI page shows it
+    // to administrators.
+    match (status.subscription, status.plan.as_deref()) {
+        (true, Some(plan)) => println!("\nClaude Code is signed in, plan {plan}."),
+        (true, None) => println!("\nClaude Code is signed in."),
+        (false, _) => println!(
+            "\nClaude Code is signed in with an Anthropic Console account: what the AI uses is \
+             billed by API usage, not taken from a Claude plan."
+        ),
+    }
+    println!(
+        "In the web interface, under Settings › AI, choose Claude subscription, then Test \
+         and Enable AI."
+    );
+    Ok(())
+}
+
+async fn claude_logout_command(config: &ServerConfig) -> anyhow::Result<()> {
+    let claude = claude_code(config)?;
+    if !claude.status().await.installed {
+        println!("Claude Code is not installed: nothing to sign out.");
+        return Ok(());
+    }
+    claude.sign_out().await?;
+    println!("Claude Code is signed out. AI through a Claude subscription stops working until `monitorflow-server claude-login` signs it in again.");
+    Ok(())
 }
 
 async fn storage_certs_command(config: &ServerConfig) -> anyhow::Result<()> {

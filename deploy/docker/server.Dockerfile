@@ -32,21 +32,25 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     && cp target/release/monitorflow-server /usr/local/bin/
 
 FROM debian:trixie-slim
-# ca-certificates for the AI provider; openssl for db-certs. The group
-# is fixed too: the updater lets it read backups (ADR-0058).
+# ca-certificates for the AI provider; openssl for db-certs; curl for
+# Anthropic's Claude Code installer, run by `claude-login` (ADR-0222). The
+# group is fixed too: the updater lets it read backups (ADR-0058).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates openssl \
+    && apt-get install -y --no-install-recommends ca-certificates openssl curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 monitorflow \
     && useradd --system --uid 10001 --gid 10001 --home-dir /var/lib/monitorflow/server \
         --shell /usr/sbin/nologin monitorflow \
     && install -d -o monitorflow -g monitorflow -m 0700 /var/lib/monitorflow/server \
     && install -d -o monitorflow -g monitorflow /var/lib/monitorflow/server/mirrors \
-    && install -d -o monitorflow -g monitorflow -m 0700 /var/lib/monitorflow/storage-tls
+    && install -d -o monitorflow -g monitorflow -m 0700 /var/lib/monitorflow/storage-tls \
+    && install -d -o monitorflow -g monitorflow -m 0700 /var/lib/monitorflow/claude
 COPY --from=build /usr/local/bin/monitorflow-server /usr/local/bin/
 COPY --chmod=0755 deploy/docker/db-certs.sh /usr/local/bin/db-certs
 # Defaults only: the compose file sets the rest through MONITORFLOW_* variables.
 COPY deploy/config/server.example.toml /etc/monitorflow/server.toml
+# Claude Code's home, apart from the server's data and its backups.
+ENV MONITORFLOW_AI_CLAUDE_HOME=/var/lib/monitorflow/claude
 USER monitorflow
 VOLUME /var/lib/monitorflow/server
 EXPOSE 7443 7445

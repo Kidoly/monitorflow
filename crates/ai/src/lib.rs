@@ -8,8 +8,10 @@
 //!
 //! [`claude::ClaudeProvider`] calls the Anthropic Messages API,
 //! [`openai::OpenAiProvider`] the Chat Completions API of OpenAI or of any
-//! server speaking it, local models included (ADR-0096). The `testing`
-//! feature adds a scripted [`testing::MockProvider`].
+//! server speaking it, local models included (ADR-0096), and
+//! [`subscription::SubscriptionProvider`] runs Claude Code signed in to a
+//! Claude plan (ADR-0222). The `testing` feature adds a scripted
+//! [`testing::MockProvider`].
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,6 +26,7 @@ mod answer;
 pub mod claude;
 mod http;
 pub mod openai;
+pub mod subscription;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
@@ -169,6 +172,10 @@ pub enum AiError {
     Truncated,
     #[error("malformed AI answer: {0}")]
     Malformed(String),
+    /// Claude Code, for a Claude plan, is missing or signed out: what to
+    /// do, in plain words.
+    #[error("{0}")]
+    Setup(String),
 }
 
 impl AiError {
@@ -202,6 +209,9 @@ pub struct Connection {
     /// `None` takes the provider's default.
     pub max_tokens: Option<u32>,
     pub request_timeout: Duration,
+    /// Claude Code's home, for [`AiProviderKind::ClaudeSubscription`];
+    /// `None` takes the server's own.
+    pub claude_home: Option<PathBuf>,
 }
 
 /// A built provider, kept typed for what only the web interface asks:
@@ -209,6 +219,7 @@ pub struct Connection {
 enum Built {
     Claude(claude::ClaudeProvider),
     OpenAi(openai::OpenAiProvider),
+    Subscription(subscription::SubscriptionProvider),
 }
 
 impl Connection {
@@ -221,6 +232,7 @@ impl Connection {
             model: config.model.clone(),
             max_tokens: config.max_tokens,
             request_timeout: Duration::from_secs(config.request_timeout),
+            claude_home: config.claude_home.clone(),
         }
     }
 
@@ -229,6 +241,7 @@ impl Connection {
         Ok(match self.build()? {
             Built::Claude(provider) => Arc::new(provider),
             Built::OpenAi(provider) => Arc::new(provider),
+            Built::Subscription(provider) => Arc::new(provider),
         })
     }
 
@@ -247,6 +260,9 @@ impl Connection {
                     options.base_url.clone_from(url);
                 }
                 return Ok(Built::Claude(claude::ClaudeProvider::new(options)?));
+            }
+            AiProviderKind::ClaudeSubscription => {
+                return Ok(Built::Subscription(self.subscription()?));
             }
             AiProviderKind::OpenAi => openai::Flavor::OpenAi,
             AiProviderKind::OpenAiCompatible => openai::Flavor::Compatible,
@@ -269,22 +285,45 @@ impl Connection {
         Ok(Built::OpenAi(openai::OpenAiProvider::new(options)?))
     }
 
+    fn subscription(&self) -> Result<subscription::SubscriptionProvider, AiError> {
+        let mut options = subscription::SubscriptionOptions::new(self.claude_home.clone());
+        options.model.clone_from(&self.model);
+        options.request_timeout = self.request_timeout;
+        subscription::SubscriptionProvider::new(options)
+    }
+
+    /// Whether Claude Code is installed and signed in, for
+    /// [`AiProviderKind::ClaudeSubscription`].
+    pub async fn subscription_status(&self) -> subscription::SubscriptionStatus {
+        match self.subscription() {
+            Ok(provider) => provider.status().await,
+            Err(error) => subscription::SubscriptionStatus {
+                error: Some(subscription::explain(&error)),
+                ..Default::default()
+            },
+        }
+    }
+
     /// Whether these settings work, with the smallest real request, or
     /// what is wrong in plain words.
     pub async fn check(&self) -> Result<(), String> {
         let result = match self.build() {
             Ok(Built::Claude(provider)) => provider.check().await,
             Ok(Built::OpenAi(provider)) => provider.check().await,
+            Ok(Built::Subscription(provider)) => provider.check().await,
             Err(error) => Err(error),
         };
         result.map_err(|error| self.explain(&error))
     }
 
     /// The models the provider's server offers, or what is wrong in plain
-    /// words. Anthropic's short list lives in [`claude::MODELS`].
+    /// words. Anthropic's short list lives in [`claude::MODELS`], also for
+    /// a Claude plan.
     pub async fn models(&self) -> Result<Vec<String>, String> {
         let result = match self.build() {
-            Ok(Built::Claude(_)) => Ok(claude::MODELS.iter().map(|m| m.id.to_owned()).collect()),
+            Ok(Built::Claude(_) | Built::Subscription(_)) => {
+                Ok(claude::MODELS.iter().map(|m| m.id.to_owned()).collect())
+            }
             Ok(Built::OpenAi(provider)) => provider.models().await,
             Err(error) => Err(error),
         };
@@ -302,6 +341,7 @@ impl Connection {
                 self.base_url.as_deref().unwrap_or_default(),
                 error,
             ),
+            AiProviderKind::ClaudeSubscription => subscription::explain(error),
         }
     }
 }

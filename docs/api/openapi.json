@@ -51523,6 +51523,106 @@
         }
       }
     },
+    "/api/v1/settings/ai/subscription": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Read Claude Code's sign-in",
+        "description": "For the `claude_subscription` provider: whether Claude Code, which\nMonitorFlow runs to use a Claude plan, is installed on this central\nserver and signed in, to which plan and account, and the command that\ninstalls it and signs it in. Read from Claude Code each time, without\nusing the plan. MonitorFlow never sees the sign-in itself.",
+        "operationId": "get_ai_subscription",
+        "responses": {
+          "200": {
+            "description": "Claude Code on this central server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiSubscription"
+                },
+                "example": {
+                  "email": "someone@example.com",
+                  "error": null,
+                  "installed": true,
+                  "login_command": "sudo docker exec -it monitorflow-server-1 monitorflow-server claude-login",
+                  "plan": "max",
+                  "signed_in": true,
+                  "subscription": true,
+                  "version": "2.1.352"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings/ai/test": {
       "post": {
         "tags": [
@@ -60257,11 +60357,12 @@
       },
       "AiProviderKind": {
         "type": "string",
-        "description": "Who answers: `anthropic` or `openai`, hosted services with their own address, or `openai_compatible`, any server speaking the same chat completions protocol at `base_url`, local models included.",
+        "description": "Who answers: `anthropic` or `openai`, hosted services with their own address, `openai_compatible`, any server speaking the same chat completions protocol at `base_url`, local models included, or `claude_subscription`, Claude Code on the server signed in to a Claude plan, which needs no key.",
         "enum": [
           "anthropic",
           "openai",
-          "openai_compatible"
+          "openai_compatible",
+          "claude_subscription"
         ]
       },
       "AiSettingsRequest": {
@@ -60306,6 +60407,61 @@
           }
         },
         "additionalProperties": false
+      },
+      "AiSubscription": {
+        "type": "object",
+        "description": "Body of `GET /api/settings/ai/subscription`: Claude Code on this\ncentral server, for the `claude_subscription` provider (ADR-0222),\nread from Claude Code itself.",
+        "required": [
+          "installed",
+          "signed_in",
+          "subscription",
+          "login_command"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account's email address."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the status could not be read, in plain words."
+          },
+          "installed": {
+            "type": "boolean",
+            "description": "Claude Code is installed."
+          },
+          "login_command": {
+            "type": "string",
+            "description": "What installs Claude Code and signs it in, on the host of a central\nserver installed with Docker."
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plan as Claude Code names it: `pro`, `max`, `team`..."
+          },
+          "signed_in": {
+            "type": "boolean"
+          },
+          "subscription": {
+            "type": "boolean",
+            "description": "Signed in to a Claude plan; false for an Anthropic Console\naccount, billed by API usage."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its version, like `2.1.352`."
+          }
+        }
       },
       "AiTestRequest": {
         "type": "object",
@@ -60422,7 +60578,7 @@
             "items": {
               "$ref": "#/components/schemas/AiModel"
             },
-            "description": "The short list of `anthropic` models, the default first."
+            "description": "The short list of `anthropic` and `claude_subscription` models, the\ndefault first."
           },
           "provider": {
             "$ref": "#/components/schemas/AiProviderKind"

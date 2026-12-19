@@ -28,6 +28,41 @@ const KEY: &str = "sk-ant-good-key-0123456789";
 const SONNET: &str = "claude-sonnet-5-5";
 const OPENAI_KEY: &str = "sk-proj-good-0123456789";
 const MODELS: &str = "/api/settings/ai/models";
+const SUBSCRIPTION: &str = "/api/settings/ai/subscription";
+
+/// Plays Claude Code signed in to a Max plan, answering every print run
+/// with `OK` and counting them in `$HOME/runs`.
+const FAKE_CLAUDE: &str = r#"#!/bin/sh
+case "$1" in
+  --version) echo "9.9.9 (Claude Code)"; exit 0 ;;
+  auth) echo '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max", "email": "someone@example.com"}'; exit 0 ;;
+esac
+cat > /dev/null
+echo run >> "$HOME/runs"
+echo '{"type": "result", "is_error": false, "result": "OK"}'
+"#;
+
+/// Installs [`FAKE_CLAUDE`] where Anthropic's installer puts Claude Code.
+/// Another process writes it: a file this one held open for writing
+/// could not run while a concurrent test forks.
+fn install_fake_claude(home: &std::path::Path) {
+    use std::io::Write;
+    let bin = home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let mut writer = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(bin.join("claude"))
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    writer
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(FAKE_CLAUDE.as_bytes())
+        .unwrap();
+    assert!(writer.wait().unwrap().success());
+}
 
 macro_rules! db_tests {
     ($($item:item)*) => {
@@ -261,6 +296,7 @@ db_tests! {
             ("DELETE", AI, None),
             ("POST", TEST, Some(json!({}))),
             ("POST", MODELS, Some(json!({}))),
+            ("GET", SUBSCRIPTION, None),
         ] {
             let (status, _, _) =
                 call(&pool, ApiSettings::default(), method, uri, Some(&cookie), body).await;
@@ -439,6 +475,62 @@ db_tests! {
         let (status, view, _) = call(&pool, settings, "GET", AI, Some(&cookie), None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(view["provider"], "anthropic");
+    }
+
+    #[sqlx::test]
+    async fn a_claude_plan_needs_claude_code_signed_in_and_no_key(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let home = tempfile::tempdir().unwrap();
+        let mut settings = ApiSettings::default();
+        settings.ai.config.claude_home = Some(home.path().to_owned());
+        let cookie = admin(&pool).await;
+        let call = |method: &'static str, uri: &'static str, body: Option<Value>| {
+            let (pool, cookie, settings) = (pool.clone(), cookie.clone(), settings.clone());
+            async move { call(&pool, settings, method, uri, Some(&cookie), body).await }
+        };
+        let plan = json!({ "provider": "claude_subscription", "model": SONNET, "enabled": true });
+
+        let (status, view, _) = call("GET", SUBSCRIPTION, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(view["installed"], false);
+        assert_eq!(
+            view["login_command"],
+            "sudo docker exec -it monitorflow-server-1 monitorflow-server claude-login"
+        );
+        let (status, error, _) = call("PUT", AI, Some(plan.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error.to_string().contains("Claude Code is not installed"), "{error}");
+
+        install_fake_claude(home.path());
+        let (_, view, _) = call("GET", SUBSCRIPTION, None).await;
+        assert_eq!(
+            view,
+            json!({
+                "installed": true, "version": "9.9.9", "signed_in": true, "subscription": true,
+                "plan": "max", "email": "someone@example.com", "error": null,
+                "login_command": "sudo docker exec -it monitorflow-server-1 monitorflow-server claude-login"
+            })
+        );
+        let other = json!({ "provider": "claude_subscription", "model": "gpt-5.1", "enabled": true });
+        let (status, error, _) = call("PUT", AI, Some(other)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error.to_string().contains("unknown model"), "{error}");
+
+        // No key: enabling runs Claude Code once, as its test.
+        let (status, view, _) = call("PUT", AI, Some(plan)).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        assert_eq!(view["provider"], "claude_subscription");
+        assert_eq!((&view["enabled"], &view["has_key"]), (&json!(true), &json!(false)));
+        assert_eq!(view["model"], SONNET);
+        let runs = std::fs::read_to_string(home.path().join("runs")).unwrap();
+        assert_eq!(runs.lines().count(), 1);
+        let wanted = switch::wanted(&pool).await.unwrap().unwrap();
+        assert_eq!(wanted.provider, monitorflow_common::config::AiProviderKind::ClaudeSubscription);
+        assert_eq!((wanted.api_key, wanted.base_url), (None, None));
+        let (_, answer, _) = call("POST", TEST, Some(json!({}))).await;
+        assert_eq!(answer, json!({ "ok": true, "error": null }));
+        let trail = audit_details(&pool).await;
+        assert_eq!(trail.last().unwrap()["new"]["provider"], "claude_subscription");
     }
 
     #[sqlx::test]

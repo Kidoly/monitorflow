@@ -1,7 +1,7 @@
-//! AI setup in the web interface (ADR-0064, ADR-0096): which AI, its key,
-//! address and model, test and enable, without a file or a restart. The
-//! key is written, never read back: views say `has_key`. `[ai] enabled =
-//! true` in the configuration wins and locks all of it.
+//! AI setup in the web interface (ADR-0064, ADR-0096, ADR-0222): which AI,
+//! its key, address and model, test and enable, without a file or a
+//! restart. The key is written, never read back: views say `has_key`.
+//! `[ai] enabled = true` in the configuration wins and locks all of it.
 
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use axum::extract::State;
 use axum::Json;
 use monitorflow_ai::claude::{Model, DEFAULT_BASE_URL, MODELS};
 use monitorflow_ai::openai::{self, DEFAULT_OPENAI_MODEL, OPENAI_BASE_URL};
+use monitorflow_ai::subscription::{SubscriptionStatus, LOGIN_COMMAND};
 use monitorflow_ai::Connection;
 use monitorflow_common::config::{AiConfig, AiProviderKind, ServerConfig};
 use monitorflow_common::redact::Secret;
@@ -59,7 +60,7 @@ impl AiSettings {
 
     /// What reaches `kind` with this key, address and model, under the
     /// configuration's limits. Anthropic and OpenAI have their own
-    /// address.
+    /// address; a Claude plan has none, and Claude Code's home.
     fn connection(
         &self,
         kind: AiProviderKind,
@@ -71,6 +72,7 @@ impl AiSettings {
             AiProviderKind::Anthropic => Some(self.base_url.clone()),
             AiProviderKind::OpenAi => Some(self.openai_base_url.clone()),
             AiProviderKind::OpenAiCompatible => base_url,
+            AiProviderKind::ClaudeSubscription => None,
         };
         Connection {
             kind,
@@ -79,6 +81,7 @@ impl AiSettings {
             model,
             max_tokens: self.config.max_tokens,
             request_timeout: Duration::from_secs(self.config.request_timeout),
+            claude_home: self.config.claude_home.clone(),
         }
     }
 }
@@ -129,7 +132,9 @@ impl Stored {
     fn model(&self) -> String {
         let stored = self.ai_model.as_deref().filter(|m| !m.is_empty());
         match self.kind() {
-            AiProviderKind::Anthropic => stored.filter(|m| offered(m)).unwrap_or(MODELS[0].id),
+            AiProviderKind::Anthropic | AiProviderKind::ClaudeSubscription => {
+                stored.filter(|m| offered(m)).unwrap_or(MODELS[0].id)
+            }
             AiProviderKind::OpenAi => stored.unwrap_or(DEFAULT_OPENAI_MODEL),
             AiProviderKind::OpenAiCompatible => stored.unwrap_or_default(),
         }
@@ -151,6 +156,12 @@ fn offered(model: &str) -> bool {
     MODELS.iter().any(|m| m.id == model)
 }
 
+/// Whether `kind` needs an API key: not a local server, which may have
+/// none, nor a Claude plan, signed in through Claude Code.
+fn needs_key(kind: AiProviderKind) -> bool {
+    matches!(kind, AiProviderKind::Anthropic | AiProviderKind::OpenAi)
+}
+
 /// Body of `GET`, `PUT` and `DELETE /api/settings/ai`. Readable by every
 /// user, since approvals say when AI is off; holds no key, and the address
 /// only for global administrators.
@@ -169,7 +180,8 @@ pub struct AiView {
     pub base_url: Option<String>,
     /// The model it uses.
     pub model: String,
-    /// The short list of `anthropic` models, the default first.
+    /// The short list of `anthropic` and `claude_subscription` models, the
+    /// default first.
     #[schema(value_type = Vec<super::openapi_settings::AiModel>)]
     pub models: &'static [Model],
     /// The language administrators chose for the AI's diagnoses (ADR-0181);
@@ -309,7 +321,7 @@ fn typed(text: Option<String>, what: &str) -> Result<Option<String>, ApiError> {
 
 fn known_model(kind: AiProviderKind, model: &str) -> Result<(), ApiError> {
     match kind {
-        AiProviderKind::Anthropic if !offered(model) => {
+        AiProviderKind::Anthropic | AiProviderKind::ClaudeSubscription if !offered(model) => {
             Err(ApiError::Invalid(format!("unknown model `{model}`")))
         }
         _ if model.is_empty() => Err(ApiError::Invalid("enter a model".into())),
@@ -401,7 +413,7 @@ pub async fn set(
         None => before.key_for(kind, base_url.as_deref())?,
     };
     if request.enabled {
-        if usable.is_none() && kind != AiProviderKind::OpenAiCompatible {
+        if usable.is_none() && needs_key(kind) {
             return Err(ApiError::Invalid("enter an API key first".into()));
         }
         let same = before.ai_enabled
@@ -576,7 +588,10 @@ async fn resolve(state: &ApiState, request: TestRequest) -> Result<Connection, S
         None if same_provider => before.model(),
         None => String::new(),
     };
-    if kind == AiProviderKind::Anthropic {
+    if matches!(
+        kind,
+        AiProviderKind::Anthropic | AiProviderKind::ClaudeSubscription
+    ) {
         known_model(kind, &model).map_err(invalid)?;
     }
     let base_url = typed(request.base_url, "address")
@@ -587,7 +602,7 @@ async fn resolve(state: &ApiState, request: TestRequest) -> Result<Connection, S
         Some(key) => Some(key),
         None => before.key_for(kind, base_url.as_deref()).map_err(invalid)?,
     };
-    if key.is_none() && kind != AiProviderKind::OpenAiCompatible {
+    if key.is_none() && needs_key(kind) {
         return Err("Enter an API key first.".into());
     }
     Ok(settings.connection(kind, key, base_url, model))
@@ -673,6 +688,63 @@ pub async fn models(
             error: Some(error),
         },
     }))
+}
+
+/// Body of `GET /api/settings/ai/subscription`: Claude Code on this
+/// central server, for the `claude_subscription` provider (ADR-0222),
+/// read from Claude Code itself.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = AiSubscription)]
+pub struct SubscriptionView {
+    /// Claude Code is installed.
+    pub installed: bool,
+    /// Its version, like `2.1.352`.
+    pub version: Option<String>,
+    pub signed_in: bool,
+    /// Signed in to a Claude plan; false for an Anthropic Console
+    /// account, billed by API usage.
+    pub subscription: bool,
+    /// The plan as Claude Code names it: `pro`, `max`, `team`...
+    pub plan: Option<String>,
+    /// The account's email address.
+    pub email: Option<String>,
+    /// Why the status could not be read, in plain words.
+    pub error: Option<String>,
+    /// What installs Claude Code and signs it in, on the host of a central
+    /// server installed with Docker.
+    pub login_command: &'static str,
+}
+
+impl From<SubscriptionStatus> for SubscriptionView {
+    fn from(status: SubscriptionStatus) -> Self {
+        Self {
+            installed: status.installed,
+            version: status.version,
+            signed_in: status.signed_in,
+            subscription: status.subscription,
+            plan: status.plan,
+            email: status.email,
+            error: status.error,
+            login_command: LOGIN_COMMAND,
+        }
+    }
+}
+
+/// `GET /api/settings/ai/subscription`: global administrators; whether
+/// Claude Code is installed and signed in on this central server, for a
+/// Claude plan. Reads Claude Code each time; uses none of the plan.
+pub async fn subscription(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+) -> Result<Json<SubscriptionView>, ApiError> {
+    require_global_admin(&user)?;
+    let connection = state.settings.ai.connection(
+        AiProviderKind::ClaudeSubscription,
+        None,
+        None,
+        MODELS[0].id.into(),
+    );
+    Ok(Json(connection.subscription_status().await.into()))
 }
 
 #[cfg(test)]

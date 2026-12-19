@@ -216,6 +216,8 @@ services:
       # Requests go to its inbox; the rest belongs to the updater.
       - update:/var/lib/monitorflow/update
       - ${BACKUP_DIR:-backups}:/var/lib/monitorflow/backups:ro
+      # Claude Code and its sign-in, for AI through a Claude plan (ADR-0222).
+      - claude:/var/lib/monitorflow/claude
     networks: [storage, front]
     ports:
       - "${GRPC_PORT:-7443}:7443"
@@ -369,6 +371,9 @@ volumes:
   vldata:
   # Holds the CA: losing it means enrolling every agent again. In backups.
   serverdata:
+  # Claude Code and its sign-in to a Claude plan (ADR-0222), installed by
+  # `monitorflow-server claude-login`. Not in backups: sign in again.
+  claude:
   # Package repositories, snapshots and their signing key, shared by the
   # server and the mirror tools. Tens to hundreds of GB once in use.
   mirrors:

@@ -705,6 +705,7 @@ fn real_provider(kind: AiProviderKind, base_url: String, model: &str) -> Arc<dyn
         model: model.into(),
         max_tokens: None,
         request_timeout: Duration::from_secs(10),
+        claude_home: None,
     }
     .provider()
     .unwrap()

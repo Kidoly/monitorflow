@@ -1610,6 +1610,10 @@ pub struct AiConfig {
     pub max_tokens: Option<u32>,
     /// Seconds one HTTP request may take, connection included.
     pub request_timeout: u64,
+    /// Home directory of Claude Code for the `claude_subscription`
+    /// provider (ADR-0222): where it is installed and signed in. Unset,
+    /// the server's own home.
+    pub claude_home: Option<PathBuf>,
 }
 
 impl Default for AiConfig {
@@ -1624,6 +1628,7 @@ impl Default for AiConfig {
             // Answers with thinking, or from a model on a CPU, may take
             // minutes.
             request_timeout: 300,
+            claude_home: None,
         }
     }
 }
@@ -1636,18 +1641,24 @@ impl AiConfig {
         env.set_opt("ai.base_url", &mut self.base_url)?;
         env.set("ai.model", &mut self.model)?;
         env.set_opt("ai.max_tokens", &mut self.max_tokens)?;
-        env.set("ai.request_timeout", &mut self.request_timeout)
+        env.set("ai.request_timeout", &mut self.request_timeout)?;
+        env.set_opt("ai.claude_home", &mut self.claude_home)
     }
 
     fn validate(&self, check: &Check<'_>) -> Result<(), ConfigError> {
         if !self.enabled {
             return Ok(());
         }
-        if self.provider == AiProviderKind::OpenAiCompatible {
-            check.required("ai.base_url", self.base_url.as_deref().unwrap_or(""))?;
-        } else {
-            let key_file = self.api_key_file.as_deref().unwrap_or(Path::new(""));
-            check.required("ai.api_key_file", &key_file.to_string_lossy())?;
+        match self.provider {
+            AiProviderKind::OpenAiCompatible => {
+                check.required("ai.base_url", self.base_url.as_deref().unwrap_or(""))?;
+            }
+            // Signed in through Claude Code, never with a key here.
+            AiProviderKind::ClaudeSubscription => {}
+            AiProviderKind::Anthropic | AiProviderKind::OpenAi => {
+                let key_file = self.api_key_file.as_deref().unwrap_or(Path::new(""));
+                check.required("ai.api_key_file", &key_file.to_string_lossy())?;
+            }
         }
         check.required("ai.model", &self.model)?;
         if let Some(max_tokens) = self.max_tokens {
@@ -1753,16 +1764,18 @@ impl FromStr for AgentInstallSource {
     }
 }
 
-/// Who answers: Anthropic, OpenAI, or any server speaking OpenAI's Chat
-/// Completions API, local models included (ADR-0096).
+/// Who answers: Anthropic, OpenAI, any server speaking OpenAI's Chat
+/// Completions API, local models included (ADR-0096), or Claude Code
+/// signed in to a Claude plan (ADR-0222).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[cfg_attr(
     feature = "openapi",
     derive(utoipa::ToSchema),
     schema(
         description = "Who answers: `anthropic` or `openai`, hosted services with their own \
-        address, or `openai_compatible`, any server speaking the same chat completions \
-        protocol at `base_url`, local models included."
+        address, `openai_compatible`, any server speaking the same chat completions \
+        protocol at `base_url`, local models included, or `claude_subscription`, Claude Code \
+        on the server signed in to a Claude plan, which needs no key."
     )
 )]
 pub enum AiProviderKind {
@@ -1773,10 +1786,17 @@ pub enum AiProviderKind {
     OpenAi,
     #[serde(rename = "openai_compatible", alias = "openai-compatible")]
     OpenAiCompatible,
+    #[serde(rename = "claude_subscription", alias = "claude-subscription")]
+    ClaudeSubscription,
 }
 
 impl AiProviderKind {
-    pub const ALL: [Self; 3] = [Self::Anthropic, Self::OpenAi, Self::OpenAiCompatible];
+    pub const ALL: [Self; 4] = [
+        Self::Anthropic,
+        Self::OpenAi,
+        Self::OpenAiCompatible,
+        Self::ClaudeSubscription,
+    ];
 
     /// The name in the API and the database.
     pub fn as_str(self) -> &'static str {
@@ -1784,6 +1804,7 @@ impl AiProviderKind {
             Self::Anthropic => "anthropic",
             Self::OpenAi => "openai",
             Self::OpenAiCompatible => "openai_compatible",
+            Self::ClaudeSubscription => "claude_subscription",
         }
     }
 }
@@ -1796,8 +1817,10 @@ impl FromStr for AiProviderKind {
             "anthropic" | "claude" => Ok(Self::Anthropic),
             "openai" => Ok(Self::OpenAi),
             "openai_compatible" => Ok(Self::OpenAiCompatible),
+            "claude_subscription" => Ok(Self::ClaudeSubscription),
             _ => Err(format!(
-                "unknown AI provider `{s}`, expected anthropic, openai or openai_compatible"
+                "unknown AI provider `{s}`, expected anthropic, openai, openai_compatible or \
+                 claude_subscription"
             )),
         }
     }

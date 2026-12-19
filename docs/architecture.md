@@ -282,7 +282,7 @@ Windows servers take part in the same campaigns with Windows Update semantics (A
 
 ## 8. AI-driven remediation
 
-When a threshold is crossed, the central server can ask an external AI API to diagnose and propose shell commands. The AI layer is provider-agnostic: one trait, one adapter per provider. Anthropic, OpenAI and any OpenAI-compatible API are supported, local models (Ollama, llama.cpp, vLLM) included, so incident data can stay on the network (ADR-0096).
+When a threshold is crossed, the central server can ask an external AI API to diagnose and propose shell commands. The AI layer is provider-agnostic: one trait, one adapter per provider. Anthropic, OpenAI and any OpenAI-compatible API are supported, local models (Ollama, llama.cpp, vLLM) included, so incident data can stay on the network (ADR-0096). An administrator's own Claude plan works too: the server runs the official Claude Code command line, signed in on that server, with every tool of its own turned off, so it only answers (ADR-0222).
 
 ### Flow
 
@@ -320,7 +320,7 @@ Scripts kept in MonitorFlow (shell or PowerShell, typed parameters, every versio
 ### Threats addressed
 
 - **Prompt injection.** Logs and command outputs may contain text crafted to steer the AI. Context is passed as clearly delimited data, and risk tiers apply whatever the AI says.
-- **Data leaving the network.** Secrets are redacted before sending. A local model keeps everything on the network; plain HTTP to it is allowed only to private addresses (ADR-0096). In MSP mode one AI configuration serves all customers, and each request carries data from a single customer only.
+- **Data leaving the network.** Secrets are redacted before sending. A local model keeps everything on the network; plain HTTP to it is allowed only to private addresses (ADR-0096). Claude Code, for a Claude subscription, runs with an emptied environment, in an empty directory, and without its tools, so it sees only the redacted context it is given (ADR-0222). In MSP mode one AI configuration serves all customers, and each request carries data from a single customer only.
 - **Runaway loops.** Each incident has a limit on commands and duration before it escalates to a human. A new attempt on the same alert starts by itself only after the server goes from refusing AI commands to accepting them, once per change (ADR-0165).
 
 ## 9. Web interface
