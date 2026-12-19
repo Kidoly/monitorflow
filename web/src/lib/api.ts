@@ -3020,7 +3020,12 @@ export type RemediationEventKind =
   | "snapshot"
   | "escalation"
   | "state_change"
-  | "note";
+  | "note"
+  /** A person's message to the AI, `{ text, username }`; the AI answers with its next proposal. */
+  | "message";
+
+/** The longest message a person may write to the AI. */
+export const MAX_MESSAGE_LENGTH = 2000;
 
 /** `user`, `system`, `ai` (the model) or `peer` (the agent), as in the audit log. */
 export type ActorKind = "user" | "system" | "ai" | "peer";
@@ -6967,6 +6972,16 @@ export const api = {
       `/api/remediation/incidents/${encodeURIComponent(id)}`,
       { signal },
     ),
+
+  /**
+   * Writes to the AI of a remediation incident, which answers with its next proposal; 409 with
+   * the reason when it cannot (resolved, AI off), 403 without the approver role on its site.
+   */
+  sendRemediationMessage: (id: string, text: string) =>
+    request<RemediationIncidentEvent>(`/api/remediation/incidents/${encodeURIComponent(id)}/messages`, {
+      method: "POST",
+      body: { text },
+    }),
 
   /** Remediation events across incidents, newest first. */
   remediationEvents: (query: RemediationEventQuery, signal?: AbortSignal) =>

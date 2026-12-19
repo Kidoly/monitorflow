@@ -8,6 +8,7 @@ import {
   auditFiltersFromQuery,
   auditQuery,
   chainSummary,
+  conversation,
   eventSummary,
   localReasonText,
   riskWord,
@@ -146,6 +147,28 @@ describe("eventSummary", () => {
     expect(actorLabel(event({ actor_kind: "user", actor_id: "u1", actor_name: null }))).toBe("deleted user");
     expect(actorLabel(event({ actor_kind: "ai", actor_id: "claude/opus" }))).toBe("AI · claude/opus");
     expect(actorLabel(event({ actor_kind: "peer", actor_id: "agent-web-1" }))).toBe("agent agent-web-1");
+  });
+});
+
+describe("conversation", () => {
+  const at = (seq: number) => ({ seq, actor_kind: "system" as const, actor_id: "server", created_at: `2026-10-19T11:0${seq}:00Z`, prev_hash: "", hash: "" });
+
+  it("keeps the AI's steps with what became of their commands, and people's messages, in order", () => {
+    const events = [
+      { ...at(5), kind: "message" as const, actor_kind: "user" as const, payload: { text: "Keep the last week.", username: "alice" } },
+      { ...at(1), kind: "context_sent" as const, payload: {} },
+      { ...at(2), kind: "ai_proposal" as const, payload: { diagnosis: "Logs fill /var.", reasoning: "See which.", command: "du -sh /var/log" } },
+      { ...at(3), kind: "classification" as const, payload: { tier: "read_only" } },
+      { ...at(4), kind: "command_result" as const, payload: { exit_code: 0, stdout: "12G /var/log" } },
+      { ...at(6), kind: "ai_proposal" as const, payload: { diagnosis: "Old logs.", command: null, stop: "escalate", reason: "Rotate them." } },
+    ];
+    const entries = conversation(events);
+    expect(entries.map((e) => [e.kind, e.seq])).toEqual([["ai", 2], ["message", 5], ["ai", 6]]);
+    expect(entries[0]).toMatchObject({ diagnosis: "Logs fill /var.", advice: "See which.", command: "du -sh /var/log" });
+    expect(entries[0]!.kind === "ai" && entries[0]!.outcomes.map((e) => e.seq)).toEqual([4]);
+    expect(entries[1]).toMatchObject({ author: "alice", text: "Keep the last week.", at: "2026-10-19T11:05:00Z" });
+    expect(entries[2]).toMatchObject({ advice: "Rotate them.", command: null, outcomes: [] });
+    expect(eventSummary({ kind: "message", actor_kind: "user", payload: { text: "Keep the last week." } })).toBe("Keep the last week.");
   });
 });
 
