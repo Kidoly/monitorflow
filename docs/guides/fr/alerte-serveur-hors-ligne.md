@@ -30,7 +30,7 @@ C’est intégré. Chaque serveur ajouté à MonitorFlow en dispose, sous Linux 
 Il n’y a rien à ajouter. Pour vérifier que c’est actif sur un serveur :
 
 1. Ouvrez « Parc » et cliquez sur le serveur.
-2. Cliquez sur « Détails » en haut de sa page : « Alertes hors ligne » indique « Activées ».
+2. Cliquez sur « Détails » en haut de sa page : « Alerte hors ligne » indique « Après 5 min sans nouvelles ».
 
 Pour surveiller aussi un service de l’extérieur, et savoir quand il ne répond plus alors que l’agent tourne toujours, ajoutez un contrôle de port sur un autre serveur. Ouvrez cet autre serveur, choisissez « Ajouter un contrôle », prenez « Un port répond », puis saisissez le port et, dans « Adresse », le nom ou l’adresse IP du serveur à surveiller. Une alerte critique s’ouvre quand le port ne répond plus pendant une minute.
 
@@ -38,7 +38,7 @@ Pour surveiller aussi un service de l’extérieur, et savoir quand il ne répon
 
 Le délai de 5 minutes est fixe : un bon réglage par défaut est plus simple qu’une option. Ce que vous choisissez, c’est quelles machines sont surveillées :
 
-- Sur la page du serveur, sous « Détails », « Alertes hors ligne » propose « Désactiver », pour une machine que vous éteignez exprès, comme une VM de test. La désactivation ferme une alerte hors ligne déjà ouverte.
+- Sur la page du serveur, sous « Détails », l’interrupteur « Alerte hors ligne » la désactive, pour une machine que vous éteignez exprès, comme une VM de test. La désactivation ferme une alerte hors ligne déjà ouverte.
 - Pour tout un site, ouvrez « Paramètres › Sites » : chaque site a son propre interrupteur, « Alerte après 5 min sans nouvelles ».
 - Pour une intervention prévue, utilisez plutôt un silence : sur la page du serveur, « Mettre en silence » et une durée, ou, pour un site ou pour tout, « Nouveau silence » sur la page « Silences », qu’ouvre le compteur « En silence » en haut de chaque page. Pendant un silence, les alertes s’ouvrent et s’affichent toujours, mais personne n’est prévenu. Ce qui est encore ouvert à la fin est envoyé.
 

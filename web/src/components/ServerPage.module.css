@@ -243,8 +243,70 @@
   flex-basis: 100%;
 }
 
-/* A phone: the first column of a tab's table wraps, so the table fits the width. */
+/* The Details panel: one card, three columns of cells with thin lines between them. */
+.details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+  overflow: hidden;
+}
+
+/* Each cell draws its top and left line; the card hides those of the first row and column. */
+.detailsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: -1px 0 0 -1px;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border-soft, var(--border));
+  border-left: 1px solid var(--border-soft, var(--border));
+}
+
+.cell dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The value, then its switch at the right edge; what the switch opens goes under both. */
+.cell dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.cellText {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cellBelow {
+  flex-basis: 100%;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+/* A phone: the Details panel in one column; the first column of a tab's table wraps, so the table fits the width. */
 @media (max-width: 720px) {
+  .detailsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   tr > td.first {
     white-space: normal;
     overflow-wrap: anywhere;
