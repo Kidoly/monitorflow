@@ -19,7 +19,7 @@ L’IA de MonitorFlow diagnostique chaque nouvelle alerte et propose des correct
 
 ## Avant de commencer
 
-- Un serveur central installé avec l’installateur, donc sous Docker, et mis à jour vers la version qui apporte ce choix.
+- Un serveur central installé avec l’installateur, donc sous Docker, et mis à jour en version 0.16.3 ou plus récente.
 - Un abonnement Claude qui comprend Claude Code, comme Pro ou Max.
 - Un terminal sur la machine du serveur central, en root ou membre de son groupe `docker`, pour une commande.
 - Le serveur central joint `claude.ai`, `downloads.claude.ai` et `api.anthropic.com` en HTTPS (port 443).

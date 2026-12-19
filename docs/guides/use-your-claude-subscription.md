@@ -19,7 +19,7 @@ MonitorFlow's AI diagnoses each new alert and proposes fixes that you approve. I
 
 ## Before you start
 
-- A central server installed with the installer, so it runs in Docker, and updated to the release that brings this choice.
+- A central server installed with the installer, so it runs in Docker, and updated to release 0.16.3 or later.
 - A Claude plan that includes Claude Code, like Pro or Max.
 - Access to a terminal on the central server's machine, as root or as a member of its `docker` group, for one command.
 - The central server reaches `claude.ai`, `downloads.claude.ai` and `api.anthropic.com` over HTTPS (port 443).
