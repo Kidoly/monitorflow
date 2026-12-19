@@ -192,3 +192,18 @@
   padding: 6px 8px;
   color: var(--muted);
 }
+
+/* The ▾ next to a page's title: a small bordered button, as tall as the title's line. */
+.toggle.boxed {
+  width: 26px;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.toggle.boxed:hover,
+.toggle.boxed[aria-expanded="true"] {
+  background: var(--hl);
+}

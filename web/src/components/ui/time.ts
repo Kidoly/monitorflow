@@ -50,6 +50,13 @@ export function formatShortDate(date: Date): string {
   return t("format.shortDate", { day: pad(date.getDate()), month });
 }
 
+/** "4 Nov 2026", "4 nov. 2026": a day with its year. */
+export function formatDate(date: Date): string {
+  // As formatShortDate: American English abbreviates every month to three letters.
+  const locale = activeLocale() === "en" ? "en-US" : activeLocale();
+  return `${date.getDate()} ${date.toLocaleString(locale, { month: "short" })} ${date.getFullYear()}`;
+}
+
 /**
  * A moment in a table relative to the day of `now`: "10:12 today",
  * "Yesterday 23:10", "20 Oct 08:00", or "2025-12-30 08:00" in another year.

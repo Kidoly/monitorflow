@@ -7,8 +7,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 30px;
+  /* A page's header makes it as tall as its other buttons. */
+  width: var(--row-menu-size, 32px);
+  height: var(--row-menu-size, 30px);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   background: var(--surface);

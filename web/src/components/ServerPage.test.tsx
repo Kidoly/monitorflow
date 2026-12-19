@@ -153,7 +153,8 @@ function routes(overrides: Record<string, unknown> = {}) {
 }
 
 /** The title block: title, status, actions, the facts line and its badges. */
-const header = () => screen.getByRole("heading", { level: 1 }).parentElement!;
+/** The header: the breadcrumb, the title line, the actions and the facts line. */
+const header = () => screen.getByRole("heading", { level: 1 }).parentElement!.parentElement!;
 
 /** Waits for the page, then opens Details, where the full facts list is. */
 async function heading() {
@@ -235,7 +236,7 @@ describe("ServerPage", () => {
     );
     await heading();
     // The header names the site; Details adds no customer.
-    expect(screen.getByText(/^Debian 12 · agent 0\.2\.0/)).toHaveTextContent(/ · paris · /);
+    expect(screen.getByText(/^Debian 12 · agent 0\.2\.0/)).toHaveTextContent(/ · site paris$/);
     expect(document.querySelector("dl")!).not.toHaveTextContent("acme");
     expect(document.querySelector("dl")!).not.toHaveTextContent(/Site|Customer/);
   });
@@ -257,16 +258,26 @@ describe("ServerPage", () => {
     expect(await within(document.querySelector("dl")!).findByText("Rollback")).toBeInTheDocument();
   });
 
-  it("names no site while there is only one", async () => {
+  it("says the state and the last contact in one label, the exact time on hover", async () => {
     stubFetch(routes());
-    render(
+    const { unmount } = render(
       <As user={oneSite(customerAdmin)}>
         <ServerPage id={ID} />
       </As>,
     );
     await heading();
-    expect(screen.getByText(/^Debian 12 · agent 0\.2\.0/)).toHaveTextContent(/^Debian 12 · agent 0\.2\.0 · seen 12 s ago/);
-    expect(screen.queryByRole("link", { name: "paris" })).toBeNull();
+    const status = within(header()).getByText("Online · seen 12 s ago");
+    expect(status.closest("[title]")).toHaveAttribute("title", "22 Oct 2026 14:31:53");
+    // The site is said once in the facts line, whatever the number of sites.
+    expect(screen.getByText(/^Debian 12 · agent 0\.2\.0/)).toHaveTextContent(/^Debian 12 · agent 0\.2\.0 · site paris$/);
+    unmount();
+
+    setActiveLocale("fr");
+    stubFetch(routes({ [`GET /api/servers/${ID}`]: ok({ ...web1, status: "offline", last_heartbeat: "2026-10-12T09:05:00" }) }));
+    render(<ServerPage id={ID} />);
+    await heading();
+    const offline = within(header()).getByText("Hors ligne · vu il y a 10 j");
+    expect(offline.closest("[title]")).toHaveAttribute("title", "12 oct. 2026 09:05:00");
   });
 
   it("shows the facts and the sensors, problems first", async () => {
@@ -275,7 +286,12 @@ describe("ServerPage", () => {
     expect(screen.getByRole("status", { name: "Loading server" })).toBeInTheDocument();
     await heading();
     await vi.waitFor(() => expect(document.title).toBe("web-1 · MonitorFlow"));
-    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(/^Fleet›Other servers of paris▾$/);
+    // "Fleet › paris", the site leading to the fleet filtered to it; the other servers of the site in the ▾ by the title.
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(crumb).toHaveTextContent(/^Fleet›paris$/);
+    expect(within(crumb).getByRole("link", { name: "paris" })).toHaveAttribute("href", "/?site=site-1");
+    expect(within(header()).getByRole("button", { name: "Other servers of paris" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Hide details" })).toHaveAttribute("aria-expanded", "true");
     const facts = document.querySelector("dl")!;
     // Only what the header line above does not say.
     expect(facts).toHaveTextContent(/Customer\s*acme/);
@@ -287,7 +303,7 @@ describe("ServerPage", () => {
     // Shown as it differs from the host name.
     expect(facts).toHaveTextContent(/Certificate ID\s*agent-1/);
     // One line of facts under the title, and no badge while everything is as usual.
-    expect(screen.getByText(/^Debian 12 · agent 0\.2\.0/)).toHaveTextContent(/^Debian 12 · agent 0\.2\.0 · paris · seen 12 s ago/);
+    expect(screen.getByText(/^Debian 12 · agent 0\.2\.0/)).toHaveTextContent(/^Debian 12 · agent 0\.2\.0 · site paris$/);
     expect(within(header()).queryByRole("tooltip", { hidden: true })).not.toBeInTheDocument();
 
     expect(screen.getByRole("tab", { name: "Sensors · 3" })).toHaveAttribute("aria-selected", "true");
@@ -318,7 +334,8 @@ describe("ServerPage", () => {
     stubFetch(routes());
     render(<ServerPage id={ID} />);
     await heading();
-    expect(screen.getByRole("navigation", { name: "Fil d’Ariane" })).toHaveTextContent(/^Parc›Autres serveurs de paris▾$/);
+    expect(screen.getByRole("navigation", { name: "Fil d’Ariane" })).toHaveTextContent(/^Parc›paris$/);
+    expect(screen.getByRole("button", { name: "Masquer les détails" })).toBeInTheDocument();
     const facts = document.querySelector("dl")!;
     expect(facts).toHaveTextContent(/Connecté depuis\s*2026-10-19 02:14/);
     expect(facts).toHaveTextContent(/Certificat\s*Valide jusqu’au 2026-12-\d\d \(renouvelé automatiquement\)/);
@@ -499,7 +516,7 @@ describe("ServerPage", () => {
       expect(document.querySelector("dl")).toBeNull();
       await userEvent.click(within(banner).getByRole("button", { name: "Turn them on in Details" }));
       expect(document.querySelector("dl")).toHaveTextContent(/AI commands\s*Off/);
-      expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("button", { name: "Hide details" })).toHaveAttribute("aria-expanded", "true");
     });
 
     it("sends other people to an administrator", async () => {
@@ -974,7 +991,7 @@ describe("ServerPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remove web-1" }));
     const revoke = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/revoke"));
     expect(JSON.parse(String(revoke?.[1]?.body))).toEqual({ reason: "cessation_of_operation" });
-    expect(await screen.findByText("Removed", { selector: "span" })).toBeInTheDocument();
+    expect(await within(header()).findByText(/^Removed · seen/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Remove/ })).not.toBeInTheDocument();
     const panel = await screen.findByRole("region", { name: "Removed" });
     expect(await within(panel).findByText(/MF_UNINSTALL=1 MF_PURGE=1/)).toHaveTextContent(
