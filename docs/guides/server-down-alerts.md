@@ -30,7 +30,7 @@ This is built in. Every server added to MonitorFlow has it, Linux and Windows al
 There is nothing to add. To check that it is on for a server:
 
 1. Open **Fleet** and click the server.
-2. Click **"Details"** at the top of its page: **"Offline alerts"** shows **"On"**.
+2. Click **"Details"** at the top of its page: **"Offline alert"** says **"After 5 min without news"**.
 
 To watch a service from the outside as well, so you know when it stops answering even though the agent still runs, add a port check on another server. Open that other server, choose **"Add a check"**, pick **"A port answers"**, and enter the port and, in **"Address"**, the name or IP address of the server to watch. It raises a critical alert when the port does not answer for a minute.
 
@@ -38,7 +38,7 @@ To watch a service from the outside as well, so you know when it stops answering
 
 The 5-minute delay is fixed: one good default is simpler than a setting. What you can change is whether a machine is watched:
 
-- On the server's page, under **"Details"**, **"Offline alerts"** has **"Turn off"**, for a machine you power off on purpose, like a test VM. Turning it off closes an open offline alert.
+- On the server's page, under **"Details"**, the switch of **"Offline alert"** turns it off, for a machine you power off on purpose, like a test VM. Turning it off closes an open offline alert.
 - For a whole site, open **Settings › Sites**: each site has its own switch, **"Alert if silent 5 min"**.
 - For planned work, use a silence instead: on the server's page, **"Silence"** and a time, or, for a site or everything, **"New silence"** on the **Silences** page, which the **"Silenced"** count at the top of every page opens. Alerts still open and show during a silence, but nobody is told. What is still open when it ends is sent.
 

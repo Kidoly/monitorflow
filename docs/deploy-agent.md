@@ -179,13 +179,13 @@ Each entry is an address, an address range (CIDR) or a host name, with an option
 
 ## Snapshots before a change
 
-When `/` is on LVM (thin or classic) or ZFS, MonitorFlow snapshots the system volumes (`/`, `/usr`, `/var`, `/opt` and `/boot`, whichever are on LVM or ZFS) before an update campaign updates it and before an AI remediation change, on a server that is not a Proxmox VM or container MonitorFlow knows of[^0094]; those get a Proxmox snapshot instead. Nothing needs setting up. The Rollback line of the server page says in advance what a change would get, like "Snapshot first: LVM snapshot of / and /var (the thin pool has 40.0 GiB free)", or why rollback is limited, like "/ is on plain ext4".
+When `/` is on LVM (thin or classic) or ZFS, MonitorFlow snapshots the system volumes (`/`, `/usr`, `/var`, `/opt` and `/boot`, whichever are on LVM or ZFS) before an update campaign updates it and before an AI remediation change, on a server that is not a Proxmox VM or container MonitorFlow knows of[^0094]; those get a Proxmox snapshot instead. Nothing needs setting up. When rollback is limited, the server page says why, like "/ is on plain ext4": a "Rollback limited" badge under its title, and the same words under **Details**.
 
 The `snapshots` helper reads only a snapshot name on stdin and decides the rest itself: which volumes, the size of a classic LVM snapshot (20 % of the volume, at least 1 GiB), and whether there is room. It refuses when a volume group lacks that space, or when a thin pool or ZFS dataset has less than 10 % free. Its snapshots carry the LVM tag `monitorflow` or the ZFS property `monitorflow:managed=yes`, and it never deletes a snapshot without them. `sudo monitorflow-agent snapshots inspect` prints what it sees.
 
 Snapshots are deleted automatically: classic LVM snapshots after a day, as they slow every write and become invalid once full, the others after 7 days, and only the newest 3 are kept. Rolling back is manual, as it needs a reboot: the server's Updates tab lists the snapshots with the commands for each.
 
-Hosts installed before snapshots have sudo rules without the `snapshots` lines, and self-update does not change them: run the install command again to get them. The Rollback line says so.
+Hosts installed before snapshots have sudo rules without the `snapshots` lines, and self-update does not change them: run the install command again to get them. The "Rollback limited" line says so.
 
 ## AI root actions
 

@@ -145,7 +145,7 @@ export const en = {
   "rollback.guestContainer": "Proxmox snapshots the container before each AI change.",
   "rollback.guestVm": "Proxmox snapshots the VM before each AI change.",
   "rollback.noSupport": "no snapshot support on this server",
-  "rollback.withoutSnapshot": "{reason}, so changes run without a snapshot.",
+  "rollback.withoutSnapshot": "{reason}: changes run without a snapshot.",
   "rollback.taken": "{detail}, taken by the agent before each AI change and update.",
   "rollback.notCovered": { one: "{list} is not covered.", other: "{list} are not covered." },
   "rollback.notCoveredBoot": {
@@ -314,7 +314,7 @@ export const fr: Translation<typeof en> = {
   "rollback.guestContainer": "Proxmox prend un instantané du conteneur avant chaque modification par l’IA.",
   "rollback.guestVm": "Proxmox prend un instantané de la VM avant chaque modification par l’IA.",
   "rollback.noSupport": "pas de prise en charge des instantanés sur ce serveur",
-  "rollback.withoutSnapshot": "{reason}, les modifications se font donc sans instantané.",
+  "rollback.withoutSnapshot": "{reason} : les modifications se font sans instantané.",
   "rollback.taken": "{detail}, pris par l’agent avant chaque modification par l’IA et chaque mise à jour.",
   "rollback.notCovered": { one: "{list} n’est pas couvert.", other: "{list} ne sont pas couverts." },
   "rollback.notCoveredBoot": {

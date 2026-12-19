@@ -1,8 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { t } from "@/i18n";
 import {
@@ -12,6 +11,7 @@ import {
   type EffectiveSensors,
   type Incident,
   type ServerDetail,
+  type SoftwareOffChange,
   api,
   describeError,
   isUnauthorized,
@@ -20,9 +20,10 @@ import {
 import { updateAvailable } from "@/lib/agentVersion";
 import { certificateProblem, certificateState } from "@/lib/certificates";
 import { metricsError } from "@/lib/charts";
-import { acceptance, aiCommands, aiSwitch, commandSummary, unsupportedReason } from "@/lib/commandKinds";
+import { acceptance, aiCommands, aiSwitch, unsupportedReason } from "@/lib/commandKinds";
 import { isActive } from "@/lib/commands";
-import { formatOs } from "@/lib/format";
+import { formatOs, formatSeconds } from "@/lib/format";
+import { OFFLINE_AFTER_S } from "@/lib/incidents";
 import { administersCustomer, administersSite, modifiesSite, multiCustomer, useMe } from "@/lib/me";
 import { hasFilesTab } from "@/lib/files";
 import { hasDesktopTab } from "@/lib/remote";
@@ -34,28 +35,30 @@ import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
 import { Breadcrumb, SiblingMenu } from "@/components/ui/Breadcrumb";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { FactsBox } from "@/components/ui/FactsBox";
 import { Hint } from "@/components/ui/Hint";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Page } from "@/components/ui/Page";
 import { WaitingForAgent } from "@/components/imports/WaitingForAgent";
 import { Banner, ErrorState, LoadingBlock, NotFound, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { RowMenu } from "@/components/ui/RowMenu";
+import { Switch } from "@/components/ui/Switch";
+import { cx } from "@/components/ui/cx";
 import { Label, StatusLabel, statusWord } from "@/components/ui/StatusLabel";
 import { TabPanel, Tabs } from "@/components/ui/Tabs";
 import { FlowsTab } from "@/components/FlowsTab";
-import { formatAgo, formatClock, formatDate, formatExact } from "@/components/ui/time";
+import { formatAgo, formatClock, formatDate, formatDay, formatShortDate } from "@/components/ui/time";
 
 import { AllowCommandsLine } from "./AllowCommands";
 import { DependenciesTab, UnreachableBanner } from "./Dependencies";
 import { DeviceFacts, EditDevice } from "./DeviceDetails";
 import { VirtualizationSection } from "./Virtualization";
 import { serverSiblings } from "./breadcrumbSiblings";
-import { OfflineAlerts } from "./OfflineAlerts";
+import { WholeSiteOff, useOfflineAlerts } from "./OfflineAlerts";
+import { useProxmox } from "./ProxmoxRollback";
 import { RemovedPanel, RemovePeer } from "./RemovePeer";
 import { InventoryTab } from "./InventoryTab";
 import { ServerCommandsTab } from "./ServerCommandsTab";
-import { RollbackBadge, RollbackFact, useRollback } from "./ServerRollback";
+import { RollbackBadge, RollbackFact, rollbackLimitedText, useRollback } from "./ServerRollback";
 import { ServerLogsTab } from "./ServerLogsTab";
 import { type SensorRules, ServerSensorsTab } from "./ServerSensorsTab";
 import { ServerDesktopTab } from "./ServerDesktopTab";
@@ -430,14 +433,15 @@ function ServerHeader({
           }}
         />
       )}
-      {live && silences.notices}
-      {live && silences.form}
+      {/* Right under the button that opens it. */}
       {details &&
         (device ? (
           <DeviceFacts server={server} onChanged={onChanged} />
         ) : (
           <ServerFacts server={server} latestAgent={latestAgent} now={now} onChanged={onChanged} />
         ))}
+      {live && silences.notices}
+      {live && silences.form}
     </>
   );
 }
@@ -588,115 +592,110 @@ function AllowOnThisServer({ server, onOpenDetails }: { server: ServerDetail; on
   );
 }
 
-/** Whether the server runs AI's commands, in words, with the way to change it. */
-function AiCommandsFact({ server, onChanged }: { server: ServerDetail; onChanged: () => void }) {
+/** Whether the server runs AI's commands, with a switch where the web interface may change it (ADR-0098). */
+function AiCommandsFact({ server, now, onChanged }: { server: ServerDetail; now: Date; onChanged: () => void }) {
+  const me = useMe();
   const scope = useScope();
+  const label = t("server.fact.aiCommands");
   const state = aiCommands(server);
-  const lastContact = server.status === "offline" && t("server.ai.lastContact");
-  switch (state) {
-    case "accepted":
-      return (
-        <>
-          <Label tone="ok">{t("server.ai.on")}</Label>
-          {lastContact && <> {lastContact}</>}
-          <AiCommandsChangeLine server={server} />
-          <AiCommandsSwitch server={server} on={false} onChanged={onChanged} />
-        </>
-      );
-    case "off":
-      return (
-        <>
-          <Label tone="warn">{t("server.ai.off")}</Label>
-          {lastContact && <> {lastContact}</>}
-          <AiCommandsChangeLine server={server} />
-          {aiSwitch(server) === "both" ? (
-            <AiCommandsSwitch server={server} on onChanged={onChanged} />
-          ) : (
-            <>
-              {" "}
-              {t("server.ai.onlyOnServer")}{" "}
-              <Link href={scopedHref(serverHref(server.id, "commands"), scope)}>{t("server.ai.how")}</Link>
-            </>
-          )}
-        </>
-      );
-    case "unsupported":
-      return (
-        <>
-          <Label tone="neutral">{t("server.ai.notAvailable")}</Label> {unsupportedReason(server.os_family)}
-        </>
-      );
-    case "unknown":
-      return (
-        <>
-          <Label tone="neutral">{t("server.ai.notKnown")}</Label>{" "}
-          {server.via_relay ? t("server.ai.relayWillSay") : t("server.ai.agentWillSay")}
-        </>
-      );
+  if (state === "unsupported") {
+    return <DetailCell label={label} value={t("server.ai.notAvailable")} note={unsupportedReason(server.os_family)} />;
   }
+  if (state === "unknown") {
+    const note = server.via_relay ? t("server.ai.relayWillSay") : t("server.ai.agentWillSay");
+    return <DetailCell label={label} value={t("server.ai.notKnown")} note={note} />;
+  }
+  const on = state === "accepted";
+  const change = server.ai_commands_change;
+  // A later change on the server itself makes the request history, not who turned them on.
+  const who = change?.state === "succeeded" && change.on === on ? change.requested_by : null;
+  // Always off; on only where the server allowed it.
+  const fromWeb = on ? aiSwitch(server) !== "none" : aiSwitch(server) === "both";
+  const ask: Ask | null =
+    fromWeb && administersSite(me, server.customer_id, server.site_id)
+      ? {
+          title: t(on ? "server.switch.offTitle" : "server.switch.onTitle", { server: server.hostname }),
+          consequence: t(on ? "server.switch.offConsequence" : "server.switch.onConsequence"),
+          confirmLabel: t(on ? "server.switch.offConfirm" : "server.switch.onConfirm"),
+          confirmVariant: on ? "danger" : "k",
+          send: () => api.switchAiCommands(server.id, !on).then(onChanged),
+        }
+      : null;
+  const how = !on && !fromWeb && (
+    <>
+      {t("server.ai.onlyOnServer")}{" "}
+      <ButtonLink size="small" href={scopedHref(serverHref(server.id, "commands"), scope)}>
+        {t("server.ai.how")}
+      </ButtonLink>
+    </>
+  );
+  return (
+    <SwitchCell
+      label={label}
+      value={who ? t(on ? "server.change.turnedOn" : "server.change.turnedOff", { who }) : t(on ? "server.ai.on" : "server.ai.off")}
+      note={sentences(change && changeNote(change, change.on, server, now), server.status === "offline" && t("server.ai.lastContact"), how)}
+      on={on}
+      busy={!!change && isActive(change)}
+      ask={ask}
+    />
+  );
 }
 
 /**
- * " Turned on by alice at 14:02.", " Turning on… asked by alice at 14:02.", or why the last request
- * did not apply: who changed AI commands from the web interface last (ADR-0098).
+ * "Turning off… asked by alice, today 14:02.", or why the last request from the web interface
+ * did not apply (ADR-0098, ADR-0188). Once done, the value names who asked instead.
  */
-function AiCommandsChangeLine({ server }: { server: ServerDetail }) {
-  const change = server.ai_commands_change;
-  if (!change) return null;
+function changeNote(change: SoftwareOffChange, on: boolean, server: ServerDetail, now: Date): string | null {
   const who = change.requested_by ?? t("server.change.removedUser");
-  const at = minutes(change.issued_at);
+  const at = moment(change.issued_at, now);
   if (isActive(change)) {
-    const later = server.status === "offline" ? t("server.change.whenBack") : "";
-    return <>{t(change.on ? "server.change.turningOn" : "server.change.turningOff", { who, at }) + later}</>;
-  }
-  if (change.state === "succeeded") {
-    // A later change on the server itself makes the request history, not the reason.
-    if (change.on !== (aiCommands(server) === "accepted")) return null;
-    const done = minutes(change.finished_at ?? change.issued_at);
-    return <>{t(change.on ? "server.change.turnedOn" : "server.change.turnedOff", { who, at: done })}</>;
+    const later = server.status === "offline" ? ` ${t("server.change.whenBack")}` : "";
+    return t(on ? "server.change.turningOn" : "server.change.turningOff", { who, at }) + later;
   }
   if (change.state === "failed") {
     const error = change.error ?? t("server.change.unknownError");
-    return <>{t(change.on ? "server.change.failedOn" : "server.change.failedOff", { who, at, error })}</>;
+    return t(on ? "server.change.failedOn" : "server.change.failedOff", { who, at, error });
   }
-  if (change.state === "expired") {
-    return <>{t(change.on ? "server.change.expiredOn" : "server.change.expiredOff", { who, at })}</>;
-  }
+  if (change.state === "expired") return t(on ? "server.change.expiredOn" : "server.change.expiredOff", { who, at });
   return null;
 }
 
-/** "Turn on…" or "Turn off…" for administrators of the server's site, unless a request is under way. */
-function AiCommandsSwitch({ server, on, onChanged }: { server: ServerDetail; on: boolean; onChanged: () => void }) {
-  const me = useMe();
-  const change = server.ai_commands_change;
-  if (
-    server.revoked_at ||
-    aiSwitch(server) === "none" ||
-    (change && isActive(change)) ||
-    !administersSite(me, server.customer_id, server.site_id)
-  ) {
-    return null;
-  }
-  return (
-    <>
-      {" "}
-      <InlineConfirm
-        trigger={on ? t("server.switch.onTrigger") : t("server.switch.offTrigger")}
-        triggerVariant={on ? "default" : "danger"}
-        layout="row"
-        title={t(on ? "server.switch.onTitle" : "server.switch.offTitle", { server: server.hostname })}
-        consequence={on ? t("server.switch.onConsequence") : t("server.switch.offConsequence")}
-        confirmLabel={on ? t("server.switch.onConfirm") : t("server.switch.offConfirm")}
-        confirmVariant={on ? "k" : "danger"}
-        pendingLabel={t("server.switch.sending")}
-        onConfirm={async () => {
-          await api.switchAiCommands(server.id, on);
-          onChanged();
-        }}
-        describeError={(e) => t("server.switch.failed", { error: describeError(e) })}
-      />
-    </>
+/** What a switch asks before anything is sent. */
+interface Ask {
+  title: string;
+  consequence: string;
+  confirmLabel: string;
+  confirmVariant: "danger" | "k";
+  send: () => Promise<void>;
+}
+
+/**
+ * A cell whose switch asks first: flipping it opens the confirmation under the value, and Cancel,
+ * or flipping it back, puts it back. No switch without `ask`; a disabled one while a change is under way.
+ */
+function SwitchCell({ label, value, note, on, busy, ask }: { label: string; value: string; note: ReactNode; on: boolean; busy: boolean; ask: Ask | null }) {
+  const [asking, setAsking] = useState(false);
+  const switchRef = useRef<HTMLButtonElement>(null);
+  const control = ask && (
+    <Switch ref={switchRef} aria-label={label} checked={asking ? !on : on} disabled={busy} onChange={() => setAsking(!asking)} />
   );
+  const below = ask && asking && (
+    <InlineConfirm
+      trigger={label}
+      title={ask.title}
+      consequence={ask.consequence}
+      confirmLabel={ask.confirmLabel}
+      confirmVariant={ask.confirmVariant}
+      pendingLabel={t("server.switch.sending")}
+      onConfirm={ask.send}
+      describeError={(e) => t("server.switch.failed", { error: describeError(e) })}
+      onClose={() => {
+        setAsking(false);
+        switchRef.current?.focus();
+      }}
+    />
+  );
+  return <DetailCell label={label} value={value} note={note} control={control} below={below} />;
 }
 
 /** The line that turns software installs on, run on the server itself (ADR-0188). */
@@ -704,84 +703,80 @@ const softwareOnLine = (osFamily: string) =>
   osFamily === "windows" ? "monitorflow-agent.exe software on" : "sudo monitorflow-agent software on";
 
 /**
- * Whether the central server may install software here (ADR-0188), with "Turn off software installs…"
- * for administrators of the site. Turning them on again is the server's administrator's alone.
+ * Whether the central server may install software here (ADR-0188), with a switch that turns them
+ * off for administrators of the site. Turning them on again is the server's administrator's alone.
  */
-function SoftwareFact({ server, onChanged }: { server: ServerDetail; onChanged: () => void }) {
+function SoftwareFact({ server, now, onChanged }: { server: ServerDetail; now: Date; onChanged: () => void }) {
   const me = useMe();
   const kinds = server.command_kinds ?? {};
   const state = acceptance(kinds.software);
-  const change = server.software_off_change ?? null;
-  const who = change ? (change.requested_by ?? t("server.change.removedUser")) : "";
-  const at = change ? minutes(change.issued_at) : "";
-  const line = (() => {
-    if (!change) return null;
-    if (isActive(change)) {
-      const later = server.status === "offline" ? t("server.change.whenBack") : "";
-      return t("server.change.turningOff", { who, at }) + later;
-    }
-    if (change.state === "succeeded" && state === "off") {
-      return t("server.change.turnedOff", { who, at: minutes(change.finished_at ?? change.issued_at) });
-    }
-    if (change.state === "failed") {
-      return t("server.change.failedOff", { who, at, error: change.error ?? t("server.change.unknownError") });
-    }
-    if (change.state === "expired") return t("server.change.expiredOff", { who, at });
-    return null;
-  })();
-  switch (state) {
-    case "accepted":
-      return (
-        <>
-          <Label tone="warn">{t("server.software.allowed")}</Label>
-          {line}
-          {kinds.software_off === "accepted" &&
-            !(change && isActive(change)) &&
-            administersSite(me, server.customer_id, server.site_id) && (
-              <>
-                {" "}
-                <InlineConfirm
-                  trigger={t("server.software.offTrigger")}
-                  triggerVariant="danger"
-                  layout="row"
-                  title={t("server.software.offTitle", { server: server.hostname })}
-                  consequence={t("server.software.offConsequence")}
-                  confirmLabel={t("server.software.offConfirm")}
-                  confirmVariant="danger"
-                  pendingLabel={t("server.switch.sending")}
-                  onConfirm={async () => {
-                    await api.turnSoftwareOff(server.id);
-                    onChanged();
-                  }}
-                  describeError={(e) => t("server.switch.failed", { error: describeError(e) })}
-                />
-              </>
-            )}
-        </>
-      );
-    case "off":
-      return (
-        <>
-          <Label tone="neutral">{t("server.software.off")}</Label>
-          {line}
-          {t("server.software.onlyOnServer")} <code>{softwareOnLine(server.os_family)}</code>
-        </>
-      );
-    case "unsupported":
-      return (
-        <>
-          <Label tone="neutral">{t("server.software.notAvailable")}</Label>{" "}
-          {server.os_family === "windows" ? t("server.software.notYet") : t("server.software.oldSudo")}
-        </>
-      );
-    case "unknown":
-      return null;
+  const label = t("server.fact.software");
+  // Only once the agent says: an older one updates by itself first.
+  if (state === "unknown") return null;
+  if (state === "unsupported") {
+    const note = server.os_family === "windows" ? t("server.software.notYet") : t("server.software.oldSudo");
+    return <DetailCell label={label} value={t("server.software.notAvailable")} note={note} />;
   }
+  const on = state === "accepted";
+  const change = server.software_off_change ?? null;
+  const who = change?.state === "succeeded" && !on ? change.requested_by : null;
+  const ask: Ask | null =
+    on && kinds.software_off === "accepted" && administersSite(me, server.customer_id, server.site_id)
+      ? {
+          title: t("server.software.offTitle", { server: server.hostname }),
+          consequence: t("server.software.offConsequence"),
+          confirmLabel: t("server.software.offConfirm"),
+          confirmVariant: "danger",
+          send: () => api.turnSoftwareOff(server.id).then(onChanged),
+        }
+      : null;
+  const onServer = !on && (
+    <>
+      {t("server.software.onlyOnServer")} <code>{softwareOnLine(server.os_family)}</code>
+    </>
+  );
+  return (
+    <SwitchCell
+      label={label}
+      value={on ? t("server.software.allowed") : who ? t("server.change.turnedOff", { who }) : t("server.software.off")}
+      note={sentences(change && changeNote(change, false, server, now), onServer)}
+      on={on}
+      busy={!!change && isActive(change)}
+      ask={ask}
+    />
+  );
 }
 
-/** "2026-10-19 02:14". */
-const minutes = (iso: string) => formatExact(new Date(iso)).slice(0, 16);
+/** Whether the server opens an incident when it stops reporting (ADR-0072), switched at once by operators of its site. */
+function OfflineAlertFact({ server, onChanged }: { server: ServerDetail; onChanged: () => void }) {
+  const { on, busy, error, change, canChange } = useOfflineAlerts("servers", server, onChanged);
+  const label = t("server.fact.offlineAlert");
+  if (server.site_offline_alerts === false) {
+    return <DetailCell label={label} value={t("server.offline.alertOff")} note={<WholeSiteOff />} />;
+  }
+  return (
+    <DetailCell
+      label={label}
+      value={on ? t("server.offline.after", { duration: formatSeconds(OFFLINE_AFTER_S) }) : t("server.offline.alertOff")}
+      control={canChange && <Switch aria-label={label} checked={on} disabled={busy} onChange={() => void change()} />}
+      below={error && <span role="alert">{error}</span>}
+    />
+  );
+}
 
+/** "aujourd’hui 19:21", "hier 23:10", "20 oct. 08:00", or "30 déc. 2025" in another year. */
+const moment = (iso: string, now: Date) =>
+  new Date(iso).getFullYear() === now.getFullYear() ? formatDay(new Date(iso), now) : formatDate(new Date(iso));
+
+/** "23 déc.", or "23 déc. 2027" in another year. */
+const day = (iso: string, now: Date) =>
+  new Date(iso).getFullYear() === now.getFullYear() ? formatShortDate(new Date(iso)) : formatDate(new Date(iso));
+
+/**
+ * The Details panel: when the server was added, connected and certified; AI commands, software
+ * installs and offline alerts with their switches; the facts that apply only sometimes; and,
+ * across the panel, why rollback is limited, or the Proxmox mapping for administrators of the customer.
+ */
 function ServerFacts({
   server,
   latestAgent,
@@ -794,63 +789,88 @@ function ServerFacts({
   onChanged: () => void;
 }) {
   const { certificate } = server;
-  const summary = commandSummary(server);
   const me = useMe();
+  const live = !server.revoked_at;
   const canMap = administersCustomer(me, server.customer_id);
-  const rollback = useRollback(server.id, !server.revoked_at);
+  const rollback = useRollback(server.id, live);
+  const limited = rollback.data?.snapshots.available === false;
+  const mappable = (useProxmox(server.id, live && canMap).data?.clusters.length ?? 0) > 0;
   // The header says the system, the agent's version, the site and when it was last seen.
   const agentNews = [
     updateAvailable(server.agent_version, latestAgent) && t("server.fact.available", { version: latestAgent ?? "" }),
     server.via_relay && t("server.fact.via", { relay: server.via_relay }),
   ].filter(Boolean);
   return (
-    <FactsBox
-      columns={2}
-      facts={[
-        ...(multiCustomer(me) ? [{ label: t("server.fact.customer"), value: server.customer_name }] : []),
-        {
-          label: server.connected_at ? t("server.fact.connectedSince") : t("server.fact.connected"),
-          value: server.connected_at ? minutes(server.connected_at) : t("server.fact.notNow"),
-        },
-        ...(agentNews.length > 0 ? [{ label: t("server.fact.agent"), value: agentNews.join(" · ") }] : []),
-        {
-          label: t("server.fact.certificate"),
-          value: certificate ? <CertificateFact certificate={certificate} now={now} /> : t("server.fact.noCertificate"),
-        },
-        ...(server.package_updates === false
-          ? [{ label: t("server.fact.packageUpdates"), value: t("server.fact.noPackageUpdates") }]
-          : []),
-        { label: t("server.fact.added"), value: minutes(server.created_at) },
-        ...(server.revoked_at
-          ? []
-          : [
-              { label: t("server.fact.aiCommands"), value: <AiCommandsFact server={server} onChanged={onChanged} /> },
-              // Only once the agent says: an older one updates by itself first.
-              ...(acceptance(server.command_kinds?.software) === "unknown"
-                ? []
-                : [{ label: t("server.fact.software"), value: <SoftwareFact server={server} onChanged={onChanged} /> }]),
-              { label: t("server.fact.offlineAlerts"), value: <OfflineAlerts kind="servers" target={server} onChanged={onChanged} /> },
-              // What a change gets first; the Proxmox mapping for administrators of the customer.
-              // A limited rollback without a mapping to change is the header's badge alone.
-              ...(rollback.data?.snapshots.available || canMap
-                ? [{ label: t("server.fact.rollback"), value: <RollbackFact server={server} canMap={canMap} /> }]
-                : []),
-            ]),
-        ...(summary ? [{ label: t("server.fact.commands"), value: summary }] : []),
-        // Usually the host name, then said already.
-        ...(server.peer_id !== server.hostname ? [{ label: t("server.fact.certificateId"), value: server.peer_id, mono: true }] : []),
-      ]}
-    />
+    <div className={styles.details}>
+      <dl className={styles.detailsGrid}>
+        <DetailCell label={t("server.fact.added")} value={formatDate(new Date(server.created_at))} />
+        <DetailCell
+          label={server.connected_at ? t("server.fact.connectedSince") : t("server.fact.connected")}
+          value={server.connected_at ? moment(server.connected_at, now) : t("server.fact.notNow")}
+        />
+        <DetailCell
+          label={t("server.fact.certificate")}
+          value={certificate ? <CertificateFact certificate={certificate} now={now} /> : t("server.fact.noCertificate")}
+        />
+        {live && <AiCommandsFact server={server} now={now} onChanged={onChanged} />}
+        {live && <SoftwareFact server={server} now={now} onChanged={onChanged} />}
+        {live && <OfflineAlertFact server={server} onChanged={onChanged} />}
+        {multiCustomer(me) && <DetailCell label={t("server.fact.customer")} value={server.customer_name} />}
+        {agentNews.length > 0 && <DetailCell label={t("server.fact.agent")} value={agentNews.join(" · ")} />}
+        {server.package_updates === false && <DetailCell label={t("server.fact.packageUpdates")} value={t("server.fact.noPackageUpdates")} />}
+        {/* Usually the host name, then said already. */}
+        {server.peer_id !== server.hostname && <DetailCell label={t("server.fact.certificateId")} value={server.peer_id} mono />}
+        {live && (limited || mappable) && (
+          <DetailCell
+            wide
+            label={limited ? t("serverUpdate.rollback.limited") : t("server.fact.rollback")}
+            value={mappable ? <RollbackFact server={server} canMap /> : rollbackLimitedText(rollback.data!)}
+          />
+        )}
+      </dl>
+    </div>
+  );
+}
+
+/** The sentences of a note that apply, one after the other. */
+function sentences(...parts: ReactNode[]): ReactNode {
+  const shown = parts.filter(Boolean);
+  return shown.length === 0 ? null : shown.map((part, i) => <Fragment key={i}>{i > 0 && " "}{part}</Fragment>);
+}
+
+/**
+ * One cell of the Details panel: a small grey label over the value and its muted note, a switch at
+ * the right of that line, and under it, across the cell, what the switch opens.
+ */
+function DetailCell(props: { label: string; value: ReactNode; note?: ReactNode; control?: ReactNode; below?: ReactNode; wide?: boolean; mono?: boolean }) {
+  const { label, value, note, control, below, wide, mono } = props;
+  return (
+    <div className={cx(styles.cell, wide && styles.wide)}>
+      <dt>{label}</dt>
+      <dd>
+        <div className={cx(styles.cellText, mono && styles.mono)}>
+          {note ? (
+            <>
+              <span>{value}</span> <span className={styles.muted}>{note}</span>
+            </>
+          ) : (
+            value
+          )}
+        </div>
+        {control}
+        {below && <div className={styles.cellBelow}>{below}</div>}
+      </dd>
+    </div>
   );
 }
 
 function CertificateFact({ certificate, now }: { certificate: NonNullable<ServerDetail["certificate"]>; now: Date }) {
-  const date = formatExact(new Date(certificate.not_after)).slice(0, 10);
+  const date = day(certificate.not_after, now);
   if (certificate.revoked) {
     return (
       <>
         <StatusLabel kind="certificate" value="revoked" />{" "}
-        {certificate.revoked_at && minutes(certificate.revoked_at)}
+        {certificate.revoked_at && moment(certificate.revoked_at, now)}
         {certificate.revocation_reason && ` (${certificate.revocation_reason.replaceAll("_", " ")})`}
       </>
     );

@@ -241,21 +241,11 @@ describe("ServerPage", () => {
     expect(document.querySelector("dl")!).not.toHaveTextContent(/Site|Customer/);
   });
 
-  it("leaves to the header what it already says: a limited rollback, the certificate ID that is the host name", async () => {
-    const limited = { available: false, reason: "disabled", detail: "/ is on plain ext4", local_reason: { code: "root_not_covered", fs_type: "ext4" } };
-    const rollback = (snapshots: object) => ok({ snapshots, not_covered: [], local_snapshots: [] });
-    stubFetch(routes({ [`GET /api/servers/${ID}`]: ok({ ...web1, peer_id: "web-1" }), [`GET /api/servers/${ID}/rollback`]: rollback(limited) }));
-    const { unmount } = render(<ServerPage id={ID} />);
-    await heading();
-    await screen.findByText("Rollback limited");
-    expect(document.querySelector("dl")!).not.toHaveTextContent(/Rollback|Certificate ID/);
-    unmount();
-
-    const lvm = { available: true, reason: "disabled", method: "lvm", detail: "LVM snapshot of /" };
-    stubFetch(routes({ [`GET /api/servers/${ID}/rollback`]: rollback(lvm) }));
+  it("leaves out the certificate ID that is the host name", async () => {
+    stubFetch(routes({ [`GET /api/servers/${ID}`]: ok({ ...web1, peer_id: "web-1" }) }));
     render(<ServerPage id={ID} />);
     await heading();
-    expect(await within(document.querySelector("dl")!).findByText("Rollback")).toBeInTheDocument();
+    expect(document.querySelector("dl")!).not.toHaveTextContent(/Certificate ID/);
   });
 
   it("says the state and the last contact in one label, the exact time on hover", async () => {
@@ -296,10 +286,10 @@ describe("ServerPage", () => {
     // Only what the header line above does not say.
     expect(facts).toHaveTextContent(/Customer\s*acme/);
     expect(facts).not.toHaveTextContent(/Site|Last seen|OS|0\.2\.0/);
-    expect(facts).toHaveTextContent(/Connected since\s*2026-10-19 02:14/);
+    expect(facts).toHaveTextContent(/Connected since\s*19 Oct 02:14/);
     expect(facts).toHaveTextContent(/Agent\s*via relay-paris-1/);
-    expect(facts).toHaveTextContent(/Certificate\s*Valid until 2026-12-\d\d \(renewed automatically\)/);
-    expect(facts).toHaveTextContent(/Added\s*2026-05-03 09:12/);
+    expect(facts).toHaveTextContent(/Certificate\s*valid until \d\d Dec · renewed automatically/);
+    expect(facts).toHaveTextContent(/Added\s*3 May 2026/);
     // Shown as it differs from the host name.
     expect(facts).toHaveTextContent(/Certificate ID\s*agent-1/);
     // One line of facts under the title, and no badge while everything is as usual.
@@ -337,8 +327,8 @@ describe("ServerPage", () => {
     expect(screen.getByRole("navigation", { name: "Fil d’Ariane" })).toHaveTextContent(/^Parc›paris$/);
     expect(screen.getByRole("button", { name: "Masquer les détails" })).toBeInTheDocument();
     const facts = document.querySelector("dl")!;
-    expect(facts).toHaveTextContent(/Connecté depuis\s*2026-10-19 02:14/);
-    expect(facts).toHaveTextContent(/Certificat\s*Valide jusqu’au 2026-12-\d\d \(renouvelé automatiquement\)/);
+    expect(facts).toHaveTextContent(/Connecté depuis\s*19 oct\. 02:14/);
+    expect(facts).toHaveTextContent(/Certificat\s*valide jusqu’au \d\d déc\. · renouvellement auto/);
     expect(screen.getByRole("tab", { name: "Capteurs · 3" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "Commandes · 1 en cours" })).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Capteurs" });
@@ -494,8 +484,8 @@ describe("ServerPage", () => {
       await heading();
       expect(screen.getByText("Off")).toBeInTheDocument();
       expect(screen.getByText(/Can only be turned on on the server/)).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "how" })).toHaveAttribute("href", expect.stringContaining("tab=commands"));
-      expect(screen.queryByRole("button", { name: "Turn on…" })).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "How" })).toHaveAttribute("href", expect.stringContaining("tab=commands"));
+      expect(screen.queryByRole("switch", { name: "AI commands" })).not.toBeInTheDocument();
       // First the line that lets this page turn them on (ADR-0098), then the one that turns them on for good.
       const [fromWeb, forGood] = await screen.findAllByLabelText("Command that allows AI commands");
       expect(fromWeb).toHaveTextContent("MF_AI_COMMANDS_FROM_WEB=1");
@@ -579,7 +569,7 @@ describe("ServerPage", () => {
       );
       await heading();
       expect(screen.queryByText(/Can only be turned on on the server/)).not.toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: "Turn on…" }));
+      await user.click(screen.getByRole("switch", { name: "AI commands" }));
       await user.click(screen.getByRole("button", { name: "Turn on" }));
       await vi.waitFor(() =>
         expect(fetchMock).toHaveBeenCalledWith(
@@ -597,7 +587,7 @@ describe("ServerPage", () => {
         </As>,
       );
       await heading();
-      expect(screen.queryByRole("button", { name: "Turn on…" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("switch", { name: "AI commands" })).not.toBeInTheDocument();
     });
 
     it("lets administrators turn them off even where only the server can turn them on", async () => {
@@ -608,7 +598,7 @@ describe("ServerPage", () => {
         </As>,
       );
       await heading();
-      expect(screen.getByRole("button", { name: "Turn off…" })).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "AI commands" })).toBeChecked();
     });
 
     it("names who turned them on, and what is under way", async () => {
@@ -629,7 +619,7 @@ describe("ServerPage", () => {
         </As>,
       );
       await heading();
-      expect(document.querySelector("dl")!).toHaveTextContent(/AI commands\s*On\s*Turned on by alice at 2026-11-16 \d\d:02\./);
+      expect(document.querySelector("dl")!).toHaveTextContent(/AI commands\s*Turned on by alice/);
       unmount();
 
       const pending = { ...change, on: false, state: "queued", finished_at: null } as const;
@@ -640,16 +630,15 @@ describe("ServerPage", () => {
         </As>,
       );
       await heading();
-      expect(document.querySelector("dl")!).toHaveTextContent(/AI commands\s*On.*Turning off… asked by alice at .*\. It applies when the server is back\./);
-      expect(screen.queryByRole("button", { name: "Turn off…" })).not.toBeInTheDocument();
+      expect(document.querySelector("dl")!).toHaveTextContent(/AI commands\s*On\s*Turning off… asked by alice, 16 Nov \d\d:01\. It applies when the server is back\./);
+      expect(screen.getByRole("switch", { name: "AI commands" })).toBeDisabled();
     });
 
-    it("dates what an offline server last said, and lists every kind under Details", async () => {
+    it("dates what an offline server last said", async () => {
       stubFetch(routes({ [`GET /api/servers/${ID}`]: reporting(off, { status: "offline" }) }));
       render(<ServerPage id={ID} />);
       await heading();
       expect(screen.getByText(/As of its last contact/)).toBeInTheDocument();
-      expect(screen.getByText("Accepts package updates, package sources, agent updates.")).toBeInTheDocument();
     });
   });
 
@@ -675,7 +664,7 @@ describe("ServerPage", () => {
       showAs(me({ role: "administrator", customer_id: null, site_id: web1.site_id }));
       await heading();
       expect(fact()).toHaveTextContent("Allowed");
-      await user.click(screen.getByRole("button", { name: "Turn off software installs…" }));
+      await user.click(screen.getByRole("switch", { name: "Software installs" }));
       expect(screen.getByText(/Only the server's administrator can turn them on again/)).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Turn off software installs" }));
       await vi.waitFor(() =>
@@ -690,7 +679,7 @@ describe("ServerPage", () => {
       stubFetch(routes({ [`GET /api/servers/${ID}`]: ok({ ...web1, command_kinds: kinds }) }));
       showAs(me({ role: "operator", customer_id: null, site_id: null }));
       await heading();
-      expect(screen.queryByRole("button", { name: "Turn off software installs…" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("switch", { name: "Software installs" })).not.toBeInTheDocument();
     });
 
     it("says who turned them off, and the line that turns them on on the server", async () => {
@@ -713,9 +702,9 @@ describe("ServerPage", () => {
       );
       showAs(customerAdmin);
       await heading();
-      expect(fact()).toHaveTextContent(/Off\s*Turned off by alice/);
+      expect(fact()).toHaveTextContent("Turned off by alice");
       expect(fact()).toHaveTextContent("sudo monitorflow-agent software on");
-      expect(screen.queryByRole("button", { name: "Turn off software installs…" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("switch", { name: "Software installs" })).not.toBeInTheDocument();
     });
   });
 
@@ -1051,7 +1040,7 @@ describe("ServerPage", () => {
     stubFetch(routes({ [`GET /api/servers/${ID}`]: ok({ ...web1, certificate: revoked }) }));
     render(<ServerPage id={ID} />);
     await heading();
-    expect(within(document.querySelector("dl")!).getByText("Revoked").closest("dd")).toHaveTextContent("Revoked 2026-10-19 08:00 (key compromise)");
+    expect(within(document.querySelector("dl")!).getByText("Revoked").closest("dd")).toHaveTextContent("Revoked 19 Oct 08:00 (key compromise)");
   });
 
   it("reads the server from its own endpoint, not the list", async () => {

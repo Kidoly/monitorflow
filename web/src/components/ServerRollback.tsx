@@ -51,16 +51,19 @@ export function RollbackFact({ server, canMap }: { server: ServerDetail; canMap:
 export function RollbackBadge({ serverId }: { serverId: string }) {
   const { data } = useRollback(serverId);
   if (!data || data.snapshots.available) return null;
-  const { snapshots } = data;
-  const why =
-    snapshots.method !== "proxmox" && !proxmoxGuest(data)
-      ? t("serverUpdate.rollback.withoutSnapshot", { reason: capitalize(localReasonText(snapshots) ?? t("serverUpdate.rollback.noSupport")) })
-      : capitalize(snapshotReason(snapshots.reason, snapshots.kind));
   return (
     <Hint tone="warn" label={t("serverUpdate.rollback.limited")}>
-      {why}
+      {rollbackLimitedText(data)}
     </Hint>
   );
+}
+
+/** Why changes would run without a snapshot, in the badge's tooltip and the Details panel alike. */
+export function rollbackLimitedText(data: Rollback): string {
+  const { snapshots } = data;
+  return snapshots.method !== "proxmox" && !proxmoxGuest(data)
+    ? t("serverUpdate.rollback.withoutSnapshot", { reason: capitalize(localReasonText(snapshots) ?? t("serverUpdate.rollback.noSupport")) })
+    : capitalize(snapshotReason(snapshots.reason, snapshots.kind));
 }
 
 /** The server is a Proxmox guest whose snapshot Proxmox decides. */
