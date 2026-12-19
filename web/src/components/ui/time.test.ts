@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
 
-import { formatAgo, formatDay, formatDuration, formatSince } from "./time";
+import { formatAgo, formatDate, formatDay, formatDuration, formatSince } from "./time";
 
 describe("durations and days", () => {
   it("writes durations in the two largest units", () => {
@@ -33,5 +33,11 @@ describe("durations and days", () => {
     expect(formatDay(new Date(2026, 8, 22, 10, 12), now)).toBe("aujourd’hui 10:12");
     expect(formatDay(new Date(2026, 8, 21, 23, 10), now)).toBe("hier 23:10");
     expect(formatDay(new Date(2026, 8, 4, 8, 0), now)).toBe("04 sept. 08:00");
+  });
+
+  it("writes a day with its year short, in the active language", () => {
+    expect(formatDate(new Date(2026, 10, 4, 19, 21))).toBe("4 Nov 2026");
+    setActiveLocale("fr");
+    expect(formatDate(new Date(2026, 10, 4, 19, 21))).toBe("4 nov. 2026");
   });
 });

@@ -85,9 +85,10 @@ const FILTER_FROM = 8;
 /**
  * A disclosure, not a modal: it never blocks the page. Escape, Tab out of
  * it or a click elsewhere closes it, and the click still lands; ↑ ↓ move
- * between its links.
+ * between its links. `boxed` is a small bordered ▾ for outside the
+ * breadcrumb, next to a page's title.
  */
-function SiblingMenu({ siblings, named = false }: { siblings: Siblings; named?: boolean }) {
+export function SiblingMenu({ siblings, named = false, boxed = false }: { siblings: Siblings; named?: boolean; boxed?: boolean }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<Sibling[] | "error" | null>(null);
   const [filter, setFilter] = useState("");
@@ -165,7 +166,7 @@ function SiblingMenu({ siblings, named = false }: { siblings: Siblings; named?: 
       <button
         ref={button}
         type="button"
-        className={cx(styles.toggle, named && styles.named)}
+        className={cx(styles.toggle, named && styles.named, boxed && styles.boxed)}
         aria-label={named ? undefined : siblings.label}
         title={named ? undefined : siblings.label}
         aria-expanded={open}

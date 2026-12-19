@@ -141,13 +141,14 @@ function because(silence: Silence): string {
 /**
  * The silences of one server, relay or site: notices for active and planned
  * ones, a "Silence ▾" menu (1 hour, until tomorrow 8:00, custom), and the
- * custom form. A page that puts the menu in its header uses this hook;
- * `SilenceBar` stacks the three.
+ * custom form. A page that puts the menu in its header uses this hook,
+ * with `menuSize` "default" to match the header's buttons; `SilenceBar`
+ * stacks the three.
  */
 export type SilenceBarParts = ReturnType<typeof useSilenceBar>;
 
 /** As [`useSilenceBar`], before the page has loaded what it silences: nothing until then. */
-export function useSilenceBar(target: SilenceTarget | null): {
+export function useSilenceBar(target: SilenceTarget | null, menuSize: "small" | "default" = "small"): {
   notices: ReactNode;
   menu: ReactNode;
   form: ReactNode;
@@ -265,6 +266,7 @@ export function useSilenceBar(target: SilenceTarget | null): {
         label={t("silences.bar.label", { name })}
         trigger={last ? t("silences.bar.longer") : t("silences.bar.trigger")}
         disabled={busy}
+        size={menuSize}
         items={[
           { label: t("silences.bar.hour"), onSelect: () => void until(inOneHour(new Date())) },
           { label: t("silences.bar.tomorrow"), onSelect: () => void until(tomorrowMorning(new Date())) },

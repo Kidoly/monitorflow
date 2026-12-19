@@ -23,29 +23,28 @@ import { metricsError } from "@/lib/charts";
 import { acceptance, aiCommands, aiSwitch, commandSummary, unsupportedReason } from "@/lib/commandKinds";
 import { isActive } from "@/lib/commands";
 import { formatOs } from "@/lib/format";
-import { administersCustomer, administersSite, modifiesSite, multiCustomer, multiSite, useMe } from "@/lib/me";
+import { administersCustomer, administersSite, modifiesSite, multiCustomer, useMe } from "@/lib/me";
 import { hasFilesTab } from "@/lib/files";
 import { hasDesktopTab } from "@/lib/remote";
-import { serverHref, siteHref } from "@/lib/routes";
+import { serverHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
 import { type SensorValues, sensorRows, valuesBySensor } from "@/lib/sensors";
 import { usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
-import { Breadcrumb } from "@/components/ui/Breadcrumb";
+import { Breadcrumb, SiblingMenu } from "@/components/ui/Breadcrumb";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { FactsBox } from "@/components/ui/FactsBox";
 import { Hint } from "@/components/ui/Hint";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Page } from "@/components/ui/Page";
 import { WaitingForAgent } from "@/components/imports/WaitingForAgent";
-import { Banner, ErrorState, LoadingBlock, NotFound, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
-import { RelativeTime } from "@/components/ui/RelativeTime";
+import { Banner, ErrorState, LoadingBlock, NotFound, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { RowMenu } from "@/components/ui/RowMenu";
 import { Label, StatusLabel, statusWord } from "@/components/ui/StatusLabel";
 import { TabPanel, Tabs } from "@/components/ui/Tabs";
 import { FlowsTab } from "@/components/FlowsTab";
-import { formatExact } from "@/components/ui/time";
+import { formatAgo, formatClock, formatDate, formatExact } from "@/components/ui/time";
 
 import { AllowCommandsLine } from "./AllowCommands";
 import { DependenciesTab, UnreachableBanner } from "./Dependencies";
@@ -174,6 +173,7 @@ export function ServerPage({ id }: { id: string | null }) {
     loaded
       ? { scope: "server", id: loaded.id, name: loaded.hostname, customerId: loaded.customer_id, siteId: loaded.site_id }
       : null,
+    "default",
   );
 
   useEffect(() => {
@@ -219,7 +219,6 @@ export function ServerPage({ id }: { id: string | null }) {
 
   return (
     <Page>
-      <ServerHeading server={server} />
       <ServerHeader
         server={server}
         latestAgent={latestAgent}
@@ -335,10 +334,11 @@ export function ServerPage({ id }: { id: string | null }) {
 }
 
 /**
- * Title, status and actions (Update agent, Silence ▾, ⋯), one line of facts
- * with a Details disclosure for the rest, and a badge only for what is not in
- * its default, healthy state: AI commands on, offline alerts off, rollback
- * limited, a certificate problem, no package updates.
+ * "Fleet › site" over the title, its ▾ to the other servers of the site and
+ * one label for the state and the last contact; Details, Silence ▾ and ⋯ on
+ * the right; one line of facts under it with a badge only for what is not
+ * in its default, healthy state: AI commands on, offline alerts off,
+ * rollback limited, a certificate problem, no package updates.
  */
 function ServerHeader({
   server,
@@ -362,80 +362,61 @@ function ServerHeader({
   silences: SilenceBarParts;
 }) {
   const me = useMe();
-  const severalSites = multiSite(me);
+  const scope = useScope();
   const [removing, setRemoving] = useState(false);
   const live = !server.revoked_at;
   const canRemove = live && administersCustomer(me, server.customer_id);
   const device = server.kind === "device";
   const canEditDevice = device && live && modifiesSite(me, server.customer_id, server.site_id);
   const [editing, setEditing] = useState(false);
+  const facts = device
+    ? [server.address, t("server.line.site", { site: server.site_name })]
+    : [
+        formatOs(server.os_family, server.os_version),
+        t("server.line.agent", { version: server.agent_version ?? t("server.fact.unknown") }),
+        t("server.line.site", { site: server.site_name }),
+      ];
   return (
     <>
-      <PageHeader
-        detail
-        title={server.hostname}
-        status={<StatusLabel kind="server" value={server.revoked_at ? "revoked" : server.awaiting_agent ? "waiting" : server.unreachable ? "unreachable" : server.status} />}
-        meta={<RefreshLine updatedAt={now} stale={stale} />}
-        actions={
-          <>
-            <UpdateAgent server={server} latest={latestAgent} commands={commands} onQueued={onChanged} />
-            {live && silences.menu}
-            {(canRemove || canEditDevice) && (
-              <RowMenu
-                label={t("server.more", { name: server.hostname })}
-                items={[
-                  ...(canEditDevice ? [{ label: t("devices.edit.trigger"), onSelect: () => setEditing(true) }] : []),
-                  ...(canRemove
-                    ? [{ label: t("server.remove.trigger", { name: server.hostname }), onSelect: () => setRemoving(true), danger: true }]
-                    : []),
-                ]}
-              />
-            )}
-          </>
-        }
-        sub={
-          <>
-            <span className={styles.line}>
-              {device ? (
-                <>
-                  {server.address}
-                  {severalSites && (
-                    <>
-                      {" · "}
-                      <Link href={siteHref(server.site_id)}>{server.site_name}</Link>
-                    </>
-                  )}
-                </>
-              ) : (
-              <>
-              {[
-                formatOs(server.os_family, server.os_version),
-                t("server.line.agent", { version: server.agent_version ?? t("server.fact.unknown") }),
-              ].join(" · ")}
-              {" · "}
-              {severalSites && (
-                <>
-                  <Link href={siteHref(server.site_id)}>{server.site_name}</Link>
-                  {" · "}
-                </>
-              )}
-              {server.last_heartbeat ? (
-                <>
-                  {t("server.line.seen")} <RelativeTime value={server.last_heartbeat} now={now} stale={stale} />
-                </>
-              ) : (
-                t("server.line.neverSeen")
-              )}
-              </>
-              )}
-            </span>
-            {live && !server.awaiting_agent && !device && <ServerBadges server={server} now={now} />}
-            <Button variant="ghost" size="small" aria-expanded={details} onClick={() => setDetails(!details)}>
-              {t("ui.details")}
-            </Button>
-          </>
-        }
-      />
+      <div className={styles.head}>
+        <Breadcrumb
+          parents={[
+            { label: t("server.fleet"), href: scopedHref("/", scope) },
+            // The fleet filtered to the site.
+            { label: server.site_name, href: scopedHref(`/?site=${server.site_id}`, scope) },
+          ]}
+        />
+        <div className={styles.titleRow}>
+          <h1 className={styles.title}>{server.hostname}</h1>
+          <SiblingMenu siblings={serverSiblings(server, scope)} boxed />
+          <ServerStatus server={server} now={now} />
+          <span className={styles.muted} aria-live="polite">
+            <RefreshLine updatedAt={now} stale={stale} />
+          </span>
+        </div>
+        <div className={styles.headActions}>
+          <UpdateAgent server={server} latest={latestAgent} commands={commands} onQueued={onChanged} />
+          <Button aria-expanded={details} onClick={() => setDetails(!details)}>
+            {details ? t("server.details.hide") : t("ui.details")}
+          </Button>
+          {live && silences.menu}
+          {(canRemove || canEditDevice) && (
+            <RowMenu
+              label={t("server.more", { name: server.hostname })}
+              items={[
+                ...(canEditDevice ? [{ label: t("devices.edit.trigger"), onSelect: () => setEditing(true) }] : []),
+                ...(canRemove
+                  ? [{ label: t("server.remove.trigger", { name: server.hostname }), onSelect: () => setRemoving(true), danger: true }]
+                  : []),
+              ]}
+            />
+          )}
+        </div>
+        <div className={styles.infoLine}>
+          <span>{facts.join(" · ")}</span>
+          {live && !server.awaiting_agent && !device && <ServerBadges server={server} now={now} />}
+        </div>
+      </div>
       {removing && canRemove && (
         <RemovePeer kind="servers" id={server.id} name={server.hostname} device={device} onRemoved={onChanged} onClose={() => setRemoving(false)} />
       )}
@@ -458,6 +439,32 @@ function ServerHeader({
           <ServerFacts server={server} latestAgent={latestAgent} now={now} onChanged={onChanged} />
         ))}
     </>
+  );
+}
+
+/**
+ * "● Online · seen 6 s ago": the state and the last contact in one label,
+ * the exact time on hover. `now` is the time of the data, so it does not
+ * count on by itself.
+ */
+function ServerStatus({ server, now }: { server: ServerDetail; now: Date }) {
+  const value = server.revoked_at ? "revoked" : server.awaiting_agent ? "waiting" : server.unreachable ? "unreachable" : server.status;
+  const [word, tone] = statusWord("server", value);
+  const seen = server.last_heartbeat ? new Date(server.last_heartbeat) : null;
+  const known = seen !== null && !Number.isNaN(seen.getTime());
+  // A device or a removed server that never reported has no "never seen" to say.
+  const contact = known
+    ? `${t("server.line.seen")} ${formatAgo(seen, now)}`
+    : server.kind === "device" || server.revoked_at
+      ? null
+      : t("server.line.neverSeen");
+  return (
+    <span className={styles.status} title={known ? `${formatDate(seen)} ${formatClock(seen)}` : undefined}>
+      <Label tone={tone}>
+        <span className={styles.dot} aria-hidden="true" />
+        {contact ? `${word} · ${contact}` : word}
+      </Label>
+    </span>
   );
 }
 
@@ -496,16 +503,6 @@ function ServerBadges({ server, now }: { server: ServerDetail; now: Date }) {
         </Hint>
       )}
     </>
-  );
-}
-
-function ServerHeading({ server }: { server: ServerDetail }) {
-  const scope = useScope();
-  return (
-    <Breadcrumb
-      parents={[{ label: t("server.fleet"), href: scopedHref("/", scope) }]}
-      siblings={serverSiblings(server, scope)}
-    />
   );
 }
 
