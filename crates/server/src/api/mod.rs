@@ -187,6 +187,7 @@
 //! | POST | `/api/acknowledge-link/use` | acknowledge link | body `{"token"}`; 200 [`follow_up::LinkView`] after acknowledging as the link's person; 403 when they may acknowledge none of its incidents, 410 for a dead link; audited |
 //! | GET | `/api/remediation/incidents` | any role | [`remediation_incidents::IncidentList`], see below |
 //! | GET | `/api/remediation/incidents/{id}` | read | [`remediation_incidents::IncidentDetail`]: the incident, its `events` and `chain` |
+//! | POST | `/api/remediation/incidents/{id}/messages` | approver | body `{"text"}`, 1 to 2000 characters; 201 the `message` event ([`crate::remediation::audit::StoredEvent`]): the AI reads it next, an escalated or failed incident reopens (ADR-0223); 409 when the incident or its alert is resolved, a later attempt exists, or AI is off |
 //! | GET | `/api/remediation/approvals` | any role | [`approvals::PendingList`], see below |
 //! | POST | `/api/remediation/approvals/{id}/approve` | approver, see below | body `{"command"?}`; 200 [`approvals::DecisionView`]; 409 once decided, past the deadline, or when the server refuses these commands (ADR-0076) |
 //! | POST | `/api/remediation/approvals/{id}/reject` | approver | body `{"reason"}`; 200 [`approvals::DecisionView`]; 409 as for approve |
@@ -552,8 +553,10 @@
 //!
 //! Read-only: the AI remediation loop owns them (ADR-0042), except that
 //! an approver may open a new attempt on an open alert with
-//! `POST /api/remediation/alerts/{id}/run` (ADR-0165). An alert can have
-//! several, one per attempt, the latest first.
+//! `POST /api/remediation/alerts/{id}/run` (ADR-0165), and write to the AI
+//! on an incident with `POST /api/remediation/incidents/{id}/messages`
+//! (ADR-0223). An alert can have several, one per attempt, the latest
+//! first.
 //! `GET /api/remediation/incidents` takes optional `state` (`open`,
 //! `running`, `awaiting_approval`, `resolved`, `escalated`, `failed`),
 //! `customer_id`, `site_id`, `server_id`, `alert_incident_id`, `limit` (1
@@ -566,6 +569,17 @@
 //! "hash"}]` by `seq`, hashes in hex, and `chain`: `{"valid", "events",
 //! "broken_at", "reason", "head_hash"}`, recomputed on every request.
 //! Scoping is as for incidents.
+//!
+//! `POST /api/remediation/incidents/{id}/messages` takes `{"text"}`,
+//! trimmed, 1 to 2000 characters, and appends a `message` event by the
+//! user, `{"text", "username"}` with the text redacted, which 201 answers
+//! with (ADR-0223). The AI reads it at its next step; an `escalated` or
+//! `failed` incident goes back to `open` with a `state_change` by the
+//! user, and the command and duration limits count again from the
+//! message. It needs an approver or administrator role on the server's
+//! site, 403 for another role and 404 outside the user's sites, and is
+//! 409 when the incident or its alert is resolved, a later attempt of the
+//! alert exists, or AI is off. Audited as `remediation.message`.
 //!
 //! # Approval queue
 //!
@@ -894,6 +908,7 @@ pub mod release_import;
 pub mod remediation;
 pub mod remediation_events;
 pub mod remediation_incidents;
+pub mod remediation_messages;
 pub mod remediation_runs;
 mod remote_files;
 mod remote_sessions;
@@ -1444,6 +1459,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/remediation/incidents/{id}",
             get(remediation_incidents::detail),
+        )
+        .route(
+            "/api/remediation/incidents/{id}/messages",
+            post(remediation_messages::write),
         )
         .route("/api/remediation/approvals", get(approvals::list))
         .route(

@@ -61,7 +61,7 @@ impl Why {
     }
 }
 
-const AI_OFF: &str =
+pub(super) const AI_OFF: &str =
     "AI remediation is off; a global administrator can turn it on under Settings, AI";
 
 /// Why an open alert has no remediation yet.
@@ -180,7 +180,7 @@ async fn alert(
 
 /// Whether AI remediation runs: from `[ai]`, or the web interface's
 /// settings with a key that opens (ADR-0064).
-async fn ai_on(state: &ApiState) -> Result<bool, ApiError> {
+pub(super) async fn ai_on(state: &ApiState) -> Result<bool, ApiError> {
     Ok(state.settings.ai.config.enabled || switch::wanted(&state.pool).await?.is_some())
 }
 

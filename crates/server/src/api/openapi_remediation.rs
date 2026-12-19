@@ -8,7 +8,9 @@
 use utoipa::OpenApi;
 
 use super::openapi::{Common, ErrorBody};
-use super::{remediation, remediation_events, remediation_incidents, remediation_runs};
+use super::{
+    remediation, remediation_events, remediation_incidents, remediation_messages, remediation_runs,
+};
 use crate::remediation::audit::{ChainReport, EventKind, IncidentState, StoredEvent};
 use crate::remediation::risk::store::{Kind, Policy, StoredRule};
 use crate::remediation::risk::{Decision, Rule, Shell, Tier};
@@ -17,7 +19,7 @@ use crate::remediation::risk::{Decision, Rule, Shell, Tier};
 #[openapi(
     paths(
         list_rules, create_rule, delete_rule, list_policies, set_policy, classify,
-        list_incidents, incident, list_events, run_status, run,
+        list_incidents, incident, write_message, list_events, run_status, run,
     ),
     components(schemas(
         Kind, StoredRule, Policy, Decision, Rule, Shell, Tier, IncidentState, EventKind,
@@ -429,6 +431,58 @@ fn list_incidents() {}
 site the caller does not read"),
     ))]
 fn incident() {}
+
+/// Write to the AI on a remediation incident
+///
+/// Tells the AI something, or asks it something, on this incident: what
+/// to do next ("go ahead and clean the apt cache"), why it does what it
+/// does, or what it cannot see. The text is redacted like every event and
+/// recorded as a `message` event of the incident, with the caller as actor
+/// and `{"text", "username"}` as payload; the answer is that event. Read
+/// the AI's reply in the incident's next `ai_proposal` event: its
+/// `diagnosis` answers the newest message.
+///
+/// The AI reads the message at its next step: at once while the incident
+/// is `open` or `running`, after the decision while a command waits for
+/// approval. An `escalated` or `failed` incident goes back to `open`, with
+/// a `state_change` whose actor is the caller, and the remediation loop
+/// drives it again within seconds. The command and duration limits count
+/// again from each message. Every command the AI then proposes is still
+/// classified by the risk rules, never by the message.
+///
+/// Needs an approver or administrator role on the server's site, the role
+/// that approves its read-only commands, and the key area "remediation".
+/// Audited as `remediation.message`. Not safe to repeat: each call is a
+/// new message.
+#[utoipa::path(post, path = "/api/v1/remediation/incidents/{id}/messages", tag = "remediation",
+    params(("id" = uuid::Uuid, Path, description = "The remediation incident")),
+    request_body(content = remediation_messages::MessageRequest, example = json!({
+        "text": "The old backups are in /var/backups/2026-10; delete that directory, then check df again."
+    })),
+    responses(
+        (status = 201, description = "The message, as recorded in the incident's history", body = StoredEvent, example = json!({
+            "seq": 9,
+            "kind": "message",
+            "actor_kind": "user",
+            "actor_id": "9a1b2c3d-4e5f-4a6b-8c7d-6e5f4a3b2c1d",
+            "payload": {
+                "text": "The old backups are in /var/backups/2026-10; delete that directory, then check df again.",
+                "username": "alice"
+            },
+            "created_at": "2026-11-05T03:20:12Z",
+            "prev_hash": "7e9f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d3e5f7a9b1c3d5e7f9a1b3c5d7e9f",
+            "hash": "b2d4f6a8c0e2a4c6e8f0b2d4f6a8c0e2a4c6e8f0b2d4f6a8c0e2a4c6e8f0b2d4"
+        })),
+        (status = 400, body = ErrorBody, description = "`invalid`, with `error` saying why: not the \
+expected JSON, or a `text` empty once trimmed, longer than 2000 characters or holding a NUL character"),
+        (status = 403, body = ErrorBody, description = "`forbidden`: the caller reads the site without \
+an approver or administrator role on it. `api_key_scope`: the key lacks the area"),
+        (status = 404, body = ErrorBody, description = "`not_found`: no such incident, or one on a \
+site the caller does not read"),
+        (status = 409, body = ErrorBody, description = "`conflict`, with `error` saying why: the \
+incident or its alert is resolved, a later attempt of the alert exists (write on that one), or AI is off"),
+    ))]
+fn write_message() {}
 
 /// List remediation events
 ///
