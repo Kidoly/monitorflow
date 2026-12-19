@@ -1362,12 +1362,13 @@ async fn claude_login_command(config: &ServerConfig) -> anyhow::Result<()> {
              `monitorflow-server claude-logout` first."
         );
     }
-    let account = status.email.as_deref().unwrap_or("an account");
+    // The account's e-mail address stays out of the terminal, as from logs: the AI page shows it
+    // to administrators.
     match (status.subscription, status.plan.as_deref()) {
-        (true, Some(plan)) => println!("\nSigned in as {account}, plan {plan}."),
-        (true, None) => println!("\nSigned in as {account}."),
+        (true, Some(plan)) => println!("\nClaude Code is signed in, plan {plan}."),
+        (true, None) => println!("\nClaude Code is signed in."),
         (false, _) => println!(
-            "\nSigned in as {account} with an Anthropic Console account: what the AI uses is \
+            "\nClaude Code is signed in with an Anthropic Console account: what the AI uses is \
              billed by API usage, not taken from a Claude plan."
         ),
     }
