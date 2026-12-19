@@ -86,12 +86,15 @@ export function apiQuery(filters: IncidentFilters): IncidentQuery {
 const CHART_STEPS = [30, 120, 300, 1_800, 3_600, 21_600];
 /** Most points in an incident's chart. */
 const MAX_POINTS = 360;
+/** Longest range the metrics and logs APIs answer: 31 days. */
+export const MAX_RANGE_S = 31 * 86_400;
 
 /**
  * The time range of an incident's chart, in unix seconds: from a margin
  * before it opened (`marginS`, by default a quarter of its duration and at
  * least 15 minutes) to as long after it resolved, or to now. The step
- * keeps it to a few hundred points and the ends are aligned to it.
+ * keeps it to a few hundred points and the ends are aligned to it. The
+ * APIs answer at most 31 days: a longer one shows its last 31 days.
  */
 export function incidentWindow(
   openedAt: string,
@@ -102,10 +105,13 @@ export function incidentWindow(
   const opened = Date.parse(openedAt) / 1000;
   const until = Math.max(opened, (resolvedAt ? Date.parse(resolvedAt) : now.getTime()) / 1000);
   const margin = marginS ?? Math.max(900, (until - opened) / 4);
-  const from = opened - margin;
   const to = resolvedAt ? Math.min(until + margin, now.getTime() / 1000) : until;
+  const from = Math.max(opened - margin, to - MAX_RANGE_S);
   const step = CHART_STEPS.find((s) => (to - from) / s <= MAX_POINTS) ?? 86_400;
-  return { start: Math.floor(from / step) * step, end: Math.ceil(to / step) * step, step };
+  const end = Math.ceil(to / step) * step;
+  // Aligning the start down to the step must not take it past 31 days.
+  const start = Math.max(Math.floor(from / step) * step, end - Math.floor(MAX_RANGE_S / step) * step);
+  return { start, end, step };
 }
 
 /**

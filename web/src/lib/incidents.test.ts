@@ -8,6 +8,7 @@ import {
   filtersToQuery,
   incidentTitle,
   incidentWindow,
+  MAX_RANGE_S,
   isOffline,
   resolvesWhen,
 } from "./incidents";
@@ -84,6 +85,21 @@ describe("incidentWindow", () => {
     const { start, end, step } = incidentWindow("2026-09-19T12:00:00Z", null, now);
     expect((end - start) / step).toBeLessThanOrEqual(360);
     expect(start % step).toBe(0);
+  });
+
+  it("shows the last 31 days of a longer incident, which the API answers", () => {
+    // Open 45 days: with its margin, 56 days, more than the metrics API's 31.
+    const open = incidentWindow("2026-09-04T12:00:00Z", null, now);
+    expect(open.end - open.start).toBeLessThanOrEqual(MAX_RANGE_S);
+    expect(open.end).toBeGreaterThanOrEqual(at("2026-10-19T12:00:00Z"));
+    expect(open.start % open.step).toBe(0);
+    // A wide margin chosen with the buttons is cut the same way.
+    const wide = incidentWindow("2026-09-20T12:00:00Z", null, now, 3 * 86_400);
+    expect(wide.end - wide.start).toBeLessThanOrEqual(MAX_RANGE_S);
+    // So is a resolved one: its end and the margin after it stay.
+    const resolved = incidentWindow("2026-08-01T00:00:00Z", "2026-10-01T00:00:00Z", now);
+    expect(resolved.end).toBeGreaterThanOrEqual(at("2026-10-01T00:00:00Z"));
+    expect(resolved.end - resolved.start).toBeLessThanOrEqual(MAX_RANGE_S);
   });
 });
 
