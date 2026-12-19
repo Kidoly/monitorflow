@@ -100,7 +100,7 @@ MonitorFlow keeps copies of the Debian, Ubuntu, Rocky Linux and AlmaLinux packag
 - **A relay is optional.** At a remote site, one relay passes on the traffic of the servers behind it, and keeps their data while the link is down.
 - **The central server does the rest.** It stores metrics and logs, opens an alert when a limit is crossed, and notifies you by email, webhook, Slack, Teams or Discord.
 - **It keeps servers up to date.** It keeps copies of the Debian, Ubuntu, Rocky Linux and AlmaLinux package repositories, and updates Linux and Windows servers batch by batch, during the hours you choose.
-- **An AI can propose fixes, never run them alone.** When an alert opens, an AI can diagnose it and suggest a command: Anthropic, OpenAI or any compatible API, or a local model so nothing leaves your network. A person approves it before it runs, and everything is written to an audit log.
+- **An AI can propose fixes, never run them alone.** When an alert opens, an AI can diagnose it and suggest a command: Anthropic, OpenAI or any compatible API, your own Claude subscription, or a local model so nothing leaves your network. A person approves it before it runs, and everything is written to an audit log.
 
 ## Get started in 5 minutes
 
@@ -152,7 +152,7 @@ Most of these are pages under **Settings**, at the bottom of the sidebar:
 - **Notifications**: get an email, a webhook call, or a Slack, Teams or Discord message when an alert opens, a command waits for approval, or an update or a backup fails.
 - **Alerts**: open a server and use its **Sensors** tab to change limits or add checks.
 - **Linux mirrors** and **Campaigns**, under Updates in the sidebar: copy the Debian, Ubuntu, Rocky Linux and AlmaLinux repositories to the central server, and update servers batch by batch. See [Installing the agent](docs/deploy-agent.md#pointing-a-server-at-the-mirrors).
-- **AI**: choose a provider (Anthropic, OpenAI or a compatible API, or a local model) so the AI can diagnose alerts and propose fixes you approve.
+- **AI**: choose a provider (Anthropic, OpenAI or a compatible API, your Claude subscription, or a local model) so the AI can diagnose alerts and propose fixes you approve. See [Use your Claude subscription](docs/guides/use-your-claude-subscription.md).
 - **Backups**: one backup a day, the last 7 kept, and **Back up now**. See [Data and backups](docs/deploy-server.md#data-and-backups).
 - **Dashboards**: build your own, and show them on a wall screen or TV with a display link that needs no sign-in.
 - **API keys** and **Integrations**: drive everything the web interface does through the [public API](docs/api/openapi.json), which you can try from Swagger UI at `/api/v1/swagger/` on your server, and send incidents and updates to other tools with signed webhooks. See [Integrations](docs/integrations.md).

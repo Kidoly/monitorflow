@@ -509,6 +509,11 @@ const ROUTES: [RegExp, Handler][] = [
   })],
   [/^\/api\/settings\/remote-access$/, () => REMOTE_ACCESS],
   [/^\/api\/settings\/ai\/models$/, () => ({ models: ["local-model"], error: null })],
+  // A Claude plan before its sign-in: the page shows the one command that sets it up (ADR-0222).
+  [/^\/api\/settings\/ai\/subscription$/, () => ({
+    installed: false, version: null, signed_in: false, subscription: false, plan: null, email: null, error: null,
+    login_command: "sudo docker exec -it monitorflow-server-1 monitorflow-server claude-login",
+  })],
   [/^\/api\/plugins$/, () => ({ plugins: [] })],
   [/^\/api\/plugins\/usable$/, () => ({ plugins: [] })],
   [/^\/api\/plugins\/publishers$/, () => ({ publishers: [], official: [] })],

@@ -10,6 +10,7 @@ import {
   type AiModel,
   type AiProvider,
   type AiSettings,
+  type AiSubscriptionStatus,
   type ChannelTestResult,
   type Server,
   type SiteSourcesChange,
@@ -20,9 +21,10 @@ import {
 import { aiCommands } from "@/lib/commandKinds";
 import { administersEverything, useMe } from "@/lib/me";
 import { AI_COMMANDS_SECTION, serverHref } from "@/lib/routes";
-import { usePolledData } from "@/lib/usePolledData";
+import { REFRESH_MS, usePolledData } from "@/lib/usePolledData";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
+import { CopySnippet } from "./adminParts";
 import own from "./AiSettings.module.css";
 import sys from "./settings/System.module.css";
 import { Button, fieldClass } from "./ui/Button";
@@ -44,8 +46,22 @@ export function AiSettingsPage() {
   return <Ai />;
 }
 
-/** The choices of AI, in their order on the page; their words are `ai.provider.*` (ADR-0096). */
-const PROVIDERS: AiProvider[] = ["anthropic", "openai", "openai_compatible"];
+/** The choices of AI, in their order on the page; their words are `ai.provider.*` (ADR-0096, ADR-0222). */
+const PROVIDERS: AiProvider[] = ["anthropic", "claude_subscription", "openai", "openai_compatible"];
+
+/**
+ * Run on the server's host: installs Claude Code if needed, then its own sign-in (ADR-0222). The
+ * server says it in `login_command`; this is the compose install's, until it has.
+ */
+export const CLAUDE_LOGIN = "sudo docker exec -it monitorflow-server-1 monitorflow-server claude-login";
+
+/** The command that signs Claude Code out, to sign in to another account: the sign-in's, with claude-logout. */
+export function logoutCommand(login: string): string {
+  return login.replace(/claude-login$/, "claude-logout");
+}
+
+/** How often the page asks whether Claude Code is signed in, while it waits for it. */
+const SIGN_IN_POLL_MS = 3_000;
 
 const OPENAI_MODEL = "gpt-5.1";
 
@@ -62,12 +78,24 @@ function host(url: string | null): string {
 function describeAi(settings: AiSettings): string {
   switch (settings.provider) {
     case "anthropic":
-      return settings.models.find((m) => m.id === settings.model)?.name ?? settings.model;
+      return modelName(settings, settings.model);
+    case "claude_subscription":
+      return t("ai.fromPlan", { model: modelName(settings, settings.model) });
     case "openai":
       return t("ai.fromOpenAi", { model: settings.model });
     case "openai_compatible":
       return t("ai.onHost", { model: settings.model, host: host(settings.base_url) });
   }
+}
+
+/** A model of the short list by its name, or its id when the list does not have it. */
+function modelName(settings: AiSettings, model: string): string {
+  return settings.models.find((m) => m.id === model)?.name ?? model;
+}
+
+/** Whether `provider` picks its model from the short list, as Anthropic's. */
+function shortList(provider: AiProvider): boolean {
+  return provider === "anthropic" || provider === "claude_subscription";
 }
 
 /** When to pick `model` in a few words, in the page's language; null for a code this page does not know. */
@@ -87,6 +115,8 @@ function modelFit(model: AiModel): string | null {
 /** Whether the stored settings can run as they are, so the header switch may turn AI on. */
 function canRun(settings: AiSettings): boolean {
   if (settings.provider === "openai_compatible") return Boolean(settings.base_url && settings.model);
+  // Claude Code's sign-in is on the server, which tests it before turning AI on.
+  if (settings.provider === "claude_subscription") return Boolean(settings.model);
   return settings.has_key;
 }
 
@@ -289,7 +319,7 @@ function sameAddress(typed: string, stored: string | null): boolean {
 /** The model the form starts with for `provider`: the stored one when it is that provider's. */
 function startModel(settings: AiSettings, provider: AiProvider): string {
   if (provider === settings.provider) return settings.model;
-  if (provider === "anthropic") return settings.models[0]?.id ?? "";
+  if (shortList(provider)) return settings.models[0]?.id ?? "";
   return provider === "openai" ? OPENAI_MODEL : "";
 }
 
@@ -298,7 +328,7 @@ type ModelList = { models: string[]; error: string | null };
 
 /** What to list models with, or null while the form cannot say. */
 function modelQuery(provider: AiProvider, baseUrl: string, key: string, hasKey: boolean): ModelQuery | null {
-  if (provider === "anthropic") return null;
+  if (shortList(provider)) return null;
   if (provider === "openai" && !key.trim() && !hasKey) return null;
   if (provider === "openai_compatible" && !baseUrl.trim()) return null;
   return { provider, api_key: key || null, base_url: provider === "openai_compatible" ? baseUrl : null };
@@ -317,14 +347,22 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
     modelQuery(settings.provider, settings.base_url ?? "", "", settings.has_key),
   );
   const [listed, setListed] = useState<ModelList | null>(null);
+  const [plan, setPlan] = useState<AiSubscriptionStatus | null>(null);
   const id = useId();
   const local = provider === "openai_compatible";
+  // A Claude plan signs in on the server, through Claude Code: no key here.
+  const subscription = provider === "claude_subscription";
   // The stored key belongs to the stored provider and, for a local model,
   // to the stored address: the server sends it nowhere else.
   const moved = local && settings.has_key && provider === settings.provider && !sameAddress(baseUrl, settings.base_url);
   const hasKey = settings.has_key && provider === settings.provider && !moved;
-  const canUse = local ? baseUrl.trim() !== "" && model.trim() !== "" : hasKey || key.trim() !== "";
-  const chosen = provider === "anthropic" ? settings.models.find((m) => m.id === model) : undefined;
+  // A plan known to be signed out waits for the command; one not known, Test says what is wrong.
+  const canUse = local
+    ? baseUrl.trim() !== "" && model.trim() !== ""
+    : subscription
+      ? model !== "" && (plan?.signed_in !== false || plan.error !== null)
+      : hasKey || key.trim() !== "";
+  const chosen = shortList(provider) ? settings.models.find((m) => m.id === model) : undefined;
   // A model this page has no words for: the server's own note says when to pick it.
   const note = chosen && modelFit(chosen) === null ? chosen.note : undefined;
   const form: AiFormBody = { provider, api_key: key || null, base_url: local ? baseUrl : null, model };
@@ -395,8 +433,12 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
     ? t("ai.keySaved")
     : moved
       ? t("ai.keyAgain")
-      : { anthropic: "sk-ant-…", openai: "sk-…", openai_compatible: t("ai.keyNoneLocal") }[provider];
-  const keyNote = t(`ai.keyNote.${provider}`);
+      : provider === "openai_compatible"
+        ? t("ai.keyNoneLocal")
+        : provider === "openai"
+          ? "sk-…"
+          : "sk-ant-…";
+  const keyNote = subscription ? null : t(`ai.keyNote.${provider}`);
 
   return (
     <section className={sys.card} aria-labelledby={`${id}-title`}>
@@ -436,7 +478,9 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
             </span>
           </label>
         )}
-        {hasKey && !replacing ? (
+        {subscription ? (
+          <PlanSignIn status={plan} onStatus={setPlan} />
+        ) : hasKey && !replacing ? (
           <div className={own.field}>
             <span id={`${id}-key`} className={own.label}>
               {keyLabel}
@@ -473,7 +517,7 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
         )}
         <label className={own.field}>
           <span className={own.label}>{t("ai.model")}</span>
-          {provider === "anthropic" ? (
+          {shortList(provider) ? (
             <select
               className={fieldClass}
               value={model}
@@ -510,7 +554,7 @@ function AiForm({ settings, onSaved }: { settings: AiSettings; onSaved: (setting
             </>
           )}
           {note && <span className={own.hint}>{note}</span>}
-          {provider !== "anthropic" && <ModelsLine query={query} listed={listed} />}
+          {!shortList(provider) && <ModelsLine query={query} listed={listed} />}
         </label>
         {local && (
           <p className={own.hint}>
@@ -559,6 +603,89 @@ function ModelsLine({ query, listed }: { query: ModelQuery | null; listed: Model
   }
   if (listed.models.length === 0) return <span className={own.hint}>{t("ai.noModels")}</span>;
   return <span className={own.hint}>{t("ai.models", { count: listed.models.length })}</span>;
+}
+
+/** `max` as Claude names it, `Max` as people do. */
+function planName(plan: string): string {
+  return plan.charAt(0).toUpperCase() + plan.slice(1);
+}
+
+/**
+ * Claude Code on the server and its sign-in, for a Claude plan (ADR-0222): the command that installs
+ * and signs it in until it is, then whom it is signed in as. Asked every 3 s while it waits for the
+ * sign-in, then at the page's pace. `onStatus` gets each answer, so the form knows whether AI can run.
+ */
+function PlanSignIn({
+  status,
+  onStatus,
+}: {
+  status: AiSubscriptionStatus | null;
+  onStatus: (status: AiSubscriptionStatus) => void;
+}) {
+  const fetcher = useCallback(
+    async (signal: AbortSignal) => {
+      const read = await api.aiSubscription(signal);
+      onStatus(read);
+      return read;
+    },
+    [onStatus],
+  );
+  const { data, error } = usePolledData(fetcher, { intervalMs: status?.signed_in ? REFRESH_MS : SIGN_IN_POLL_MS });
+  const id = useId();
+  return (
+    <div className={own.field} role="group" aria-labelledby={id}>
+      <span id={id} className={own.label}>
+        {t("ai.plan.label")}
+      </span>
+      {data ? (
+        <PlanState status={data} />
+      ) : error ? (
+        <PlanSteps lead={t("ai.plan.failed", { error: describeError(error) })} command={CLAUDE_LOGIN} />
+      ) : (
+        <span className={own.hint}>{t("ai.plan.checking")}</span>
+      )}
+    </div>
+  );
+}
+
+function PlanState({ status }: { status: AiSubscriptionStatus }) {
+  // Older servers in the middle of an update may not say it yet.
+  const command = status.login_command || CLAUDE_LOGIN;
+  if (status.error) return <PlanSteps lead={t("ai.plan.failed", { error: status.error })} command={command} />;
+  if (!status.installed) return <PlanSteps lead={t("ai.plan.notInstalled")} command={command} />;
+  if (!status.signed_in) return <PlanSteps lead={t("ai.plan.signedOut")} command={command} />;
+  const plan = status.plan ? planName(status.plan) : null;
+  const who =
+    status.email && plan
+      ? t("ai.plan.as", { email: status.email, plan })
+      : status.email
+        ? t("ai.plan.asEmail", { email: status.email })
+        : plan
+          ? t("ai.plan.asPlan", { plan })
+          : null;
+  return (
+    <>
+      <p className={own.text} role="status">
+        <Label tone={status.subscription ? "ok" : "warn"}>{t("ai.plan.signedIn")}</Label>
+        {who && ` ${who}`}
+        {status.version && <span className={sys.dim}> · {t("ai.plan.version", { version: status.version })}</span>}
+      </p>
+      {!status.subscription && <p className={own.hint}>{t("ai.plan.console")}</p>}
+      <p className={own.hint}>{rich("ai.plan.switch", { command: <code>{logoutCommand(command)}</code> })}</p>
+    </>
+  );
+}
+
+/** What is missing, and the one command that makes it right. */
+function PlanSteps({ lead, command }: { lead: string; command: string }) {
+  return (
+    <>
+      <p className={own.text}>{lead}</p>
+      <p className={own.hint}>{t("ai.plan.run")}</p>
+      <CopySnippet text={command} copyName={t("ai.plan.copy")} label={t("ai.plan.command")} />
+      <p className={own.hint}>{t("ai.plan.waiting")}</p>
+    </>
+  );
 }
 
 /** The servers that do not run AI's commands, by what stops them; none is "off" while none accepts. */
