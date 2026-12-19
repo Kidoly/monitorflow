@@ -5,13 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentDetail } from "@/lib/api";
 import { setUnauthorizedHandler } from "@/lib/api";
 import { setActiveLocale } from "@/i18n/locale";
-import { As, oneSite, viewer } from "@/test/admin";
+import { As, me, oneSite, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
-import { incident } from "@/test/incidents";
+import { SITE_ID, incident } from "@/test/incidents";
 import { setUrl } from "@/test/navigation";
 
 import { REFRESH_MS } from "./FleetOverview";
-import { IncidentPage, snapshotLines } from "./IncidentPage";
+import { CHAT_REFRESH_MS, IncidentPage, snapshotLines } from "./IncidentPage";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
@@ -417,6 +417,105 @@ describe("IncidentPage", () => {
         expect(await screen.findByRole("button", { name: "Relancer l’IA" })).toBeEnabled();
       } finally {
         setActiveLocale("en");
+      }
+    });
+  });
+
+  describe("the conversation with the AI", () => {
+    const open = () => ({ ...resolved, ...incident(), events: resolved.events.slice(0, 1) });
+    const list = { status: 200, body: { incidents: [{ id: "r1", state: "open" }], next_cursor: null } };
+    const approver = me({ role: "approver", customer_id: null, site_id: SITE_ID });
+    const ev = (seq: number, kind: string, payload: object, minute: string) => ({
+      seq, kind, actor_kind: kind === "message" ? "user" : "ai", actor_id: "u1", payload, created_at: `2026-10-19T11:${minute}:00Z`, prev_hash: "", hash: "",
+    });
+    const asked = ev(5, "message", { text: "Vacuum it to 500M.\nKeep the rest.", username: "alice" }, "10");
+    const answer = ev(6, "ai_proposal", { diagnosis: "Vacuuming frees 28 GB.", reasoning: "As asked.", command: "journalctl --vacuum-size=500M" }, "11");
+    const talk = [
+      ev(1, "context_sent", {}, "00"),
+      ev(2, "ai_proposal", { diagnosis: "journald fills /var.", reasoning: "See how much.", command: "journalctl --disk-usage" }, "01"),
+      ev(3, "command_result", { exit_code: 0, duration_ms: 20, stdout: "Journals take up 29G.", stderr: "" }, "02"),
+      ev(4, "ai_proposal", { diagnosis: "The journal holds 29 GB.", command: null, stop: "escalate", reason: "Vacuum it." }, "03"),
+    ];
+    const detail = (state: string, events: object[], latest: object) => ({
+      id: "r1", server_id: "s", hostname: "web-1", alert_incident_id: ID, metric: "m", instance: "", state,
+      opened_at: "2026-10-19T11:00:00Z", closed_at: null, max_commands: 3, max_duration_s: 3600, event_count: events.length,
+      site_name: "paris", customer_name: "acme", events, chain: { valid: true, events: events.length, broken_at: null, reason: null, head_hash: null }, ...latest,
+    });
+    const stop = { diagnosis: "The journal holds 29 GB.", diagnosed_at: "2026-10-19T11:03:00Z", ai_advice: "Vacuum it." };
+    const answered = { diagnosis: "Vacuuming frees 28 GB.", diagnosed_at: "2026-10-19T11:11:00Z", ai_advice: "As asked.", ai_command: "journalctl --vacuum-size=500M" };
+    const topItems = () => [...screen.getByRole("list", { name: "Conversation with the AI" }).querySelectorAll(":scope > li")];
+
+    it("shows the AI's steps, what became of their commands and people's messages, oldest first", async () => {
+      stubIncident(open(), list, noStatus, {
+        "GET /api/remediation/incidents/r1": { status: 200, body: detail("awaiting_approval", [...talk, asked, answer], answered) },
+      });
+      render(<IncidentPage id={ID} />);
+      await screen.findByRole("list", { name: "Conversation with the AI" });
+      const items = topItems();
+      expect(items.map((li) => li.textContent)).toEqual([
+        expect.stringMatching(/^AI · .*journald fills \/var\.Next: See how much\.Command proposed: journalctl --disk-usage Command result · Exit code 0, 20 msOutput/),
+        expect.stringMatching(/^AI · .*The journal holds 29 GB\.Next: Vacuum it\.$/),
+        `alice · ${clock("2026-10-19T11:10:00Z")}Vacuum it to 500M.\nKeep the rest.`,
+        expect.stringMatching(/^AI diagnosis · .*Vacuuming frees 28 GB\.Next: As asked\.Command proposed: journalctl --vacuum-size=500M Waiting for approvalWritten by the AI/),
+      ]);
+      const output = within(items[0]! as HTMLElement).getByText("Journals take up 29G.").closest("details")!;
+      expect(output).not.toHaveAttribute("open");
+      expect(within(output).getByText("Output")).toBeInTheDocument();
+      expect(screen.getAllByRole("link", { name: "See what the AI did" })).toHaveLength(1);
+    });
+
+    it("sends a message, shows it, and refreshes every few seconds until the AI answers", async () => {
+      let now = detail("escalated", talk, stop);
+      const fetchMock = stubIncident(open(), list, noStatus, {
+        "POST /api/remediation/incidents/r1/messages": { status: 201, body: asked },
+      });
+      fetchMock.mockImplementation(
+        ((original) => async (input, init) =>
+          String(input) === "/api/remediation/incidents/r1" ? new Response(JSON.stringify(now), { status: 200 }) : original(input, init))(
+          fetchMock.getMockImplementation()!,
+        ),
+      );
+      render(
+        <As user={approver}>
+          <IncidentPage id={ID} />
+        </As>,
+      );
+      const box = await screen.findByRole("textbox", { name: "Message the AI" });
+      expect(topItems()).toHaveLength(2);
+      await userEvent.type(box, "Vacuum it to 500M.{Shift>}{Enter}{/Shift}Keep the rest.{Enter}");
+      const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
+      expect(JSON.parse(String(post[1]?.body))).toEqual({ text: "Vacuum it to 500M.\nKeep the rest." });
+      // Shown at once, before the incident's events bring it.
+      await vi.waitFor(() => expect(topItems()).toHaveLength(3));
+      expect(topItems()[2]).toHaveTextContent("alice");
+
+      now = detail("open", [...talk, asked], stop);
+      await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
+      expect(await screen.findByText("The AI is looking into it.")).toBeInTheDocument();
+      expect(topItems()).toHaveLength(3);
+
+      now = detail("awaiting_approval", [...talk, asked, answer], answered);
+      await act(() => vi.advanceTimersByTimeAsync(CHAT_REFRESH_MS));
+      await vi.waitFor(() => expect(topItems()).toHaveLength(4));
+      expect(topItems()[3]).toHaveTextContent("Vacuuming frees 28 GB.");
+      // Answered: back to the page's usual pace.
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      const calls = fetchMock.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(CHAT_REFRESH_MS * 2));
+      expect(fetchMock.mock.calls.length).toBe(calls);
+    });
+
+    it("offers no box once the attempt is resolved, nor to someone who cannot approve there", async () => {
+      for (const [state, user] of [["resolved", approver], ["escalated", viewer]] as const) {
+        stubIncident(open(), list, noStatus, { "GET /api/remediation/incidents/r1": { status: 200, body: detail(state, talk, stop) } });
+        const { unmount } = render(
+          <As user={user}>
+            <IncidentPage id={ID} />
+          </As>,
+        );
+        await screen.findByRole("list", { name: "Conversation with the AI" });
+        expect(screen.queryByRole("textbox", { name: "Message the AI" })).not.toBeInTheDocument();
+        unmount();
       }
     });
   });

@@ -6,6 +6,7 @@ import type {
   RemediationEvent,
   RemediationEventKind,
   RemediationEventQuery,
+  RemediationIncidentEvent,
   RemediationState,
   RiskTier,
   SnapshotUnsupported,
@@ -55,6 +56,7 @@ export const EVENT_KINDS: readonly RemediationEventKind[] = [
   "escalation",
   "state_change",
   "note",
+  "message",
 ];
 
 export const ACTOR_KINDS: readonly ActorKind[] = ["user", "system", "ai", "peer"];
@@ -252,7 +254,55 @@ export function eventSummary(event: Pick<RemediationEvent, "kind" | "actor_kind"
       });
     case "note":
       return p.code === "attempt" ? attemptText(p) : closeReason(p, text(p, "text"));
+    case "message":
+      return text(p, "text");
   }
+}
+
+/** One proposal of the AI in an attempt's conversation, and what became of its command. */
+export interface AiStep {
+  kind: "ai";
+  seq: number;
+  at: string;
+  diagnosis: string;
+  /** What it said to do next: why it proposes the command, or why it stopped. */
+  advice: string;
+  command: string | null;
+  /** Edits, refusals and results of the command, in order. */
+  outcomes: RemediationIncidentEvent[];
+}
+
+/** A person's message to the AI. */
+export interface PersonMessage {
+  kind: "message";
+  seq: number;
+  at: string;
+  author: string | null;
+  text: string;
+}
+
+const OUTCOMES: readonly RemediationEventKind[] = ["edit", "rejection", "command_result"];
+
+/**
+ * An attempt's events as a conversation, oldest first: the AI's proposals with what became of
+ * their commands, and people's messages. The rest stays in the audit log.
+ */
+export function conversation(events: readonly RemediationIncidentEvent[]): (AiStep | PersonMessage)[] {
+  const entries: (AiStep | PersonMessage)[] = [];
+  let step: AiStep | null = null;
+  for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
+    const p = e.payload;
+    if (e.kind === "message") {
+      entries.push({ kind: "message", seq: e.seq, at: e.created_at, author: text(p, "username") || null, text: text(p, "text") });
+    } else if (e.kind === "ai_proposal") {
+      const command = typeof p.command === "string" ? p.command : null;
+      step = { kind: "ai", seq: e.seq, at: e.created_at, diagnosis: text(p, "diagnosis"), advice: text(p, "reason") || text(p, "reasoning"), command, outcomes: [] };
+      entries.push(step);
+    } else if (step && OUTCOMES.includes(e.kind)) {
+      step.outcomes.push(e);
+    }
+  }
+  return entries;
 }
 
 /** Why rollback is limited on a server, for the approval detail. */

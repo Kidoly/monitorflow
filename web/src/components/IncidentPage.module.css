@@ -45,12 +45,14 @@
   background: var(--bg);
 }
 
-.diagnosis p {
+.diagnosis p,
+.message p {
   margin: 0;
 }
 
 .diagnosisTitle,
-.diagnosisText {
+.diagnosisText,
+.messageText {
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
@@ -69,6 +71,57 @@
 .diagnosis .diagnosisMarkdown ul,
 .diagnosis .diagnosisMarkdown ol {
   padding-left: 1.3em;
+}
+
+/* The latest attempt as a conversation: the AI's steps and people's messages, oldest first. */
+.conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* An AI step before the latest: the same words, quieter. */
+.earlierStep {
+  border-left-color: var(--border-strong);
+  font-size: 13px;
+}
+
+/* A person's message, on the other side from the AI's words. */
+.message {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 10%;
+  padding: 8px 12px;
+  border-right: 3px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+
+.outcomes {
+  margin: 2px 0 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 13px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.output pre {
+  max-height: 240px;
+  margin: 4px 0 0;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.messageBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .diagnosisNote,

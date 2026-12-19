@@ -11,6 +11,8 @@ import {
   type IncidentEvent,
   type MetricSeries,
   type RemediationIncident,
+  type RemediationIncidentDetail,
+  type RemediationIncidentEvent,
   type RemediationRunStatus,
   type Incident,
   type ThresholdSnapshot,
@@ -23,8 +25,8 @@ import { metricsError } from "@/lib/charts";
 import { formatSeconds } from "@/lib/format";
 import { followUpLine, listNames, minutesText } from "@/lib/followUp";
 import { INCIDENT_MARGINS, OFFLINE_AFTER_S, incidentTitle, incidentWindow, isOffline, resolvesWhen } from "@/lib/incidents";
-import { useMultiSite } from "@/lib/me";
-import { closeReason } from "@/lib/remediation";
+import { approvesSite, useMe, useMultiSite } from "@/lib/me";
+import { type AiStep, type PersonMessage, closeReason, conversation, eventKindLabel, eventSummary } from "@/lib/remediation";
 import {
   AI_SETTINGS_PATH,
   APPROVALS_PATH,
@@ -40,7 +42,7 @@ import { formatSensorValue, seriesTitle } from "@/lib/sensors";
 import { describeRule, incidentValue, linesInMetricUnit } from "@/lib/rules";
 import { shapeOf } from "@/lib/alerts";
 import { SEVERITY_LABELS } from "@/lib/thresholds";
-import { usePolledData } from "@/lib/usePolledData";
+import { REFRESH_MS, usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
@@ -59,9 +61,12 @@ import { formatClock, formatDay, formatDuration, formatExact, formatShortDate } 
 import type { Tone } from "@/components/ui/tone";
 
 import { AcknowledgeButton } from "./AcknowledgeButton";
+import { AiMessageBox } from "./AiMessageBox";
 import { IncidentDependencies } from "./Dependencies";
 import styles from "./DetailPages.module.css";
 import own from "./IncidentPage.module.css";
+import { eventTone } from "./RemediationAudit";
+import { Dot } from "./RemediationUi";
 
 /** The incident page for the `id` query parameter. */
 export function IncidentView() {
@@ -71,13 +76,18 @@ export function IncidentView() {
 
 type Margin = (typeof INCIDENT_MARGINS)[number];
 type Chart = { start: number; end: number; step: number } & ({ series: MetricSeries[] } | { error: string });
+/** An attempt; the latest comes with its events, for the conversation, when they are readable. */
+type Attempt = RemediationIncident | RemediationIncidentDetail;
+
+/** How often the page refreshes while the AI has a person's message to answer. */
+export const CHAT_REFRESH_MS = 3_000;
 
 interface Loaded {
   incident: IncidentDetail;
   /** Null for an offline incident, which has no metric to draw. */
   chart: Chart | null;
   /** What the AI remediation loop did about it, one remediation per attempt, newest first; empty when nothing, or not readable. */
-  attempts: RemediationIncident[];
+  attempts: Attempt[];
   /** Whether the user may run AI again on it (ADR-0165); null when not readable. */
   run: RemediationRunStatus | null;
   margin: Margin;
@@ -90,7 +100,11 @@ async function loadIncident(id: string, margin: Margin, signal: AbortSignal): Pr
   };
   const [incident, attempts, run] = await Promise.all([
     api.incident(id, signal),
-    api.remediationIncidents(id, signal).then((page) => page.incidents, (e: unknown) => optional(e) ?? []),
+    api.remediationIncidents(id, signal).then(
+      async ({ incidents: [latest, ...earlier] }) =>
+        latest ? [(await api.remediationIncident(latest.id, signal).catch(optional)) ?? latest, ...earlier] : [],
+      (e: unknown) => optional(e) ?? [],
+    ),
     api.remediationRunStatus(id, signal).catch(optional),
   ]);
   if (isOffline(incident) || !incident.server_id) return { incident, chart: null, attempts, run, margin };
@@ -119,24 +133,39 @@ async function loadIncident(id: string, margin: Margin, signal: AbortSignal): Pr
 
 const minutes = (iso: string) => formatClock(new Date(iso)).slice(0, 5);
 
+/** Whether the AI has yet to answer a person's message in the latest attempt. */
+function awaitsAnswer(attempt: Attempt | undefined): boolean {
+  if (!attempt || !("events" in attempt) || (attempt.state !== "open" && attempt.state !== "running")) return false;
+  return conversation(attempt.events).at(-1)?.kind === "message";
+}
+
 export function IncidentPage({ id }: { id: string | null }) {
   const valid = id !== null && UUID.test(id);
   const scope = useScope();
   const severalSites = useMultiSite();
   const [params, setParams] = useUrlParams();
   const margin = INCIDENT_MARGINS.find((m) => m.param === params.get("window")) ?? INCIDENT_MARGINS[0];
-  // A resolved incident no longer changes: refreshes reuse it until the window changes.
+  // A resolved incident no longer changes: refreshes reuse it until the window changes, or while the AI answers a message.
   const last = useRef<Loaded | null>(null);
+  const [answering, setAnswering] = useState(false);
   const fetcher = useCallback(
     async (signal: AbortSignal) => {
       const previous = last.current;
-      if (previous?.incident.state === "resolved" && previous.margin === margin) return previous;
+      if (previous?.incident.state === "resolved" && previous.margin === margin && !awaitsAnswer(previous.attempts[0])) return previous;
       last.current = await loadIncident(id ?? "", margin, signal);
+      setAnswering(awaitsAnswer(last.current.attempts[0]));
       return last.current;
     },
     [id, margin],
   );
-  const { data, error, stale, failures, updatedAt, refresh } = usePolledData(fetcher, { enabled: valid });
+  const { data, error, stale, failures, updatedAt, refresh } = usePolledData(fetcher, {
+    enabled: valid,
+    intervalMs: answering ? CHAT_REFRESH_MS : REFRESH_MS,
+  });
+  const onMessage = useCallback(() => {
+    last.current = null;
+    refresh();
+  }, [refresh]);
 
   const incident = data?.incident;
   const title = incident ? incidentTitle(incident) : "";
@@ -261,7 +290,10 @@ export function IncidentPage({ id }: { id: string | null }) {
           alertId={incident.id}
           serverId={incident.server_id}
           hostname={incident.hostname}
+          customerId={incident.customer_id}
+          siteId={incident.site_id}
           onStarted={refresh}
+          onMessage={onMessage}
         />
       )}
       {chart === null ? null : "error" in chart ? (
@@ -552,18 +584,31 @@ function Remediation({
   alertId,
   serverId,
   hostname,
+  customerId,
+  siteId,
   onStarted,
+  onMessage,
 }: {
   /** Newest first. */
-  attempts: RemediationIncident[];
+  attempts: Attempt[];
   /** Null on a resolved alert, or when not readable. */
   run: RemediationRunStatus | null;
   alertId: string;
   serverId: string | null;
   hostname: string;
+  customerId: string | undefined;
+  siteId: string;
   onStarted: () => void;
+  onMessage: () => void;
 }) {
   const [latest, ...earlier] = attempts;
+  const me = useMe();
+  // Messages sent from here, shown until a refresh brings them.
+  const [sent, setSent] = useState<{ attempt: string; event: RemediationIncidentEvent }[]>([]);
+  const events = latest && "events" in latest ? latest.events : null;
+  const shown = latest && events && [...events, ...sent.filter((s) => s.attempt === latest.id && !events.some((e) => e.seq === s.event.seq)).map((s) => s.event)];
+  // Without role information the box shows, and a refusal explains.
+  const mayWrite = me === null || approvesSite(me, customerId, siteId);
   const total = Math.max(run?.attempts ?? 0, attempts.length);
   const when = (iso: string) => `${formatShortDate(new Date(iso))} ${minutes(iso)}`;
   const why = latest ? attemptWhy(latest, serverId, hostname) : noAttemptWhy(run);
@@ -585,7 +630,7 @@ function Remediation({
           </span>
         )}
       </div>
-      {latest?.diagnosis && <Diagnosis attempt={latest} />}
+      {latest && shown ? <Conversation attempt={latest} events={shown} /> : latest?.diagnosis && <Diagnosis attempt={latest} />}
       {why && (
         <p className={own.remediationWhy}>
           {why.text}
@@ -598,6 +643,15 @@ function Remediation({
             </>
           )}
         </p>
+      )}
+      {latest && shown && latest.state !== "resolved" && mayWrite && (
+        <AiMessageBox
+          incidentId={latest.id}
+          onSent={(event) => {
+            setSent((s) => [...s, { attempt: latest.id, event }]);
+            onMessage();
+          }}
+        />
       )}
       {earlier.length > 0 && (
         <ul className={own.remediationEarlier} aria-label={t("incidents.ai.earlier")}>
@@ -620,39 +674,120 @@ function Remediation({
 }
 
 /**
- * The AI's latest diagnosis and what it advises, as its own words: untrusted text, of which only
- * bold, inline code, lists and paragraphs are drawn, from React elements (ADR-0181).
+ * The latest attempt as a conversation, oldest first: the AI's steps, the latest as prominent as
+ * its diagnosis and the earlier ones compact, and people's messages.
  */
-function Diagnosis({ attempt }: { attempt: RemediationIncident }) {
-  const notRun = Boolean(attempt.diagnosis_only);
+function Conversation({ attempt, events }: { attempt: RemediationIncident; events: RemediationIncidentEvent[] }) {
+  const entries = conversation(events);
+  const latest = entries.filter((e): e is AiStep => e.kind === "ai").at(-1);
+  if (!latest && !attempt.diagnosis && entries.length === 0) return null;
   return (
-    <div className={own.diagnosis}>
-      <p className={own.diagnosisTitle}>
-        <strong>{t("incidents.ai.diagnosis")}</strong>
-        {attempt.diagnosed_at && <span className={styles.muted}> · {minutes(attempt.diagnosed_at)}</span>}
+    <ol className={own.conversation} aria-label={t("incidents.chat.label")}>
+      {!latest && attempt.diagnosis && (
+        <li>
+          <Diagnosis attempt={attempt} />
+        </li>
+      )}
+      {entries.map((entry) => (
+        <li key={entry.seq}>
+          {entry.kind === "message" ? (
+            <Message message={entry} />
+          ) : (
+            <Diagnosis
+              attempt={attempt}
+              step={entry}
+              latest={entry === latest && Boolean(attempt.diagnosis)}
+              waiting={entry === latest && attempt.state === "awaiting_approval"}
+            />
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** A person's message to the AI: who, when, and the words as written. */
+function Message({ message }: { message: PersonMessage }) {
+  return (
+    <div className={own.message}>
+      <p>
+        <strong>{message.author ?? t("incidents.someone")}</strong>
+        <span className={styles.muted}> · {minutes(message.at)}</span>
       </p>
-      <Markdown text={attempt.diagnosis ?? ""} variant="ai" className={own.diagnosisMarkdown} />
-      {attempt.ai_advice && (
+      <p className={own.messageText}>{message.text}</p>
+    </div>
+  );
+}
+
+/**
+ * A step of the AI as its own words: untrusted text, of which only bold, inline code, lists and
+ * paragraphs are drawn, from React elements (ADR-0181). The latest is the attempt's diagnosis,
+ * with what it advises; earlier ones are compact. Under each, what became of its command.
+ */
+function Diagnosis({ attempt, step, latest = true, waiting = false }: { attempt: RemediationIncident; step?: AiStep; latest?: boolean; waiting?: boolean }) {
+  const notRun = Boolean(attempt.diagnosis_only);
+  const at = latest ? attempt.diagnosed_at : step?.at;
+  const advice = latest ? attempt.ai_advice : step?.advice;
+  const command = latest ? attempt.ai_command : step?.command;
+  return (
+    <div className={cx(own.diagnosis, !latest && own.earlierStep)}>
+      <p className={own.diagnosisTitle}>
+        <strong>{latest ? t("incidents.ai.diagnosis") : t("incidents.chat.ai")}</strong>
+        {at && <span className={styles.muted}> · {minutes(at)}</span>}
+      </p>
+      <Markdown text={(latest ? attempt.diagnosis : step?.diagnosis) ?? ""} variant="ai" className={own.diagnosisMarkdown} />
+      {advice && (
         <Markdown
-          text={attempt.ai_advice}
+          text={advice}
           variant="ai"
           lead={<strong>{t("incidents.ai.advice")}</strong>}
           className={own.diagnosisMarkdown}
         />
       )}
-      {attempt.ai_command && (
+      {command && (
         <p className={own.diagnosisText}>
           <strong>{notRun ? t("incidents.ai.suggested") : t("incidents.ai.proposed")}</strong>{" "}
-          <code>{attempt.ai_command}</code>
+          <code>{command}</code>
         </p>
       )}
-      <p className={own.diagnosisNote}>
-        {notRun ? t("incidents.ai.fromDataOnly") : t("incidents.ai.untrusted")}{" "}
-        <Link href={auditHref({ incident: attempt.id })} className={own.underline}>
-          {t("incidents.ai.seeAudit")}
-        </Link>
-      </p>
+      {step && <Outcomes step={step} waiting={waiting} />}
+      {latest && (
+        <p className={own.diagnosisNote}>
+          {notRun ? t("incidents.ai.fromDataOnly") : t("incidents.ai.untrusted")}{" "}
+          <Link href={auditHref({ incident: attempt.id })} className={own.underline}>
+            {t("incidents.ai.seeAudit")}
+          </Link>
+        </p>
+      )}
     </div>
+  );
+}
+
+/** What became of a step's command, in the audit log's words, with the output it printed. */
+function Outcomes({ step, waiting }: { step: AiStep; waiting: boolean }) {
+  if (step.outcomes.length === 0 && !waiting) return null;
+  return (
+    <ul className={own.outcomes}>
+      {step.outcomes.map((e) => {
+        const output = [e.payload.stdout, e.payload.stderr].filter((s) => typeof s === "string" && s).join("\n");
+        return (
+          <li key={e.seq}>
+            <Dot tone={eventTone(e.kind)} /> {eventKindLabel(e.kind)} · {eventSummary(e)}
+            {output && (
+              <details className={own.output}>
+                <summary>{t("incidents.chat.output")}</summary>
+                <pre>{output}</pre>
+              </details>
+            )}
+          </li>
+        );
+      })}
+      {waiting && (
+        <li>
+          <Dot tone="warn" /> {t("incidents.chat.waiting")}
+        </li>
+      )}
+    </ul>
   );
 }
 

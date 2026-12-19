@@ -229,6 +229,7 @@ const DB02_EVENTS = chain(demoId(9, 1), [
   { kind: "approval", actor: "system", actorId: "policy", minutes: 45, payload: { command: "ls -lh --sort=size /var/lib/postgresql/16/main/log | head -20" } },
   { kind: "command_queued", actor: "system", actorId: "engine", minutes: 45, payload: { command: "ls -lh --sort=size /var/lib/postgresql/16/main/log | head -20" } },
   { kind: "command_result", actor: "peer", actorId: DB02.peer_id, minutes: 44, payload: { exit_code: 0, duration_ms: 95 } },
+  { kind: "message", actor: "user", actorId: user("robin").id, minutes: 7, payload: { text: "Logs older than two weeks are archived elsewhere; those can go.", username: "robin" } },
   { kind: "ai_proposal", actor: "ai", actorId: MODEL, minutes: 6, payload: { command: PROPOSED, diagnosis: "Old PostgreSQL log files fill the volume." } },
   { kind: "classification", actor: "system", actorId: "engine", minutes: 6, payload: { tier: "low_impact", rule: { source: "builtin", id: "find-delete-logs" }, reason: "Deletes files under a log directory only" } },
   { kind: "state_change", actor: "system", actorId: "engine", minutes: 6, payload: { from: "running", to: "awaiting_approval" } },

@@ -42,7 +42,7 @@ import styles from "./Remediation.module.css";
 import { Dot, PhoneRows } from "./RemediationUi";
 
 /** The dot of an event: what a person decided, what failed or escalated, the rest quiet. */
-function eventTone(kind: RemediationEvent["kind"]): Tone {
+export function eventTone(kind: RemediationEvent["kind"]): Tone {
   switch (kind) {
     case "approval":
       return "ok";

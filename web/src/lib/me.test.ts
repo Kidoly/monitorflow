@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Me, RoleGrant } from "./api";
-import { administersCustomer, isAdministrator, modifiesSite, multiSite, readsCustomers } from "./me";
+import { administersCustomer, approvesSite, isAdministrator, modifiesSite, multiSite, readsCustomers } from "./me";
 
 const me = (...roles: RoleGrant[]): Me => ({ id: "u1", username: "alice", roles });
 
@@ -48,5 +48,16 @@ describe("administration rights", () => {
     expect(modifiesSite(me({ role: "approver", customer_id: "c2", site_id: null }), "c1", "s1")).toBe(false);
     expect(modifiesSite(me({ role: "administrator", site_id: "s1" }), "c1", "s1")).toBe(true);
     expect(modifiesSite(me({ role: "operator", site_id: "s2" }), "c1", "s1")).toBe(false);
+  });
+
+  it("needs an approver role or above covering the site to message the AI", () => {
+    expect(approvesSite(null, "c1", "s1")).toBe(false);
+    expect(approvesSite(me({ role: "operator", site_id: null }), "c1", "s1")).toBe(false);
+    expect(approvesSite(me({ role: "approver", site_id: "s1" }), "c1", "s1")).toBe(true);
+    expect(approvesSite(me({ role: "approver", site_id: "s2" }), "c1", "s1")).toBe(false);
+    expect(approvesSite(me({ role: "approver", customer_id: "c2", site_id: null }), "c1", "s1")).toBe(false);
+    expect(approvesSite(me({ role: "administrator", customer_id: "c1", site_id: null }), "c1", "s1")).toBe(true);
+    // An older server says no customer: a customer grant may cover it, and the API decides.
+    expect(approvesSite(me({ role: "approver", customer_id: "c2", site_id: null }), undefined, "s1")).toBe(true);
   });
 });
