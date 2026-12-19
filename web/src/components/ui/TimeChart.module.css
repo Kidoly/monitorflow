@@ -193,3 +193,20 @@
     padding: 16px;
   }
 }
+
+/* Filling its container: the card grows, the plot takes the height left. */
+.fill {
+  flex: 1 1 auto;
+}
+
+.area {
+  position: relative;
+  flex: 1 1 auto;
+}
+
+.svg.filled {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+}

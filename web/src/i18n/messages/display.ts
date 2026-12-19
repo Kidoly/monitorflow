@@ -10,6 +10,8 @@ export const en = {
   },
   "panel.loading": "Loading {title}",
   "panel.servers": { one: "{count} server", other: "{count} servers" },
+  /** Under a count of servers: of how many in the dashboard's scope. */
+  "panel.outOf": "of {count}",
   "panel.someServers": { one: "{shown} of {count} server", other: "{shown} of {count} servers" },
   "panel.noData": "No data in this range. Is this metric still collected on these servers?",
   "panel.noValue": "No recent value. Is this metric still collected on these servers?",
@@ -86,6 +88,7 @@ export const fr: Translation<typeof en> = {
   },
   "panel.loading": "Chargement de {title}",
   "panel.servers": { one: "{count} serveur", other: "{count} serveurs" },
+  "panel.outOf": "sur {count}",
   "panel.someServers": { one: "{shown} sur {count} serveur", other: "{shown} sur {count} serveurs" },
   "panel.noData": "Aucune donnée sur cette période. Cette métrique est-elle encore collectée sur ces serveurs ?",
   "panel.noValue": "Aucune valeur récente. Cette métrique est-elle encore collectée sur ces serveurs ?",

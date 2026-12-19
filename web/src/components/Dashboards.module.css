@@ -52,11 +52,16 @@
   }
 }
 
+/*
+ * A row is as tall as its tallest card, and every card of the row
+ * stretches to that height: no card sets its own, so their bottoms meet
+ * on one line. What is inside a card adapts to it.
+ */
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .w1 {
@@ -78,6 +83,11 @@
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+
+/* The card fills its cell; the tools of the editor keep their size under it. */
+:is(.w1, .w2, .w3) > :is(.box, .chart) {
+  flex: 1 1 auto;
 }
 
 .grid > [data-dragging] {
@@ -157,6 +167,16 @@
   color: var(--muted);
 }
 
+/* A figure alone: centred in the height of its card, a short line under it. */
+.figureBlock {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
 .figure {
   margin: 0;
   padding-top: 4px;
@@ -230,6 +250,11 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+}
+
+/* The chart's card takes the height of the row. */
+.chart > figure {
+  flex: 1 1 auto;
 }
 
 .ranges {
@@ -501,10 +526,11 @@ a.tile:hover {
 }
 
 /* A gauge keeps a readable size in a wide panel. */
+/* Centred in the height of its card as well as across. */
 .gauge {
   width: 100%;
   max-width: 280px;
-  margin: 0 auto;
+  margin: auto;
 }
 
 /* A table panel: cells wrap on a narrow screen rather than scroll. */

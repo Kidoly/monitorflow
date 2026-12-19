@@ -340,6 +340,7 @@ export function DashboardPanel({
             legend={panel.legend ?? true}
             color={(i) => panelColor(panel, i)}
             emptyText={t("display.panel.noData")}
+            fill
           />
           {missing && <p className={styles.note}>{missing}</p>}
         </div>
@@ -367,12 +368,18 @@ export function DashboardPanel({
       }
       return (
         <Frame panel={panel} note={missing}>
-          {/* Coloured only past a threshold: a plain figure stays in the text colour. */}
-          <p className={styles.figure} style={panel.thresholds && data.value !== null ? { color: levelColor(panel, data.value) } : undefined}>
-            {data.value === null ? "–" : format(data.value)}
-          </p>
-          {/* With a value, no "Now, of 16 servers" under each figure: it said the same on every card. */}
-          {data.value === null && <p className={styles.muted}>{t("display.panel.noValue")}</p>}
+          <div className={styles.figureBlock}>
+            {/* Coloured only past a threshold: a plain figure stays in the text colour. */}
+            <p className={styles.figure} style={panel.thresholds && data.value !== null ? { color: levelColor(panel, data.value) } : undefined}>
+              {data.value === null ? "–" : format(data.value)}
+            </p>
+            {/* A count says of how many servers; other figures say nothing that would repeat on every card. */}
+            {data.value === null ? (
+              <p className={styles.muted}>{t("display.panel.noValue")}</p>
+            ) : (
+              panel.combine === "count" && <p className={styles.muted}>{t("display.panel.outOf", { count: data.servers })}</p>
+            )}
+          </div>
         </Frame>
       );
     }

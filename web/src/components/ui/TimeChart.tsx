@@ -119,12 +119,20 @@ export function placeLabels(labels: { x: number; width: number }[], width: numbe
  * resize where not (old TVs, tests).
  */
 function useWidth(node: Element | null): number {
-  const [width, setWidth] = useState(0);
+  return useSide(node, "width");
+}
+
+/**
+ * The rendered `side` of `node` in CSS pixels, as [`useWidth`]; measured
+ * again when `again` changes, for a size that follows another one.
+ */
+function useSide(node: Element | null, side: "width" | "height", again?: unknown): number {
+  const [size, setSize] = useState(0);
   useLayoutEffect(() => {
     if (!node) return;
     const measure = () => {
-      const next = node.getBoundingClientRect().width;
-      setWidth((current) => (Math.abs(current - next) < 0.5 ? current : next));
+      const next = node.getBoundingClientRect()[side];
+      setSize((current) => (Math.abs(current - next) < 0.5 ? current : next));
     };
     measure();
     if (typeof ResizeObserver === "undefined") {
@@ -134,8 +142,8 @@ function useWidth(node: Element | null): number {
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [node]);
-  return width;
+  }, [node, side, again]);
+  return size;
 }
 
 /**
@@ -146,6 +154,9 @@ function useWidth(node: Element | null): number {
  * The plot is focusable: hover or ← → (Home, End, Escape) move a cursor
  * whose readout is also announced politely. Legend buttons
  * (`aria-pressed`) dim a series without removing it. Up to 8 series.
+ * With `fill`, the card grows with its container: the plot takes the
+ * height left, never less than its usual one, and the legend stays at
+ * the bottom.
  */
 export function TimeChart({
   title,
@@ -167,6 +178,7 @@ export function TimeChart({
   additive = true,
   legend = true,
   color = (i) => `var(--series-${i + 1})`,
+  fill = false,
 }: {
   title: string;
   /** Grey text beside the title: "Last 6 h · now 94.2 %". */
@@ -198,6 +210,8 @@ export function TimeChart({
   legend?: boolean;
   /** The colour of the `i`th series, a CSS value. */
   color?: (index: number) => string;
+  /** Grow with the container, as a dashboard card stretched to its row. */
+  fill?: boolean;
 }) {
   const titleId = useId();
   const series = allSeries.slice(0, MAX_SERIES);
@@ -205,6 +219,7 @@ export function TimeChart({
   const [cursor, setCursor] = useState<number | null>(null);
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
   const measured = useWidth(svg);
+  const [area, setArea] = useState<HTMLDivElement | null>(null);
 
   const times = [...new Set(series.flatMap((s) => s.points.map((p) => p[0])))].sort((a, b) => a - b);
   const start = startProp ?? times[0] ?? 0;
@@ -219,7 +234,11 @@ export function TimeChart({
   const high = yTicks[yTicks.length - 1]!;
   // Laid out in pixels: one unit of the viewBox is one pixel on screen.
   const width = measured > 0 ? measured : UNMEASURED;
-  const height = chartHeight(width);
+  const usual = chartHeight(width);
+  // The area's least height is the usual one, which follows the width: measured again with it.
+  const areaHeight = useSide(fill ? area : null, "height", usual);
+  // Filling, the plot is as tall as its area, which is at least the usual height.
+  const height = fill ? Math.max(usual, areaHeight) : usual;
   const yLabels = yTicks.map((v) => (v === 0 ? "0" : format(v)));
   const allTimeTicks = timeTicks(start, end);
   const timeLabelWidth = Math.max(...allTimeTicks.map((tick) => textWidth(tick.label)));
@@ -324,127 +343,138 @@ export function TimeChart({
       : Math.max(0, Math.min(width - boxWidth, x(at) + 8 + boxWidth > right ? x(at) - 8 - boxWidth : x(at) + 8));
   const boxY = Math.max(0, Math.min(top + 40, height - boxHeight));
 
+  // One drawing, in an area that grows when filling. A group, not an img:
+  // an img's children are hidden, the focusable cursor included.
+  const plot = (
+    <svg ref={setSvg} className={fill ? `${styles.svg} ${styles.filled}` : styles.svg} viewBox={`0 0 ${width} ${height}`} role="group" aria-label={summary}>
+      <g aria-hidden="true">
+        <g className={styles.grid} strokeWidth={1}>
+          {yTicks.map((v) => (
+            <line key={v} x1={left} y1={y(v)} x2={right} y2={y(v)} />
+          ))}
+        </g>
+        <g textAnchor="end">
+          {yTicks.map((v, i) => (
+            <text key={v} x={left - 8} y={y(v) + 4}>
+              {yLabels[i]}
+            </text>
+          ))}
+        </g>
+        <g textAnchor="middle" data-testid="chart-time-ticks">
+          {shownTimeTicks.map((tick) => (
+            <text key={tick.t} x={x(tick.t)} y={bottom + 20}>
+              {tick.label}
+            </text>
+          ))}
+        </g>
+        {band && (
+          <rect
+            data-testid="chart-band"
+            x={x(Math.max(band.start, start))}
+            y={top}
+            width={Math.max(0, x(Math.min(band.end ?? end, end)) - x(Math.max(band.start, start)))}
+            height={bottom - top}
+            fill={band.severity === "critical" ? "var(--threshold-crit)" : "var(--threshold-warn)"}
+            opacity={0.06}
+          />
+        )}
+        {thresholds.map((t) => (
+          <g key={`${t.severity}-${t.value}`} className={styles[t.severity]} data-testid="chart-threshold">
+            {/* No label on the line: the legend names it, and close lines' labels overlapped. */}
+            <line x1={left} y1={y(t.value)} x2={right} y2={y(t.value)} strokeDasharray="4 3" strokeWidth={1.5} />
+          </g>
+        ))}
+        <ChartMarks
+          series={shaped.series}
+          variant={variant}
+          step={shaped.step}
+          x={x}
+          y={y}
+          low={low}
+          right={right}
+          color={color}
+          className={(i) => cx(hidden.has(series[i]!.label) && styles.off)}
+          lineClassName={styles.line}
+        />
+        {shownMarkers.map((m, i) => {
+          const { anchor, row } = markerPlaces[i]!;
+          return (
+            <g key={`${m.label}-${m.t}`} className={styles.marker} data-testid="chart-marker">
+              <line
+                x1={x(m.t)}
+                y1={TOP - 8 + ROW * row}
+                x2={x(m.t)}
+                y2={bottom}
+                strokeWidth={1.5}
+                strokeDasharray={m.kind === "now" ? "3 3" : undefined}
+              />
+              <text x={anchor === "end" ? x(m.t) - 4 : x(m.t) + 4} y={TOP - 6 + ROW * row} textAnchor={anchor}>
+                {m.label}
+              </text>
+            </g>
+          );
+        })}
+        {at !== null && at !== undefined && (
+          <>
+            <line className={styles.guide} x1={x(at)} y1={top} x2={x(at)} y2={bottom} strokeDasharray="2 2" opacity={0.5} />
+            <g className={styles.readout}>
+              <rect className={styles.box} x={boxX} y={boxY} width={boxWidth} height={boxHeight} rx={6} />
+              <text className={styles.time} x={boxX + 8} y={boxY + 16}>
+                {timeText(at)}
+              </text>
+              {readout.map((r, i) => (
+                <g key={r.s.label}>
+                  <rect
+                    x={boxX + 8}
+                    y={boxY + 25 + 16 * i}
+                    width={10}
+                    height={3}
+                    fill={color(series.indexOf(r.s))}
+                  />
+                  <text x={boxX + 24} y={boxY + 31 + 16 * i}>
+                    {r.s.label}
+                    {"  "}
+                    {r.value === null ? missingText("noData") : format(r.value)}
+                  </text>
+                </g>
+              ))}
+            </g>
+          </>
+        )}
+      </g>
+      <rect
+        className={styles.plot}
+        x={left}
+        y={top}
+        width={right - left}
+        height={bottom - top}
+        tabIndex={0}
+        role="slider"
+        aria-label={t("ui.chart.cursor", { title })}
+        aria-valuemin={0}
+        aria-valuemax={Math.max(0, times.length - 1)}
+        aria-valuenow={cursor ?? times.length - 1}
+        aria-valuetext={at === null || at === undefined ? t("ui.chart.noCursor") : timeText(at)}
+        onPointerMove={onPointerMove}
+        onPointerLeave={() => setCursor(null)}
+        onKeyDown={onKeyDown}
+      />
+    </svg>
+  );
+
   return (
-    <figure className={styles.figure} aria-labelledby={titleId}>
+    <figure className={fill ? `${styles.figure} ${styles.fill}` : styles.figure} aria-labelledby={titleId}>
       <figcaption>
         {header}
         <span className="visually-hidden">{summary}.</span>
       </figcaption>
-      {/* A group, not an img: an img's children are hidden, the focusable cursor included. */}
-      <svg ref={setSvg} className={styles.svg} viewBox={`0 0 ${width} ${height}`} role="group" aria-label={summary}>
-        <g aria-hidden="true">
-          <g className={styles.grid} strokeWidth={1}>
-            {yTicks.map((v) => (
-              <line key={v} x1={left} y1={y(v)} x2={right} y2={y(v)} />
-            ))}
-          </g>
-          <g textAnchor="end">
-            {yTicks.map((v, i) => (
-              <text key={v} x={left - 8} y={y(v) + 4}>
-                {yLabels[i]}
-              </text>
-            ))}
-          </g>
-          <g textAnchor="middle" data-testid="chart-time-ticks">
-            {shownTimeTicks.map((tick) => (
-              <text key={tick.t} x={x(tick.t)} y={bottom + 20}>
-                {tick.label}
-              </text>
-            ))}
-          </g>
-          {band && (
-            <rect
-              data-testid="chart-band"
-              x={x(Math.max(band.start, start))}
-              y={top}
-              width={Math.max(0, x(Math.min(band.end ?? end, end)) - x(Math.max(band.start, start)))}
-              height={bottom - top}
-              fill={band.severity === "critical" ? "var(--threshold-crit)" : "var(--threshold-warn)"}
-              opacity={0.06}
-            />
-          )}
-          {thresholds.map((t) => (
-            <g key={`${t.severity}-${t.value}`} className={styles[t.severity]} data-testid="chart-threshold">
-              {/* No label on the line: the legend names it, and close lines' labels overlapped. */}
-              <line x1={left} y1={y(t.value)} x2={right} y2={y(t.value)} strokeDasharray="4 3" strokeWidth={1.5} />
-            </g>
-          ))}
-          <ChartMarks
-            series={shaped.series}
-            variant={variant}
-            step={shaped.step}
-            x={x}
-            y={y}
-            low={low}
-            right={right}
-            color={color}
-            className={(i) => cx(hidden.has(series[i]!.label) && styles.off)}
-            lineClassName={styles.line}
-          />
-          {shownMarkers.map((m, i) => {
-            const { anchor, row } = markerPlaces[i]!;
-            return (
-              <g key={`${m.label}-${m.t}`} className={styles.marker} data-testid="chart-marker">
-                <line
-                  x1={x(m.t)}
-                  y1={TOP - 8 + ROW * row}
-                  x2={x(m.t)}
-                  y2={bottom}
-                  strokeWidth={1.5}
-                  strokeDasharray={m.kind === "now" ? "3 3" : undefined}
-                />
-                <text x={anchor === "end" ? x(m.t) - 4 : x(m.t) + 4} y={TOP - 6 + ROW * row} textAnchor={anchor}>
-                  {m.label}
-                </text>
-              </g>
-            );
-          })}
-          {at !== null && at !== undefined && (
-            <>
-              <line className={styles.guide} x1={x(at)} y1={top} x2={x(at)} y2={bottom} strokeDasharray="2 2" opacity={0.5} />
-              <g className={styles.readout}>
-                <rect className={styles.box} x={boxX} y={boxY} width={boxWidth} height={boxHeight} rx={6} />
-                <text className={styles.time} x={boxX + 8} y={boxY + 16}>
-                  {timeText(at)}
-                </text>
-                {readout.map((r, i) => (
-                  <g key={r.s.label}>
-                    <rect
-                      x={boxX + 8}
-                      y={boxY + 25 + 16 * i}
-                      width={10}
-                      height={3}
-                      fill={color(series.indexOf(r.s))}
-                    />
-                    <text x={boxX + 24} y={boxY + 31 + 16 * i}>
-                      {r.s.label}
-                      {"  "}
-                      {r.value === null ? missingText("noData") : format(r.value)}
-                    </text>
-                  </g>
-                ))}
-              </g>
-            </>
-          )}
-        </g>
-        <rect
-          className={styles.plot}
-          x={left}
-          y={top}
-          width={right - left}
-          height={bottom - top}
-          tabIndex={0}
-          role="slider"
-          aria-label={t("ui.chart.cursor", { title })}
-          aria-valuemin={0}
-          aria-valuemax={Math.max(0, times.length - 1)}
-          aria-valuenow={cursor ?? times.length - 1}
-          aria-valuetext={at === null || at === undefined ? t("ui.chart.noCursor") : timeText(at)}
-          onPointerMove={onPointerMove}
-          onPointerLeave={() => setCursor(null)}
-          onKeyDown={onKeyDown}
-        />
-      </svg>
+      {fill ? (
+        <div ref={setArea} className={styles.area} style={{ minHeight: usual }}>
+          {plot}
+        </div>
+      ) : (
+        plot
+      )}
       <p className="visually-hidden" aria-live="polite">
         {readoutText}
       </p>
