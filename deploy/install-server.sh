@@ -641,6 +641,25 @@ report_trust() {
     fi
 }
 
+# Installs Claude Code on the server and signs it in, in this terminal, for
+# an AI that uses a Claude subscription (ADR-0222). Its lines say what to do.
+claude_login() { compose exec server monitorflow-server claude-login </dev/tty; }
+
+# On a new install with a terminal, offers to sign in to a Claude
+# subscription for the AI now. Settings › AI shows the same command later;
+# a failure only warns, as MonitorFlow already runs.
+offer_claude() {
+    has_tty || return 0
+    case $(ask "
+Optional: the AI can diagnose alerts with a Claude subscription (Pro, Max) instead of an API key.
+Signing in takes a browser; Settings › AI shows how to do it later too.
+Sign in to a Claude subscription now? [y/N] ") in
+        y | Y | yes) ;;
+        *) return 0 ;;
+    esac
+    claude_login || say "warning: Claude Code is not signed in. Try again later with: sudo docker exec -it ${PROJECT}-server-1 monitorflow-server claude-login"
+}
+
 report() {
     domain=$(env_get DOMAIN '')
     port=$(env_get HTTPS_PORT 443)
@@ -949,6 +968,8 @@ main() {
         start
     fi
     settle_certificate
+    # Before the report, so that the address and the setup link stay last.
+    [ "$installed" = 1 ] || [ "$mode" != install ] || offer_claude
     report
     [ "$mode" != add ] || join_instructions
 }

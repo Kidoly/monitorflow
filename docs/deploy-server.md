@@ -8,7 +8,7 @@
    curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh
    ```
 
-   It installs Docker if it is missing, asks for the name browsers and agents use (and suggests one), generates the secrets, starts everything, and prints the address and a one-time link. Nothing to clone, build or edit.
+   It installs Docker if it is missing, asks for the name browsers and agents use (and suggests one), generates the secrets, starts everything, offers to sign in to a Claude subscription for the AI (no by default, see [the guide](guides/use-your-claude-subscription.md)), and prints the address and a one-time link. Nothing to clone, build or edit.
 
 2. Open the link and choose the administrator's name and password. You land on a site `main`, ready for servers.
 
