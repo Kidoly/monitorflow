@@ -302,7 +302,12 @@ export function ScreenPanel({
             {data.value === null ? "–" : format(data.value)}
           </p>
           <p className={styles.muted}>
-            {data.value === null ? t("display.screen.noValue") : t("display.panel.servers", { count: data.servers })}
+            {/* A count reads "29, of 30"; other figures say how many servers they come from. */}
+            {data.value === null
+              ? t("display.screen.noValue")
+              : panel.combine === "count"
+                ? t("display.panel.outOf", { count: data.servers })
+                : t("display.panel.servers", { count: data.servers })}
           </p>
         </Frame>
       );

@@ -114,6 +114,34 @@ describe("TimeChart", () => {
     expect(timeLabels()).toHaveLength(7);
   });
 
+  it("with fill, takes the height its card gives it, never less than its usual one", () => {
+    // jsdom lays nothing out: the SVG is 600 px wide and the area holding it `area.height` high.
+    const area = { height: 400 };
+    const observers: (() => void)[] = [];
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const width = this instanceof SVGSVGElement ? 600 : 0;
+      const height = this.firstElementChild instanceof SVGSVGElement ? area.height : 0;
+      return { x: 0, y: 0, top: 0, left: 0, width, height, right: width, bottom: height, toJSON: () => ({}) } as DOMRect;
+    });
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          observers.push(() => callback([], this as unknown as ResizeObserver));
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    render(<TimeChart title="Disk used" series={SERIES} start={START} end={END} format={percent} fill />);
+    const svg = screen.getByRole("group", { name: /Disk used/ });
+    expect(svg).toHaveAttribute("viewBox", "0 0 600 400");
+
+    area.height = 100;
+    act(() => observers.forEach((resized) => resized()));
+    expect(svg).toHaveAttribute("viewBox", `0 0 600 ${chartHeight(600)}`);
+  });
+
   it("follows the window's size where there is no ResizeObserver", () => {
     const box = shownAt(1000);
     vi.stubGlobal("ResizeObserver", undefined);

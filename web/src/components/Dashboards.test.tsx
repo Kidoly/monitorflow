@@ -108,9 +108,18 @@ describe("DashboardPanel", () => {
       { id: "c", servers: 12, unavailable: 0, kind: "figure", value: 11 },
     );
     expect(screen.getByText("11")).toBeInTheDocument();
-    // Not "Now, of 12 servers" under every figure of a row.
+    // A count says of how many, shortly: not "Now, of 12 servers".
+    expect(screen.getByText("of 12")).toBeInTheDocument();
     expect(screen.queryByText(/12 servers/)).toBeNull();
     unmount();
+
+    // An average says nothing under it: it would repeat on every card of a row.
+    const average = render1(
+      { ...chart, kind: "figure", combine: "avg", title: "CPU" },
+      { id: "c", servers: 12, unavailable: 0, kind: "figure", value: 0.5 },
+    );
+    expect(screen.queryByText(/12/)).toBeNull();
+    average.unmount();
 
     const top = render1(
       { ...chart, kind: "top", metric: "monitorflow_disk_used_ratio", instance: undefined, order: "highest", count: 5, title: "Fullest disks" },

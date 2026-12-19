@@ -35,6 +35,28 @@ describe("ScreenPanel", () => {
     expect(screen.queryByText("Average")).toBeNull();
   });
 
+  it("says of how many servers a count is, and from how many other figures come", () => {
+    setActiveLocale("fr");
+    const count = render(
+      <ScreenPanel
+        panel={{ ...chart, kind: "figure", combine: "count", title: "Serveurs" }}
+        data={{ id: "c", servers: 16, unavailable: 0, kind: "figure", value: 15 }}
+        window={WINDOW}
+      />,
+    );
+    expect(screen.getByText("sur 16")).toBeInTheDocument();
+    count.unmount();
+
+    render(
+      <ScreenPanel
+        panel={{ ...chart, kind: "figure", combine: "avg", title: "CPU" }}
+        data={{ id: "c", servers: 16, unavailable: 0, kind: "figure", value: 0.5 }}
+        window={WINDOW}
+      />,
+    );
+    expect(screen.getByText("16 serveurs")).toBeInTheDocument();
+  });
+
   it("leaves out the instance the panel watches", () => {
     render(
       <ScreenPanel
