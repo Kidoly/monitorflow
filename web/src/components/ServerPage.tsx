@@ -433,14 +433,15 @@ function ServerHeader({
           }}
         />
       )}
-      {live && silences.notices}
-      {live && silences.form}
+      {/* Right under the button that opens it. */}
       {details &&
         (device ? (
           <DeviceFacts server={server} onChanged={onChanged} />
         ) : (
           <ServerFacts server={server} latestAgent={latestAgent} now={now} onChanged={onChanged} />
         ))}
+      {live && silences.notices}
+      {live && silences.form}
     </>
   );
 }
