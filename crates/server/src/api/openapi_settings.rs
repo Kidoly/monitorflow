@@ -15,7 +15,8 @@ use crate::auto_update::policy;
 #[openapi(
     paths(
         get_agent_install, set_agent_install, get_public_address, set_public_address, get_ai,
-        set_ai, remove_ai_key, set_ai_language, test_ai, list_ai_models, get_server_settings,
+        set_ai, remove_ai_key, set_ai_language, test_ai, list_ai_models, get_ai_subscription,
+        get_server_settings,
         set_server_settings, set_retention, get_auto_update, set_auto_update,
     ),
     components(schemas(AiModel, AiTestResult)),
@@ -246,6 +247,22 @@ fn test_ai() {}
     responses((status = 200, description = "The models offered", body = ai::ModelList,
         example = json!({ "models": ["local-model", "local-model-large"], "error": null }))))]
 fn list_ai_models() {}
+
+/// Read Claude Code's sign-in
+///
+/// For the `claude_subscription` provider: whether Claude Code, which
+/// MonitorFlow runs to use a Claude plan, is installed on this central
+/// server and signed in, to which plan and account, and the command that
+/// installs it and signs it in. Read from Claude Code each time, without
+/// using the plan. MonitorFlow never sees the sign-in itself.
+#[utoipa::path(get, path = "/api/v1/settings/ai/subscription", tag = "settings",
+    responses((status = 200, description = "Claude Code on this central server", body = ai::SubscriptionView,
+        example = json!({
+            "installed": true, "version": "2.1.352", "signed_in": true, "subscription": true,
+            "plan": "max", "email": "someone@example.com", "error": null,
+            "login_command": "sudo docker exec -it monitorflow-server-1 monitorflow-server claude-login"
+        }))))]
+fn get_ai_subscription() {}
 
 fn server_settings_example() -> serde_json::Value {
     json!({

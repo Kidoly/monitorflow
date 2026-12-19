@@ -158,6 +158,7 @@
 //! | PUT | `/api/settings/ai/language` | global administrator | body [`ai::LanguageRequest`], `{"language": "fr"}` or `null` to follow the users' languages; 200 [`ai::AiView`]; allowed while the configuration sets AI; audited as `settings.ai_language` (ADR-0181) |
 //! | POST | `/api/settings/ai/test` | global administrator | body [`ai::TestRequest`]; 200 [`notifications::TestResult`]; saves nothing |
 //! | POST | `/api/settings/ai/models` | global administrator | body [`ai::TestRequest`] without `model`; 200 [`ai::ModelList`], the models the provider's server offers, or why it could not say |
+//! | GET | `/api/settings/ai/subscription` | global administrator | 200 [`ai::SubscriptionView`]: whether Claude Code is installed and signed in on this central server, for a Claude plan (ADR-0222), and the command that does it |
 //! | GET | `/api/settings/public-address` | customer administrator | [`public_address::PublicAddress`]: the address in install commands, the default, the certificate's names and whether it covers the address |
 //! | PUT | `/api/settings/public-address` | global administrator | body [`public_address::SetRequest`]; 200 [`public_address::PublicAddress`]; audited |
 //! | POST | `/api/auto-update/rollouts/{kind}/{version}/resume` | global administrator | resumes a halted rollout; audited |
@@ -1873,6 +1874,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/settings/ai/language", put(ai::set_language))
         .route("/api/settings/ai/test", post(ai::test))
         .route("/api/settings/ai/models", post(ai::models))
+        .route("/api/settings/ai/subscription", get(ai::subscription))
         .route(
             "/api/settings/server",
             get(server_settings::get).put(server_settings::set),

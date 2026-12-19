@@ -272,6 +272,7 @@ async fn the_test_and_the_model_list_need_no_key_on_a_local_server() {
         model: "qwen3:8b".into(),
         max_tokens: None,
         request_timeout: Duration::from_secs(10),
+        claude_home: None,
     };
     connection.check().await.unwrap();
     let ping = &fake.seen()[0].1;
@@ -310,6 +311,7 @@ async fn openai_is_asked_for_strict_tools() {
         model: "gpt-5.1".into(),
         max_tokens: Some(2000),
         request_timeout: Duration::from_secs(10),
+        claude_home: None,
     };
     let provider = connection.provider().unwrap();
     assert_eq!(provider.name(), "openai");

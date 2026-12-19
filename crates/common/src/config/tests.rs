@@ -331,6 +331,25 @@ fn server_ai_local_models_need_an_address_not_a_key() {
 }
 
 #[test]
+fn server_ai_through_a_claude_plan_needs_no_key() {
+    let plan = format!("{SERVER_MIN}\n[ai]\nenabled = true\nprovider = \"claude_subscription\"");
+    let server = parse::<ServerConfig>(&plan).unwrap();
+    assert_eq!(server.ai.provider, AiProviderKind::ClaudeSubscription);
+    assert_eq!(server.ai.api_key_file, None);
+    assert_eq!(server.ai.claude_home, None, "the server's own home");
+    let vars = env(&[
+        ("MONITORFLOW_AI_PROVIDER", "claude-subscription"),
+        ("MONITORFLOW_AI_CLAUDE_HOME", "/var/lib/monitorflow/claude"),
+    ]);
+    let server: ServerConfig = parse_with_env(SERVER_MIN, path(), &vars).unwrap();
+    assert_eq!(server.ai.provider, AiProviderKind::ClaudeSubscription);
+    assert_eq!(
+        server.ai.claude_home.as_deref(),
+        Some(Path::new("/var/lib/monitorflow/claude"))
+    );
+}
+
+#[test]
 fn server_proxmox_defaults_overrides_and_checks() {
     let server = parse::<ServerConfig>(SERVER_MIN).unwrap();
     assert_eq!(server.proxmox, ProxmoxConfig::default());

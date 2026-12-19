@@ -54,6 +54,8 @@ services:
       - serverdata:/var/lib/monitorflow/server
       - dbcerts:/certs:ro
       - storagetls:/var/lib/monitorflow/storage-tls
+      # Claude Code and its sign-in, for AI through a Claude plan (ADR-0222).
+      - claude:/var/lib/monitorflow/claude
     networks: [front]
     ports:
       - "${GRPC_PORT:-7443}:7443"
@@ -115,3 +117,4 @@ volumes:
   dbcerts:
   storagetls:
   caddydata:
+  claude:
