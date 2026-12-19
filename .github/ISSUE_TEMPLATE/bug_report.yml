@@ -12,7 +12,7 @@ body:
     attributes:
       label: MonitorFlow version
       description: The release you installed.
-      placeholder: "0.16.3"
+      placeholder: "0.16.4"
     validations:
       required: true
   - type: dropdown
