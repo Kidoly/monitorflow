@@ -93,6 +93,20 @@ SERVER_IMAGE=x'"
 expect fail install-server.sh "share address that is a name" 'valid_address monitor.example.com'
 expect fail install-server.sh "empty share address" 'valid_address ""'
 
+# install-server.sh offers to sign in to a Claude subscription only when a
+# terminal can answer, does it only on yes, and goes on whatever happens.
+# Builtins only: PATH has no other program.
+# shellcheck disable=SC2016 # expanded by eval, in the test's subshell
+claude='ask() { printf %s "$reply"; }; claude_login() { echo called >"$tmp/claude"; return "$code"; }; : >"$tmp/claude"; code=0'
+expect pass install-server.sh "no Claude question without a terminal" \
+    "$claude; has_tty() { return 1; }; reply=y; offer_claude && [ ! -s \"\$tmp/claude\" ]"
+expect pass install-server.sh "no Claude sign-in by default" \
+    "$claude; has_tty() { return 0; }; reply=; offer_claude && [ ! -s \"\$tmp/claude\" ]"
+expect pass install-server.sh "Claude sign-in on yes" \
+    "$claude; has_tty() { return 0; }; reply=y; out=\$(offer_claude) && [ -s \"\$tmp/claude\" ] && case \$out in *warning:*) exit 1 ;; esac"
+expect pass install-server.sh "a failed Claude sign-in only warns" \
+    "$claude; has_tty() { return 0; }; reply=y; code=1; out=\$(offer_claude) && case \$out in *'warning:'*claude-login*) ;; *) exit 1 ;; esac"
+
 # A whole installer runs main, which stops at once without root; one cut in
 # the middle of main is a syntax error and runs nothing.
 for installer in install.sh install-server.sh; do

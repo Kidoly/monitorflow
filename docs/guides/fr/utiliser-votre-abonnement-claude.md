@@ -29,6 +29,8 @@ L’IA de MonitorFlow diagnostique chaque nouvelle alerte et propose des correct
 
 ## Mise en place
 
+**Vous installez MonitorFlow maintenant ?** À la fin, l’installateur demande « Sign in to a Claude subscription now? » (se connecter à un abonnement Claude maintenant ?). Répondez `y` et suivez ce qu’il affiche : ce sont les étapes 2 et 3 ci-dessous. Faites ensuite les étapes 1, 4, 5 et 6 dans l’interface web.
+
 1. Dans MonitorFlow, ouvrez **Paramètres › IA** et choisissez **Abonnement Claude** sous **Quelle IA**.
 2. Sur la machine du serveur central, lancez la commande que la page affiche :
 

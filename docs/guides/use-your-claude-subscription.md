@@ -29,6 +29,8 @@ MonitorFlow's AI diagnoses each new alert and proposes fixes that you approve. I
 
 ## Set it up
 
+**Installing MonitorFlow now?** At the end, the installer asks "Sign in to a Claude subscription now?". Answer `y` and follow its lines: they are steps 2 and 3 below. Then do steps 1, 4, 5 and 6 in the web interface.
+
 1. In MonitorFlow, open **Settings › AI** and choose **Claude subscription** under **Which AI**.
 2. On the central server's machine, run the command the page shows:
 

@@ -118,7 +118,7 @@ On the central machine, run:
 curl -fsSL https://github.com/Kidoly/monitorflow/releases/latest/download/install-server.sh | sudo sh
 ```
 
-It asks one question, the public name: the name browsers and agents will use to reach this machine, like `monitor.example.com` or an IPv4 address. Press Enter to accept the one it suggests. It then sets everything up and prints the address of the web interface and a one-time link. Nothing to clone, build or edit.
+It asks for the public name: the name browsers and agents will use to reach this machine, like `monitor.example.com` or an IPv4 address. Press Enter to accept the one it suggests. It then sets everything up, offers to sign in to a Claude subscription for the AI (press Enter to skip it; see [the guide](docs/guides/use-your-claude-subscription.md)), and prints the address of the web interface and a one-time link. Nothing to clone, build or edit.
 
 ### 3. Create the administrator
 
