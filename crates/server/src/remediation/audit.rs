@@ -108,6 +108,8 @@ pub enum EventKind {
     Escalation,
     StateChange,
     Note,
+    /// What a person handling the incident wrote to the AI (ADR-0223).
+    Message,
 }
 
 /// Who caused an event; stored as `actor_kind` and `actor_id`, with the
@@ -313,6 +315,16 @@ impl NewEvent {
 
     pub fn note(actor: Actor, text: &str) -> Self {
         Self::new(EventKind::Note, actor, json!({ "text": text }))
+    }
+
+    /// What `user`, named `username`, wrote to the AI, already redacted
+    /// (ADR-0223).
+    pub fn message(user: Uuid, username: &str, text: &str) -> Self {
+        Self::new(
+            EventKind::Message,
+            Actor::User(user),
+            json!({ "text": text, "username": username }),
+        )
     }
 }
 
@@ -663,5 +675,13 @@ mod tests {
             serde_json::to_value(EventKind::CommandQueued).unwrap(),
             "command_queued"
         );
+        let event = NewEvent::message(user, "alice", "clean the apt cache");
+        assert_eq!(event.kind, EventKind::Message);
+        assert_eq!(event.actor, Actor::User(user));
+        assert_eq!(
+            event.payload,
+            json!({ "text": "clean the apt cache", "username": "alice" })
+        );
+        assert_eq!(serde_json::to_value(EventKind::Message).unwrap(), "message");
     }
 }

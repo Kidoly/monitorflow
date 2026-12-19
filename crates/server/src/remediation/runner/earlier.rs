@@ -1,6 +1,7 @@
 //! What a new attempt on an alert is told of the ones before it
 //! (ADR-0165): how each ended, the commands it ran and what became of
-//! them, so the AI does not start again blind. Read from their audit
+//! them, and what people wrote to the AI on it (ADR-0223), so the AI does
+//! not start again blind. Read from their audit
 //! events, which were redacted when written, and sent as a data block of
 //! the context like the rest.
 
@@ -126,6 +127,11 @@ pub fn render(earlier: &[Earlier]) -> String {
                     let reason = head(text(event, "reason"), TEXT_BYTES);
                     let _ = writeln!(out, "    rejected by an approver: {}", flat(&reason));
                 }
+                EventKind::Message => {
+                    let message = head(text(event, "text"), TEXT_BYTES);
+                    let author = flat(text(event, "username"));
+                    let _ = writeln!(out, "  {author} wrote: {}", flat(&message));
+                }
                 EventKind::Escalation => {
                     let reason = head(text(event, "reason"), TEXT_BYTES);
                     let _ = writeln!(out, "  ended: {}", flat(&reason));
@@ -216,6 +222,24 @@ mod tests {
         );
         // The context it was sent is not repeated.
         assert!(!text.contains("SECRET CONTEXT"), "{text}");
+    }
+
+    #[test]
+    fn tells_what_people_wrote() {
+        let events = stored(vec![
+            NewEvent::ai_stop("m", "the apt cache holds 2 GB", "escalate", "allow it"),
+            NewEvent::message(Uuid::nil(), "alice", "go ahead\nand clean it"),
+        ]);
+        let text = render(&[Earlier {
+            opened_at: Timestamp::now(),
+            closed_at: None,
+            state: IncidentState::Running,
+            events,
+        }]);
+        assert!(
+            text.contains("  alice wrote: go ahead\\nand clean it\n"),
+            "{text}"
+        );
     }
 
     #[test]

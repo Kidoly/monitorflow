@@ -74973,7 +74973,7 @@
           "commands_run": {
             "type": "integer",
             "format": "int64",
-            "description": "Commands the incident ran so far, and its limit."
+            "description": "Commands the incident ran since a person last wrote to the AI on\nit, or since it opened (ADR-0223), and its limit."
           },
           "customer_id": {
             "type": "string",
@@ -74985,7 +74985,7 @@
           "deadline": {
             "type": "string",
             "format": "date-time",
-            "description": "`opened_at + max_duration_s`: the incident escalates then, and a\ndecision after it is 409."
+            "description": "`max_duration_s` after `opened_at`, or after a person last wrote to\nthe AI on it (ADR-0223): the incident escalates then, and a\ndecision after it is 409."
           },
           "diagnosis": {
             "type": "string",
@@ -77952,7 +77952,8 @@
           "snapshot",
           "escalation",
           "state_change",
-          "note"
+          "note",
+          "message"
         ]
       },
       "RemediationEventList": {

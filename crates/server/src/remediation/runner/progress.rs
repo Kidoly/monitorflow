@@ -5,8 +5,15 @@
 //! A loop resumed after a restart, or after an approver decided, therefore
 //! runs the same code as one that never stopped, and the AI gets back
 //! exactly what the audit trail shows it was sent.
+//!
+//! A person's message (ADR-0223) resumes an AI that stopped, and an
+//! incident that closed: what was in progress ends in the history, and
+//! the command limit counts again from it.
 
-use monitorflow_ai::{CommandOutcome, EarlierStep, Exchange, ProposedCommand, StopOutcome};
+use monitorflow_ai::{
+    CommandOutcome, EarlierStep, Exchange, PersonMessage, ProposedCommand, StopDecision,
+    StopOutcome,
+};
 use monitorflow_common::time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
@@ -48,6 +55,7 @@ pub enum Next {
     /// The AI decided to stop at `at`.
     Stopped {
         outcome: StopOutcome,
+        diagnosis: String,
         reason: String,
         at: Timestamp,
     },
@@ -57,10 +65,16 @@ pub enum Next {
 pub struct Progress {
     /// The rendered context as sent, once recorded.
     pub context: Option<String>,
-    /// Proposals and what became of them, oldest first.
+    /// Proposals and what became of them, and decisions to stop that a
+    /// person's message followed, oldest first.
     pub history: Vec<EarlierStep>,
-    /// Commands queued so far, the count the command limit applies to.
+    /// What people wrote, oldest first, placed among `history`.
+    pub messages: Vec<PersonMessage>,
+    /// Commands queued so far.
     pub commands_queued: u32,
+    /// Commands queued since the last message, all of them without one:
+    /// the count the command limit applies to (ADR-0223).
+    pub commands_since_message: u32,
     /// Why no command can run, as the context recorded it: the AI only
     /// diagnoses (ADR-0175).
     pub diagnosis_only: Option<DiagnosisOnly>,
@@ -72,17 +86,22 @@ fn text(payload: &Value, key: &str) -> String {
 }
 
 /// Reads `events`, in sequence order. Events the loop does not act on
-/// (state changes, notes, escalations) are skipped.
+/// (state changes, notes, escalations) are skipped, but for the one that
+/// closed the incident, if a message follows it.
 pub fn of(events: &[StoredEvent]) -> Progress {
     let mut progress = Progress {
         context: None,
         history: Vec::new(),
+        messages: Vec::new(),
         commands_queued: 0,
+        commands_since_message: 0,
         diagnosis_only: None,
         next: Next::Context,
     };
     // The proposal being worked on.
     let mut current: Option<(String, ProposedCommand)> = None;
+    // Why the incident closed, until a message reopens it.
+    let mut closed: Option<String> = None;
     for event in events {
         let p = &event.payload;
         match event.kind {
@@ -111,6 +130,7 @@ pub fn of(events: &[StoredEvent]) -> Progress {
                     };
                     progress.next = Next::Stopped {
                         outcome,
+                        diagnosis: text(p, "diagnosis"),
                         reason: text(p, "reason"),
                         at: event.created_at,
                     };
@@ -145,6 +165,7 @@ pub fn of(events: &[StoredEvent]) -> Progress {
             }
             EventKind::CommandQueued => {
                 progress.commands_queued += 1;
+                progress.commands_since_message += 1;
                 progress.next = Next::Wait {
                     command_id: p["command_id"]
                         .as_str()
@@ -172,6 +193,25 @@ pub fn of(events: &[StoredEvent]) -> Progress {
                 }
                 progress.next = Next::Ask;
             }
+            EventKind::Message => {
+                progress.resume(&mut current, closed.take());
+                // After a command still in progress, which becomes the
+                // next step of the history.
+                let after_step = progress.history.len() + usize::from(current.is_some());
+                progress.messages.push(PersonMessage {
+                    author: text(p, "username"),
+                    text: text(p, "text"),
+                    after_step,
+                });
+                progress.commands_since_message = 0;
+            }
+            // The event that closes an incident holds its state change.
+            EventKind::Escalation | EventKind::Note if p.get("to").is_some() => {
+                closed = Some(match p["reason"].as_str() {
+                    Some(reason) => reason.to_owned(),
+                    None => text(p, "text"),
+                });
+            }
             EventKind::Classification
             | EventKind::Edit
             | EventKind::Escalation
@@ -180,6 +220,48 @@ pub fn of(events: &[StoredEvent]) -> Progress {
         }
     }
     progress
+}
+
+impl Progress {
+    /// A message came: an AI that stopped is asked again, and so is an
+    /// incident that closed, `closed` saying why; what it was doing then
+    /// ends in the history. A command of a running incident goes on, and
+    /// the AI reads the message at its next step.
+    fn resume(&mut self, current: &mut Option<(String, ProposedCommand)>, closed: Option<String>) {
+        match &self.next {
+            Next::Stopped {
+                outcome,
+                diagnosis,
+                reason,
+                ..
+            } => self.history.push(EarlierStep::Stop {
+                diagnosis: diagnosis.clone(),
+                decision: StopDecision {
+                    outcome: *outcome,
+                    reason: reason.clone(),
+                },
+            }),
+            Next::Classify { .. } | Next::Run { .. } | Next::Wait { .. } => {
+                let Some(why) = closed else { return };
+                if let Some((diagnosis, proposal)) = current.take() {
+                    let reason = match self.next {
+                        Next::Wait { .. } => format!("no result, the incident stopped: {why}"),
+                        _ => format!("not run, the incident stopped: {why}"),
+                    };
+                    self.history.push(EarlierStep::from(Exchange {
+                        diagnosis,
+                        proposal,
+                        outcome: CommandOutcome::NotRun { reason },
+                    }));
+                }
+            }
+            Next::Context | Next::Ask => {}
+        }
+        self.next = match self.context {
+            Some(_) => Next::Ask,
+            None => Next::Context,
+        };
+    }
 }
 
 /// The redacted output of a `command_result` payload as the AI sees it:
@@ -208,7 +290,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::remediation::audit::{Actor, NewEvent};
+    use crate::remediation::audit::{Actor, IncidentState, NewEvent};
     use crate::remediation::risk::{classify, RuleSet};
 
     fn stored(events: Vec<NewEvent>) -> Vec<StoredEvent> {
@@ -381,6 +463,145 @@ mod tests {
             (outcome, reason.as_str()),
             (StopOutcome::Resolved, "space freed")
         );
+    }
+
+    fn message(text: &str) -> NewEvent {
+        NewEvent::message(Uuid::from_u128(1), "alice", text)
+    }
+
+    fn closing(from: IncidentState, reason: &str) -> NewEvent {
+        NewEvent::closing(from, IncidentState::Escalated, reason, "x", None, None)
+    }
+
+    #[test]
+    fn messages_are_placed_among_the_steps_and_restart_the_command_count() {
+        let id = Uuid::from_u128(7);
+        let events = vec![
+            message("the backups moved to /srv"),
+            context(),
+            NewEvent::ai_proposal("mock/m", "disk full", "see usage", Some("df -h")),
+            NewEvent::approval(Actor::System, "df -h"),
+            NewEvent::command_queued(id, "df -h"),
+            NewEvent::command_result("agent", id, Some(0), "97%", "", None, Duration::ZERO),
+        ];
+        let progress = of(&stored(events.clone()));
+        assert_eq!(progress.next, Next::Ask);
+        assert_eq!(
+            (progress.commands_queued, progress.commands_since_message),
+            (1, 1)
+        );
+        assert_eq!(
+            progress.messages,
+            [PersonMessage {
+                author: "alice".into(),
+                text: "the backups moved to /srv".into(),
+                after_step: 0,
+            }]
+        );
+        let mut events = events;
+        events.push(message("clean the apt cache"));
+        let progress = of(&stored(events));
+        assert_eq!(progress.messages[1].after_step, 1);
+        assert_eq!(
+            (progress.commands_queued, progress.commands_since_message),
+            (1, 0)
+        );
+        assert_eq!(progress.next, Next::Ask);
+    }
+
+    #[test]
+    fn a_message_before_the_context_waits_for_it() {
+        let progress = of(&stored(vec![message("hello")]));
+        assert_eq!(progress.next, Next::Context);
+        assert_eq!(progress.messages.len(), 1);
+    }
+
+    #[test]
+    fn a_message_after_a_stop_asks_again_with_the_stop_as_a_step() {
+        let mut events = vec![
+            context(),
+            NewEvent::ai_stop("mock/m", "the apt cache holds 2 GB", "escalate", "allow it"),
+        ];
+        assert!(matches!(
+            of(&stored(events.clone())).next,
+            Next::Stopped { .. }
+        ));
+        events.push(closing(
+            IncidentState::Running,
+            "the AI escalated: allow it",
+        ));
+        events.push(message("go ahead"));
+        events.push(NewEvent::state_change(
+            Actor::User(Uuid::from_u128(1)),
+            IncidentState::Escalated,
+            IncidentState::Open,
+        ));
+        let progress = of(&stored(events));
+        assert_eq!(progress.next, Next::Ask);
+        assert_eq!(
+            progress.history,
+            [EarlierStep::Stop {
+                diagnosis: "the apt cache holds 2 GB".into(),
+                decision: StopDecision {
+                    outcome: StopOutcome::Escalate,
+                    reason: "allow it".into(),
+                },
+            }]
+        );
+        assert_eq!(progress.messages[0].after_step, 1);
+    }
+
+    #[test]
+    fn a_message_on_a_closed_incident_ends_the_command_it_left() {
+        let events = vec![
+            context(),
+            NewEvent::ai_proposal("mock/m", "d", "r", Some("systemctl restart nginx")),
+            NewEvent::approval(Actor::User(Uuid::from_u128(1)), "systemctl restart nginx"),
+            closing(IncidentState::Running, "the snapshot failed"),
+            message("try again"),
+        ];
+        let progress = of(&stored(events));
+        assert_eq!(progress.next, Next::Ask);
+        assert_eq!(
+            exchange(&progress.history[0]).outcome,
+            CommandOutcome::NotRun {
+                reason: "not run, the incident stopped: the snapshot failed".into()
+            }
+        );
+        assert_eq!(progress.messages[0].after_step, 1);
+    }
+
+    #[test]
+    fn a_running_command_goes_on_and_the_ai_reads_the_message_next() {
+        let id = Uuid::from_u128(7);
+        let events = vec![
+            context(),
+            NewEvent::ai_proposal("mock/m", "d", "r", Some("df -h")),
+            message("also check /srv"),
+        ];
+        let progress = of(&stored(events.clone()));
+        assert!(matches!(progress.next, Next::Classify { seq: 2, .. }));
+        assert!(progress.history.is_empty());
+        // Written after the AI proposed it: after that step.
+        assert_eq!(progress.messages[0].after_step, 1);
+        let mut events = events;
+        events.push(NewEvent::approval(Actor::System, "df -h"));
+        events.push(NewEvent::command_queued(id, "df -h"));
+        events.push(NewEvent::command_result(
+            "agent",
+            id,
+            Some(0),
+            "",
+            "",
+            None,
+            Duration::ZERO,
+        ));
+        let progress = of(&stored(events));
+        assert_eq!(progress.next, Next::Ask);
+        assert_eq!(progress.messages[0].after_step, 1);
+        assert_eq!(progress.history.len(), 1);
+        // Queued after the message: it counts against the new budget.
+        assert_eq!(progress.commands_since_message, 1);
     }
 
     #[test]
