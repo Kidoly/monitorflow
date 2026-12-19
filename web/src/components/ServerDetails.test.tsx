@@ -191,9 +191,9 @@ describe("The server's Details panel", () => {
     );
     await userEvent.click(await screen.findByRole("button", { name: "Details" }));
     const row = (await within(document.querySelector("dl")!).findByText("Rollback limited")).parentElement!;
-    expect(row.querySelector("dd")).toHaveTextContent("/ is on plain ext4, so changes run without a snapshot.");
+    expect(row.querySelector("dd")).toHaveTextContent("/ is on plain ext4: changes run without a snapshot.");
     const tips = screen.getAllByRole("tooltip", { hidden: true }).map((tip) => tip.textContent);
-    expect(tips).toContain("/ is on plain ext4, so changes run without a snapshot.");
+    expect(tips).toContain("/ is on plain ext4: changes run without a snapshot.");
     unmount();
 
     stubFetch(routes());

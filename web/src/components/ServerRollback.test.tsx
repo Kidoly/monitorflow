@@ -65,7 +65,7 @@ describe("RollbackFact", () => {
     render(<RollbackFact server={server} canMap={false} />);
 
     expect(await screen.findByText("Rollback limited")).toBeInTheDocument();
-    expect(screen.getByText("/ is on plain ext4, so changes run without a snapshot.", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("/ is on plain ext4: changes run without a snapshot.", { exact: false })).toBeInTheDocument();
   });
 
   it("explains the header's badge all in French, from the API's code", async () => {
@@ -83,7 +83,7 @@ describe("RollbackFact", () => {
       stubFetch({ [PATH]: { status: 200, body: { ...sudo, not_covered: [], local_snapshots: [] } } });
       render(<RollbackBadge serverId={ID} />);
       expect(await screen.findByText("Retour arrière limité")).toBeInTheDocument();
-      expect(document.body).toHaveTextContent(/Les règles sudo de ce serveur datent d’avant les instantanés\s; relancez la commande d’installation, les modifications se font donc sans instantané\./);
+      expect(document.body).toHaveTextContent(/Les règles sudo de ce serveur datent d’avant les instantanés\s; relancez la commande d’installation\s: les modifications se font sans instantané\./);
       expect(document.body).not.toHaveTextContent(/predate/);
     } finally {
       setActiveLocale("en");

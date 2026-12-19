@@ -42,12 +42,12 @@ export function formatDuration(seconds: number): string {
   return hours % 24 ? `${days} ${unit("day")} ${hours % 24} ${unit("hour")}` : `${days} ${unit("day")}`;
 }
 
-/** "14 Oct", "14 oct.": the day of `date`, without the year. */
+/** "14 Oct", "4 oct.": the day of `date`, without the year nor a leading zero. */
 export function formatShortDate(date: Date): string {
   // American English abbreviates every month to three letters; British English says "Sept".
   const locale = activeLocale() === "en" ? "en-US" : activeLocale();
   const month = date.toLocaleString(locale, { month: "short" });
-  return t("format.shortDate", { day: pad(date.getDate()), month });
+  return t("format.shortDate", { day: String(date.getDate()), month });
 }
 
 /** "4 Nov 2026", "4 nov. 2026": a day with its year. */

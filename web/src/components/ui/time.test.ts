@@ -32,7 +32,7 @@ describe("durations and days", () => {
     expect(formatAgo(new Date(2026, 8, 22, 14, 42), now)).toBe("dans 10 min");
     expect(formatDay(new Date(2026, 8, 22, 10, 12), now)).toBe("aujourd’hui 10:12");
     expect(formatDay(new Date(2026, 8, 21, 23, 10), now)).toBe("hier 23:10");
-    expect(formatDay(new Date(2026, 8, 4, 8, 0), now)).toBe("04 sept. 08:00");
+    expect(formatDay(new Date(2026, 8, 4, 8, 0), now)).toBe("4 sept. 08:00");
   });
 
   it("writes a day with its year short, in the active language", () => {
