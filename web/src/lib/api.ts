@@ -4831,8 +4831,31 @@ export interface AiModel {
   fit?: string;
 }
 
-/** Who answers (ADR-0096): Anthropic, OpenAI, or any OpenAI-compatible server, local models included. */
-export type AiProvider = "anthropic" | "openai" | "openai_compatible";
+/**
+ * Who answers (ADR-0096): Anthropic, OpenAI, or any OpenAI-compatible server, local models
+ * included; or a Claude plan, through Claude Code on the server (ADR-0222).
+ */
+export type AiProvider = "anthropic" | "claude_subscription" | "openai" | "openai_compatible";
+
+/**
+ * `GET /api/settings/ai/subscription` (ADR-0222): Claude Code on the server and its sign-in, for
+ * the `claude_subscription` provider; global administrators only.
+ */
+export interface AiSubscriptionStatus {
+  /** Claude Code is installed on the server. */
+  installed: boolean;
+  version: string | null;
+  signed_in: boolean;
+  /** Signed in with a Claude plan; false is an Anthropic Console account, billed by API usage. */
+  subscription: boolean;
+  /** Claude Code's name of the plan, like `pro` or `max`; null when unknown. */
+  plan: string | null;
+  email: string | null;
+  /** Why the status could not be read, in plain words. */
+  error: string | null;
+  /** The command to run on the server's host: installs Claude Code if needed, then signs it in. */
+  login_command: string;
+}
 
 /** `GET /api/settings/ai`, readable by every user; the key itself never leaves the server. */
 export interface AiSettings {
@@ -4844,7 +4867,7 @@ export interface AiSettings {
   /** The address of an OpenAI-compatible server. */
   base_url: string | null;
   model: string;
-  /** Anthropic's short list. */
+  /** The short list of `anthropic` and `claude_subscription`. */
   models: AiModel[];
   /** The language administrators chose for the AI's diagnoses; null follows the people (ADR-0181). Absent from older servers. */
   language?: "en" | "fr" | null;
@@ -5806,6 +5829,10 @@ export const api = {
       method: "POST",
       body,
     }),
+
+  /** Claude Code on the server and its sign-in, for the `claude_subscription` provider (ADR-0222); global administrators only. */
+  aiSubscription: (signal?: AbortSignal) =>
+    request<AiSubscriptionStatus>("/api/settings/ai/subscription", { signal }),
 
   /** The models the form's provider offers, read from its server; `error` says why there is no list. */
   aiModels: (body: Omit<AiForm, "model">) =>

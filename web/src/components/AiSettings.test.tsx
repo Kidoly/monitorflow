@@ -1,13 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
-import type { AiSettings } from "@/lib/api";
+import type { AiSettings, AiSubscriptionStatus } from "@/lib/api";
 import { As, customerAdmin, me } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 
-import { AiSettingsPage } from "./AiSettings";
+import { AiSettingsPage, CLAUDE_LOGIN } from "./AiSettings";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
@@ -42,6 +42,24 @@ function settings(overrides: Partial<AiSettings> = {}): AiSettings {
 }
 
 const ok = (body: AiSettings) => ({ status: 200, body });
+/** What the server says to run, here with another container name than the compose install's. */
+const LOGIN = "sudo docker exec -it mf-server monitorflow-server claude-login";
+const LOGOUT = "sudo docker exec -it mf-server monitorflow-server claude-logout";
+const plan = (overrides: Partial<AiSubscriptionStatus> = {}) => ({
+  status: 200,
+  body: {
+    installed: false,
+    version: null,
+    signed_in: false,
+    subscription: false,
+    plan: null,
+    email: null,
+    error: null,
+    login_command: LOGIN,
+    ...overrides,
+  } satisfies AiSubscriptionStatus,
+});
+const signedIn = plan({ installed: true, version: "2.1.352", signed_in: true, subscription: true, plan: "max", email: "admin@example.com" });
 const page = () =>
   render(
     <As user={globalAdmin}>
@@ -378,5 +396,110 @@ describe("AiSettingsPage", () => {
     await user.tab();
     expect(await screen.findByText(/Could not list the models, type the name instead: OpenAI refused/)).toBeInTheDocument();
     expect(sent(fetchMock, "POST")).toEqual({ provider: "openai", api_key: "sk-bad", base_url: null });
+  });
+
+  describe("with a Claude subscription", () => {
+    beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+    afterEach(() => vi.useRealTimers());
+
+    it("gives the one command until Claude Code is signed in, then tests and enables it", async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const fetchMock = stubFetch({
+        [`GET ${AI}`]: ok(settings()),
+        [`GET ${AI}/subscription`]: [plan(), signedIn],
+        [`POST ${AI}/test`]: { status: 200, body: { ok: true, error: null } },
+        [`PUT ${AI}`]: ok(settings({ enabled: true, provider: "claude_subscription", model: "claude-sonnet-5-5" })),
+        "GET /api/settings/agent-install": install,
+        "GET /api/settings/public-address": address,
+      });
+      const asked = () => fetchMock.mock.calls.filter(([url]) => url === `${AI}/subscription`).length;
+      page();
+      await user.click(await screen.findByRole("radio", { name: "Claude subscription" }));
+      expect(screen.getByText(/counts against your plan's limits/)).toBeInTheDocument();
+      expect(await screen.findByText("Claude Code is not on this server yet.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Command that installs and signs in Claude Code")).toHaveTextContent(LOGIN);
+      expect(screen.getByRole("button", { name: "Copy the command" })).toBeInTheDocument();
+      // The sign-in happens in Claude Code, on the server: no key here.
+      expect(screen.queryByLabelText(/^API key/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Enable AI" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Test" })).toBeDisabled();
+
+      // The page asks again every 3 s while it waits for the sign-in.
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(await screen.findByText(/as admin@example\.com, Claude Max plan/)).toBeInTheDocument();
+      expect(screen.getByText(/Claude Code 2\.1\.352/)).toBeInTheDocument();
+      expect(screen.queryByLabelText("Command that installs and signs in Claude Code")).not.toBeInTheDocument();
+      expect(screen.getByText(LOGOUT)).toBeInTheDocument();
+      // Signed in, it asks at the page's pace only.
+      const before = asked();
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      expect(asked()).toBe(before);
+
+      await user.selectOptions(screen.getByLabelText(/Model/), "claude-sonnet-5-5");
+      await user.click(screen.getByRole("button", { name: "Test" }));
+      expect(await screen.findByText("The model answered.")).toBeInTheDocument();
+      expect(sent(fetchMock, "POST")).toEqual({
+        provider: "claude_subscription",
+        api_key: null,
+        base_url: null,
+        model: "claude-sonnet-5-5",
+      });
+      await user.click(screen.getByRole("button", { name: "Enable AI" }));
+      expect(await screen.findByRole("switch", { name: "AI" })).toBeChecked();
+      expect(sent(fetchMock, "PUT")).toEqual({
+        provider: "claude_subscription",
+        api_key: null,
+        base_url: null,
+        model: "claude-sonnet-5-5",
+        enabled: true,
+      });
+    });
+
+    it("says in French when Claude Code uses a Console account rather than a plan", async () => {
+      setActiveLocale("fr");
+      stubFetch({
+        [`GET ${AI}`]: ok(settings({ provider: "claude_subscription" })),
+        [`GET ${AI}/subscription`]: plan({ installed: true, signed_in: true, subscription: false, email: "admin@example.com" }),
+      });
+      page();
+      expect(await screen.findByText(/en tant que admin@example\.com/)).toBeInTheDocument();
+      expect(screen.getByText(/Connecté avec un compte Anthropic Console/)).toBeInTheDocument();
+      expect(screen.getByText(/pour une équipe, utilisez une clé d’API Anthropic/)).toBeInTheDocument();
+      expect(screen.getByText(LOGOUT)).toBeInTheDocument();
+      // Signed in: the server tests the plan before turning AI on.
+      expect(screen.getByRole("button", { name: "Activer l’IA" })).toBeEnabled();
+    });
+
+    it("still gives the command when the sign-in cannot be read", async () => {
+      stubFetch({
+        [`GET ${AI}`]: ok(settings({ provider: "claude_subscription" })),
+        [`GET ${AI}/subscription`]: plan({ installed: true, error: "Claude Code did not answer in time." }),
+      });
+      page();
+      expect(await screen.findByText("Could not read Claude Code's sign-in: Claude Code did not answer in time.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Command that installs and signs in Claude Code")).toHaveTextContent(LOGIN);
+      // Not known to be signed out: Test says what is wrong.
+      expect(screen.getByRole("button", { name: "Test" })).toBeEnabled();
+    });
+
+    it("gives the compose install's command when the server cannot be asked", async () => {
+      stubFetch({
+        [`GET ${AI}`]: ok(settings({ provider: "claude_subscription" })),
+        [`GET ${AI}/subscription`]: { status: 500, body: { error: "internal", message: "database down" } },
+      });
+      page();
+      expect(await screen.findByText(/^Could not read Claude Code's sign-in/)).toBeInTheDocument();
+      expect(screen.getByLabelText("Command that installs and signs in Claude Code")).toHaveTextContent(CLAUDE_LOGIN);
+    });
+
+    it("names the plan when the configuration sets it", async () => {
+      stubFetch({
+        [`GET ${AI}`]: ok(settings({ enabled: true, from_config: true, provider: "claude_subscription" })),
+        "GET /api/settings/agent-install": install,
+        "GET /api/settings/public-address": address,
+      });
+      page();
+      expect(await screen.findByText("Model: Claude Opus 5.5 through your Claude subscription")).toBeInTheDocument();
+    });
   });
 });
