@@ -1,10 +1,13 @@
 //! Provider-agnostic AI layer of the remediation loop (ADR-0003, ADR-0039).
 //!
 //! An [`AiProvider`] gets a system prompt, the incident context as data
-//! blocks and the exchanges so far, and returns the next [`Step`]: a
-//! diagnosis plus either one shell command to run or a decision to stop.
-//! The answer is untrusted text: it carries no risk opinion, and the
-//! server classifies every command by its own rules (architecture §8).
+//! blocks, the steps so far and what the people handling the incident
+//! wrote, and returns the next [`Step`]: a diagnosis plus either one shell
+//! command to run or a decision to stop. People's messages are not data:
+//! they travel apart from it, as requests to follow within the rules
+//! (ADR-0223). The answer is untrusted text: it carries no risk opinion,
+//! and the server classifies every command by its own rules
+//! (architecture §8).
 //!
 //! [`claude::ClaudeProvider`] calls the Anthropic Messages API,
 //! [`openai::OpenAiProvider`] the Chat Completions API of OpenAI or of any
@@ -40,14 +43,30 @@ pub trait AiProvider: Send + Sync + std::fmt::Debug {
 }
 
 /// Everything a provider sees for one step. `context` and the outcomes in
-/// `history` come from monitored hosts and must already be redacted.
+/// `history` come from monitored hosts, and `messages` from people: all
+/// must already be redacted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepRequest {
     /// Instructions from the server, the only trusted text sent.
     pub system_prompt: String,
     pub context: Vec<DataBlock>,
-    /// Earlier proposals with what became of them, oldest first.
-    pub history: Vec<Exchange>,
+    /// Earlier steps with what became of them, oldest first.
+    pub history: Vec<EarlierStep>,
+    /// What the people handling the incident wrote, oldest first. Not
+    /// data: providers send them apart from it, as requests to follow
+    /// within the rules (ADR-0223).
+    pub messages: Vec<PersonMessage>,
+}
+
+/// A message from a person handling the incident, a user with the right
+/// to approve its commands (ADR-0223).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonMessage {
+    /// The person's user name.
+    pub author: String,
+    pub text: String,
+    /// How many steps of `history` came before it.
+    pub after_step: usize,
 }
 
 /// A named piece of untrusted data, like recent logs or sensor history.
@@ -56,6 +75,25 @@ pub struct StepRequest {
 pub struct DataBlock {
     pub title: String,
     pub content: String,
+}
+
+/// One earlier answer of the AI and what became of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EarlierStep {
+    /// A command it proposed.
+    Command(Exchange),
+    /// A decision to stop, after which a person's message resumed the
+    /// incident.
+    Stop {
+        diagnosis: String,
+        decision: StopDecision,
+    },
+}
+
+impl From<Exchange> for EarlierStep {
+    fn from(exchange: Exchange) -> Self {
+        Self::Command(exchange)
+    }
 }
 
 /// One earlier step that proposed a command, and its outcome.
@@ -77,7 +115,8 @@ pub enum CommandOutcome {
         exit_code: Option<i32>,
         output: String,
     },
-    /// Rejected by an approver or blocked by policy.
+    /// Rejected by an approver, blocked by policy, or left when the
+    /// incident stopped before it ran.
     NotRun { reason: String },
 }
 

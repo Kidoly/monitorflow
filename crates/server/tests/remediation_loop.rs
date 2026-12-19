@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use monitorflow_ai::testing::MockProvider;
-use monitorflow_ai::{AiProvider, CommandOutcome, Connection, Step, StopOutcome};
+use monitorflow_ai::{
+    AiProvider, CommandOutcome, Connection, EarlierStep, Exchange, Step, StopOutcome,
+};
 use monitorflow_common::command::{self, ROOT_ACTION, SHELL};
 use monitorflow_common::config::AiProviderKind;
 use monitorflow_common::config::TlsPaths;
@@ -502,6 +504,14 @@ async fn run_agent(
     }
 }
 
+/// The command step `step` of an AI request's history.
+fn exchange(step: &EarlierStep) -> &Exchange {
+    match step {
+        EarlierStep::Command(exchange) => exchange,
+        other => panic!("not a command: {other:?}"),
+    }
+}
+
 fn kind_of(event: &StoredEvent) -> String {
     serde_json::to_value(event.kind)
         .unwrap()
@@ -944,7 +954,7 @@ db_tests! {
         assert!(requests[0].system_prompt.contains("10 remain"));
         assert!(requests[2].system_prompt.contains("8 remain"));
         assert_eq!(requests[2].history.len(), 2);
-        let CommandOutcome::Executed { command, exit_code, output } = &requests[1].history[0].outcome else {
+        let CommandOutcome::Executed { command, exit_code, output } = &exchange(&requests[1].history[0]).outcome else {
             panic!("not executed");
         };
         assert_eq!((command.as_str(), *exit_code), ("df -h", Some(0)));
@@ -1392,7 +1402,7 @@ db_tests! {
         let requests = third.requests();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].history.len(), 1);
-        assert_eq!(requests[0].history[0].proposal.command, "df -h");
+        assert_eq!(exchange(&requests[0].history[0]).proposal.command, "df -h");
         assert_eq!(last_escalation(&h).await, "the AI escalated: grow the volume");
         assert!(audit::verify(&pool, h.incident().await).await.unwrap().valid);
         assert_eq!(h.leases().await, 0);
@@ -1708,7 +1718,7 @@ db_tests! {
         assert_eq!(events[6].actor_kind, "user");
         let requests = ai.requests();
         assert_eq!(requests.len(), 2);
-        let CommandOutcome::Executed { command, exit_code, .. } = &requests[1].history[0].outcome else {
+        let CommandOutcome::Executed { command, exit_code, .. } = &exchange(&requests[1].history[0]).outcome else {
             panic!("not executed");
         };
         assert_eq!((command.as_str(), *exit_code), ("systemctl reload nginx", Some(0)));
@@ -1760,7 +1770,7 @@ db_tests! {
         let requests = ai.requests();
         assert_eq!(requests.len(), 2);
         assert_eq!(
-            requests[1].history[0].outcome,
+            exchange(&requests[1].history[0]).outcome,
             CommandOutcome::NotRun { reason: "rejected by an approver: not during business hours".into() }
         );
         assert_eq!(last_escalation(&h).await, "the AI escalated: a human must restart nginx");

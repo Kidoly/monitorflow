@@ -59,7 +59,7 @@ impl AiProvider for MockProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CommandOutcome, DataBlock, Exchange, ProposedCommand, StopOutcome};
+    use crate::{CommandOutcome, DataBlock, EarlierStep, Exchange, ProposedCommand, StopOutcome};
 
     #[tokio::test]
     async fn answers_in_order_and_records_requests() {
@@ -80,10 +80,11 @@ mod tests {
                 content: "ENOSPC".into(),
             }],
             history: Vec::new(),
+            messages: Vec::new(),
         };
         let first = provider.next_step(&request).await.unwrap();
         assert_eq!(first, Step::run("disk full", "df -h", "check usage"));
-        request.history.push(Exchange {
+        request.history.push(EarlierStep::from(Exchange {
             diagnosis: first.diagnosis,
             proposal: ProposedCommand {
                 command: "df -h".into(),
@@ -94,7 +95,7 @@ mod tests {
                 exit_code: Some(0),
                 output: "100%".into(),
             },
-        });
+        }));
         let second = provider.next_step(&request).await.unwrap();
         assert!(matches!(second.action, crate::Action::Stop(_)));
         assert!(matches!(
@@ -115,6 +116,7 @@ mod tests {
             system_prompt: String::new(),
             context: Vec::new(),
             history: Vec::new(),
+            messages: Vec::new(),
         };
         let _ = MockProvider::default().next_step(&request).await;
     }

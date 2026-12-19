@@ -19,7 +19,9 @@ fn request() -> StepRequest {
                 exit_code: Some(0),
                 output: "/dev/sda1 97%".into(),
             },
-        }],
+        }
+        .into()],
+        messages: Vec::new(),
     }
 }
 
@@ -91,6 +93,35 @@ fn requests_keep_data_apart_from_instructions() {
     assert!(system.contains("If you cannot call tools, answer instead with exactly one JSON"));
     let user = local["messages"][1]["content"].as_str().unwrap();
     assert!(user.contains("could not be used: `command` is empty"));
+}
+
+#[test]
+fn people_write_after_the_json_data_never_inside_it() {
+    let mut req = request();
+    req.messages.push(crate::PersonMessage {
+        author: "alice".into(),
+        text: "go ahead and clean the apt cache".into(),
+        after_step: 1,
+    });
+    for flavor in [Flavor::OpenAi, Flavor::Compatible] {
+        let body = provider(flavor).body(&req, None);
+        let system = body["messages"][0]["content"].as_str().unwrap();
+        assert!(system.ends_with(answer::PEOPLE_RULES), "{system}");
+        let user = body["messages"][1]["content"].as_str().unwrap();
+        let data_end = user.rfind('}').unwrap();
+        let people = user.find("alice, after step 1:\n> go ahead").unwrap();
+        assert!(people > data_end, "{user}");
+        assert_eq!(
+            user.matches("apt cache").count(),
+            1,
+            "not in the data: {user}"
+        );
+        assert!(user.contains("answer it in your diagnosis"));
+        assert!(user.ends_with("by calling one tool."));
+    }
+    let without = provider(Flavor::OpenAi).body(&request(), None);
+    let user = without["messages"][1]["content"].as_str().unwrap();
+    assert!(!user.contains("Messages from"), "{user}");
 }
 
 #[test]

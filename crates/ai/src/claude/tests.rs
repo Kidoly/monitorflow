@@ -1,6 +1,6 @@
 use super::*;
 use crate::answer::MAX_COMMAND_LEN;
-use crate::{CommandOutcome, DataBlock, Exchange, ProposedCommand, StopOutcome};
+use crate::{CommandOutcome, DataBlock, EarlierStep, Exchange, ProposedCommand, StopOutcome};
 
 fn request() -> StepRequest {
     StepRequest {
@@ -26,7 +26,9 @@ fn request() -> StepRequest {
                 exit_code: Some(0),
                 output: "40G /var/log/app".into(),
             },
-        }],
+        }
+        .into()],
+        messages: Vec::new(),
     }
 }
 
@@ -129,7 +131,7 @@ fn request_without_history_or_known_fallback() {
     req.history.clear();
     req.system_prompt.clear();
     req.context[0].content.clear();
-    req.history.push(Exchange {
+    req.history.push(EarlierStep::from(Exchange {
         diagnosis: "d".into(),
         proposal: ProposedCommand {
             command: "systemctl restart app".into(),
@@ -138,10 +140,11 @@ fn request_without_history_or_known_fallback() {
         outcome: CommandOutcome::NotRun {
             reason: "rejected by approver".into(),
         },
-    });
+    }));
     let body = build_request("claude-haiku-4-5", 1000, &req);
     assert!(body.get("fallbacks").is_none());
-    assert_eq!(body["system"].as_array().unwrap().len(), 1);
+    // The adapter's rules and the rule about people's messages.
+    assert_eq!(body["system"].as_array().unwrap().len(), 2);
     let content = body["messages"][0]["content"].as_array().unwrap();
     assert_eq!(content[1]["source"]["data"], "(empty)");
     assert!(content[3]["source"]["data"]
@@ -158,6 +161,59 @@ fn request_without_history_or_known_fallback() {
         .filter(|b| b["type"] == "document")
         .count();
     assert_eq!(docs, 2);
+}
+
+#[test]
+fn people_write_after_the_documents_never_inside_them() {
+    let mut req = request();
+    req.history.push(EarlierStep::Stop {
+        diagnosis: "cache full".into(),
+        decision: crate::StopDecision {
+            outcome: StopOutcome::Escalate,
+            reason: "needs a person".into(),
+        },
+    });
+    req.messages.push(crate::PersonMessage {
+        author: "alice".into(),
+        text: "go ahead and clean the apt cache".into(),
+        after_step: 2,
+    });
+    let body = build_request("claude-opus-5-5", 1000, &req);
+    let system = body["system"].as_array().unwrap();
+    assert_eq!(system[2]["text"], answer::PEOPLE_RULES);
+    let content = body["messages"][0]["content"].as_array().unwrap();
+    let last_document = content
+        .iter()
+        .rposition(|b| b["type"] == "document")
+        .unwrap();
+    let people = content
+        .iter()
+        .position(|b| {
+            b["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("alice, after step 2:"))
+        })
+        .unwrap();
+    assert!(people > last_document, "after the data");
+    assert!(content[people]["text"]
+        .as_str()
+        .unwrap()
+        .contains("> go ahead and clean the apt cache"));
+    assert!(content[people]["text"]
+        .as_str()
+        .unwrap()
+        .contains("answer it"));
+    for document in content.iter().filter(|b| b["type"] == "document") {
+        assert!(!document.to_string().contains("apt cache"), "{document}");
+    }
+    let history: Value =
+        serde_json::from_str(content[last_document]["source"]["data"].as_str().unwrap()).unwrap();
+    assert_eq!(history[1]["stopped"], "escalate");
+    // The question comes last.
+    assert!(content.last().unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("Give your diagnosis"));
 }
 
 #[test]

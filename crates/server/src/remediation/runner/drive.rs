@@ -260,6 +260,7 @@ async fn ask(shared: &Shared, incident: &Incident, progress: Progress) -> Result
             progress.context.as_deref().unwrap_or_default(),
         )],
         history: progress.history,
+        messages: Vec::new(),
     };
     let deadline = instant(incident.deadline());
     let step = match tokio::time::timeout_at(deadline, shared.provider.next_step(&request)).await {

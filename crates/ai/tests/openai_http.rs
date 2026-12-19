@@ -112,6 +112,7 @@ fn request() -> StepRequest {
             content: "disk 97%".into(),
         }],
         history: vec![],
+        messages: vec![],
     }
 }
 
