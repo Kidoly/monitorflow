@@ -14,13 +14,13 @@ const strip = () => screen.findByRole("navigation", { name: "Servers by status" 
 describe("StatusStrip", () => {
   beforeEach(() => setUrl("/incidents/"));
 
-  it("counts every state, each opening the fleet filtered to it, and Silenced the silences", async () => {
+  it("counts every state: Critical and Warning open those incidents, Silenced the silences, the others the fleet", async () => {
     stubFetch({ "GET /api/servers/summary": { status: 200, body: summary } });
     render(<StatusStrip />);
     const links = within(await strip()).getAllByRole("link");
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
-      ["2 Critical", "/?state=critical"],
-      ["0 Warning", "/?state=warning"],
+      ["2 Critical", "/incidents?severity=critical"],
+      ["0 Warning", "/incidents?severity=warning"],
       ["1 Acknowledged", "/?state=acknowledged"],
       ["1 Silenced", "/silences"],
       ["3 Offline", "/?state=offline"],
@@ -42,9 +42,21 @@ describe("StatusStrip", () => {
     expect(offline).toHaveAttribute("href", `/?customer=${ACME}&site=${LYON}`);
     expect(screen.getByRole("link", { name: "2 Critical" })).toHaveAttribute(
       "href",
-      `/?state=critical&customer=${ACME}&site=${LYON}`,
+      `/incidents?severity=critical&customer=${ACME}&site=${LYON}`,
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks the severity the incidents show, and clicked again drops it", async () => {
+    setUrl("/incidents/?severity=critical");
+    stubFetch({ "GET /api/servers/summary": { status: 200, body: summary } });
+    render(<StatusStrip />);
+    const critical = within(await strip()).getByRole("link", { name: "2 Critical" });
+    expect(critical).toHaveAttribute("aria-current", "page");
+    expect(critical).toHaveAttribute("href", "/incidents");
+    // The other severity, and the fleet's states, are not marked there.
+    expect(screen.getByRole("link", { name: "0 Warning" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "3 Offline" })).toHaveAttribute("href", "/?state=offline");
   });
 
   it("marks Silenced on the silences page", async () => {

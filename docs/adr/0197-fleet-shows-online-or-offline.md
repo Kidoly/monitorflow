@@ -1,7 +1,7 @@
 # ADR-0197: The fleet shows whether a server is online, incidents stay on the Incidents page
 
 Date: 2026-12-09
-Status: accepted; amends ADR-0130 (the fleet's status and problem columns, its order and its bulk acknowledgement), ADR-0152 (the fleet no longer says why a server is unreachable) and ADR-0177 (the fleet no longer shows acknowledgements)
+Status: accepted; amends ADR-0130 (the fleet's status and problem columns, its order and its bulk acknowledgement), ADR-0152 (the fleet no longer says why a server is unreachable) and ADR-0177 (the fleet no longer shows acknowledgements); the strip's Critical and Warning counts open the incidents since ADR-0224
 
 ## Context
 
