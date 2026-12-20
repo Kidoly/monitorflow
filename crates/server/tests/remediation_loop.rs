@@ -23,8 +23,10 @@ use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::{CommandResult, CommandStatus, Envelope, Hello, ShellCommand};
 use monitorflow_common::redact::Secret;
 use monitorflow_common::root_action::RootAction;
+use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{self, Identity};
 use monitorflow_common::PROTOCOL_VERSION;
+use monitorflow_server::alerting::store::resolve_by_hand;
 use monitorflow_server::api::{users, Role};
 use monitorflow_server::ca::{CaOptions, CertificateAuthority};
 use monitorflow_server::commands::{CommandStore, Commands, DispatcherSettings};
@@ -1124,6 +1126,37 @@ db_tests! {
             ("awaiting_approval".to_owned(), 0),
             ("resolved".to_owned(), 0),
         ]);
+        h.close().await;
+    }
+
+    #[sqlx::test]
+    async fn an_alert_resolved_by_hand_ends_its_remediation_as_resolved(pool: PgPool) {
+        // ADR-0225: the same end as when the sensor recovers.
+        monitorflow_server::secrets::install_for_tests();
+        let h = Harness::start(&pool, &[]).await;
+        let ai = Arc::new(MockProvider::new([Step::run(
+            "nginx leaks memory",
+            "systemctl restart nginx",
+            "restart it",
+        )]));
+        let running = h.remediation(&ai, settings());
+        let id = h.wait_state("awaiting_approval").await;
+        let mut tx = pool.begin().await.unwrap();
+        assert!(resolve_by_hand(&mut tx, h.alert, "alice", Timestamp::now()).await.unwrap());
+        tx.commit().await.unwrap();
+        h.wait_state("resolved").await;
+        running.stop().await;
+        let events = h.events().await;
+        assert_eq!(of_kind(&events, "note").last().unwrap()["code"], "sensor_normal");
+        let state: String = sqlx::query_scalar(
+            "SELECT state FROM remediation_pending_commands WHERE incident_id = $1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(state, "cancelled");
+        assert!(h.agent.seen().is_empty());
         h.close().await;
     }
 

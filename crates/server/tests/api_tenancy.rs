@@ -2608,6 +2608,16 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     .unwrap();
             assert_eq!(acknowledged, 0);
         }
+        ("POST", "/api/incidents/{id}/resolve") => {
+            let uri = path.replace("{id}", &b.incident.to_string());
+            assert_eq!(ctx.status(method, &uri, Some(json!({}))).await, not_found);
+            let state: String = sqlx::query_scalar("SELECT state FROM incidents WHERE id = $1")
+                .bind(b.incident)
+                .fetch_one(&ctx.pool)
+                .await
+                .unwrap();
+            assert_eq!(state, "open");
+        }
         ("POST", "/api/acknowledge-link") | ("POST", "/api/acknowledge-link/use") => {
             // A link is its person's: one of A's administrator over B's
             // incident shows nothing of it and acknowledges nothing.

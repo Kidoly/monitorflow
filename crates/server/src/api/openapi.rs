@@ -102,7 +102,7 @@ pub fn build() -> Document {
     ),
     paths(
         list_servers, server_summary, server, list_sites, list_customers, create_customer, create_site,
-        list_incidents, incident, acknowledge, list_silences, create_silence, end_silence,
+        list_incidents, incident, acknowledge, resolve_incident, list_silences, create_silence, end_silence,
         list_commands, create_command, command, list_approvals, approve, reject,
         query, query_range,
     ),
@@ -118,7 +118,7 @@ Area `servers`; any key may list servers within its reach."),
 customers own sites. A single company has one customer. Sites and customers are listed by any key within its \
 reach; creating them is in the `administration` area."),
         (name = "alerts", description = "Incidents are opened and resolved by MonitorFlow when a threshold is \
-crossed or a server stops reporting; the API reads and acknowledges them. Silences stop notifications about a \
+crossed or a server stops reporting; the API reads and acknowledges them, and resolves one by hand. Silences stop notifications about a \
 server, relay, site, customer or everything for a while. Area `alerts`."),
         (name = "updates", description = "Commands sent to a server's agent: package updates and agent \
 updates, queued, sent as soon as the agent is connected, with their output. Area `updates`."),
@@ -519,6 +519,49 @@ outside the key's areas: `api_key_scope`", body = ErrorBody),
 `not_found`", body = ErrorBody),
     ))]
 fn acknowledge() {}
+
+#[utoipa::path(post, path = "/api/v1/incidents/{id}/resolve", tag = "alerts",
+    summary = "Resolve an incident by hand",
+    description = "Resolves an open incident now, as MonitorFlow does when what it measures recovers: \
+whoever that resolution tells is told, its follow-up stops, a PSA ticket closes, and an AI remediation \
+still working on it ends as resolved. The timeline ends with a `resolved` event whose `details` are \
+`{\"reason\": \"manual\", \"by\": \"<username>\"}`.\n\n\
+If the condition still holds, MonitorFlow judges it again from the start: a threshold opens a new \
+incident once it has held for its duration again, and a server that still does not report opens a new \
+offline incident at the next check.\n\n\
+**Who**: operator or above (\"Read and change\" access) on the site of the incident, as for \
+acknowledging. **Area**: `alerts`. It is resolved as the key's maker.\n\n\
+The body is `{}`. The answer is the incident as `GET /api/v1/incidents/{id}` returns it. Audited as \
+`incident.resolve`. A second request is 409 `already_resolved`, as is one for an incident MonitorFlow \
+resolved first.",
+    params(("id" = uuid::Uuid, Path, description = "The incident")),
+    request_body(content = incidents::ResolveRequest, example = json!({})),
+    responses(
+        (status = 200, description = "The incident, resolved, and its timeline",
+            body = incidents::IncidentDetail,
+            example = json!(ex::merge(ex::incident(), json!({
+                "state": "resolved", "resolved_at": "2026-11-14T09:31:12Z", "can_acknowledge": false,
+                "reason": "Peaked at 97% used, above the critical limit of 95%",
+                "events": [
+                    {"id": 1201, "kind": "opened", "severity": "critical", "value": 0.97,
+                     "occurred_at": "2026-11-14T08:41:00Z", "recorded_at": "2026-11-14T08:41:02Z",
+                     "details": {}},
+                    {"id": 1214, "kind": "resolved", "severity": null, "value": null,
+                     "occurred_at": "2026-11-14T09:31:12Z", "recorded_at": "2026-11-14T09:31:12Z",
+                     "details": {"reason": "manual", "by": "alice"}}
+                ],
+                "notification_groups": [], "acknowledged_via": null, "follow_up": null,
+                "hides": [], "hidden": []
+            })))),
+        (status = 400, description = "A body other than `{}`: `invalid`", body = ErrorBody),
+        (status = 403, description = "The key may only read the incident's site: `forbidden`; or \
+outside the key's areas: `api_key_scope`", body = ErrorBody),
+        (status = 404, description = "No such incident, or outside the key's reach: `not_found`",
+            body = ErrorBody),
+        (status = 409, description = "The incident is resolved already: `already_resolved`",
+            body = ErrorBody),
+    ))]
+fn resolve_incident() {}
 
 #[utoipa::path(get, path = "/api/v1/silences", tag = "alerts",
     summary = "List silences",

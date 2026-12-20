@@ -26,7 +26,7 @@ use super::by_server::ByServer;
 use super::history::{Answer, Backend, History, PastKey, Points, Request};
 use super::rules::{Kind, Rule};
 use super::state::{Evaluation, SeriesState, Transition};
-use super::store::{AlertStore, IncidentStep, SeriesKey, ServerRules, Step};
+use super::store::{AlertStore, Applied, IncidentStep, SeriesKey, ServerRules, Step};
 use super::summary::{bucket_width, derive, Need, Summary};
 use crate::dependencies::Holds;
 use crate::ingest::Series;
@@ -441,35 +441,45 @@ impl Engine {
                     instance: point.instance.clone(),
                     kind: rule.kind,
                 };
-                let (evaluation, value) = if rule.kind == Kind::NoData {
-                    let tracked = self.series.entry(key.clone()).or_default();
-                    (
-                        Some(tracked.state.evaluate_silence(rule, arrived, 0.0)),
-                        Some(0.0),
-                    )
+                let (judged, at) = if rule.kind == Kind::NoData {
+                    (None, arrived)
                 } else {
                     let value = self.judged(&server, rule, &point);
                     let gates = self.gates(&server, rule, &point, max_gap);
+                    (Some((value, gates)), point.at)
+                };
+                // Twice at most: when its incident was resolved by hand,
+                // the series starts again from OK and the sample is judged
+                // again (ADR-0225).
+                for _ in 0..2 {
                     let tracked = self.series.entry(key.clone()).or_default();
-                    let evaluation = tracked
-                        .state
-                        .evaluate_gated(rule, point.at, value, gates, max_gap);
-                    (evaluation, value)
-                };
-                let Some(evaluation) = evaluation else {
-                    Counters::add(&self.out.counters.out_of_order);
-                    continue;
-                };
-                let at = if rule.kind == Kind::NoData {
-                    arrived
-                } else {
-                    point.at
-                };
-                self.record(peer, &key, rule, evaluation, at, value).await;
+                    let (evaluation, value) = match judged {
+                        None => (
+                            Some(tracked.state.evaluate_silence(rule, arrived, 0.0)),
+                            Some(0.0),
+                        ),
+                        Some((value, gates)) => (
+                            tracked
+                                .state
+                                .evaluate_gated(rule, point.at, value, gates, max_gap),
+                            value,
+                        ),
+                    };
+                    let Some(evaluation) = evaluation else {
+                        Counters::add(&self.out.counters.out_of_order);
+                        break;
+                    };
+                    if !self.record(peer, &key, rule, evaluation, at, value).await {
+                        break;
+                    }
+                }
             }
         }
     }
 
+    /// Writes what `evaluation` changed. `true` when the series' incident
+    /// was resolved meanwhile, by hand or by another instance: the series
+    /// is back to OK and nothing was written.
     async fn record(
         &mut self,
         peer: &str,
@@ -478,14 +488,14 @@ impl Engine {
         evaluation: Evaluation,
         at: i64,
         value: Option<f64>,
-    ) {
+    ) -> bool {
         let Some(tracked) = self.series.get_mut(key) else {
-            return;
+            return false;
         };
         // A sample that could not be judged writes nothing but a timer
         // change.
         if value.is_none() && !evaluation.timers_changed {
-            return;
+            return false;
         }
         let change = Change {
             peer,
@@ -495,7 +505,7 @@ impl Engine {
             timers_changed: evaluation.timers_changed,
             reason: None,
         };
-        self.out.write(key, tracked, Some(rule), change).await;
+        self.out.write(key, tracked, Some(rule), change).await
     }
 
     /// Records `point` in its feed, when a rule reads it. Nothing is kept
@@ -818,6 +828,8 @@ impl Engine {
                 {
                     continue;
                 }
+                // An incident resolved by hand leaves the series OK, judged
+                // again at the next sweep.
                 self.record(&peer, &key, rule, evaluation, now, Some(silence))
                     .await;
             }
@@ -1036,14 +1048,16 @@ struct Output {
 impl Output {
     /// Brings the database in line with `tracked`. A failure is logged and
     /// left in memory: an incident that could not be opened or resolved is
-    /// tried again at the next sample.
+    /// tried again at the next sample. `true` when the open incident was
+    /// resolved meanwhile (ADR-0225): `tracked` starts again from OK, with
+    /// nothing written or told.
     async fn write(
         &self,
         key: &SeriesKey,
         tracked: &mut Tracked,
         rule: Option<&Rule>,
         change: Change<'_>,
-    ) {
+    ) -> bool {
         let mut event = change.transition;
         let held = || {
             self.holds
@@ -1082,11 +1096,16 @@ impl Output {
                 state: save_state.then_some(&tracked.state),
             };
             match self.store.apply(&step).await {
-                Ok(opened) => match incident {
+                Ok(Applied::Written(opened)) => match incident {
                     IncidentStep::Open { .. } => tracked.incident = opened,
                     IncidentStep::Resolve { .. } => tracked.incident = None,
                     _ => {}
                 },
+                Ok(Applied::Gone) => {
+                    tracing::info!(agent_id = change.peer, metric = %key.metric, instance = %key.instance, "incident resolved meanwhile; judging the series again");
+                    *tracked = Tracked::default();
+                    return true;
+                }
                 Err(error) => {
                     Counters::add(&self.counters.db_errors);
                     tracing::warn!(agent_id = change.peer, metric = %key.metric, instance = %key.instance, %error, "could not record the alert state; will retry");
@@ -1107,6 +1126,7 @@ impl Output {
                 }),
             });
         }
+        false
     }
 }
 

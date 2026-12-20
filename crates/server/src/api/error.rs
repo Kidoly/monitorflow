@@ -23,6 +23,9 @@ pub enum ApiError {
     /// The request conflicts with existing data; the message says how.
     #[error("{0}")]
     Conflict(String),
+    /// The incident is resolved already (ADR-0225).
+    #[error("This incident is already resolved.")]
+    AlreadyResolved,
     /// A one-time link that was used, replaced or expired; the message
     /// says how to get a new one.
     #[error("{0}")]
@@ -96,7 +99,7 @@ impl ApiError {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::BadRequest | Self::Invalid(_) => StatusCode::BAD_REQUEST,
-            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::Conflict(_) | Self::AlreadyResolved => StatusCode::CONFLICT,
             Self::Gone(_) => StatusCode::GONE,
             Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::Unauthorized | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
@@ -121,6 +124,7 @@ impl ApiError {
             Self::BadRequest => "invalid_request",
             Self::Invalid(_) => "invalid",
             Self::Conflict(_) => "conflict",
+            Self::AlreadyResolved => "already_resolved",
             Self::Gone(_) => "gone",
             Self::TooManyRequests(_) => "rate_limited",
             Self::Unauthorized => "unauthenticated",
@@ -143,11 +147,12 @@ impl ApiError {
 }
 
 /// Every code [`ApiError::code`] can give, for the OpenAPI document.
-pub const CODES: [&str; 33] = [
+pub const CODES: [&str; 34] = [
     "invalid_request",
     "invalid",
     "not_found",
     "conflict",
+    "already_resolved",
     "gone",
     "unauthenticated",
     "invalid_credentials",
@@ -244,6 +249,7 @@ mod tests {
             ApiError::BadRequest,
             ApiError::Invalid(String::new()),
             ApiError::Conflict(String::new()),
+            ApiError::AlreadyResolved,
             ApiError::Gone(String::new()),
             ApiError::TooManyRequests(String::new()),
             ApiError::Unauthorized,

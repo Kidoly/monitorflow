@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use monitorflow_common::proto::v1::{Sample, SampleBatch};
 use monitorflow_common::time::Timestamp;
+use monitorflow_server::alerting::store::resolve_by_hand;
 use monitorflow_server::alerting::{
     AlertStore, Alerts, EngineSettings, Notification, Notifier, Severity, Transition,
 };
@@ -182,6 +183,49 @@ db_tests! {
         // An old sample is counted, not evaluated.
         feed(&alerts, "web-01", t0, &[("/", 10, 0.99)]).await;
         assert_eq!(alerts.stats().out_of_order, 1);
+    }
+
+    #[sqlx::test]
+    async fn an_incident_resolved_by_hand_opens_again_after_the_duration(pool: PgPool) {
+        // ADR-0225: the engine notices at the next sample and judges the
+        // series again from OK; the resolved incident is never touched.
+        let paris = site(&pool, "paris").await;
+        server(&pool, "web-01", paris).await;
+        let (alerts, recorder) = engine(&pool).await;
+        let t0 = base();
+        feed(&alerts, "web-01", t0, &[("/", 0, 0.9), ("/", 300, 0.9)]).await;
+        let first = incidents(&pool).await[0].id;
+        let by_hand = |id| {
+            let pool = pool.clone();
+            async move {
+                let mut tx = pool.begin().await.unwrap();
+                let resolved = resolve_by_hand(&mut tx, id, "alice", Timestamp::now()).await.unwrap();
+                tx.commit().await.unwrap();
+                resolved
+            }
+        };
+        assert!(by_hand(first).await);
+        assert!(!by_hand(first).await, "only once");
+        assert_eq!(alert_states(&pool).await, 0);
+        // Still past the limit: a new incident once it held for 5 minutes
+        // again, counted from the first sample after.
+        feed(&alerts, "web-01", t0, &[("/", 360, 0.97), ("/", 600, 0.9)]).await;
+        assert_eq!(incidents(&pool).await.len(), 1);
+        assert_eq!(alert_states(&pool).await, 1, "pending since 360 s");
+        feed(&alerts, "web-01", t0, &[("/", 660, 0.9)]).await;
+        let all = incidents(&pool).await;
+        assert_eq!(all.len(), 2);
+        assert_eq!(events(&pool, first).await, [event("opened", Some("warning")), event("resolved", None)]);
+        assert_eq!((all[1].state.as_str(), all[1].severity.as_str()), ("open", "warning"));
+        assert_eq!(events(&pool, all[1].id).await, [event("opened", Some("warning"))]);
+        // Resolved by hand, then the value recovers: one resolution only.
+        assert!(by_hand(all[1].id).await);
+        feed(&alerts, "web-01", t0, &[("/", 720, 0.5), ("/", 780, 0.5)]).await;
+        assert_eq!(events(&pool, all[1].id).await, [event("opened", Some("warning")), event("resolved", None)]);
+        assert_eq!((incidents(&pool).await.len(), alert_states(&pool).await), (2, 0));
+        let opened = recorder.0.lock().unwrap().iter().filter(|(_, t)| matches!(t, Transition::Opened(_))).count();
+        assert_eq!(opened, 2);
+        assert_eq!(alerts.stats().db_errors, 0);
     }
 
     #[sqlx::test]
