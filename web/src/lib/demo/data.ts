@@ -132,7 +132,12 @@ export const INCIDENTS: IncidentDetail[] = INCIDENT_SPECS.map((spec, i) => {
     can_acknowledge: open && !spec.ack,
     reason: spec.reason,
     events,
-    notification_groups: [{ id: demoId(11, i + 1), incidents: 1, created_at: ago(spec.openedMinutes - 1) }],
+    // db-02 and files-01 went out in one notification; the others alone.
+    notification_groups: [
+      i < 2
+        ? { id: demoId(11, 100), incidents: 2, created_at: ago(INCIDENT_SPECS[1]!.openedMinutes - 1) }
+        : { id: demoId(11, i + 1), incidents: 1, created_at: ago(spec.openedMinutes - 1) },
+    ],
     acknowledged_via: spec.ack ? "page" : null,
     follow_up:
       open && spec.severity === "critical"
