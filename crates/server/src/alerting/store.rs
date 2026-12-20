@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use std::collections::BTreeMap;
 
+use super::offline::OFFLINE_METRIC;
 use super::rules::{resolve, Condition, Kind, Row, Rule, Rules};
 use super::state::{SeriesState, Transition};
 use super::summary::{needs, Need};
@@ -39,6 +40,26 @@ impl SeriesKey {
             instance: instance.into(),
             kind: Kind::Value,
         }
+    }
+
+    /// The series an incident row is about: `None` for an offline
+    /// incident (ADR-0072), which no threshold judges, a relay's included,
+    /// and for a kind this version cannot read.
+    pub fn of_incident(
+        server_id: Option<Uuid>,
+        metric: &str,
+        instance: &str,
+        kind: &str,
+    ) -> Option<Self> {
+        if metric == OFFLINE_METRIC {
+            return None;
+        }
+        Some(Self {
+            server_id: server_id?,
+            metric: metric.to_owned(),
+            instance: instance.to_owned(),
+            kind: kind.parse().ok()?,
+        })
     }
 }
 
@@ -230,6 +251,40 @@ impl RuleLine {
     }
 }
 
+/// The threshold rows of servers, one line per row and one without a row
+/// for a server that has none; the caller adds which servers.
+const RULE_LINES: &str = "SELECT s.id, si.threshold_revision + s.threshold_revision
+                          + si.sensor_revision + s.sensor_revision AS revision,
+                    si.name AS site, t.server_id IS NOT NULL AS server_row, t.metric, t.instance, t.comparison,
+                    t.warning, t.critical, t.duration_s, t.hysteresis, t.enabled, t.kind,
+                    t.function, t.window_s, t.offset_s, t.target, t.conditions
+             FROM servers s
+             JOIN sites si ON si.id = s.site_id
+             LEFT JOIN thresholds t ON t.site_id = s.site_id OR t.server_id = s.id";
+
+/// The lines of one server read with [`RULE_LINES`], resolved.
+struct Resolved {
+    server_id: Uuid,
+    revision: i64,
+    site: String,
+    rules: Rules,
+}
+
+impl Resolved {
+    /// `None` without a line: no such server, or a removed one.
+    fn of(lines: Vec<RuleLine>) -> Option<Self> {
+        let first = lines.first()?;
+        let (server_id, revision, site) = (first.id, first.revision, first.site.clone());
+        let rows = lines.into_iter().filter_map(RuleLine::row).collect();
+        Some(Self {
+            server_id,
+            revision,
+            site,
+            rules: resolve(rows),
+        })
+    }
+}
+
 fn time(ms: i64) -> Timestamp {
     Timestamp::from_millisecond(ms).unwrap_or_default()
 }
@@ -286,25 +341,22 @@ impl AlertStore {
     /// the checks are read after it, so a change in between is newer than
     /// the revision and only causes one more reload.
     pub async fn load_rules(&self, peer_id: &str) -> Result<Option<ServerRules>, sqlx::Error> {
-        let lines: Vec<RuleLine> = sqlx::query_as(
-            "SELECT s.id, si.threshold_revision + s.threshold_revision
-                          + si.sensor_revision + s.sensor_revision AS revision,
-                    si.name AS site, t.server_id IS NOT NULL AS server_row, t.metric, t.instance, t.comparison,
-                    t.warning, t.critical, t.duration_s, t.hysteresis, t.enabled, t.kind,
-                    t.function, t.window_s, t.offset_s, t.target, t.conditions
-             FROM servers s
-             JOIN sites si ON si.id = s.site_id
-             LEFT JOIN thresholds t ON t.site_id = s.site_id OR t.server_id = s.id
-             WHERE s.peer_id = $1 AND s.revoked_at IS NULL",
-        )
+        // SQL-safe: interpolates only the constant RULE_LINES.
+        let lines: Vec<RuleLine> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{RULE_LINES} WHERE s.peer_id = $1 AND s.revoked_at IS NULL"
+        )))
         .bind(peer_id)
         .fetch_all(&self.pool)
         .await?;
-        let Some(first) = lines.first() else {
+        let Some(Resolved {
+            server_id,
+            revision,
+            site,
+            rules,
+        }) = Resolved::of(lines)
+        else {
             return Ok(None);
         };
-        let (server_id, revision, site) = (first.id, first.revision, first.site.clone());
-        let rows = lines.into_iter().filter_map(RuleLine::row).collect();
         let mut sensors = SensorConfigStore::new(self.pool.clone())
             .load(peer_id)
             .await?
@@ -322,7 +374,6 @@ impl AlertStore {
             name,
             ..Spec::new("probe", non_negative(interval))
         }));
-        let rules = resolve(rows);
         Ok(Some(ServerRules {
             server_id,
             peer: peer_id.to_owned(),
@@ -331,6 +382,27 @@ impl AlertStore {
             needs: needs(&rules),
             rules,
             intervals: CheckIntervals::new(&sensors),
+        }))
+    }
+
+    /// The rule the engine judges the series `key` with now (ADR-0226):
+    /// the thresholds of its server read and resolved as
+    /// [`Self::load_rules`] does, then [`Rules::lookup_kind`], as the
+    /// engine evaluates a sample and keeps an open incident. `None` when no
+    /// rule applies any more (its row removed or muted) or the server is
+    /// removed. The engine reloads a change within its poll interval.
+    pub async fn rule_in_force(&self, key: &SeriesKey) -> Result<Option<Rule>, sqlx::Error> {
+        // SQL-safe: interpolates only the constant RULE_LINES.
+        let lines: Vec<RuleLine> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{RULE_LINES} WHERE s.id = $1 AND s.revoked_at IS NULL"
+        )))
+        .bind(key.server_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(Resolved::of(lines).and_then(|r| {
+            r.rules
+                .lookup_kind(&key.metric, &key.instance, key.kind)
+                .cloned()
         }))
     }
 
@@ -674,6 +746,33 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn incidents_name_their_series_unless_offline() {
+        let server = Uuid::from_u128(1);
+        let disk = "monitorflow_disk_used_ratio";
+        assert_eq!(
+            SeriesKey::of_incident(Some(server), disk, "/var", "forecast"),
+            Some(SeriesKey {
+                kind: Kind::Forecast,
+                ..SeriesKey::value(server, disk, "/var")
+            })
+        );
+        assert_eq!(
+            SeriesKey::of_incident(Some(server), OFFLINE_METRIC, "", "value"),
+            None
+        );
+        // A relay's offline incident has no server.
+        assert_eq!(
+            SeriesKey::of_incident(None, OFFLINE_METRIC, "", "value"),
+            None
+        );
+        assert_eq!(SeriesKey::of_incident(None, disk, "/", "value"), None);
+        assert_eq!(
+            SeriesKey::of_incident(Some(server), disk, "/", "median"),
+            None
+        );
+    }
 
     #[test]
     fn times_round_trip() {

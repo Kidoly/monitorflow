@@ -466,11 +466,21 @@ fn list_incidents() {}
     description = "One incident with its timeline (`events`, in order), the notifications that sent it \
 together with others, where it was acknowledged, and its follow-up: who is told next if nobody \
 acknowledges it.\n\n\
+**Rules**: `threshold` is the rule as it was when the incident opened, kept for history. \
+`threshold_now`, in the same shape, is the rule the engine judges the series with now: an open incident \
+escalates, calms down and resolves by it, and `reason` names its limits. They differ when someone changed \
+the threshold after the incident opened. `threshold_now` is `null` when no rule judges the series any \
+more (its threshold removed or muted) and for an `offline` incident.\n\n\
 **Who**: any role on the site of its server or relay. **Area**: `alerts`.",
     params(("id" = uuid::Uuid, Path, description = "The incident")),
     responses(
         (status = 200, description = "The incident and its timeline", body = incidents::IncidentDetail,
             example = json!(ex::merge(ex::incident(), json!({
+                "threshold_now": {
+                    "metric": "monitorflow_disk_used_ratio", "instance": null, "comparison": ">",
+                    "warning": 0.8, "critical": 0.9, "duration_s": 300, "hysteresis": 0.02
+                },
+                "reason": "97% used is above the critical limit of 90%",
                 "events": [
                     {"id": 1201, "kind": "opened", "severity": "warning", "value": 0.88,
                      "occurred_at": "2026-11-14T08:41:00Z", "recorded_at": "2026-11-14T08:41:02Z",

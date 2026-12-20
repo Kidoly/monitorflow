@@ -16502,7 +16502,7 @@
           "alerts"
         ],
         "summary": "Get an incident",
-        "description": "One incident with its timeline (`events`, in order), the notifications that sent it together with others, where it was acknowledged, and its follow-up: who is told next if nobody acknowledges it.\n\n**Who**: any role on the site of its server or relay. **Area**: `alerts`.",
+        "description": "One incident with its timeline (`events`, in order), the notifications that sent it together with others, where it was acknowledged, and its follow-up: who is told next if nobody acknowledges it.\n\n**Rules**: `threshold` is the rule as it was when the incident opened, kept for history. `threshold_now`, in the same shape, is the rule the engine judges the series with now: an open incident escalates, calms down and resolves by it, and `reason` names its limits. They differ when someone changed the threshold after the incident opened. `threshold_now` is `null` when no rule judges the series any more (its threshold removed or muted) and for an `offline` incident.\n\n**Who**: any role on the site of its server or relay. **Area**: `alerts`.",
         "operationId": "incident",
         "parameters": [
           {
@@ -16596,6 +16596,7 @@
                   ],
                   "opened_at": "2026-11-14T08:41:00Z",
                   "peak_value": 0.97,
+                  "reason": "97% used is above the critical limit of 90%",
                   "relay_id": null,
                   "resolved_at": null,
                   "server_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
@@ -16613,6 +16614,15 @@
                     "instance": null,
                     "metric": "monitorflow_disk_used_ratio",
                     "warning": 0.85
+                  },
+                  "threshold_now": {
+                    "comparison": ">",
+                    "critical": 0.9,
+                    "duration_s": 300,
+                    "hysteresis": 0.02,
+                    "instance": null,
+                    "metric": "monitorflow_disk_used_ratio",
+                    "warning": 0.8
                   }
                 }
               }
@@ -69235,6 +69245,9 @@
                   "$ref": "#/components/schemas/GroupView"
                 },
                 "description": "Oldest first."
+              },
+              "threshold_now": {
+                "description": "The rule the engine judges this incident's series with now, in the\nshape of `threshold` (ADR-0226): the server's own rule, else its\nsite's, else the built-in default, one for the exact instance\nwinning over one for every instance. It differs from `threshold`\nwhen the rule changed since the incident opened; an open incident\nstays open or resolves by this one. `null` when no rule judges the\nseries any more (its row removed or muted, the server removed) and\nfor an offline incident."
               }
             }
           }
@@ -69378,7 +69391,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "Why it opened, in one sentence: \"9% available is below the\nwarning limit of 12%\"; for a resolved incident, its peak."
+            "description": "Why it opened, in one sentence: \"9% available is below the\nwarning limit of 12%\"; for a resolved incident, its peak. In\n`GET /api/incidents/{id}`, an open incident's limit is that of\n`threshold_now` (ADR-0226)."
           },
           "relay_id": {
             "type": [
@@ -69432,7 +69445,7 @@
             "description": "`open` or `resolved`."
           },
           "threshold": {
-            "description": "The threshold as it was when the incident opened: `{\"metric\",\n\"instance\", \"comparison\", \"warning\", \"critical\", \"duration_s\",\n\"hysteresis\"}`, or `{\"metric\": \"offline\", \"after_s\"}`."
+            "description": "The threshold as it was when the incident opened: `{\"metric\",\n\"instance\", \"comparison\", \"warning\", \"critical\", \"duration_s\",\n\"hysteresis\"}`, or `{\"metric\": \"offline\", \"after_s\"}`. Kept for\nhistory: the engine judges an open incident with the rule in force,\n`threshold_now` of `GET /api/incidents/{id}` (ADR-0226)."
           }
         }
       },
