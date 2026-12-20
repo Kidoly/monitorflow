@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +7,7 @@ import { setActiveLocale } from "@/i18n/locale";
 import { As, me, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 import { SERVER_ID, SITE_ID } from "@/test/incidents";
+import { pending } from "@/test/remediation";
 
 import { RemediationPanel, showsRemediation } from "./RemediationPanel";
 
@@ -154,31 +155,66 @@ describe("RemediationPanel", () => {
     expect(screen.getByText("The AI is looking into it.")).toBeInTheDocument();
   });
 
-  it("shows a command waiting for approval, and where to decide on it", () => {
-    stubFetch({});
-    const events = [
+  describe("a command waiting for approval", () => {
+    const waiting = () => [
       ev("message", { text: "Analyse Docker", username: "alice" }, today(16, 41), { actor_kind: "user", actor_id: "u1" }),
       ...ran("docker system df", "read_only", today(16, 41), { reply: "I look." }),
-      ev("ai_proposal", { diagnosis: "Unused images.", command: "monitorflow-root prune-docker", reply: "1.6 GB of images serve no container. I can remove them:" }, today(16, 42)),
+      ev("ai_proposal", { diagnosis: "Unused images.", command: "monitorflow-root prune-docker", reply: "1.6 GB of images serve no container. I can remove them:", effect: "Removes unused images; running containers are not touched." }, today(16, 42)),
       ev("classification", { tier: "high_impact" }, today(16, 42)),
     ];
-    show({ attempts: [attempt("awaiting_approval", events)] });
-    const [, person, checks, waiting] = items();
-    expect(person).toHaveTextContent("Analyse Dockeralice · 16:41");
-    expect(checks).toHaveTextContent("AI · 16:41I look.");
-    expect(waiting).toHaveTextContent("AI · 16:421.6 GB of images serve no container. I can remove them:");
-    expect(within(waiting!).getByRole("img", { name: "Waiting for approval" }).parentElement).toHaveTextContent("Remove unused Docker images");
-    expect(screen.getByRole("link", { name: "Review it" })).toHaveAttribute("href", expect.stringMatching(/^\/remediation\/approvals\/?$/));
-  });
+    const APPROVALS = "GET /api/remediation/approvals";
+    const item = pending({ id: "p1", incident_id: "r2", command: "monitorflow-root prune-docker", tier: "high_impact" });
 
-  it("lists the ways forward of a stop", () => {
-    stubFetch({});
-    show();
-    expect(within(items().at(-1)!).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "DockerAbout 2.5 GB I cannot read.",
-      "JournalA service logs an error every 10 s.",
-      "RestartThe system is waiting for one.",
-    ]);
+    it("shows the command, its tier and effect, and approves it", async () => {
+      const fetchMock = stubFetch({ [APPROVALS]: { status: 200, body: { approvals: [item] } }, "POST /api/remediation/approvals/p1/approve": { status: 200, body: { id: "p1", incident_id: "r2", state: "approved", command: item.command, edited: false } } });
+      const { onChange } = show({ attempts: [attempt("awaiting_approval", waiting())] });
+      const [, person, , card] = items();
+      expect(person).toHaveTextContent(`Analyse Dockeralice · 16:41`);
+      expect(card).toHaveTextContent("AI · 16:421.6 GB of images serve no container. I can remove them:monitorflow-root prune-dockerHigh-impactRemoves unused images; running containers are not touched.");
+      await userEvent.click(await within(card!).findByRole("button", { name: "Approve" }));
+      expect(fetchMock.mock.calls.some(([input, init]) => init?.method === "POST" && String(input) === "/api/remediation/approvals/p1/approve")).toBe(true);
+      expect(onChange).toHaveBeenCalled();
+      // The card replaces the line that pointed to the approval queue.
+      expect(screen.queryByText(/waits for an approver/)).not.toBeInTheDocument();
+    });
+
+    it("rejects it with a reason, which goes back to the AI", async () => {
+      const fetchMock = stubFetch({
+        [APPROVALS]: { status: 200, body: { approvals: [item] } },
+        "POST /api/remediation/approvals/p1/reject": { status: 200, body: { id: "p1", incident_id: "r2", state: "rejected", command: item.command, edited: false } },
+      });
+      const { onChange } = show({ attempts: [attempt("awaiting_approval", waiting())] });
+      await userEvent.click(await screen.findByRole("button", { name: "Reject" }));
+      const submit = screen.getByRole("button", { name: "Reject" });
+      expect(submit).toBeDisabled();
+      await userEvent.type(screen.getByRole("textbox", { name: "Reason" }), "A deployment needs them tonight");
+      await userEvent.click(submit);
+      const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
+      expect(String(post[0])).toBe("/api/remediation/approvals/p1/reject");
+      expect(JSON.parse(String(post[1]?.body))).toEqual({ reason: "A deployment needs them tonight" });
+      expect(onChange).toHaveBeenCalled();
+    });
+
+    it("only says it waits to someone who may not decide, or when the queue cannot be read", async () => {
+      for (const reply of [{ status: 200, body: { approvals: [{ ...item, can_approve: false, can_reject: false }] } }, { status: 403, body: { error: "forbidden" } }]) {
+        const fetchMock = stubFetch({ [APPROVALS]: reply });
+        const { unmount } = show({ attempts: [attempt("awaiting_approval", waiting())] });
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        await act(() => Promise.resolve());
+        const card = items()[3]!;
+        expect(card).toHaveTextContent("Waiting for approval");
+        expect(within(card).queryByRole("button")).not.toBeInTheDocument();
+        unmount();
+      }
+    });
+
+    it("shows a refusal of the decision", async () => {
+      stubFetch({ [APPROVALS]: { status: 200, body: { approvals: [item] } }, "POST /api/remediation/approvals/p1/approve": { status: 409, body: { error: "the deadline passed" } } });
+      const { onChange } = show({ attempts: [attempt("awaiting_approval", waiting())] });
+      await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("the deadline passed");
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 
   it("offers the box to whoever may write to the AI, while the attempt is not resolved", () => {
@@ -188,6 +224,40 @@ describe("RemediationPanel", () => {
       expect(Boolean(screen.queryByRole("textbox", { name: "Message the AI" }))).toBe(box);
       unmount();
     }
+  });
+
+  describe("the ways forward of a stop", () => {
+    const stored = ev("message", { text: "Analyse Docker", username: "alice" }, today(16, 41), { actor_kind: "user", actor_id: "u1", seq: 99 });
+
+    it("sends an option's request as the person's message, and shows it at once", async () => {
+      const fetchMock = stubFetch({ "POST /api/remediation/incidents/r2/messages": { status: 201, body: stored } });
+      const { onMessage } = show();
+      const stop = items().at(-1)!;
+      expect(within(stop).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+        "DockerAbout 2.5 GB I cannot read.Analyse",
+        "JournalA service logs an error every 10 s.Fix",
+        "RestartThe system is waiting for one.Plan",
+      ]);
+      await userEvent.click(within(stop).getByRole("button", { name: "Analyse: Docker" }));
+      const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
+      expect(JSON.parse(String(post[1]?.body))).toEqual({ text: "Analyse Docker" });
+      expect(onMessage).toHaveBeenCalled();
+      // Answered: shown like a typed message, and the options no longer take a click.
+      const person = items().find((li) => li.textContent?.startsWith("Analyse Docker"))!;
+      expect(person).toHaveTextContent("Analyse Dockeralice · 16:41");
+      expect(within(stop).queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("offers no button to someone who cannot write to the AI, nor once resolved", () => {
+      stubFetch({});
+      for (const [state, user] of [["escalated", viewer], ["resolved", approver]] as const) {
+        const { unmount } = show({ attempts: [attempt(state, cleaned())] }, user);
+        expect(within(items().at(-1)!).getByText("Docker")).toBeInTheDocument();
+        expect(within(items().at(-1)!).queryByRole("button")).not.toBeInTheDocument();
+        expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+        unmount();
+      }
+    });
   });
 
   it("says under the box what the AI changes alone on this server, as the run status says", () => {

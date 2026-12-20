@@ -128,7 +128,9 @@
 }
 
 .msg code,
-.what code {
+.effect code,
+.what code,
+.approveHead code {
   padding: 1px 6px;
   border: 1px solid var(--neutral-border);
   border-radius: 5px;
@@ -249,6 +251,64 @@ summary.line::-webkit-details-marker {
 
 .more:hover {
   color: var(--text);
+}
+
+/* A command waiting for approval: red, as it waits for a person. */
+.approve {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--bad-border);
+  border-radius: var(--radius-box);
+  background: color-mix(in srgb, var(--bad-bg) 45%, var(--surface));
+}
+
+.approveHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The command whole, as an approver must read it, wrapping in one box. */
+.approveHead code {
+  display: block;
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 5px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.effect {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.reject {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reason {
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  resize: vertical;
 }
 
 .options {
