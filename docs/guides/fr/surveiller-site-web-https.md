@@ -48,7 +48,7 @@ La liste **« Sites web »** de l’onglet **« Capteurs »** montre ensuite
 
 ## Modifier l’alerte
 
-Dans l’onglet « Capteurs », ouvrez le menu de la ligne et choisissez « Modifier ». « Alerte » choisit critique ou avertissement, « Pendant au moins » le nombre de minutes que doit durer le problème (`0` alerte dès la première mauvaise valeur), et « Appliquer à » ce serveur seul ou tous ceux du site. Les jours restants du certificat et le temps de réponse ont leurs propres règles, réglées en nombres : avertir sous 30 jours plutôt que 14, par exemple. Elles ne sont pas des lignes de la liste : ouvrez-en une depuis la page de son alerte avec « Ouvrir le capteur », puis « Modifier » ; pour un contrôle ajouté à chaque serveur d’un site, elles sont sous « Quand alerter » sur la page « Alertes et contrôles » du site.
+Dans l’onglet « Capteurs », ouvrez le menu de la ligne et choisissez « Modifier ». « Alerte » choisit critique ou avertissement, « Pendant au moins » le nombre de minutes que doit durer le problème (`0` alerte dès la première mauvaise valeur), et « Appliquer à » ce serveur seul ou tous ceux du site. Les jours restants du certificat et le temps de réponse ont leurs propres règles, réglées en nombres : avertir sous 30 jours plutôt que 14, par exemple. Elles ne sont pas des lignes de la liste : ouvrez-en une depuis la page de son alerte avec « Voir le capteur », puis « Modifier » ; pour un contrôle ajouté à chaque serveur d’un site, elles sont sous « Quand alerter » sur la page « Alertes et contrôles » du site.
 
 ## Où part l’alerte
 

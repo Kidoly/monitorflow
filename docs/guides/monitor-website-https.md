@@ -48,7 +48,7 @@ The **"Websites"** list of the **"Sensors"** tab then shows each site: whether i
 
 ## Change the alert
 
-On the **"Sensors"** tab, open the row's menu and choose **"Edit"**. **"Alert"** chooses critical or warning, **"For at least"** how many minutes the problem must last (`0` alerts on the first bad value), and **"Apply to"** this server only or every server of the site. The certificate's days left and the response time have rules of their own, edited as numbers: warn under 30 days rather than 14, for example. They are not rows of the list: open one from its alert's page with **"Open sensor"**, then **"Edit"**; for a check added to every server of a site, they are under **"When to alert"** on the site's **"Alerts and checks"** page.
+On the **"Sensors"** tab, open the row's menu and choose **"Edit"**. **"Alert"** chooses critical or warning, **"For at least"** how many minutes the problem must last (`0` alerts on the first bad value), and **"Apply to"** this server only or every server of the site. The certificate's days left and the response time have rules of their own, edited as numbers: warn under 30 days rather than 14, for example. They are not rows of the list: open one from its alert's page with **"View sensor"**, then **"Edit"**; for a check added to every server of a site, they are under **"When to alert"** on the site's **"Alerts and checks"** page.
 
 ## Where the alert goes
 

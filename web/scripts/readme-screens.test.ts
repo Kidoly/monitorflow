@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { MOVE_FRAME_MS, NAMES, ease, img2webpArgs, mergeFrames, parseArgs, path } from "./readme-screens";
+import { MOVE_FRAME_MS, NAMES, SCROLL_STEPS, ease, img2webpArgs, mergeFrames, parseArgs, path, scrollSteps } from "./readme-screens";
 
 describe("parseArgs", () => {
   it("takes the Playwright folder and the demo's address, everything by default", () => {
@@ -52,6 +52,21 @@ describe("path", () => {
 
   it("stays put when already there", () => {
     expect(path({ x: 5, y: 5 }, { x: 5, y: 5 })).toEqual([{ x: 5, y: 5 }]);
+  });
+});
+
+describe("scrollSteps", () => {
+  it("ends where it scrolls to in a few steps, slow at both ends", () => {
+    const steps = scrollSteps(100, 1100);
+    expect(steps).toHaveLength(SCROLL_STEPS);
+    expect(steps.at(-1)).toBe(1100);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(steps[0]! - 100).toBeLessThan(1000 / SCROLL_STEPS);
+  });
+
+  it("scrolls up as well, and not at all when already there", () => {
+    expect(scrollSteps(500, 0).at(-1)).toBe(0);
+    expect(scrollSteps(300, 300)).toEqual([]);
   });
 });
 

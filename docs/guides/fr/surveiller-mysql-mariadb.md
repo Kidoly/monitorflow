@@ -122,7 +122,7 @@ Ne les ajoutez à tout un site que si tous ses serveurs font tourner la base : 
 
 ## Modifier l’alerte
 
-Les alertes recommandées sont des alertes ordinaires, une par métrique. Dans l’onglet « Capteurs » du serveur, le contrôle tient sur une ligne : quand l’une de ses alertes s’ouvre, la ligne affiche cette métrique, et « Modifier » dans son menu ouvre cette alerte, comme le fait « Ouvrir le capteur » sur la page de l’alerte. « Avertissement à » et « Critique à » règlent les seuils (vides pour aucun), « Pendant au moins » le nombre de minutes que le problème doit durer (0 : tout de suite ; plus long convient à une base lente à redémarrer après les mises à jour), et « Appliquer à » ce serveur ou tous ceux du site. « Désactiver cette alerte… » arrête cette alerte seule.
+Les alertes recommandées sont des alertes ordinaires, une par métrique. Dans l’onglet « Capteurs » du serveur, le contrôle tient sur une ligne : quand l’une de ses alertes s’ouvre, la ligne affiche cette métrique, et « Modifier » dans son menu ouvre cette alerte, comme le fait « Voir le capteur » sur la page de l’alerte. « Avertissement à » et « Critique à » règlent les seuils (vides pour aucun), « Pendant au moins » le nombre de minutes que le problème doit durer (0 : tout de suite ; plus long convient à une base lente à redémarrer après les mises à jour), et « Appliquer à » ce serveur ou tous ceux du site. « Désactiver cette alerte… » arrête cette alerte seule.
 
 Un contrôle ajouté à chaque serveur d’un site liste toutes ses alertes sous « Quand alerter » sur la page « Alertes et contrôles » du site, chacune avec « Modifier ». Par l’API, `GET /api/v1/servers/{id}/thresholds` liste les alertes d’un serveur et `PUT /api/v1/thresholds/{id}` en modifie une.
 
