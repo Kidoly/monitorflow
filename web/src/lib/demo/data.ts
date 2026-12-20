@@ -75,7 +75,7 @@ const INCIDENT_SPECS: IncidentSpec[] = [
   { host: "db-02", threshold: DISK, instance: "/var/lib/postgresql", severity: "critical", openedMinutes: 3 * HOUR + 12, last: 0.96, peak: 0.96, reason: "96% used is above the critical limit of 95%" },
   { host: "files-01", threshold: SERVICE, instance: "DFSR", severity: "critical", openedMinutes: 36, last: 0, peak: 0, reason: "The DFSR service is stopped" },
   { host: "app-04", threshold: OFFLINE, instance: "", severity: "critical", openedMinutes: 42, last: 0, peak: 0, reason: "No message from the agent for 47 minutes" },
-  { host: "web-03", threshold: CPU, instance: "total", severity: "warning", openedMinutes: 58, last: 0.89, peak: 0.92, reason: "89% is above the warning limit of 85%" },
+  { host: "web-03", threshold: DISK, instance: "/", severity: "warning", openedMinutes: 2 * DAY + 5 * HOUR, last: 0.91, peak: 0.94, reason: "91% used is above the warning limit of 85%" },
   {
     host: "mail-01", threshold: MEMORY, instance: "", severity: "warning", openedMinutes: 80, last: 0.15, peak: 0.07, reason: "15% available, back above the warning limit of 10%",
     ack: { by: "sam", minutes: 25, note: "Looking into the mail queue, a large newsletter went out." },
@@ -157,7 +157,8 @@ export function incidentRow(incident: IncidentDetail): Incident {
 
 const DB02 = serverByName("db-02");
 const WEB02 = serverByName("web-02");
-const MODEL = "local-model";
+const WEB03 = serverByName("web-03");
+const MODEL = "claude/claude-opus-5-5";
 
 const PROPOSED =
   "find /var/lib/postgresql/16/main/log -name 'postgresql-*.log' -mtime +14 -delete";
@@ -221,22 +222,107 @@ function chain(incidentId: string, specs: EventSpec[]) {
   });
 }
 
+/** A read-only command the AI ran at once, `minutes` ago, with what it says to people. */
+function checked(peer: string, command: string, minutes: number, payload: Record<string, unknown>, result: Record<string, unknown> = { exit_code: 0 }): EventSpec[] {
+  return [
+    { kind: "ai_proposal", actor: "ai", actorId: MODEL, minutes, payload: { command, ...payload } },
+    { kind: "classification", actor: "system", actorId: "engine", minutes, payload: { tier: "read_only", rule: { source: "builtin", id: "read" }, reason: "Reads system state only" } },
+    { kind: "approval", actor: "system", actorId: "policy", minutes, payload: { command } },
+    { kind: "command_queued", actor: "system", actorId: "engine", minutes, payload: { command } },
+    { kind: "command_result", actor: "peer", actorId: peer, minutes, payload: { duration_ms: 240, ...result } },
+  ];
+}
+
+/** A root action that runs without a person (ADR-0181). */
+function rootAction(peer: string, command: string, minutes: number, payload: Record<string, unknown>): EventSpec[] {
+  const [proposal, , approval, queued, result] = checked(peer, command, minutes, payload);
+  const tier = { kind: "classification" as const, actor: "system" as const, actorId: "engine", minutes, payload: { tier: "low_impact", rule: { source: "builtin", id: `root.${command.split(" ")[1]}` }, reason: "AI root action" } };
+  return [proposal!, tier, approval!, queued!, result!];
+}
+
 const DB02_EVENTS = chain(demoId(9, 1), [
   { kind: "state_change", actor: "system", actorId: "engine", minutes: 48, payload: { from: null, to: "open" } },
   { kind: "context_sent", actor: "system", actorId: "engine", minutes: 48, payload: { model: MODEL, context: { redactions: { ip: 3 } } } },
-  { kind: "ai_proposal", actor: "ai", actorId: MODEL, minutes: 47, payload: { command: "df -h /var/lib/postgresql && du -sh /var/lib/postgresql/16/main/*", diagnosis: "Find what fills the volume." } },
-  { kind: "classification", actor: "system", actorId: "engine", minutes: 47, payload: { tier: "read_only", rule: { source: "builtin", id: "df-du" }, reason: "Reads disk usage only" } },
-  { kind: "approval", actor: "system", actorId: "policy", minutes: 47, payload: { command: "df -h /var/lib/postgresql && du -sh /var/lib/postgresql/16/main/*" } },
-  { kind: "command_queued", actor: "system", actorId: "engine", minutes: 47, payload: { command: "df -h /var/lib/postgresql && du -sh /var/lib/postgresql/16/main/*" } },
-  { kind: "command_result", actor: "peer", actorId: DB02.peer_id, minutes: 46, payload: { exit_code: 0, duration_ms: 1840 } },
-  { kind: "ai_proposal", actor: "ai", actorId: MODEL, minutes: 45, payload: { command: "ls -lh --sort=size /var/lib/postgresql/16/main/log | head -20", diagnosis: "The log directory takes 21 GB." } },
-  { kind: "classification", actor: "system", actorId: "engine", minutes: 45, payload: { tier: "read_only", rule: { source: "builtin", id: "ls" }, reason: "Lists files only" } },
-  { kind: "approval", actor: "system", actorId: "policy", minutes: 45, payload: { command: "ls -lh --sort=size /var/lib/postgresql/16/main/log | head -20" } },
-  { kind: "command_queued", actor: "system", actorId: "engine", minutes: 45, payload: { command: "ls -lh --sort=size /var/lib/postgresql/16/main/log | head -20" } },
-  { kind: "command_result", actor: "peer", actorId: DB02.peer_id, minutes: 44, payload: { exit_code: 0, duration_ms: 95 } },
-  { kind: "ai_proposal", actor: "ai", actorId: MODEL, minutes: 6, payload: { command: PROPOSED, diagnosis: "Old PostgreSQL log files fill the volume." } },
+  ...checked(DB02.peer_id, "df -h /var/lib/postgresql", 47, { diagnosis: "Find what fills the volume.", reply: "I look at what fills the volume, without changing anything." }),
+  ...checked(DB02.peer_id, "du -sh /var/lib/postgresql/16/main/*", 46, { diagnosis: "The volume is 96% full.", previous_result: "96% of 500 GB" }),
+  {
+    kind: "ai_proposal", actor: "ai", actorId: MODEL, minutes: 45,
+    payload: {
+      command: null, stop: "escalate", previous_result: "log/ takes 21 GB",
+      diagnosis: "PostgreSQL's own log files take 21 GB: logging_collector writes one file a day, and nothing removes the old ones.",
+      reason: "Deleting old logs needs a person's choice.",
+      reply: "PostgreSQL's own logs take 21 GB, and nothing removes the old ones. Two ways forward; I stop here until you choose:",
+      options: [
+        { title: "Old logs", detail: "Those older than two weeks take about 18 GB.", action: "Clean up", request: "Delete the PostgreSQL logs older than two weeks" },
+        { title: "Rotation", detail: "Nothing limits how many log files PostgreSQL keeps.", action: "Fix", request: "Make PostgreSQL rotate its logs and keep two weeks" },
+      ],
+    },
+  },
+  { kind: "escalation", actor: "system", actorId: "engine", minutes: 45, payload: { code: "ai_escalated", reason: "Deleting old logs needs a person's choice." } },
+  { kind: "state_change", actor: "system", actorId: "engine", minutes: 45, payload: { from: "running", to: "escalated" } },
+  { kind: "message", actor: "user", actorId: user("robin").id, minutes: 7, payload: { text: "Delete the PostgreSQL logs older than two weeks", username: "robin" } },
+  { kind: "state_change", actor: "user", actorId: user("robin").id, minutes: 7, payload: { from: "escalated", to: "running" } },
+  ...checked(DB02.peer_id, "ls -lh --sort=size /var/lib/postgresql/16/main/log | head -20", 7, { diagnosis: "See which files are old.", reply: "I check which files that is, without changing anything." }),
+  ...checked(DB02.peer_id, "find /var/lib/postgresql/16/main/log -name 'postgresql-*.log' -mtime +14 | wc -l", 6, { diagnosis: "Count the old files.", previous_result: "412 files, 21 GB" }),
+  {
+    kind: "ai_proposal", actor: "ai", actorId: MODEL, minutes: 6,
+    payload: {
+      command: PROPOSED, previous_result: "380 older than two weeks",
+      diagnosis: "Old PostgreSQL log files fill the volume.",
+      reasoning: "Deleting log files older than two weeks frees about 18 GB and leaves recent logs.",
+      reply: "380 log files are older than two weeks, about 18 GB. I can delete them:",
+      effect: "Deletes PostgreSQL's log files older than 14 days. The database files are not touched. About -18 GB.",
+    },
+  },
   { kind: "classification", actor: "system", actorId: "engine", minutes: 6, payload: { tier: "low_impact", rule: { source: "builtin", id: "find-delete-logs" }, reason: "Deletes files under a log directory only" } },
   { kind: "state_change", actor: "system", actorId: "engine", minutes: 6, payload: { from: "running", to: "awaiting_approval" } },
+]);
+
+const WEB03_INCIDENT = INCIDENTS.find((i) => i.hostname === "web-03")!;
+/** When the AI first looked, while AI commands were off on web-03, and when alex ran it again. */
+const WEB03_FIRST = 2 * DAY + 5 * HOUR - 1;
+const WEB03_AGAIN = 20 * HOUR + 22;
+const WEB03_FIRST_EVENTS = chain(demoId(9, 4), [
+  { kind: "state_change", actor: "system", actorId: "engine", minutes: WEB03_FIRST, payload: { from: null, to: "open" } },
+  { kind: "context_sent", actor: "system", actorId: "engine", minutes: WEB03_FIRST, payload: { model: MODEL, diagnosis_only: { code: "commands_off" } } },
+  { kind: "ai_proposal", actor: "ai", actorId: MODEL, minutes: WEB03_FIRST, payload: { command: null, stop: "escalate", diagnosis: "/ fills up slowly; the package cache and the journal are the usual causes.", reason: "Check /var/cache and /var/log/journal." } },
+  { kind: "escalation", actor: "system", actorId: "engine", minutes: WEB03_FIRST, payload: { code: "commands_off", diagnosis_only: true, reason: "AI commands are off on this server" } },
+  { kind: "state_change", actor: "system", actorId: "engine", minutes: WEB03_FIRST, payload: { from: "running", to: "escalated" } },
+]);
+const WEB03_EVENTS = chain(demoId(9, 3), [
+  {
+    kind: "note", actor: "user", actorId: user("alex").id, minutes: WEB03_AGAIN,
+    payload: { code: "attempt", trigger: "person", attempt: 2, text: "attempt 2, started by a person", previous: { id: demoId(9, 4), state: "escalated", code: "commands_off" } },
+  },
+  { kind: "state_change", actor: "system", actorId: "engine", minutes: WEB03_AGAIN, payload: { from: null, to: "open" } },
+  { kind: "context_sent", actor: "system", actorId: "engine", minutes: WEB03_AGAIN, payload: { model: MODEL } },
+  ...checked(WEB03.peer_id, "df -h /", WEB03_AGAIN - 1, { diagnosis: "See how full / is.", reply: "I look at what fills /, without changing anything." }),
+  ...checked(WEB03.peer_id, "du -xsh /var/* | sort -h | tail -5", WEB03_AGAIN - 1, { diagnosis: "Find the largest directories.", previous_result: "/ at 94%" }),
+  ...checked(WEB03.peer_id, "du -sh /var/cache/apt/archives", WEB03_AGAIN - 1, { diagnosis: "The package cache.", previous_result: "/var takes 31 GB" }),
+  ...checked(WEB03.peer_id, "journalctl --disk-usage", WEB03_AGAIN - 1, { diagnosis: "The journal.", previous_result: "800 MB of packages" }),
+  ...rootAction(WEB03.peer_id, "monitorflow-root clean-package-cache", WEB03_AGAIN - 1, { diagnosis: "Clear the package cache.", reply: "I clear what can go without a person.", previous_result: "journal takes 1 GB" }),
+  ...rootAction(WEB03.peer_id, "monitorflow-root vacuum-journal 500M", WEB03_AGAIN - 1, { diagnosis: "Shrink the journal.", previous_result: "-800 MB" }),
+  ...checked(
+    WEB03.peer_id, "docker system df", WEB03_AGAIN - 1,
+    { diagnosis: "/var/lib/docker takes 2.5 GB.", reply: "I freed 1.3 GB: / went from 94% to 91%.", previous_result: "-506 MB" },
+    { exit_code: 1, stderr: "permission denied while trying to connect to the Docker daemon socket" },
+  ),
+  {
+    kind: "ai_proposal", actor: "ai", actorId: MODEL, minutes: WEB03_AGAIN - 6,
+    payload: {
+      command: null, stop: "escalate", previous_result: "not allowed",
+      diagnosis: "/ grows by about 1 GB a week: Docker images, a noisy service and a pending restart.",
+      reason: "The rest needs a person's choice.",
+      reply: "It will fill again unless the cause is treated. Three ways forward; I stop here until you choose:",
+      options: [
+        { title: "Docker", detail: "About 2.5 GB I cannot read.", action: "Analyse", request: "Analyse Docker" },
+        { title: "Journal", detail: "php8.2-fpm logs an error every 10 s.", action: "Fix", request: "Find why php8.2-fpm logs an error every 10 seconds, and fix it" },
+        { title: "Restart", detail: "The system is waiting for one.", action: "Plan", request: "Plan a restart of web-03 tonight" },
+      ],
+    },
+  },
+  { kind: "escalation", actor: "system", actorId: "engine", minutes: WEB03_AGAIN - 6, payload: { code: "ai_escalated", reason: "The rest needs a person's choice." } },
+  { kind: "state_change", actor: "system", actorId: "engine", minutes: WEB03_AGAIN - 6, payload: { from: "running", to: "escalated" } },
 ]);
 
 const WEB02_INCIDENT = INCIDENTS.find((i) => i.hostname === "web-02")!;
@@ -268,6 +354,21 @@ export const REMEDIATIONS: RemediationIncidentDetail[] = [
     max_commands: 5, max_duration_s: 3600, event_count: WEB02_EVENTS.length,
     site_name: WEB02.site_name, customer_name: CUSTOMER.name, events: WEB02_EVENTS,
     chain: { valid: true, events: WEB02_EVENTS.length, broken_at: null, reason: null, head_hash: WEB02_EVENTS.at(-1)!.hash },
+  },
+  // web-03's attempts, newest first: the AI fixed what it could, then waits for a choice.
+  {
+    id: demoId(9, 3), server_id: WEB03.id, hostname: WEB03.hostname, alert_incident_id: WEB03_INCIDENT.id,
+    metric: WEB03_INCIDENT.metric, instance: WEB03_INCIDENT.instance, state: "escalated", opened_at: ago(WEB03_AGAIN), closed_at: ago(WEB03_AGAIN - 6),
+    max_commands: 10, max_duration_s: 3600, event_count: WEB03_EVENTS.length, close_code: "ai_escalated",
+    site_name: WEB03.site_name, customer_name: CUSTOMER.name, events: WEB03_EVENTS,
+    chain: { valid: true, events: WEB03_EVENTS.length, broken_at: null, reason: null, head_hash: WEB03_EVENTS.at(-1)!.hash },
+  },
+  {
+    id: demoId(9, 4), server_id: WEB03.id, hostname: WEB03.hostname, alert_incident_id: WEB03_INCIDENT.id,
+    metric: WEB03_INCIDENT.metric, instance: WEB03_INCIDENT.instance, state: "escalated", opened_at: ago(WEB03_FIRST), closed_at: ago(WEB03_FIRST),
+    max_commands: 10, max_duration_s: 3600, event_count: WEB03_FIRST_EVENTS.length, diagnosis_only: "commands_off", close_code: "commands_off",
+    site_name: WEB03.site_name, customer_name: CUSTOMER.name, events: WEB03_FIRST_EVENTS,
+    chain: { valid: true, events: WEB03_FIRST_EVENTS.length, broken_at: null, reason: null, head_hash: WEB03_FIRST_EVENTS.at(-1)!.hash },
   },
 ];
 
