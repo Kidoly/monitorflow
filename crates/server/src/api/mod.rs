@@ -178,7 +178,7 @@
 //! | POST | `/api/sites/{id}/sources/use-mirror` | administrator of the customer | [`package_sources::SiteChange`]: the servers sent the change, those skipped and why |
 //! | DELETE | `/api/sites/{id}/sources` | administrator of the customer | [`package_sources::SiteChange`], for `revert_sources` on the servers using a mirror |
 //! | GET | `/api/incidents` | any role | [`incidents::IncidentList`], see below |
-//! | GET | `/api/incidents/{id}` | read | [`incidents::IncidentDetail`]: the incident and its `events` |
+//! | GET | `/api/incidents/{id}` | read | [`incidents::IncidentDetail`]: the incident, its `events` and `threshold_now` |
 //! | POST | `/api/incidents/acknowledge` | modify each incident's site | body [`incidents::AcknowledgeRequest`] `{"incident_ids"}`; 200 [`incidents::Acknowledged`]: those this request acknowledged; 404 when one is not readable, 403 when one is read-only; audited (ADR-0082) |
 //! | POST | `/api/incidents/{id}/resolve` | modify the incident's site | body `{}`; 200 [`incidents::IncidentDetail`] as `GET` answers it, resolved by hand with a `resolved` event `{"reason": "manual", "by"}`; 409 `already_resolved`; audited as `incident.resolve` (ADR-0225) |
 //! | GET | `/api/follow-up/policies` | any administrator | [`follow_up::PolicyList`]: the follow-ups of what the user administers, the default, and the schedules and channels a step may name |
@@ -537,7 +537,10 @@
 //! the range), `group` (the incidents one notification told together, from
 //! its link; ADR-0080), `limit` (1 to 500, default 100) and `cursor`. The
 //! detail adds `notification_groups`, `{"id", "incidents", "created_at"}`
-//! of each such notification that told this one. Open incidents
+//! of each such notification that told this one, and `threshold_now`: the
+//! rule the engine judges the series with now, in the shape of `threshold`
+//! (the copy taken when it opened), `null` when none does (ADR-0226). An
+//! open incident's `reason` there names its limits. Open incidents
 //! come first, then newest `opened_at` first; `next_cursor` works as for
 //! servers. Unknown parameters and bad values are 400. A server or site
 //! outside the user's scope gives an empty list, an incident outside it 404.

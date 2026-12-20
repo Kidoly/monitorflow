@@ -28,6 +28,7 @@ use super::{ApiError, ApiState};
 use crate::alerting::reason;
 use crate::alerting::rules::FOREVER_S;
 use crate::alerting::store::resolve_by_hand;
+use crate::alerting::{AlertStore, SeriesKey};
 use crate::notify::follow_up;
 
 /// Page size without `limit`.
@@ -108,7 +109,9 @@ pub struct IncidentView {
     pub peak_value: f64,
     /// The threshold as it was when the incident opened: `{"metric",
     /// "instance", "comparison", "warning", "critical", "duration_s",
-    /// "hysteresis"}`, or `{"metric": "offline", "after_s"}`.
+    /// "hysteresis"}`, or `{"metric": "offline", "after_s"}`. Kept for
+    /// history: the engine judges an open incident with the rule in force,
+    /// `threshold_now` of `GET /api/incidents/{id}` (ADR-0226).
     pub threshold: Value,
     /// While open and covered by a silence, when the last one ends
     /// (ADR-0079): one of its server, relay, site or customer, of
@@ -143,7 +146,9 @@ pub struct IncidentView {
     #[sqlx(skip)]
     pub can_acknowledge: bool,
     /// Why it opened, in one sentence: "9% available is below the
-    /// warning limit of 12%"; for a resolved incident, its peak.
+    /// warning limit of 12%"; for a resolved incident, its peak. In
+    /// `GET /api/incidents/{id}`, an open incident's limit is that of
+    /// `threshold_now` (ADR-0226).
     #[sqlx(skip)]
     pub reason: String,
 }
@@ -152,19 +157,29 @@ impl IncidentView {
     /// Fills the fields computed from the row.
     fn complete(&mut self, modifiable: &Scope) {
         self.can_acknowledge = acknowledgeable(self, modifiable);
-        let open = self.state == "open";
+        let open = self.open();
         self.expected_at = expected_at(&self.kind, open, self.last_value, self.last_value_at);
-        self.reason = reason::incident(
-            &self.metric,
-            &self.severity,
-            open,
-            if open {
-                self.last_value
-            } else {
-                self.peak_value
-            },
-            &self.threshold,
-        );
+        self.reason = self.reason_by(&self.threshold);
+    }
+
+    fn open(&self) -> bool {
+        self.state == "open"
+    }
+
+    /// The sentence of [`Self::reason`] with the limits of `threshold`.
+    fn reason_by(&self, threshold: &Value) -> String {
+        let open = self.open();
+        let value = if open {
+            self.last_value
+        } else {
+            self.peak_value
+        };
+        reason::incident(&self.metric, &self.severity, open, value, threshold)
+    }
+
+    /// The series the engine judges, `None` for an offline incident.
+    fn series(&self) -> Option<SeriesKey> {
+        SeriesKey::of_incident(self.server_id, &self.metric, &self.instance, &self.kind)
     }
 }
 
@@ -227,6 +242,15 @@ pub struct GroupView {
 pub struct IncidentDetail {
     #[serde(flatten)]
     pub incident: IncidentView,
+    /// The rule the engine judges this incident's series with now, in the
+    /// shape of `threshold` (ADR-0226): the server's own rule, else its
+    /// site's, else the built-in default, one for the exact instance
+    /// winning over one for every instance. It differs from `threshold`
+    /// when the rule changed since the incident opened; an open incident
+    /// stays open or resolves by this one. `null` when no rule judges the
+    /// series any more (its row removed or muted, the server removed) and
+    /// for an offline incident.
+    pub threshold_now: Option<Value>,
     /// In the order they happened.
     pub events: Vec<EventView>,
     /// Oldest first.
@@ -377,6 +401,17 @@ async fn detail_of(
     authorize(user, incident.as_ref().map(|i| i.site_id), false)?;
     let mut incident = incident.ok_or(ApiError::NotFound)?;
     incident.complete(&user.modifiable_sites());
+    let threshold_now = match incident.series() {
+        Some(key) => AlertStore::new(state.pool.clone())
+            .rule_in_force(&key)
+            .await?
+            .map(|rule| rule.snapshot()),
+        None => None,
+    };
+    // An open incident is explained by the rule it is judged by.
+    if let (true, Some(now)) = (incident.open(), &threshold_now) {
+        incident.reason = incident.reason_by(now);
+    }
     // Events are appended as they happen, so their ID is their order.
     let events = sqlx::query_as(
         "SELECT id, kind, severity, value, occurred_at, recorded_at, details
@@ -428,6 +463,7 @@ async fn detail_of(
     .await?;
     Ok(IncidentDetail {
         incident,
+        threshold_now,
         events,
         notification_groups,
         acknowledged_via,
