@@ -10,7 +10,12 @@ import {
   incidentWindow,
   MAX_RANGE_S,
   isOffline,
+  isValueThreshold,
+  breaches,
+  resolveLevel,
   resolvesWhen,
+  ruleInForce,
+  thresholdsChanged,
 } from "./incidents";
 import { incidentPeerHref, incidentsHref } from "./routes";
 
@@ -120,6 +125,45 @@ describe("incident window margins and recovery", () => {
     expect(resolvesWhen({ ...threshold, warning: null }, pct)).toBe("the value is at or below 93%");
     expect(resolvesWhen({ ...threshold, comparison: "<", warning: 0.1, critical: null }, pct)).toBe("the value is at or above 12%");
     expect(resolvesWhen({ ...threshold, warning: null, critical: null }, pct)).toBeNull();
+  });
+
+  it("finds where the engine resolves, past the lowest threshold by the hysteresis", () => {
+    const threshold = { metric: "m", instance: null, comparison: ">" as const, warning: 0.85, critical: 0.95, duration_s: 300, hysteresis: 0.02 };
+    expect(resolveLevel(threshold)).toEqual({ severity: "warning", starts: 0.85, limit: expect.closeTo(0.83) });
+    expect(resolveLevel({ ...threshold, warning: null })).toEqual({ severity: "critical", starts: 0.95, limit: expect.closeTo(0.93) });
+    expect(resolveLevel({ ...threshold, comparison: "<", warning: 0.1, critical: null })).toEqual({
+      severity: "warning",
+      starts: 0.1,
+      limit: expect.closeTo(0.12),
+    });
+    expect(resolveLevel({ ...threshold, warning: null, critical: null })).toBeNull();
+  });
+
+  it("tells a breach on the alarm side of each comparison, the level included or not as the engine does", () => {
+    expect([0.79, 0.8, 0.81].map((v) => breaches(">", 0.8, v))).toEqual([false, false, true]);
+    expect([0.79, 0.8, 0.81].map((v) => breaches(">=", 0.8, v))).toEqual([false, true, true]);
+    expect([0.09, 0.1, 0.11].map((v) => breaches("<", 0.1, v))).toEqual([true, false, false]);
+    expect([0.09, 0.1, 0.11].map((v) => breaches("<=", 0.1, v))).toEqual([true, true, false]);
+  });
+
+  it("judges by the rule in force, or the copy taken at opening without one", () => {
+    const threshold = { metric: "m", instance: null, comparison: ">" as const, warning: 0.85, critical: 0.95, duration_s: 300, hysteresis: 0.02 };
+    const lowered = { ...threshold, warning: 0.8, critical: 0.9 };
+    expect(ruleInForce({ threshold, threshold_now: lowered })).toBe(lowered);
+    expect(ruleInForce({ threshold, threshold_now: null })).toBe(threshold);
+    expect(thresholdsChanged(threshold, lowered)).toBe(true);
+    expect(thresholdsChanged(threshold, { ...threshold, critical: null })).toBe(true);
+    expect(thresholdsChanged(threshold, { ...threshold, comparison: ">=" })).toBe(true);
+    // The duration and the recovery margin do not move the lines.
+    expect(thresholdsChanged(threshold, { ...threshold, duration_s: 0, hysteresis: 0 })).toBe(false);
+  });
+
+  it("knows a plain value threshold from richer rules and offline incidents", () => {
+    const threshold = { metric: "m", instance: null, comparison: ">" as const, warning: 0.85, critical: 0.95, duration_s: 300, hysteresis: 0.02 };
+    expect(isValueThreshold({ metric: "m", threshold })).toBe(true);
+    expect(isValueThreshold({ metric: "m", kind: "forecast", threshold })).toBe(false);
+    expect(isValueThreshold({ metric: "m", threshold: { ...threshold, conditions: [{ metric: "n", instance: null, function: "value", comparison: ">", value: 1 }] } })).toBe(false);
+    expect(isValueThreshold({ metric: "offline", threshold })).toBe(false);
   });
 });
 

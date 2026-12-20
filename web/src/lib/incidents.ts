@@ -1,11 +1,14 @@
 import { t } from "@/i18n";
 
-import type { Incident, IncidentQuery, IncidentSeverity, IncidentState, ThresholdSnapshot } from "./api";
+import type { Comparison, Incident, IncidentDetail, IncidentQuery, IncidentSeverity, IncidentState, ThresholdSnapshot } from "./api";
 import { seriesTitle } from "./sensors";
 import { UUID } from "./uuid";
 
 /** Silence before a server or relay opens an offline incident, the server's built-in rule (ADR-0072). */
 export const OFFLINE_AFTER_S = 300;
+
+/** Time between two checks of that rule (`OfflineSettings::poll`): a server still silent opens a new incident at the next one. */
+export const OFFLINE_CHECK_S = 30;
 
 /** Whether the server or relay stopped reporting, rather than a threshold firing. */
 export function isOffline(incident: Pick<Incident, "metric">): boolean {
@@ -148,9 +151,55 @@ export const INCIDENT_MARGINS = [
  * once. `format` writes values in the metric's unit. Null without a value.
  */
 export function resolvesWhen(threshold: ThresholdSnapshot, format: (value: number) => string): string | null {
+  const level = resolveLevel(threshold);
+  return level && t(`incidents.resolves.${threshold.comparison}`, { value: format(level.limit) });
+}
+
+/** Whether a plain value threshold opened the incident: one comparison, no richer rule (ADR-0153). */
+export function isValueThreshold(incident: Pick<Incident, "metric" | "kind" | "threshold">): boolean {
+  const kind = incident.kind ?? incident.threshold.kind ?? "value";
+  return !isOffline(incident) && kind === "value" && !incident.threshold.conditions?.length;
+}
+
+/**
+ * Where the engine resolves an incident under `threshold` (ADR-0017): past
+ * `limit`, the lowest threshold set (`starts`) moved back by the recovery
+ * margin. Null without a threshold.
+ */
+export function resolveLevel(
+  threshold: ThresholdSnapshot,
+): { severity: IncidentSeverity; starts: number; limit: number } | null {
   const above = threshold.comparison === ">" || threshold.comparison === ">=";
-  const lowest = threshold.warning ?? threshold.critical;
-  if (lowest === null) return null;
-  const limit = above ? lowest - threshold.hysteresis : lowest + threshold.hysteresis;
-  return t(`incidents.resolves.${threshold.comparison}`, { value: format(limit) });
+  const severity = threshold.warning === null ? "critical" : "warning";
+  const starts = threshold[severity];
+  if (starts === null) return null;
+  return { severity, starts, limit: above ? starts - threshold.hysteresis : starts + threshold.hysteresis };
+}
+
+/** Whether `value` is past `level` on the alarm side of `comparison`, as the engine judges it (ADR-0017). */
+export function breaches(comparison: Comparison, level: number, value: number): boolean {
+  switch (comparison) {
+    case ">":
+      return value > level;
+    case ">=":
+      return value >= level;
+    case "<":
+      return value < level;
+    case "<=":
+      return value <= level;
+  }
+}
+
+/**
+ * The rule the engine judges an incident's series by now, of which
+ * `threshold` is a copy taken at opening; that copy when the server does not
+ * say, or no rule judges it any more.
+ */
+export function ruleInForce(incident: Pick<IncidentDetail, "threshold" | "threshold_now">): ThresholdSnapshot {
+  return incident.threshold_now ?? incident.threshold;
+}
+
+/** Whether the comparison or a level of a rule changed between `opened` and `now`. */
+export function thresholdsChanged(opened: ThresholdSnapshot, now: ThresholdSnapshot): boolean {
+  return opened.comparison !== now.comparison || opened.warning !== now.warning || opened.critical !== now.critical;
 }

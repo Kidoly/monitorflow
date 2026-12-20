@@ -22,8 +22,21 @@ import {
 import { metricsError } from "@/lib/charts";
 import { formatSeconds } from "@/lib/format";
 import { followUpLine, listNames, minutesText } from "@/lib/followUp";
-import { INCIDENT_MARGINS, OFFLINE_AFTER_S, incidentTitle, incidentWindow, isOffline, resolvesWhen } from "@/lib/incidents";
-import { useMultiSite } from "@/lib/me";
+import {
+  INCIDENT_MARGINS,
+  OFFLINE_AFTER_S,
+  OFFLINE_CHECK_S,
+  breaches,
+  incidentTitle,
+  incidentWindow,
+  isOffline,
+  isValueThreshold,
+  resolveLevel,
+  resolvesWhen,
+  ruleInForce,
+  thresholdsChanged,
+} from "@/lib/incidents";
+import { modifiesSite, useMe, useMultiSite } from "@/lib/me";
 import { closeReason } from "@/lib/remediation";
 import {
   AI_SETTINGS_PATH,
@@ -49,6 +62,7 @@ import { Button, ButtonLink } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { FactsBox } from "@/components/ui/FactsBox";
 import { BackLink } from "@/components/ui/Form";
+import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Markdown } from "@/components/ui/Markdown";
 import { Page } from "@/components/ui/Page";
 import { Banner, ErrorState, LoadingBlock, NotFound, RefreshLine, StaleBanner } from "@/components/ui/PageState";
@@ -139,6 +153,9 @@ export function IncidentPage({ id }: { id: string | null }) {
   const margin = INCIDENT_MARGINS.find((m) => m.param === params.get("window")) ?? INCIDENT_MARGINS[0];
   // A resolved incident no longer changes: refreshes reuse it until the window changes.
   const last = useRef<Loaded | null>(null);
+  // Resolving by hand, chosen from the menu: its confirmation, then what the server said.
+  const [resolving, setResolving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const fetcher = useCallback(
     async (signal: AbortSignal) => {
       const previous = last.current;
@@ -185,6 +202,10 @@ export function IncidentPage({ id }: { id: string | null }) {
   const tone: Tone = incident.severity === "critical" ? "bad" : "warn";
   const ratio = incident.metric.endsWith("_ratio");
   const offline = chart === null;
+  // The engine judges the series by the rule in force, whose levels may have changed since it opened.
+  const rule = ruleInForce(incident);
+  const plain = isValueThreshold({ ...incident, threshold: rule });
+  const level = plain ? resolveLevel(rule) : null;
   const ai = hasAi(open, attempts, run);
   const host = (
     <Link href={scopedHref(incidentPeerHref(incident), scope)} className={own.underline}>
@@ -201,13 +222,44 @@ export function IncidentPage({ id }: { id: string | null }) {
         now={now}
         refresh={open ? <RefreshLine updatedAt={updatedAt} stale={stale} /> : null}
         onAcknowledged={refresh}
+        onResolve={() => {
+          setNotice(null);
+          setResolving(true);
+        }}
       />
+      {resolving && open && (
+        <InlineConfirm
+          trigger={t("incidents.resolve.button")}
+          title={t("incidents.resolve.title")}
+          consequence={resolveConsequence(incident)}
+          confirmLabel={t("incidents.resolve.button")}
+          pendingLabel={t("incidents.resolve.busy")}
+          confirmVariant="k"
+          describeError={describeError}
+          onClose={() => setResolving(false)}
+          onConfirm={async () => {
+            try {
+              await api.resolveIncident(incident.id);
+            } catch (e) {
+              if (!(e instanceof ApiError && e.code === "already_resolved")) throw e;
+              setNotice(t("incidents.resolve.already"));
+            }
+            refresh();
+          }}
+        />
+      )}
+      {notice && (
+        <Banner tone="plain" role="status">
+          {notice}
+        </Banner>
+      )}
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
       <div className={own.body}>
         <div className={cx(own.columns, ai && own.withAi)} data-columns={ai ? 2 : 1}>
           <div className={own.main}>
             {/* What it speaks for and what is behind it; who speaks for it is in the header. */}
             <IncidentDependencies incident={{ ...incident, hidden_by: null }} />
+            {open && level && <StillPast incident={incident} rule={rule} limit={level.limit} format={format} />}
             <div className={own.tiles}>
               <StatTiles
                 compact
@@ -261,7 +313,9 @@ export function IncidentPage({ id }: { id: string | null }) {
                 format={format}
                 min={ratio ? 0 : undefined}
                 max={ratio ? 1 : undefined}
-                thresholds={linesInMetricUnit(incident.threshold) ? snapshotLines(incident.threshold) : []}
+                thresholds={linesInMetricUnit(rule) ? snapshotLines(rule) : []}
+                note={level && rule.hysteresis > 0 ? t(`incidents.chart.resolvesAt.${rule.comparison}`, { limit: format(level.limit) }) : undefined}
+                below={linesInMetricUnit(rule) ? changedText(incident.threshold, rule, format) : null}
                 markers={[
                   { t: opened, label: t("incidents.chart.opened", { time: minutes(incident.opened_at) }), kind: "opened" },
                   resolved !== null
@@ -285,9 +339,7 @@ export function IncidentPage({ id }: { id: string | null }) {
               ) : (
                 <FactsBox
                   title={t("incidents.threshold.title")}
-                  facts={(incident.kind ?? incident.threshold.kind ?? "value") === "value" && !incident.threshold.conditions?.length
-                    ? thresholdFacts(incident.threshold, format)
-                    : richFacts(incident)}
+                  facts={isValueThreshold(incident) ? thresholdFacts(incident.threshold, format) : richFacts(incident)}
                 />
               )}
               {/* The opening alone is already in the tiles, the chart and the header. */}
@@ -328,6 +380,7 @@ function IncidentHeader({
   now,
   refresh,
   onAcknowledged,
+  onResolve,
 }: {
   incident: IncidentDetail;
   title: ReactNode;
@@ -336,10 +389,15 @@ function IncidentHeader({
   /** The grey "Updated 3 min ago" of an open incident whose refresh failed. */
   refresh: ReactNode;
   onAcknowledged: () => void;
+  /** Opens the confirmation of resolving it by hand. */
+  onResolve: () => void;
 }) {
   const scope = useScope();
   const severalSites = useMultiSite();
+  const me = useMe();
   const open = incident.state === "open";
+  // Whoever may acknowledge it, even once someone did.
+  const mayResolve = open && (incident.can_acknowledge || modifiesSite(me, incident.customer_id ?? "", incident.site_id));
   const followUp = followUpLine(incident, incident.follow_up, (iso) => formatDay(new Date(iso), now));
   const acknowledged = incident.acknowledged_at ? new Date(incident.acknowledged_at) : null;
   const name = incident.acknowledged_by ?? t("incidents.someone");
@@ -368,6 +426,7 @@ function IncidentHeader({
       ? [{ label: t("incidents.menu.sentTogether", { count: group.incidents }), href: scopedHref(incidentsHref({ groupId: group.id }), scope) }]
       : []),
     ...(incident.hidden_by ? [{ label: t("dependencies.incident.hiddenByLink"), href: incidentHref(incident.hidden_by) }] : []),
+    ...(mayResolve ? [{ label: t("incidents.resolve.button"), onSelect: onResolve }] : []),
   ];
 
   async function acknowledge(note: string) {
@@ -420,7 +479,67 @@ function IncidentHeader({
   );
 }
 
-/** Warning and critical lines of the threshold the incident opened under. */
+/**
+ * On an open incident of a value threshold whose latest value still breaches
+ * the level of its severity under the rule in force, one plain line: "Still at
+ * Warning · 82.4% · above the 80% threshold · resolves at 78% or less".
+ */
+function StillPast({
+  incident,
+  rule,
+  limit,
+  format,
+}: {
+  incident: IncidentDetail;
+  rule: ThresholdSnapshot;
+  /** Where it resolves, past the lowest level by the recovery margin. */
+  limit: number;
+  format: (value: number) => string;
+}) {
+  const level = rule[incident.severity];
+  if (level === null || !breaches(rule.comparison, level, incident.last_value)) return null;
+  const above = rule.comparison === ">" || rule.comparison === ">=";
+  return (
+    <p className={own.still}>
+      {[
+        t(incident.severity === "critical" ? "incidents.still.critical" : "incidents.still.warning"),
+        format(incident.last_value),
+        t(above ? "incidents.still.above" : "incidents.still.below", { level: format(level) }),
+        t(`incidents.still.resolves.${rule.comparison}`, { limit: format(limit) }),
+      ].join(" · ")}
+    </p>
+  );
+}
+
+/**
+ * What resolving by hand leads to, said before anyone confirms: a new incident
+ * soon while the value is still past the rule in force (its lowest level), or
+ * while the server is still silent. Null when nothing follows.
+ */
+function resolveConsequence(incident: IncidentDetail): string | null {
+  if (isOffline(incident)) return t("incidents.resolve.offline", { after: formatDuration(OFFLINE_CHECK_S) });
+  // Without a rule judging it any more, nothing opens again.
+  if (incident.threshold_now === null) return null;
+  const rule = ruleInForce(incident);
+  const level = isValueThreshold({ ...incident, threshold: rule }) ? resolveLevel(rule) : null;
+  if (!level || !breaches(rule.comparison, level.starts, incident.last_value)) return null;
+  return rule.duration_s > 0
+    ? t("incidents.resolve.reopens", { after: formatDuration(rule.duration_s) })
+    : t("incidents.resolve.reopensNow");
+}
+
+/**
+ * "Thresholds changed since it opened (85% and 95% then)", with the levels it
+ * opened under that exist, when the comparison or a level changed since.
+ */
+function changedText(opened: ThresholdSnapshot, now: ThresholdSnapshot, format: (value: number) => string): string | null {
+  if (!thresholdsChanged(opened, now)) return null;
+  const [warning, critical] = [opened.warning, opened.critical].map((v) => (v === null ? null : format(v)));
+  const levels = warning && critical ? t("incidents.chart.levels", { warning, critical }) : (warning ?? critical);
+  return levels ? t("incidents.chart.changed", { levels }) : null;
+}
+
+/** Warning and critical lines of a rule: on an incident's chart, the one in force. */
 export function snapshotLines(threshold: ThresholdSnapshot): Threshold[] {
   return (["warning", "critical"] as const).flatMap((severity) => {
     const value = threshold[severity];
@@ -491,7 +610,12 @@ const EVENT_TONES: Record<IncidentEvent["kind"], (e: IncidentEvent) => Tone> = {
   followed_up: () => "warn",
 };
 
-/** "Opened as Warning", "Escalated to Critical", "Resolved". */
+/** Who resolved it by hand, from `{"reason": "manual", "by": "alice"}`. */
+function resolvedBy(event: IncidentEvent): string | null {
+  return event.kind === "resolved" && event.details.reason === "manual" && typeof event.details.by === "string" ? event.details.by : null;
+}
+
+/** "Opened as Warning", "Escalated to Critical", "Resolved by alice". */
 function eventWords(event: IncidentEvent): string {
   const severity = event.severity ? SEVERITY_LABELS[event.severity] : "";
   switch (event.kind) {
@@ -501,8 +625,10 @@ function eventWords(event: IncidentEvent): string {
       return t("incidents.event.escalated", { severity });
     case "deescalated":
       return t("incidents.event.deescalated", { severity });
-    case "resolved":
-      return t("incidents.event.resolved");
+    case "resolved": {
+      const by = resolvedBy(event);
+      return by ? t("incidents.event.resolvedBy", { name: by }) : t("incidents.event.resolved");
+    }
     case "silenced":
       return t("incidents.event.silenced");
     case "silence_ended":
@@ -550,7 +676,8 @@ function Timeline({ events, format, now }: { events: IncidentEvent[]; format: (v
       key: "event",
       header: t("incidents.timeline.event"),
       cell: (e) => {
-        const reason = typeof e.details.reason === "string" ? e.details.reason.replaceAll("_", " ") : null;
+        // "Resolved by alice" says it was by hand.
+        const reason = typeof e.details.reason === "string" && !resolvedBy(e) ? e.details.reason.replaceAll("_", " ") : null;
         return (
           <>
             <Label tone={EVENT_TONES[e.kind](e)}>{eventWords(e)}</Label>

@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentDetail } from "@/lib/api";
 import { setUnauthorizedHandler } from "@/lib/api";
 import { setActiveLocale } from "@/i18n/locale";
-import { As, oneSite, viewer } from "@/test/admin";
+import { As, me, oneSite, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
-import { incident } from "@/test/incidents";
+import { SITE_ID, incident } from "@/test/incidents";
 import { setUrl } from "@/test/navigation";
 
 import { REFRESH_MS } from "./FleetOverview";
@@ -19,6 +19,7 @@ const NOW = new Date("2026-10-19T12:00:00Z");
 
 const resolved: IncidentDetail = {
   ...incident({ state: "resolved", severity: "warning", resolved_at: "2026-10-19T11:40:00Z" }),
+  threshold_now: null,
   events: [
     { id: 1, kind: "opened", severity: "warning", value: 0.87, occurred_at: "2026-10-19T11:00:00Z", recorded_at: "2026-10-19T11:00:01Z", details: {} },
     { id: 2, kind: "escalated", severity: "critical", value: 0.96, occurred_at: "2026-10-19T11:10:00Z", recorded_at: "2026-10-19T11:10:01Z", details: {} },
@@ -143,6 +144,7 @@ describe("IncidentPage", () => {
     const forecast: IncidentDetail = {
       ...incident({ state: "open", severity: "warning", last_value: 172_800, peak_value: 172_800 }),
       kind: "forecast",
+      threshold_now: null,
       expected_at: "2026-10-21T12:00:00Z",
       threshold: {
         metric: "monitorflow_disk_used_ratio", instance: null, comparison: ">=", warning: 259_200, critical: 86_400,
@@ -491,7 +493,7 @@ describe("IncidentPage acknowledgement", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  const opened: IncidentDetail = { ...incident(), events: resolved.events.slice(0, 1) };
+  const opened: IncidentDetail = { ...incident(), threshold_now: incident().threshold, events: resolved.events.slice(0, 1) };
 
   it("acknowledges, and says who will be told next until then", async () => {
     const waiting: IncidentDetail = {
@@ -584,7 +586,7 @@ describe("IncidentPage acknowledgement", () => {
   });
 });
 
-describe("IncidentPage header", () => {
+describe("IncidentPage header and the rule in force", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(NOW);
@@ -593,11 +595,15 @@ describe("IncidentPage header", () => {
   afterEach(() => vi.useRealTimers());
 
   const at = (iso: string) => Date.parse(iso) / 1000;
-  const opened = (overrides: Partial<IncidentDetail> = {}): IncidentDetail => ({
-    ...incident({ severity: "warning", last_value: 0.82, last_value_at: "2026-10-19T11:58:00Z" }),
-    events: resolved.events.slice(0, 1),
-    ...overrides,
-  });
+  const opened = (overrides: Partial<IncidentDetail> = {}): IncidentDetail => {
+    const detail = {
+      ...incident({ severity: "warning", last_value: 0.82, last_value_at: "2026-10-19T11:58:00Z" }),
+      events: resolved.events.slice(0, 1),
+      ...overrides,
+    };
+    // Judged by the rule it opened under, unless a test changes it.
+    return { threshold_now: detail.threshold, ...detail };
+  };
   /** The incident, and `points` for its chart. */
   function stub(detail: IncidentDetail, points: [number, number | null][], extra: Record<string, Reply | Reply[]> = {}) {
     const fetchMock = stubFetch({ [`GET /api/incidents/${ID}`]: { status: 200, body: detail }, [REMEDIATION]: none, [RUN_STATUS]: noStatus, ...extra });
@@ -617,6 +623,177 @@ describe("IncidentPage header", () => {
     [at("2026-10-19T11:40:00Z"), 0.82],
     [at("2026-10-19T11:50:00Z"), null],
   ];
+  const lowered = { ...incident().threshold, warning: 0.8, critical: 0.9 };
+  const RESOLVE = `POST /api/incidents/${ID}/resolve`;
+  const still = () => screen.queryByText(/^Still at /);
+  async function chooseResolve() {
+    await userEvent.click(await screen.findByRole("button", { name: "More actions for this incident" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Resolve" }));
+    return screen.getByRole("form", { name: "Resolve this incident?" });
+  }
+
+  it("says the value is still past the threshold of its severity, and where it resolves", async () => {
+    stub(opened({ last_value: 0.86 }), back);
+    const { unmount } = render(<IncidentPage id={ID} />);
+    expect(await screen.findByText("Still at Warning · 86% · above the 85% threshold · resolves at 83% or less")).toBeInTheDocument();
+    unmount();
+
+    stub(opened({ severity: "critical", last_value: 0.96 }), back);
+    render(<IncidentPage id={ID} />);
+    expect(await screen.findByText("Still at Critical · 96% · above the 95% threshold · resolves at 83% or less")).toBeInTheDocument();
+  });
+
+  it("says it below the threshold for one on low values", async () => {
+    const memory = { metric: "monitorflow_memory_available_ratio", instance: null, comparison: "<" as const, warning: 0.1, critical: 0.05, duration_s: 600, hysteresis: 0.02 };
+    stub(opened({ metric: memory.metric, instance: "", last_value: 0.08, threshold: memory }), back);
+    render(<IncidentPage id={ID} />);
+    expect(await screen.findByText("Still at Warning · 8% · below the 10% threshold · resolves at 12% or more")).toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Around the incident" })).toHaveTextContent("Resolves at 12% or more");
+  });
+
+  it("judges by the rule in force, and says the thresholds changed since it opened", async () => {
+    stub(opened({ threshold_now: lowered }), back);
+    render(<IncidentPage id={ID} />);
+    // 82% is under the 85% it opened at, still over the 80% in force.
+    expect(await screen.findByText("Still at Warning · 82% · above the 80% threshold · resolves at 78% or less")).toBeInTheDocument();
+    const chart = screen.getByRole("figure", { name: "Around the incident" });
+    expect(chart).toHaveTextContent("Warning 80%Critical 90%Resolves at 78% or less");
+    expect(within(chart).getByText("Thresholds changed since it opened (85% and 95% then)")).toBeInTheDocument();
+  });
+
+  it("names only the levels it opened with", async () => {
+    stub(opened({ threshold: { ...incident().threshold, critical: null }, threshold_now: lowered }), back);
+    render(<IncidentPage id={ID} />);
+    expect(await screen.findByText("Thresholds changed since it opened (85% then)")).toBeInTheDocument();
+  });
+
+  it("says nothing more once back under the threshold, for a richer rule, or once resolved", async () => {
+    const forecast = opened({ kind: "forecast", threshold: { ...incident().threshold, kind: "forecast", window_s: 86_400, target: 1 } });
+    const done = { ...opened({ last_value: 0.9 }), state: "resolved" as const, resolved_at: "2026-10-19T11:59:00Z" };
+    for (const detail of [opened(), forecast, done]) {
+      stub(detail, back);
+      const { unmount } = render(<IncidentPage id={ID} />);
+      await screen.findByRole("group", { name: "Summary" });
+      expect(still()).toBeNull();
+      expect(screen.queryByText(/^Thresholds changed/)).toBeNull();
+      unmount();
+    }
+  });
+
+  it("resolves from the menu, saying a new incident opens while the value is still past the threshold", async () => {
+    const now = opened({ can_acknowledge: true, last_value: 0.86 });
+    const done: IncidentDetail = {
+      ...now,
+      state: "resolved",
+      resolved_at: "2026-10-19T12:00:00Z",
+      events: [
+        ...now.events,
+        { id: 5, kind: "resolved", severity: null, value: null, occurred_at: "2026-10-19T12:00:00Z", recorded_at: "2026-10-19T12:00:00Z", details: { reason: "manual", by: "alice" } },
+      ],
+    };
+    const fetchMock = stub(now, back, {
+      [`GET /api/incidents/${ID}`]: [
+        { status: 200, body: now },
+        { status: 200, body: done },
+      ],
+      [RESOLVE]: { status: 200, body: done },
+    });
+    render(<IncidentPage id={ID} />);
+    const box = await chooseResolve();
+    expect(box).toHaveTextContent("Resolve this incident? The value is still past the threshold: a new incident will open in 5 min.");
+    await userEvent.click(within(box).getByRole("button", { name: "Resolve" }));
+    const call = fetchMock.mock.calls.find(([url, init]) => url === `/api/incidents/${ID}/resolve` && init?.method === "POST");
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({});
+    // Refreshed: resolved, by whom, and nothing left to resolve.
+    expect(await screen.findByText("Resolved by alice")).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Resolve this incident?" })).toBeNull();
+    expect(still()).toBeNull();
+  });
+
+  it("says when a new incident opens: by the rule in force, at once, for an offline server, or not at all", async () => {
+    const cases: [IncidentDetail, string][] = [
+      // Back under the 85% it opened at, still over the 80% in force, which waits 10 min.
+      [opened({ can_acknowledge: true, threshold_now: { ...lowered, duration_s: 600 } }), "a new incident will open in 10 min."],
+      [opened({ can_acknowledge: true, last_value: 0.9, threshold_now: { ...incident().threshold, duration_s: 0 } }), "a new incident will open at the next measurement."],
+      [
+        opened({ can_acknowledge: true, metric: "offline", instance: "", threshold: { ...incident().threshold, metric: "offline" } }),
+        "The server is offline: a new incident will open in 30 s if it still does not answer.",
+      ],
+    ];
+    for (const [detail, words] of cases) {
+      stub(detail, back);
+      const { unmount } = render(<IncidentPage id={ID} />);
+      expect(await chooseResolve()).toHaveTextContent(words);
+      unmount();
+    }
+    // Back under the threshold, or no rule judging it any more: only the question.
+    for (const detail of [opened({ can_acknowledge: true }), opened({ can_acknowledge: true, last_value: 0.9, threshold_now: null })]) {
+      stub(detail, back);
+      const { unmount } = render(<IncidentPage id={ID} />);
+      expect(await chooseResolve()).toHaveTextContent(/^Resolve this incident\?\s*CancelResolve$/);
+      unmount();
+    }
+  });
+
+  it("says when it was already resolved, and refreshes", async () => {
+    const fetchMock = stub(opened({ can_acknowledge: true }), back, {
+      [RESOLVE]: { status: 409, body: { error: "already_resolved", code: "already_resolved" } },
+    });
+    render(<IncidentPage id={ID} />);
+    const reads = () => fetchMock.mock.calls.filter(([url, init]) => url === `/api/incidents/${ID}` && (init?.method ?? "GET") === "GET").length;
+    const before = reads();
+    await userEvent.click(within(await chooseResolve()).getByRole("button", { name: "Resolve" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("This incident is already resolved.");
+    expect(screen.queryByRole("form", { name: "Resolve this incident?" })).toBeNull();
+    await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
+  it("keeps the confirmation open with the server's refusal", async () => {
+    stub(opened({ can_acknowledge: true }), back, { [RESOLVE]: { status: 400, body: { error: "Not allowed here." } } });
+    render(<IncidentPage id={ID} />);
+    const box = await chooseResolve();
+    await userEvent.click(within(box).getByRole("button", { name: "Resolve" }));
+    expect(await within(box).findByRole("alert")).toHaveTextContent("Not allowed here.");
+  });
+
+  it("offers Resolve to whoever may acknowledge, even once acknowledged, and to nobody else", async () => {
+    const taken = opened({ acknowledged_by: "bob", acknowledged_at: "2026-10-18T09:00:00Z", can_acknowledge: false });
+    stub(taken, back);
+    const { unmount } = render(
+      <As user={me({ role: "operator", customer_id: null, site_id: SITE_ID })}>
+        <IncidentPage id={ID} />
+      </As>,
+    );
+    await chooseResolve();
+    unmount();
+
+    stub(taken, back);
+    render(
+      <As user={viewer}>
+        <IncidentPage id={ID} />
+      </As>,
+    );
+    await screen.findByRole("group", { name: "Summary" });
+    expect(screen.queryByRole("button", { name: "More actions for this incident" })).toBeNull();
+  });
+
+  it("speaks French", async () => {
+    setActiveLocale("fr");
+    try {
+      stub(opened({ can_acknowledge: true, threshold_now: lowered }), back);
+      render(<IncidentPage id={ID} />);
+      expect(await screen.findByText("Toujours en avertissement · 82 % · au-dessus du seuil de 80 % · se résout à 78 % ou moins")).toBeInTheDocument();
+      expect(screen.getByText("Seuils modifiés depuis l’ouverture (85 % et 95 % à l’ouverture)")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Autres actions pour cet incident" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Résoudre" }));
+      expect(screen.getByRole("form", { name: "Résoudre cet incident\u202f?" }).textContent).toContain(
+        "La valeur dépasse toujours le seuil\u00a0: un nouvel incident s’ouvrira dans 5 min.",
+      );
+    } finally {
+      setActiveLocale("en");
+    }
+  });
+
   it("says who acknowledged and the silence in the grey line, and keeps the note in the timeline", async () => {
     stub(
       opened({

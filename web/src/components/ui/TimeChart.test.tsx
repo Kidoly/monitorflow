@@ -236,6 +236,23 @@ describe("TimeChart", () => {
     expect(screen.queryByText("Average")).toBeNull();
   });
 
+  it("follows the thresholds of its legend with a grey note, and a grey line under it", () => {
+    render(
+      <TimeChart
+        title="Disk used"
+        series={[{ label: "/var", points: samples(() => 80) }]}
+        thresholds={[{ severity: "warning", value: 85, label: "Warning" }]}
+        format={percent}
+        note="Resolves at 83 % or less"
+        below="Thresholds changed since it opened (90 % then)"
+      />,
+    );
+    const figure = screen.getByRole("figure", { name: "Disk used" });
+    expect(figure).toHaveTextContent("Warning 85 %Resolves at 83 % or lessThresholds changed since it opened (90 % then)");
+    // A line of its own, after the legend.
+    expect(screen.getByText("Thresholds changed since it opened (90 % then)").tagName).toBe("P");
+  });
+
   it("says in French how many series it left out", () => {
     setActiveLocale("fr");
     try {
