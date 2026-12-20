@@ -380,3 +380,45 @@ async fn the_address_follows_the_rules_of_other_providers() {
     let provider = ClaudeProvider::new(options("https://api.example.com/")).unwrap();
     assert_eq!(provider.url, "https://api.example.com/v1/messages");
 }
+
+#[test]
+fn parses_the_conversation_of_a_step() {
+    let body = tool_call(
+        PROPOSE_TOOL,
+        json!({
+            "diagnosis": "Unused images fill /var/lib/docker.",
+            "command": "monitorflow-root prune-docker",
+            "reasoning": "Frees the images no container uses.",
+            "reply": "Docker images take 2.3 GB; I am asking to remove the unused ones.",
+            "previous_result": "images 2.3 GB",
+            "effect": "Removes unused images. Running containers are not touched. About -1.6 GB.",
+        }),
+    );
+    let chat = parse_response(&body).unwrap().chat;
+    assert_eq!(
+        chat.reply.as_deref(),
+        Some("Docker images take 2.3 GB; I am asking to remove the unused ones.")
+    );
+    assert_eq!(chat.previous_result.as_deref(), Some("images 2.3 GB"));
+    assert!(chat.effect.unwrap().starts_with("Removes unused images."));
+
+    let body = tool_call(
+        STOP_TOOL,
+        json!({
+            "diagnosis": "d", "outcome": "escalate", "reason": "r",
+            "reply": "I freed 1.3 GB: / went from 95 % to 82 %.",
+            "previous_result": "-1.3 GB",
+            "options": [{"title": "Docker", "detail": "About 2.5 GB I cannot read.",
+                "action": "Analyse", "request": "Analyse what Docker uses"}],
+        }),
+    );
+    let chat = parse_response(&body).unwrap().chat;
+    assert_eq!(chat.options[0].request, "Analyse what Docker uses");
+    // The strict tools ask for every field.
+    let body = build_request("claude-opus-5-5", 1000, &request());
+    let stop = &body["tools"][1]["input_schema"];
+    assert!(stop["required"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("options")));
+}

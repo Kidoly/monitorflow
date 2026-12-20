@@ -3,7 +3,8 @@
 //! An [`AiProvider`] gets a system prompt, the incident context as data
 //! blocks, the steps so far and what the people handling the incident
 //! wrote, and returns the next [`Step`]: a diagnosis plus either one shell
-//! command to run or a decision to stop. People's messages are not data:
+//! command to run or a decision to stop, and a short [`Chat`] reply for
+//! the incident page. People's messages are not data:
 //! they travel apart from it, as requests to follow within the rules
 //! (ADR-0223). The answer is untrusted text: it carries no risk opinion,
 //! and the server classifies every command by its own rules
@@ -125,6 +126,42 @@ pub enum CommandOutcome {
 pub struct Step {
     pub diagnosis: String,
     pub action: Action,
+    /// The short texts the incident page shows as a conversation.
+    pub chat: Chat,
+}
+
+/// What the AI says to people at a step, apart from its diagnosis
+/// (ADR-0223). Every field is optional: one the model left out, or that
+/// failed its check, is `None` or empty, and the step stands without it.
+/// Untrusted text, on one line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Chat {
+    /// 1 to 3 short sentences: what it is doing or did, and the answer to
+    /// the newest message when people wrote.
+    pub reply: Option<String>,
+    /// A few words on what the previous command showed or changed.
+    pub previous_result: Option<String>,
+    /// With a command: what it will do, as an approver needs it.
+    pub effect: Option<String>,
+    /// With a stop: at most [`MAX_CHOICES`] next steps a person can pick.
+    pub options: Vec<Choice>,
+}
+
+/// Next steps offered with a stop, at most.
+pub const MAX_CHOICES: usize = 3;
+
+/// A next step offered to people when the AI stops. Picking it sends
+/// `request` as their own message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Choice {
+    /// 1 to 3 words, like "Docker".
+    pub title: String,
+    /// One short sentence.
+    pub detail: String,
+    /// A button label, one verb, like "Analyse".
+    pub action: String,
+    /// The message sent in the person's name, written as them asking.
+    pub request: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,6 +196,7 @@ impl Step {
                 command: command.into(),
                 reasoning: reasoning.into(),
             }),
+            chat: Chat::default(),
         }
     }
 
@@ -173,7 +211,13 @@ impl Step {
                 outcome,
                 reason: reason.into(),
             }),
+            chat: Chat::default(),
         }
+    }
+
+    /// The same step with `chat`.
+    pub fn with_chat(self, chat: Chat) -> Self {
+        Self { chat, ..self }
     }
 }
 
