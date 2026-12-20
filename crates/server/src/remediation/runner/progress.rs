@@ -6,7 +6,7 @@
 //! runs the same code as one that never stopped, and the AI gets back
 //! exactly what the audit trail shows it was sent.
 
-use monitorflow_ai::{CommandOutcome, Exchange, ProposedCommand, StopOutcome};
+use monitorflow_ai::{CommandOutcome, EarlierStep, Exchange, ProposedCommand, StopOutcome};
 use monitorflow_common::time::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
@@ -58,7 +58,7 @@ pub struct Progress {
     /// The rendered context as sent, once recorded.
     pub context: Option<String>,
     /// Proposals and what became of them, oldest first.
-    pub history: Vec<Exchange>,
+    pub history: Vec<EarlierStep>,
     /// Commands queued so far, the count the command limit applies to.
     pub commands_queued: u32,
     /// Why no command can run, as the context recorded it: the AI only
@@ -135,11 +135,11 @@ pub fn of(events: &[StoredEvent]) -> Progress {
                         Some(reason) => format!("rejected by an approver: {reason}"),
                         None => "rejected by an approver".to_owned(),
                     };
-                    progress.history.push(Exchange {
+                    progress.history.push(EarlierStep::from(Exchange {
                         diagnosis,
                         proposal,
                         outcome: CommandOutcome::NotRun { reason },
-                    });
+                    }));
                 }
                 progress.next = Next::Ask;
             }
@@ -160,7 +160,7 @@ pub fn of(events: &[StoredEvent]) -> Progress {
                 };
                 if let Some((diagnosis, proposal)) = current.take() {
                     let exit_code = p["exit_code"].as_i64().and_then(|c| i32::try_from(c).ok());
-                    progress.history.push(Exchange {
+                    progress.history.push(EarlierStep::from(Exchange {
                         diagnosis,
                         proposal,
                         outcome: CommandOutcome::Executed {
@@ -168,7 +168,7 @@ pub fn of(events: &[StoredEvent]) -> Progress {
                             exit_code,
                             output: output(p),
                         },
-                    });
+                    }));
                 }
                 progress.next = Next::Ask;
             }
@@ -234,6 +234,13 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    fn exchange(step: &EarlierStep) -> &Exchange {
+        match step {
+            EarlierStep::Command(exchange) => exchange,
+            other => panic!("not a command: {other:?}"),
+        }
     }
 
     fn context() -> NewEvent {
@@ -316,13 +323,13 @@ mod tests {
             command,
             exit_code,
             output,
-        } = &progress.history[0].outcome
+        } = &exchange(&progress.history[0]).outcome
         else {
             panic!("not executed");
         };
         assert_eq!((command.as_str(), *exit_code), ("df -h", Some(0)));
         assert_eq!(output, "--- stdout ---\n100%\n--- stderr ---\n\n");
-        assert_eq!(progress.history[0].diagnosis, "disk full");
+        assert_eq!(exchange(&progress.history[0]).diagnosis, "disk full");
     }
 
     #[test]
@@ -353,7 +360,7 @@ mod tests {
         let progress = of(&stored(events.clone()));
         assert_eq!(progress.next, Next::Ask);
         assert_eq!(
-            progress.history[0].outcome,
+            exchange(&progress.history[0]).outcome,
             CommandOutcome::NotRun {
                 reason: "rejected by an approver: no".into()
             }

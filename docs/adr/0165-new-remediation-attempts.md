@@ -1,7 +1,7 @@
 # ADR-0165: New AI remediation attempts on an alert still open
 
 Date: 2026-11-22
-Status: accepted; devices, offline hosts and servers refusing AI commands get an attempt that diagnoses without commands (ADR-0175)
+Status: accepted; devices, offline hosts and servers refusing AI commands get an attempt that diagnoses without commands (ADR-0175); a person's message reopens a closed attempt (ADR-0223)
 
 ## Context
 

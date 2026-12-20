@@ -81,6 +81,7 @@ fn request() -> StepRequest {
             content: "disk at 97%".into(),
         }],
         history: Vec::new(),
+        messages: Vec::new(),
     }
 }
 

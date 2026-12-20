@@ -3,7 +3,8 @@
 //! Each step is one stateless request. The server's prompt and this
 //! adapter's fixed rules are the system prompt; the incident context and
 //! the earlier steps are `document` blocks of the single user turn, so
-//! untrusted text never mixes with instructions. The answer must be one
+//! untrusted text never mixes with instructions. People's messages follow
+//! them as a text block of their own (ADR-0223). The answer must be one
 //! call to a strict tool, `propose_command` or `stop`; anything else is
 //! [`AiError::Malformed`].
 
@@ -301,6 +302,7 @@ fn build_request(model: &str, max_tokens: u32, request: &StepRequest) -> Value {
         system.push(json!({"type": "text", "text": request.system_prompt}));
     }
     system.push(json!({"type": "text", "text": RULES}));
+    system.push(json!({"type": "text", "text": answer::PEOPLE_RULES}));
 
     let mut content = vec![json!({
         "type": "text",
@@ -321,6 +323,9 @@ fn build_request(model: &str, max_tokens: u32, request: &StepRequest) -> Value {
         let steps = answer::earlier_steps(&request.history);
         let steps = serde_json::to_string_pretty(&steps).expect("a JSON value serializes");
         content.push(document("Earlier steps of this incident (JSON)", &steps));
+    }
+    if let Some(people) = answer::people(&request.messages, request.history.len()) {
+        content.push(json!({"type": "text", "text": people}));
     }
     content.push(json!({
         "type": "text",
