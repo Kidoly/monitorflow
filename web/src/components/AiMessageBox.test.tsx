@@ -5,7 +5,13 @@ import { describe, expect, it, vi } from "vitest";
 import { setActiveLocale } from "@/i18n/locale";
 import { stubFetch } from "@/test/fetch";
 
-import { AiMessageBox } from "./AiMessageBox";
+import type { RemediationIncidentEvent } from "@/lib/api";
+
+import { AiMessageBox, useAiMessage } from "./AiMessageBox";
+
+function Box({ onSent }: { onSent: (event: RemediationIncidentEvent) => void }) {
+  return <AiMessageBox sender={useAiMessage("r1", onSent)} />;
+}
 
 const POST = "POST /api/remediation/incidents/r1/messages";
 const stored = {
@@ -23,10 +29,14 @@ describe("AiMessageBox", () => {
   it("sends the trimmed text on Enter, keeps Shift+Enter for a new line, and empties the box", async () => {
     const fetchMock = stubFetch({ [POST]: { status: 201, body: stored } });
     const onSent = vi.fn();
-    render(<AiMessageBox incidentId="r1" onSent={onSent} />);
+    render(<Box onSent={onSent} />);
     const box = screen.getByRole("textbox", { name: "Message the AI" });
     expect(box).toHaveAttribute("maxlength", "2000");
-    expect(box).toHaveAccessibleDescription(/Shift\+Enter starts a new line\. The AI answers here, and any command it proposes goes through the same rules and approvals\./);
+    expect(box).toHaveAttribute("placeholder", "E.g. “cap the journal at 500 MB”");
+    // The two root actions that run without a person are said, so nobody is misled (ADR-0181).
+    expect(box).toHaveAccessibleDescription(
+      "It checks on its own, read-only. Anything that changes the server waits for your approval, except clearing the package cache and shrinking the journal.",
+    );
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
 
     await userEvent.type(box, "  Is /var still growing?{Shift>}{Enter}{/Shift}Since 11:00  ");
@@ -42,7 +52,7 @@ describe("AiMessageBox", () => {
   it("is disabled while it sends", async () => {
     let answer: (r: Response) => void = () => {};
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
-    render(<AiMessageBox incidentId="r1" onSent={() => {}} />);
+    render(<Box onSent={() => {}} />);
     await userEvent.type(screen.getByRole("textbox"), "Restart it");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(screen.getByRole("textbox")).toBeDisabled();
@@ -58,7 +68,7 @@ describe("AiMessageBox", () => {
         { status: 403, body: { error: "forbidden" } },
       ],
     });
-    render(<AiMessageBox incidentId="r1" onSent={() => {}} />);
+    render(<Box onSent={() => {}} />);
     await userEvent.type(screen.getByRole("textbox"), "Check the journal{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("AI remediation is not enabled");
     expect(screen.getByRole("textbox")).toHaveValue("Check the journal");
@@ -69,7 +79,7 @@ describe("AiMessageBox", () => {
 
   it("speaks French", () => {
     setActiveLocale("fr");
-    render(<AiMessageBox incidentId="r1" onSent={() => {}} />);
+    render(<Box onSent={() => {}} />);
     expect(screen.getByRole("textbox", { name: "Écrire à l’IA" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Envoyer" })).toBeInTheDocument();
   });
