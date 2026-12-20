@@ -562,6 +562,16 @@ fn list_events() {}
 /// `no_attempt` says why: AI is off, the alert is too old for AI to look
 /// at it by itself, or it does so within seconds.
 ///
+/// `runs_alone` says what an attempt may change on the server without a
+/// person, besides read-only commands, which always run at once:
+/// `low_impact` when the remediation policy of the alert's site (else of
+/// its customer) runs low-impact changes automatically; `cleanups` when it
+/// does not but the server's agent accepts root actions, so the two
+/// cleanups `monitorflow-root clean-package-cache` and `monitorflow-root
+/// vacuum-journal` still run at once (ADR-0181); `nothing` when every
+/// change waits for approval, and where no command runs at all
+/// (`diagnosis_only`).
+///
 /// The loop starts an attempt by itself, once, when the latest one stopped
 /// because the server refused AI commands and the server accepts them
 /// since (ADR-0165).
@@ -582,7 +592,8 @@ fn list_events() {}
             "diagnosis_only": "commands_off",
             "diagnosis_only_reason": "AI commands are off on this server; the Commands tab of its page turns them on, or gives the line to run there (MF_ALLOW_COMMANDS=1)",
             "no_attempt": null,
-            "no_attempt_reason": null
+            "no_attempt_reason": null,
+            "runs_alone": "nothing"
         })),
         (status = 404, body = ErrorBody, description = "`not_found`: no such alert, or one on a site \
 the caller does not read"),

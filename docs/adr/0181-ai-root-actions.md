@@ -92,3 +92,9 @@ The prompt tells the AI what the interface draws: `**bold**`, `` `inline code` `
 - `servers.command_kinds` gains `root_action`; the server's page lists it among the kinds a server accepts or refuses.
 - Existing Linux servers need the install command run again for the sudo line and the consent; until then their incidents say so.
 - Follow-ups: Windows counterparts through the update service; more actions (rotating a log the AI names, clearing a configured cache directory as root) as amendments here.
+
+## Amendment 2026-12-20: the incident page says what runs alone
+
+Under the box where a person writes to the AI, the incident page says what the AI may change without asking. That line must be true for the server at hand, so the server computes it: `runs_alone` in the run status of an alert (`GET /api/v1/remediation/alerts/{id}`) is `low_impact` when the remediation policy of the alert's site (else of its customer) runs low-impact changes automatically, `cleanups` when it does not but the agent reports `root_action` as `accepted`, and `nothing` otherwise. Read-only commands run at once in every case.
+
+It asks the runner's own functions, never a copy of the rules: the policy lookup, the agent's report the prompt also reads, and the runner's decision on `monitorflow-root clean-package-cache` and `monitorflow-root vacuum-journal 500M` with the site's rules, so an administrator's deny rule on both gives `nothing`. Where no command runs at all (AI commands off on the host, a device, an offline host), it is `nothing` too, and `diagnosis_only` says why; the page reads that first. Both cleanups running alone whatever the policy is kept, as decided above.

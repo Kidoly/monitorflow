@@ -27,6 +27,7 @@
 //! escalate. Context and outputs are redacted before the AI or the audit
 //! trail sees them (ADR-0040).
 
+pub mod alone;
 mod closing;
 mod drive;
 pub mod earlier;

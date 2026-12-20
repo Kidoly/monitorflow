@@ -3,7 +3,8 @@
 //!
 //! A run starts wherever the alert is open, even where no command can run:
 //! the AI then diagnoses from the context alone, and the status says so
-//! (ADR-0175).
+//! (ADR-0175). It also says what the AI may change on the server without
+//! a person ([`alone`]).
 //!
 //! Each run is a new remediation incident of the alert, whose first event,
 //! a `note` with code `attempt`, names the person who asked; the
@@ -28,6 +29,7 @@ use super::sensors::{parse_id, UNIQUE_VIOLATION};
 use super::{ApiError, ApiState};
 use crate::commands::acceptance;
 use crate::remediation::audit::{AuditError, IncidentState};
+use crate::remediation::runner::alone::{self, RunsAlone};
 use crate::remediation::runner::reach::{self, DiagnosisOnly};
 use crate::remediation::runner::retry::{
     self, AlertAttempts, Attempt, Blocked, RetryError, Trigger,
@@ -149,6 +151,15 @@ pub struct RunStatus {
     pub no_attempt: Option<&'static str>,
     /// `no_attempt` as an English sentence.
     pub no_attempt_reason: Option<&'static str>,
+    /// What an attempt runs on the server without a person, besides
+    /// read-only commands, which always run at once: `low_impact` (the
+    /// site's remediation policy, else its customer's, runs low-impact
+    /// changes automatically), `cleanups` (the policy does not, but the
+    /// agent accepts root actions, so `monitorflow-root
+    /// clean-package-cache` and `monitorflow-root vacuum-journal` run at
+    /// once, ADR-0181) or `nothing` (every change waits for approval). Also
+    /// `nothing` where no command runs at all, see `diagnosis_only`.
+    pub runs_alone: RunsAlone,
 }
 
 /// Body of `POST /api/remediation/alerts/{id}/run`.
@@ -219,6 +230,7 @@ pub async fn status(
     } else {
         None
     };
+    let runs_alone = alone::of(&state.pool, found.server_id, &found.metric).await?;
     let no_attempt = if open && found.attempts == 0 {
         let ai_on = ai_on(&state).await?;
         Some(NoAttempt::of(ai_on, found.opened_at, Timestamp::now()))
@@ -238,6 +250,7 @@ pub async fn status(
         diagnosis_only_reason: diagnosis_only.map(DiagnosisOnly::message),
         no_attempt: no_attempt.map(NoAttempt::code),
         no_attempt_reason: no_attempt.map(NoAttempt::message),
+        runs_alone,
     }))
 }
 
