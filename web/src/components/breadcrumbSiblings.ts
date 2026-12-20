@@ -2,16 +2,39 @@ import { t } from "@/i18n";
 import { type EffectiveSensor, type SensorValueList, type ServerDetail, api } from "@/lib/api";
 import { sensorHref, serverHref } from "@/lib/routes";
 import { type Scope, scopedHref } from "@/lib/scope";
+import { STATE_TONES, serverState, stateWord } from "@/lib/serverState";
 import { primaryMetric, seriesTitle } from "@/lib/sensors";
 import type { Sibling, Siblings } from "@/components/ui/Breadcrumb";
+import type { Tone } from "@/components/ui/tone";
 
-/** The other servers of `server`'s site, loaded when the list opens. */
+/** Which states come first among those that need a look: the red ones, then orange, blue and grey. */
+const CONCERN: readonly Tone[] = ["bad", "warn", "info", "neutral", "ok"];
+
+/**
+ * The other servers of `server`'s site, loaded when the list opens: those
+ * that need a look first, worst first, each with its state, then those
+ * that are fine, by name.
+ */
 export function serverSiblings(server: ServerDetail, scope: Scope): Siblings {
   return {
     label: t("server.siblings.servers", { site: server.site_name }),
+    search: t("server.siblings.search"),
     load: async (signal) => {
       const { servers } = await api.siteServers(server.site_id, signal);
-      return servers.map((s) => ({ label: s.hostname, href: scopedHref(serverHref(s.id), scope), current: s.id === server.id }));
+      const byName = new Intl.Collator("en", { numeric: true });
+      return servers
+        .map((s): Sibling => {
+          const state = serverState(s);
+          const fine = state === "ok";
+          return {
+            label: s.hostname,
+            href: scopedHref(serverHref(s.id), scope),
+            current: s.id === server.id,
+            group: fine ? "ok" : "look",
+            state: { tone: STATE_TONES[state], word: fine ? null : stateWord(state) },
+          };
+        })
+        .sort((a, b) => CONCERN.indexOf(a.state!.tone) - CONCERN.indexOf(b.state!.tone) || byName.compare(a.label, b.label));
     },
   };
 }

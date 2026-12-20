@@ -62,6 +62,27 @@ describe("Breadcrumb", () => {
     expect(within(list).getAllByRole("link").map((l) => l.textContent)).toEqual(["web-1", "web-10", "web-11", "web-12"]);
   });
 
+  it("lists those that need a look first, each with its state, then the fine ones, with ✓ on the current one", async () => {
+    const user = userEvent.setup();
+    const state = (tone: "bad" | "warn" | "info" | "ok", word: string | null) => ({ tone, word });
+    const grouped: Sibling[] = [
+      { label: "app-1", href: "/s/app-1", group: "look", state: state("bad", "Offline") },
+      { label: "web-1", href: "/s/web-1", group: "look", state: state("info", "Acknowledged"), current: true },
+      ...Array.from({ length: 8 }, (_, i): Sibling => ({ label: `ok-${i + 1}`, href: `/s/ok-${i}`, group: "ok", state: state("ok", null) })),
+    ];
+    render(<Breadcrumb parents={[{ label: "Fleet", href: "/" }]} siblings={{ label: "Other servers of paris", search: "Search servers", load: async () => grouped }} />);
+    await user.click(screen.getByRole("button", { name: "Other servers of paris" }));
+    expect(await screen.findByPlaceholderText("Search servers")).toBeInTheDocument();
+    const look = screen.getByRole("list", { name: "Needs a look · 2" });
+    expect(within(look).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["app-1Offline", "web-1Acknowledged"]);
+    expect(within(look).getByText("web-1").closest("[aria-current]")?.querySelector("svg")).not.toBeNull();
+    expect(within(screen.getByRole("list", { name: "OK · 8" })).getAllByRole("link")).toHaveLength(8);
+    // The headings count what the filter leaves.
+    await user.type(screen.getByRole("searchbox"), "app");
+    expect(screen.getByRole("list", { name: "Needs a look · 1" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: /^OK/ })).toBeNull();
+  });
+
   it("says when the list cannot load", async () => {
     const user = userEvent.setup();
     vi.spyOn(console, "warn").mockImplementation(() => {});

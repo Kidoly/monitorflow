@@ -8,6 +8,7 @@ import { t } from "@/i18n";
 import styles from "./Breadcrumb.module.css";
 import { cx } from "./cx";
 import { SkeletonLines } from "./PageState";
+import type { Tone } from "./tone";
 
 /** A page next to the current one: another server of the site, another sensor of the server. */
 export interface Sibling {
@@ -15,12 +16,21 @@ export interface Sibling {
   href: string;
   /** The page shown now, marked and not a link. */
   current?: boolean;
+  /** Its state: a dot of its tint before the label, and its word after it, none when all is well. */
+  state?: { tone: Tone; word: string | null };
+  /** Its heading: those that need a look, then those that are fine ("Needs a look · 4", "OK · 12"). */
+  group?: SiblingGroup;
 }
+
+export type SiblingGroup = "look" | "ok";
+const GROUPS: readonly SiblingGroup[] = ["look", "ok"];
 
 /** Where a crumb's ▾ list comes from: given, or loaded when first opened. */
 export interface Siblings {
   /** The button's accessible name: "Other servers of paris". */
   label: string;
+  /** What the filter box says while empty: "Search servers". */
+  search?: string;
   load: (signal: AbortSignal) => Promise<Sibling[]>;
 }
 
@@ -153,6 +163,31 @@ export function SiblingMenu({ siblings, named = false, boxed = false }: { siblin
   };
 
   const shown = Array.isArray(list) ? list.filter((s) => s.label.toLowerCase().includes(filter.trim().toLowerCase())) : [];
+  const entry = (s: Sibling) => {
+    const content = (
+      <>
+        {s.state && <span className={cx(styles.dot, styles[s.state.tone])} aria-hidden="true" />}
+        <span className={styles.name}>{s.label}</span>
+        {s.state?.word && <span className={cx(styles.word, styles[s.state.tone])}>{s.state.word}</span>}
+      </>
+    );
+    return (
+      <li key={s.href}>
+        {s.current ? (
+          <span className={cx(styles.entry, styles.here)} aria-current="page">
+            {content}
+            <svg className={styles.check} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <path d="m5 12.5 4.5 4.5L19 7.5" />
+            </svg>
+          </span>
+        ) : (
+          <Link href={s.href} className={styles.entry} onClick={() => setOpen(false)}>
+            {content}
+          </Link>
+        )}
+      </li>
+    );
+  };
 
   return (
     <span
@@ -189,30 +224,38 @@ export function SiblingMenu({ siblings, named = false, boxed = false }: { siblin
           ) : (
             <>
               {list.length > FILTER_FROM && (
-                <input
-                  type="search"
-                  className={styles.filter}
-                  aria-label={t("ui.breadcrumb.filter", { label: siblings.label })}
-                  placeholder={t("ui.breadcrumb.filterPlaceholder")}
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                />
+                <label className={styles.search}>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" />
+                  </svg>
+                  <input
+                    type="search"
+                    className={styles.filter}
+                    aria-label={t("ui.breadcrumb.filter", { label: siblings.label })}
+                    placeholder={siblings.search ?? t("ui.breadcrumb.filterPlaceholder")}
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                  />
+                </label>
               )}
-              <ul aria-label={siblings.label}>
-                {shown.map((s) => (
-                  <li key={s.href}>
-                    {s.current ? (
-                      <span className={styles.here} aria-current="page">
-                        {s.label}
-                      </span>
-                    ) : (
-                      <Link href={s.href} onClick={() => setOpen(false)}>
-                        {s.label}
-                      </Link>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              {shown.some((s) => s.group) ? (
+                GROUPS.map((group) => {
+                  const entries = shown.filter((s) => (s.group ?? "ok") === group);
+                  if (entries.length === 0) return null;
+                  const heading = t(`ui.breadcrumb.group.${group}`, { count: entries.length });
+                  return (
+                    <Fragment key={group}>
+                      <p className={styles.heading} aria-hidden="true">
+                        {heading}
+                      </p>
+                      <ul aria-label={heading}>{entries.map((s) => entry(s))}</ul>
+                    </Fragment>
+                  );
+                })
+              ) : (
+                <ul aria-label={siblings.label}>{shown.map((s) => entry(s))}</ul>
+              )}
               {shown.length === 0 && <p className={styles.note}>{t("ui.breadcrumb.noMatch")}</p>}
             </>
           )}
