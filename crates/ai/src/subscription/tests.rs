@@ -400,3 +400,45 @@ async fn a_real_claude_code_answers_one_step() {
     let step = provider.next_step(&request()).await.unwrap();
     assert!(!step.diagnosis.is_empty(), "{step:?}");
 }
+
+#[tokio::test]
+async fn the_schema_asks_for_the_conversation_and_its_answer_is_read() {
+    let fake = Fake::new();
+    fake.answer(
+        1,
+        structured(json!({
+            "tool": "stop",
+            "diagnosis": "Docker holds 2.5 GB.",
+            "outcome": "escalate",
+            "reason": "A person must choose what to remove.",
+            "reply": "I freed 1.3 GB: / went from 95 % to 82 %.",
+            "previous_result": "-1.3 GB",
+            "options": [{"title": "Docker", "detail": "About 2.5 GB I cannot read.",
+                "action": "Analyse", "request": "Analyse what Docker uses"}],
+        })),
+    );
+    let step = fake.provider().next_step(&request()).await.unwrap();
+    assert_eq!(
+        step.chat.reply.as_deref(),
+        Some("I freed 1.3 GB: / went from 95 % to 82 %.")
+    );
+    assert_eq!(step.chat.previous_result.as_deref(), Some("-1.3 GB"));
+    assert_eq!(step.chat.options[0].title, "Docker");
+
+    let args = fake.read("args.1");
+    assert!(args.contains(&answer::chat_rules()), "{args}");
+    let lines: Vec<&str> = args.lines().collect();
+    let at = lines.iter().position(|l| *l == "--json-schema").unwrap();
+    let schema: Value = serde_json::from_str(lines[at + 1]).unwrap();
+    for field in ["reply", "previous_result", "effect", "options"] {
+        assert!(schema["properties"][field].is_object(), "{field}: {schema}");
+    }
+    assert_eq!(
+        schema["properties"]["options"]["items"]["required"],
+        json!(["title", "detail", "action", "request"])
+    );
+    assert!(schema["required"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("reply")));
+}

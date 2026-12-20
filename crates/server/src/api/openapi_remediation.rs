@@ -348,6 +348,20 @@ fn list_incidents() {}
 /// the database since it was written. Texts from the AI are untrusted:
 /// show them as data.
 ///
+/// An `ai_proposal` event holds the AI's `diagnosis`, then `reasoning` and
+/// the `command` it proposes, or `command: null` with `stop` (`resolved`
+/// or `escalate`) and `reason`. It may also hold what the AI said to
+/// people at that step, for a page that shows the incident as a
+/// conversation (ADR-0223); each is left out when the AI gave none:
+/// `reply`, 1 to 3 short sentences, at most 400 characters; `previous_result`,
+/// a few words on what the previous command showed, at most 60; `effect`,
+/// with a command, what it will do, at most 200; and `options`, with a
+/// stop, up to 3 next steps a person can pick, each `{title, detail,
+/// action, request}`: `action` labels a button, and `request` is the
+/// message to send in that person's name when they pick it
+/// (`POST /api/v1/remediation/incidents/{id}/messages`). These are plain
+/// text on one line, where backticks mark inline code.
+///
 /// Needs any role on the server's site and the key area "remediation".
 #[utoipa::path(get, path = "/api/v1/remediation/incidents/{id}", tag = "remediation",
     params(("id" = uuid::Uuid, Path, description = "The remediation incident")),
@@ -399,7 +413,9 @@ fn list_incidents() {}
                 "payload": {
                     "diagnosis": "nginx stopped; its last log lines may say why.",
                     "reasoning": "Reading the unit's status is harmless.",
-                    "command": "systemctl status nginx"
+                    "command": "systemctl status nginx",
+                    "reply": "nginx is down. I am reading its status to see why.",
+                    "effect": "Shows the state and last log lines of nginx. Changes nothing."
                 },
                 "created_at": "2026-11-05T03:12:31Z",
                 "prev_hash": "4f8a2c1e9b7d3a6f5e0c8b2a7d9f1e3c6b4a8d2f0e9c7b5a3d1f8e6c4b2a0d9f",
@@ -439,8 +455,9 @@ fn incident() {}
 /// does, or what it cannot see. The text is redacted like every event and
 /// recorded as a `message` event of the incident, with the caller as actor
 /// and `{"text", "username"}` as payload; the answer is that event. Read
-/// the AI's reply in the incident's next `ai_proposal` event: its
-/// `diagnosis` answers the newest message.
+/// the AI's reply in the incident's next `ai_proposal` event: its `reply`,
+/// when given, answers the newest message in a few short sentences, and
+/// its `diagnosis` holds its full understanding.
 ///
 /// The AI reads the message at its next step: at once while the incident
 /// is `open` or `running`, after the decision while a command waits for

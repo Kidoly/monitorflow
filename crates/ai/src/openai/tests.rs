@@ -116,7 +116,7 @@ fn people_write_after_the_json_data_never_inside_it() {
             1,
             "not in the data: {user}"
         );
-        assert!(user.contains("answer it in your diagnosis"));
+        assert!(user.contains("answer it in your reply"));
         assert!(user.ends_with("by calling one tool."));
     }
     let without = provider(Flavor::OpenAi).body(&request(), None);
@@ -369,4 +369,47 @@ fn errors_are_explained_for_each_flavor() {
         explain(Flavor::Compatible, local, &public),
         "8.8.8.8 is not on a private network."
     );
+}
+
+#[test]
+fn parses_the_conversation_from_a_call_or_the_text() {
+    let input = json!({
+        "diagnosis": "disk full", "command": "docker image prune --all", "reasoning": "usage",
+        "reply": "Images take 2.3 GB.", "previous_result": null,
+        "effect": "Removes unused images.",
+    });
+    let chat = parse_response(&call(PROPOSE, json!(input.to_string())))
+        .unwrap()
+        .chat;
+    assert_eq!(chat.reply.as_deref(), Some("Images take 2.3 GB."));
+    assert_eq!(chat.previous_result, None);
+    assert_eq!(chat.effect.as_deref(), Some("Removes unused images."));
+
+    let content = r#"{"tool": "stop", "diagnosis": "d", "outcome": "escalate", "reason": "r", "reply": "I need you to choose.", "options": [{"title": "Docker", "detail": "About 2.5 GB I cannot read.", "action": "Analyse", "request": "Analyse what Docker uses"}, {"title": "too long a title for a button, by far", "detail": "x", "action": "y", "request": "z"}]}"#;
+    let step = parse_response(&text(content)).unwrap();
+    assert_eq!(step.chat.reply.as_deref(), Some("I need you to choose."));
+    assert_eq!(step.chat.options.len(), 1, "{:?}", step.chat.options);
+    assert_eq!(step.chat.options[0].action, "Analyse");
+}
+
+#[test]
+fn json_answers_are_told_the_conversations_fields() {
+    let rules = answer::chat_rules();
+    let local = provider(Flavor::Compatible);
+    for json_only in [false, true] {
+        local.json_only.store(json_only, Ordering::Relaxed);
+        let body = local.body(&request(), None);
+        let system = body["messages"][0]["content"].as_str().unwrap();
+        assert!(system.contains(&rules), "{system}");
+        assert!(system.contains(r#""options": [{"title""#), "{system}");
+    }
+    // OpenAI reads them in the strict tools' schemas.
+    let body = provider(Flavor::OpenAi).body(&request(), None);
+    let system = body["messages"][0]["content"].as_str().unwrap();
+    assert!(!system.contains(&rules));
+    let propose = &body["tools"][0]["function"]["parameters"];
+    assert!(propose["required"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("effect")));
 }

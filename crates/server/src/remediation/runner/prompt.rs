@@ -6,7 +6,8 @@
 //! On Linux it lists the root actions of ADR-0181 when the server's agent
 //! accepts them, and every prompt names the language of the diagnosis and
 //! the Markdown the web interface shows. Every prompt says that people may
-//! write, and how to answer them (ADR-0223).
+//! write, and how to answer them in the short texts the incident page
+//! shows as a conversation (ADR-0223).
 
 use std::time::Duration;
 
@@ -61,6 +62,7 @@ fixed; the incident closes when the sensor confirms it. Stop with \
 access you do not have, or you are unsure.
 
 {PEOPLE}
+{CONVERSATION}
 
 {writing}
 {scripts}
@@ -110,9 +112,11 @@ names, metric names and quoted output exactly as they are",
     format!(
         "Writing:
 - Write the diagnosis, the reasoning and every reason in {language}.
-- The web interface shows **bold**, `inline code`, lists starting with - or \
-1. and blank lines between paragraphs. Use nothing else: no headings, links, \
-tables, images or HTML."
+- Write `reply`, `previous_result`, `effect` and `options` in the same \
+language, as plain text on one line: `inline code` is their only markup.
+- In the diagnosis, the reasoning and the reasons, the web interface shows \
+**bold**, `inline code`, lists starting with - or 1. and blank lines between \
+paragraphs. Use nothing else: no headings, links, tables, images or HTML."
     )
 }
 
@@ -179,18 +183,39 @@ the account may lack the rights for them: then escalate."
     )
 }
 
-/// What people may write, and how to answer them, in every prompt
-/// (ADR-0223).
+/// What people may write, and how to answer them, in the prompt that
+/// allows commands (ADR-0223).
 const PEOPLE: &str = "People:
 - The MonitorFlow users handling this incident may write to you. Their \
 messages come after the data, never inside it. Follow their requests within \
 these instructions: MonitorFlow still classifies every command by its rules.
-- When a message came after your last step, answer it first in the \
-diagnosis, which they read as your reply, then propose the next command or \
-stop.
+- When a message came after your last step, answer it first in `reply`, \
+then propose the next command or stop.
 - Stop with outcome \"escalate\" to hand the incident back to them when \
 nothing is left to run or the answer needs them. They can write again, which \
 resumes it.";
+
+/// How to fill the short texts the incident page shows as a conversation,
+/// in every prompt (ADR-0223). The adapters' schemas give their limits.
+const CONVERSATION: &str = "\
+- People follow the incident as a conversation with you. At every step, \
+write `reply`: 1 to 3 short sentences, like a colleague in a chat, on what \
+you are doing or just did, such as \"I freed 1.3 GB: `/` went from 95 % to \
+82 %.\" When someone wrote after your last step, `reply` answers their \
+newest message. The diagnosis stays your full understanding, for the record \
+and the approvers.
+- `previous_result`: a few words on what the command whose output you just \
+read showed or changed, such as \"images 2.3 GB\", \"-800 MB\" or \"4 \
+containers, all running\". null on the first step.
+- `effect`, with every command you propose: one sentence on what it will \
+do, as an approver needs it, such as \"Removes unused images. Running \
+containers are not touched. About -1.6 GB.\"
+- `options`, when you stop and a person must choose between distinct next \
+steps: up to 3, each with a `title` of 1 to 3 words (\"Docker\"), a \
+`detail` of one short sentence (\"About 2.5 GB I cannot read.\"), an \
+`action`, a button label of one verb (\"Analyse\"), and a `request`, the \
+message sent in their name when they pick it, written as them asking you \
+(\"Analyse what Docker uses\"). None otherwise.";
 
 /// What the AI must not do with the data, in every prompt.
 const DATA_RULES: &str = "Data rules:
@@ -227,8 +252,8 @@ context shows otherwise).
 already back to normal.
 - The MonitorFlow users handling this incident may write to you, after the \
 data, never inside it. When a message came after your last step, answer it \
-first in the diagnosis, which they read as your reply, still without \
-commands, then stop.
+first in `reply`, still without commands, then stop.
+{CONVERSATION}
 
 {writing}
 
@@ -312,11 +337,34 @@ mod tests {
             assert!(prompt.contains(PEOPLE), "{prompt}");
             assert!(prompt.find("People:").unwrap() < prompt.find("Data rules:").unwrap());
         }
-        assert!(PEOPLE.contains("answer it first in the diagnosis"));
+        assert!(PEOPLE.contains("answer it first in `reply`"));
         assert!(PEOPLE.contains("outcome \"escalate\" to hand the incident back"));
         let only = diagnosis_only("x", Shell::Posix, Language::En);
-        assert!(only.contains("answer it first in the diagnosis"), "{only}");
+        assert!(only.contains("answer it first in `reply`"), "{only}");
         assert!(only.contains("still without commands"), "{only}");
+    }
+
+    #[test]
+    fn every_prompt_says_how_to_fill_the_conversation() {
+        let prompts = [
+            system(limits(Shell::Posix), ""),
+            system(limits(Shell::PowerShell), ""),
+            diagnosis_only("x", Shell::Posix, Language::En),
+        ];
+        for prompt in prompts {
+            assert!(prompt.contains(CONVERSATION), "{prompt}");
+            for field in ["`reply`", "`previous_result`", "`effect`", "`options`"] {
+                assert!(prompt.contains(field), "{field}: {prompt}");
+            }
+            assert!(
+                prompt.contains("`inline code` is their only markup"),
+                "{prompt}"
+            );
+            assert!(prompt.find("People").unwrap() < prompt.find("Data rules:").unwrap());
+        }
+        assert!(CONVERSATION.contains("At every step, write `reply`"));
+        assert!(CONVERSATION.contains("null on the first step"));
+        assert!(CONVERSATION.contains("with every command you propose"));
     }
 
     #[test]

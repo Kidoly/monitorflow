@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use monitorflow_ai::testing::MockProvider;
 use monitorflow_ai::{
-    AiProvider, CommandOutcome, Connection, EarlierStep, Exchange, PersonMessage, Step, StopOutcome,
+    AiProvider, Chat, CommandOutcome, Connection, EarlierStep, Exchange, PersonMessage, Step,
+    StopOutcome,
 };
 use monitorflow_common::command::{self, ROOT_ACTION, SHELL};
 use monitorflow_common::config::AiProviderKind;
@@ -982,9 +983,15 @@ db_tests! {
             .execute(&pool)
             .await
             .unwrap();
+        let chat = Chat {
+            reply: Some("rsyslog holds deleted logs; restarting it frees them.".into()),
+            previous_result: Some("/ at 97 %".into()),
+            effect: Some("Restarts rsyslog, which releases the deleted files.".into()),
+            options: Vec::new(),
+        };
         let ai = Arc::new(MockProvider::new([
             Step::run("disk almost full", "df -h", "see usage"),
-            Step::run("rsyslog holds deleted files", "systemctl restart rsyslog", "release them"),
+            Step::run("rsyslog holds deleted files", "systemctl restart rsyslog", "release them").with_chat(chat),
             Step::stop("space freed", StopOutcome::Resolved, "usage dropped"),
         ]));
         let running = h.remediation(&ai, settings());
@@ -1026,6 +1033,13 @@ db_tests! {
         assert!(stdout.contains("97%") && stdout.contains("[REDACTED:"), "{stdout}");
         assert!(!stdout.contains("hunter2"));
         assert_eq!(events[2].actor_id, "mock/test-model");
+        // What the AI said to people is kept as given, and absent when it said nothing.
+        let proposals = of_kind(&events, "ai_proposal");
+        assert!(proposals[0].get("reply").is_none(), "{}", proposals[0]);
+        assert_eq!(proposals[1]["reply"], "rsyslog holds deleted logs; restarting it frees them.");
+        assert_eq!(proposals[1]["previous_result"], "/ at 97 %");
+        assert_eq!(proposals[1]["effect"], "Restarts rsyslog, which releases the deleted files.");
+        assert!(proposals[1].get("options").is_none());
         assert!(of_kind(&events, "context_sent")[0]["context"]["rendered"]
             .as_str()
             .unwrap()
@@ -1589,11 +1603,20 @@ db_tests! {
             .execute(&pool)
             .await
             .unwrap();
+        let option = serde_json::json!({
+            "title": "Backups",
+            "detail": "About 12 GB of archives.",
+            "action": "List",
+            "request": "List the archives in /var/backups",
+        });
         let answer = serde_json::json!({
             "tool": "stop",
             "diagnosis": "/ is 97% full; the logs show a backup job writing to /var/backups.",
             "outcome": "escalate",
             "reason": "Move old archives out of /var/backups.",
+            "reply": "A backup job fills /; I cannot run commands here.",
+            "previous_result": null,
+            "options": [option, {"title": "Docker"}],
         });
         let url = fake_openai(vec![serde_json::json!({"role": "assistant", "content": answer.to_string()})]).await;
         let ai = real_provider(AiProviderKind::OpenAiCompatible, url, "qwen3:8b");
@@ -1650,6 +1673,11 @@ db_tests! {
         // The same through /api/v1, as a script with a key would read it.
         let detail = get(format!("/api/remediation/incidents/{id}")).await;
         assert_eq!(detail["diagnosis"], answer["diagnosis"]);
+        // The conversation's fields as the AI gave them, the option it got wrong left out.
+        let proposal = detail["events"].as_array().unwrap().iter().find(|e| e["kind"] == "ai_proposal").unwrap();
+        assert_eq!(proposal["payload"]["reply"], answer["reply"]);
+        assert_eq!(proposal["payload"]["options"], serde_json::json!([option]));
+        assert!(proposal["payload"].get("previous_result").is_none(), "{proposal}");
         let status = get(format!("/api/remediation/alerts/{}", h.alert)).await;
         assert_eq!((status["can_run"].as_bool(), status["diagnosis_only"].as_str()), (Some(true), Some("commands_off")), "{status}");
         h.close().await;

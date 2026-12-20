@@ -71,8 +71,8 @@ const PASSED_VARIABLES: &[&str] = &[
 ];
 
 const RULES: &str = r#"Answer by giving exactly one JSON object as your structured output, in one of these two forms:
-{"tool": "propose_command", "diagnosis": "your current understanding", "command": "the single shell command to run, on one line", "reasoning": "why this command, and what you expect it to show or fix; shown to approvers"}
-{"tool": "stop", "diagnosis": "your final understanding", "outcome": "resolved or escalate", "reason": "why you stop, for the people reading the incident"}
+{"tool": "propose_command", "diagnosis": "your current understanding", "command": "the single shell command to run, on one line", "reasoning": "why this command, and what you expect it to show or fix; shown to approvers", "reply": "what you say to people now", "previous_result": "what the previous command showed, or null", "effect": "what the command will do"}
+{"tool": "stop", "diagnosis": "your final understanding", "outcome": "resolved or escalate", "reason": "why you stop, for the people reading the incident", "reply": "what you say to people now", "previous_result": "what the previous command showed, or null", "options": [{"title": "Docker", "detail": "one short sentence", "action": "Analyse", "request": "what the person asks you"}]}
 `propose_command` proposes the next shell command to run on the affected server; the server classifies its risk with its own rules and may require a human approval before running it, and its output comes back in the next request. `stop` finishes the incident: `resolved` when the evidence shows the problem is fixed, `escalate` when a human must take over."#;
 
 /// Settings of [`SubscriptionProvider`].
@@ -443,6 +443,8 @@ impl SubscriptionProvider {
             system.push_str("\n\n");
         }
         system.push_str(RULES);
+        system.push('\n');
+        system.push_str(&answer::chat_rules());
         system.push_str("\n\n");
         system.push_str(RULES_DATA);
         system.push_str("\n\n");
@@ -604,7 +606,8 @@ struct AuthStatus {
 
 /// The JSON schema of the answer. One flat object: Claude Code turns it
 /// into a tool, whose input must be an object. The checks of `answer.rs`
-/// then require exactly the fields of the named tool.
+/// then require exactly the fields of the named tool; the conversation's
+/// fields (ADR-0223) are asked for but optional there.
 fn answer_schema() -> Value {
     let text = json!({"type": "string"});
     json!({
@@ -616,8 +619,12 @@ fn answer_schema() -> Value {
             "reasoning": text,
             "outcome": {"type": "string", "enum": ["resolved", "escalate"]},
             "reason": text,
+            "reply": text,
+            "previous_result": {"type": ["string", "null"]},
+            "effect": text,
+            "options": answer::options_schema(),
         },
-        "required": ["tool", "diagnosis"],
+        "required": ["tool", "diagnosis", "reply"],
         "additionalProperties": false,
     })
 }

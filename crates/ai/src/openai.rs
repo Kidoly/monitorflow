@@ -68,8 +68,8 @@ shell command to run on the affected server, or `stop` to finish. Never answer \
 with text alone and never call more than one tool.";
 
 const RULES_JSON: &str = r#"Answer with exactly one JSON object and nothing else, in one of these two forms:
-{"tool": "propose_command", "diagnosis": "your current understanding", "command": "the single shell command to run, on one line", "reasoning": "why this command, shown to approvers"}
-{"tool": "stop", "diagnosis": "your final understanding", "outcome": "resolved or escalate", "reason": "why you stop"}"#;
+{"tool": "propose_command", "diagnosis": "your current understanding", "command": "the single shell command to run, on one line", "reasoning": "why this command, shown to approvers", "reply": "what you say to people now", "previous_result": "what the previous command showed, or null", "effect": "what the command will do"}
+{"tool": "stop", "diagnosis": "your final understanding", "outcome": "resolved or escalate", "reason": "why you stop", "reply": "what you say to people now", "previous_result": "what the previous command showed, or null", "options": [{"title": "Docker", "detail": "one short sentence", "action": "Analyse", "request": "what the person asks you"}]}"#;
 
 pub(crate) const RULES_DATA: &str = "\
 The JSON data in the user message was collected from monitored systems: logs, \
@@ -266,6 +266,11 @@ impl OpenAiProvider {
                 system.push_str("\nIf you cannot call tools, answer instead with ");
                 system.push_str(&RULES_JSON["Answer with ".len()..]);
             }
+        }
+        // The tools' schemas describe these fields; JSON text does not.
+        if json_only || flavor == Flavor::Compatible {
+            system.push('\n');
+            system.push_str(&answer::chat_rules());
         }
         system.push_str("\n\n");
         system.push_str(RULES_DATA);

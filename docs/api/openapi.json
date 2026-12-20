@@ -36813,7 +36813,7 @@
           "remediation"
         ],
         "summary": "Read a remediation incident",
-        "description": "The incident with its full history: every event in order (the context\nsent to the AI after redaction, its proposals, each classification,\napprovals and rejections, the commands sent to the agent and their\noutput), and `chain`, the hash chain recomputed at this request.\n`chain.valid` false means an event was changed, removed or inserted in\nthe database since it was written. Texts from the AI are untrusted:\nshow them as data.\n\nNeeds any role on the server's site and the key area \"remediation\".",
+        "description": "The incident with its full history: every event in order (the context\nsent to the AI after redaction, its proposals, each classification,\napprovals and rejections, the commands sent to the agent and their\noutput), and `chain`, the hash chain recomputed at this request.\n`chain.valid` false means an event was changed, removed or inserted in\nthe database since it was written. Texts from the AI are untrusted:\nshow them as data.\n\nAn `ai_proposal` event holds the AI's `diagnosis`, then `reasoning` and\nthe `command` it proposes, or `command: null` with `stop` (`resolved`\nor `escalate`) and `reason`. It may also hold what the AI said to\npeople at that step, for a page that shows the incident as a\nconversation (ADR-0223); each is left out when the AI gave none:\n`reply`, 1 to 3 short sentences, at most 400 characters; `previous_result`,\na few words on what the previous command showed, at most 60; `effect`,\nwith a command, what it will do, at most 200; and `options`, with a\nstop, up to 3 next steps a person can pick, each `{title, detail,\naction, request}`: `action` labels a button, and `request` is the\nmessage to send in that person's name when they pick it\n(`POST /api/v1/remediation/incidents/{id}/messages`). These are plain\ntext on one line, where backticks mark inline code.\n\nNeeds any role on the server's site and the key area \"remediation\".",
         "operationId": "incident",
         "parameters": [
           {
@@ -36883,7 +36883,9 @@
                       "payload": {
                         "command": "systemctl status nginx",
                         "diagnosis": "nginx stopped; its last log lines may say why.",
-                        "reasoning": "Reading the unit's status is harmless."
+                        "effect": "Shows the state and last log lines of nginx. Changes nothing.",
+                        "reasoning": "Reading the unit's status is harmless.",
+                        "reply": "nginx is down. I am reading its status to see why."
                       },
                       "prev_hash": "4f8a2c1e9b7d3a6f5e0c8b2a7d9f1e3c6b4a8d2f0e9c7b5a3d1f8e6c4b2a0d9f",
                       "seq": 2
@@ -37000,7 +37002,7 @@
           "remediation"
         ],
         "summary": "Write to the AI on a remediation incident",
-        "description": "Tells the AI something, or asks it something, on this incident: what\nto do next (\"go ahead and clean the apt cache\"), why it does what it\ndoes, or what it cannot see. The text is redacted like every event and\nrecorded as a `message` event of the incident, with the caller as actor\nand `{\"text\", \"username\"}` as payload; the answer is that event. Read\nthe AI's reply in the incident's next `ai_proposal` event: its\n`diagnosis` answers the newest message.\n\nThe AI reads the message at its next step: at once while the incident\nis `open` or `running`, after the decision while a command waits for\napproval. An `escalated` or `failed` incident goes back to `open`, with\na `state_change` whose actor is the caller, and the remediation loop\ndrives it again within seconds. The command and duration limits count\nagain from each message. Every command the AI then proposes is still\nclassified by the risk rules, never by the message.\n\nNeeds an approver or administrator role on the server's site, the role\nthat approves its read-only commands, and the key area \"remediation\".\nAudited as `remediation.message`. Not safe to repeat: each call is a\nnew message.",
+        "description": "Tells the AI something, or asks it something, on this incident: what\nto do next (\"go ahead and clean the apt cache\"), why it does what it\ndoes, or what it cannot see. The text is redacted like every event and\nrecorded as a `message` event of the incident, with the caller as actor\nand `{\"text\", \"username\"}` as payload; the answer is that event. Read\nthe AI's reply in the incident's next `ai_proposal` event: its `reply`,\nwhen given, answers the newest message in a few short sentences, and\nits `diagnosis` holds its full understanding.\n\nThe AI reads the message at its next step: at once while the incident\nis `open` or `running`, after the decision while a command waits for\napproval. An `escalated` or `failed` incident goes back to `open`, with\na `state_change` whose actor is the caller, and the remediation loop\ndrives it again within seconds. The command and duration limits count\nagain from each message. Every command the AI then proposes is still\nclassified by the risk rules, never by the message.\n\nNeeds an approver or administrator role on the server's site, the role\nthat approves its read-only commands, and the key area \"remediation\".\nAudited as `remediation.message`. Not safe to repeat: each call is a\nnew message.",
         "operationId": "write_message",
         "parameters": [
           {
