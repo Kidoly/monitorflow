@@ -26,7 +26,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/tour-dark.webp">
-  <img alt="A short tour of the web interface: the fleet searched for db-0, the server db-02, the Incidents page, its disk incident, the AI's command waiting for approval with its details, and the Operations overview dashboard." src="docs/images/screens/tour.webp" width="100%">
+  <img alt="A short tour of the web interface: the fleet searched for db-0, the server db-02, the Incidents page, its disk incident and, under it, the chat with the AI, where its command waits for approval, and the Operations overview dashboard." src="docs/images/screens/tour.webp" width="100%">
 </picture>
 
 > [!NOTE]
@@ -49,16 +49,16 @@ When a limit is crossed, an incident opens with the graph around it, its thresho
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/incident-dark.png">
-  <img alt="An incident page: disk used at 96% on /var/lib/postgresql of db-02, critical, with the Acknowledge button, the AI's command awaiting approval, and the graph around the incident with its warning and critical thresholds." src="docs/images/screens/incident.png" width="100%">
+  <img alt="An incident page: disk used at 96% on /var/lib/postgresql of db-02, critical and still above the 95% threshold, with the Acknowledge, View sensor and Logs buttons, the last value, peak, opening time and duration, the graph around the incident with its warning and critical thresholds, and the timeline. Beside it, the chat with the AI: its command to delete old PostgreSQL logs waits, with Approve and Reject, above the box to write to it." src="docs/images/screens/incident.png" width="100%">
 </picture>
 
 ### An AI that proposes, a person who decides
 
-The AI diagnoses the alert and proposes commands. Rules, not the AI, decide how risky each one is. Read-only commands, and clearing the package cache or vacuuming the journal, run at once; anything else waits for a person to approve it, unless a site lets low-impact commands run on their own. Every step goes to an audit log.
+The AI diagnoses the alert and proposes commands. Rules, not the AI, decide how risky each one is. Read-only commands, and clearing the package cache or vacuuming the journal, run at once; anything else waits for a person to approve it, unless a site lets low-impact commands run on their own. You can also write to the AI on the incident page: it answers with its next step, under the same rules. Every step goes to an audit log.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/ai-diagnosis-dark.png">
-  <img alt="The Approvals page, details open: the AI's command to delete old PostgreSQL logs on db-02, its diagnosis and reasoning, the rule that rated it low impact, the rollback snapshot, the Approve, Edit and Reject buttons, and a script waiting for approval below." src="docs/images/screens/ai-diagnosis.png" width="100%">
+  <img alt="The incident page of web-03, its / disk at 91%, above a warning threshold lowered since it opened. Beside it, the chat with the AI: after its read-only checks and a cleanup it made on its own, it offers three ways forward, each with a button (Analyse, Fix, Plan), then Run AI again, and the box to write to it with what it changes without a person." src="docs/images/screens/ai-diagnosis.png" width="100%">
 </picture>
 
 ### Dashboards for the team and the wall screen
@@ -100,7 +100,7 @@ MonitorFlow keeps copies of the Debian, Ubuntu, Rocky Linux and AlmaLinux packag
 - **A relay is optional.** At a remote site, one relay passes on the traffic of the servers behind it, and keeps their data while the link is down.
 - **The central server does the rest.** It stores metrics and logs, opens an alert when a limit is crossed, and notifies you by email, webhook, Slack, Teams or Discord.
 - **It keeps servers up to date.** It keeps copies of the Debian, Ubuntu, Rocky Linux and AlmaLinux package repositories, and updates Linux and Windows servers batch by batch, during the hours you choose.
-- **An AI can propose fixes, never run them alone.** When an alert opens, an AI can diagnose it and suggest a command: Anthropic, OpenAI or any compatible API, your own Claude subscription, or a local model so nothing leaves your network. A person approves it before it runs, and everything is written to an audit log.
+- **An AI can propose fixes; rules decide which wait for a person.** When an alert opens, an AI can diagnose it and suggest commands: Anthropic, OpenAI or any compatible API, your own Claude subscription, or a local model so nothing leaves your network. Read-only commands and two cleanups, clearing the package cache and vacuuming the journal, run at once, and low-impact commands too where a site allows it; anything else waits for a person to approve it. Everything is written to an audit log.
 
 ## Get started in 5 minutes
 
