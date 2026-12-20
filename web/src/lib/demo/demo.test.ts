@@ -72,6 +72,7 @@ describe("static demo", () => {
       api.createSilence({ scope: "all", ends_at: new Date().toISOString(), reason: "test" }),
       api.removeUser("x"),
       api.setMirrorMode("x", "full"),
+      api.sendRemediationMessage("x", "Is the disk still filling?"),
       api.logout(),
     ]);
     for (const result of refusals) {

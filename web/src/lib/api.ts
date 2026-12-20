@@ -3020,7 +3020,46 @@ export type RemediationEventKind =
   | "snapshot"
   | "escalation"
   | "state_change"
-  | "note";
+  | "note"
+  /** A person's message to the AI, `{ text, username }`; the AI answers with its next proposal. */
+  | "message";
+
+/** The longest message a person may write to the AI. */
+export const MAX_MESSAGE_LENGTH = 2000;
+
+/**
+ * One of the ways forward the AI offers when it stops, untrusted text: `title` in 1 to 3 words,
+ * `detail` one short sentence, `action` a button label (one verb), `request` the message sent in
+ * the person's name when they click it.
+ */
+export interface AiOption {
+  title: string;
+  detail: string;
+  action: string;
+  request: string;
+}
+
+/**
+ * The payload of an `ai_proposal` event: a command, or a stop. All of it is untrusted text from
+ * the AI; the optional fields are for people reading the incident's chat, absent from older events.
+ */
+export interface AiProposalPayload {
+  diagnosis?: string;
+  command?: string | null;
+  /** Why it proposes the command. */
+  reasoning?: string;
+  /** With a stop: `resolved` or `escalate`, and why. */
+  stop?: "resolved" | "escalate";
+  reason?: string;
+  /** What it says to people at this step, 1 to 3 short sentences. */
+  reply?: string;
+  /** A few words on what the previous command showed or changed: "images 2.3 GB", "-800 MB". */
+  previous_result?: string;
+  /** With a command: one sentence on what it will do. */
+  effect?: string;
+  /** With a stop: up to 3 ways forward. */
+  options?: AiOption[];
+}
 
 /** `user`, `system`, `ai` (the model) or `peer` (the agent), as in the audit log. */
 export type ActorKind = "user" | "system" | "ai" | "peer";
@@ -6967,6 +7006,16 @@ export const api = {
       `/api/remediation/incidents/${encodeURIComponent(id)}`,
       { signal },
     ),
+
+  /**
+   * Writes to the AI of a remediation incident, which answers with its next proposal; 409 with
+   * the reason when it cannot (resolved, AI off), 403 without the approver role on its site.
+   */
+  sendRemediationMessage: (id: string, text: string) =>
+    request<RemediationIncidentEvent>(`/api/remediation/incidents/${encodeURIComponent(id)}/messages`, {
+      method: "POST",
+      body: { text },
+    }),
 
   /** Remediation events across incidents, newest first. */
   remediationEvents: (query: RemediationEventQuery, signal?: AbortSignal) =>
