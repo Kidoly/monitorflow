@@ -325,11 +325,11 @@ describe("RemediationPanel", () => {
     });
   });
 
-  it("shows only when AI ran, or can run now", () => {
+  it("shows only once AI ran, or is about to", () => {
     const run = (fields: Partial<RemediationRunStatus>) => ({ alert_incident_id: "a1", attempts: 0, latest_id: null, latest_state: null, can_run: false, blocked: null, reason: null, refusal: null, ...fields });
     expect(showsRemediation([], null)).toBe(false);
     expect(showsRemediation([], run({ blocked: "ai_off", no_attempt: "ai_off" }))).toBe(false);
-    expect(showsRemediation([], run({ can_run: true, no_attempt: "too_old" }))).toBe(true);
+    expect(showsRemediation([], run({ can_run: true, no_attempt: "too_old" }))).toBe(false);
     expect(showsRemediation([], run({ no_attempt: "soon" }))).toBe(true);
     expect(showsRemediation([earlier], null)).toBe(true);
   });

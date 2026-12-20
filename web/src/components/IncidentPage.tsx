@@ -145,6 +145,7 @@ export function IncidentPage({ id }: { id: string | null }) {
   // A resolved incident no longer changes: refreshes reuse it until the window changes, or while the AI answers a message.
   const last = useRef<Loaded | null>(null);
   const [answering, setAnswering] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
   const fetcher = useCallback(
     async (signal: AbortSignal) => {
       const previous = last.current;
@@ -201,6 +202,14 @@ export function IncidentPage({ id }: { id: string | null }) {
   const plain = isValueThreshold(incident);
   const level = plain ? resolveLevel(incident.threshold) : null;
   const ai = showsRemediation(attempts, open ? run : null);
+  // Before the AI has done anything there is no panel, as in the mock-up: it starts from the menu.
+  const startAi =
+    open && !ai && run?.can_run
+      ? () => {
+          setRunError(null);
+          api.runRemediation(incident.id).then(refresh, (e: unknown) => setRunError(describeError(e)));
+        }
+      : undefined;
   const host = (
     <Link href={scopedHref(incidentPeerHref(incident), scope)} className={own.underline}>
       {incident.hostname}
@@ -216,7 +225,9 @@ export function IncidentPage({ id }: { id: string | null }) {
         now={now}
         refresh={open ? <RefreshLine updatedAt={updatedAt} stale={stale} /> : null}
         onAcknowledged={refresh}
+        onRunAi={startAi}
       />
+      {runError && <Banner tone="bad">{runError}</Banner>}
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
       <div className={own.body}>
         <div className={cx(own.columns, ai && own.withAi)} data-columns={ai ? 2 : 1}>
@@ -355,6 +366,7 @@ function IncidentHeader({
   now,
   refresh,
   onAcknowledged,
+  onRunAi,
 }: {
   incident: IncidentDetail;
   title: ReactNode;
@@ -363,6 +375,8 @@ function IncidentHeader({
   /** The grey "Updated 3 min ago" of an open incident whose refresh failed. */
   refresh: ReactNode;
   onAcknowledged: () => void;
+  /** When AI may start on an incident it has not worked on yet. */
+  onRunAi?: () => void;
 }) {
   const scope = useScope();
   const severalSites = useMultiSite();
@@ -395,6 +409,7 @@ function IncidentHeader({
       ? [{ label: t("incidents.menu.sentTogether", { count: group.incidents }), href: scopedHref(incidentsHref({ groupId: group.id }), scope) }]
       : []),
     ...(incident.hidden_by ? [{ label: t("dependencies.incident.hiddenByLink"), href: incidentHref(incident.hidden_by) }] : []),
+    ...(onRunAi ? [{ label: t("incidents.ai.run"), onSelect: onRunAi }] : []),
   ];
 
   async function acknowledge(note: string) {

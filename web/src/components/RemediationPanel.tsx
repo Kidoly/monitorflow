@@ -31,9 +31,9 @@ import s from "./RemediationPanel.module.css";
 /** An attempt; the latest comes with its events when they are readable. */
 export type RemediationAttempt = RemediationIncident | RemediationIncidentDetail;
 
-/** Whether an incident shows the panel: AI remediation ran on it, or can run now. */
+/** Whether an incident shows the panel: AI remediation ran on it, or is about to. Before that, it starts from the page's menu. */
 export function showsRemediation(attempts: readonly RemediationAttempt[], run: RemediationRunStatus | null): boolean {
-  return attempts.length > 0 || Boolean(run?.can_run) || run?.no_attempt === "soon";
+  return attempts.length > 0 || run?.no_attempt === "soon";
 }
 
 type Incident = Pick<IncidentDetail, "id" | "server_id" | "hostname" | "customer_id" | "site_id">;
@@ -353,7 +353,7 @@ function Row({ row, diagnosisOnly }: { row: CommandRow; diagnosisOnly: boolean }
       <span role="img" aria-label={t(`incidents.chat.mark.${row.mark}`)} className={cx(s.mark, row.mark === "ok" && s.markOk, bad && s.markBad)}>
         {MARKS[row.mark]}
       </span>
-      <span className={s.what} title={label ? row.command : undefined}>
+      <span className={s.what} title={row.command}>
         {label ?? <code>{row.command}</code>}
       </span>
       {note && <span className={cx(s.note, bad && s.noteBad)}>{note}</span>}

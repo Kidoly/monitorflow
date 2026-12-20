@@ -90,6 +90,16 @@
   .withAi {
     grid-template-columns: minmax(0, 1fr) 440px;
   }
+
+  /*
+   * As the mock-up: the AI panel is as tall as the incident beside it, never
+   * under 560 px, and its thread scrolls. Its own content does not size the row.
+   */
+  .withAi > .side {
+    --panel-max-height: none;
+    contain: size;
+    min-height: 560px;
+  }
 }
 
 .main,

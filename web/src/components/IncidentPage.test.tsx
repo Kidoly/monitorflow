@@ -250,6 +250,19 @@ describe("IncidentPage", () => {
       expect(tiles.closest("[data-columns]")).toHaveAttribute("data-columns", "1");
     });
 
+    it("starts AI from the menu before it has run, with no empty panel", async () => {
+      const fetchMock = stubIncident(open(), none, status({ attempts: 0, latest_id: null, latest_state: null, can_run: true, no_attempt: "too_old" }), {
+        [RUN]: { status: 201, body: { id: "r1", alert_incident_id: ID, attempt: 1, previous_id: null, state: "open" } },
+      });
+      render(<IncidentPage id={ID} />);
+      const tiles = await screen.findByRole("group", { name: "Summary" });
+      expect(tiles.closest("[data-columns]")).toHaveAttribute("data-columns", "1");
+      expect(screen.queryByRole("region", { name: "Remediation" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "More actions for this incident" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Run AI" }));
+      expect(fetchMock.mock.calls.some(([input, init]) => `${init?.method} ${String(input)}` === RUN)).toBe(true);
+    });
+
     it("runs AI again on an open alert whose last attempt ended, and shows the new one", async () => {
       const started = status({ attempts: 2, latest_id: "r2", latest_state: "open", can_run: false, blocked: "in_progress" });
       const after = { status: 200, body: { incidents: [attempt("r2", "open", "2026-10-19T11:59:00Z"), attempt("r1", "escalated", "2026-10-19T11:00:20Z")], next_cursor: null } };

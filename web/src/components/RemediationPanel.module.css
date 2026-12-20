@@ -7,7 +7,8 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  max-height: calc(100vh - 48px);
+  /* Alone in its column, as tall as the screen at most; beside the incident, as tall as it (IncidentPage.module.css). */
+  max-height: var(--panel-max-height, calc(100vh - 48px));
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
@@ -206,13 +207,18 @@ summary.line::-webkit-details-marker {
   color: var(--bad);
 }
 
+/* One line per command, cut with "…": its tooltip and its output give it whole. */
 .what {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .note {
+  flex: 0 1 auto;
+  max-width: 45%;
   color: var(--muted);
   font-size: 12.5px;
   text-align: right;
@@ -265,9 +271,13 @@ summary.line::-webkit-details-marker {
   gap: 8px;
 }
 
+/* The command whole, as an approver must read it, wrapping in one box. */
 .approveHead code {
-  flex: 1;
+  display: block;
+  flex: 1 1 220px;
   min-width: 0;
+  padding: 5px 8px;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
