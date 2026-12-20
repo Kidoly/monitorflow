@@ -135,9 +135,9 @@
   top: calc(100% + 4px);
   left: 0;
   z-index: 20;
-  min-width: 220px;
+  min-width: 260px;
   max-width: 360px;
-  max-height: 320px;
+  max-height: 380px;
   overflow-y: auto;
   padding: 6px;
   border: 1px solid var(--border);
@@ -153,38 +153,124 @@
   list-style: none;
 }
 
-.panel a,
-.here {
-  display: block;
-  padding: 6px 8px;
+/*
+ * An entry: a dot of its state, the name, its state's word in the same
+ * tint, and ✓ on the page shown now.
+ */
+.panel .entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: auto;
+  padding: 7px 8px;
   border-radius: var(--radius-label);
   color: var(--text);
   text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.panel a:hover,
-.panel a:focus-visible {
+.panel a.entry:hover,
+.panel a.entry:focus-visible {
   background: var(--hl);
   outline: none;
 }
 
 .here {
+  background: var(--hl);
   font-weight: 600;
 }
 
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.dot.ok {
+  background: var(--ok-solid);
+}
+
+.dot.bad {
+  background: var(--bad-solid);
+}
+
+.dot.warn {
+  background: var(--warn-solid);
+}
+
+.dot.info {
+  background: var(--info-solid);
+}
+
+.word {
+  flex: none;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.word.bad {
+  color: var(--bad);
+}
+
+.word.warn {
+  color: var(--warn);
+}
+
+.word.info {
+  color: var(--info);
+}
+
+.check {
+  flex: none;
+}
+
+/* "Needs a look · 4": small and grey, over its entries. */
+.heading {
+  margin: 0;
+  padding: 8px 8px 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The filter: a magnifier and a bare box, over a line, kept in view while the list scrolls. */
+.search {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -6px -6px 4px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.search:focus-within {
+  color: var(--text);
+}
+
 .filter {
-  width: 100%;
-  height: 32px;
-  margin-bottom: 6px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--bg);
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--text);
   font: inherit;
+  outline: none;
 }
 
 .note {
