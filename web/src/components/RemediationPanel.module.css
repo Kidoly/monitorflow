@@ -1,0 +1,366 @@
+/*
+ * The chat with the AI on an incident, after the owner's mock-up of December 2026: a head, a
+ * thread anchored at its bottom (the newest in view) that scrolls under a fade, and the box.
+ */
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.badge {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-control);
+  background: var(--info-bg);
+  color: var(--info);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Reversed, so the browser keeps the bottom, the newest, in view. */
+.thread {
+  display: flex;
+  flex: 1;
+  flex-direction: column-reverse;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 16px 18px;
+  list-style: none;
+}
+
+.fade {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 28px;
+  background: linear-gradient(var(--surface), transparent);
+  pointer-events: none;
+}
+
+/* A line of the system: when an attempt started, an earlier attempt, why the AI did no more. */
+.sys {
+  display: block;
+  color: var(--faint);
+  font-size: 12px;
+  text-align: center;
+}
+
+.sys::first-letter {
+  text-transform: uppercase;
+}
+
+.sys a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.ai {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.who {
+  margin: 0;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.msg {
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.msg code,
+.what code {
+  padding: 1px 6px;
+  border: 1px solid var(--neutral-border);
+  border-radius: 5px;
+  background: var(--field);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.full {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.full summary {
+  cursor: pointer;
+}
+
+.fullText {
+  margin-top: 6px;
+  color: var(--text-2);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-box);
+  background: var(--sunken);
+}
+
+.steps > * + * {
+  border-top: 1px solid var(--border-soft);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  font-size: 13.5px;
+}
+
+summary.line {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.line::-webkit-details-marker {
+  display: none;
+}
+
+.mark {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--neutral-bg);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.markOk {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.markBad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.what {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: right;
+}
+
+.noteBad {
+  color: var(--bad);
+}
+
+.output {
+  max-height: 240px;
+  margin: 0;
+  padding: 0 12px 10px 40px;
+  overflow: auto;
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.more {
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.more:hover {
+  color: var(--text);
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-box);
+  background: var(--sunken);
+}
+
+.optionText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.optionText strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.optionText span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* A person's message, on the right. */
+.me {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.bubble {
+  max-width: 85%;
+  margin: 0;
+  padding: 9px 13px;
+  border-radius: 12px 12px 4px 12px;
+  background: var(--neutral-border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  color: var(--faint);
+  font-size: 12px;
+  text-align: center;
+}
+
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-box);
+  background: var(--field);
+}
+
+.composer:focus-within {
+  border-color: var(--accent);
+}
+
+.composer textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 160px;
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  field-sizing: content;
+  resize: none;
+}
+
+.composer textarea::placeholder {
+  color: var(--placeholder);
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.error {
+  margin: 0;
+  color: var(--bad);
+  font-size: 13px;
+}
