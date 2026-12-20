@@ -8,7 +8,7 @@ translation: utiliser-votre-abonnement-claude
 
 # How to use your Claude subscription for MonitorFlow's AI
 
-MonitorFlow's AI diagnoses each new alert and proposes fixes that you approve. It needs an AI to ask. If you already pay for a Claude plan, like Pro or Max, MonitorFlow can use it instead of an API key: it runs Claude Code on the central server, signed in to your own account. What the AI uses counts against your plan's limits, with no second bill.
+MonitorFlow's AI diagnoses each new alert and proposes fixes, and rules decide which wait for your approval. It needs an AI to ask. If you already pay for a Claude plan, like Pro or Max, MonitorFlow can use it instead of an API key: it runs Claude Code on the central server, signed in to your own account. What the AI uses counts against your plan's limits, with no second bill.
 
 ## What you get
 
@@ -44,11 +44,11 @@ MonitorFlow's AI diagnoses each new alert and proposes fixes that you approve. I
 5. Pick a model. Claude Opus 5.5 gives the best diagnoses; Sonnet 5.5 and Haiku 5.5 use less of your plan.
 6. Press **Test**, then **Enable AI**.
 
-From then on, every new alert gets a diagnosis. On servers that accept AI commands, the AI also proposes commands, classified and approved exactly as those of any other AI.
+From then on, every new alert gets a diagnosis, and you can write to the AI from the incident page. On servers that accept AI commands, the AI also proposes commands, classified and approved exactly as those of any other AI.
 
 ## What it uses of your plan
 
-Each step of an incident is one request to Claude: a diagnosis, or the next command and what came of the last one. These requests count against your plan's usage limits, the same limits as your own use of Claude. When the plan reaches its limit, the AI waits until it resets: meanwhile the incident goes to a person, and **Test** says the limit is reached. To use less, pick Sonnet 5.5 or Haiku 5.5.
+Each step of an incident is one request to Claude: a diagnosis, the next command and what came of the last one, or an answer to your message. These requests count against your plan's usage limits, the same limits as your own use of Claude. When the plan reaches its limit, the AI waits until it resets: meanwhile the incident goes to a person, and **Test** says the limit is reached. To use less, pick Sonnet 5.5 or Haiku 5.5.
 
 ## Change account or sign out
 

@@ -8,7 +8,7 @@ translation: use-your-claude-subscription
 
 # Comment utiliser votre abonnement Claude pour l’IA de MonitorFlow
 
-L’IA de MonitorFlow diagnostique chaque nouvelle alerte et propose des corrections que vous approuvez. Il lui faut une IA à interroger. Si vous payez déjà un abonnement Claude, comme Pro ou Max, MonitorFlow peut s’en servir au lieu d’une clé d’API : il fait tourner Claude Code sur le serveur central, connecté à votre propre compte. Ce que l’IA consomme est pris sur les limites de votre abonnement, sans seconde facture.
+L’IA de MonitorFlow diagnostique chaque nouvelle alerte et propose des corrections, et des règles décident lesquelles attendent votre approbation. Il lui faut une IA à interroger. Si vous payez déjà un abonnement Claude, comme Pro ou Max, MonitorFlow peut s’en servir au lieu d’une clé d’API : il fait tourner Claude Code sur le serveur central, connecté à votre propre compte. Ce que l’IA consomme est pris sur les limites de votre abonnement, sans seconde facture.
 
 ## Ce que vous obtenez
 
@@ -44,11 +44,11 @@ L’IA de MonitorFlow diagnostique chaque nouvelle alerte et propose des correct
 5. Choisissez un modèle. Claude Opus 5.5 donne les meilleurs diagnostics ; Sonnet 5.5 et Haiku 5.5 consomment moins de votre abonnement.
 6. Cliquez sur **Tester**, puis sur **Activer l’IA**.
 
-Dès lors, chaque nouvelle alerte reçoit un diagnostic. Sur les serveurs qui acceptent les commandes IA, l’IA propose aussi des commandes, classées et approuvées exactement comme celles de toute autre IA.
+Dès lors, chaque nouvelle alerte reçoit un diagnostic, et vous pouvez écrire à l’IA depuis la page de l’incident. Sur les serveurs qui acceptent les commandes IA, l’IA propose aussi des commandes, classées et approuvées exactement comme celles de toute autre IA.
 
 ## Ce qu’elle consomme de votre abonnement
 
-Chaque étape d’un incident est une requête à Claude : un diagnostic, ou la commande suivante et ce qu’a donné la précédente. Ces requêtes sont prises sur les limites d’usage de votre abonnement, les mêmes que pour votre propre usage de Claude. Quand l’abonnement atteint sa limite, l’IA attend qu’elle se réinitialise : en attendant, l’incident passe à une personne, et **Tester** indique que la limite est atteinte. Pour consommer moins, choisissez Sonnet 5.5 ou Haiku 5.5.
+Chaque étape d’un incident est une requête à Claude : un diagnostic, la commande suivante et ce qu’a donné la précédente, ou une réponse à votre message. Ces requêtes sont prises sur les limites d’usage de votre abonnement, les mêmes que pour votre propre usage de Claude. Quand l’abonnement atteint sa limite, l’IA attend qu’elle se réinitialise : en attendant, l’incident passe à une personne, et **Tester** indique que la limite est atteinte. Pour consommer moins, choisissez Sonnet 5.5 ou Haiku 5.5.
 
 ## Changer de compte ou se déconnecter
 
