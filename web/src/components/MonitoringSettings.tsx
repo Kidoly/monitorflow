@@ -46,7 +46,6 @@ import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
 import { ProbeSelect, probeLabel, probeValue, useProbes } from "./AddDevice";
-import { CheckRecommendations } from "./CheckRecommendations";
 import { ConditionFields, KindFields, KindSelect, Recommendations, RulePreview } from "./RuleEditor";
 import { CheckCatalogue } from "./CheckCatalogue";
 import { JolokiaCertificate, NewJolokiaCertificate, jmxTestRequest, needsJolokiaTrust } from "./JolokiaCertificate";
@@ -566,15 +565,6 @@ function Checks({ target, data, canEdit, onChanged }: { target: Target; data: Da
             onChanged();
           }}
           onCancel={() => setAdding(false)}
-        />
-      )}
-      {target.kind === "server" && (
-        <CheckRecommendations
-          serverId={target.id}
-          osFamily={target.osFamily}
-          intervalMs={data.interval.check_interval_ms}
-          canEdit={canEdit}
-          onAdded={onChanged}
         />
       )}
       {data.sensors.length === 0 && off.length === 0 ? (

@@ -1,8 +1,9 @@
-/* Recommended checks of a server (ADR-0134), above its checks. */
+/* Recommended checks of a server (ADR-0134), above its sensors. */
 
 .box {
   padding: 14px 20px;
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
   background: var(--info-bg);
   color: var(--text);
   display: flex;
