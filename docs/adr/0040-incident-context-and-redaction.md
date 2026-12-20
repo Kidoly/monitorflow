@@ -1,7 +1,7 @@
 # ADR-0040: Incident context and secret redaction
 
 Date: 2026-10-26
-Status: accepted
+Status: accepted; the incident section gives the rule in force, and the one at opening when it changed, since ADR-0226
 
 ## Context
 

@@ -183,7 +183,7 @@ pub(super) async fn history(
         peer: owner.peer.clone(),
         site: owner.site.clone(),
     };
-    let above = trigger.threshold["comparison"]
+    let above = trigger.judged_by()["comparison"]
         .as_str()
         .is_none_or(|c| c.starts_with('>'));
     let rollup = if above { Rollup::Max } else { Rollup::Min };
