@@ -180,6 +180,7 @@
 //! | GET | `/api/incidents` | any role | [`incidents::IncidentList`], see below |
 //! | GET | `/api/incidents/{id}` | read | [`incidents::IncidentDetail`]: the incident and its `events` |
 //! | POST | `/api/incidents/acknowledge` | modify each incident's site | body [`incidents::AcknowledgeRequest`] `{"incident_ids"}`; 200 [`incidents::Acknowledged`]: those this request acknowledged; 404 when one is not readable, 403 when one is read-only; audited (ADR-0082) |
+//! | POST | `/api/incidents/{id}/resolve` | modify the incident's site | body `{}`; 200 [`incidents::IncidentDetail`] as `GET` answers it, resolved by hand with a `resolved` event `{"reason": "manual", "by"}`; 409 `already_resolved`; audited as `incident.resolve` (ADR-0225) |
 //! | GET | `/api/follow-up/policies` | any administrator | [`follow_up::PolicyList`]: the follow-ups of what the user administers, the default, and the schedules and channels a step may name |
 //! | PUT | `/api/follow-up/policies` | administrator of the place | body [`follow_up::PolicyRequest`]: the steps of one place, creating or replacing its follow-up; 200 [`follow_up::PolicyView`]; 403 for a place the user does not manage; audited |
 //! | DELETE | `/api/follow-up/policies/{id}` | administrator of the place | 204, the default applies again; 404 for one the user does not manage; audited |
@@ -540,8 +541,9 @@
 //! servers. Unknown parameters and bad values are 400. A server or site
 //! outside the user's scope gives an empty list, an incident outside it 404.
 //!
-//! The API changes incidents in one way: operators and above acknowledge
-//! them, saying they are on it (ADR-0082). Each incident carries
+//! The API changes incidents in two ways: operators and above acknowledge
+//! them, saying they are on it (ADR-0082), and resolve an open one by
+//! hand, which the engine treats as resolved by itself (ADR-0225). Each incident carries
 //! `acknowledged_by`, `acknowledged_at` and `can_acknowledge`; the detail
 //! adds `acknowledged_via` (`page` or `link`) and `follow_up`: who is told
 //! next if nobody acknowledges (`state` `waiting`, `silenced` or
@@ -1437,6 +1439,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/acknowledge-link", post(follow_up::inspect_link))
         .route("/api/acknowledge-link/use", post(follow_up::use_link))
         .route("/api/incidents/{id}", get(incidents::detail))
+        .route("/api/incidents/{id}/resolve", post(incidents::resolve))
         .route(
             "/api/remediation/incidents",
             get(remediation_incidents::list),

@@ -1,11 +1,13 @@
 //! Incident endpoints (ADR-0017, ADR-0019): views of what the threshold
-//! engine and the offline rule (ADR-0072) opened and resolved, and their
-//! acknowledgement (ADR-0082).
+//! engine and the offline rule (ADR-0072) opened and resolved, their
+//! acknowledgement (ADR-0082) and their resolution by hand (ADR-0225).
 //!
-//! The engine owns `incidents`; nothing here changes them. Acknowledging
-//! adds to `incident_events` and stops the follow-up, nothing else. Every
-//! role reads the incidents of the servers of its sites, and an incident
-//! outside them is not found; operators and above acknowledge them.
+//! The engine owns `incidents`; the one change made here is resolving an
+//! open incident by hand, which the engine notices at the series' next
+//! sample. Acknowledging adds to `incident_events` and stops the
+//! follow-up, nothing else. Every role reads the incidents of the servers
+//! of its sites, and an incident outside them is not found; operators and
+//! above acknowledge and resolve them.
 
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
@@ -25,6 +27,7 @@ use super::servers::{decode_cursor, encode_cursor, page_limit};
 use super::{ApiError, ApiState};
 use crate::alerting::reason;
 use crate::alerting::rules::FOREVER_S;
+use crate::alerting::store::resolve_by_hand;
 use crate::notify::follow_up;
 
 /// Page size without `limit`.
@@ -199,7 +202,8 @@ pub struct EventView {
     pub occurred_at: Timestamp,
     /// When MonitorFlow wrote it.
     pub recorded_at: Timestamp,
-    /// For instance `{"reason": "threshold_removed"}`, `{"notified":
+    /// For instance `{"reason": "threshold_removed"}`, `{"reason":
+    /// "manual", "by"}` when someone resolved it by hand, `{"notified":
     /// true}` when a silence ended, `{"username", "via"}` when
     /// acknowledged, or `{"step", "steps", "minutes", "told"}` for a
     /// follow-up step.
@@ -355,13 +359,22 @@ pub async fn detail(
     Path(id): Path<String>,
 ) -> Result<Json<IncidentDetail>, ApiError> {
     let id = parse_id(&id)?;
+    detail_of(&state, &user, id).await.map(Json)
+}
+
+/// The incident `id` as `GET /api/incidents/{id}` answers it.
+async fn detail_of(
+    state: &ApiState,
+    user: &CurrentUser,
+    id: Uuid,
+) -> Result<IncidentDetail, ApiError> {
     // SQL-safe: interpolates only the constant SELECT.
     let incident: Option<IncidentView> =
         sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE i.id = $1")))
             .bind(id)
             .fetch_optional(&state.pool)
             .await?;
-    authorize(&user, incident.as_ref().map(|i| i.site_id), false)?;
+    authorize(user, incident.as_ref().map(|i| i.site_id), false)?;
     let mut incident = incident.ok_or(ApiError::NotFound)?;
     incident.complete(&user.modifiable_sites());
     // Events are appended as they happen, so their ID is their order.
@@ -398,7 +411,7 @@ pub async fn detail(
             .await?;
     let follow_up = follow_up_view(&state.pool, &incident).await?;
     let hides = if incident.state == "open" {
-        super::dependencies::hides(&state, &user, id).await?
+        super::dependencies::hides(state, user, id).await?
     } else {
         Vec::new()
     };
@@ -413,7 +426,7 @@ pub async fn detail(
     .bind(&sites)
     .fetch_all(&state.pool)
     .await?;
-    Ok(Json(IncidentDetail {
+    Ok(IncidentDetail {
         incident,
         events,
         notification_groups,
@@ -421,7 +434,7 @@ pub async fn detail(
         follow_up,
         hides,
         hidden,
-    }))
+    })
 }
 
 fn acknowledgeable(incident: &IncidentView, modifiable: &Scope) -> bool {
@@ -534,6 +547,55 @@ pub async fn acknowledge(
     }
     tx.commit().await?;
     Ok(Json(Acknowledged { acknowledged }))
+}
+
+/// Body of `POST /api/incidents/{id}/resolve`: nothing yet.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveRequest {}
+
+/// `POST /api/incidents/{id}/resolve`: closes an open incident by hand
+/// (ADR-0225), as the engine does when the value recovers: the `resolved`
+/// event (`{"reason": "manual", "by"}`) tells whoever that would tell, and
+/// ends an AI remediation of it. The engine judges the series again from
+/// OK, so a condition that still holds opens a new incident after its
+/// duration. Who may: as for acknowledging, 404 when not readable, 403 when
+/// read-only; 409 `already_resolved` once resolved. Answers the incident
+/// as [`detail`] does. Audited as `incident.resolve`.
+pub async fn resolve(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    request: Result<Json<ResolveRequest>, JsonRejection>,
+) -> Result<Json<IncidentDetail>, ApiError> {
+    let id = parse_id(&id)?;
+    body(request)?;
+    let site: Option<Uuid> = sqlx::query_scalar(
+        "SELECT si.id FROM incidents i
+         LEFT JOIN servers s ON s.id = i.server_id
+         LEFT JOIN relays r ON r.id = i.relay_id
+         JOIN sites si ON si.id = COALESCE(s.site_id, r.site_id)
+         WHERE i.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?;
+    authorize(&user, site, true)?;
+    let mut tx = state.pool.begin().await?;
+    if !resolve_by_hand(&mut tx, id, &user.username, Timestamp::now()).await? {
+        return Err(ApiError::AlreadyResolved);
+    }
+    let target = id.to_string();
+    audit_by(
+        &mut *tx,
+        &user,
+        "incident.resolve",
+        ("incident", &target),
+        json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+    detail_of(&state, &user, id).await.map(Json)
 }
 
 #[cfg(test)]

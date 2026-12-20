@@ -2,7 +2,7 @@
 //! precedence of threshold rows, one open incident under concurrency and
 //! the state reloaded at start.
 
-use monitorflow_server::alerting::store::{IncidentStep, Step};
+use monitorflow_server::alerting::store::{Applied, IncidentStep, Step};
 use monitorflow_server::alerting::{AlertStore, SeriesKey, SeriesState, Severity, Transition};
 use sqlx::PgPool;
 
@@ -60,7 +60,7 @@ db_tests! {
                     reason: None,
                     state: Some(&state),
                 };
-                store.apply(&step).await.unwrap().unwrap()
+                store.apply(&step).await.unwrap().opened().unwrap()
             })
         });
         let mut ids = Vec::new();
@@ -96,10 +96,10 @@ db_tests! {
             reason: None,
             state: Some(&firing),
         };
-        let (id, peak) = store.apply(&step).await.unwrap().unwrap();
+        let (id, peak) = store.apply(&step).await.unwrap().opened().unwrap();
         assert_eq!(peak, 0.96);
         let update = Step { at: t0 + 360 * S, value: Some(0.94), incident: IncidentStep::Update { id, severity: Severity::Warning, peak }, transition: None, state: None, ..step };
-        assert_eq!(store.apply(&update).await.unwrap(), None);
+        assert_eq!(store.apply(&update).await.unwrap(), Applied::Written(None));
         let pending = SeriesState { warning_since: Some(t0), last_at: Some(t0), ..SeriesState::default() };
         store.apply(&Step { key: &var, at: t0, value: Some(0.9), incident: IncidentStep::None, transition: None, reason: None, state: Some(&pending) }).await.unwrap();
 

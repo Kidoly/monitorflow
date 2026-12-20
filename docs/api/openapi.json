@@ -16689,6 +16689,214 @@
         }
       }
     },
+    "/api/v1/incidents/{id}/resolve": {
+      "post": {
+        "tags": [
+          "alerts"
+        ],
+        "summary": "Resolve an incident by hand",
+        "description": "Resolves an open incident now, as MonitorFlow does when what it measures recovers: whoever that resolution tells is told, its follow-up stops, a PSA ticket closes, and an AI remediation still working on it ends as resolved. The timeline ends with a `resolved` event whose `details` are `{\"reason\": \"manual\", \"by\": \"<username>\"}`.\n\nIf the condition still holds, MonitorFlow judges it again from the start: a threshold opens a new incident once it has held for its duration again, and a server that still does not report opens a new offline incident at the next check.\n\n**Who**: operator or above (\"Read and change\" access) on the site of the incident, as for acknowledging. **Area**: `alerts`. It is resolved as the key's maker.\n\nThe body is `{}`. The answer is the incident as `GET /api/v1/incidents/{id}` returns it. Audited as `incident.resolve`. A second request is 409 `already_resolved`, as is one for an incident MonitorFlow resolved first.",
+        "operationId": "resolve_incident",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The incident",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveRequest"
+              },
+              "example": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The incident, resolved, and its timeline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDetail"
+                },
+                "example": {
+                  "acknowledged_at": null,
+                  "acknowledged_by": null,
+                  "acknowledged_via": null,
+                  "can_acknowledge": false,
+                  "customer_id": "9c1e5f3a-7b2d-4c8e-8f6a-0d4b3e2a1c5f",
+                  "events": [
+                    {
+                      "details": {},
+                      "id": 1201,
+                      "kind": "opened",
+                      "occurred_at": "2026-11-14T08:41:00Z",
+                      "recorded_at": "2026-11-14T08:41:02Z",
+                      "severity": "critical",
+                      "value": 0.97
+                    },
+                    {
+                      "details": {
+                        "by": "alice",
+                        "reason": "manual"
+                      },
+                      "id": 1214,
+                      "kind": "resolved",
+                      "occurred_at": "2026-11-14T09:31:12Z",
+                      "recorded_at": "2026-11-14T09:31:12Z",
+                      "severity": null,
+                      "value": null
+                    }
+                  ],
+                  "expected_at": null,
+                  "follow_up": null,
+                  "hidden": [],
+                  "hides": [],
+                  "hostname": "web-1",
+                  "id": "4d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b0a",
+                  "in_maintenance": false,
+                  "instance": "/var",
+                  "kind": "value",
+                  "last_value": 0.97,
+                  "last_value_at": "2026-11-14T09:29:00Z",
+                  "metric": "monitorflow_disk_used_ratio",
+                  "notification_groups": [],
+                  "opened_at": "2026-11-14T08:41:00Z",
+                  "peak_value": 0.97,
+                  "reason": "Peaked at 97% used, above the critical limit of 95%",
+                  "relay_id": null,
+                  "resolved_at": "2026-11-14T09:31:12Z",
+                  "server_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
+                  "severity": "critical",
+                  "silenced": false,
+                  "silenced_until": null,
+                  "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                  "site_name": "paris",
+                  "state": "resolved",
+                  "threshold": {
+                    "comparison": ">",
+                    "critical": 0.95,
+                    "duration_s": 300,
+                    "hysteresis": 0.02,
+                    "instance": null,
+                    "metric": "monitorflow_disk_used_ratio",
+                    "warning": 0.85
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A body other than `{}`: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the incident's site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such incident, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The incident is resolved already: `already_resolved`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/install-keys": {
       "get": {
         "tags": [
@@ -66793,6 +67001,7 @@
               "invalid",
               "not_found",
               "conflict",
+              "already_resolved",
               "gone",
               "unauthenticated",
               "invalid_credentials",
@@ -66848,7 +67057,7 @@
         ],
         "properties": {
           "details": {
-            "description": "For instance `{\"reason\": \"threshold_removed\"}`, `{\"notified\":\ntrue}` when a silence ended, `{\"username\", \"via\"}` when\nacknowledged, or `{\"step\", \"steps\", \"minutes\", \"told\"}` for a\nfollow-up step."
+            "description": "For instance `{\"reason\": \"threshold_removed\"}`, `{\"reason\":\n\"manual\", \"by\"}` when someone resolved it by hand, `{\"notified\":\ntrue}` when a silence ended, `{\"username\", \"via\"}` when\nacknowledged, or `{\"step\", \"steps\", \"minutes\", \"told\"}` for a\nfollow-up step."
           },
           "id": {
             "type": "integer",
@@ -79067,6 +79276,11 @@
           }
         }
       },
+      "ResolveRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/incidents/{id}/resolve`: nothing yet.",
+        "additionalProperties": false
+      },
       "Retention": {
         "type": "object",
         "description": "How long one store keeps data.",
@@ -85935,7 +86149,7 @@
     },
     {
       "name": "alerts",
-      "description": "Incidents are opened and resolved by MonitorFlow when a threshold is crossed or a server stops reporting; the API reads and acknowledges them. Silences stop notifications about a server, relay, site, customer or everything for a while. Area `alerts`."
+      "description": "Incidents are opened and resolved by MonitorFlow when a threshold is crossed or a server stops reporting; the API reads and acknowledges them, and resolves one by hand. Silences stop notifications about a server, relay, site, customer or everything for a while. Area `alerts`."
     },
     {
       "name": "updates",

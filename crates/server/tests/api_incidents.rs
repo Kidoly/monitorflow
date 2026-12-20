@@ -75,7 +75,7 @@ impl Engine {
             reason: None,
             state: None,
         };
-        self.store.apply(&step).await.unwrap().unwrap().0
+        self.store.apply(&step).await.unwrap().opened().unwrap().0
     }
 
     async fn resolve(&self, server: Uuid, instance: &str, id: Uuid, at: i64, from: Severity) {
@@ -101,6 +101,72 @@ fn ids(body: &Value) -> Vec<Value> {
 }
 
 db_tests! {
+    #[sqlx::test]
+    async fn operators_resolve_an_incident_by_hand(pool: PgPool) {
+        let f = fleet(&pool).await;
+        let engine = Engine { store: AlertStore::new(pool.clone()) };
+        let paris = engine.open(f.paris_server, "/", T0, Severity::Warning).await;
+        let lyon = engine.open(f.lyon_server, "/", T0, Severity::Warning).await;
+        // The engine's state of the series, firing.
+        sqlx::query("INSERT INTO alert_states (server_id, metric, instance, severity, warning_since, last_sample_at) VALUES ($1, $2, '/', 'warning', now(), now())")
+            .bind(f.paris_server)
+            .bind(DISK)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let viewer = session(&pool, "paris-viewer", Role::Viewer, Some(f.paris)).await;
+        let operator = session(&pool, "alice", Role::Operator, Some(f.paris)).await;
+        let resolve = |id: Uuid| format!("/api/incidents/{id}/resolve");
+        // As for acknowledging: read-only 403, another site's or unknown 404.
+        let (status, body) = call(&pool, &viewer, "POST", &resolve(paris), Some(json!({}))).await;
+        assert_eq!((status, &body["code"]), (StatusCode::FORBIDDEN, &json!("forbidden")));
+        for id in [lyon, Uuid::new_v4()] {
+            let (status, _) = call(&pool, &operator, "POST", &resolve(id), Some(json!({}))).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+        }
+        let (status, body) = call(&pool, &operator, "POST", &resolve(paris), Some(json!({ "note": "x" }))).await;
+        assert_eq!((status, &body["code"]), (StatusCode::BAD_REQUEST, &json!("invalid")));
+
+        let (status, body) = call(&pool, &operator, "POST", &resolve(paris), Some(json!({}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (_, detail) = call(&pool, &operator, "GET", &format!("/api/incidents/{paris}"), None).await;
+        assert_eq!(body, detail, "the answer is the incident as GET returns it");
+        assert_eq!((&body["state"], body["resolved_at"].is_string()), (&json!("resolved"), true));
+        assert_eq!(body["can_acknowledge"], false);
+        let last = body["events"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(
+            (&last["kind"], &last["severity"], &last["value"], &last["details"]),
+            (&json!("resolved"), &Value::Null, &Value::Null, &json!({ "reason": "manual", "by": "alice" }))
+        );
+        // The engine judges the series again from OK.
+        let states: i64 = sqlx::query_scalar("SELECT count(*) FROM alert_states").fetch_one(&pool).await.unwrap();
+        assert_eq!(states, 0);
+        // Told like a resolution by the engine, with why.
+        let told: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT event, details -> 'incident' ->> 'reason' FROM notification_outbox
+             WHERE details -> 'incident' ->> 'id' = $1::text ORDER BY id",
+        )
+        .bind(paris)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(told.last().unwrap(), &("incident.resolved".to_owned(), Some("manual".to_owned())));
+        let audited: Vec<(String, String)> = sqlx::query_as(
+            "SELECT a.target_id, u.username FROM audit_log a JOIN users u ON u.id::text = a.actor_id
+             WHERE a.action = 'incident.resolve'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audited, [(paris.to_string(), "alice".to_owned())]);
+
+        let (status, body) = call(&pool, &operator, "POST", &resolve(paris), Some(json!({}))).await;
+        assert_eq!(
+            (status, body),
+            (StatusCode::CONFLICT, json!({ "error": "This incident is already resolved.", "code": "already_resolved" }))
+        );
+    }
+
     #[sqlx::test]
     async fn viewers_see_their_sites_only(pool: PgPool) {
         let f = fleet(&pool).await;

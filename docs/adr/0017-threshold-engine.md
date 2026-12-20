@@ -1,7 +1,7 @@
 # ADR-0017: Threshold engine and incidents
 
 Date: 2026-10-19
-Status: accepted; `max_gap` follows the check's interval since ADR-0097
+Status: accepted; `max_gap` follows the check's interval since ADR-0097; people resolve incidents by hand since ADR-0225
 
 ## Context
 

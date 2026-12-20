@@ -129,6 +129,28 @@ pub enum IncidentStep<'a> {
     },
 }
 
+/// What [`AlertStore::apply`] did.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Applied {
+    /// Written; after an [`IncidentStep::Open`], the open incident's ID
+    /// and peak.
+    Written(Option<(Uuid, f64)>),
+    /// The incident of an [`IncidentStep::Update`] is not open any more:
+    /// resolved by hand (ADR-0225) or by another server instance. Nothing
+    /// was written; the series starts again from OK.
+    Gone,
+}
+
+impl Applied {
+    /// The open incident's ID and peak after an [`IncidentStep::Open`].
+    pub fn opened(self) -> Option<(Uuid, f64)> {
+        match self {
+            Self::Written(opened) => opened,
+            Self::Gone => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Step<'a> {
     pub key: &'a SeriesKey,
@@ -404,9 +426,8 @@ impl AlertStore {
             .collect())
     }
 
-    /// Applies `step` in one transaction. Returns the open incident's ID
-    /// and peak after an [`IncidentStep::Open`].
-    pub async fn apply(&self, step: &Step<'_>) -> Result<Option<(Uuid, f64)>, sqlx::Error> {
+    /// Applies `step` in one transaction.
+    pub async fn apply(&self, step: &Step<'_>) -> Result<Applied, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         let (at, value) = (time(step.at), step.value);
         let mut opened = None;
@@ -431,9 +452,13 @@ impl AlertStore {
                 .bind(peak)
                 .execute(&mut *tx)
                 .await?;
-                // Resolved meanwhile, as by another server instance
-                // (ADR-0089): no event for what did not happen.
-                (updated.rows_affected() > 0).then_some(id)
+                // Resolved meanwhile, by hand (ADR-0225) or by another
+                // server instance (ADR-0089): nothing happened to it, and
+                // the state written with it would be stale.
+                if updated.rows_affected() == 0 {
+                    return Ok(Applied::Gone);
+                }
+                Some(id)
             }
             IncidentStep::Resolve { id } => {
                 let resolved = sqlx::query(
@@ -471,8 +496,57 @@ impl AlertStore {
             save_state(&mut tx, step.key, state).await?;
         }
         tx.commit().await?;
-        Ok(opened)
+        Ok(Applied::Written(opened))
     }
+}
+
+/// Resolves the open incident `id` by hand (ADR-0225), in `tx`, as `by`
+/// at `at` on the server clock. The `resolved` event says so, which tells
+/// whoever the engine's resolution would, and the series' alert state is
+/// deleted: whichever instance evaluates it next judges it again from OK,
+/// so a condition that still holds opens a new incident after its
+/// duration. `false` when the incident is not open.
+pub async fn resolve_by_hand(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    by: &str,
+    at: Timestamp,
+) -> Result<bool, sqlx::Error> {
+    let resolved: Option<(Timestamp, Option<Uuid>, String, String, String)> = sqlx::query_as(
+        "UPDATE incidents SET state = 'resolved', resolved_at = GREATEST($2, opened_at)
+         WHERE id = $1 AND state = 'open'
+         RETURNING resolved_at, server_id, metric, instance, kind",
+    )
+    .bind(id)
+    .bind(at)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((resolved_at, server, metric, instance, kind)) = resolved else {
+        return Ok(false);
+    };
+    sqlx::query(
+        "INSERT INTO incident_events (incident_id, occurred_at, kind, details)
+         VALUES ($1, $2, 'resolved', $3)",
+    )
+    .bind(id)
+    .bind(resolved_at)
+    .bind(json!({ "reason": "manual", "by": by }))
+    .execute(&mut **tx)
+    .await?;
+    // Offline incidents have none: their task reads the registry each time.
+    if let Some(server) = server {
+        sqlx::query(
+            "DELETE FROM alert_states
+             WHERE server_id = $1 AND metric = $2 AND instance = $3 AND kind = $4",
+        )
+        .bind(server)
+        .bind(metric)
+        .bind(instance)
+        .bind(kind)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(true)
 }
 
 /// Inserts the open incident of the series, or takes the one already open.
