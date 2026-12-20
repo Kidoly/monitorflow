@@ -365,6 +365,8 @@
   list-style: none;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
+  /* As Grafana's stat panel: every tile the same size, whatever its name. */
+  grid-auto-rows: 1fr;
   gap: 6px;
 }
 
@@ -386,15 +388,28 @@ a.tile:hover {
   filter: brightness(1.08);
 }
 
-/* A long name wraps, even inside a word, rather than being cut. */
+/*
+ * A name stays on one line, as in Grafana: the names share the size at
+ * which the longest fits (--tile-name, set by the panel), 13 px down to
+ * 9 px, then it ends in "…". As wide as its text up to the tile's width,
+ * which lets the panel measure it; its line keeps its height at any size.
+ */
 .tileName {
-  overflow-wrap: anywhere;
-  font-size: 13px;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--tile-name, 13px);
+  line-height: 18px;
   font-weight: 600;
   color: var(--text);
 }
 
 .tileState {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 12px;
 }
 

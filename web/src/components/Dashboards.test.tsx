@@ -11,7 +11,7 @@ import { stubFetch } from "@/test/fetch";
 import { router, setUrl } from "@/test/navigation";
 
 import { sentBodies } from "./sentBodies";
-import { DashboardPanel, emptyReason, seriesLabel, stateTone, thresholdHint } from "./DashboardPanel";
+import { DashboardPanel, emptyReason, fittedNameSize, seriesLabel, stateTone, thresholdHint } from "./DashboardPanel";
 import { DashboardNew, DashboardView, DashboardsPage } from "./Dashboards";
 import { PanelForm } from "./PanelForm";
 
@@ -418,6 +418,44 @@ describe("DashboardPanel", () => {
       { id: "c", servers: 1, unavailable: 2, kind: "figure", value: 0.5 },
     );
     expect(screen.getByText("2 of the chosen servers are removed or not visible to you.")).toBeInTheDocument();
+  });
+});
+
+describe("fittedNameSize", () => {
+  const tiles: HTMLElement[] = [];
+  afterEach(() => tiles.splice(0).forEach((tile) => tile.remove()));
+
+  /** A name in a 120 px tile with 10 px of padding each side, `wide` px wide at `size` px, as a browser lays it out. */
+  function name(wide: number, size = 13, tileWidth = 120): HTMLElement {
+    const tile = document.createElement("a");
+    tile.style.padding = "8px 10px";
+    Object.defineProperty(tile, "clientWidth", { value: tileWidth });
+    const text = document.createElement("span");
+    text.style.fontSize = `${size}px`;
+    Object.defineProperty(text, "scrollWidth", { value: wide });
+    tile.append(text);
+    document.body.append(tile);
+    tiles.push(tile);
+    return text;
+  }
+
+  it("gives every name the size at which the longest fits on one line, as Grafana's stat panel", () => {
+    // 100 px of room: a 126 px name at 13 px fits at 10 px, and so does every other.
+    expect(fittedNameSize([name(50), name(126), name(90)])).toBe(10);
+    // Measured again once shown at 10 px, it stays there.
+    expect(fittedNameSize([name(38), name(97, 10), name(69, 10)])).toBe(10);
+  });
+
+  it("keeps 13 px when the names fit, and stops at 9 px", () => {
+    expect(fittedNameSize([name(50), name(90)])).toBe(13);
+    expect(fittedNameSize([name(400)])).toBe(9);
+    expect(fittedNameSize([name(126, 13, 200)])).toBe(13);
+  });
+
+  it("waits for a layout", () => {
+    expect(fittedNameSize([])).toBeNull();
+    expect(fittedNameSize([name(0)])).toBeNull();
+    expect(fittedNameSize([name(126, 13, 0)])).toBeNull();
   });
 });
 

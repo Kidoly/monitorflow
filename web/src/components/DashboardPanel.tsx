@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useLayoutEffect, useState } from "react";
 
 import { t } from "@/i18n";
 import type { ChartLine, DashboardData, Panel, PanelAlert, PanelData, ServerState } from "@/lib/api";
@@ -205,6 +205,99 @@ const tileRank = (state: ServerState | undefined) => {
   const rank = TILE_ORDER.indexOf(state);
   return rank === -1 ? TILE_ORDER.length : rank;
 };
+
+/** A name in the tiles: 13 px, down to 9 px for the longest to fit; below that it ends in "…". */
+const NAME_SIZE = 13;
+const NAME_MIN = 9;
+
+/**
+ * The font size at which every name fits on one line, as Grafana's stat
+ * panel sizes its titles: one size for all, set by the longest. A name is
+ * as wide as its text up to its tile's width, so its `scrollWidth` is the
+ * text's width at the size shown. Null before layout (and in tests, where
+ * nothing is laid out).
+ */
+export function fittedNameSize(names: Iterable<HTMLElement>): number | null {
+  let fit = Infinity;
+  for (const name of names) {
+    const tile = name.parentElement;
+    if (!tile) continue;
+    const box = getComputedStyle(tile);
+    const room = tile.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight);
+    const shown = parseFloat(getComputedStyle(name).fontSize);
+    if (!(room > 0 && name.scrollWidth > 0 && shown > 0)) continue;
+    // Its width at 13 px, and 2 px to spare as Grafana's calculateFontSize.
+    const wide = (name.scrollWidth * NAME_SIZE) / shown + 2;
+    fit = Math.min(fit, (NAME_SIZE * room) / wide);
+  }
+  if (fit === Infinity) return null;
+  return Math.max(NAME_MIN, Math.min(NAME_SIZE, Math.floor(fit * 2) / 2));
+}
+
+/**
+ * A tile per server, the problems first, all the same size whatever their
+ * names (Grafana's stat panel with a value per server). The names share
+ * the size at which the longest fits, measured again when the panel's
+ * width, the names or the fonts change; the tooltip spells a cut name out.
+ */
+function ServerTiles({ label, cells, scope }: { label: string; cells: Data<"states">["cells"]; scope: Scope }) {
+  const [list, setList] = useState<HTMLUListElement | null>(null);
+  const [size, setSize] = useState<number | null>(null);
+  const names = cells.map((cell) => cell.hostname).join("\n");
+  useLayoutEffect(() => {
+    if (!list) return;
+    let live = true;
+    const measure = () => {
+      const next = live ? fittedNameSize(list.querySelectorAll<HTMLElement>(`.${styles.tileName}`)) : null;
+      if (next !== null) setSize(next);
+    };
+    measure();
+    void document.fonts?.ready.then(measure);
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => {
+        live = false;
+        window.removeEventListener("resize", measure);
+      };
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, [list, names]);
+
+  return (
+    <ul
+      ref={setList}
+      className={styles.tiles}
+      aria-label={label}
+      style={size === null ? undefined : ({ "--tile-name": `${size}px` } as CSSProperties)}
+    >
+      {[...cells]
+        .sort((a, b) => tileRank(a.state) - tileRank(b.state))
+        .map((cell) => {
+          const state = cell.state ? t(`common.state.${cell.state}`) : "";
+          return (
+            <li key={cell.server_id}>
+              <Link
+                href={scopedHref(serverHref(cell.server_id), scope)}
+                className={styles.tile}
+                data-tone={stateTone(cell.state)}
+                aria-label={state ? `${cell.hostname}: ${state}` : cell.hostname}
+              >
+                <span className={styles.tileName} title={cell.hostname}>
+                  {cell.hostname}
+                </span>
+                <span className={styles.tileState}>{state}</span>
+              </Link>
+            </li>
+          );
+        })}
+    </ul>
+  );
+}
 
 /** How a server's tile is tinted: problems loud, offline a strong grey, the rest quiet. */
 export function stateTone(state: ServerState | undefined): "bad" | "warn" | "info" | "ok" | "off" | "neutral" {
@@ -485,27 +578,7 @@ export function DashboardPanel({
             {data.cells.length === 0 ? (
               <p className={styles.muted}>{t("display.panel.noValues")}</p>
             ) : (
-              <ul className={styles.tiles} aria-label={panel.title}>
-                {[...data.cells].sort((a, b) => tileRank(a.state) - tileRank(b.state)).map((cell) => {
-                  const state = cell.state ? t(`common.state.${cell.state}`) : "";
-                  return (
-                    <li key={cell.server_id}>
-                      <Link
-                        href={scopedHref(serverHref(cell.server_id), scope)}
-                        className={styles.tile}
-                        data-tone={stateTone(cell.state)}
-                        aria-label={state ? `${cell.hostname}: ${state}` : cell.hostname}
-                      >
-                        {/* A long name wraps rather than being cut; the tooltip spells it out too. */}
-                        <span className={styles.tileName} title={cell.hostname}>
-                          {cell.hostname}
-                        </span>
-                        <span className={styles.tileState}>{state}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
+              <ServerTiles label={panel.title} cells={data.cells} scope={scope} />
             )}
           </Frame>
         );
