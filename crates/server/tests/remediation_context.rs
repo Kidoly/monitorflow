@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use axum::Router;
 use jiff::SignedDuration;
 use monitorflow_common::time::Timestamp;
+use monitorflow_server::alerting::{AlertStore, SeriesKey};
 use monitorflow_server::remediation::context::{
     gather, Backends, ContextError, Limits, Section, Trigger,
 };
@@ -378,6 +379,92 @@ db_tests! {
             Err(ContextError::ServerNotFound(_))
         ));
         assert!(Trigger::of_incident(&pool, Uuid::new_v4()).await.unwrap().is_none());
+    }
+
+    #[sqlx::test]
+    async fn the_breach_gives_the_rule_in_force(pool: PgPool) {
+        let (_, server) = tenant(&pool, "acme").await;
+        // Opened under `{">", critical 0.95}`; the server's rule is now
+        // lower.
+        let id = incident(&pool, server).await;
+        let row = |instance: Option<&str>, comparison: &str, warning: f64, critical: f64| {
+            sqlx::query(
+                "INSERT INTO thresholds (server_id, metric, instance, comparison, warning,
+                                         critical, duration_s, hysteresis)
+                 VALUES ($1, 'monitorflow_disk_used_ratio', $2, $3, $4, $5, 300, 0.02)",
+            )
+            .bind(server)
+            .bind(instance.map(str::to_owned))
+            .bind(comparison.to_owned())
+            .bind(warning)
+            .bind(critical)
+            .execute(&pool)
+        };
+        row(None, ">", 0.8, 0.9).await.unwrap();
+        let in_force = || async {
+            let key = SeriesKey::value(server, "monitorflow_disk_used_ratio", "/var");
+            AlertStore::new(pool.clone()).rule_in_force(&key).await.unwrap().unwrap().snapshot()
+        };
+        // The context's `threshold` line, read back as JSON.
+        let threshold = |text: &str| -> Value {
+            let line = text.lines().find_map(|l| l.strip_prefix("threshold: ")).unwrap();
+            serde_json::from_str(line).unwrap()
+        };
+
+        let trigger = Trigger::of_incident(&pool, id).await.unwrap().unwrap();
+        assert_eq!(trigger.threshold_now, Some(in_force().await));
+        let fake = Fake::start().await;
+        let text = gather(&fake.backends(&pool), &trigger, &Limits::default(), now())
+            .await
+            .unwrap()
+            .render()
+            .unwrap();
+        assert_eq!(threshold(&text), in_force().await);
+        assert_eq!((threshold(&text)["warning"].clone(), threshold(&text)["critical"].clone()), (json!(0.8), json!(0.9)));
+        assert!(text.contains(
+            "threshold_changed: the thresholds changed since the incident opened, which is judged \
+             by `threshold` above; at opening they were {\"comparison\":\">\",\"critical\":0.95}\n"
+        ), "{text}");
+        let query = |fake: &Fake| {
+            fake.params("/api/v1/query_range").into_iter().find(|(k, _)| k == "query").unwrap().1
+        };
+        assert!(query(&fake).starts_with("max_over_time("));
+
+        // The rule of the exact instance wins, and its side picks the
+        // worst value of each step.
+        row(Some("/var"), "<", 0.2, 0.1).await.unwrap();
+        let trigger = Trigger::of_incident(&pool, id).await.unwrap().unwrap();
+        let fake = Fake::start().await;
+        let text = gather(&fake.backends(&pool), &trigger, &Limits::default(), now())
+            .await
+            .unwrap()
+            .render()
+            .unwrap();
+        assert_eq!(threshold(&text)["instance"], "/var");
+        assert_eq!(threshold(&text), in_force().await);
+        assert!(query(&fake).starts_with("min_over_time("));
+
+        // Unchanged since it opened: no line about it.
+        sqlx::query("UPDATE incidents SET threshold = $2 WHERE id = $1")
+            .bind(id)
+            .bind(in_force().await)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let trigger = Trigger::of_incident(&pool, id).await.unwrap().unwrap();
+        let none = Backends { pool: pool.clone(), metrics: None, logs: None };
+        let text = gather(&none, &trigger, &Limits::default(), now()).await.unwrap().render().unwrap();
+        assert!(!text.contains("threshold_changed"), "{text}");
+
+        // Muted: no rule in force, the copy is what the AI reads.
+        sqlx::query("UPDATE thresholds SET enabled = false WHERE instance = '/var'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let trigger = Trigger::of_incident(&pool, id).await.unwrap().unwrap();
+        assert_eq!(trigger.threshold_now, None);
+        let text = gather(&none, &trigger, &Limits::default(), now()).await.unwrap().render().unwrap();
+        assert_eq!(threshold(&text), trigger.threshold);
     }
 }
 

@@ -1,6 +1,8 @@
 //! The context of an incident for the AI (architecture §8, flow step 2;
 //! ADR-0040): the breach, the server's inventory, the breached series'
-//! recent history, the server's recent logs and recent changes.
+//! recent history, the server's recent logs and recent changes. The breach
+//! gives the rule the engine judges the incident by now, and the one it
+//! opened with when they differ (ADR-0226).
 //!
 //! Every section is bounded in items, bytes and time, and says what it
 //! dropped. Every free-text field goes through one [`Redactor`] while the
@@ -23,7 +25,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::redact::{Redacted, Redactions, Redactor};
-use crate::alerting::Severity;
+use crate::alerting::{AlertStore, SeriesKey, Severity};
 use crate::vm_query::VmQuery;
 
 /// Bounds of each section.
@@ -101,10 +103,15 @@ pub struct Trigger {
     pub peak: f64,
     /// The threshold when the incident opened, `Rule::snapshot`.
     pub threshold: serde_json::Value,
+    /// The rule the engine judges the series with now, in the same shape
+    /// (ADR-0226); `None` when none does any more, and for an offline
+    /// incident, which no threshold judges.
+    pub threshold_now: Option<serde_json::Value>,
 }
 
 impl Trigger {
-    /// The breach of incident `id`, with its latest value.
+    /// The breach of incident `id`, with its latest value and the rule in
+    /// force.
     pub async fn of_incident(pool: &PgPool, id: Uuid) -> Result<Option<Self>, sqlx::Error> {
         type Line = (
             Uuid,
@@ -115,29 +122,57 @@ impl Trigger {
             f64,
             f64,
             serde_json::Value,
+            String,
         );
         let line: Option<Line> = sqlx::query_as(
             "SELECT server_id, metric, instance, severity, opened_at, last_value, peak_value,
-                    threshold
+                    threshold, kind
              FROM incidents WHERE id = $1",
         )
         .bind(id)
         .fetch_optional(pool)
         .await?;
-        Ok(line.map(
-            |(server_id, metric, instance, severity, opened_at, value, peak, threshold)| Self {
-                incident_id: Some(id),
-                server_id,
-                metric,
-                instance,
-                // The column's CHECK allows nothing else.
-                severity: severity.parse().unwrap_or(Severity::Critical),
-                opened_at,
-                value,
-                peak,
-                threshold,
-            },
-        ))
+        let Some((server_id, metric, instance, severity, opened_at, value, peak, threshold, kind)) =
+            line
+        else {
+            return Ok(None);
+        };
+        let threshold_now = match SeriesKey::of_incident(Some(server_id), &metric, &instance, &kind)
+        {
+            Some(key) => AlertStore::new(pool.clone())
+                .rule_in_force(&key)
+                .await?
+                .map(|rule| rule.snapshot()),
+            None => None,
+        };
+        Ok(Some(Self {
+            incident_id: Some(id),
+            server_id,
+            metric,
+            instance,
+            // The column's CHECK allows nothing else.
+            severity: severity.parse().unwrap_or(Severity::Critical),
+            opened_at,
+            value,
+            peak,
+            threshold,
+            threshold_now,
+        }))
+    }
+
+    /// The rule the incident is judged by: the one in force, else the copy
+    /// taken when it opened.
+    pub fn judged_by(&self) -> &serde_json::Value {
+        self.threshold_now.as_ref().unwrap_or(&self.threshold)
+    }
+
+    /// The copy taken when the incident opened, when the rule in force is
+    /// another one.
+    pub fn changed_since_opening(&self) -> Option<&serde_json::Value> {
+        self.threshold_now
+            .as_ref()
+            .filter(|now| **now != self.threshold)
+            .map(|_| &self.threshold)
     }
 }
 
@@ -187,8 +222,11 @@ pub struct Incident {
     pub opened_at: Timestamp,
     pub value: f64,
     pub peak: f64,
-    /// The threshold snapshot as JSON.
+    /// The rule the incident is judged by, [`Trigger::judged_by`], as
+    /// JSON.
     pub threshold: Redacted,
+    /// The threshold when the incident opened, when the rule changed since.
+    pub threshold_at_opening: Option<Redacted>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -397,8 +435,11 @@ pub async fn gather(
         value: trigger.value,
         peak: trigger.peak,
         threshold: r
-            .redact(&trigger.threshold.to_string())
+            .redact(&trigger.judged_by().to_string())
             .head(limits.text_bytes),
+        threshold_at_opening: trigger
+            .changed_since_opening()
+            .map(|t| r.redact(&t.to_string()).head(limits.text_bytes)),
     };
     let packages = packages.unwrap_or_default();
     let inventory = Inventory {
@@ -662,5 +703,39 @@ impl Context {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn the_rule_in_force_wins_and_the_copy_is_named_when_it_differs() {
+        let then = json!({"comparison": ">", "warning": 0.85, "critical": 0.95});
+        let now = json!({"comparison": ">", "warning": 0.8, "critical": 0.9});
+        let mut trigger = Trigger {
+            incident_id: None,
+            server_id: Uuid::from_u128(1),
+            metric: "monitorflow_disk_used_ratio".into(),
+            instance: "/".into(),
+            severity: Severity::Warning,
+            opened_at: Timestamp::from_second(1_800_000_000).unwrap(),
+            value: 0.82,
+            peak: 0.88,
+            threshold: then.clone(),
+            threshold_now: Some(now.clone()),
+        };
+        assert_eq!(trigger.judged_by(), &now);
+        assert_eq!(trigger.changed_since_opening(), Some(&then));
+        // Unchanged: nothing to say.
+        trigger.threshold_now = Some(then.clone());
+        assert_eq!(trigger.changed_since_opening(), None);
+        // No rule in force (removed, muted, offline): the copy.
+        trigger.threshold_now = None;
+        assert_eq!(trigger.judged_by(), &then);
+        assert_eq!(trigger.changed_since_opening(), None);
     }
 }

@@ -53,6 +53,16 @@ impl Context {
         line(&mut out, "value", i.value);
         line(&mut out, "peak", i.peak);
         line(&mut out, "threshold", &i.threshold);
+        if let Some(then) = &i.threshold_at_opening {
+            line(
+                &mut out,
+                "threshold_changed",
+                format!(
+                    "the thresholds changed since the incident opened, which is judged by \
+                     `threshold` above; at opening they were {then}"
+                ),
+            );
+        }
         line(&mut out, "gathered_at", time(self.gathered_at));
         out
     }
@@ -331,6 +341,7 @@ mod tests {
                 value: 0.97,
                 peak: 0.99,
                 threshold: r.redact(r#"{"comparison":">","critical":0.95}"#),
+                threshold_at_opening: None,
             },
             inventory: Inventory {
                 peer: "web-01".into(),
@@ -451,6 +462,22 @@ mod tests {
         assert!(text.contains("[TRUNCATED: older lines]\n"));
         assert!(text.contains("password: 1\n"));
         assert!(!text.contains("hunter2"));
+    }
+
+    #[test]
+    fn a_threshold_changed_since_opening_is_named() {
+        let text = sample().render().unwrap();
+        assert!(text.contains("threshold: {\"comparison\":\">\",\"critical\":0.95}\n"));
+        assert!(!text.contains("threshold_changed"));
+        let mut context = sample();
+        context.incident.threshold_at_opening =
+            Some(Redactor::new().redact(r#"{"comparison":">","critical":0.98}"#));
+        let text = context.render().unwrap();
+        assert!(text.contains(
+            "threshold_changed: the thresholds changed since the incident opened, which is \
+             judged by `threshold` above; at opening they were \
+             {\"comparison\":\">\",\"critical\":0.98}\n"
+        ));
     }
 
     #[test]
