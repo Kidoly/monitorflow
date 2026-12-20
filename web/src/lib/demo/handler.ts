@@ -592,7 +592,8 @@ function incidents(q: Params): IncidentList {
       (!q.get("state") || i.state === q.get("state")) &&
       (!q.get("severity") || i.severity === q.get("severity")) &&
       (!q.get("server_id") || i.server_id === q.get("server_id")) &&
-      (!q.get("site_id") || i.site_id === q.get("site_id")),
+      (!q.get("site_id") || i.site_id === q.get("site_id")) &&
+      (!q.get("group") || i.notification_groups?.some((g) => g.id === q.get("group"))),
   );
   return { incidents: list.map(incidentRow), next_cursor: null };
 }

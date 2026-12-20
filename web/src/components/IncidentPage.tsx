@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { rich, t } from "@/i18n";
 import {
@@ -29,6 +29,7 @@ import {
   AI_SETTINGS_PATH,
   APPROVALS_PATH,
   auditHref,
+  incidentHref,
   incidentLogsHref,
   incidentPeerHref,
   incidentsHref,
@@ -43,19 +44,20 @@ import { SEVERITY_LABELS } from "@/lib/thresholds";
 import { usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
-import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { cx } from "@/components/ui/cx";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { FactsBox } from "@/components/ui/FactsBox";
+import { BackLink } from "@/components/ui/Form";
 import { Markdown } from "@/components/ui/Markdown";
 import { Page } from "@/components/ui/Page";
-import { Banner, ErrorState, LoadingBlock, NotFound, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
+import { Banner, ErrorState, LoadingBlock, NotFound, RefreshLine, StaleBanner } from "@/components/ui/PageState";
+import { RowMenu, type RowMenuItem } from "@/components/ui/RowMenu";
 import { Label, StatusLabel } from "@/components/ui/StatusLabel";
 import { StatTiles } from "@/components/ui/StatTiles";
 import { TableBox } from "@/components/ui/TableBox";
 import { type Threshold, TimeChart } from "@/components/ui/TimeChart";
-import { formatClock, formatDay, formatDuration, formatExact, formatShortDate } from "@/components/ui/time";
+import { formatClock, formatDay, formatDuration, formatExact, formatShortDate, formatSince } from "@/components/ui/time";
 import type { Tone } from "@/components/ui/tone";
 
 import { AcknowledgeButton } from "./AcknowledgeButton";
@@ -118,11 +120,21 @@ async function loadIncident(id: string, margin: Margin, signal: AbortSignal): Pr
 }
 
 const minutes = (iso: string) => formatClock(new Date(iso)).slice(0, 5);
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+/**
+ * Whether the page has AI remediation to show beside the rest: an attempt,
+ * or AI that runs or may be run on this open alert. Without it, the page
+ * takes the whole width.
+ */
+function hasAi(open: boolean, attempts: RemediationIncident[], run: RemediationRunStatus | null): boolean {
+  if (attempts.length > 0) return true;
+  return open && run !== null && (run.can_run || run.blocked === "role" || run.blocked === "in_progress");
+}
 
 export function IncidentPage({ id }: { id: string | null }) {
   const valid = id !== null && UUID.test(id);
   const scope = useScope();
-  const severalSites = useMultiSite();
   const [params, setParams] = useUrlParams();
   const margin = INCIDENT_MARGINS.find((m) => m.param === params.get("window")) ?? INCIDENT_MARGINS[0];
   // A resolved incident no longer changes: refreshes reuse it until the window changes.
@@ -173,6 +185,7 @@ export function IncidentPage({ id }: { id: string | null }) {
   const tone: Tone = incident.severity === "critical" ? "bad" : "warn";
   const ratio = incident.metric.endsWith("_ratio");
   const offline = chart === null;
+  const ai = hasAi(open, attempts, run);
   const host = (
     <Link href={scopedHref(incidentPeerHref(incident), scope)} className={own.underline}>
       {incident.hostname}
@@ -181,155 +194,229 @@ export function IncidentPage({ id }: { id: string | null }) {
 
   return (
     <Page>
-      <Breadcrumb parents={[{ label: t("incidents.title"), href: scopedHref(incidentsHref(), scope) }]} current={`#${incident.id.slice(0, 8)}`} />
-      <PageHeader
-        detail
-        title={
-          offline ? (
-            rich(open ? "incidents.isOffline" : "incidents.wasOffline", { host })
-          ) : (
-            rich("incidents.on", { title, host })
-          )
-        }
-        status={
-          <>
-            <StatusLabel kind="severity" value={open ? incident.severity : "resolved"} />
-            <span className={styles.muted}>
-              {open ? t("incidents.openWord") : t("incidents.was", { severity: SEVERITY_LABELS[incident.severity] })}
-              {severalSites && ` · ${incident.site_name}`}
-            </span>
-            {incident.silenced_until ? (
-              <>
-                <Label tone="neutral">{incident.in_maintenance ? t("incidents.inMaintenance") : t("incidents.silenced")}</Label>
-                <span className={styles.muted}>
-                  {incident.in_maintenance
-                    ? t("incidents.inMaintenanceText", { when: formatDay(new Date(incident.silenced_until), now) })
-                    : t("incidents.silencedText", { when: formatDay(new Date(incident.silenced_until), now) })}
-                </span>
-              </>
-            ) : (
-              incident.silenced && <Label tone="neutral">{t("incidents.wasSilenced")}</Label>
-            )}
-          </>
-        }
-        meta={open ? <RefreshLine updatedAt={updatedAt} stale={stale} /> : undefined}
-        actions={
-          <>
-            {incident.server_id && !offline && (
-              <ButtonLink href={scopedHref(sensorHref(incident.server_id, incident.metric, incident.instance), scope)}>{t("incidents.openSensor")}</ButtonLink>
-            )}
-            {incident.server_id && (
-              <ButtonLink href={scopedHref(incidentLogsHref(incident.server_id, incident.opened_at, incident.resolved_at), scope)}>
-                {t("incidents.logsAround")}
-              </ButtonLink>
-            )}
-          </>
-        }
+      <IncidentHeader
+        incident={incident}
+        title={offline ? rich(open ? "incidents.isOffline" : "incidents.wasOffline", { host }) : rich("incidents.on", { title, host })}
+        offline={offline}
+        now={now}
+        refresh={open ? <RefreshLine updatedAt={updatedAt} stale={stale} /> : null}
+        onAcknowledged={refresh}
       />
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
-      <Acknowledgement incident={incident} now={now} onDone={refresh} />
-      <SentTogether incident={incident} now={now} />
-      <IncidentDependencies incident={incident} />
-      <StatTiles
-        compact
-        label={t("incidents.tile.summary")}
-        tiles={[
-          ...(offline
-            ? [{ label: t("incidents.tile.lastHeard"), value: minutes(incident.opened_at), tone: open ? tone : ("plain" as const) }]
-            : [
-                { label: t("incidents.tile.last"), value: judged(incident.last_value), tone: open ? tone : ("plain" as const) },
-                { label: t("incidents.tile.peak"), value: judged(incident.peak_value) },
-                ...(incident.expected_at
-                  ? [{ label: t("rules.incident.tileExpected"), value: formatExact(new Date(incident.expected_at)).slice(0, 16) }]
-                  : []),
-              ]),
-          {
-            label: new Date(incident.opened_at).toDateString() === now.toDateString()
-              ? t("incidents.tile.opened")
-              : t("incidents.tile.openedOn", { day: formatShortDate(new Date(incident.opened_at)) }),
-            value: minutes(incident.opened_at),
-          },
-          { label: open ? t("incidents.tile.duration") : t("incidents.tile.lasted"), value: formatDuration(((resolved ?? now.getTime() / 1000) - opened)) },
-        ]}
-      />
-      {/* Right under the figures, the AI's reading of them; on an open alert,
-          when AI did nothing, it says why (ADR-0175). */}
-      {(attempts.length > 0 || (open && run)) && (
-        <Remediation
-          attempts={attempts}
-          run={open ? run : null}
-          alertId={incident.id}
-          serverId={incident.server_id}
-          hostname={incident.hostname}
-          onStarted={refresh}
-        />
-      )}
-      {chart === null ? null : "error" in chart ? (
-        <Banner tone="bad">{chart.error}</Banner>
-      ) : (
-        <TimeChart
-          title={t("incidents.chart.title")}
-          subtitle={t("incidents.chart.subtitle", {
-            from: minutes(new Date(chart.start * 1000).toISOString()),
-            to: minutes(new Date(chart.end * 1000).toISOString()),
-          })}
-          actions={
-            <div role="group" aria-label={t("incidents.chart.window")} className={styles.segments}>
-              {INCIDENT_MARGINS.map((m) => (
-                <Button
-                  key={m.param}
-                  aria-pressed={m === margin}
-                  onClick={() => setParams({ window: m === INCIDENT_MARGINS[0] ? null : m.param })}
-                >
-                  {m.label}
-                </Button>
-              ))}
+      <div className={own.body}>
+        <div className={cx(own.columns, ai && own.withAi)} data-columns={ai ? 2 : 1}>
+          <div className={own.main}>
+            {/* What it speaks for and what is behind it; who speaks for it is in the header. */}
+            <IncidentDependencies incident={{ ...incident, hidden_by: null }} />
+            <div className={own.tiles}>
+              <StatTiles
+                compact
+                label={t("incidents.tile.summary")}
+                tiles={[
+                  ...(offline
+                    ? [{ label: t("incidents.tile.lastHeard"), value: minutes(incident.opened_at), tone: open ? tone : ("plain" as const) }]
+                    : [
+                        { label: t("incidents.tile.last"), value: judged(incident.last_value), tone: open ? tone : ("plain" as const) },
+                        { label: t("incidents.tile.peak"), value: judged(incident.peak_value) },
+                        ...(incident.expected_at
+                          ? [{ label: t("rules.incident.tileExpected"), value: formatExact(new Date(incident.expected_at)).slice(0, 16) }]
+                          : []),
+                      ]),
+                  {
+                    label: new Date(incident.opened_at).toDateString() === now.toDateString()
+                      ? t("incidents.tile.opened")
+                      : t("incidents.tile.openedOn", { day: formatShortDate(new Date(incident.opened_at)) }),
+                    value: minutes(incident.opened_at),
+                  },
+                  { label: open ? t("incidents.tile.duration") : t("incidents.tile.lasted"), value: formatDuration(((resolved ?? now.getTime() / 1000) - opened)) },
+                ]}
+              />
             </div>
-          }
-          series={chart.series.map((s) => ({ label: s.labels.instance ? seriesTitle(undefined, incident.metric, s.labels.instance) : title, points: s.points }))}
-          start={chart.start}
-          end={chart.end}
-          step={chart.step}
-          format={format}
-          min={ratio ? 0 : undefined}
-          max={ratio ? 1 : undefined}
-          thresholds={linesInMetricUnit(incident.threshold) ? snapshotLines(incident.threshold) : []}
-          markers={[
-            { t: opened, label: t("incidents.chart.opened", { time: minutes(incident.opened_at) }), kind: "opened" },
-            resolved !== null
-              ? { t: resolved, label: t("incidents.chart.resolved", { time: minutes(incident.resolved_at!) }), kind: "resolved" }
-              : { t: chart.end, label: t("incidents.chart.now"), kind: "now" },
-          ]}
-          band={{ start: opened, end: resolved ?? undefined, severity: incident.severity }}
-          emptyText={t("incidents.chart.empty")}
-        />
-      )}
-      <div className={styles.pair}>
-        {offline ? (
-          <FactsBox
-            title={t("incidents.rule.title")}
-            facts={[
-              { label: t("incidents.rule.opens"), value: t("incidents.rule.opensValue", { duration: formatSeconds(OFFLINE_AFTER_S) }) },
-              { label: t("incidents.rule.resolvesWhen"), value: t("incidents.rule.resolvesValue") },
-              { label: t("incidents.rule.turnOff"), value: rich("incidents.rule.turnOffValue", { host }) },
-            ]}
-          />
-        ) : (
-          <FactsBox
-            title={t("incidents.threshold.title")}
-            facts={(incident.kind ?? incident.threshold.kind ?? "value") === "value" && !incident.threshold.conditions?.length
-              ? thresholdFacts(incident.threshold, format)
-              : richFacts(incident)}
-          />
-        )}
-        {/* The opening alone is already in the tiles, the chart and the header. */}
-        {!onlyOpened(incident.events) && (
-          <TableBox title={t("incidents.timeline")}>
-            <Timeline events={incident.events} format={format} now={now} />
-          </TableBox>
-        )}
+            {chart === null ? null : "error" in chart ? (
+              <Banner tone="bad">{chart.error}</Banner>
+            ) : (
+              <TimeChart
+                title={t("incidents.chart.title")}
+                subtitle={t("incidents.chart.subtitle", {
+                  from: minutes(new Date(chart.start * 1000).toISOString()),
+                  to: minutes(new Date(chart.end * 1000).toISOString()),
+                })}
+                actions={
+                  <div role="group" aria-label={t("incidents.chart.window")} className={styles.segments}>
+                    {INCIDENT_MARGINS.map((m) => (
+                      <Button
+                        key={m.param}
+                        aria-pressed={m === margin}
+                        onClick={() => setParams({ window: m === INCIDENT_MARGINS[0] ? null : m.param })}
+                      >
+                        {m.label}
+                      </Button>
+                    ))}
+                  </div>
+                }
+                series={chart.series.map((s) => ({ label: s.labels.instance ? seriesTitle(undefined, incident.metric, s.labels.instance) : title, points: s.points }))}
+                start={chart.start}
+                end={chart.end}
+                step={chart.step}
+                format={format}
+                min={ratio ? 0 : undefined}
+                max={ratio ? 1 : undefined}
+                thresholds={linesInMetricUnit(incident.threshold) ? snapshotLines(incident.threshold) : []}
+                markers={[
+                  { t: opened, label: t("incidents.chart.opened", { time: minutes(incident.opened_at) }), kind: "opened" },
+                  resolved !== null
+                    ? { t: resolved, label: t("incidents.chart.resolved", { time: minutes(incident.resolved_at!) }), kind: "resolved" }
+                    : { t: chart.end, label: t("incidents.chart.now"), kind: "now" },
+                ]}
+                band={{ start: opened, end: resolved ?? undefined, severity: incident.severity }}
+                emptyText={t("incidents.chart.empty")}
+              />
+            )}
+            <div className={styles.pair}>
+              {offline ? (
+                <FactsBox
+                  title={t("incidents.rule.title")}
+                  facts={[
+                    { label: t("incidents.rule.opens"), value: t("incidents.rule.opensValue", { duration: formatSeconds(OFFLINE_AFTER_S) }) },
+                    { label: t("incidents.rule.resolvesWhen"), value: t("incidents.rule.resolvesValue") },
+                    { label: t("incidents.rule.turnOff"), value: rich("incidents.rule.turnOffValue", { host }) },
+                  ]}
+                />
+              ) : (
+                <FactsBox
+                  title={t("incidents.threshold.title")}
+                  facts={(incident.kind ?? incident.threshold.kind ?? "value") === "value" && !incident.threshold.conditions?.length
+                    ? thresholdFacts(incident.threshold, format)
+                    : richFacts(incident)}
+                />
+              )}
+              {/* The opening alone is already in the tiles, the chart and the header. */}
+              {!onlyOpened(incident.events) && (
+                <TableBox title={t("incidents.timeline")}>
+                  <Timeline events={incident.events} format={format} now={now} />
+                </TableBox>
+              )}
+            </div>
+          </div>
+          {ai && (
+            <div className={own.side}>
+              <Remediation
+                attempts={attempts}
+                run={open ? run : null}
+                alertId={incident.id}
+                serverId={incident.server_id}
+                hostname={incident.hostname}
+                onStarted={refresh}
+              />
+            </div>
+          )}
+        </div>
       </div>
     </Page>
+  );
+}
+
+/**
+ * The back link, the title with its severity, one grey line of who and
+ * where, and the page's actions: Acknowledge while nobody did, the sensor,
+ * the logs, and ⋯ for the rest.
+ */
+function IncidentHeader({
+  incident,
+  title,
+  offline,
+  now,
+  refresh,
+  onAcknowledged,
+}: {
+  incident: IncidentDetail;
+  title: ReactNode;
+  offline: boolean;
+  now: Date;
+  /** The grey "Updated 3 min ago" of an open incident whose refresh failed. */
+  refresh: ReactNode;
+  onAcknowledged: () => void;
+}) {
+  const scope = useScope();
+  const severalSites = useMultiSite();
+  const open = incident.state === "open";
+  const followUp = followUpLine(incident, incident.follow_up, (iso) => formatDay(new Date(iso), now));
+  const acknowledged = incident.acknowledged_at ? new Date(incident.acknowledged_at) : null;
+  const name = incident.acknowledged_by ?? t("incidents.someone");
+  const facts = [
+    !open && t("incidents.was", { severity: SEVERITY_LABELS[incident.severity] }),
+    severalSites && t("incidents.line.site", { site: incident.site_name }),
+    acknowledged &&
+      (sameDay(acknowledged, now)
+        ? t("incidents.line.acknowledgedAt", { name, time: formatClock(acknowledged).slice(0, 5) })
+        : t("incidents.line.acknowledgedOn", { name, day: formatShortDate(acknowledged) })),
+    open && incident.silenced_until
+      ? t(incident.in_maintenance ? "incidents.line.inMaintenance" : "incidents.line.silenced", {
+          when: formatSince(new Date(incident.silenced_until), now),
+        })
+      : !open && incident.silenced && t("incidents.line.wasSilenced"),
+    // Who is told next if nobody acknowledges; else what acknowledging says.
+    followUp ?? (incident.can_acknowledge && t("incidents.ack.says")),
+  ].filter((fact): fact is string => typeof fact === "string");
+
+  // What the page used to show at length: the notification that sent it with
+  // others (ADR-0080), the incident that speaks for it (ADR-0152).
+  const group = incident.notification_groups?.at(-1);
+  const menu: RowMenuItem[] = [
+    // The count is of the incidents the user sees: the others may all be out of sight.
+    ...(group && group.incidents > 1
+      ? [{ label: t("incidents.menu.sentTogether", { count: group.incidents }), href: scopedHref(incidentsHref({ groupId: group.id }), scope) }]
+      : []),
+    ...(incident.hidden_by ? [{ label: t("dependencies.incident.hiddenByLink"), href: incidentHref(incident.hidden_by) }] : []),
+  ];
+
+  async function acknowledge(note: string) {
+    await api.acknowledgeIncidents([incident.id], note);
+    onAcknowledged();
+  }
+
+  return (
+    <div className={own.head}>
+      <div className={own.headText}>
+        <BackLink href={scopedHref(incidentsHref(), scope)}>{t("incidents.title")}</BackLink>
+        <div className={own.titleRow}>
+          <h1 className={own.title}>{title}</h1>
+          <StatusLabel kind="severity" value={open ? incident.severity : "resolved"} />
+          {refresh && (
+            <span className={styles.muted} aria-live="polite">
+              {refresh}
+            </span>
+          )}
+        </div>
+        {facts.length > 0 && (
+          <p className={own.line}>
+            {facts.map((fact, i) => (
+              <span key={fact}>
+                {i > 0 && (
+                  <span className={own.dot} aria-hidden="true">
+                    {" · "}
+                  </span>
+                )}
+                {fact}
+              </span>
+            ))}
+          </p>
+        )}
+        {incident.hidden_by && <p className={own.note}>{t("dependencies.incident.hiddenBy")}</p>}
+      </div>
+      <div className={own.headActions}>
+        {incident.can_acknowledge && <AcknowledgeButton variant="k" onAcknowledge={acknowledge} describeError={describeError} />}
+        {incident.server_id && !offline && (
+          <ButtonLink href={scopedHref(sensorHref(incident.server_id, incident.metric, incident.instance), scope)}>{t("incidents.viewSensor")}</ButtonLink>
+        )}
+        {incident.server_id && (
+          <ButtonLink href={scopedHref(incidentLogsHref(incident.server_id, incident.opened_at, incident.resolved_at), scope)}>
+            {t("incidents.logs")}
+          </ButtonLink>
+        )}
+        {menu.length > 0 && <RowMenu label={t("incidents.more")} items={menu} />}
+      </div>
+    </div>
   );
 }
 
@@ -436,72 +523,9 @@ function eventWords(event: IncidentEvent): string {
   }
 }
 
-/**
- * Who said they are on it, or the button to say so, and who is told next
- * if nobody does (ADR-0082).
- */
-function Acknowledgement({ incident, now, onDone }: { incident: IncidentDetail; now: Date; onDone: () => void }) {
-  const followUp = followUpLine(incident, incident.follow_up, (iso) => formatDay(new Date(iso), now));
-  if (incident.acknowledged_at) {
-    return (
-      <div className={own.ack}>
-        <p className={own.ackDone}>
-          <span className={own.owner} aria-hidden="true">
-            {incident.acknowledged_by ?? t("incidents.someone")}
-          </span>
-          <span>
-            {rich("incidents.ack.banner", {
-              name: <strong>{incident.acknowledged_by ?? t("incidents.someone")}</strong>,
-              when: formatDay(new Date(incident.acknowledged_at), now),
-            })}
-            {incident.acknowledged_via === "link" && t("incidents.ack.fromLink")}
-            {incident.acknowledged_note ? `: ${incident.acknowledged_note}` : "."}
-          </span>
-        </p>
-      </div>
-    );
-  }
-  if (!incident.can_acknowledge && !followUp) return null;
-
-  async function acknowledge(note: string) {
-    await api.acknowledgeIncidents([incident.id], note);
-    onDone();
-  }
-
-  return (
-    <div className={cx(own.ack, incident.state === "open" && own[`ack-${incident.severity}`])}>
-      <div className={own.acknowledge}>
-        {incident.can_acknowledge && (
-          <>
-            <AcknowledgeButton variant="k" onAcknowledge={acknowledge} describeError={describeError} />
-            {/* One line: the follow-up line, when there is one, says what acknowledging stops. */}
-            {!followUp && <span className={styles.muted}>{t("incidents.ack.says")}</span>}
-          </>
-        )}
-      </div>
-      {followUp && <p className={own.followUp}>{followUp}</p>}
-    </div>
-  );
-}
-
 /** Whether the incident has done nothing yet but open. */
 function onlyOpened(events: IncidentEvent[]): boolean {
   return events.length === 1 && events[0]!.kind === "opened";
-}
-
-/** The last notification that told this incident with others (ADR-0080), and the way to the others. */
-function SentTogether({ incident, now }: { incident: IncidentDetail; now: Date }) {
-  const scope = useScope();
-  const group = incident.notification_groups?.at(-1);
-  // The count is of the incidents the user sees: the others may all be out of sight.
-  if (!group || group.incidents < 2) return null;
-  const others = group.incidents - 1;
-  return (
-    <Banner tone="plain">
-      {t("incidents.sentTogether", { count: others, when: formatDay(new Date(group.created_at), now) })}{" "}
-      <Link href={scopedHref(incidentsHref({ groupId: group.id }), scope)}>{t("incidents.showThem")}</Link>
-    </Banner>
-  );
 }
 
 /** The events in the API's order, which is the order the engine made them. */
