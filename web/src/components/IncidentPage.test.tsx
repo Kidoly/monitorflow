@@ -224,22 +224,7 @@ describe("IncidentPage", () => {
     expect(rangeCalls(fetchMock)[1]).toMatchObject({ start: "2026-10-18T23:00:00.000Z" });
   });
 
-  it("shows what the AI remediation loop did, when it did something", async () => {
-    stubIncident(resolved, {
-      status: 200,
-      body: {
-        incidents: [{ id: "r1", server_id: "s", hostname: "web-1", alert_incident_id: ID, metric: "m", instance: "", state: "awaiting_approval", opened_at: "2026-10-19T11:00:20Z", closed_at: null, max_commands: 3, max_duration_s: 3600, event_count: 4 }],
-        next_cursor: null,
-      },
-    });
-    render(<IncidentPage id={ID} />);
-    const line = (await screen.findByText("AI remediation")).parentElement!;
-    expect(line).toHaveTextContent(new RegExp(`AI remediation\\s*Awaiting approval\\s*4 events · opened ${clock("2026-10-19T11:00:20Z")}`));
-    // Beside the rest, in a column of its own.
-    expect(screen.getByRole("region", { name: "AI remediation" }).closest("[data-columns]")).toHaveAttribute("data-columns", "2");
-  });
-
-  describe("running AI again (ADR-0165)", () => {
+  describe("the chat with the AI", () => {
     const open = () => ({ ...resolved, ...incident(), events: resolved.events.slice(0, 1) });
     const attempt = (id: string, state: string, opened: string) => ({
       id, server_id: "s", hostname: "web-1", alert_incident_id: ID, metric: "m", instance: "", state,
@@ -251,7 +236,36 @@ describe("IncidentPage", () => {
       body: { alert_incident_id: ID, attempts: 1, latest_id: "r1", latest_state: "escalated", can_run: true, blocked: null, reason: null, refusal: null, ...fields },
     });
 
-    it("offers it on an open alert whose last attempt ended, and starts one", async () => {
+    it("shows when AI ran, in a column beside the rest, and leaves the whole width without it", async () => {
+      stubIncident(resolved, escalated);
+      const { unmount } = render(<IncidentPage id={ID} />);
+      const panel = await screen.findByRole("region", { name: "Remediation" });
+      expect(panel).toHaveTextContent("on web-1");
+      expect(panel.closest("[data-columns]")).toHaveAttribute("data-columns", "2");
+      unmount();
+
+      stubIncident(open(), none, status({ attempts: 0, latest_id: null, latest_state: null, can_run: false, blocked: "ai_off", no_attempt: "ai_off" }));
+      render(<IncidentPage id={ID} />);
+      const tiles = await screen.findByRole("group", { name: "Summary" });
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(screen.queryByRole("region", { name: "Remediation" })).not.toBeInTheDocument();
+      expect(tiles.closest("[data-columns]")).toHaveAttribute("data-columns", "1");
+    });
+
+    it("starts AI from the menu before it has run, with no empty panel", async () => {
+      const fetchMock = stubIncident(open(), none, status({ attempts: 0, latest_id: null, latest_state: null, can_run: true, no_attempt: "too_old" }), {
+        [RUN]: { status: 201, body: { id: "r1", alert_incident_id: ID, attempt: 1, previous_id: null, state: "open" } },
+      });
+      render(<IncidentPage id={ID} />);
+      const tiles = await screen.findByRole("group", { name: "Summary" });
+      expect(tiles.closest("[data-columns]")).toHaveAttribute("data-columns", "1");
+      expect(screen.queryByRole("region", { name: "Remediation" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "More actions for this incident" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Run AI" }));
+      expect(fetchMock.mock.calls.some(([input, init]) => `${init?.method} ${String(input)}` === RUN)).toBe(true);
+    });
+
+    it("runs AI again on an open alert whose last attempt ended, and shows the new one", async () => {
       const started = status({ attempts: 2, latest_id: "r2", latest_state: "open", can_run: false, blocked: "in_progress" });
       const after = { status: 200, body: { incidents: [attempt("r2", "open", "2026-10-19T11:59:00Z"), attempt("r1", "escalated", "2026-10-19T11:00:20Z")], next_cursor: null } };
       const fetchMock = stubIncident(open(), escalated, [status({}), started], {
@@ -271,170 +285,12 @@ describe("IncidentPage", () => {
       expect(button).toBeEnabled();
       await userEvent.click(button);
       expect(fetchMock.mock.calls.some(([input, init]) => `${init?.method} ${String(input)}` === RUN)).toBe(true);
-      // The new attempt shows, numbered, with the earlier one under it, and no button while it runs.
-      const line = (await screen.findByText(/^Attempt 2 · /)).parentElement!;
-      expect(line).toHaveTextContent(/AI remediation\s*Open\s*Attempt 2 · 4 events/);
-      const earlier = screen.getByRole("list", { name: "Earlier attempts" });
-      expect(within(earlier).getByRole("link")).toHaveTextContent(/^Attempt 1: escalated, opened /);
-      expect(within(earlier).getByRole("link")).toHaveAttribute("href", expect.stringMatching(/^\/remediation\/audit\/?\?incident=r1$/));
+      // The earlier attempt is one line, the new one is looking, and no button while it runs.
+      expect(await screen.findByText(/· Attempt 1 · Escalated$/)).toBeInTheDocument();
+      expect(screen.getByText("The AI is looking into it.")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Run AI again" })).not.toBeInTheDocument();
     });
 
-    it("says why it cannot run before anyone clicks", async () => {
-      stubIncident(open(), escalated, status({ can_run: false, blocked: "commands_refused", refusal: "commands_off", reason: "AI commands are off" }));
-      render(<IncidentPage id={ID} />);
-      expect(await screen.findByRole("button", { name: "Run AI again" })).toBeDisabled();
-      expect(
-        screen.getByText("Not now: AI commands are off on this server. The Commands tab of its page turns them on, or gives the line to run there."),
-      ).toBeInTheDocument();
-    });
-
-    it("says AI is off", async () => {
-      stubIncident(open(), escalated, status({ can_run: false, blocked: "ai_off" }));
-      render(<IncidentPage id={ID} />);
-      expect(await screen.findByRole("button", { name: "Run AI again" })).toBeDisabled();
-      expect(screen.getByText(/^AI is off\./)).toBeInTheDocument();
-    });
-
-    it("offers nothing while an attempt runs, to someone who may not, or once resolved", async () => {
-      for (const [detail, run] of [
-        [open(), status({ can_run: false, blocked: "in_progress" })],
-        [open(), status({ can_run: false, blocked: "role" })],
-        [resolved, status({})],
-      ] as const) {
-        stubIncident(detail, escalated, run);
-        const { unmount } = render(<IncidentPage id={ID} />);
-        await screen.findByText("AI remediation");
-        expect(screen.queryByRole("button", { name: /Run AI/ })).not.toBeInTheDocument();
-        unmount();
-      }
-    });
-
-    it("offers the first run on an open alert that never had one", async () => {
-      stubIncident(open(), none, status({ attempts: 0, latest_id: null, latest_state: null }));
-      render(<IncidentPage id={ID} />);
-      expect(await screen.findByRole("button", { name: "Run AI" })).toBeEnabled();
-    });
-
-    it("shows the server's refusal when starting fails", async () => {
-      stubIncident(open(), escalated, status({}), {
-        [RUN]: { status: 409, body: { error: "an AI remediation of this alert is already running or waiting for approval" } },
-      });
-      render(<IncidentPage id={ID} />);
-      await userEvent.click(await screen.findByRole("button", { name: "Run AI again" }));
-      expect(await screen.findByRole("alert")).toHaveTextContent("already running or waiting for approval");
-    });
-
-    it("shows the AI's diagnosis where no command could run, with why and the way to change it (ADR-0175)", async () => {
-      const diagnosed = {
-        ...attempt("r1", "escalated", "2026-10-19T11:00:20Z"),
-        event_count: 4,
-        diagnosis: "/var grew 20% in an hour; journald writes most of it.",
-        diagnosed_at: "2026-10-19T11:00:25Z",
-        ai_advice: "Vacuum the journal and cap its size.",
-        ai_command: "journalctl --vacuum-size=500M",
-        diagnosis_only: "commands_off",
-        close_code: "commands_off",
-      };
-      stubIncident(open(), { status: 200, body: { incidents: [diagnosed], next_cursor: null } }, status({ diagnosis_only: "commands_off", refusal: "commands_off" }));
-      render(<IncidentPage id={ID} />);
-      const region = await screen.findByRole("region", { name: "AI remediation" });
-      expect(within(region).getByText("Diagnosed")).toBeInTheDocument();
-      expect(within(region).getByText("AI diagnosis")).toBeInTheDocument();
-      expect(within(region).getByText(diagnosed.diagnosis)).toBeInTheDocument();
-      expect(region).toHaveTextContent("Next: Vacuum the journal and cap its size.");
-      expect(region).toHaveTextContent("Command to run by hand, not run by AI: journalctl --vacuum-size=500M");
-      expect(region).toHaveTextContent("nothing ran on the machine");
-      expect(region).toHaveTextContent("The AI could not run checks or fixes: AI commands are off on web-1.");
-      expect(within(region).getByRole("link", { name: "Turn them on" })).toHaveAttribute(
-        "href",
-        expect.stringMatching(/^\/servers\/view\/?\?id=.+&tab=commands$/),
-      );
-      expect(region).toHaveTextContent("The AI will diagnose only: no command can run there.");
-      expect(within(region).getByRole("button", { name: "Run AI again" })).toBeEnabled();
-    });
-
-    it("says why AI did nothing, and leaves the whole width to the incident without AI", async () => {
-      stubIncident(open(), none, status({ attempts: 0, latest_id: null, latest_state: null, can_run: false, blocked: "ai_off", no_attempt: "ai_off" }));
-      const { unmount } = render(<IncidentPage id={ID} />);
-      const tiles = await screen.findByRole("group", { name: "Summary" });
-      expect(screen.queryByRole("region", { name: "AI remediation" })).toBeNull();
-      expect(tiles.closest("[data-columns]")).toHaveAttribute("data-columns", "1");
-      unmount();
-
-      stubIncident(open(), none, status({ attempts: 0, latest_id: null, latest_state: null, no_attempt: "too_old" }));
-      render(<IncidentPage id={ID} />);
-      expect(await screen.findByText(/AI did not look at this alert: it opened more than an hour before AI was on/)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Run AI" })).toBeEnabled();
-    });
-
-    it("says why an attempt ended, with where to fix it", async () => {
-      const failed = {
-        ...attempt("r1", "failed", "2026-10-19T11:00:20Z"),
-        closed_at: "2026-10-19T11:00:30Z",
-        close_code: "ai_failed",
-        close_detail: "401 Unauthorized",
-        close_reason: "the AI provider failed: 401 Unauthorized",
-      };
-      stubIncident(open(), { status: 200, body: { incidents: [failed], next_cursor: null } }, status({ latest_state: "failed" }));
-      render(<IncidentPage id={ID} />);
-      const region = await screen.findByRole("region", { name: "AI remediation" });
-      expect(region).toHaveTextContent("The AI provider failed: 401 Unauthorized.");
-      expect(within(region).getByRole("link", { name: "Check Settings › AI" })).toHaveAttribute("href", expect.stringMatching(/^\/settings\/ai\/?$/));
-    });
-
-    it("does not repeat the AI's words when it handed over", async () => {
-      const handed = {
-        ...attempt("r1", "escalated", "2026-10-19T11:00:20Z"),
-        diagnosis: "Logs fill /var.",
-        ai_advice: "Rotate the logs.",
-        close_code: "ai_escalated",
-        close_detail: "Rotate the logs.",
-        close_reason: "the AI escalated: Rotate the logs.",
-      };
-      stubIncident(open(), { status: 200, body: { incidents: [handed], next_cursor: null } }, status({}));
-      render(<IncidentPage id={ID} />);
-      const region = await screen.findByRole("region", { name: "AI remediation" });
-      expect(region).toHaveTextContent("The AI handed the incident to a person.");
-      expect(within(region).getAllByText(/Rotate the logs/)).toHaveLength(1);
-      expect(within(region).getAllByRole("link", { name: "See what the AI did" })).toHaveLength(1);
-    });
-
-    it("draws the AI's Markdown as bold, code and lists, never as HTML (ADR-0181)", async () => {
-      const handed = {
-        ...attempt("r1", "escalated", "2026-10-19T11:00:20Z"),
-        diagnosis: "The root disk is at **91 %**: 4.6 GB of `.deb` files in `/var/cache/apt/archives`.",
-        ai_advice: "- Run `monitorflow-root clean-package-cache`\n- Then <b>check</b> /var/log/*.gz",
-        close_code: "ai_escalated",
-        close_detail: "x",
-        close_reason: "the AI escalated: x",
-      };
-      stubIncident(open(), { status: 200, body: { incidents: [handed], next_cursor: null } }, status({}));
-      render(<IncidentPage id={ID} />);
-      const region = await screen.findByRole("region", { name: "AI remediation" });
-      expect((await within(region).findByText("91 %")).tagName).toBe("STRONG");
-      expect(within(region).getByText("/var/cache/apt/archives").tagName).toBe("CODE");
-      expect(within(region).getByText("monitorflow-root clean-package-cache").closest("li")).not.toBeNull();
-      expect(region).toHaveTextContent("Next:");
-      expect(region).not.toHaveTextContent("**");
-      expect(region).toHaveTextContent("Then <b>check</b> /var/log/*.gz");
-      expect(region.querySelector("b")).toBeNull();
-    });
-
-    it("words it in French", async () => {
-      setActiveLocale("fr");
-      try {
-        stubIncident(open(), escalated, status({}));
-        render(<IncidentPage id={ID} />);
-        expect(await screen.findByRole("button", { name: "Relancer l’IA" })).toBeEnabled();
-      } finally {
-        setActiveLocale("en");
-      }
-    });
-  });
-
-  describe("the conversation with the AI", () => {
-    const open = () => ({ ...resolved, ...incident(), events: resolved.events.slice(0, 1) });
     const list = { status: 200, body: { incidents: [{ id: "r1", state: "open" }], next_cursor: null } };
     const approver = me({ role: "approver", customer_id: null, site_id: SITE_ID });
     const ev = (seq: number, kind: string, payload: object, minute: string) => ({
@@ -448,36 +304,15 @@ describe("IncidentPage", () => {
       ev(3, "command_result", { exit_code: 0, duration_ms: 20, stdout: "Journals take up 29G.", stderr: "" }, "02"),
       ev(4, "ai_proposal", { diagnosis: "The journal holds 29 GB.", command: null, stop: "escalate", reason: "Vacuum it." }, "03"),
     ];
-    const detail = (state: string, events: object[], latest: object) => ({
+    const detail = (state: string, events: object[]) => ({
       id: "r1", server_id: "s", hostname: "web-1", alert_incident_id: ID, metric: "m", instance: "", state,
       opened_at: "2026-10-19T11:00:00Z", closed_at: null, max_commands: 3, max_duration_s: 3600, event_count: events.length,
-      site_name: "paris", customer_name: "acme", events, chain: { valid: true, events: events.length, broken_at: null, reason: null, head_hash: null }, ...latest,
+      site_name: "paris", customer_name: "acme", events, chain: { valid: true, events: events.length, broken_at: null, reason: null, head_hash: null },
     });
-    const stop = { diagnosis: "The journal holds 29 GB.", diagnosed_at: "2026-10-19T11:03:00Z", ai_advice: "Vacuum it." };
-    const answered = { diagnosis: "Vacuuming frees 28 GB.", diagnosed_at: "2026-10-19T11:11:00Z", ai_advice: "As asked.", ai_command: "journalctl --vacuum-size=500M" };
-    const topItems = () => [...screen.getByRole("list", { name: "Conversation with the AI" }).querySelectorAll(":scope > li")];
-
-    it("shows the AI's steps, what became of their commands and people's messages, oldest first", async () => {
-      stubIncident(open(), list, noStatus, {
-        "GET /api/remediation/incidents/r1": { status: 200, body: detail("awaiting_approval", [...talk, asked, answer], answered) },
-      });
-      render(<IncidentPage id={ID} />);
-      await screen.findByRole("list", { name: "Conversation with the AI" });
-      const items = topItems();
-      expect(items.map((li) => li.textContent)).toEqual([
-        expect.stringMatching(/^AI · .*journald fills \/var\.Next: See how much\.Command proposed: journalctl --disk-usage Command result · Exit code 0, 20 msOutput/),
-        expect.stringMatching(/^AI · .*The journal holds 29 GB\.Next: Vacuum it\.$/),
-        `alice · ${clock("2026-10-19T11:10:00Z")}Vacuum it to 500M.\nKeep the rest.`,
-        expect.stringMatching(/^AI diagnosis · .*Vacuuming frees 28 GB\.Next: As asked\.Command proposed: journalctl --vacuum-size=500M Waiting for approvalWritten by the AI/),
-      ]);
-      const output = within(items[0]! as HTMLElement).getByText("Journals take up 29G.").closest("details")!;
-      expect(output).not.toHaveAttribute("open");
-      expect(within(output).getByText("Output")).toBeInTheDocument();
-      expect(screen.getAllByRole("link", { name: "See what the AI did" })).toHaveLength(1);
-    });
+    const topItems = () => [...screen.getByRole("list", { name: "Conversation with the AI" }).querySelectorAll(":scope > li:not(:first-child)")];
 
     it("sends a message, shows it, and refreshes every few seconds until the AI answers", async () => {
-      let now = detail("escalated", talk, stop);
+      let now = detail("escalated", talk);
       const fetchMock = stubIncident(open(), list, noStatus, {
         "POST /api/remediation/incidents/r1/messages": { status: 201, body: asked },
       });
@@ -501,34 +336,18 @@ describe("IncidentPage", () => {
       await vi.waitFor(() => expect(topItems()).toHaveLength(3));
       expect(topItems()[2]).toHaveTextContent("alice");
 
-      now = detail("open", [...talk, asked], stop);
+      now = detail("open", [...talk, asked]);
       await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
       expect(await screen.findByText("The AI is looking into it.")).toBeInTheDocument();
-      expect(topItems()).toHaveLength(3);
 
-      now = detail("awaiting_approval", [...talk, asked, answer], answered);
+      now = detail("awaiting_approval", [...talk, asked, answer]);
       await act(() => vi.advanceTimersByTimeAsync(CHAT_REFRESH_MS));
-      await vi.waitFor(() => expect(topItems()).toHaveLength(4));
-      expect(topItems()[3]).toHaveTextContent("Vacuuming frees 28 GB.");
+      await vi.waitFor(() => expect(topItems()[3]).toHaveTextContent("Vacuuming frees 28 GB."));
       // Answered: back to the page's usual pace.
       await act(() => vi.advanceTimersByTimeAsync(100));
       const calls = fetchMock.mock.calls.length;
       await act(() => vi.advanceTimersByTimeAsync(CHAT_REFRESH_MS * 2));
       expect(fetchMock.mock.calls.length).toBe(calls);
-    });
-
-    it("offers no box once the attempt is resolved, nor to someone who cannot approve there", async () => {
-      for (const [state, user] of [["resolved", approver], ["escalated", viewer]] as const) {
-        stubIncident(open(), list, noStatus, { "GET /api/remediation/incidents/r1": { status: 200, body: detail(state, talk, stop) } });
-        const { unmount } = render(
-          <As user={user}>
-            <IncidentPage id={ID} />
-          </As>,
-        );
-        await screen.findByRole("list", { name: "Conversation with the AI" });
-        expect(screen.queryByRole("textbox", { name: "Message the AI" })).not.toBeInTheDocument();
-        unmount();
-      }
     });
   });
 

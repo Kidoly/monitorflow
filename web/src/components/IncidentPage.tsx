@@ -12,7 +12,6 @@ import {
   type MetricSeries,
   type RemediationIncident,
   type RemediationIncidentDetail,
-  type RemediationIncidentEvent,
   type RemediationRunStatus,
   type Incident,
   type ThresholdSnapshot,
@@ -37,19 +36,9 @@ import {
   ruleInForce,
   thresholdsChanged,
 } from "@/lib/incidents";
-import { approvesSite, modifiesSite, useMe, useMultiSite } from "@/lib/me";
-import { type AiStep, type PersonMessage, closeReason, conversation, eventKindLabel, eventSummary } from "@/lib/remediation";
-import {
-  AI_SETTINGS_PATH,
-  APPROVALS_PATH,
-  auditHref,
-  incidentHref,
-  incidentLogsHref,
-  incidentPeerHref,
-  incidentsHref,
-  sensorHref,
-  serverHref,
-} from "@/lib/routes";
+import { modifiesSite, useMe, useMultiSite } from "@/lib/me";
+import { conversation } from "@/lib/remediation";
+import { incidentHref, incidentLogsHref, incidentPeerHref, incidentsHref, sensorHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
 import { formatSensorValue, seriesTitle } from "@/lib/sensors";
 import { describeRule, incidentValue, linesInMetricUnit } from "@/lib/rules";
@@ -63,7 +52,6 @@ import { Card } from "@/components/ui/Card";
 import { FactsBox } from "@/components/ui/FactsBox";
 import { BackLink } from "@/components/ui/Form";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
-import { Markdown } from "@/components/ui/Markdown";
 import { Page } from "@/components/ui/Page";
 import { Banner, ErrorState, LoadingBlock, NotFound, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { RowMenu, type RowMenuItem } from "@/components/ui/RowMenu";
@@ -75,12 +63,10 @@ import { durationParts, formatClock, formatDay, formatDuration, formatExact, for
 import type { Tone } from "@/components/ui/tone";
 
 import { AcknowledgeButton } from "./AcknowledgeButton";
-import { AiMessageBox } from "./AiMessageBox";
 import { IncidentDependencies } from "./Dependencies";
 import styles from "./DetailPages.module.css";
 import own from "./IncidentPage.module.css";
-import { eventTone } from "./RemediationAudit";
-import { Dot } from "./RemediationUi";
+import { RemediationPanel, showsRemediation } from "./RemediationPanel";
 
 /** The incident page for the `id` query parameter. */
 export function IncidentView() {
@@ -148,16 +134,6 @@ async function loadIncident(id: string, margin: Margin, signal: AbortSignal): Pr
 const minutes = (iso: string) => formatClock(new Date(iso)).slice(0, 5);
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
-/**
- * Whether the page has AI remediation to show beside the rest: an attempt,
- * or AI that runs or may be run on this open alert. Without it, the page
- * takes the whole width.
- */
-function hasAi(open: boolean, attempts: RemediationIncident[], run: RemediationRunStatus | null): boolean {
-  if (attempts.length > 0) return true;
-  return open && run !== null && (run.can_run || run.blocked === "role" || run.blocked === "in_progress");
-}
-
 /** Whether the AI has yet to answer a person's message in the latest attempt. */
 function awaitsAnswer(attempt: Attempt | undefined): boolean {
   if (!attempt || !("events" in attempt) || (attempt.state !== "open" && attempt.state !== "running")) return false;
@@ -175,6 +151,7 @@ export function IncidentPage({ id }: { id: string | null }) {
   const [resolving, setResolving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [answering, setAnswering] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
   const fetcher = useCallback(
     async (signal: AbortSignal) => {
       const previous = last.current;
@@ -232,7 +209,15 @@ export function IncidentPage({ id }: { id: string | null }) {
   const rule = ruleInForce(incident);
   const plain = isValueThreshold({ ...incident, threshold: rule });
   const level = plain ? resolveLevel(rule) : null;
-  const ai = hasAi(open, attempts, run);
+  const ai = showsRemediation(attempts, open ? run : null);
+  // Before the AI has done anything there is no panel, as in the mock-up: it starts from the menu.
+  const startAi =
+    open && !ai && run?.can_run
+      ? () => {
+          setRunError(null);
+          api.runRemediation(incident.id).then(refresh, (e: unknown) => setRunError(describeError(e)));
+        }
+      : undefined;
   const host = (
     <Link href={scopedHref(incidentPeerHref(incident), scope)} className={own.underline}>
       {incident.hostname}
@@ -252,6 +237,7 @@ export function IncidentPage({ id }: { id: string | null }) {
           setNotice(null);
           setResolving(true);
         }}
+        onRunAi={startAi}
       />
       {resolving && open && (
         <InlineConfirm
@@ -279,6 +265,7 @@ export function IncidentPage({ id }: { id: string | null }) {
           {notice}
         </Banner>
       )}
+      {runError && <Banner tone="bad">{runError}</Banner>}
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
       <div className={own.body}>
         <div className={cx(own.columns, ai && own.withAi)} data-columns={ai ? 2 : 1}>
@@ -363,17 +350,8 @@ export function IncidentPage({ id }: { id: string | null }) {
           </div>
           {ai && (
             <div className={own.side}>
-              <Remediation
-                attempts={attempts}
-                run={open ? run : null}
-                alertId={incident.id}
-                serverId={incident.server_id}
-                hostname={incident.hostname}
-                customerId={incident.customer_id}
-                siteId={incident.site_id}
-                onStarted={refresh}
-                onMessage={onMessage}
-              />
+              {/* The chat with the AI, when it ran on this alert or can run now (ADR-0175, ADR-0223). */}
+              <RemediationPanel incident={incident} attempts={attempts} run={open ? run : null} onChange={refresh} onMessage={onMessage} />
             </div>
           )}
         </div>
@@ -414,6 +392,7 @@ function IncidentHeader({
   refresh,
   onAcknowledged,
   onResolve,
+  onRunAi,
 }: {
   incident: IncidentDetail;
   title: ReactNode;
@@ -424,6 +403,8 @@ function IncidentHeader({
   onAcknowledged: () => void;
   /** Opens the confirmation of resolving it by hand. */
   onResolve: () => void;
+  /** When AI may start on an incident it has not worked on yet. */
+  onRunAi?: () => void;
 }) {
   const scope = useScope();
   const severalSites = useMultiSite();
@@ -460,6 +441,7 @@ function IncidentHeader({
       : []),
     ...(incident.hidden_by ? [{ label: t("dependencies.incident.hiddenByLink"), href: incidentHref(incident.hidden_by) }] : []),
     ...(mayResolve ? [{ label: t("incidents.resolve.button"), onSelect: onResolve }] : []),
+    ...(onRunAi ? [{ label: t("incidents.ai.run"), onSelect: onRunAi }] : []),
   ];
 
   async function acknowledge(note: string) {
@@ -686,332 +668,5 @@ function Timeline({ events, format }: { events: IncidentEvent[]; format: ((v: nu
         </table>
       )}
     </Card>
-  );
-}
-
-/**
- * What the AI remediation loop did: one line for the latest attempt, its
- * diagnosis, why it did not do more with the way to change that, one line
- * per earlier attempt, and "Run AI again" on an open alert (ADR-0165,
- * ADR-0175). Its decisions are made elsewhere.
- */
-function Remediation({
-  attempts,
-  run,
-  alertId,
-  serverId,
-  hostname,
-  customerId,
-  siteId,
-  onStarted,
-  onMessage,
-}: {
-  /** Newest first. */
-  attempts: Attempt[];
-  /** Null on a resolved alert, or when not readable. */
-  run: RemediationRunStatus | null;
-  alertId: string;
-  serverId: string | null;
-  hostname: string;
-  customerId: string | undefined;
-  siteId: string;
-  onStarted: () => void;
-  onMessage: () => void;
-}) {
-  const [latest, ...earlier] = attempts;
-  const me = useMe();
-  // Messages sent from here, shown until a refresh brings them.
-  const [sent, setSent] = useState<{ attempt: string; event: RemediationIncidentEvent }[]>([]);
-  const events = latest && "events" in latest ? latest.events : null;
-  const shown = latest && events && [...events, ...sent.filter((s) => s.attempt === latest.id && !events.some((e) => e.seq === s.event.seq)).map((s) => s.event)];
-  // Without role information the box shows, and a refusal explains.
-  const mayWrite = me === null || approvesSite(me, customerId, siteId);
-  const total = Math.max(run?.attempts ?? 0, attempts.length);
-  const when = (iso: string) => `${formatShortDate(new Date(iso))} ${minutes(iso)}`;
-  const why = latest ? attemptWhy(latest, serverId, hostname) : noAttemptWhy(run);
-  return (
-    <div className={own.remediation} aria-label={t("incidents.ai.title")} role="region">
-      <div className={own.remediationLine}>
-        <strong>{t("incidents.ai.title")}</strong>
-        {latest &&
-          (latest.diagnosis_only && latest.state === "escalated" ? (
-            <Label tone="info">{t("incidents.ai.diagnosed")}</Label>
-          ) : (
-            <StatusLabel kind="remediation" value={latest.state} />
-          ))}
-        {latest && (
-          <span>
-            {total > 1 && t("incidents.ai.attempt", { number: total })}
-            {t("incidents.ai.events", { count: latest.event_count, time: minutes(latest.opened_at) })}
-            {latest.closed_at && t("incidents.ai.closed", { time: minutes(latest.closed_at) })}
-          </span>
-        )}
-      </div>
-      {latest && shown ? <Conversation attempt={latest} events={shown} /> : latest?.diagnosis && <Diagnosis attempt={latest} />}
-      {why && (
-        <p className={own.remediationWhy}>
-          {why.text}
-          {why.link && (
-            <>
-              {" "}
-              <Link href={why.link.href} className={own.underline}>
-                {why.link.label}
-              </Link>
-            </>
-          )}
-        </p>
-      )}
-      {latest && shown && latest.state !== "resolved" && mayWrite && (
-        <AiMessageBox
-          incidentId={latest.id}
-          onSent={(event) => {
-            setSent((s) => [...s, { attempt: latest.id, event }]);
-            onMessage();
-          }}
-        />
-      )}
-      {earlier.length > 0 && (
-        <ul className={own.remediationEarlier} aria-label={t("incidents.ai.earlier")}>
-          {earlier.map((attempt, i) => (
-            <li key={attempt.id}>
-              <Link href={auditHref({ incident: attempt.id })}>
-                {t("incidents.ai.earlierLine", {
-                  number: total - 1 - i,
-                  state: t(`remediation.state.${attempt.state}`),
-                  time: when(attempt.opened_at),
-                })}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      {run && <RunAgain run={run} alertId={alertId} onStarted={onStarted} />}
-    </div>
-  );
-}
-
-/**
- * The latest attempt as a conversation, oldest first: the AI's steps, the latest as prominent as
- * its diagnosis and the earlier ones compact, and people's messages.
- */
-function Conversation({ attempt, events }: { attempt: RemediationIncident; events: RemediationIncidentEvent[] }) {
-  const entries = conversation(events);
-  const latest = entries.filter((e): e is AiStep => e.kind === "ai").at(-1);
-  if (!latest && !attempt.diagnosis && entries.length === 0) return null;
-  return (
-    <ol className={own.conversation} aria-label={t("incidents.chat.label")}>
-      {!latest && attempt.diagnosis && (
-        <li>
-          <Diagnosis attempt={attempt} />
-        </li>
-      )}
-      {entries.map((entry) => (
-        <li key={entry.seq}>
-          {entry.kind === "message" ? (
-            <Message message={entry} />
-          ) : (
-            <Diagnosis
-              attempt={attempt}
-              step={entry}
-              latest={entry === latest && Boolean(attempt.diagnosis)}
-              waiting={entry === latest && attempt.state === "awaiting_approval"}
-            />
-          )}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** A person's message to the AI: who, when, and the words as written. */
-function Message({ message }: { message: PersonMessage }) {
-  return (
-    <div className={own.message}>
-      <p>
-        <strong>{message.author ?? t("incidents.someone")}</strong>
-        <span className={styles.muted}> · {minutes(message.at)}</span>
-      </p>
-      <p className={own.messageText}>{message.text}</p>
-    </div>
-  );
-}
-
-/**
- * A step of the AI as its own words: untrusted text, of which only bold, inline code, lists and
- * paragraphs are drawn, from React elements (ADR-0181). The latest is the attempt's diagnosis,
- * with what it advises; earlier ones are compact. Under each, what became of its command.
- */
-function Diagnosis({ attempt, step, latest = true, waiting = false }: { attempt: RemediationIncident; step?: AiStep; latest?: boolean; waiting?: boolean }) {
-  const notRun = Boolean(attempt.diagnosis_only);
-  const at = latest ? attempt.diagnosed_at : step?.at;
-  const advice = latest ? attempt.ai_advice : step?.advice;
-  const command = latest ? attempt.ai_command : step?.command;
-  return (
-    <div className={cx(own.diagnosis, !latest && own.earlierStep)}>
-      <p className={own.diagnosisTitle}>
-        <strong>{latest ? t("incidents.ai.diagnosis") : t("incidents.chat.ai")}</strong>
-        {at && <span className={styles.muted}> · {minutes(at)}</span>}
-      </p>
-      <Markdown text={(latest ? attempt.diagnosis : step?.diagnosis) ?? ""} variant="ai" className={own.diagnosisMarkdown} />
-      {advice && (
-        <Markdown
-          text={advice}
-          variant="ai"
-          lead={<strong>{t("incidents.ai.advice")}</strong>}
-          className={own.diagnosisMarkdown}
-        />
-      )}
-      {command && (
-        <p className={own.diagnosisText}>
-          <strong>{notRun ? t("incidents.ai.suggested") : t("incidents.ai.proposed")}</strong>{" "}
-          <code>{command}</code>
-        </p>
-      )}
-      {step && <Outcomes step={step} waiting={waiting} />}
-      {latest && (
-        <p className={own.diagnosisNote}>
-          {notRun ? t("incidents.ai.fromDataOnly") : t("incidents.ai.untrusted")}{" "}
-          <Link href={auditHref({ incident: attempt.id })} className={own.underline}>
-            {t("incidents.ai.seeAudit")}
-          </Link>
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** What became of a step's command, in the audit log's words, with the output it printed. */
-function Outcomes({ step, waiting }: { step: AiStep; waiting: boolean }) {
-  if (step.outcomes.length === 0 && !waiting) return null;
-  return (
-    <ul className={own.outcomes}>
-      {step.outcomes.map((e) => {
-        const output = [e.payload.stdout, e.payload.stderr].filter((s) => typeof s === "string" && s).join("\n");
-        return (
-          <li key={e.seq}>
-            <Dot tone={eventTone(e.kind)} /> {eventKindLabel(e.kind)} · {eventSummary(e)}
-            {output && (
-              <details className={own.output}>
-                <summary>{t("incidents.chat.output")}</summary>
-                <pre>{output}</pre>
-              </details>
-            )}
-          </li>
-        );
-      })}
-      {waiting && (
-        <li>
-          <Dot tone="warn" /> {t("incidents.chat.waiting")}
-        </li>
-      )}
-    </ul>
-  );
-}
-
-/** One sentence on why the AI did not do more, and where to change that. */
-export type Why = { text: string; link?: { href: string; label: string } };
-
-const REFUSALS = ["commands_off", "commands_off_windows"];
-
-/** Why the latest attempt ended where it did, or what it does now. */
-function attemptWhy(attempt: RemediationIncident, serverId: string | null, hostname: string): Why | null {
-  const commands = serverId ? { href: serverHref(serverId, "commands"), label: t("incidents.ai.why.turnOn") } : undefined;
-  const audit = { href: auditHref({ incident: attempt.id }), label: t("incidents.ai.seeAudit") };
-  switch (attempt.state) {
-    case "open":
-    case "running":
-      return { text: attempt.diagnosis_only ? t("incidents.ai.why.diagnosing") : t("incidents.ai.why.working") };
-    case "awaiting_approval":
-      return { text: t("incidents.ai.why.awaiting"), link: { href: APPROVALS_PATH, label: t("incidents.ai.why.review") } };
-    default:
-      break;
-  }
-  const only = attempt.diagnosis_only;
-  if (only) {
-    if (REFUSALS.includes(only)) return { text: t("incidents.ai.why.commandsOff", { hostname }), link: commands };
-    if (only === "device") return { text: t("incidents.ai.why.device") };
-    if (only === "offline") return { text: t("incidents.ai.why.offline") };
-    if (only === "agent_too_old") return { text: t("incidents.ai.why.agentTooOld") };
-    return { text: t("incidents.ai.why.unsupported") };
-  }
-  const code = attempt.close_code;
-  if (!code) return null;
-  // Its words are in the diagnosis above already.
-  if (code === "ai_escalated") return { text: t("incidents.ai.why.handedOver") };
-  const reason = closeReason(
-    { code, detail: attempt.close_detail ?? undefined, limit: attempt.close_limit ?? undefined },
-    attempt.close_reason ?? "",
-  );
-  const text = t("incidents.ai.why.ended", { reason: reason.replace(/[.\s]+$/, "") });
-  if (code === "ai_failed") return { text, link: { href: AI_SETTINGS_PATH, label: t("incidents.ai.why.checkAi") } };
-  if (REFUSALS.includes(code)) return { text, link: commands };
-  // The diagnosis links to the audit log already.
-  return { text, link: attempt.diagnosis ? undefined : audit };
-}
-
-/** Why an open alert has no AI remediation yet. */
-function noAttemptWhy(run: RemediationRunStatus | null): Why | null {
-  switch (run?.no_attempt) {
-    case "ai_off":
-      return { text: t("incidents.ai.why.aiOff"), link: { href: AI_SETTINGS_PATH, label: t("incidents.ai.why.turnAiOn") } };
-    case "too_old":
-      return { text: t("incidents.ai.why.tooOld") };
-    case "soon":
-      return { text: t("incidents.ai.why.soon") };
-    default:
-      return null;
-  }
-}
-
-/** Why AI cannot run again now, for the reasons a person can act on; null for the others. */
-function runBlockedText(run: RemediationRunStatus): string | null {
-  switch (run.blocked) {
-    case "ai_off":
-      return t("incidents.ai.blocked.aiOff");
-    case "no_agent":
-      return t("incidents.ai.blocked.noAgent");
-    case "commands_refused":
-      return t("incidents.ai.blocked.refused", { reason: closeReason({ code: run.refusal }, run.reason ?? "") });
-    default:
-      return null;
-  }
-}
-
-/** "Run AI again", or why it cannot run, said before anyone clicks. */
-function RunAgain({ run, alertId, onStarted }: { run: RemediationRunStatus; alertId: string; onStarted: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // AI off is said above, with the way to turn it on.
-  const why = run.no_attempt === "ai_off" ? null : runBlockedText(run);
-  // In progress, or not the user's to start: the line above says enough.
-  if (!run.can_run && !why) return null;
-  const only = run.can_run && run.diagnosis_only ? t("incidents.ai.diagnosisOnly") : null;
-
-  async function start() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.runRemediation(alertId);
-      onStarted();
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className={own.remediationLine}>
-      <Button size="small" disabled={!run.can_run || busy} onClick={() => void start()}>
-        {busy ? t("incidents.ai.starting") : run.attempts > 0 ? t("incidents.ai.runAgain") : t("incidents.ai.run")}
-      </Button>
-      {why && <span>{why}</span>}
-      {only && <span>{only}</span>}
-      {error && (
-        <span role="alert" className={own.remediationError}>
-          {error}
-        </span>
-      )}
-    </div>
   );
 }

@@ -2998,7 +2998,16 @@ export interface RemediationRunStatus {
   /** On an open alert without any remediation, why: `ai_off`, `too_old` or `soon`. */
   no_attempt?: "ai_off" | "too_old" | "soon" | null;
   no_attempt_reason?: string | null;
+  /**
+   * What the AI changes on this server without a person (ADR-0181): low-impact fixes, only the
+   * two cleanups (the package cache, the journal), or nothing. Absent from older servers, which
+   * run the cleanups.
+   */
+  runs_alone?: RunsAlone;
 }
+
+/** What the AI may change on a server without waiting for approval. */
+export type RunsAlone = "low_impact" | "cleanups" | "nothing";
 
 export interface RemediationRunStarted {
   id: string;
