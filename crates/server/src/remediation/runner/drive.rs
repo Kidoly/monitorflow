@@ -11,7 +11,7 @@ use monitorflow_common::proto::v1::ShellCommand;
 use monitorflow_common::time::Timestamp;
 use prost::Message;
 use serde_json::json;
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::closing::CloseReason;
@@ -236,9 +236,8 @@ async fn ask(shared: &Shared, incident: &Incident, progress: Progress) -> Result
         None => {
             let offered =
                 scripts::ai::offered(&shared.pool, incident.customer_id, incident.shell()).await?;
-            let reported =
-                acceptance::reported(&shared.pool, incident.server_id, ROOT_ACTION).await?;
-            let root_actions = reported.as_deref() == Some("accepted");
+            let root_actions =
+                acceptance::root_actions_accepted(&shared.pool, incident.server_id).await?;
             prompt::system(
                 prompt::Limits {
                     max_commands: incident.max_commands(),
@@ -318,22 +317,32 @@ async fn decide(
     .await?)
 }
 
-/// Whether `decision` lets a command run without a human.
-async fn automatic(
-    shared: &Shared,
-    incident: &Incident,
+/// Whether `decision` lets a command run without a human on servers of
+/// `site`, of `customer`. The run status says what runs alone with it
+/// ([`super::alone`]).
+pub(super) async fn automatic(
+    pool: &PgPool,
+    customer: Uuid,
+    site: Uuid,
     decision: &Decision,
-) -> Result<bool, DriveError> {
+) -> Result<bool, sqlx::Error> {
     Ok(match decision.tier {
         Tier::ReadOnly => true,
         // The root actions that lose nothing useful (ADR-0181).
         Tier::LowImpact if decision.automatic_root_action() => true,
-        Tier::LowImpact => {
-            risk::store::low_impact_auto(&shared.pool, incident.customer_id, Some(incident.site_id))
-                .await?
-        }
+        Tier::LowImpact => risk::store::low_impact_auto(pool, customer, Some(site)).await?,
         Tier::HighImpact | Tier::Forbidden => false,
     })
+}
+
+/// [`automatic`] for `incident`.
+async fn automatic_for(
+    shared: &Shared,
+    incident: &Incident,
+    decision: &Decision,
+) -> Result<bool, DriveError> {
+    let (customer, site) = (incident.customer_id, incident.site_id);
+    Ok(automatic(&shared.pool, customer, site, decision).await?)
 }
 
 /// Classifies the proposal by the rules and approves it, parks it for a
@@ -347,7 +356,7 @@ async fn route(
     reasoning: &str,
 ) -> Result<Pass, DriveError> {
     let (decision, _) = decide(shared, incident, command).await?;
-    let automatic = automatic(shared, incident, &decision).await?;
+    let automatic = automatic_for(shared, incident, &decision).await?;
     let Some(mut tx) = leased(shared, incident.id).await? else {
         return Ok(Pass::Done);
     };
@@ -452,7 +461,7 @@ async fn run(
     // A person approved it at most at `approved`: rules changed since
     // may rate it above what their role lets them approve.
     let above = approved.is_some_and(|approved| decision.tier > approved);
-    if above || (by_system && !automatic(shared, incident, &decision).await?) {
+    if above || (by_system && !automatic_for(shared, incident, &decision).await?) {
         let reason = CloseReason::NeedsApproval(decision.reason);
         return finish(shared, incident, IncidentState::Escalated, reason).await;
     }

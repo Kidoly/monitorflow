@@ -34742,7 +34742,7 @@
           "remediation"
         ],
         "summary": "Whether AI remediation can run again on an alert",
-        "description": "The alert's remediations so far, one remediation incident per attempt,\nand whether the caller may start a new one now with\n`POST .../run`. When not, `blocked` says why with a stable code and\n`reason` in English.\n\nWhere no command can run (the server reports refusing AI commands, a\ndevice, an offline host), an attempt still starts: the AI diagnoses\nfrom what the server already holds and runs nothing. `diagnosis_only`\nsays so before anyone starts it, with `refusal` for a server that\nrefuses (ADR-0175). On an open alert that never had a remediation,\n`no_attempt` says why: AI is off, the alert is too old for AI to look\nat it by itself, or it does so within seconds.\n\nThe loop starts an attempt by itself, once, when the latest one stopped\nbecause the server refused AI commands and the server accepts them\nsince (ADR-0165).\n\nNeeds any role on the alert's site and the key area \"remediation\".",
+        "description": "The alert's remediations so far, one remediation incident per attempt,\nand whether the caller may start a new one now with\n`POST .../run`. When not, `blocked` says why with a stable code and\n`reason` in English.\n\nWhere no command can run (the server reports refusing AI commands, a\ndevice, an offline host), an attempt still starts: the AI diagnoses\nfrom what the server already holds and runs nothing. `diagnosis_only`\nsays so before anyone starts it, with `refusal` for a server that\nrefuses (ADR-0175). On an open alert that never had a remediation,\n`no_attempt` says why: AI is off, the alert is too old for AI to look\nat it by itself, or it does so within seconds.\n\n`runs_alone` says what an attempt may change on the server without a\nperson, besides read-only commands, which always run at once:\n`low_impact` when the remediation policy of the alert's site (else of\nits customer) runs low-impact changes automatically; `cleanups` when it\ndoes not but the server's agent accepts root actions, so the two\ncleanups `monitorflow-root clean-package-cache` and `monitorflow-root\nvacuum-journal` still run at once (ADR-0181); `nothing` when every\nchange waits for approval, and where no command runs at all\n(`diagnosis_only`).\n\nThe loop starts an attempt by itself, once, when the latest one stopped\nbecause the server refused AI commands and the server accepts them\nsince (ADR-0165).\n\nNeeds any role on the alert's site and the key area \"remediation\".",
         "operationId": "run_status",
         "parameters": [
           {
@@ -34776,7 +34776,8 @@
                   "no_attempt": null,
                   "no_attempt_reason": null,
                   "reason": null,
-                  "refusal": "commands_off"
+                  "refusal": "commands_off",
+                  "runs_alone": "nothing"
                 }
               }
             }
@@ -78503,7 +78504,8 @@
         "required": [
           "alert_incident_id",
           "attempts",
-          "can_run"
+          "can_run",
+          "runs_alone"
         ],
         "properties": {
           "alert_incident_id": {
@@ -78586,8 +78588,21 @@
               "null"
             ],
             "description": "When the server reports refusing AI commands, why: `commands_off`,\n`commands_off_windows`, `system_unsupported` or `agent_too_old`, the\ncodes of remediation events (ADR-0076). `null` otherwise."
+          },
+          "runs_alone": {
+            "$ref": "#/components/schemas/RemediationRunsAlone",
+            "description": "What an attempt runs on the server without a person, besides\nread-only commands, which always run at once: `low_impact` (the\nsite's remediation policy, else its customer's, runs low-impact\nchanges automatically), `cleanups` (the policy does not, but the\nagent accepts root actions, so `monitorflow-root\nclean-package-cache` and `monitorflow-root vacuum-journal` run at\nonce, ADR-0181) or `nothing` (every change waits for approval). Also\n`nothing` where no command runs at all, see `diagnosis_only`."
           }
         }
+      },
+      "RemediationRunsAlone": {
+        "type": "string",
+        "description": "What runs without a person, besides read-only commands.",
+        "enum": [
+          "low_impact",
+          "cleanups",
+          "nothing"
+        ]
       },
       "RemoteAccessSettings": {
         "type": "object",

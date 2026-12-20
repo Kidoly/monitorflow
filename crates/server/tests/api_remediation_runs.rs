@@ -10,6 +10,7 @@ use monitorflow_server::api::users;
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
 use monitorflow_server::grpc::Registry;
 use monitorflow_server::remediation::audit::{self, IncidentState, NewEvent, NewIncident};
+use monitorflow_server::remediation::risk::store as policy;
 use monitorflow_server::remediation::runner::store;
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -357,6 +358,68 @@ db_tests! {
         let root = session(&pool, "root", Role::Administrator, None).await;
         let (code, body) = run(&pool, true, &root, other.alert).await;
         assert_eq!(code, StatusCode::CREATED, "{body}");
+    }
+
+    /// What an attempt changes without a person follows the site's
+    /// policy, else its customer's, then the agent's root actions and the
+    /// rules (ADR-0181).
+    #[sqlx::test]
+    async fn it_says_what_runs_without_a_person(pool: PgPool) {
+        let s = setup(&pool, "example").await;
+        let customer: Uuid = sqlx::query_scalar("SELECT customer_id FROM sites WHERE id = $1")
+            .bind(s.site)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let alice = session(&pool, "alice", Role::Approver, Some(s.site)).await;
+        let runs_alone = |pool: PgPool, cookie: String| async move {
+            let (code, body) = status(&pool, true, &cookie, s.alert).await;
+            assert_eq!(code, StatusCode::OK, "{body}");
+            body["runs_alone"].as_str().unwrap().to_owned()
+        };
+        let kinds = |kinds: &'static str| {
+            sqlx::query("UPDATE servers SET command_kinds = $2::jsonb WHERE id = $1")
+                .bind(s.server)
+                .bind(kinds)
+        };
+        // Policy off by default, root actions not reported.
+        assert_eq!(runs_alone(pool.clone(), alice.clone()).await, "nothing");
+
+        kinds(r#"{"shell": "accepted", "root_action": "off"}"#).execute(&pool).await.unwrap();
+        assert_eq!(runs_alone(pool.clone(), alice.clone()).await, "nothing");
+        kinds(r#"{"shell": "accepted", "root_action": "accepted"}"#).execute(&pool).await.unwrap();
+        assert_eq!(runs_alone(pool.clone(), alice.clone()).await, "cleanups");
+
+        policy::set_policy(&pool, customer, None, true, None).await.unwrap();
+        assert_eq!(runs_alone(pool.clone(), alice.clone()).await, "low_impact");
+        // The site's row wins over the customer's, either way.
+        policy::set_policy(&pool, customer, Some(s.site), false, None).await.unwrap();
+        assert_eq!(runs_alone(pool.clone(), alice.clone()).await, "cleanups");
+        policy::set_policy(&pool, customer, None, false, None).await.unwrap();
+        policy::set_policy(&pool, customer, Some(s.site), true, None).await.unwrap();
+        assert_eq!(runs_alone(pool.clone(), alice.clone()).await, "low_impact");
+        policy::set_policy(&pool, customer, Some(s.site), false, None).await.unwrap();
+
+        // An administrator's deny rule forbids the cleanups as the runner
+        // would.
+        sqlx::query(
+            "INSERT INTO remediation_rules (customer_id, site_id, kind, pattern, description)
+             VALUES ($1, $2, 'deny', 'monitorflow-root **', '')",
+        )
+        .bind(customer)
+        .bind(s.site)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(runs_alone(pool.clone(), alice.clone()).await, "nothing");
+        sqlx::query("DELETE FROM remediation_rules").execute(&pool).await.unwrap();
+        assert_eq!(runs_alone(pool.clone(), alice.clone()).await, "cleanups");
+
+        // AI commands off on the host: nothing runs at all, policy or not.
+        policy::set_policy(&pool, customer, Some(s.site), true, None).await.unwrap();
+        kinds(r#"{"shell": "off", "root_action": "accepted"}"#).execute(&pool).await.unwrap();
+        let (_, body) = status(&pool, true, &alice, s.alert).await;
+        assert_eq!((body["runs_alone"].as_str(), body["diagnosis_only"].as_str()), (Some("nothing"), Some("commands_off")), "{body}");
     }
 
     /// An alert that never had a remediation, like one older than an hour

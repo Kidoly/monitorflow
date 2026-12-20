@@ -180,6 +180,17 @@ pub async fn reported(
     Ok(word.flatten())
 }
 
+/// Whether `server_id`'s agent reported accepting root actions
+/// (ADR-0181): only then does the AI hear of them, and do the two that
+/// run without a person count as running there.
+pub async fn root_actions_accepted(
+    executor: impl PgExecutor<'_>,
+    server_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let word = reported(executor, server_id, command::ROOT_ACTION).await?;
+    Ok(word.as_deref() == Some(ACCEPTED))
+}
+
 /// What `server_id`'s agent last reported for `kind`, with the server's
 /// OS family; `None` for no such server.
 async fn reported_with_os(
