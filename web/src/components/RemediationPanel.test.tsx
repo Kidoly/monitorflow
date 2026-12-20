@@ -190,6 +190,18 @@ describe("RemediationPanel", () => {
     }
   });
 
+  it("says under the box what the AI changes alone on this server, as the run status says", () => {
+    stubFetch({});
+    const run: RemediationRunStatus = {
+      alert_incident_id: "a1", attempts: 1, latest_id: "r2", latest_state: "escalated", can_run: false, blocked: "in_progress", reason: null, refusal: null,
+      runs_alone: "low_impact",
+    };
+    show({ run });
+    expect(screen.getByRole("textbox", { name: "Message the AI" })).toHaveAccessibleDescription(
+      "It checks and applies low-impact fixes on its own; the rest waits for your approval.",
+    );
+  });
+
   it("reads events written before the chat fields: the diagnosis's first paragraph, the rest one click away", async () => {
     stubFetch({});
     const events = [
@@ -278,7 +290,7 @@ describe("RemediationPanel", () => {
     expect(within(region).getByRole("button", { name: "▸ 3 vérifications en lecture" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Écrire à l’IA" })).toHaveAttribute("placeholder", "Ex. «\u00a0limite le journal à 500\u00a0Mo\u00a0»");
     expect(screen.getByRole("textbox")).toHaveAccessibleDescription(
-      "Elle vérifie seule, en lecture. Ce qui modifie le serveur attend votre accord, sauf vider le cache des paquets et réduire le journal.",
+      "Elle vérifie seule\u202f; tout ce qui modifie le serveur attend votre accord, sauf vider le cache des paquets et réduire le journal.",
     );
   });
 });

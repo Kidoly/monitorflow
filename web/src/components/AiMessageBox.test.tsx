@@ -5,12 +5,12 @@ import { describe, expect, it, vi } from "vitest";
 import { setActiveLocale } from "@/i18n/locale";
 import { stubFetch } from "@/test/fetch";
 
-import type { RemediationIncidentEvent } from "@/lib/api";
+import type { RemediationIncidentEvent, RunsAlone } from "@/lib/api";
 
 import { AiMessageBox, useAiMessage } from "./AiMessageBox";
 
-function Box({ onSent }: { onSent: (event: RemediationIncidentEvent) => void }) {
-  return <AiMessageBox sender={useAiMessage("r1", onSent)} />;
+function Box({ onSent, runsAlone }: { onSent: (event: RemediationIncidentEvent) => void; runsAlone?: RunsAlone }) {
+  return <AiMessageBox sender={useAiMessage("r1", onSent)} runsAlone={runsAlone} />;
 }
 
 const POST = "POST /api/remediation/incidents/r1/messages";
@@ -33,9 +33,9 @@ describe("AiMessageBox", () => {
     const box = screen.getByRole("textbox", { name: "Message the AI" });
     expect(box).toHaveAttribute("maxlength", "2000");
     expect(box).toHaveAttribute("placeholder", "E.g. “cap the journal at 500 MB”");
-    // The two root actions that run without a person are said, so nobody is misled (ADR-0181).
+    // What runs without a person is said, so nobody is misled (ADR-0181).
     expect(box).toHaveAccessibleDescription(
-      "It checks on its own, read-only. Anything that changes the server waits for your approval, except clearing the package cache and shrinking the journal.",
+      "It checks on its own; anything that changes the server waits for your approval, except clearing the package cache and shrinking the journal.",
     );
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
 
@@ -47,6 +47,27 @@ describe("AiMessageBox", () => {
     const [, init] = fetchMock.mock.calls[0]!;
     expect(JSON.parse(String(init?.body))).toEqual({ text: "Is /var still growing?\nSince 11:00" });
     expect(box).toHaveValue("");
+  });
+
+  it("says what the AI changes without a person, by what the server allows", () => {
+    const hints: [RunsAlone | undefined, string][] = [
+      ["low_impact", "It checks and applies low-impact fixes on its own; the rest waits for your approval."],
+      ["nothing", "It checks on its own; anything that changes the server waits for your approval."],
+      [
+        "cleanups",
+        "It checks on its own; anything that changes the server waits for your approval, except clearing the package cache and shrinking the journal.",
+      ],
+      // An older server does not say, and runs the two cleanups.
+      [
+        undefined,
+        "It checks on its own; anything that changes the server waits for your approval, except clearing the package cache and shrinking the journal.",
+      ],
+    ];
+    for (const [runsAlone, hint] of hints) {
+      const { unmount } = render(<Box onSent={() => {}} runsAlone={runsAlone} />);
+      expect(screen.getByRole("textbox", { name: "Message the AI" })).toHaveAccessibleDescription(hint);
+      unmount();
+    }
   });
 
   it("is disabled while it sends", async () => {
@@ -79,8 +100,19 @@ describe("AiMessageBox", () => {
 
   it("speaks French", () => {
     setActiveLocale("fr");
-    render(<Box onSent={() => {}} />);
+    const { unmount } = render(<Box onSent={() => {}} />);
     expect(screen.getByRole("textbox", { name: "Écrire à l’IA" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Envoyer" })).toBeInTheDocument();
+    unmount();
+    const hints: [RunsAlone, string][] = [
+      ["low_impact", "Elle vérifie et applique seule les corrections à faible impact\u202f; le reste attend votre accord."],
+      ["nothing", "Elle vérifie seule\u202f; tout ce qui modifie le serveur attend votre accord."],
+      ["cleanups", "Elle vérifie seule\u202f; tout ce qui modifie le serveur attend votre accord, sauf vider le cache des paquets et réduire le journal."],
+    ];
+    for (const [runsAlone, hint] of hints) {
+      const { unmount: done } = render(<Box onSent={() => {}} runsAlone={runsAlone} />);
+      expect(screen.getByText(hint, { normalizer: (text) => text })).toBeInTheDocument();
+      done();
+    }
   });
 });

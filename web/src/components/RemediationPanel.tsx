@@ -149,7 +149,7 @@ export function RemediationPanel({
         </div>
         <div className={s.fade} aria-hidden="true" />
       </div>
-      {canWrite && <AiMessageBox sender={sender} />}
+      {canWrite && <AiMessageBox sender={sender} runsAlone={run?.runs_alone} />}
     </section>
   );
 }

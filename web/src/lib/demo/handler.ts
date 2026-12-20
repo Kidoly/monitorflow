@@ -395,6 +395,8 @@ const ROUTES: [RegExp, Handler][] = [
     return {
       alert_incident_id: id, attempts: list.length, latest_id: latest?.id ?? null, latest_state: latest?.state ?? null,
       can_run: blocked === null, blocked, reason: null, refusal: null,
+      // The two cleanups run without a person (ADR-0181).
+      runs_alone: "cleanups",
     };
   }],
   [/^\/api\/remediation\/events$/, (_, q) => {

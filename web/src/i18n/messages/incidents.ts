@@ -146,8 +146,10 @@ export const en = {
   "chat.waiting": "Waiting for approval",
   "chat.box": "Message the AI",
   "chat.placeholder": "E.g. “cap the journal at 500 MB”",
-  "chat.hint":
-    "It checks on its own, read-only. Anything that changes the server waits for your approval, except clearing the package cache and shrinking the journal.",
+  "chat.hint.lowImpact": "It checks and applies low-impact fixes on its own; the rest waits for your approval.",
+  "chat.hint.nothing": "It checks on its own; anything that changes the server waits for your approval.",
+  "chat.hint.cleanups":
+    "It checks on its own; anything that changes the server waits for your approval, except clearing the package cache and shrinking the journal.",
   "chat.send": "Send",
   "chat.sending": "Sending…",
   "chat.forbidden": "Only an approver of this site can message the AI.",
@@ -367,8 +369,10 @@ export const fr: Translation<typeof en> = {
   "chat.waiting": "En attente d’approbation",
   "chat.box": "Écrire à l’IA",
   "chat.placeholder": "Ex. « limite le journal à 500 Mo »",
-  "chat.hint":
-    "Elle vérifie seule, en lecture. Ce qui modifie le serveur attend votre accord, sauf vider le cache des paquets et réduire le journal.",
+  "chat.hint.lowImpact": "Elle vérifie et applique seule les corrections à faible impact ; le reste attend votre accord.",
+  "chat.hint.nothing": "Elle vérifie seule ; tout ce qui modifie le serveur attend votre accord.",
+  "chat.hint.cleanups":
+    "Elle vérifie seule ; tout ce qui modifie le serveur attend votre accord, sauf vider le cache des paquets et réduire le journal.",
   "chat.send": "Envoyer",
   "chat.sending": "Envoi…",
   "chat.forbidden": "Seul un approbateur de ce site peut écrire à l’IA.",

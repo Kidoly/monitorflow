@@ -3,7 +3,7 @@
 import { type KeyboardEvent, useCallback, useId, useState } from "react";
 
 import { t } from "@/i18n";
-import { ApiError, MAX_MESSAGE_LENGTH, type RemediationIncidentEvent, api, describeError } from "@/lib/api";
+import { ApiError, MAX_MESSAGE_LENGTH, type RemediationIncidentEvent, type RunsAlone, api, describeError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 
 import styles from "./RemediationPanel.module.css";
@@ -41,11 +41,19 @@ export function useAiMessage(incidentId: string, onSent: (event: RemediationInci
   return { send, busy, error };
 }
 
+/** The hint under the box: what the AI does without a person, so nobody is misled (ADR-0181). */
+const HINTS = {
+  low_impact: "incidents.chat.hint.lowImpact",
+  cleanups: "incidents.chat.hint.cleanups",
+  nothing: "incidents.chat.hint.nothing",
+} as const satisfies Record<RunsAlone, string>;
+
 /**
  * The box under the chat with the AI: Enter sends, Shift+Enter starts a new line. The AI answers
- * with its next step, under the same rules and approvals.
+ * with its next step, under the same rules and approvals. `runsAlone` is what it changes without
+ * a person on this server; an older server does not say, and runs the two cleanups.
  */
-export function AiMessageBox({ sender }: { sender: AiSender }) {
+export function AiMessageBox({ sender, runsAlone = "cleanups" }: { sender: AiSender; runsAlone?: RunsAlone }) {
   const [text, setText] = useState("");
   const hintId = useId();
   const { busy, error } = sender;
@@ -92,7 +100,7 @@ export function AiMessageBox({ sender }: { sender: AiSender }) {
         </p>
       )}
       <p id={hintId} className={styles.hint}>
-        {t("incidents.chat.hint")}
+        {t(HINTS[runsAlone])}
       </p>
     </form>
   );
