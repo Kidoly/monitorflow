@@ -148,6 +148,7 @@ export const en = {
   "chat.placeholder": "E.g. “cap the journal at 500 MB”",
   "chat.hint.lowImpact": "It checks and applies low-impact fixes on its own; the rest waits for your approval.",
   "chat.hint.nothing": "It checks on its own; anything that changes the server waits for your approval.",
+  "chat.hint.diagnosisOnly": "It diagnoses only: no command can run on this server.",
   "chat.hint.cleanups":
     "It checks on its own; anything that changes the server waits for your approval, except clearing the package cache and shrinking the journal.",
   "chat.send": "Send",
@@ -371,6 +372,7 @@ export const fr: Translation<typeof en> = {
   "chat.placeholder": "Ex. « limite le journal à 500 Mo »",
   "chat.hint.lowImpact": "Elle vérifie et applique seule les corrections à faible impact ; le reste attend votre accord.",
   "chat.hint.nothing": "Elle vérifie seule ; tout ce qui modifie le serveur attend votre accord.",
+  "chat.hint.diagnosisOnly": "Elle fait seulement un diagnostic : aucune commande ne peut s’exécuter sur ce serveur.",
   "chat.hint.cleanups":
     "Elle vérifie seule ; tout ce qui modifie le serveur attend votre accord, sauf vider le cache des paquets et réduire le journal.",
   "chat.send": "Envoyer",

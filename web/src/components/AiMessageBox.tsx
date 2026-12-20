@@ -51,9 +51,18 @@ const HINTS = {
 /**
  * The box under the chat with the AI: Enter sends, Shift+Enter starts a new line. The AI answers
  * with its next step, under the same rules and approvals. `runsAlone` is what it changes without
- * a person on this server; an older server does not say, and runs the two cleanups.
+ * a person on this server; an older server does not say, and runs the two cleanups. With
+ * `diagnosisOnly` no command can run there at all, not even a check (ADR-0175).
  */
-export function AiMessageBox({ sender, runsAlone = "cleanups" }: { sender: AiSender; runsAlone?: RunsAlone }) {
+export function AiMessageBox({
+  sender,
+  runsAlone = "cleanups",
+  diagnosisOnly = false,
+}: {
+  sender: AiSender;
+  runsAlone?: RunsAlone;
+  diagnosisOnly?: boolean;
+}) {
   const [text, setText] = useState("");
   const hintId = useId();
   const { busy, error } = sender;
@@ -100,7 +109,7 @@ export function AiMessageBox({ sender, runsAlone = "cleanups" }: { sender: AiSen
         </p>
       )}
       <p id={hintId} className={styles.hint}>
-        {t(HINTS[runsAlone])}
+        {t(diagnosisOnly ? "incidents.chat.hint.diagnosisOnly" : HINTS[runsAlone])}
       </p>
     </form>
   );

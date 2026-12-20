@@ -68,6 +68,9 @@ describe("AiMessageBox", () => {
       expect(screen.getByRole("textbox", { name: "Message the AI" })).toHaveAccessibleDescription(hint);
       unmount();
     }
+    // Where no command can run, not even a check, it says so whatever the policy.
+    render(<AiMessageBox sender={{ send: async () => true, busy: false, error: null }} runsAlone="low_impact" diagnosisOnly />);
+    expect(screen.getByRole("textbox", { name: "Message the AI" })).toHaveAccessibleDescription("It diagnoses only: no command can run on this server.");
   });
 
   it("is disabled while it sends", async () => {
