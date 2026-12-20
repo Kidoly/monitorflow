@@ -6123,6 +6123,13 @@ export const api = {
       body: { incident_ids: ids, note },
     }),
 
+  /**
+   * Resolves an open incident by hand, with the same roles as acknowledging; the
+   * answer is the incident as `incident` reads it. 409 `already_resolved` once it is.
+   */
+  resolveIncident: (id: string) =>
+    request<IncidentDetail>(`/api/incidents/${encodeURIComponent(id)}/resolve`, { method: "POST", body: {} }),
+
   /** Follow-ups of what the user administers, the default, and what steps may name. */
   followUpPolicies: (signal?: AbortSignal) => request<FollowUpPolicyList>("/api/follow-up/policies", { signal }),
 

@@ -10,6 +10,10 @@ import {
   incidentWindow,
   MAX_RANGE_S,
   isOffline,
+  isValueThreshold,
+  resolveLevel,
+  resolvesAt,
+  resolvingSince,
   resolvesWhen,
 } from "./incidents";
 import { incidentPeerHref, incidentsHref } from "./routes";
@@ -120,6 +124,50 @@ describe("incident window margins and recovery", () => {
     expect(resolvesWhen({ ...threshold, warning: null }, pct)).toBe("the value is at or below 93%");
     expect(resolvesWhen({ ...threshold, comparison: "<", warning: 0.1, critical: null }, pct)).toBe("the value is at or above 12%");
     expect(resolvesWhen({ ...threshold, warning: null, critical: null }, pct)).toBeNull();
+  });
+
+  it("finds where the engine resolves, past the lowest threshold by the hysteresis", () => {
+    const threshold = { metric: "m", instance: null, comparison: ">" as const, warning: 0.85, critical: 0.95, duration_s: 300, hysteresis: 0.02 };
+    expect(resolveLevel(threshold)).toEqual({ severity: "warning", starts: 0.85, limit: expect.closeTo(0.83) });
+    expect(resolveLevel({ ...threshold, warning: null })).toEqual({ severity: "critical", starts: 0.95, limit: expect.closeTo(0.93) });
+    expect(resolveLevel({ ...threshold, comparison: "<", warning: 0.1, critical: null })).toEqual({
+      severity: "warning",
+      starts: 0.1,
+      limit: expect.closeTo(0.12),
+    });
+    expect(resolveLevel({ ...threshold, warning: null, critical: null })).toBeNull();
+  });
+
+  it("tells the resolving side of each comparison, the limit included or not as the engine does", () => {
+    expect([0.82, 0.83, 0.84].map((v) => resolvesAt(">", 0.83, v))).toEqual([true, true, false]);
+    expect([0.82, 0.83, 0.84].map((v) => resolvesAt(">=", 0.83, v))).toEqual([true, false, false]);
+    expect([0.11, 0.12, 0.13].map((v) => resolvesAt("<", 0.12, v))).toEqual([false, true, true]);
+    expect([0.11, 0.12, 0.13].map((v) => resolvesAt("<=", 0.12, v))).toEqual([false, false, true]);
+  });
+
+  it("dates the latest unbroken run on the resolving side", () => {
+    const below = (v: number) => v <= 0.83;
+    const points: [number, number | null][] = [
+      [100, 0.8],
+      [200, 0.9],
+      [300, 0.82],
+      [400, 0.81],
+      [500, null],
+    ];
+    // The newest step without a value yet is skipped.
+    expect(resolvingSince(points, below)).toBe(300);
+    // A gap breaks the run.
+    expect(resolvingSince([[100, 0.8], [200, null], [300, 0.8]], below)).toBe(300);
+    expect(resolvingSince([[100, 0.8], [200, 0.9]], below)).toBeNull();
+    expect(resolvingSince([], below)).toBeNull();
+  });
+
+  it("knows a plain value threshold from richer rules and offline incidents", () => {
+    const threshold = { metric: "m", instance: null, comparison: ">" as const, warning: 0.85, critical: 0.95, duration_s: 300, hysteresis: 0.02 };
+    expect(isValueThreshold({ metric: "m", threshold })).toBe(true);
+    expect(isValueThreshold({ metric: "m", kind: "forecast", threshold })).toBe(false);
+    expect(isValueThreshold({ metric: "m", threshold: { ...threshold, conditions: [{ metric: "n", instance: null, function: "value", comparison: ">", value: 1 }] } })).toBe(false);
+    expect(isValueThreshold({ metric: "offline", threshold })).toBe(false);
   });
 });
 

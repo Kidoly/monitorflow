@@ -178,6 +178,53 @@
   min-width: 0;
 }
 
+/* Back past where it resolves: the way to resolve it now. */
+.resolve {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+  padding: 16px 20px;
+  border: 1px solid var(--ok-border);
+  border-radius: var(--radius-panel);
+  background: var(--ok-bg);
+}
+
+.resolveIcon {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.resolveText {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.resolveText > strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.resolveDetail {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.resolveError {
+  color: var(--bad);
+  font-size: 13px;
+}
+
 /* Four tiles across the column, two on a phone. */
 .tiles > [data-stat-tiles] {
   grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));

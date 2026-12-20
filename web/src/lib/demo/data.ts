@@ -77,7 +77,7 @@ const INCIDENT_SPECS: IncidentSpec[] = [
   { host: "app-04", threshold: OFFLINE, instance: "", severity: "critical", openedMinutes: 42, last: 0, peak: 0, reason: "No message from the agent for 47 minutes" },
   { host: "web-03", threshold: CPU, instance: "total", severity: "warning", openedMinutes: 58, last: 0.89, peak: 0.92, reason: "89% is above the warning limit of 85%" },
   {
-    host: "mail-01", threshold: MEMORY, instance: "", severity: "warning", openedMinutes: 80, last: 0.085, peak: 0.07, reason: "8% available is below the warning limit of 10%",
+    host: "mail-01", threshold: MEMORY, instance: "", severity: "warning", openedMinutes: 80, last: 0.15, peak: 0.07, reason: "15% available, back above the warning limit of 10%",
     ack: { by: "sam", minutes: 25, note: "Looking into the mail queue, a large newsletter went out." },
   },
   // Resolved ones, newest first.

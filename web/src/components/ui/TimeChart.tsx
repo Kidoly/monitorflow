@@ -173,6 +173,7 @@ export function TimeChart({
   markers = [],
   band,
   emptyText = t("ui.chart.empty"),
+  note,
   footer,
   variant = "line",
   additive = true,
@@ -200,6 +201,8 @@ export function TimeChart({
   markers?: Marker[];
   band?: Band;
   emptyText?: string;
+  /** Grey words right after the thresholds in the legend: "Resolves at 83% or less". */
+  note?: ReactNode;
   /** At the right end of the legend row, like a "Download CSV" link. */
   footer?: ReactNode;
   /** Lines, areas or columns; areas and columns stack several series (ADR-0178). */
@@ -502,6 +505,7 @@ export function TimeChart({
             {t.label} {format(t.value)}
           </span>
         ))}
+        {note && <span className={styles.subtitle}>{note}</span>}
         {allSeries.length > MAX_SERIES && (
           <span className={styles.subtitle}>{t("ui.chart.notShown", { count: allSeries.length - MAX_SERIES })}</span>
         )}

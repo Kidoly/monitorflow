@@ -69,6 +69,8 @@ const MEMORY_TOTAL: Record<DemoServer["role"], number> = {
 function memoryAvailable(server: DemoServer, t: number): number {
   let value = 0.62 - server.load * 0.4 - 0.08 * daily(t) + 0.03 * noise(`${server.id}:mem`, t);
   if (server.hostname === "mail-01" && since(t, 90) > 0) value = 0.085 + 0.015 * noise(`${server.id}:mem-low`, t);
+  // Back since the newsletter went out: past where its incident resolves, still open.
+  if (server.hostname === "mail-01" && since(t, 18) > 0) value = 0.15 + 0.01 * noise(`${server.id}:mem-back`, t);
   return clamp(value, 0.02, 0.95);
 }
 

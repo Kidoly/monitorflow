@@ -1,6 +1,6 @@
 import { t } from "@/i18n";
 
-import type { Incident, IncidentQuery, IncidentSeverity, IncidentState, ThresholdSnapshot } from "./api";
+import type { Comparison, Incident, IncidentQuery, IncidentSeverity, IncidentState, ThresholdSnapshot } from "./api";
 import { seriesTitle } from "./sensors";
 import { UUID } from "./uuid";
 
@@ -148,9 +148,59 @@ export const INCIDENT_MARGINS = [
  * once. `format` writes values in the metric's unit. Null without a value.
  */
 export function resolvesWhen(threshold: ThresholdSnapshot, format: (value: number) => string): string | null {
+  const level = resolveLevel(threshold);
+  return level && t(`incidents.resolves.${threshold.comparison}`, { value: format(level.limit) });
+}
+
+/** Whether a plain value threshold opened the incident: one comparison, no richer rule (ADR-0153). */
+export function isValueThreshold(incident: Pick<Incident, "metric" | "kind" | "threshold">): boolean {
+  const kind = incident.kind ?? incident.threshold.kind ?? "value";
+  return !isOffline(incident) && kind === "value" && !incident.threshold.conditions?.length;
+}
+
+/**
+ * Where the engine resolves an incident under `threshold` (ADR-0017): past
+ * `limit`, the lowest threshold set (`starts`) moved back by the recovery
+ * margin. Null without a threshold.
+ */
+export function resolveLevel(
+  threshold: ThresholdSnapshot,
+): { severity: IncidentSeverity; starts: number; limit: number } | null {
   const above = threshold.comparison === ">" || threshold.comparison === ">=";
-  const lowest = threshold.warning ?? threshold.critical;
-  if (lowest === null) return null;
-  const limit = above ? lowest - threshold.hysteresis : lowest + threshold.hysteresis;
-  return t(`incidents.resolves.${threshold.comparison}`, { value: format(limit) });
+  const severity = threshold.warning === null ? "critical" : "warning";
+  const starts = threshold[severity];
+  if (starts === null) return null;
+  return { severity, starts, limit: above ? starts - threshold.hysteresis : starts + threshold.hysteresis };
+}
+
+/** Whether `value` is past `limit` on the side where an incident under `comparison` resolves. */
+export function resolvesAt(comparison: Comparison, limit: number, value: number): boolean {
+  switch (comparison) {
+    case ">":
+      return value <= limit;
+    case ">=":
+      return value < limit;
+    case "<":
+      return value >= limit;
+    case "<=":
+      return value > limit;
+  }
+}
+
+/**
+ * The time of the first of the latest unbroken run of `points` for which
+ * `resolving` holds, in unix seconds: from the newest value back to the
+ * first one that does not, or to a gap. Null when the newest value does not.
+ */
+export function resolvingSince(points: [number, number | null][], resolving: (value: number) => boolean): number | null {
+  let end = points.length - 1;
+  // The newest step may not have a value yet.
+  while (end >= 0 && points[end]![1] === null) end -= 1;
+  let since: number | null = null;
+  for (let i = end; i >= 0; i -= 1) {
+    const [at, value] = points[i]!;
+    if (value === null || !resolving(value)) break;
+    since = at;
+  }
+  return since;
 }

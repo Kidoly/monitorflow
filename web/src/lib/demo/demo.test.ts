@@ -68,6 +68,7 @@ describe("static demo", () => {
   it("refuses every write with the demo message, in the reader's words", async () => {
     const refusals = await Promise.allSettled([
       api.approve("x"),
+      api.resolveIncident("x"),
       api.createSilence({ scope: "all", ends_at: new Date().toISOString(), reason: "test" }),
       api.removeUser("x"),
       api.setMirrorMode("x", "full"),

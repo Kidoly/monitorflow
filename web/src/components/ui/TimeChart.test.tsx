@@ -236,6 +236,19 @@ describe("TimeChart", () => {
     expect(screen.queryByText("Average")).toBeNull();
   });
 
+  it("follows the thresholds of its legend with a grey note", () => {
+    render(
+      <TimeChart
+        title="Disk used"
+        series={[{ label: "/var", points: samples(() => 80) }]}
+        thresholds={[{ severity: "warning", value: 85, label: "Warning" }]}
+        format={percent}
+        note="Resolves at 83 % or less"
+      />,
+    );
+    expect(screen.getByRole("figure", { name: "Disk used" })).toHaveTextContent("Warning 85 %Resolves at 83 % or less");
+  });
+
   it("says in French how many series it left out", () => {
     setActiveLocale("fr");
     try {

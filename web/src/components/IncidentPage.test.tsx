@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentDetail } from "@/lib/api";
 import { setUnauthorizedHandler } from "@/lib/api";
 import { setActiveLocale } from "@/i18n/locale";
-import { As, oneSite, viewer } from "@/test/admin";
+import { As, me, oneSite, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
-import { incident } from "@/test/incidents";
+import { SITE_ID, incident } from "@/test/incidents";
 import { setUrl } from "@/test/navigation";
 
 import { REFRESH_MS } from "./FleetOverview";
@@ -584,7 +584,7 @@ describe("IncidentPage acknowledgement", () => {
   });
 });
 
-describe("IncidentPage header", () => {
+describe("IncidentPage header and banner", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(NOW);
@@ -617,6 +617,111 @@ describe("IncidentPage header", () => {
     [at("2026-10-19T11:40:00Z"), 0.82],
     [at("2026-10-19T11:50:00Z"), null],
   ];
+  const banner = () => screen.findByRole("region", { name: /resolve threshold since/ });
+
+  it("says since when the value is back past where it resolves, and resolves it", async () => {
+    const done: IncidentDetail = {
+      ...opened(),
+      state: "resolved",
+      resolved_at: "2026-10-19T12:00:00Z",
+      events: [
+        ...opened().events,
+        { id: 5, kind: "resolved", severity: null, value: 0.82, occurred_at: "2026-10-19T12:00:00Z", recorded_at: "2026-10-19T12:00:00Z", details: { reason: "manual", by: "alice" } },
+      ],
+    };
+    const fetchMock = stub(opened({ can_acknowledge: true }), back, {
+      [`GET /api/incidents/${ID}`]: [
+        { status: 200, body: opened({ can_acknowledge: true }) },
+        { status: 200, body: done },
+      ],
+      [`POST /api/incidents/${ID}/resolve`]: { status: 200, body: done },
+    });
+    render(<IncidentPage id={ID} />);
+    // From the first point of the latest run at or under 83%, the gap of the newest step skipped.
+    const region = await banner();
+    expect(region).toHaveTextContent(
+      `Below the resolve threshold since ${clock("2026-10-19T11:30:00Z")} today82% · warning starts at 85%, resolves at 83% or less.`,
+    );
+    await userEvent.click(within(region).getByRole("button", { name: "Resolve" }));
+    const call = fetchMock.mock.calls.find(([url, init]) => url === `/api/incidents/${ID}/resolve` && init?.method === "POST");
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({});
+    // Refreshed: resolved, by whom, and no banner.
+    expect(await screen.findByText("Resolved by alice")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /resolve threshold since/ })).toBeNull();
+  });
+
+  it("shows the server's refusal when resolving fails", async () => {
+    stub(opened({ can_acknowledge: true }), back, {
+      [`POST /api/incidents/${ID}/resolve`]: { status: 409, body: { error: "already_resolved" } },
+    });
+    render(<IncidentPage id={ID} />);
+    await userEvent.click(within(await banner()).getByRole("button", { name: "Resolve" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("already_resolved");
+  });
+
+  it("offers Resolve to whoever may acknowledge, even once acknowledged, and to nobody else", async () => {
+    const taken = opened({ acknowledged_by: "bob", acknowledged_at: "2026-10-18T09:00:00Z", can_acknowledge: false });
+    stub(taken, back);
+    const { unmount } = render(
+      <As user={me({ role: "operator", customer_id: null, site_id: SITE_ID })}>
+        <IncidentPage id={ID} />
+      </As>,
+    );
+    expect(within(await banner()).getByRole("button", { name: "Resolve" })).toBeEnabled();
+    unmount();
+
+    stub(taken, back);
+    render(
+      <As user={viewer}>
+        <IncidentPage id={ID} />
+      </As>,
+    );
+    expect(within(await banner()).queryByRole("button")).toBeNull();
+  });
+
+  it("dates the run from yesterday, and above the level for a threshold on low values", async () => {
+    const low = opened({
+      metric: "monitorflow_memory_available_ratio",
+      instance: "",
+      last_value: 0.15,
+      threshold: { metric: "monitorflow_memory_available_ratio", instance: null, comparison: "<", warning: 0.1, critical: 0.05, duration_s: 600, hysteresis: 0.02 },
+    });
+    stub(low, [
+      [at("2026-10-18T19:00:00Z"), 0.11],
+      [at("2026-10-18T19:39:00Z"), 0.14],
+      [at("2026-10-19T11:00:00Z"), 0.15],
+    ]);
+    render(<IncidentPage id={ID} />);
+    expect(await screen.findByRole("region", { name: /resolve threshold since/ })).toHaveTextContent(
+      `Above the resolve threshold since Yesterday ${clock("2026-10-18T19:39:00Z")}15% · warning starts at 10%, resolves at 12% or more.`,
+    );
+    expect(screen.getByRole("figure", { name: "Around the incident" })).toHaveTextContent("Resolves at 12% or more");
+  });
+
+  it("shows no banner while the value is past the threshold, for a richer rule, or once resolved", async () => {
+    const forecast = opened({ kind: "forecast", threshold: { ...incident().threshold, kind: "forecast", window_s: 86_400, target: 1 } });
+    for (const detail of [opened({ last_value: 0.84 }), forecast, { ...opened(), state: "resolved" as const, resolved_at: "2026-10-19T11:59:00Z" }]) {
+      stub(detail, back);
+      const { unmount } = render(<IncidentPage id={ID} />);
+      await screen.findByRole("group", { name: "Summary" });
+      expect(screen.queryByRole("region", { name: /resolve threshold/ })).toBeNull();
+      unmount();
+    }
+  });
+
+  it("speaks French in the banner", async () => {
+    setActiveLocale("fr");
+    try {
+      stub(opened({ can_acknowledge: true }), back);
+      render(<IncidentPage id={ID} />);
+      const region = await screen.findByRole("region", { name: /^Sous le seuil de résolution depuis aujourd’hui \d\d:\d\d$/ });
+      expect(region).toHaveTextContent("82 % · l’avertissement commence à 85 %, la résolution à 83 % ou moins.");
+      expect(within(region).getByRole("button", { name: "Résoudre" })).toBeInTheDocument();
+    } finally {
+      setActiveLocale("en");
+    }
+  });
+
   it("says who acknowledged and the silence in the grey line, and keeps the note in the timeline", async () => {
     stub(
       opened({
