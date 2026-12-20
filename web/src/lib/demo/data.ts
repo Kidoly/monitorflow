@@ -61,6 +61,8 @@ const OFFLINE: ThresholdSnapshot = { metric: "offline", instance: null, comparis
 interface IncidentSpec {
   host: string;
   threshold: ThresholdSnapshot;
+  /** The rule in force when it changed since the incident opened. */
+  thresholdNow?: ThresholdSnapshot;
   instance: string;
   severity: "warning" | "critical";
   openedMinutes: number;
@@ -75,7 +77,8 @@ const INCIDENT_SPECS: IncidentSpec[] = [
   { host: "db-02", threshold: DISK, instance: "/var/lib/postgresql", severity: "critical", openedMinutes: 3 * HOUR + 12, last: 0.96, peak: 0.96, reason: "96% used is above the critical limit of 95%" },
   { host: "files-01", threshold: SERVICE, instance: "DFSR", severity: "critical", openedMinutes: 36, last: 0, peak: 0, reason: "The DFSR service is stopped" },
   { host: "app-04", threshold: OFFLINE, instance: "", severity: "critical", openedMinutes: 42, last: 0, peak: 0, reason: "No message from the agent for 47 minutes" },
-  { host: "web-03", threshold: CPU, instance: "total", severity: "warning", openedMinutes: 58, last: 0.89, peak: 0.92, reason: "89% is above the warning limit of 85%" },
+  // Its warning was lowered since it opened.
+  { host: "web-03", threshold: CPU, thresholdNow: { ...CPU, warning: 0.8 }, instance: "total", severity: "warning", openedMinutes: 58, last: 0.89, peak: 0.92, reason: "89% is above the warning limit of 85%" },
   {
     host: "mail-01", threshold: MEMORY, instance: "", severity: "warning", openedMinutes: 80, last: 0.085, peak: 0.07, reason: "8% available is below the warning limit of 10%",
     ack: { by: "sam", minutes: 25, note: "Looking into the mail queue, a large newsletter went out." },
@@ -124,6 +127,7 @@ export const INCIDENTS: IncidentDetail[] = INCIDENT_SPECS.map((spec, i) => {
     last_value_at: open ? ago(0) : ago(spec.resolvedMinutes!),
     peak_value: spec.peak,
     threshold: { ...spec.threshold, instance: spec.instance || null },
+    threshold_now: { ...(spec.thresholdNow ?? spec.threshold), instance: spec.instance || null },
     silenced_until: null,
     silenced: false,
     acknowledged_by: spec.ack?.by ?? null,

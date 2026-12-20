@@ -2338,6 +2338,12 @@ export interface FollowUp {
 /** `GET /api/incidents/{id}`: the incident and its events in the order they happened. */
 export interface IncidentDetail extends Incident {
   events: IncidentEvent[];
+  /**
+   * The rule the engine judges the series by now, in the shape of `threshold`
+   * (its copy taken at opening): thresholds may have changed since. Null when
+   * no rule judges it any more.
+   */
+  threshold_now: ThresholdSnapshot | null;
   /** Oldest first; absent from servers before ADR-0080. */
   notification_groups?: NotificationGroup[];
   /** `page` or `link`: where it was acknowledged. */
@@ -6122,6 +6128,13 @@ export const api = {
       method: "POST",
       body: { incident_ids: ids, note },
     }),
+
+  /**
+   * Resolves an open incident by hand, with the same roles as acknowledging; the
+   * answer is the incident as `incident` reads it. 409 `already_resolved` once it is.
+   */
+  resolveIncident: (id: string) =>
+    request<IncidentDetail>(`/api/incidents/${encodeURIComponent(id)}/resolve`, { method: "POST", body: {} }),
 
   /** Follow-ups of what the user administers, the default, and what steps may name. */
   followUpPolicies: (signal?: AbortSignal) => request<FollowUpPolicyList>("/api/follow-up/policies", { signal }),

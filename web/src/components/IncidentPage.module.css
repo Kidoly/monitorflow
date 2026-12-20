@@ -178,6 +178,12 @@
   min-width: 0;
 }
 
+/* "Still at Warning · 82.4% · …": plain words, no colour. */
+.still {
+  margin: 0;
+  font-size: 14px;
+}
+
 /* Four tiles across the column, two on a phone. */
 .tiles > [data-stat-tiles] {
   grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
