@@ -13,6 +13,8 @@ export interface StatTile {
   value: ReactNode;
   /** Shown small after the value: "13 / 17". */
   total?: ReactNode;
+  /** A small grey line under the value: the time under a date, the hours under days. */
+  sub?: ReactNode;
   /** The tint; "plain" is the grey fact tile of detail pages. */
   tone?: Tone | "plain";
   /** Makes the tile a link, usually to the list filtered on it. */
@@ -45,7 +47,8 @@ export function StatTiles({
   label?: string;
   compact?: boolean;
   dense?: boolean;
-  maxWidth?: number;
+  /** "none" lets the tiles take the whole width, as on an incident's page. */
+  maxWidth?: number | "none";
 }) {
   return (
     <div
@@ -68,6 +71,7 @@ export function StatTiles({
               {tile.value}
               {tile.total !== undefined && <span className={styles.total}> / {tile.total}</span>}
             </b>
+            {tile.sub !== undefined && tile.sub !== null && <span className={styles.sub}>{tile.sub}</span>}
           </>
         );
         if (tile.onToggle) {

@@ -68,6 +68,9 @@ const rangeCalls = (fetchMock: ReturnType<typeof stubFetch>) =>
     .map((url) => Object.fromEntries(url.searchParams));
 
 const clock = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
+/** "19 Oct" in the test's time zone. */
+const day = (iso: string) => `${new Date(iso).getDate()} Oct`;
+const moment = (iso: string) => `${day(iso)} ${clock(iso)}`;
 
 describe("IncidentPage", () => {
   beforeEach(() => {
@@ -77,7 +80,7 @@ describe("IncidentPage", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("shows the incident, its threshold snapshot and its timeline in API order", async () => {
+  it("shows the incident, its tiles, its chart and its timeline in API order", async () => {
     const fetchMock = stubIncident(resolved);
     render(<IncidentPage id={ID} />);
     expect(screen.getByRole("status", { name: "Loading incident" })).toBeInTheDocument();
@@ -103,27 +106,25 @@ describe("IncidentPage", () => {
     expect(logs.searchParams.get("tab")).toBe("logs");
     expect(logs.searchParams.get("from")).toBe("2026-10-19T10:45:00.000Z");
     expect(logs.searchParams.get("to")).not.toBeNull();
+    // The day it opened, the time under it; the duration's largest unit, the next one under it.
     expect(screen.getByRole("group", { name: "Summary" })).toHaveTextContent(
-      new RegExp(`Last value96\\.2%\\s*Peak97\\.1%\\s*Opened${clock("2026-10-19T11:00:00Z")}\\s*Lasted40 min`),
+      new RegExp(`^Last value96\\.2%Peak97\\.1%OpenedToday${clock("2026-10-19T11:00:00Z")}Lasted40 min$`),
     );
 
-    const threshold = screen.getByRole("region", { name: "Threshold when it opened" });
-    expect(threshold).toHaveTextContent(/Comparison\s*>\s*Warning\s*85%\s*Critical\s*95%\s*Duration\s*5 min/);
-    // The margin is worked out in "Resolves when", not said again.
-    expect(threshold).not.toHaveTextContent(/Recovery margin/);
-    expect(threshold).toHaveTextContent(/Resolves when\s*the value is at or below 83%/);
+    // The banner and the legend say the threshold: no box to say it again.
+    expect(screen.queryByRole("region", { name: "Threshold when it opened" })).toBeNull();
 
     const timeline = within(screen.getByRole("region", { name: "Timeline" })).getAllByRole("row").slice(1);
-    expect(timeline.map((row) => row.textContent?.replace(/^\d\d:\d\d:\d\d/, ""))).toEqual([
-      "Opened as Warning87%",
-      "Escalated to Critical96%",
-      "De-escalated to Warning90%",
-      "Resolved · threshold removed",
+    expect(timeline.map((row) => row.textContent)).toEqual([
+      `${moment("2026-10-19T11:00:00Z")}Opened as Warning87%`,
+      `${moment("2026-10-19T11:10:00Z")}Escalated to Critical96%`,
+      `${moment("2026-10-19T11:05:00Z")}De-escalated to Warning90%`,
+      `${moment("2026-10-19T11:40:00Z")}Resolved · threshold removed`,
     ]);
 
     const chart = screen.getByRole("figure", { name: "Around the incident" });
     expect(within(chart).getAllByTestId("chart-threshold")).toHaveLength(2);
-    expect(chart).toHaveTextContent(/Warning 85%.*Critical 95%/);
+    expect(chart).toHaveTextContent(/Warning 85%.*Critical 95%.*Resolves at 83% or less/);
     expect(within(chart).getAllByTestId("chart-marker").map((m) => m.textContent)).toEqual([
       `Opened ${clock("2026-10-19T11:00:00Z")}`,
       `Resolved ${clock("2026-10-19T11:40:00Z")}`,
@@ -168,9 +169,12 @@ describe("IncidentPage", () => {
     expect(screen.getByText("était Avertissement").parentElement).toHaveTextContent(/^était Avertissement · site paris$/);
     expect(screen.getByRole("link", { name: "Voir le capteur" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Journaux" })).toBeInTheDocument();
-    const threshold = screen.getByRole("region", { name: "Seuil à l’ouverture" });
-    expect(threshold).toHaveTextContent(/Se résout quand\s*la valeur est inférieure ou égale à 83 %/);
+    expect(screen.getByRole("group", { name: "Résumé" })).toHaveTextContent(/A duré40 min$/);
+    expect(screen.getByRole("figure", { name: "Autour de l’incident" })).toHaveTextContent(
+      "Avertissement 85 %Critique 95 %Se résout à 83 % ou moins",
+    );
     const timeline = within(screen.getByRole("region", { name: "Chronologie" })).getAllByRole("row").slice(1);
+    expect(timeline[0]).toHaveTextContent(/^19 oct\. \d\d:\d\dOuvert en Avertissement87 %$/);
     expect(timeline[1]).toHaveTextContent("Aggravé en Critique");
     expect(screen.getByRole("button", { name: "± 3 j" })).toBeInTheDocument();
   });
@@ -432,9 +436,9 @@ describe("IncidentPage", () => {
     const fetchMock = stubIncident(open);
     render(<IncidentPage id={ID} />);
     expect(await screen.findByText("site paris")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Summary" })).toHaveTextContent(/Duration1 h/);
-    // Only its opening so far, which the tiles, the chart and the header say.
-    expect(screen.queryByRole("region", { name: "Timeline" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Summary" })).toHaveTextContent(/OpenedToday\d\d:\d\dDuration1 h$/);
+    // Its opening alone has its line too.
+    expect(within(screen.getByRole("region", { name: "Timeline" })).getAllByRole("row")).toHaveLength(2);
     expect(screen.getAllByTestId("chart-marker").map((m) => m.textContent)).toEqual([`Opened ${clock("2026-10-19T11:00:00Z")}`, "Now · open"]);
 
     fetchMock.mockClear();
@@ -584,7 +588,7 @@ describe("IncidentPage acknowledgement", () => {
   });
 });
 
-describe("IncidentPage header and banner", () => {
+describe("IncidentPage header, banner, tiles and timeline", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(NOW);
@@ -722,6 +726,14 @@ describe("IncidentPage header and banner", () => {
     }
   });
 
+  it("puts the day it opened over its time, and days over hours", async () => {
+    stub(opened({ opened_at: "2026-09-04T00:08:00Z" }), back);
+    render(<IncidentPage id={ID} />);
+    const tiles = await screen.findByRole("group", { name: "Summary" });
+    const start = new Date("2026-09-04T00:08:00Z");
+    expect(tiles).toHaveTextContent(`Opened${start.getDate()} Sep${clock("2026-09-04T00:08:00Z")}Duration45 d11 h`);
+  });
+
   it("says who acknowledged and the silence in the grey line, and keeps the note in the timeline", async () => {
     stub(
       opened({
@@ -740,7 +752,8 @@ describe("IncidentPage header and banner", () => {
     const line = (await screen.findByText("site paris")).parentElement!;
     expect(line).toHaveTextContent(`site paris · acknowledged by alice on 18 Oct · silenced until ${clock("2026-10-19T14:00:00Z")}`);
     const rows = within(screen.getByRole("region", { name: "Timeline" })).getAllByRole("row").slice(1);
-    expect(rows[1]).toHaveTextContent(/Acknowledged by alice: Replacing the disk$/);
+    expect(rows[1]).toHaveTextContent(/^18 Oct \d\d:\d\dAcknowledged by alice · Replacing the disk$/);
+    expect(within(rows[1]!).getByText("Acknowledged by alice")).toBeInTheDocument();
   });
 
   it("names the incident that speaks for it under the title, and leads to it from ⋯", async () => {

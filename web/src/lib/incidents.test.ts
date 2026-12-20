@@ -14,7 +14,6 @@ import {
   resolveLevel,
   resolvesAt,
   resolvingSince,
-  resolvesWhen,
 } from "./incidents";
 import { incidentPeerHref, incidentsHref } from "./routes";
 
@@ -115,15 +114,6 @@ describe("incident window margins and recovery", () => {
     expect(window.start).toBeLessThanOrEqual(Date.parse("2026-10-19T08:00:00Z") / 1000);
     expect(window.end).toBeGreaterThanOrEqual(now.getTime() / 1000 - window.step);
     expect(INCIDENT_MARGINS.map((m) => m.label)).toEqual(["± 3 h", "± 12 h", "± 3 d"]);
-  });
-
-  it("says when the engine resolves, past the lowest threshold by the hysteresis", () => {
-    const pct = (v: number) => `${Math.round(v * 100)}%`;
-    const threshold = { metric: "m", instance: null, comparison: ">" as const, warning: 0.85, critical: 0.95, duration_s: 300, hysteresis: 0.02 };
-    expect(resolvesWhen(threshold, pct)).toBe("the value is at or below 83%");
-    expect(resolvesWhen({ ...threshold, warning: null }, pct)).toBe("the value is at or below 93%");
-    expect(resolvesWhen({ ...threshold, comparison: "<", warning: 0.1, critical: null }, pct)).toBe("the value is at or above 12%");
-    expect(resolvesWhen({ ...threshold, warning: null, critical: null }, pct)).toBeNull();
   });
 
   it("finds where the engine resolves, past the lowest threshold by the hysteresis", () => {

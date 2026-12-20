@@ -31,7 +31,6 @@ import {
   isValueThreshold,
   resolveLevel,
   resolvesAt,
-  resolvesWhen,
   resolvingSince,
 } from "@/lib/incidents";
 import { modifiesSite, useMe, useMultiSite } from "@/lib/me";
@@ -55,9 +54,8 @@ import { SEVERITY_LABELS } from "@/lib/thresholds";
 import { usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
-import { cx } from "@/components/ui/cx";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { type Column, DataTable } from "@/components/ui/DataTable";
+import { Card } from "@/components/ui/Card";
 import { FactsBox } from "@/components/ui/FactsBox";
 import { BackLink } from "@/components/ui/Form";
 import { Markdown } from "@/components/ui/Markdown";
@@ -65,10 +63,10 @@ import { Page } from "@/components/ui/Page";
 import { Banner, ErrorState, LoadingBlock, NotFound, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { RowMenu, type RowMenuItem } from "@/components/ui/RowMenu";
 import { Label, StatusLabel } from "@/components/ui/StatusLabel";
-import { StatTiles } from "@/components/ui/StatTiles";
-import { TableBox } from "@/components/ui/TableBox";
+import { type StatTile, StatTiles } from "@/components/ui/StatTiles";
 import { type Threshold, TimeChart } from "@/components/ui/TimeChart";
-import { formatClock, formatDay, formatDuration, formatExact, formatShortDate, formatSince } from "@/components/ui/time";
+import { cx } from "@/components/ui/cx";
+import { durationParts, formatClock, formatDay, formatExact, formatShortDate, formatSince } from "@/components/ui/time";
 import type { Tone } from "@/components/ui/tone";
 
 import { AcknowledgeButton } from "./AcknowledgeButton";
@@ -193,7 +191,6 @@ export function IncidentPage({ id }: { id: string | null }) {
   const judged = (v: number) => incidentValue(incident, v);
   const opened = Date.parse(incident.opened_at) / 1000;
   const resolved = incident.resolved_at ? Date.parse(incident.resolved_at) / 1000 : null;
-  const tone: Tone = incident.severity === "critical" ? "bad" : "warn";
   const ratio = incident.metric.endsWith("_ratio");
   const offline = chart === null;
   const plain = isValueThreshold(incident);
@@ -235,24 +232,20 @@ export function IncidentPage({ id }: { id: string | null }) {
             <div className={own.tiles}>
               <StatTiles
                 compact
+                maxWidth="none"
                 label={t("incidents.tile.summary")}
                 tiles={[
                   ...(offline
-                    ? [{ label: t("incidents.tile.lastHeard"), value: minutes(incident.opened_at), tone: open ? tone : ("plain" as const) }]
+                    ? []
                     : [
-                        { label: t("incidents.tile.last"), value: judged(incident.last_value), tone: open ? tone : ("plain" as const) },
+                        { label: t("incidents.tile.last"), value: judged(incident.last_value) },
                         { label: t("incidents.tile.peak"), value: judged(incident.peak_value) },
                         ...(incident.expected_at
                           ? [{ label: t("rules.incident.tileExpected"), value: formatExact(new Date(incident.expected_at)).slice(0, 16) }]
                           : []),
                       ]),
-                  {
-                    label: new Date(incident.opened_at).toDateString() === now.toDateString()
-                      ? t("incidents.tile.opened")
-                      : t("incidents.tile.openedOn", { day: formatShortDate(new Date(incident.opened_at)) }),
-                    value: minutes(incident.opened_at),
-                  },
-                  { label: open ? t("incidents.tile.duration") : t("incidents.tile.lasted"), value: formatDuration(((resolved ?? now.getTime() / 1000) - opened)) },
+                  openedTile(new Date(incident.opened_at), now),
+                  durationTile(open, (resolved ?? now.getTime() / 1000) - opened),
                 ]}
               />
             </div>
@@ -261,15 +254,12 @@ export function IncidentPage({ id }: { id: string | null }) {
             ) : (
               <TimeChart
                 title={t("incidents.chart.title")}
-                subtitle={t("incidents.chart.subtitle", {
-                  from: minutes(new Date(chart.start * 1000).toISOString()),
-                  to: minutes(new Date(chart.end * 1000).toISOString()),
-                })}
                 actions={
                   <div role="group" aria-label={t("incidents.chart.window")} className={styles.segments}>
                     {INCIDENT_MARGINS.map((m) => (
                       <Button
                         key={m.param}
+                        size="small"
                         aria-pressed={m === margin}
                         onClick={() => setParams({ window: m === INCIDENT_MARGINS[0] ? null : m.param })}
                       >
@@ -301,29 +291,21 @@ export function IncidentPage({ id }: { id: string | null }) {
                 emptyText={t("incidents.chart.empty")}
               />
             )}
-            <div className={styles.pair}>
-              {offline ? (
-                <FactsBox
-                  title={t("incidents.rule.title")}
-                  facts={[
-                    { label: t("incidents.rule.opens"), value: t("incidents.rule.opensValue", { duration: formatSeconds(OFFLINE_AFTER_S) }) },
-                    { label: t("incidents.rule.resolvesWhen"), value: t("incidents.rule.resolvesValue") },
-                    { label: t("incidents.rule.turnOff"), value: rich("incidents.rule.turnOffValue", { host }) },
-                  ]}
-                />
-              ) : (
-                <FactsBox
-                  title={t("incidents.threshold.title")}
-                  facts={plain ? thresholdFacts(incident.threshold, format) : richFacts(incident)}
-                />
-              )}
-              {/* The opening alone is already in the tiles, the chart and the header. */}
-              {!onlyOpened(incident.events) && (
-                <TableBox title={t("incidents.timeline")}>
-                  <Timeline events={incident.events} format={format} now={now} />
-                </TableBox>
-              )}
-            </div>
+            {/* A value threshold is said by the banner and the chart's legend; the others only here. */}
+            {offline ? (
+              <FactsBox
+                title={t("incidents.rule.title")}
+                facts={[
+                  { label: t("incidents.rule.opens"), value: t("incidents.rule.opensValue", { duration: formatSeconds(OFFLINE_AFTER_S) }) },
+                  { label: t("incidents.rule.resolvesWhen"), value: t("incidents.rule.resolvesValue") },
+                  { label: t("incidents.rule.turnOff"), value: rich("incidents.rule.turnOffValue", { host }) },
+                ]}
+              />
+            ) : (
+              !plain && <FactsBox title={t("incidents.threshold.title")} facts={richFacts(incident)} />
+            )}
+            {/* An offline incident's value says nothing. */}
+            <Timeline events={incident.events} format={offline ? null : format} />
           </div>
           {ai && (
             <div className={own.side}>
@@ -341,6 +323,25 @@ export function IncidentPage({ id }: { id: string | null }) {
       </div>
     </Page>
   );
+}
+
+/** "Opened" with its day, "4 Nov" or "Today", and the time under it. */
+function openedTile(at: Date, now: Date): StatTile {
+  return {
+    label: t("incidents.tile.opened"),
+    value: (
+      <time dateTime={at.toISOString()} className={own.fit}>
+        {sameDay(at, now) ? t("incidents.tile.today") : formatShortDate(at)}
+      </time>
+    ),
+    sub: formatClock(at).slice(0, 5),
+  };
+}
+
+/** "Duration" in its largest unit, "46 d", and the next one under it, "14 h". */
+function durationTile(open: boolean, seconds: number): StatTile {
+  const [value, sub] = durationParts(seconds);
+  return { label: open ? t("incidents.tile.duration") : t("incidents.tile.lasted"), value, sub };
 }
 
 /**
@@ -548,45 +549,6 @@ function richFacts(incident: Incident) {
   return facts;
 }
 
-function thresholdFacts(threshold: ThresholdSnapshot, format: (v: number) => string) {
-  const above = threshold.comparison === ">" || threshold.comparison === ">=";
-  const resolves = resolvesWhen(threshold, format);
-  return [
-    { label: t("incidents.threshold.comparison"), value: threshold.comparison, mono: true },
-    {
-      label: t("incidents.threshold.warning"),
-      value: threshold.warning === null ? t("incidents.threshold.none") : format(threshold.warning),
-    },
-    {
-      label: t("incidents.threshold.critical"),
-      value: threshold.critical === null ? t("incidents.threshold.none") : format(threshold.critical),
-    },
-    {
-      label: t("incidents.threshold.duration"),
-      value: (
-        <>
-          {formatSeconds(threshold.duration_s)} <span className={styles.muted}>{t("incidents.threshold.durationNote")}</span>
-        </>
-      ),
-    },
-    // With a value to resolve at, the margin is in it, worked out.
-    resolves
-      ? { label: t("incidents.rule.resolvesWhen"), value: resolves }
-      : {
-          label: t("incidents.threshold.margin"),
-          value: (
-            <>
-              {format(threshold.hysteresis)}{" "}
-              <span className={styles.muted}>{above ? t("incidents.threshold.marginBelow") : t("incidents.threshold.marginAbove")}</span>
-            </>
-          ),
-        },
-    ...(threshold.instance === null
-      ? []
-      : [{ label: t("incidents.threshold.appliesTo"), value: threshold.instance || t("incidents.threshold.noInstance"), mono: true }]),
-  ];
-}
-
 const EVENT_TONES: Record<IncidentEvent["kind"], (e: IncidentEvent) => Tone> = {
   opened: (e) => (e.severity === "critical" ? "bad" : "warn"),
   escalated: (e) => (e.severity === "critical" ? "bad" : "warn"),
@@ -594,7 +556,7 @@ const EVENT_TONES: Record<IncidentEvent["kind"], (e: IncidentEvent) => Tone> = {
   resolved: () => "neutral",
   silenced: () => "neutral",
   silence_ended: () => "neutral",
-  acknowledged: () => "ok",
+  acknowledged: () => "info",
   followed_up: () => "warn",
 };
 
@@ -622,11 +584,9 @@ function eventWords(event: IncidentEvent): string {
     case "silence_ended":
       return event.details.notified ? t("incidents.event.silenceSent") : t("incidents.event.silenceQuiet");
     case "acknowledged":
-      return `${
-        typeof event.details.username === "string"
-          ? t("incidents.event.acknowledgedBy", { name: event.details.username })
-          : t("incidents.event.acknowledged")
-      }${typeof event.details.note === "string" ? `: ${event.details.note}` : ""}`;
+      return typeof event.details.username === "string"
+        ? t("incidents.event.acknowledgedBy", { name: event.details.username })
+        : t("incidents.event.acknowledged");
     case "followed_up": {
       const names = Array.isArray(event.details.told) ? event.details.told.filter((n) => typeof n === "string") : [];
       const told = names.length ? t("incidents.event.told", { names: listNames(names) }) : t("incidents.event.nobody");
@@ -637,46 +597,52 @@ function eventWords(event: IncidentEvent): string {
   }
 }
 
-/** Whether the incident has done nothing yet but open. */
-function onlyOpened(events: IncidentEvent[]): boolean {
-  return events.length === 1 && events[0]!.kind === "opened";
+/** Grey words after the event's label: the note of an acknowledgement, why it resolved. */
+function eventMore(event: IncidentEvent): string | null {
+  if (event.kind === "acknowledged") return typeof event.details.note === "string" && event.details.note ? event.details.note : null;
+  if (resolvedBy(event)) return null;
+  return typeof event.details.reason === "string" ? event.details.reason.replaceAll("_", " ") : null;
 }
 
-/** The events in the API's order, which is the order the engine made them. */
-function Timeline({ events, format, now }: { events: IncidentEvent[]; format: (v: number) => string; now: Date }) {
-  if (events.length === 0) return <p>{t("incidents.timeline.empty")}</p>;
-  const columns: Column<IncidentEvent>[] = [
-    {
-      key: "time",
-      header: t("incidents.timeline.time"),
-      className: styles.muted,
-      cell: (e) => {
-        const at = new Date(e.occurred_at);
-        const today = at.toDateString() === now.toDateString();
-        return (
-          <time dateTime={e.occurred_at} title={formatExact(at)}>
-            {today ? formatClock(at) : `${formatShortDate(at)} ${formatClock(at)}`}
-          </time>
-        );
-      },
-    },
-    {
-      key: "event",
-      header: t("incidents.timeline.event"),
-      cell: (e) => {
-        // "Resolved by alice" says it was by hand.
-        const reason = typeof e.details.reason === "string" && !resolvedBy(e) ? e.details.reason.replaceAll("_", " ") : null;
-        return (
-          <>
-            <Label tone={EVENT_TONES[e.kind](e)}>{eventWords(e)}</Label>
-            {reason && <span className={styles.muted}> · {reason}</span>}
-          </>
-        );
-      },
-    },
-    { key: "value", header: t("incidents.timeline.value"), cell: (e) => (e.value === null ? null : format(e.value)) },
-  ];
-  return <DataTable bare dense label={t("incidents.timeline")} columns={columns} rows={events} rowKey={(e) => String(e.id)} pageSize={100} />;
+/** The events in the API's order, which is the order the engine made them: when, what, the value. */
+function Timeline({ events, format }: { events: IncidentEvent[]; format: ((v: number) => string) | null }) {
+  return (
+    <Card title={t("incidents.timeline")} className={own.timelineCard}>
+      {events.length === 0 ? (
+        <p className={styles.muted}>{t("incidents.timeline.empty")}</p>
+      ) : (
+        <table className={own.timeline}>
+          <thead className="visually-hidden">
+            <tr>
+              <th scope="col">{t("incidents.timeline.time")}</th>
+              <th scope="col">{t("incidents.timeline.event")}</th>
+              <th scope="col">{t("incidents.timeline.value")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {events.map((e) => {
+              const at = new Date(e.occurred_at);
+              const more = eventMore(e);
+              return (
+                <tr key={e.id}>
+                  <td className={own.when}>
+                    <time dateTime={e.occurred_at} title={formatExact(at)}>
+                      {`${formatShortDate(at)} ${formatClock(at).slice(0, 5)}`}
+                    </time>
+                  </td>
+                  <td>
+                    <Label tone={EVENT_TONES[e.kind](e)}>{eventWords(e)}</Label>
+                    {more && <span className={styles.muted}> · {more}</span>}
+                  </td>
+                  <td className={own.value}>{e.value === null || !format ? null : format(e.value)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </Card>
+  );
 }
 
 /**
