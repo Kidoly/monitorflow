@@ -297,7 +297,8 @@ async fn ask(shared: &Shared, incident: &Incident, progress: Progress) -> Result
                 &head(&stop.reason, AI_TEXT_BYTES),
             )
         }
-    };
+    }
+    .with_chat(&step.chat);
     let Some(mut tx) = leased(shared, incident.id).await? else {
         return Ok(Pass::Done);
     };

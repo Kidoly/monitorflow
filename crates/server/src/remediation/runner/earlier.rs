@@ -1,7 +1,7 @@
 //! What a new attempt on an alert is told of the ones before it
 //! (ADR-0165): how each ended, the commands it ran and what became of
-//! them, and what people wrote to the AI on it (ADR-0223), so the AI does
-//! not start again blind. Read from their audit
+//! them, and what people wrote to the AI on it and what it replied
+//! (ADR-0223), so the AI does not start again blind. Read from their audit
 //! events, which were redacted when written, and sent as a data block of
 //! the context like the rest.
 
@@ -104,6 +104,11 @@ pub fn render(earlier: &[Earlier]) -> String {
                 EventKind::AiProposal => {
                     let diagnosis = head(text(event, "diagnosis"), TEXT_BYTES);
                     let _ = writeln!(out, "  diagnosis: {}", flat(&diagnosis));
+                    // What it told people, when it did (ADR-0223).
+                    let reply = head(text(event, "reply"), TEXT_BYTES);
+                    if !reply.is_empty() {
+                        let _ = writeln!(out, "  replied: {}", flat(&reply));
+                    }
                 }
                 EventKind::CommandQueued => {
                     let _ = writeln!(out, "  command: {}", flat(text(event, "command")));
@@ -226,8 +231,13 @@ mod tests {
 
     #[test]
     fn tells_what_people_wrote() {
+        let reply = monitorflow_ai::Chat {
+            reply: Some("The apt cache holds 2 GB: may I clean it?".into()),
+            ..Default::default()
+        };
         let events = stored(vec![
-            NewEvent::ai_stop("m", "the apt cache holds 2 GB", "escalate", "allow it"),
+            NewEvent::ai_stop("m", "the apt cache holds 2 GB", "escalate", "allow it")
+                .with_chat(&reply),
             NewEvent::message(Uuid::nil(), "alice", "go ahead\nand clean it"),
         ]);
         let text = render(&[Earlier {
@@ -237,7 +247,9 @@ mod tests {
             events,
         }]);
         assert!(
-            text.contains("  alice wrote: go ahead\\nand clean it\n"),
+            text.contains(
+                "  replied: The apt cache holds 2 GB: may I clean it?\n  alice wrote: go ahead\\nand clean it\n"
+            ),
             "{text}"
         );
     }

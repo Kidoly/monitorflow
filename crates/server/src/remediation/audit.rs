@@ -14,6 +14,7 @@
 
 use std::time::Duration;
 
+use monitorflow_ai::Chat;
 use monitorflow_common::time::Timestamp;
 use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
@@ -185,6 +186,27 @@ impl NewEvent {
             Actor::Ai(model.to_owned()),
             json!({ "diagnosis": diagnosis, "command": null, "stop": outcome, "reason": reason }),
         )
+    }
+
+    /// Adds to an `ai_proposal` what the AI said to people at that step,
+    /// for the incident page's conversation (ADR-0223): `reply`,
+    /// `previous_result`, `effect` and `options`, each only when given.
+    /// Untrusted text, already checked by the AI crate.
+    pub fn with_chat(mut self, chat: &Chat) -> Self {
+        let texts = [
+            ("reply", &chat.reply),
+            ("previous_result", &chat.previous_result),
+            ("effect", &chat.effect),
+        ];
+        for (key, text) in texts {
+            if let Some(text) = text {
+                self.payload[key] = json!(text);
+            }
+        }
+        if !chat.options.is_empty() {
+            self.payload["options"] = json!(chat.options);
+        }
+        self
     }
 
     /// The tier the rules gave `command`, the rule that decided it and
@@ -683,5 +705,42 @@ mod tests {
             json!({ "text": "clean the apt cache", "username": "alice" })
         );
         assert_eq!(serde_json::to_value(EventKind::Message).unwrap(), "message");
+    }
+
+    #[test]
+    fn the_conversation_joins_the_payload_when_given() {
+        let chat = Chat {
+            reply: Some("I freed 1.3 GB.".into()),
+            previous_result: Some("-1.3 GB".into()),
+            effect: None,
+            options: vec![monitorflow_ai::Choice {
+                title: "Docker".into(),
+                detail: "About 2.5 GB I cannot read.".into(),
+                action: "Analyse".into(),
+                request: "Analyse what Docker uses".into(),
+            }],
+        };
+        let event = NewEvent::ai_stop("m", "d", "escalate", "r").with_chat(&chat);
+        assert_eq!(
+            event.payload,
+            json!({
+                "diagnosis": "d", "command": null, "stop": "escalate", "reason": "r",
+                "reply": "I freed 1.3 GB.",
+                "previous_result": "-1.3 GB",
+                "options": [{
+                    "title": "Docker",
+                    "detail": "About 2.5 GB I cannot read.",
+                    "action": "Analyse",
+                    "request": "Analyse what Docker uses",
+                }],
+            })
+        );
+        let plain = NewEvent::ai_proposal("m", "d", "r", Some("df -h"));
+        assert_eq!(plain.clone().with_chat(&Chat::default()), plain);
+        let effect = Chat {
+            effect: Some("Reads usage.".into()),
+            ..Chat::default()
+        };
+        assert_eq!(plain.with_chat(&effect).payload["effect"], "Reads usage.");
     }
 }
