@@ -123,8 +123,8 @@ server, relay, site, customer or everything for a while. Area `alerts`."),
         (name = "updates", description = "Commands sent to a server's agent: package updates and agent \
 updates, queued, sent as soon as the agent is connected, with their output. Area `updates`."),
         (name = "remediation", description = "Commands the AI proposed to fix an incident that the rules \
-held for a person: approve, edit or reject them. The AI's text is untrusted and shown as data. Area \
-`remediation`."),
+held for a person: approve, edit or reject them. People also write to the AI on an incident, to tell it what \
+to do or ask it why. The AI's text is untrusted and shown as data. Area `remediation`."),
         (name = "metrics", description = "Values a server's sensors reported, now or over a range. You name a \
 server, a metric and optionally an instance; MonitorFlow builds the query itself and never accepts raw PromQL. \
 Area `servers`."),

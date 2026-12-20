@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use monitorflow_ai::testing::MockProvider;
 use monitorflow_ai::{
-    AiProvider, CommandOutcome, Connection, EarlierStep, Exchange, Step, StopOutcome,
+    AiProvider, CommandOutcome, Connection, EarlierStep, Exchange, PersonMessage, Step, StopOutcome,
 };
 use monitorflow_common::command::{self, ROOT_ACTION, SHELL};
 use monitorflow_common::config::AiProviderKind;
@@ -502,6 +502,58 @@ async fn run_agent(
             }
         }
     }
+}
+
+/// Writes `text` on incident `id` as alice, an approver, through the API;
+/// the stored event.
+async fn write_message(pool: &PgPool, id: Uuid, text: &str) -> Value {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    let password = "correct horse battery";
+    users::create_user(
+        pool,
+        "alice",
+        &Secret::new(password),
+        Role::Approver,
+        "test",
+    )
+    .await
+    .unwrap();
+    let mut settings = monitorflow_server::api::ApiSettings::default();
+    settings.ai.config.enabled = true;
+    let app = monitorflow_server::api::router(monitorflow_server::api::ApiState::new(
+        pool.clone(),
+        Registry::default(),
+        settings,
+    ));
+    let post = |path: String, body: Value, cookie: Option<String>| {
+        let mut request = Request::post(path)
+            .header("content-type", "application/json")
+            .header(monitorflow_server::api::auth::CSRF_HEADER, "1");
+        if let Some(cookie) = cookie {
+            request = request.header("cookie", cookie);
+        }
+        app.clone()
+            .oneshot(request.body(Body::from(body.to_string())).unwrap())
+    };
+    let login = serde_json::json!({ "username": "alice", "password": password });
+    let response = post("/api/auth/login".into(), login, None).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookie = response.headers()["set-cookie"].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    let path = format!("/api/remediation/incidents/{id}/messages");
+    let response = post(path, serde_json::json!({ "text": text }), Some(cookie))
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body
 }
 
 /// The command step `step` of an AI request's history.
@@ -1939,6 +1991,56 @@ db_tests! {
         some_polls().await;
         running.stop().await;
         assert_eq!(attempts(&h).await.len(), 2);
+        h.close().await;
+    }
+    /// ADR-0223: a person writes on an escalated incident; it reopens, the
+    /// AI reads the message, and the command limit counts from it.
+    #[sqlx::test]
+    async fn a_message_reopens_an_escalated_incident_with_a_new_budget(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let h = Harness::start(&pool, &[
+            ("df -h", Reply::Run { exit_code: 0, stdout: "/dev/sda1 97% /" }),
+            ("free -m", Reply::Run { exit_code: 0, stdout: "Mem: 1987 1500 487" }),
+        ]).await;
+        let ai = Arc::new(MockProvider::new([
+            Step::run("/ is full", "df -h", "usage"),
+            Step::stop("/ is 97% full", StopOutcome::Escalate, "a person must say what to clean"),
+            Step::run("memory may be short too", "free -m", "check memory"),
+            Step::stop("memory is fine", StopOutcome::Escalate, "only the disk needs a person"),
+        ]));
+        let running = h.remediation(&ai, Settings { max_commands: 1, ..settings() });
+        let id = h.wait_state("escalated").await;
+        assert_eq!(write_message(&pool, id, "check the memory too").await["kind"], "message");
+        h.wait_event("escalation", |p| p["reason"].as_str().is_some_and(|r| r.contains("only the disk needs a person"))).await;
+        h.wait_state("escalated").await;
+        running.stop().await;
+
+        // Its one command ran before the message, and one more after it.
+        assert_eq!(h.agent.seen(), ["df -h", "free -m"]);
+        let requests = ai.requests();
+        assert_eq!(requests.len(), 4);
+        assert!(requests[1].system_prompt.contains("0 remain"), "{}", requests[1].system_prompt);
+        let after = &requests[2];
+        assert!(after.system_prompt.contains("1 remain"), "{}", after.system_prompt);
+        assert_eq!(
+            after.messages,
+            [PersonMessage { author: "alice".into(), text: "check the memory too".into(), after_step: 2 }]
+        );
+        assert_eq!(after.history.len(), 2);
+        let EarlierStep::Stop { diagnosis, decision } = &after.history[1] else {
+            panic!("the stop is a step: {:?}", after.history);
+        };
+        assert_eq!((diagnosis.as_str(), decision.reason.as_str()), ("/ is 97% full", "a person must say what to clean"));
+        assert_eq!(requests[3].messages.len(), 1);
+        assert_eq!(requests[3].history.len(), 3);
+
+        let events = h.events().await;
+        let reopened = events
+            .iter()
+            .find(|e| kind_of(e) == "state_change" && e.payload["to"] == "open" && e.actor_kind == "user");
+        assert!(reopened.is_some(), "{:?}", kinds(&events));
+        assert_eq!(of_kind(&events, "escalation").len(), 2);
+        assert!(audit::verify(&pool, id).await.unwrap().valid);
         h.close().await;
     }
 }

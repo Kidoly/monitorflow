@@ -36994,6 +36994,165 @@
         }
       }
     },
+    "/api/v1/remediation/incidents/{id}/messages": {
+      "post": {
+        "tags": [
+          "remediation"
+        ],
+        "summary": "Write to the AI on a remediation incident",
+        "description": "Tells the AI something, or asks it something, on this incident: what\nto do next (\"go ahead and clean the apt cache\"), why it does what it\ndoes, or what it cannot see. The text is redacted like every event and\nrecorded as a `message` event of the incident, with the caller as actor\nand `{\"text\", \"username\"}` as payload; the answer is that event. Read\nthe AI's reply in the incident's next `ai_proposal` event: its\n`diagnosis` answers the newest message.\n\nThe AI reads the message at its next step: at once while the incident\nis `open` or `running`, after the decision while a command waits for\napproval. An `escalated` or `failed` incident goes back to `open`, with\na `state_change` whose actor is the caller, and the remediation loop\ndrives it again within seconds. The command and duration limits count\nagain from each message. Every command the AI then proposes is still\nclassified by the risk rules, never by the message.\n\nNeeds an approver or administrator role on the server's site, the role\nthat approves its read-only commands, and the key area \"remediation\".\nAudited as `remediation.message`. Not safe to repeat: each call is a\nnew message.",
+        "operationId": "write_message",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The remediation incident",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemediationMessageRequest"
+              },
+              "example": {
+                "text": "The old backups are in /var/backups/2026-10; delete that directory, then check df again."
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The message, as recorded in the incident's history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemediationIncidentEvent"
+                },
+                "example": {
+                  "actor_id": "9a1b2c3d-4e5f-4a6b-8c7d-6e5f4a3b2c1d",
+                  "actor_kind": "user",
+                  "created_at": "2026-11-05T03:20:12Z",
+                  "hash": "b2d4f6a8c0e2a4c6e8f0b2d4f6a8c0e2a4c6e8f0b2d4f6a8c0e2a4c6e8f0b2d4",
+                  "kind": "message",
+                  "payload": {
+                    "text": "The old backups are in /var/backups/2026-10; delete that directory, then check df again.",
+                    "username": "alice"
+                  },
+                  "prev_hash": "7e9f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d3e5f7a9b1c3d5e7f9a1b3c5d7e9f",
+                  "seq": 9
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`, with `error` saying why: not the expected JSON, or a `text` empty once trimmed, longer than 2000 characters or holding a NUL character",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: the caller reads the site without an approver or administrator role on it. `api_key_scope`: the key lacks the area",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such incident, or one on a site the caller does not read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conflict`, with `error` saying why: the incident or its alert is resolved, a later attempt of the alert exists (write on that one), or AI is off; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/remediation/policies": {
       "get": {
         "tags": [
@@ -78105,7 +78264,7 @@
           "max_commands": {
             "type": "integer",
             "format": "int32",
-            "description": "Limits as they were when it opened: commands it may run, and\nseconds from `opened_at` before it escalates."
+            "description": "Limits as they were when it opened: commands it may run, and\nseconds before it escalates, both counted from `opened_at`, or from\nits last `message` event (ADR-0223)."
           },
           "max_duration_s": {
             "type": "integer",
@@ -78246,6 +78405,20 @@
           "escalated",
           "failed"
         ]
+      },
+      "RemediationMessageRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/remediation/incidents/{id}/messages`.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "What to tell the AI: 1 to 2000 characters once trimmed. Secrets in\nit are redacted before it is stored or sent to the AI."
+          }
+        },
+        "additionalProperties": false
       },
       "RemediationPolicy": {
         "type": "object",
@@ -85944,7 +86117,7 @@
     },
     {
       "name": "remediation",
-      "description": "Commands the AI proposed to fix an incident that the rules held for a person: approve, edit or reject them. The AI's text is untrusted and shown as data. Area `remediation`."
+      "description": "Commands the AI proposed to fix an incident that the rules held for a person: approve, edit or reject them. People also write to the AI on an incident, to tell it what to do or ask it why. The AI's text is untrusted and shown as data. Area `remediation`."
     },
     {
       "name": "metrics",

@@ -2327,6 +2327,22 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let uri = format!("/api/remediation/incidents/{}", b.remediation);
             assert_eq!(ctx.status(method, &uri, None).await, not_found);
         }
+        // Writing to the AI (ADR-0223): B's incident does not exist for A,
+        // and nothing reaches its chain.
+        ("POST", "/api/remediation/incidents/{id}/messages") => {
+            let uri = path.replace("{id}", &b.remediation.to_string());
+            let body = json!({ "text": "clean the apt cache" });
+            assert_eq!(ctx.status(method, &uri, Some(body)).await, not_found);
+            let messages: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM remediation_incident_events
+                 WHERE incident_id = $1 AND kind = 'message'",
+            )
+            .bind(b.remediation)
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+            assert_eq!(messages, 0);
+        }
         ("GET", "/api/incidents/{id}") => {
             assert_eq!(
                 ctx.status(method, &format!("/api/incidents/{}", b.incident), None)

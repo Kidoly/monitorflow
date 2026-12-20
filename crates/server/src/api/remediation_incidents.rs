@@ -2,8 +2,9 @@
 //! AI remediation loop did, with each incident's chained history.
 //!
 //! The loop owns `remediation_incidents`, their events and their pending
-//! commands (ADR-0043); nothing here writes them. Every role reads the incidents of the servers of its
-//! sites, and an incident outside them is not found.
+//! commands (ADR-0043); nothing here writes them, people's messages are
+//! [`super::remediation_messages`]. Every role reads the incidents of the
+//! servers of its sites, and an incident outside them is not found.
 
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
@@ -61,7 +62,8 @@ pub struct IncidentView {
     pub opened_at: Timestamp,
     pub closed_at: Option<Timestamp>,
     /// Limits as they were when it opened: commands it may run, and
-    /// seconds from `opened_at` before it escalates.
+    /// seconds before it escalates, both counted from `opened_at`, or from
+    /// its last `message` event (ADR-0223).
     pub max_commands: i32,
     pub max_duration_s: i32,
     /// Number of events.
