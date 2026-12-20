@@ -188,3 +188,56 @@
 .tiles > [data-stat-tiles] {
   grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
 }
+
+.tiles > [data-stat-tiles] > * {
+  container-type: inline-size;
+}
+
+/* A long word ("aujourd’hui") shrinks to fit a narrow tile. */
+.fit {
+  font-size: min(1em, 18cqi);
+}
+
+/* The timeline: the time in grey, the event's label, the value at the right. */
+.timelineCard {
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.timeline {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.timeline td {
+  padding: 10px 0;
+  border-top: 1px solid var(--border-soft, var(--border));
+  vertical-align: middle;
+}
+
+.timeline tr:first-child td {
+  border-top: 0;
+}
+
+.timeline td + td {
+  padding-left: 14px;
+}
+
+.when {
+  width: 160px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.value {
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .when {
+    width: auto;
+  }
+}

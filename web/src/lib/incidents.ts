@@ -145,16 +145,6 @@ export const INCIDENT_MARGINS = [
   },
 ] as const;
 
-/**
- * When the engine resolves an incident under `threshold` (ADR-0017): once
- * the value is back past the lowest threshold set by the hysteresis, at
- * once. `format` writes values in the metric's unit. Null without a value.
- */
-export function resolvesWhen(threshold: ThresholdSnapshot, format: (value: number) => string): string | null {
-  const level = resolveLevel(threshold);
-  return level && t(`incidents.resolves.${threshold.comparison}`, { value: format(level.limit) });
-}
-
 /** Whether a plain value threshold opened the incident: one comparison, no richer rule (ADR-0153). */
 export function isValueThreshold(incident: Pick<Incident, "metric" | "kind" | "threshold">): boolean {
   const kind = incident.kind ?? incident.threshold.kind ?? "value";
