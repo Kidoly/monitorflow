@@ -119,14 +119,16 @@ pub struct PendingView {
     pub rule: serde_json::Value,
     /// Why the rule gave this tier, in plain words.
     pub reason: String,
-    /// Commands the incident ran so far, and its limit.
+    /// Commands the incident ran since a person last wrote to the AI on
+    /// it, or since it opened (ADR-0223), and its limit.
     pub commands_run: i64,
     pub max_commands: i32,
     /// When the remediation incident opened.
     pub opened_at: Timestamp,
     /// When the AI proposed this command.
     pub proposed_at: Timestamp,
-    /// `opened_at + max_duration_s`: the incident escalates then, and a
+    /// `max_duration_s` after `opened_at`, or after a person last wrote to
+    /// the AI on it (ADR-0223): the incident escalates then, and a
     /// decision after it is 409.
     pub deadline: Timestamp,
     /// Whether the user may approve this command as proposed, and reject
@@ -202,9 +204,11 @@ pub async fn list(
                 si.name AS site_name, i.server_id, s.hostname, i.alert_incident_id, i.metric,
                 i.instance, p.command, p.diagnosis, p.reasoning, p.tier, p.rule, p.reason,
                 (SELECT count(*) FROM remediation_incident_events e
-                 WHERE e.incident_id = i.id AND e.kind = 'command_queued') AS commands_run,
+                 WHERE e.incident_id = i.id AND e.kind = 'command_queued'
+                   AND e.seq > coalesce(m.seq, 0)) AS commands_run,
                 i.max_commands, i.opened_at, p.created_at AS proposed_at,
-                i.opened_at + make_interval(secs => i.max_duration_s) AS deadline,
+                greatest(i.opened_at, m.at) + make_interval(secs => i.max_duration_s)
+                    AS deadline,
                 v.cluster, v.node, v.vmid, v.kind, v.cannot_snapshot, v.left_out,
                 s.command_kinds->>'shell' AS shell_acceptance,
                 s.os_family, st.report AS storage
@@ -215,6 +219,10 @@ pub async fn list(
          JOIN customers c ON c.id = i.customer_id
          LEFT JOIN server_proxmox_vms v ON v.server_id = i.server_id
          LEFT JOIN server_storage st ON st.server_id = i.server_id
+         -- Limits count from the incident's last message (ADR-0223).
+         CROSS JOIN LATERAL (SELECT max(e.seq) AS seq, max(e.created_at) AS at
+                             FROM remediation_incident_events e
+                             WHERE e.incident_id = i.id AND e.kind = 'message') m
          WHERE p.state = 'pending' AND i.state = 'awaiting_approval'
            AND ($1 OR s.site_id = ANY($2))
            AND ($3::uuid IS NULL OR i.customer_id = $3)

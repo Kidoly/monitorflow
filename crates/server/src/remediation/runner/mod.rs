@@ -16,6 +16,10 @@
 //! is told so and diagnoses from the context alone, and the incident
 //! closes on its answer ([`reach`], ADR-0175).
 //!
+//! People write to the AI on an incident (ADR-0223). A message is an
+//! event: the AI reads it at its next step, one that closed goes back to
+//! `open` with it, and the limits count again from it.
+//!
 //! The AI's answers are untrusted text. Only the exact command of a
 //! proposal runs, after the rules classified it (ADR-0041): read-only, or
 //! low impact where the policy allows it, runs at once; other tiers wait
@@ -289,7 +293,7 @@ impl Remediation {
             if resolved {
                 drive::close(
                     pool,
-                    id,
+                    &incident,
                     IncidentState::Resolved,
                     &CloseReason::SensorNormal,
                     drive::Pending::Cancel,
@@ -298,7 +302,7 @@ impl Remediation {
             } else if Timestamp::now() >= incident.deadline() {
                 drive::close(
                     pool,
-                    id,
+                    &incident,
                     IncidentState::Escalated,
                     &CloseReason::DurationLimit(incident.max_duration_s.into()),
                     drive::Pending::Expire,

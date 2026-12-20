@@ -98,10 +98,14 @@ pub async fn decide(
             .await?
             .ok_or(DecideError::NotFound)?;
     // The incident first, then its pending row: the loop's order when it
-    // closes an incident.
+    // closes an incident. Its duration counts from its last message
+    // (ADR-0223).
     let (state, overdue): (IncidentState, bool) = sqlx::query_as(
-        "SELECT state, opened_at + make_interval(secs => max_duration_s) <= now()
-         FROM remediation_incidents WHERE id = $1 FOR UPDATE",
+        "SELECT i.state,
+                greatest(i.opened_at, (SELECT max(e.created_at) FROM remediation_incident_events e
+                                       WHERE e.incident_id = i.id AND e.kind = 'message'))
+                    + make_interval(secs => i.max_duration_s) <= now()
+         FROM remediation_incidents i WHERE i.id = $1 FOR UPDATE",
     )
     .bind(incident)
     .fetch_one(&mut **tx)

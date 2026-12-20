@@ -634,6 +634,31 @@ db_tests! {
         assert_eq!(status, StatusCode::CONFLICT);
     }
 
+    /// ADR-0223: a person's message restarts the count of commands and the
+    /// duration, in the queue and for a decision.
+    #[sqlx::test]
+    async fn the_limits_count_from_the_last_message(pool: PgPool) {
+        let acme = tenant(&pool, "acme").await;
+        let admin = session(&pool, "admin", Role::Administrator, None, None).await;
+        let (incident, pending) = park(&pool, acme.servers[0], LOW, Duration::from_secs(2)).await;
+        audit::append(&pool, incident, NewEvent::command_queued(Uuid::new_v4(), "df -h")).await.unwrap();
+        let (_, body) = get(&pool, &admin, "/api/remediation/approvals").await;
+        assert_eq!(body["approvals"][0]["commands_run"], 1);
+        tokio::time::sleep(Duration::from_millis(2100)).await;
+        let (status, _) = post(&pool, &admin, &approve_uri(pending), json!({})).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        let message = NewEvent::message(Uuid::new_v4(), "alice", "go ahead");
+        let message = audit::append(&pool, incident, message).await.unwrap();
+        let (_, body) = get(&pool, &admin, "/api/remediation/approvals").await;
+        let item = &body["approvals"][0];
+        assert_eq!(item["commands_run"], 0);
+        let deadline: Timestamp = serde_json::from_value(item["deadline"].clone()).unwrap();
+        assert_eq!((deadline - message.created_at).as_secs(), 2);
+        let (status, body) = post(&pool, &admin, &approve_uri(pending), json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
     #[sqlx::test]
     async fn the_audit_log_reads_events_across_incidents(pool: PgPool) {
         let acme = tenant(&pool, "acme").await;

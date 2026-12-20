@@ -532,6 +532,38 @@ fn of_kind<'a>(events: &'a [StoredEvent], kind: &str) -> Vec<&'a Value> {
         .collect()
 }
 
+/// A scripted AI during whose first answer a person writes on the
+/// incident, as the API records it (ADR-0223).
+#[derive(Debug)]
+struct WrittenWhileAnswering {
+    ai: MockProvider,
+    pool: PgPool,
+    written: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl AiProvider for WrittenWhileAnswering {
+    fn name(&self) -> &str {
+        "mock"
+    }
+
+    async fn next_step(
+        &self,
+        request: &monitorflow_ai::StepRequest,
+    ) -> Result<Step, monitorflow_ai::AiError> {
+        let answer = self.ai.next_step(request).await;
+        if !self.written.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let id: Uuid = sqlx::query_scalar("SELECT id FROM remediation_incidents")
+                .fetch_one(&self.pool)
+                .await
+                .unwrap();
+            let message = audit::NewEvent::message(Uuid::from_u128(1), "alice", "look in /srv");
+            audit::append(&self.pool, id, message).await.unwrap();
+        }
+        answer
+    }
+}
+
 /// What [`StubHook`] does.
 #[derive(Debug, Clone, Copy)]
 enum HookMode {
@@ -1774,6 +1806,45 @@ db_tests! {
             CommandOutcome::NotRun { reason: "rejected by an approver: not during business hours".into() }
         );
         assert_eq!(last_escalation(&h).await, "the AI escalated: a human must restart nginx");
+        h.close().await;
+    }
+
+    /// ADR-0223: an answer the AI gave while a person wrote is dropped,
+    /// and the AI is asked again with the message.
+    #[sqlx::test]
+    async fn an_answer_given_while_a_person_wrote_is_asked_again(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let h = Harness::start(&pool, &[]).await;
+        let ai = Arc::new(WrittenWhileAnswering {
+            ai: MockProvider::new([
+                Step::run("/ is full", "df -h", "usage"),
+                Step::stop("/srv holds old backups", StopOutcome::Escalate, "a person must move them"),
+            ]),
+            pool: h.pool.clone(),
+            written: Default::default(),
+        });
+        let running = h.remediation_by(ai.clone(), "test-model", settings(), Arc::new(hook::NoSnapshot));
+        let id = h.wait_state("escalated").await;
+        running.stop().await;
+
+        // The first answer reached neither the chain nor the agent.
+        assert!(h.agent.seen().is_empty());
+        let requests = ai.ai.requests();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].messages.is_empty());
+        assert!(requests[1].history.is_empty());
+        assert_eq!(
+            requests[1].messages,
+            [monitorflow_ai::PersonMessage { author: "alice".into(), text: "look in /srv".into(), after_step: 0 }]
+        );
+        let events = h.events().await;
+        let answers = of_kind(&events, "ai_proposal");
+        assert_eq!(answers.len(), 1, "{:?}", kinds(&events));
+        assert_eq!(answers[0]["reason"], "a person must move them");
+        let at = |kind: &str| kinds(&events).iter().position(|k| k == kind).unwrap();
+        assert!(at("message") < at("ai_proposal"), "{:?}", kinds(&events));
+        assert_eq!(last_escalation(&h).await, "the AI escalated: a person must move them");
+        assert!(audit::verify(&pool, id).await.unwrap().valid);
         h.close().await;
     }
 

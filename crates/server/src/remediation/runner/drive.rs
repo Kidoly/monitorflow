@@ -1,6 +1,10 @@
 //! Drives one incident: each pass reads its events ([`progress::of`]),
 //! takes the one action they call for and records it, until the incident
 //! closes or waits for approval.
+//!
+//! A person may write while a pass works (ADR-0223). An answer of the AI
+//! given without that message is not recorded, and a closing decided
+//! without it does not happen: the next pass reads it and asks again.
 
 use std::time::Duration;
 
@@ -67,6 +71,7 @@ pub(super) async fn drive(shared: &Shared, id: Uuid) -> Result<(), DriveError> {
 
 async fn pass(shared: &Shared, incident: &Incident) -> Result<Pass, DriveError> {
     let events = audit::events(&shared.pool, incident.id).await?;
+    let incident = &incident.as_of(&events);
     let progress = progress::of(&events);
     // A command in flight is waited for first, so its result is recorded.
     if !matches!(progress.next, Next::Wait { .. }) {
@@ -107,7 +112,7 @@ async fn pass(shared: &Shared, incident: &Incident) -> Result<Pass, DriveError> 
             diagnosis,
             proposal,
         } => {
-            if progress.commands_queued >= incident.max_commands() {
+            if progress.commands_since_message >= incident.max_commands() {
                 let reason = CloseReason::CommandLimit(incident.max_commands.into());
                 return finish(shared, incident, IncidentState::Escalated, reason).await;
             }
@@ -244,7 +249,7 @@ async fn ask(shared: &Shared, incident: &Incident, progress: Progress) -> Result
                     max_commands: incident.max_commands(),
                     commands_left: incident
                         .max_commands()
-                        .saturating_sub(progress.commands_queued),
+                        .saturating_sub(progress.commands_since_message),
                     command_timeout: shared.settings.command_timeout,
                     shell: incident.shell(),
                     root_actions,
@@ -260,7 +265,7 @@ async fn ask(shared: &Shared, incident: &Incident, progress: Progress) -> Result
             progress.context.as_deref().unwrap_or_default(),
         )],
         history: progress.history,
-        messages: Vec::new(),
+        messages: progress.messages,
     };
     let deadline = instant(incident.deadline());
     let step = match tokio::time::timeout_at(deadline, shared.provider.next_step(&request)).await {
@@ -293,7 +298,19 @@ async fn ask(shared: &Shared, incident: &Incident, progress: Progress) -> Result
             )
         }
     };
-    append(shared, incident, event).await
+    let Some(mut tx) = leased(shared, incident.id).await? else {
+        return Ok(Pass::Done);
+    };
+    // Given without a message written meanwhile: asked again with it. The
+    // incident's row first, which a message's insert locks too: one
+    // committed before is seen, and one after comes after this answer.
+    store::lock(&mut tx, incident.id).await?;
+    if store::message_after(&mut *tx, incident.id, incident.seen_seq).await? {
+        return Ok(Pass::Again);
+    }
+    audit::append_in(&mut tx, incident.id, event).await?;
+    tx.commit().await?;
+    Ok(Pass::Again)
 }
 
 async fn rules(shared: &Shared, incident: &Incident) -> Result<RuleSet, DriveError> {
@@ -371,14 +388,10 @@ async fn route(
         Pass::Again
     } else if decision.tier == Tier::Forbidden {
         let reason = CloseReason::ForbiddenProposal(decision.reason.clone());
-        close_in(
-            &mut tx,
-            incident.id,
-            IncidentState::Escalated,
-            &reason,
-            Pending::Cancel,
-        )
-        .await?;
+        let to = IncidentState::Escalated;
+        if !close_in(&mut tx, incident, to, &reason, Pending::Cancel).await? {
+            return Ok(Pass::Again);
+        }
         Pass::Done
     } else {
         store::insert_pending(
@@ -660,6 +673,10 @@ async fn confirm(
             )
             .await;
         }
+        // A person wrote: the AI is asked again.
+        if store::message_after(&shared.pool, incident.id, incident.seen_seq).await? {
+            return Ok(Pass::Again);
+        }
         if Timestamp::now() >= limit {
             return finish(
                 shared,
@@ -721,7 +738,9 @@ async fn finish_as(
     let Some(mut tx) = leased(shared, incident.id).await? else {
         return Ok(Pass::Done);
     };
-    close_in(&mut tx, incident.id, to, &reason, pending).await?;
+    if !close_in(&mut tx, incident, to, &reason, pending).await? {
+        return Ok(Pass::Again);
+    }
     store::release(&mut *tx, Some(incident.id), shared.holder).await?;
     tx.commit().await?;
     // The reason may quote the AI, untrusted text: it stays in the audit
@@ -740,17 +759,19 @@ pub(super) enum Pending {
     Expire,
 }
 
-/// Closes `incident` as `to` unless already closed.
+/// Closes `incident` as `to` unless already closed, or written to since
+/// it was read.
 pub(super) async fn close(
     pool: &sqlx::PgPool,
-    incident: Uuid,
+    incident: &Incident,
     to: IncidentState,
     reason: &CloseReason,
     pending: Pending,
 ) -> Result<(), DriveError> {
     let mut tx = pool.begin().await?;
-    close_in(&mut tx, incident, to, reason, pending).await?;
-    tx.commit().await?;
+    if close_in(&mut tx, incident, to, reason, pending).await? {
+        tx.commit().await?;
+    }
     Ok(())
 }
 
@@ -758,16 +779,22 @@ pub(super) async fn close(
 /// over (escalated or failed) or a `note` for one resolved, that also
 /// records the state change; then its pending command ended and its state
 /// set. A separate `state_change` would log the same moment twice.
+/// `false`, with nothing written, when a person wrote after the last event
+/// read with `incident`: the decision did not know it (ADR-0223).
 async fn close_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    incident: Uuid,
+    incident: &Incident,
     to: IncidentState,
     reason: &CloseReason,
     pending: Pending,
-) -> Result<(), DriveError> {
+) -> Result<bool, DriveError> {
+    let (seen, incident) = (incident.seen_seq, incident.id);
     let from = store::lock(tx, incident).await?;
     if from.is_closed() {
-        return Ok(());
+        return Ok(true);
+    }
+    if store::message_after(&mut **tx, incident, seen).await? {
+        return Ok(false);
     }
     let mut event = NewEvent::closing(
         from,
@@ -787,7 +814,7 @@ async fn close_in(
     };
     store::close_pending(tx, incident, pending).await?;
     store::set_state(tx, incident, to).await?;
-    Ok(())
+    Ok(true)
 }
 
 /// `at` as a Tokio instant, now when past.
