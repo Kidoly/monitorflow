@@ -57,7 +57,6 @@ const since = (t: number, minutesAgo: number) => t - (NOW_S - minutesAgo * 60);
 function cpu(server: DemoServer, t: number): number {
   const busy = daily(t) * weekly(t);
   let value = server.load * (0.45 + 0.75 * busy) + 0.06 * noise(`${server.id}:cpu`, t);
-  if (server.hostname === "web-03" && since(t, 70) > 0) value = 0.87 + 0.04 * noise(`${server.id}:cpu-hot`, t);
   if (server.role === "backup" && new Date(t * 1000).getHours() === 2) value += 0.35;
   return clamp(value, 0.01, 0.99);
 }
@@ -83,6 +82,11 @@ function diskUsed(server: DemoServer, disk: string, t: number): number {
     value += 0.002 * noise(`${server.id}:pg`, t);
   }
   if (server.hostname === "backup-01" && disk === "/srv/backup") value = 0.81 + 0.03 * daily(t);
+  if (server.hostname === "web-03" && disk === "/") {
+    // Past 85% two days ago, until the AI freed 1.3 GB yesterday (its demo attempt).
+    value = since(t, 20 * 60 + 21) > 0 ? 0.907 : 0.85 + 0.09 * clamp((days + 2.21) / 0.5, -1, 1);
+    value += 0.001 * noise(`${server.id}:root`, t);
+  }
   return clamp(value, 0.05, 0.99);
 }
 
