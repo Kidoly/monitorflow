@@ -122,7 +122,7 @@ Add them to a whole site only if every server of the site runs the database: on 
 
 ## Change the alert
 
-The recommended alerts are ordinary alerts, one per metric. On the server's **Sensors** tab, the check is one row: when one of its alerts opens, the row shows that metric, and its menu's **"Edit"** opens that alert, as **"Open sensor"** does on the alert's page. **"Warning at"** and **"Critical at"** set the levels (empty for none), **"For at least"** the minutes the problem must last (0 alerts at once; longer suits a database slow to restart after updates), and **"Apply to"** this server or every server of the site. **"Turn this alert off…"** stops that alert alone.
+The recommended alerts are ordinary alerts, one per metric. On the server's **Sensors** tab, the check is one row: when one of its alerts opens, the row shows that metric, and its menu's **"Edit"** opens that alert, as **"View sensor"** does on the alert's page. **"Warning at"** and **"Critical at"** set the levels (empty for none), **"For at least"** the minutes the problem must last (0 alerts at once; longer suits a database slow to restart after updates), and **"Apply to"** this server or every server of the site. **"Turn this alert off…"** stops that alert alone.
 
 A check added to every server of a site lists all its alerts under **"When to alert"** on the site's **"Alerts and checks"** page, each with **"Edit"**. Through the API, `GET /api/v1/servers/{id}/thresholds` lists a server's alerts and `PUT /api/v1/thresholds/{id}` changes one.
 
