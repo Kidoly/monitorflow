@@ -8,6 +8,7 @@ import { type AiBlock, type CommandRow, aiChat, aiModel, attemptStart, firstPara
 import {
   type AiOption,
   type IncidentDetail,
+  type PendingApproval,
   type RemediationIncident,
   type RemediationIncidentDetail,
   type RemediationIncidentEvent,
@@ -16,15 +17,15 @@ import {
   describeError,
 } from "@/lib/api";
 import { approvesSite, useMe } from "@/lib/me";
-import { closeReason } from "@/lib/remediation";
+import { closeReason, tierName, tierTag } from "@/lib/remediation";
 import { AI_SETTINGS_PATH, APPROVALS_PATH, auditHref, serverHref } from "@/lib/routes";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
-import { Markdown } from "@/components/ui/Markdown";
-import { statusWord } from "@/components/ui/StatusLabel";
+import { Markdown, inline } from "@/components/ui/Markdown";
+import { Label, statusWord } from "@/components/ui/StatusLabel";
 import { formatClock, formatSince, formatShortDate } from "@/components/ui/time";
 
-import { AiMessageBox, useAiMessage } from "./AiMessageBox";
+import { AiMessageBox, type AiSender, useAiMessage } from "./AiMessageBox";
 import s from "./RemediationPanel.module.css";
 
 /** An attempt; the latest comes with its events when they are readable. */
@@ -76,6 +77,7 @@ export function RemediationPanel({
   const events = loaded && [...loaded, ...sent.filter((m) => m.attempt === latestId && !loaded.some((e) => e.seq === m.event.seq)).map((m) => m.event)];
   const model = useModelName(events ? aiModel(events) : null);
   const starter = useStarter(latest && events ? events : null, latestId);
+  const approval = useApproval(latest);
   // Without role information the box shows, and a refusal explains.
   const mayWrite = me === null || approvesSite(me, incident.customer_id, incident.site_id);
   const canWrite = Boolean(latest && events && latest.state !== "resolved" && mayWrite);
@@ -85,6 +87,9 @@ export function RemediationPanel({
   const total = Math.max(run?.attempts ?? 0, attempts.length);
   const diagnosisOnly = Boolean(latest?.diagnosis_only);
   const why = latest ? attemptWhy(latest, incident, entries) : noAttemptWhy(run);
+  // The options of the AI's stop are answered with a click while nothing came after it.
+  const lastBlock = entries.at(-1);
+  const answerable = canWrite && (latest?.state === "escalated" || latest?.state === "failed") && lastBlock?.kind === "ai" ? lastBlock.seq : null;
 
   const [startedAt, fallbackAt, ...entryAt] = times([latest?.opened_at, fallback?.at, ...entries.map((e) => e.at)], new Date());
 
@@ -129,7 +134,15 @@ export function RemediationPanel({
                   </p>
                 </li>
               ) : (
-                <Block key={entry.seq} block={entry} when={entryAt[i]!} diagnosisOnly={diagnosisOnly} />
+                <Block
+                  key={entry.seq}
+                  block={entry}
+                  when={entryAt[i]!}
+                  diagnosisOnly={diagnosisOnly}
+                  approval={approval}
+                  onDecided={onChange}
+                  sender={answerable === entry.seq ? sender : null}
+                />
               ),
             )}
             {diagnosisOnly && latest?.diagnosis && <li className={s.sys}>{t("incidents.ai.fromDataOnly")}</li>}
@@ -192,6 +205,23 @@ function useStarter(events: readonly RemediationIncidentEvent[] | null, attemptI
   return name?.attempt === attemptId ? name.name : null;
 }
 
+/** The latest attempt's command waiting for approval, as the approval queue has it, with what the user may decide. */
+function useApproval(latest: RemediationAttempt | undefined): PendingApproval | null {
+  const [approval, setApproval] = useState<PendingApproval | null>(null);
+  const waiting = latest?.state === "awaiting_approval" ? latest.id : null;
+  const version = latest?.event_count ?? 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const controller = new AbortController();
+    api.approvals(controller.signal).then(
+      ({ approvals }) => setApproval(approvals.find((a) => a.incident_id === waiting) ?? null),
+      () => setApproval(null),
+    );
+    return () => controller.abort();
+  }, [waiting, version]);
+  return waiting && approval?.incident_id === waiting ? approval : null;
+}
+
 /**
  * When each line of the thread was said, oldest first: its time, and its day too when that is
  * not the day of the line before ("Yesterday 19:38", then "19:39").
@@ -239,7 +269,22 @@ function attemptBlock(attempt: RemediationIncident): AiBlock | null {
  * ways forward of its stop. Its words are untrusted text, of which bold, inline code, lists and
  * paragraphs are drawn, from React elements (ADR-0181).
  */
-function Block({ block, when, diagnosisOnly }: { block: AiBlock; when: string; diagnosisOnly: boolean }) {
+function Block({
+  block,
+  when,
+  diagnosisOnly,
+  approval = null,
+  onDecided = () => {},
+  sender = null,
+}: {
+  block: AiBlock;
+  when: string;
+  diagnosisOnly: boolean;
+  approval?: PendingApproval | null;
+  onDecided?: () => void;
+  /** Given when its options can be answered now. */
+  sender?: AiSender | null;
+}) {
   const diagnosis = block.diagnosis.trim();
   const advice = block.advice.trim();
   const lead = firstParagraph(diagnosis) || firstParagraph(advice);
@@ -260,8 +305,8 @@ function Block({ block, when, diagnosisOnly }: { block: AiBlock; when: string; d
         </details>
       )}
       {block.commands.length > 0 && <Steps rows={block.commands} diagnosisOnly={diagnosisOnly} />}
-      {block.waiting && <Steps rows={[block.waiting.row]} diagnosisOnly={diagnosisOnly} />}
-      {block.options.length > 0 && <Options options={block.options} />}
+      {block.waiting && <ApprovalCard row={block.waiting.row} effect={block.waiting.effect} approval={approval} onDecided={onDecided} />}
+      {block.options.length > 0 && <Options options={block.options} sender={sender} />}
     </li>
   );
 }
@@ -323,8 +368,96 @@ function Row({ row, diagnosisOnly }: { row: CommandRow; diagnosisOnly: boolean }
   );
 }
 
-/** The ways forward of a stop. */
-function Options({ options }: { options: AiOption[] }) {
+/**
+ * A command waiting for approval: the command, its tier and what it will do, with Approve and
+ * Reject for whoever may decide on it (the approval queue's rules, ADR-0045); a rejection says
+ * why, which goes back to the AI.
+ */
+function ApprovalCard({ row, effect, approval, onDecided }: { row: CommandRow; effect: string | null; approval: PendingApproval | null; onDecided: () => void }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const shell = approval?.shell_acceptance;
+  const mayApprove = Boolean(approval?.can_approve) && shell !== "off" && shell !== "unsupported";
+  const mayReject = Boolean(approval?.can_reject);
+
+  async function decide(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      setRejecting(false);
+      onDecided();
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={s.approve}>
+      <div className={s.approveHead}>
+        <code>{row.command}</code>
+        {row.tier && <Label tone={tierTag(row.tier)}>{tierName(row.tier)}</Label>}
+      </div>
+      {effect && <p className={s.effect}>{inline(effect, "effect", "ai")}</p>}
+      {approval && rejecting ? (
+        <form
+          className={s.reject}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void decide(() => api.reject(approval.id, reason.trim()));
+          }}
+        >
+          <textarea
+            aria-label={t("remediation.detail.reason")}
+            className={s.reason}
+            value={reason}
+            maxLength={1000}
+            rows={2}
+            disabled={busy}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <p className={s.effect}>{t("remediation.detail.reasonNote")}</p>
+          <div className={s.buttons}>
+            <Button type="submit" size="small" variant="danger" disabled={busy || !reason.trim()}>
+              {busy ? t("remediation.detail.rejecting") : t("incidents.chat.reject")}
+            </Button>
+            <Button size="small" variant="ghost" disabled={busy} onClick={() => setRejecting(false)}>
+              {t("remediation.detail.cancel")}
+            </Button>
+          </div>
+        </form>
+      ) : approval && (mayApprove || mayReject) ? (
+        <div className={s.buttons}>
+          {mayApprove && (
+            <Button size="small" variant="k" disabled={busy} onClick={() => void decide(() => api.approve(approval.id))}>
+              {busy ? t("remediation.detail.approving") : t("remediation.detail.approve")}
+            </Button>
+          )}
+          {mayReject && (
+            <Button size="small" disabled={busy} onClick={() => setRejecting(true)}>
+              {t("incidents.chat.reject")}
+            </Button>
+          )}
+          {!mayApprove && <span className={s.effect}>{t("incidents.chat.waiting")}</span>}
+        </div>
+      ) : (
+        <p className={s.effect}>{t("incidents.chat.waiting")}</p>
+      )}
+      {error && (
+        <p role="alert" className={s.error}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The ways forward of a stop; a click sends the option's request as the person's message. */
+function Options({ options, sender }: { options: AiOption[]; sender: AiSender | null }) {
   return (
     <ul className={s.options}>
       {options.map((option, i) => (
@@ -333,6 +466,11 @@ function Options({ options }: { options: AiOption[] }) {
             <strong>{option.title}</strong>
             {option.detail && <span>{option.detail}</span>}
           </div>
+          {sender && (
+            <Button size="small" aria-label={`${option.action}: ${option.title}`} disabled={sender.busy} onClick={() => void sender.send(option.request)}>
+              {option.action}
+            </Button>
+          )}
         </li>
       ))}
     </ul>
@@ -352,7 +490,10 @@ function attemptWhy(attempt: RemediationAttempt, incident: Incident, entries: Re
     case "running":
       return { text: attempt.diagnosis_only ? t("incidents.ai.why.diagnosing") : t("incidents.ai.why.working") };
     case "awaiting_approval":
-      return { text: t("incidents.ai.why.awaiting"), link: { href: APPROVALS_PATH, label: t("incidents.ai.why.review") } };
+      // The approval card says it.
+      return entries.some((e) => e.kind === "ai" && e.waiting)
+        ? null
+        : { text: t("incidents.ai.why.awaiting"), link: { href: APPROVALS_PATH, label: t("incidents.ai.why.review") } };
     default:
       break;
   }
