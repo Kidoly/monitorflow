@@ -53,6 +53,12 @@ button.tile:hover,
   opacity: 0.7;
 }
 
+/* "02:08" under "4 Nov": grey and small. */
+.sub {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 /* Detail pages: smaller facts, not filters. */
 .compact .tile {
   justify-content: flex-start;

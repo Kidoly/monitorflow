@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
 
-import { formatAgo, formatDate, formatDay, formatDuration, formatSince } from "./time";
+import { durationParts, formatAgo, formatDate, formatDay, formatDuration, formatSince } from "./time";
 
 describe("durations and days", () => {
   it("writes durations in the two largest units", () => {
@@ -12,6 +12,14 @@ describe("durations and days", () => {
     expect(formatDuration(3 * 3600)).toBe("3 h");
     expect(formatDuration(3 * 86_400 + 4 * 3600 + 59)).toBe("3 d 4 h");
     expect(formatDuration(-5)).toBe("0 s");
+  });
+
+  it("splits a duration into its largest unit and the next one, for a tile", () => {
+    expect(durationParts(46 * 86_400 + 14 * 3600 + 59)).toEqual(["46 d", "14 h"]);
+    expect(durationParts(46 * 86_400 + 59 * 60)).toEqual(["46 d", null]);
+    expect(durationParts(2 * 3600 + 52 * 60)).toEqual(["2 h", "52 min"]);
+    expect(durationParts(34 * 60 + 5)).toEqual(["34 min", null]);
+    expect(durationParts(42.7)).toEqual(["42 s", null]);
   });
 
   it("writes moments relative to today's date", () => {

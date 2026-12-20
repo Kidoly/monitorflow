@@ -32,14 +32,23 @@ export function formatAgo(date: Date, now: Date): string {
 
 /** A duration in the handoff's form: "45 s", "34 min", "2 h 52 min", "3 d 4 h". */
 export function formatDuration(seconds: number): string {
+  return durationParts(seconds).filter(Boolean).join(" ");
+}
+
+/**
+ * A duration as its largest unit and the next one, as a tile shows it:
+ * ["46 d", "14 h"], ["2 h", "52 min"], ["34 min", null]. The second is
+ * null when it is zero, and under an hour.
+ */
+export function durationParts(seconds: number): [string, string | null] {
   const s = Math.max(0, Math.floor(seconds));
-  if (s < 60) return `${s} ${unit("second")}`;
+  if (s < 60) return [`${s} ${unit("second")}`, null];
   const minutes = Math.floor(s / 60);
-  if (minutes < 60) return `${minutes} ${unit("minute")}`;
+  if (minutes < 60) return [`${minutes} ${unit("minute")}`, null];
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return minutes % 60 ? `${hours} ${unit("hour")} ${minutes % 60} ${unit("minute")}` : `${hours} ${unit("hour")}`;
+  if (hours < 24) return [`${hours} ${unit("hour")}`, minutes % 60 ? `${minutes % 60} ${unit("minute")}` : null];
   const days = Math.floor(hours / 24);
-  return hours % 24 ? `${days} ${unit("day")} ${hours % 24} ${unit("hour")}` : `${days} ${unit("day")}`;
+  return [`${days} ${unit("day")}`, hours % 24 ? `${hours % 24} ${unit("hour")}` : null];
 }
 
 /** "14 Oct", "4 oct.": the day of `date`, without the year nor a leading zero. */
