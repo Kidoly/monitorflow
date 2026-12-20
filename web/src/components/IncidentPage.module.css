@@ -83,62 +83,102 @@
 }
 
 /*
- * Acknowledge (ADR-0082) in a box like the list's sections: tinted by
- * the severity while nobody is on it, the button and what it does, then
- * who is told next. Once acknowledged, who, in the list's pill.
+ * The header, as the mockup's: "← Incidents", the title and its severity,
+ * one grey line under them; the actions on the right, level with that line.
  */
-.ack {
+.head {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px 16px;
+}
+
+.headText {
+  display: flex;
+  flex: 1 1 360px;
   flex-direction: column;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  box-shadow: var(--shadow-panel);
+  gap: 6px;
+  min-width: 0;
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+/* "site paris · acknowledged by alice on 18 Nov". */
+.line {
+  margin: 0;
+  color: var(--text-2, var(--text));
   font-size: 14px;
 }
 
-.ack-critical {
-  border-color: var(--bad-border, color-mix(in srgb, var(--bad) 35%, var(--border)));
+.dot {
+  color: var(--placeholder);
 }
 
-.ack-warning {
-  border-color: var(--warn-border, color-mix(in srgb, var(--warn) 35%, var(--border)));
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
-.ackDone {
+.headActions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 0;
+  gap: 8px;
+  /* The ⋯ as tall as the buttons beside it. */
+  --row-menu-size: var(--control-h);
 }
 
-.owner {
-  padding: 1px 8px;
-  border-radius: var(--radius-pill, 999px);
-  background: var(--info-bg);
-  color: var(--info);
-  font-size: 12px;
+/* Acknowledge opened its note: the actions get a line of their own. */
+.headActions:has(form) {
+  flex-basis: 100%;
 }
 
-.acknowledge {
+/*
+ * Two columns when AI has something to show: the incident on the left,
+ * AI remediation on the right, 440 px wide; one under the other when the
+ * page is too narrow for both.
+ */
+.body {
+  container-type: inline-size;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+@container (min-width: 1000px) {
+  .withAi {
+    grid-template-columns: minmax(0, 1fr) 440px;
+  }
+}
+
+.main,
+.side {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
-.acknowledge:empty {
-  display: none;
+/* Four tiles across the column, two on a phone. */
+.tiles > [data-stat-tiles] {
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
 }
-
-.followUp {
-  margin: 0;
-  color: var(--text-2, var(--text));
-}
-
-.acknowledge:not(:empty) + .followUp {
-  margin-top: 8px;
-}
-
