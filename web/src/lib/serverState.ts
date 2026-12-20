@@ -49,7 +49,7 @@ export function serverState(server: Pick<Server, "state" | "status" | "open_inci
   return server.open_incidents > 0 ? "warning" : "ok";
 }
 
-/** Link to the fleet showing the servers in `state`. */
+/** Link to the fleet showing the servers in `state`; the status strip opens the incidents for Critical and Warning (ADR-0224). */
 export const stateHref = (state: ServerState) => `/?state=${state}`;
 
 /**

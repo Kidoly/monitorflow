@@ -8,7 +8,7 @@ import { cx } from "@/components/ui/cx";
 import { t } from "@/i18n";
 import { activeLocale } from "@/i18n/locale";
 import { api } from "@/lib/api";
-import { SILENCES_PATH } from "@/lib/routes";
+import { incidentsHref, SILENCES_PATH } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
 import { SERVER_STATES, STATE_TONES, stateHref } from "@/lib/serverState";
 import { usePolledData } from "@/lib/usePolledData";
@@ -17,16 +17,19 @@ import styles from "./StatusStrip.module.css";
 
 /**
  * The servers of the scope by state, at the top of every page (ADR-0130).
- * Each count opens the fleet filtered to that state, except Silenced, which
- * opens the Silences page (it has no sidebar item); a count above zero is
- * tinted in its state's colour, OK in green, and a zero stays plain. Nothing shows until it loads,
- * nor for a fleet without servers.
+ * Critical and Warning open the open incidents of that severity, where the
+ * problems are (ADR-0224); Silenced opens the Silences page (it has no
+ * sidebar item); the others open the fleet filtered to that state. A count
+ * above zero is tinted in its state's colour, OK in green, and a zero stays
+ * plain. The count of the page shown is marked, and clicked again it drops
+ * the filter. Nothing shows until it loads, nor for a fleet without servers.
  */
 export function StatusStrip() {
   const scope = useScope();
   const pathname = usePathname();
   const params = useSearchParams();
-  const current = pathname === "/" ? params.get("state") : null;
+  const fleet = pathname === "/" ? params.get("state") : null;
+  const severity = pathname.replace(/\/$/, "") === "/incidents" ? params.get("severity") : null;
   const fetcher = useCallback(
     (signal: AbortSignal) => api.serverSummary(scope, signal),
     // The scope is compared by value; a new object each render must not refetch.
@@ -46,12 +49,20 @@ export function StatusStrip() {
           if ((state === "waiting" || state === "unreachable") && count === 0) return null;
           const tone = STATE_TONES[state];
           const silences = state === "silenced";
-          const active = silences ? pathname.startsWith(SILENCES_PATH) : current === state;
+          const incidents = state === "critical" || state === "warning";
+          const active = silences ? pathname.startsWith(SILENCES_PATH) : incidents ? severity === state : fleet === state;
+          const href = silences
+            ? SILENCES_PATH
+            : incidents
+              ? incidentsHref(active ? {} : { severity: state })
+              : active
+                ? "/"
+                : stateHref(state);
           const tinted = count > 0;
           return (
             <li key={state}>
               <Link
-                href={scopedHref(silences ? SILENCES_PATH : active ? "/" : stateHref(state), scope)}
+                href={scopedHref(href, scope)}
                 className={cx(styles.item, tinted && styles[tone], tinted && styles.tinted, active && styles.active)}
                 aria-current={active ? "page" : undefined}
               >
