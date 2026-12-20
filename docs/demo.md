@@ -23,7 +23,7 @@ To look at it, serve `web/out` with any static file server, for example `python3
 ## How it works
 
 - `request` in `web/src/lib/api.ts` hands every call to `web/src/lib/demo/handler.ts` when the flag is on. Pages are not changed, so a new page works in the demo as soon as its reads are answered there.
-- The data is in `web/src/lib/demo/`: about thirty servers on two sites with one relay, a few open incidents, an AI proposal waiting for approval, the audit log, an update campaign in its second batch, mirrors, notification channels, an on-call rotation, a dashboard and two network scans, one done and one running from the relay. Times are relative to when the page loads, and metric curves are worked out from the time (a daily cycle plus noise), so the demo never looks stale.
+- The data is in `web/src/lib/demo/`: about thirty servers on two sites with one relay, a few open incidents, the AI's chat on two of them (a command waiting for approval on db-02, ways forward to choose from on web-03), the audit log, an update campaign in its second batch, mirrors, notification channels, an on-call rotation, a dashboard and two network scans, one done and one running from the relay. Times are relative to when the page loads, and metric curves are worked out from the time (a daily cycle plus noise), so the demo never looks stale.
 - Two servers, web-01 (Debian) and files-01 (Windows), allow remote terminals and files: their Files tab browses made-up folders and reads a few text files; downloads and every change are refused like other writes.
 - Addresses are in documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) and names under `example.com`.
 - The visitor is signed in as `demo`, an administrator of everything. Sign-in, setup and password pages send to the fleet.
@@ -37,7 +37,7 @@ The website repository, `Kidoly/monitorflow-website`, checks out `web/` of this 
 
 ## Screenshots in the README
 
-The screenshots and the short animation in the README (`docs/images/screens/`) are taken from this demo, in English, in the light and the dark theme, at 1280 by 800 pixels with the banner hidden. Retake them from the demo when a screen they show changes, so they never show real servers or addresses.
+The screenshots and the short animation in the README (`docs/images/screens/`) are taken from this demo, in English, in the light and the dark theme, at 1280 by 800 pixels with the banner hidden. The two incident pages are taken with the sidebar collapsed, which leaves room at that width for the AI's chat beside the incident, as on a larger screen. Retake them from the demo when a screen they show changes, so they never show real servers or addresses.
 
 `web/scripts/readme-screens.ts` takes them all. It drives Chromium with `playwright-core`, which is not a dependency of the web interface: install it in a folder of its own, for example with `npm install --prefix ~/pw playwright-core`, and give that folder to the script. It also needs `ffmpeg` and `img2webp` (from the `webp` tools).
 
@@ -48,4 +48,4 @@ python3 -m http.server -d out 4173 --bind 127.0.0.1 &
 node scripts/readme-screens.ts <folder with node_modules/playwright-core> http://127.0.0.1:4173
 ```
 
-It writes `fleet`, `incident`, `ai-diagnosis`, `dashboard`, `campaign` and `uptime`, each as `<name>.png` and `<name>-dark.png` (256 colours), and the tour as `tour.webp` and `tour-dark.webp` (960 by 600 pixels, a cursor moving from the fleet to a dashboard). `--only=fleet,tour` takes only some of them, `--browser=<path>` names the Chromium to drive (default `/usr/bin/chromium`) and `--out=<folder>` writes elsewhere. Look at every image before committing it: the pages and the clicks are found by their English words, so a renamed button stops the script, and a moved one changes the picture.
+It writes `fleet`, `incident`, `ai-diagnosis`, `dashboard`, `campaign` and `uptime`, each as `<name>.png` and `<name>-dark.png` (256 colours), and the tour as `tour.webp` and `tour-dark.webp` (960 by 600 pixels, a cursor moving from the fleet to an incident, down to its chat with the AI, then to a dashboard). `--only=fleet,tour` takes only some of them, `--browser=<path>` names the Chromium to drive (default `/usr/bin/chromium`) and `--out=<folder>` writes elsewhere. Look at every image before committing it: the pages and the clicks are found by their English words, so a renamed button stops the script, and a moved one changes the picture.

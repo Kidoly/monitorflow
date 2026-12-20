@@ -1,6 +1,8 @@
 // Takes the README's screenshots and short tour (docs/images/screens/) from
 // the static demo (docs/demo.md): in English, in the light and the dark
-// theme, at 1280 by 800 pixels, with the demo's banner hidden.
+// theme, at 1280 by 800 pixels, with the demo's banner hidden. The two
+// incident pages have the sidebar collapsed, so the AI's chat stands beside
+// the incident.
 //
 //   npm run build:demo
 //   python3 -m http.server -d out 4173 --bind 127.0.0.1 &
@@ -32,6 +34,12 @@ export const TOUR_SCALE = 0.75;
 export const TOUR_QUALITY = 70;
 /** Frames of a cursor move, 25 a second. */
 export const MOVE_FRAME_MS = 40;
+/**
+ * A scroll of the tour: five steps 80 ms apart. Each step is a whole new picture of about 20 kB,
+ * so a scroll at 25 frames a second would more than double the tour's size.
+ */
+export const SCROLL_STEPS = 5;
+export const SCROLL_FRAME_MS = 80;
 /** The screenshots, each also taken as `<name>-dark.png`, then the tour. */
 export const NAMES = ["fleet", "incident", "ai-diagnosis", "dashboard", "campaign", "uptime", "tour"] as const;
 const THEMES = ["light", "dark"] as const;
@@ -115,6 +123,12 @@ export function path(from: Point, to: Point): Point[] {
   });
 }
 
+/** Where the window is at each step of a scroll from `from` to `to`, `to` last; nothing when already there. */
+export function scrollSteps(from: number, to: number): number[] {
+  if (Math.abs(to - from) < 1) return [];
+  return Array.from({ length: SCROLL_STEPS }, (_, i) => Math.round(from + (to - from) * ease((i + 1) / SCROLL_STEPS)));
+}
+
 /** Joins frames that look the same into one shown for their total time. */
 export function mergeFrames(frames: readonly Frame[]): Frame[] {
   const merged: Frame[] = [];
@@ -184,30 +198,47 @@ async function textStart(locator: Locator): Promise<Point> {
   return { x: Math.round(box.x + Math.min(40, box.width / 2)), y: Math.round(box.y + box.height / 2) };
 }
 
+/** How far the window scrolls for `locator` to start `margin` pixels below the top, as far as the page goes. */
+async function scrollTarget(locator: Locator, margin: number): Promise<number> {
+  const { top, max } = await locator.evaluate((el) => ({
+    top: el.getBoundingClientRect().top + window.scrollY,
+    max: document.documentElement.scrollHeight - window.innerHeight,
+  }));
+  return Math.round(Math.max(0, Math.min(max, top - margin)));
+}
+
 /** Scrolls the window so `locator` starts `margin` pixels below the top. */
 async function scrollTo(page: Page, locator: Locator, margin: number) {
-  const top = await locator.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
-  await page.evaluate((y: number) => window.scrollTo(0, y), Math.max(0, top - margin));
+  await page.evaluate((y: number) => window.scrollTo(0, y), await scrollTarget(locator, margin));
   await page.waitForTimeout(300);
 }
 
 const incidentTitle = (page: Page) => page.getByText("Disk used /var/lib/postgresql", { exact: true }).first();
+const chat = (page: Page) => page.getByRole("region", { name: "Remediation", exact: true });
+
+/**
+ * Opens an incident from the list with the sidebar collapsed, which leaves room at 1280 pixels for
+ * the AI's chat beside the incident, as on a larger screen. Scrolled down to the title, so the
+ * chat shows whole, its box included. A reload brings the sidebar back.
+ */
+async function incidentWithChat(page: Page, url: string, title: string) {
+  await open(page, `${url}/incidents/`);
+  await page.getByText(title, { exact: true }).first().click();
+  await settle(page);
+  await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
+  await page.getByRole("button", { name: "Expand sidebar", exact: true }).waitFor({ state: "attached", timeout: 15_000 });
+  await settle(page);
+  await chat(page).waitFor({ state: "visible", timeout: 15_000 });
+  await scrollTo(page, page.getByRole("heading", { level: 1 }).first(), 10);
+}
 
 /** How to reach the state each screenshot shows, from the fleet. */
 const SCREENS: Record<string, (page: Page, url: string) => Promise<void>> = {
   fleet: (page, url) => open(page, `${url}/`),
-  incident: async (page, url) => {
-    await open(page, `${url}/incidents/`);
-    await incidentTitle(page).click();
-    await settle(page);
-    // Down to the title, so the graph around the incident shows whole, its legend included.
-    await scrollTo(page, page.getByRole("heading", { level: 1 }).first(), 10);
-  },
-  "ai-diagnosis": async (page, url) => {
-    await open(page, `${url}/remediation/approvals/`);
-    await page.getByRole("button", { name: "Details", exact: true }).first().click();
-    await settle(page);
-  },
+  // db-02's disk: the AI's command waits for approval in the chat.
+  incident: (page, url) => incidentWithChat(page, url, "Disk used /var/lib/postgresql"),
+  // web-03's disk: the AI cleared what it could alone and offers three ways forward.
+  "ai-diagnosis": (page, url) => incidentWithChat(page, url, "Disk used /"),
   dashboard: async (page, url) => {
     await open(page, `${url}/dashboards/`);
     await page.getByText("Operations overview", { exact: true }).first().click();
@@ -286,6 +317,14 @@ async function recordTour(page: Page, url: string, dir: string, theme: Theme): P
     await settle(page);
     await frame(hold);
   };
+  /** Scrolls the window, as a wheel would, until `locator` starts `margin` pixels below the top. */
+  const scrollDown = async (locator: Locator, margin: number) => {
+    const from = await page.evaluate(() => window.scrollY, undefined);
+    for (const y of scrollSteps(from, await scrollTarget(locator, margin))) {
+      await page.evaluate((top: number) => window.scrollTo(0, top), y);
+      await frame(SCROLL_FRAME_MS);
+    }
+  };
   const sidebar = (name: string) => center(page.getByRole("navigation", { name: "Main" }).getByText(name, { exact: true }));
 
   await open(page, `${url}/`);
@@ -303,8 +342,11 @@ async function recordTour(page: Page, url: string, dir: string, theme: Theme): P
   await click(await textStart(page.getByText("db-02", { exact: true }).first()), 2200);
   await click(await sidebar("Incidents"), 1200);
   await click(await textStart(incidentTitle(page)), 2400);
-  await click(await center(page.getByRole("link", { name: "Review it", exact: true })), 1000);
-  await click(await center(page.getByRole("button", { name: "Details", exact: true }).first()), 2800);
+  // Under the incident, the chat with the AI: its command waits for approval.
+  await scrollDown(chat(page), 16);
+  await frame(600);
+  await moveTo(await center(chat(page).getByRole("button", { name: "Approve", exact: true })));
+  await frame(2800);
   await click(await sidebar("Dashboards"), 1000);
   await click(await textStart(page.getByText("Operations overview", { exact: true }).first()), 3200);
   return frames;
