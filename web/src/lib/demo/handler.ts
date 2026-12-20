@@ -238,7 +238,15 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/servers\/([^/]+)\/proxmox\/guests$/, () => ({ guests: [] })],
   [/^\/api\/servers\/([^/]+)\/thresholds\/effective$/, ([id]) => {
     const s = server(id!);
-    return { server_id: s.id, site_id: s.site_id, revision: 4, thresholds: THRESHOLDS };
+    // A rule changed since an incident opened is the server's own, as the incident's page says (web-03's lowered warning).
+    const own: EffectiveThreshold[] = INCIDENTS.filter((i) => i.server_id === s.id && i.state === "open" && i.threshold_now?.warning !== i.threshold.warning).map((i, n) => ({
+      ...i.threshold_now!,
+      origin: "server",
+      threshold_id: `00000000-0000-4000-8027-${(n + 1).toString(16).padStart(12, "0")}`,
+      instance: i.instance || null,
+      enabled: true,
+    }));
+    return { server_id: s.id, site_id: s.site_id, revision: 4, thresholds: [...own, ...THRESHOLDS] };
   }],
   [/^\/api\/sites\/([^/]+)\/thresholds\/effective$/, ([id]) => ({ site_id: site(id!).id, thresholds: THRESHOLDS })],
   [/^\/api\/sites\/([^/]+)\/sensors$/, ([id]) => ({

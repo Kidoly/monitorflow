@@ -25,7 +25,7 @@ import { formatValue } from "@/lib/format";
 import { metricTitle } from "@/lib/metrics";
 import { formatSensorValue } from "@/lib/sensors";
 import { incidentTitle } from "@/lib/incidents";
-import { incidentHref, incidentsHref, sensorHref, serverHref } from "@/lib/routes";
+import { incidentPageHref, incidentsHref, sensorHref, serverHref } from "@/lib/routes";
 import { type Scope, scopedHref } from "@/lib/scope";
 import { BarList } from "@/components/ui/BarList";
 import { ButtonLink } from "@/components/ui/Button";
@@ -660,7 +660,7 @@ export function DashboardPanel({
               <tbody>
                 {data.alerts.map((alert) => {
                   const opened = new Date(alert.opened_at);
-                  const href = scopedHref(incidentHref(alert.id), scope);
+                  const href = scopedHref(incidentPageHref(alert), scope);
                   return (
                     <tr key={alert.id}>
                       <td>

@@ -7,11 +7,14 @@ import { setUnauthorizedHandler } from "@/lib/api";
 import { setActiveLocale } from "@/i18n/locale";
 import { As, me, oneSite, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
-import { SITE_ID, incident } from "@/test/incidents";
-import { setUrl } from "@/test/navigation";
+import { SERVER_ID, SITE_ID, incident } from "@/test/incidents";
+import { router, setUrl } from "@/test/navigation";
+import { shortMetric } from "@/lib/metrics";
 
 import { REFRESH_MS } from "./FleetOverview";
-import { CHAT_REFRESH_MS, IncidentPage, snapshotLines } from "./IncidentPage";
+import { CHAT_REFRESH_MS, IncidentPage } from "./IncidentPage";
+import { snapshotLines } from "./IncidentLayout";
+import { SensorPage } from "./SensorPage";
 
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
@@ -38,13 +41,40 @@ const noStatus = { status: 404, body: { error: "not found" } };
 
 type Reply = { status: number; body: unknown };
 
+/** The incident the test shows: a sensor's is on the sensor's page (ADR-0227). */
+let current: IncidentDetail = resolved;
+const sensorUrl = (detail: IncidentDetail) =>
+  `/servers/sensor/?id=${SERVER_ID}&sensor=${shortMetric(detail.metric)}${detail.instance ? `&instance=${encodeURIComponent(detail.instance)}` : ""}&incident=${ID}`;
+
+/** What the sensor's page reads besides the incident. */
+function sensorRoutes(detail: IncidentDetail): Record<string, Reply> {
+  return {
+    [`GET /api/servers/${SERVER_ID}`]: { status: 200, body: { id: SERVER_ID, hostname: "web-1", site_name: "paris", customer_name: "acme" } },
+    [`GET /api/incidents?server_id=${SERVER_ID}&limit=500`]: { status: 200, body: { incidents: [detail], next_cursor: null } },
+  };
+}
+
+/** The page of the incident last stubbed: its sensor's, or its own when offline. */
+function Shown() {
+  if (current.metric === "offline") return <IncidentPage id={ID} />;
+  return <SensorPage id={SERVER_ID} sensor={shortMetric(current.metric)} instance={current.instance} />;
+}
+
+/** Stubs `detail` and puts the test at its page's address. */
+function show(detail: IncidentDetail) {
+  current = detail;
+  setUrl(detail.metric === "offline" ? `/incidents/view/?id=${ID}` : sensorUrl(detail));
+}
+
 function stubIncident(
   detail: IncidentDetail | Reply,
   remediation: Reply = none,
   run: Reply | Reply[] = noStatus,
   extra: Record<string, Reply | Reply[]> = {},
 ) {
+  if ("events" in detail) show(detail);
   const fetchMock = stubFetch({
+    ...("events" in detail ? sensorRoutes(detail) : {}),
     [`GET /api/incidents/${ID}`]: "events" in detail ? { status: 200, body: detail } : detail,
     [REMEDIATION]: remediation,
     [RUN_STATUS]: run,
@@ -83,8 +113,8 @@ describe("IncidentPage", () => {
 
   it("shows the incident, its tiles, its chart and its timeline in API order", async () => {
     const fetchMock = stubIncident(resolved);
-    render(<IncidentPage id={ID} />);
-    expect(screen.getByRole("status", { name: "Loading incident" })).toBeInTheDocument();
+    render(<Shown />);
+    expect(screen.getByRole("status", { name: "Loading sensor" })).toBeInTheDocument();
 
     const heading = await screen.findByRole("heading", { level: 1 });
     expect(heading).toHaveTextContent("Disk used /var on web-1");
@@ -92,16 +122,13 @@ describe("IncidentPage", () => {
       "href",
       expect.stringMatching(/^\/servers\/view\/?\?id=/),
     );
-    // "← Incidents" above the title, the severity beside it, one grey line under it.
-    expect(screen.getByRole("link", { name: "Incidents" })).toHaveAttribute("href", expect.stringMatching(/^\/incidents\/?$/));
+    // The sensor's breadcrumb above the title, the severity beside it, one grey line under it.
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(/^Fleet›web-1/);
     expect(heading.parentElement).toHaveTextContent(/^Disk used \/var on web-1Resolved$/);
-    expect(screen.getByText("was Warning").parentElement).toHaveTextContent(/^was Warning · site paris$/);
-    // The host is a link in the title; no second link to it beside.
-    expect(screen.getAllByRole("link", { name: /web-1/ })).toHaveLength(1);
-    expect(screen.getByRole("link", { name: "View sensor" })).toHaveAttribute(
-      "href",
-      expect.stringMatching(/^\/servers\/sensor\/?\?id=.*&sensor=disk_used_ratio&instance=%2Fvar$/),
-    );
+    // The header's, before the list of the sensor's incidents that says it too.
+    expect(screen.getAllByText("was Warning")[0]!.parentElement).toHaveTextContent(/^was Warning · site paris$/);
+    // This is the sensor's page: nothing leads to another one.
+    expect(screen.queryByRole("link", { name: "View sensor" })).toBeNull();
     // From 15 minutes before it opened to 15 minutes after it resolved.
     const logs = new URL(screen.getByRole("link", { name: "Logs" }).getAttribute("href")!, "http://x");
     expect(logs.searchParams.get("tab")).toBe("logs");
@@ -154,7 +181,7 @@ describe("IncidentPage", () => {
       events: [{ id: 1, kind: "opened", severity: "warning", value: 172_800, occurred_at: "2026-10-19T11:00:00Z", recorded_at: "2026-10-19T11:00:01Z", details: {} }],
     };
     stubIncident(forecast);
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     const tiles = await screen.findByRole("group", { name: "Summary" });
     expect(within(tiles).getAllByText("2 d left").length).toBeGreaterThan(0);
     expect(tiles).toHaveTextContent(/Expected.*2026-10-21/);
@@ -165,11 +192,10 @@ describe("IncidentPage", () => {
   it("speaks French", async () => {
     setActiveLocale("fr");
     stubIncident(resolved);
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     const heading = await screen.findByRole("heading", { level: 1 });
     expect(heading).toHaveTextContent(/ sur web-1$/);
-    expect(screen.getByText("était Avertissement").parentElement).toHaveTextContent(/^était Avertissement · site paris$/);
-    expect(screen.getByRole("link", { name: "Voir le capteur" })).toBeInTheDocument();
+    expect(screen.getAllByText("était Avertissement")[0]!.parentElement).toHaveTextContent(/^était Avertissement · site paris$/);
     expect(screen.getByRole("link", { name: "Journaux" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Résumé" })).toHaveTextContent(/A duré40 min$/);
     expect(screen.getByRole("figure", { name: "Autour de l’incident" })).toHaveTextContent(
@@ -178,7 +204,7 @@ describe("IncidentPage", () => {
     const timeline = within(screen.getByRole("region", { name: "Chronologie" })).getAllByRole("row").slice(1);
     expect(timeline[0]).toHaveTextContent(/^19 oct\. \d\d:\d\dOuvert en Avertissement87 %$/);
     expect(timeline[1]).toHaveTextContent("Aggravé en Critique");
-    expect(screen.getByRole("button", { name: "± 3 j" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "± 3 j" })).toBeInTheDocument();
   });
 
   it("says when a notification sent it together with others", async () => {
@@ -190,7 +216,7 @@ describe("IncidentPage", () => {
         { id: GROUP, incidents: 40, created_at: "2026-10-19T11:41:00Z" },
       ],
     });
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     // In ⋯, with the count of the last notification's incidents.
     await userEvent.click(await screen.findByRole("button", { name: "More actions for this incident" }));
     expect(screen.getByRole("menuitem", { name: "Show the 40 incidents sent together" })).toHaveAttribute(
@@ -201,7 +227,7 @@ describe("IncidentPage", () => {
 
   it("says nothing of notifications sent for it alone, and has no ⋯ with nothing in it", async () => {
     stubIncident(resolved);
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     expect(await screen.findByText("Timeline")).toBeInTheDocument();
     expect(screen.queryByText(/sent together/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "More actions for this incident" })).toBeNull();
@@ -209,17 +235,17 @@ describe("IncidentPage", () => {
 
   it("says nothing of a notification whose other incidents the user does not see", async () => {
     stubIncident({ ...resolved, notification_groups: [{ id: "11111111-2222-4333-8444-555555555555", incidents: 1, created_at: "2026-10-19T11:00:30Z" }] });
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     expect(await screen.findByText("Timeline")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "More actions for this incident" })).toBeNull();
   });
 
   it("widens the window through the URL", async () => {
     const fetchMock = stubIncident(resolved);
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     await screen.findByRole("figure", { name: "Around the incident" });
-    await userEvent.click(screen.getByRole("button", { name: "± 12 h" }));
-    expect(window.location.search).toBe(`?id=${ID}&window=12h`);
+    await userEvent.click(screen.getByRole("radio", { name: "± 12 h" }));
+    expect(new URLSearchParams(window.location.search).get("window")).toBe("12h");
     await vi.waitFor(() => expect(rangeCalls(fetchMock)).toHaveLength(2));
     expect(rangeCalls(fetchMock)[1]).toMatchObject({ start: "2026-10-18T23:00:00.000Z" });
   });
@@ -238,14 +264,14 @@ describe("IncidentPage", () => {
 
     it("shows when AI ran, in a column beside the rest, and leaves the whole width without it", async () => {
       stubIncident(resolved, escalated);
-      const { unmount } = render(<IncidentPage id={ID} />);
+      const { unmount } = render(<Shown />);
       const panel = await screen.findByRole("region", { name: "Remediation" });
       expect(panel).toHaveTextContent("on web-1");
       expect(panel.closest("[data-columns]")).toHaveAttribute("data-columns", "2");
       unmount();
 
       stubIncident(open(), none, status({ attempts: 0, latest_id: null, latest_state: null, can_run: false, blocked: "ai_off", no_attempt: "ai_off" }));
-      render(<IncidentPage id={ID} />);
+      render(<Shown />);
       const tiles = await screen.findByRole("group", { name: "Summary" });
       await act(() => vi.advanceTimersByTimeAsync(10));
       expect(screen.queryByRole("region", { name: "Remediation" })).not.toBeInTheDocument();
@@ -256,7 +282,7 @@ describe("IncidentPage", () => {
       const fetchMock = stubIncident(open(), none, status({ attempts: 0, latest_id: null, latest_state: null, can_run: true, no_attempt: "too_old" }), {
         [RUN]: { status: 201, body: { id: "r1", alert_incident_id: ID, attempt: 1, previous_id: null, state: "open" } },
       });
-      render(<IncidentPage id={ID} />);
+      render(<Shown />);
       const tiles = await screen.findByRole("group", { name: "Summary" });
       expect(tiles.closest("[data-columns]")).toHaveAttribute("data-columns", "1");
       expect(screen.queryByRole("region", { name: "Remediation" })).not.toBeInTheDocument();
@@ -280,7 +306,7 @@ describe("IncidentPage", () => {
           return original(input, init);
         })(fetchMock.getMockImplementation()!),
       );
-      render(<IncidentPage id={ID} />);
+      render(<Shown />);
       const button = await screen.findByRole("button", { name: "Run AI again" });
       expect(button).toBeEnabled();
       await userEvent.click(button);
@@ -324,7 +350,7 @@ describe("IncidentPage", () => {
       );
       render(
         <As user={approver}>
-          <IncidentPage id={ID} />
+          <Shown />
         </As>,
       );
       const box = await screen.findByRole("textbox", { name: "Message the AI" });
@@ -351,10 +377,10 @@ describe("IncidentPage", () => {
     });
   });
 
-  it("refreshes an open incident and stops once it is resolved", async () => {
+  it("refreshes an open incident and keeps it on screen once it is resolved", async () => {
     const open = { ...resolved, ...incident(), events: resolved.events.slice(0, 1) };
     const fetchMock = stubIncident(open);
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     expect(await screen.findByText("site paris")).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Summary" })).toHaveTextContent(/OpenedToday\d\d:\d\dDuration1 h$/);
     // Its opening alone has its line too.
@@ -364,10 +390,25 @@ describe("IncidentPage", () => {
     fetchMock.mockClear();
     stubIncident(resolved);
     await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
-    expect(await screen.findByText(/was Warning/)).toBeInTheDocument();
-    const calls = vi.mocked(fetch).mock.calls.length;
-    await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS * 2));
-    expect(vi.mocked(fetch).mock.calls.length).toBe(calls);
+    expect((await screen.findAllByText(/was Warning/))[0]).toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Around the incident" })).toBeInTheDocument();
+  });
+
+  it("sends a sensor's incident to its sensor's page, where links from notifications land", async () => {
+    stubIncident(resolved);
+    setUrl(`/incidents/view/?id=${ID}`);
+    render(<IncidentPage id={ID} />);
+    await vi.waitFor(() => expect(router.replace).toHaveBeenCalledWith(sensorUrl(resolved)));
+  });
+
+  it("shows an offline server on a page of its own", async () => {
+    stubIncident({ ...resolved, ...incident({ metric: "offline", instance: "" }), threshold_now: null, events: resolved.events.slice(0, 1) });
+    render(<Shown />);
+    const heading = await screen.findByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("web-1 is offline");
+    expect(screen.getByRole("link", { name: "Incidents" })).toHaveAttribute("href", expect.stringMatching(/^\/incidents\/?$/));
+    expect(screen.queryByRole("figure")).toBeNull();
+    expect(screen.getByRole("region", { name: "Rule" })).toBeInTheDocument();
   });
 
   it("says when the incident does not exist", async () => {
@@ -443,7 +484,9 @@ describe("IncidentPage acknowledgement", () => {
         { id: 8, kind: "followed_up", severity: "critical", value: null, occurred_at: "2026-10-19T11:59:00Z", recorded_at: "2026-10-19T11:59:00Z", details: { minutes: 15, told: ["bob", "Slack #ops"] } },
       ],
     };
+    show(waiting);
     const fetchMock = stubFetch({
+      ...sensorRoutes(waiting),
       [`GET /api/incidents/${ID}`]: [
         { status: 200, body: waiting },
         { status: 200, body: acknowledged },
@@ -460,7 +503,7 @@ describe("IncidentPage acknowledgement", () => {
       })(fetchMock.getMockImplementation()!),
     );
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     expect(await screen.findByText(/^bob and Slack #ops will be told at .* if nobody acknowledges\.$/)).toBeInTheDocument();
     // The follow-up line says what acknowledging stops: no second explanation.
     expect(screen.queryByText("Says you are on it: nobody else is told next.")).toBeNull();
@@ -486,16 +529,16 @@ describe("IncidentPage acknowledgement", () => {
     stubIncident(resolved);
     render(
       <As user={oneSite(viewer)}>
-        <IncidentPage id={ID} />
+        <Shown />
       </As>,
     );
-    expect(await screen.findByText(/^was Warning$/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/^was Warning$/))[0]).toBeInTheDocument();
     expect(screen.queryByText(/site paris/)).toBeNull();
   });
 
   it("says when warnings are not followed up and when everyone was told", async () => {
     stubIncident({ ...opened, severity: "warning" });
-    const { unmount } = render(<IncidentPage id={ID} />);
+    const { unmount } = render(<Shown />);
     expect(await screen.findByText("Warnings are not followed up.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument();
     unmount();
@@ -503,7 +546,7 @@ describe("IncidentPage acknowledgement", () => {
       ...opened,
       follow_up: { state: "stopped", stop_reason: "finished", step: 1, steps: 1, started_at: "2026-10-19T11:00:00Z", next_at: null, next: [], policy: "default" },
     });
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     expect(await screen.findByText("Everyone in the follow-up was told; nobody acknowledged.")).toBeInTheDocument();
   });
 });
@@ -528,7 +571,8 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
   };
   /** The incident, and `points` for its chart. */
   function stub(detail: IncidentDetail, points: [number, number | null][], extra: Record<string, Reply | Reply[]> = {}) {
-    const fetchMock = stubFetch({ [`GET /api/incidents/${ID}`]: { status: 200, body: detail }, [REMEDIATION]: none, [RUN_STATUS]: noStatus, ...extra });
+    show(detail);
+    const fetchMock = stubFetch({ ...sensorRoutes(detail), [`GET /api/incidents/${ID}`]: { status: 200, body: detail }, [REMEDIATION]: none, [RUN_STATUS]: noStatus, ...extra });
     fetchMock.mockImplementation(
       ((original) => async (input, init) => {
         if (String(input).startsWith("/api/metrics/query_range")) {
@@ -556,36 +600,36 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
 
   it("says the value is still past the threshold of its severity, and where it resolves", async () => {
     stub(opened({ last_value: 0.86 }), back);
-    const { unmount } = render(<IncidentPage id={ID} />);
+    const { unmount } = render(<Shown />);
     expect(await screen.findByText("Still at Warning · 86% · above the 85% threshold · resolves at 83% or less")).toBeInTheDocument();
     unmount();
 
     stub(opened({ severity: "critical", last_value: 0.96 }), back);
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     expect(await screen.findByText("Still at Critical · 96% · above the 95% threshold · resolves at 83% or less")).toBeInTheDocument();
   });
 
   it("says it below the threshold for one on low values", async () => {
     const memory = { metric: "monitorflow_memory_available_ratio", instance: null, comparison: "<" as const, warning: 0.1, critical: 0.05, duration_s: 600, hysteresis: 0.02 };
     stub(opened({ metric: memory.metric, instance: "", last_value: 0.08, threshold: memory }), back);
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     expect(await screen.findByText("Still at Warning · 8% · below the 10% threshold · resolves at 12% or more")).toBeInTheDocument();
-    expect(screen.getByRole("figure", { name: "Around the incident" })).toHaveTextContent("Resolves at 12% or more");
+    expect(screen.getByRole("figure", { name: "History" })).toHaveTextContent("Resolves at 12% or more");
   });
 
   it("judges by the rule in force, and says the thresholds changed since it opened", async () => {
     stub(opened({ threshold_now: lowered }), back);
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     // 82% is under the 85% it opened at, still over the 80% in force.
     expect(await screen.findByText("Still at Warning · 82% · above the 80% threshold · resolves at 78% or less")).toBeInTheDocument();
-    const chart = screen.getByRole("figure", { name: "Around the incident" });
+    const chart = screen.getByRole("figure", { name: "History" });
     expect(chart).toHaveTextContent("Warning 80%Critical 90%Resolves at 78% or less");
     expect(within(chart).getByText("Thresholds changed since it opened (85% and 95% then)")).toBeInTheDocument();
   });
 
   it("names only the levels it opened with", async () => {
     stub(opened({ threshold: { ...incident().threshold, critical: null }, threshold_now: lowered }), back);
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     expect(await screen.findByText("Thresholds changed since it opened (85% then)")).toBeInTheDocument();
   });
 
@@ -594,7 +638,7 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
     const done = { ...opened({ last_value: 0.9 }), state: "resolved" as const, resolved_at: "2026-10-19T11:59:00Z" };
     for (const detail of [opened(), forecast, done]) {
       stub(detail, back);
-      const { unmount } = render(<IncidentPage id={ID} />);
+      const { unmount } = render(<Shown />);
       await screen.findByRole("group", { name: "Summary" });
       expect(still()).toBeNull();
       expect(screen.queryByText(/^Thresholds changed/)).toBeNull();
@@ -620,7 +664,7 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
       ],
       [RESOLVE]: { status: 200, body: done },
     });
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     const box = await chooseResolve();
     expect(box).toHaveTextContent("Resolve this incident? The value is still past the threshold: a new incident will open in 5 min.");
     await userEvent.click(within(box).getByRole("button", { name: "Resolve" }));
@@ -644,14 +688,14 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
     ];
     for (const [detail, words] of cases) {
       stub(detail, back);
-      const { unmount } = render(<IncidentPage id={ID} />);
+      const { unmount } = render(<Shown />);
       expect(await chooseResolve()).toHaveTextContent(words);
       unmount();
     }
     // Back under the threshold, or no rule judging it any more: only the question.
     for (const detail of [opened({ can_acknowledge: true }), opened({ can_acknowledge: true, last_value: 0.9, threshold_now: null })]) {
       stub(detail, back);
-      const { unmount } = render(<IncidentPage id={ID} />);
+      const { unmount } = render(<Shown />);
       expect(await chooseResolve()).toHaveTextContent(/^Resolve this incident\?\s*CancelResolve$/);
       unmount();
     }
@@ -661,7 +705,7 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
     const fetchMock = stub(opened({ can_acknowledge: true }), back, {
       [RESOLVE]: { status: 409, body: { error: "already_resolved", code: "already_resolved" } },
     });
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     const reads = () => fetchMock.mock.calls.filter(([url, init]) => url === `/api/incidents/${ID}` && (init?.method ?? "GET") === "GET").length;
     const before = reads();
     await userEvent.click(within(await chooseResolve()).getByRole("button", { name: "Resolve" }));
@@ -672,7 +716,7 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
 
   it("keeps the confirmation open with the server's refusal", async () => {
     stub(opened({ can_acknowledge: true }), back, { [RESOLVE]: { status: 400, body: { error: "Not allowed here." } } });
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     const box = await chooseResolve();
     await userEvent.click(within(box).getByRole("button", { name: "Resolve" }));
     expect(await within(box).findByRole("alert")).toHaveTextContent("Not allowed here.");
@@ -683,7 +727,7 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
     stub(taken, back);
     const { unmount } = render(
       <As user={me({ role: "operator", customer_id: null, site_id: SITE_ID })}>
-        <IncidentPage id={ID} />
+        <Shown />
       </As>,
     );
     await chooseResolve();
@@ -692,7 +736,7 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
     stub(taken, back);
     render(
       <As user={viewer}>
-        <IncidentPage id={ID} />
+        <Shown />
       </As>,
     );
     await screen.findByRole("group", { name: "Summary" });
@@ -703,7 +747,7 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
     setActiveLocale("fr");
     try {
       stub(opened({ can_acknowledge: true, threshold_now: lowered }), back);
-      render(<IncidentPage id={ID} />);
+      render(<Shown />);
       expect(await screen.findByText("Toujours en avertissement · 82 % · au-dessus du seuil de 80 % · se résout à 78 % ou moins")).toBeInTheDocument();
       expect(screen.getByText("Seuils modifiés depuis l’ouverture (85 % et 95 % à l’ouverture)")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Autres actions pour cet incident" }));
@@ -718,7 +762,7 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
 
   it("puts the day it opened over its time, and days over hours", async () => {
     stub(opened({ opened_at: "2026-09-04T00:08:00Z" }), back);
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     const tiles = await screen.findByRole("group", { name: "Summary" });
     const start = new Date("2026-09-04T00:08:00Z");
     expect(tiles).toHaveTextContent(`Opened${start.getDate()} Sep${clock("2026-09-04T00:08:00Z")}Duration45 d11 h`);
@@ -738,7 +782,7 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
       }),
       back,
     );
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     const line = (await screen.findByText("site paris")).parentElement!;
     expect(line).toHaveTextContent(`site paris · acknowledged by alice on 18 Oct · silenced until ${clock("2026-10-19T14:00:00Z")}`);
     const rows = within(screen.getByRole("region", { name: "Timeline" })).getAllByRole("row").slice(1);
@@ -749,7 +793,7 @@ describe("IncidentPage header, the rule in force, tiles and timeline", () => {
   it("names the incident that speaks for it under the title, and leads to it from ⋯", async () => {
     const PARENT = "2e7b9c1d-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
     stub(opened({ hidden_by: PARENT }), back);
-    render(<IncidentPage id={ID} />);
+    render(<Shown />);
     expect(await screen.findByText(/^Nobody was told of this incident/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "More actions for this incident" }));
     expect(screen.getByRole("menuitem", { name: "See the incident that speaks for it" })).toHaveAttribute(

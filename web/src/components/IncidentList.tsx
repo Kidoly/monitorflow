@@ -8,7 +8,7 @@ import { t } from "@/i18n";
 import { type EffectiveSensor, type Incident, type Server, type Site, api, describeError, isUnauthorized } from "@/lib/api";
 import { type IncidentFilters, apiQuery, filtersFromQuery, incidentTitle, isOffline } from "@/lib/incidents";
 import { administersEverything, modifiesSite, multiCustomer, multiSite, useMe } from "@/lib/me";
-import { NOTIFICATIONS_PATH, incidentHref, incidentPeerHref, incidentsHref } from "@/lib/routes";
+import { NOTIFICATIONS_PATH, incidentPageHref, incidentPeerHref, incidentsHref } from "@/lib/routes";
 import { type Scope, scopedHref, useScope } from "@/lib/scope";
 import { incidentValue } from "@/lib/rules";
 import { seriesTitle, sensorOf } from "@/lib/sensors";
@@ -543,7 +543,7 @@ function IncidentRow({
       <SelectBox label={label} keys={[i.id]} selected={selection.selected} onChange={selection.change} />
       <span className={cx(styles.dot, open ? styles[`dot-${i.severity}`] : styles.dotResolved)} role="img" aria-label={open ? severity : t("incidents.was", { severity })} />
       <span className={styles.title}>
-        <Link href={scopedHref(incidentHref(i.id), scope)} className={styles.titleLink}>
+        <Link href={scopedHref(incidentPageHref(i), scope)} className={styles.titleLink}>
           {incidentTitle(i)}
         </Link>
         {i.silenced_until ? (

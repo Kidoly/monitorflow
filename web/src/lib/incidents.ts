@@ -15,6 +15,14 @@ export function isOffline(incident: Pick<Incident, "metric">): boolean {
   return incident.metric === "offline";
 }
 
+/**
+ * Whether the incident is shown on its sensor's page (ADR-0227): a server's,
+ * other than offline. Offline incidents have a page of their own.
+ */
+export function onSensorPage(incident: Pick<Incident, "metric" | "server_id">): incident is Pick<Incident, "metric"> & { server_id: string } {
+  return !isOffline(incident) && incident.server_id !== null;
+}
+
 /** "Offline", or the series' title for a threshold incident. */
 export function incidentTitle(incident: Pick<Incident, "metric" | "instance">): string {
   return isOffline(incident) ? t("incidents.offline") : seriesTitle(undefined, incident.metric, incident.instance);
