@@ -698,6 +698,8 @@ pub async fn recording(
     .bind(session.id)
     .fetch_all(&state.pool)
     .await?;
+    // Read whole, but bounded: a terminal's recording stops at
+    // `remote::MAX_RECORDING_BYTES` (64 MiB) of output.
     let chunks = rows
         .into_iter()
         .map(|(at_ms, output)| RecordingChunk {

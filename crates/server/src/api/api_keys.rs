@@ -102,11 +102,20 @@ impl Area {
             ("servers" | "relays" | "sites", Some(sub)) => match sub {
                 "sensors" | "sensor_configs" | "thresholds" | "offline-alerts"
                 | "check-interval" | "dependencies" => Self::Alerts,
+                // Accepting adds checks and alerts (ADR-0230).
+                "recommendations" if segments.get(3) == Some(&"accept") => Self::Alerts,
                 "commands" | "packages" | "sources" | "rollback" | "update"
                 | "agent-auto-update" | "software" | "major-upgrade" => Self::Updates,
                 "ai-commands" => Self::Remediation,
                 "probes" | "networks" => Self::Servers,
                 _ if first == "sites" => Self::Administration,
+                // Also `remote-sessions`, `files` and `virtualization`: a
+                // terminal or a file on a server is in the "servers" area
+                // as the public API documents it (ADR-0190, ADR-0198), and
+                // a key still acts within its maker's roles on the site
+                // and its access, which the role of those routes
+                // (`remote_access`) checks on top. A key that must not
+                // reach a shell takes the areas it needs, not this one.
                 _ => Self::Servers,
             },
             (
@@ -133,7 +142,7 @@ impl Area {
             ) => Self::Alerts,
             (
                 "commands" | "campaigns" | "auto-update" | "agent-releases" | "server-update"
-                | "mirrors" | "major-upgrades" | "software",
+                | "mirrors" | "major-upgrades" | "software" | "repositories",
                 _,
             ) => Self::Updates,
             ("settings", _) if segments.get(1) == Some(&"auto-update") => Self::Updates,
@@ -786,6 +795,7 @@ mod tests {
     fn routes_fall_in_areas() {
         let get = Method::GET;
         let post = Method::POST;
+        let put = Method::PUT;
         let cases = [
             (&get, "/api/servers", None),
             (&get, "/api/relays", None),
@@ -805,6 +815,15 @@ mod tests {
             (&post, "/api/servers/{id}/revoke", Some(Area::Servers)),
             (&get, "/api/servers/{id}/logs", Some(Area::Servers)),
             (&get, "/api/metrics/query", Some(Area::Servers)),
+            // Documented in the "servers" area on purpose (see `Area::of`).
+            (
+                &post,
+                "/api/servers/{id}/remote-sessions",
+                Some(Area::Servers),
+            ),
+            (&get, "/api/servers/{id}/files", Some(Area::Servers)),
+            (&put, "/api/servers/{id}/files/content", Some(Area::Servers)),
+            (&get, "/api/remote-sessions/{id}", Some(Area::Servers)),
             (&get, "/api/incidents", Some(Area::Alerts)),
             (&post, "/api/incidents/acknowledge", Some(Area::Alerts)),
             (&post, "/api/silences", Some(Area::Alerts)),
@@ -825,6 +844,11 @@ mod tests {
                 &post,
                 "/api/servers/{id}/recommendations/dismiss",
                 Some(Area::Servers),
+            ),
+            (
+                &post,
+                "/api/servers/{id}/recommendations/accept",
+                Some(Area::Alerts),
             ),
             (&post, "/api/relays/{id}/update", Some(Area::Updates)),
             (&post, "/api/servers/{id}/commands", Some(Area::Updates)),
@@ -865,6 +889,7 @@ mod tests {
             (&get, "/api/settings/server", Some(Area::Administration)),
             (&get, "/api/users", Some(Area::Administration)),
             (&get, "/api/backups", Some(Area::Administration)),
+            (&get, "/api/audit-log/chain", Some(Area::Administration)),
         ];
         for (method, path, area) in cases {
             assert_eq!(Area::of(method, path), area, "{method} {path}");

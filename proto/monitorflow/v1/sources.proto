@@ -18,8 +18,10 @@ message ConfigureSources {
   }
   enum Mode {
     MODE_UNSPECIFIED = 0;
-    // The MonitorFlow sources become the only ones: the others are set
-    // aside (apt) or disabled (dnf).
+    // The MonitorFlow sources stand in for the host's entries at the
+    // addresses of `replaces`, which are switched off; the others stay
+    // (ADR-0228). Without `replaces`, every other source is set aside
+    // (apt) or disabled (dnf), as before.
     MODE_REPLACE = 1;
     // The MonitorFlow sources are added next to the existing ones.
     MODE_ADD = 2;
@@ -66,6 +68,15 @@ message ConfigureSources {
   // Keys repositories are signed with: all of them are trusted for every
   // repository of this message.
   repeated SigningKey keys = 6;
+  // In replace mode, the addresses of the distribution the mirrors stand
+  // in for, as URL prefixes like `https://deb.debian.org/debian`: only the
+  // host's entries at one of them are switched off, so third-party
+  // repositories stay (ADR-0228). apt compares an entry's URI, dnf a
+  // section's `baseurl`, `mirrorlist` and `metalink`. `http` and `https`
+  // are one; a host written `*.debian.org` also matches the names under
+  // it; the path matches whole segments; a bare scheme like `cdrom:`
+  // matches every URI of that scheme. Ignored in add mode.
+  repeated string replaces = 7;
 }
 
 // Restores the files `ConfigureSources` changed and removes MonitorFlow's

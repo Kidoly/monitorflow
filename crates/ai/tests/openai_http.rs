@@ -11,7 +11,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::Router;
 use monitorflow_ai::openai::{Flavor, OpenAiOptions, OpenAiProvider};
-use monitorflow_ai::{AiError, AiProvider, Connection, DataBlock, Step, StepRequest};
+use monitorflow_ai::{
+    AiError, AiProvider, Connection, DataBlock, Step, StepRequest, SuggestRequest,
+};
 use monitorflow_common::config::AiProviderKind;
 use monitorflow_common::redact::Secret;
 use serde_json::{json, Value};
@@ -352,4 +354,46 @@ async fn an_endless_answer_is_not_read_whole() {
         }) => assert_eq!(message.len(), 512),
         other => panic!("{other:?}"),
     }
+}
+
+fn suggest_request() -> SuggestRequest {
+    SuggestRequest {
+        system_prompt: "Suggest checks.".into(),
+        context: vec![DataBlock {
+            title: "Discovery".into(),
+            content: "redis-server.service is running".into(),
+        }],
+    }
+}
+
+const REDIS: &str = r#"{"suggestions": [{"kind": "redis", "params": [], "interval_seconds": 60, "metric": "up", "comparison": "<", "warning": null, "critical": 1, "duration_minutes": 2, "justification": "Redis runs and nothing checks it."}]}"#;
+
+#[tokio::test]
+async fn suggestions_come_from_a_call_or_the_json_in_the_text() {
+    let call = ok(json!({"role": "assistant", "content": "", "tool_calls": [
+        {"id": "call_1", "type": "function", "function": {"name": "suggest_checks", "arguments": REDIS}},
+    ]}));
+    let refused = error(400, "this model does not support tools");
+    let (fake, url) = serve(vec![
+        call,
+        text("I would add a Redis check."),
+        refused,
+        text(REDIS),
+    ])
+    .await;
+    let provider = provider(&url, None);
+    let got = provider.suggest_checks(&suggest_request()).await.unwrap();
+    assert_eq!(got.checks[0].kind, "redis");
+    // Prose is asked again once; a server without tools then gets JSON
+    // requests.
+    let got = provider.suggest_checks(&suggest_request()).await.unwrap();
+    assert_eq!(got.checks[0].kind, "redis");
+    let seen = fake.seen();
+    assert_eq!(seen.len(), 4);
+    assert_eq!(seen[0].1["tools"][0]["function"]["name"], "suggest_checks");
+    assert!(user_text(&seen[2].1).contains("could not be used"));
+    assert!(seen[3].1.get("tools").is_none());
+    let system = seen[3].1["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains(r#"{"suggestions": ["#), "{system}");
+    assert!(user_text(&seen[3].1).contains("redis-server.service"));
 }

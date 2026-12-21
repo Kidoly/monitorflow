@@ -622,4 +622,54 @@ db_tests! {
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(vm.seen().len(), 3);
     }
+
+    #[sqlx::test]
+    async fn an_application_check_has_a_series_per_container(pool: PgPool) {
+        let vm = FakeVm::start().await;
+        let [(paris, paris_server), _] = fleet(&pool).await;
+        let viewer = session(&pool, &vm, "paris-viewer", Some(paris)).await;
+        sqlx::query(
+            "INSERT INTO sensor_configs (server_id, kind, name, interval_ms, params)
+             VALUES ($1, 'docker', 'docker', 60000, '{}')",
+        )
+        .bind(paris_server)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let now = Timestamp::now().as_second();
+        let running = "monitorflow_docker_container_running";
+        let series = |instance: &str, key: &str, value: Value| {
+            json!({ "metric": { "__name__": running, "instance": instance, "peer": "agent-paris", "site": "paris" }, key: value })
+        };
+        vm.success(json!({ "resultType": "matrix", "result": [
+            series("api", "values", json!([[now - 120, "1"]])),
+            series("worker", "values", json!([[now - 120, "0"]])),
+        ]}));
+        vm.success(json!({ "resultType": "vector", "result": [
+            series("api", "value", json!([now, "1"])),
+            series("worker", "value", json!([now, "0"])),
+        ]}));
+        vm.success(json!({ "resultType": "vector", "result": [
+            series("api", "value", json!([now, (now - 10).to_string()])),
+            series("worker", "value", json!([now, (now - 10).to_string()])),
+        ]}));
+
+        let (status, body) = get(&pool, &vm, &viewer, &format!("/api/servers/{paris_server}/sensor-values")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let docker = body["sensors"].as_array().unwrap().iter().find(|s| s["name"] == "docker").unwrap().clone();
+        assert_eq!(docker["metric"], running);
+        let instances: Vec<_> = docker["series"].as_array().unwrap().iter().map(|s| (s["instance"].clone(), s["last_value"].clone())).collect();
+        assert_eq!(instances, [(json!("api"), json!(1.0)), (json!("worker"), json!(0.0))]);
+        // Every container, the worst of each step being a stopped one.
+        let range = vm.seen()[0].param("query")[0].to_owned();
+        assert!(range.contains(r#"min_over_time({__name__=~"monitorflow_docker_container_running|monitorflow_memory_available_ratio",peer="agent-paris",site="paris"}[120s])"#), "{range}");
+
+        // The sensor list says what stands for the check, and what each instance is.
+        let (status, body) = get(&pool, &vm, &viewer, &format!("/api/servers/{paris_server}/sensors")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let sensors = body["sensors"].as_array().unwrap();
+        let docker = sensors.iter().find(|s| s["kind"] == "docker").unwrap();
+        assert_eq!(docker["primary"], json!({"suffix": "container_running", "per": "container"}));
+        assert!(sensors.iter().find(|s| s["kind"] == "cpu").unwrap().get("primary").is_none());
+    }
 }

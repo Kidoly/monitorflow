@@ -1,9 +1,9 @@
 //! Ready-made application checks (ADR-0183): PostgreSQL, MySQL and
 //! MariaDB, SQL Server, Redis, Java virtual machines through Jolokia,
-//! Docker and Kubernetes, as kinds of check with their metrics and default
-//! alerts ([`templates`]) instead of scripts.
+//! Docker, Kubernetes and Proxmox VE (ADR-0233), as kinds of check with
+//! their metrics and default alerts ([`templates`]) instead of scripts.
 //!
-//! `postgresql`, `mysql`, `mssql`, `redis` and `jmx` connect over the network, so the
+//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` connect over the network, so the
 //! server's agent runs them against `127.0.0.1` (within its
 //! `sensors.port_targets`, ADR-0111) and a probe, the central server or a
 //! relay (ADR-0148), against the server's or device's address. `docker`
@@ -14,11 +14,13 @@
 //! Every kind reports `up`: 1 when the application answered and the login
 //! worked, 0 with labels `reason` (`connect`, `timeout`, `tls`, `login`,
 //! `permission`, `protocol`) and `error`, so a stopped database alerts
-//! like a failed check. The password ([`SECRET_PARAM`]), or a cluster's
-//! token and CA ([`secret_params`]), is kept sealed by the server and
+//! like a failed check. The password ([`SECRET_PARAM`]), a Kubernetes
+//! cluster's token and CA, or a Proxmox token's secret
+//! ([`secret_params`]), is kept sealed by the server and
 //! given only to whoever runs the check; it is never in a sample, a label
 //! or a log line.
 
+mod central;
 pub mod docker;
 pub mod jmx;
 pub mod kubernetes;
@@ -26,6 +28,7 @@ pub mod mssql;
 pub mod mysql;
 mod params;
 pub mod postgresql;
+pub mod proxmox;
 mod rates;
 pub mod redis;
 mod resp;
@@ -36,7 +39,7 @@ pub mod templates;
 mod unix_http;
 
 use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -59,13 +62,17 @@ pub const JMX: &str = "jmx";
 pub const DOCKER: &str = "docker";
 /// A Kubernetes cluster, through its API.
 pub const KUBERNETES: &str = "kubernetes";
+/// A Proxmox VE node or cluster, through its API (ADR-0233).
+pub const PROXMOX: &str = "proxmox";
 /// Every kind of this crate.
-pub const KINDS: [&str; 7] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES];
+pub const KINDS: [&str; 8] = [
+    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES, PROXMOX,
+];
 /// The kinds a probe runs as well as an agent: those over the network.
-pub const NETWORK_KINDS: [&str; 5] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX];
+pub const NETWORK_KINDS: [&str; 6] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, PROXMOX];
 /// The kinds a probe runs: those over the network, and Kubernetes, which
 /// only a probe runs.
-pub const PROBE_KINDS: [&str; 6] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, KUBERNETES];
+pub const PROBE_KINDS: [&str; 7] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, KUBERNETES, PROXMOX];
 /// The parameter holding the password: sealed by the server, never stored
 /// with the check's other parameters nor returned.
 pub const SECRET_PARAM: &str = "password";
@@ -87,6 +94,7 @@ pub fn is_kind(kind: &str) -> bool {
 pub fn secret_params(kind: &str) -> &'static [&'static str] {
     match kind {
         KUBERNETES => &[kubernetes::TOKEN_PARAM, kubernetes::CA_PARAM],
+        PROXMOX => &[proxmox::TOKEN_PARAM],
         k if NETWORK_KINDS.contains(&k) => &[SECRET_PARAM],
         _ => &[],
     }
@@ -98,8 +106,8 @@ pub fn takes_secret(kind: &str) -> bool {
 }
 
 /// The one text the server seals from the secret parameters `given` of
-/// `kind`: the password itself, or a cluster's token and CA as a JSON
-/// object.
+/// `kind`: the password or a Proxmox token's secret itself, or a
+/// Kubernetes cluster's token and CA as a JSON object.
 pub fn seal_form(kind: &str, given: &BTreeMap<String, String>) -> String {
     if kind == KUBERNETES {
         let field = |name: &str| given.get(name).cloned().unwrap_or_default();
@@ -109,13 +117,18 @@ pub fn seal_form(kind: &str, given: &BTreeMap<String, String>) -> String {
         })
         .to_string();
     }
-    given.get(SECRET_PARAM).cloned().unwrap_or_default()
+    given.get(main_secret(kind)).cloned().unwrap_or_default()
+}
+
+/// The one secret parameter of a kind other than Kubernetes.
+fn main_secret(kind: &str) -> &'static str {
+    secret_params(kind).first().copied().unwrap_or(SECRET_PARAM)
 }
 
 /// Puts what [`seal_form`] made back as the parameters the check reads.
 pub fn open_into(kind: &str, sealed: &str, params: &mut BTreeMap<String, String>) {
     if kind != KUBERNETES {
-        params.insert(SECRET_PARAM.into(), sealed.to_owned());
+        params.insert(main_secret(kind).into(), sealed.to_owned());
         return;
     }
     let value: serde_json::Value = serde_json::from_str(sealed).unwrap_or_default();
@@ -157,6 +170,7 @@ pub fn build(
         REDIS => Arc::new(redis::Redis::from_params(&mut p, place)?),
         JMX => Arc::new(jmx::Jmx::from_params(&mut p, place)?),
         KUBERNETES => Arc::new(kubernetes::Kubernetes::from_params(&mut p, place)?),
+        PROXMOX => Arc::new(proxmox::Proxmox::from_params(&mut p, place)?),
         _ => Arc::new(docker::Docker::from_params(&mut p, place)?),
     };
     p.finish()?;
@@ -204,6 +218,9 @@ pub struct Target {
     pub user: Option<String>,
     pub password: Option<String>,
     pub tls: Tls,
+    /// Built for the central server: a name is resolved at every
+    /// connection and may not lead to a link-local address.
+    central: bool,
 }
 
 impl std::fmt::Debug for Target {
@@ -262,6 +279,22 @@ impl Target {
             ));
         }
         let tls = Tls::parse(p, default_tls)?;
+        // Over `prefer` the password stays protected (PostgreSQL's SCRAM,
+        // MySQL's `caching_sha2_password`, TDS never in clear: ADR-0183);
+        // without TLS, outside this machine, it would cross the network
+        // readable or barely obfuscated. Redis speaks no TLS here, so its
+        // `AUTH` is what it is, and Jolokia has its own rule.
+        if password.is_some()
+            && tls == Tls::Off
+            && !matches!(p.kind(), REDIS | JMX)
+            && !matches!(&host, Host::Name(name) if loopback(name))
+            && !matches!(&host, Host::Ip(ip) if ip.is_loopback())
+        {
+            return Err(p.bad(
+                SECRET_PARAM,
+                "is sent encrypted only (`tls` `prefer` or `verify`), or to this machine's loopback",
+            ));
+        }
         check_place(p, place, &host, port)?;
         let host = match host {
             Host::Ip(ip) => ip.to_string(),
@@ -273,7 +306,32 @@ impl Target {
             user,
             password: password.map(str::to_owned),
             tls,
+            central: matches!(place, Place::Central),
         })
+    }
+
+    /// For the central server, a name must not resolve to a link-local
+    /// address. Called before a client that resolves the name itself
+    /// connects: the client's own lookup is a second one, which a hostile
+    /// DNS could answer differently; [`Self::connect_tcp`] and the HTTP
+    /// clients connect to the checked addresses instead.
+    async fn guard(&self) -> Result<(), Failure> {
+        if self.central && self.host.parse::<IpAddr>().is_err() {
+            central::lookup(&self.host, self.port).await?;
+        }
+        Ok(())
+    }
+
+    /// A TCP connection to the target; from the central server, to the
+    /// addresses checked as not link-local.
+    async fn connect_tcp(&self) -> Result<tokio::net::TcpStream, Failure> {
+        let connected = if self.central && self.host.parse::<IpAddr>().is_err() {
+            let found = central::lookup(&self.host, self.port).await?;
+            tokio::net::TcpStream::connect(found.as_slice()).await
+        } else {
+            tokio::net::TcpStream::connect((self.host.as_str(), self.port)).await
+        };
+        connected.map_err(|e| Failure::new(Reason::Connect, e.to_string()))
     }
 
     /// `text` without the password, should an error ever quote it.
@@ -317,14 +375,23 @@ fn check_place(p: &Params<'_>, place: Place<'_>, host: &Host, port: u16) -> Resu
     }
 }
 
+/// Link-local addresses (169.254.0.0/16, fe80::/10, also inside IPv6) and
+/// the IPv6 instance metadata address of AWS, `fd00:ec2::254`: what
+/// website checks refuse as well (`monitorflow-webcheck`'s `is_link_local`).
 fn link_local(ip: IpAddr) -> bool {
-    match ip {
+    match ip.to_canonical() {
         IpAddr::V4(ip) => ip.is_link_local(),
         IpAddr::V6(ip) => {
-            ip.to_ipv4_mapped().is_some_and(|v4| v4.is_link_local())
-                || (ip.segments()[0] & 0xffc0) == 0xfe80
+            (ip.segments()[0] & 0xffc0) == 0xfe80
+                || ip == Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254)
         }
     }
+}
+
+/// Whether `host` is this machine's loopback.
+fn loopback(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Why a collection did not reach the application, as `up`'s `reason`.

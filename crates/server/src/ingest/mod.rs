@@ -11,7 +11,7 @@ pub mod writer;
 
 pub use logs::{JsonLines, LogRecord};
 pub use metrics::RemoteWrite;
-pub use validate::{check_batch, Checked, Identity, Invalid, Series};
+pub use validate::{check_batch, Checked, Identity, Invalid, SampleLimit, Series};
 pub use writer::{Queue, RetrySettings, Sink, Stats, WriteError, Writer, WriterSettings};
 
 /// Where agent streams send series and events. A missing queue discards

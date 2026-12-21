@@ -246,7 +246,7 @@ const ROUTES: [RegExp, Handler][] = [
       instance: i.instance || null,
       enabled: true,
     }));
-    return { server_id: s.id, site_id: s.site_id, revision: 4, thresholds: [...own, ...THRESHOLDS] };
+    return { server_id: s.id, site_id: s.site_id, revision: 4, thresholds: [...own, ...THRESHOLDS, ...(s.containers.length ? [DOCKER_RUNNING] : [])] };
   }],
   [/^\/api\/sites\/([^/]+)\/thresholds\/effective$/, ([id]) => ({ site_id: site(id!).id, thresholds: THRESHOLDS })],
   [/^\/api\/sites\/([^/]+)\/sensors$/, ([id]) => ({
@@ -259,7 +259,11 @@ const ROUTES: [RegExp, Handler][] = [
     recommendations: server(id!).role === "db" && !isWindows(server(id!))
       ? [{
           key: "port:5432", title: "PostgreSQL listens on port 5432", evidence: ["postgres listens on 0.0.0.0:5432"],
-          checks: [{ kind: "port", params: { port: "5432" } }], dismissed_by: null, dismissed_at: null,
+          checks: [{
+            kind: "port", params: { port: "5432" }, interval_ms: null,
+            alerts: [{ metric: "up", comparison: "<", warning: null, critical: 1, duration_s: 60 }],
+          }],
+          note: null, dismissed_by: null, dismissed_at: null,
         }]
       : [],
   })],
@@ -418,6 +422,11 @@ const ROUTES: [RegExp, Handler][] = [
     );
     return { events, next_cursor: null };
   }],
+  // The whole audit log's hash chain (ADR-0236), intact.
+  [/^\/api\/audit-log\/chain$/, () => ({
+    valid: true, entries: 1840, anchored: 0, anchored_at: ago(90 * DAY), reason: null, broken_at: null,
+    head_hash: "5f1d0c3a9e2b47d86c1f0a3e5b7d9c2e4f6a8b0c1d3e5f7a9b2c4d6e8f0a1b3c", checked_at: ago(0),
+  })],
   [/^\/api\/commands\/([^/]+)$/, ([id]) => {
     const command = SERVERS.flatMap(commandsOf).find((c) => c.id === id);
     return { ...found(command), stdout: command?.state === "succeeded" ? "Done.\n" : null, stderr: null };
@@ -614,6 +623,12 @@ const THRESHOLDS: EffectiveThreshold[] = [
   { origin: "default", threshold_id: null, metric: "monitorflow_disk_used_ratio", instance: null, enabled: true, comparison: ">", warning: 0.85, critical: 0.95, duration_s: 300, hysteresis: 0.02 },
   { origin: "site", threshold_id: "00000000-0000-4000-8019-000000000001", metric: "monitorflow_services_active", instance: null, enabled: true, comparison: "<", warning: null, critical: 1, duration_s: 120, hysteresis: 0 },
 ];
+
+/** The alert added with a server's Docker check (ADR-0183). */
+const DOCKER_RUNNING: EffectiveThreshold = {
+  origin: "server", threshold_id: "00000000-0000-4000-8030-000000000002", metric: "monitorflow_docker_container_running", instance: null,
+  enabled: true, comparison: "<", warning: null, critical: 1, duration_s: 120, hysteresis: 0,
+};
 
 /** The servers a panel covers. */
 function panelServers(panel: Panel): DemoServer[] {

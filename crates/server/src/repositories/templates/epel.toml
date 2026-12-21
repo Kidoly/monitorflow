@@ -1,0 +1,31 @@
+# Extra Packages for Enterprise Linux (EPEL), from Fedora.
+#
+# The epel-release packages point at a metalink, a URL with a query, which a
+# repository here cannot hold; the templates use the base URL those files
+# give instead, on Fedora's own download server. Keys and fingerprints:
+# https://fedoraproject.org/security/ ("FF8A D134 4597 106E CE81 3B91 8A38
+# 72BF 3228 467C" for EPEL 9, "7D8D 15CB FC4E 6268 8591 FB26 33D9 8517 E37E
+# D158" for EPEL 10). EPEL needs the CodeReady Builder repository (CRB) of
+# the distribution, which it does not install.
+vendor = "Fedora"
+docs = "https://docs.fedoraproject.org/en-US/epel/getting-started/"
+
+[[template]]
+key = "epel-9"
+name = { en = "EPEL 9", fr = "EPEL 9" }
+family = "dnf"
+url = "https://dl.fedoraproject.org/pub/epel/9/Everything/$basearch/"
+key_url = "https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-9"
+fingerprint = "FF8AD1344597106ECE813B918A3872BF3228467C"
+note.en = "Turn on the distribution's CodeReady Builder repository (CRB) too: EPEL packages need it."
+note.fr = "Activez aussi le dépôt CodeReady Builder (CRB) de la distribution : les paquets d’EPEL en ont besoin."
+
+[[template]]
+key = "epel-10"
+name = { en = "EPEL 10", fr = "EPEL 10" }
+family = "dnf"
+url = "https://dl.fedoraproject.org/pub/epel/$releasever/Everything/$basearch/"
+key_url = "https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-10"
+fingerprint = "7D8D15CBFC4E62688591FB2633D98517E37ED158"
+note.en = "EPEL 10 follows each minor release, such as 10.3. Not for CentOS Stream 10, whose EPEL is 10s. Turn on the distribution's CodeReady Builder repository (CRB) too."
+note.fr = "EPEL 10 suit chaque version mineure, comme 10.3. Pas pour CentOS Stream 10, dont l’EPEL est 10s. Activez aussi le dépôt CodeReady Builder (CRB) de la distribution."

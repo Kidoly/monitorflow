@@ -119,7 +119,7 @@ impl SelfUpdateHandler {
         if response.content_length().is_some_and(|n| n > limit as u64) {
             return Err(format!("{url}: larger than {limit} bytes"));
         }
-        let mut body = Vec::new();
+        let mut body = Vec::with_capacity(preallocation(response.content_length(), limit));
         while let Some(chunk) = response
             .chunk()
             .await
@@ -173,6 +173,12 @@ impl SelfUpdateHandler {
 
 /// `error` and its causes, so a TLS or DNS failure says which: reqwest's
 /// own text is only "error sending request".
+/// Bytes to reserve for a body of the announced `Content-Length`, which a
+/// server can set to anything: never more than `limit`.
+fn preallocation(content_length: Option<u64>, limit: usize) -> usize {
+    content_length.map_or(0, |n| usize::try_from(n).unwrap_or(usize::MAX).min(limit))
+}
+
 fn chain(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut source = error.source();
@@ -425,13 +431,14 @@ impl Installer for SudoHelper {
         header: &Header,
         binary: &[u8],
     ) -> Result<Installed, Output> {
-        let mut input = crate::helper_trust::HelperRequest::of(command).framed();
-        input.extend(serde_json::to_vec(header).expect("a header serializes"));
-        input.push(b'\n');
-        input.extend_from_slice(binary);
+        // The binary goes to the helper as it is, not copied after the
+        // header into one more buffer of its size.
+        let mut head = crate::helper_trust::HelperRequest::of(command).framed();
+        head.extend(serde_json::to_vec(header).expect("a header serializes"));
+        head.push(b'\n');
         let tools = &self.tools;
         let run = tools
-            .privileged_with_input(&[], &tools.agent, &["self-update"], Some(&input))
+            .privileged_with_parts(&[], &tools.agent, &["self-update"], Some(&[&head, binary]))
             .await
             .map_err(|error| failed(error.to_string()))?;
         let stdout = String::from_utf8_lossy(&run.stdout).into_owned();

@@ -1,22 +1,26 @@
 //! On-demand syncs and snapshots (ADR-0142) against a fake upstream over
 //! HTTP and a fake `gpg`: indexes only, checked and stored once, our own
-//! signed `Release`, the package list, and retention without aptly.
+//! signed `Release`, the package list, retention without aptly, and the
+//! login of a mirrored repository sent with every download (ADR-0238).
 //! Ignored without `DATABASE_URL`.
 
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use jiff::SignedDuration;
 use monitorflow_common::config::MirrorConfig;
 use monitorflow_common::mirror::origin::{Origin, ORIGIN};
 use monitorflow_common::mirror::packages::{PackageList, PACKAGES};
+use monitorflow_common::openpgp::{self, testing};
 use monitorflow_common::time::Timestamp;
 use monitorflow_sensors::testing::write_executable;
 use monitorflow_server::mirror::{
     retention, store, CommandRunner, Family, JobKind, Layout, Mirror, MirrorSpec, Mirrors, Mode,
     RunState, SnapshotState, Trigger,
 };
+use monitorflow_server::repositories::store::{self as repositories, New};
+use monitorflow_server::repositories::{Credentials, Delivery, Source};
 use sqlx::PgPool;
 
 #[macro_use]
@@ -116,6 +120,8 @@ struct Fixture {
     upstream: PathBuf,
     base: String,
     mirrors: Mirrors,
+    /// The `Authorization` header of each request the upstream got.
+    logins: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 impl Fixture {
@@ -151,9 +157,19 @@ impl Fixture {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let served = upstream.clone();
+        let logins = Arc::new(Mutex::new(Vec::new()));
+        let seen = logins.clone();
         tokio::spawn(async move {
-            let app =
-                axum::Router::new().fallback_service(tower_http::services::ServeDir::new(served));
+            let app = axum::Router::new()
+                .fallback_service(tower_http::services::ServeDir::new(served))
+                .layer(axum::middleware::from_fn(
+                    move |request: axum::extract::Request, next: axum::middleware::Next| {
+                        let header = request.headers().get("authorization");
+                        let header = header.map(|v| v.to_str().unwrap().to_owned());
+                        seen.lock().unwrap().push(header);
+                        next.run(request)
+                    },
+                ));
             axum::serve(listener, app).await.unwrap();
         });
         let layout = Layout::new(&root);
@@ -166,6 +182,7 @@ impl Fixture {
             upstream,
             base,
             mirrors,
+            logins,
         }
     }
 
@@ -267,6 +284,49 @@ db_tests! {
         let ino = |p: &Path| std::fs::metadata(p).unwrap().ino();
         let packages = "dists/bookworm/main/binary-amd64/Packages";
         assert_eq!(ino(&snapshot.join(packages)), ino(&second.join(packages)));
+    }
+
+    #[sqlx::test]
+    async fn a_mirrored_repository_sends_its_login_and_stays_out_of_full_mode(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let fx = Fixture::new(&pool).await;
+        let mirror = fx.create(&pool, Family::Apt).await;
+        let new = New {
+            customer_id: None,
+            name: "Proxmox VE Enterprise".into(),
+            slug: "pve-enterprise".into(),
+            source: Source {
+                family: Family::Apt,
+                url: "https://enterprise.proxmox.com/debian/pve".into(),
+                suite: "trixie".into(),
+                components: vec!["pve-enterprise".into()],
+                architectures: vec![],
+            },
+            delivery: Delivery::Mirror,
+            key: openpgp::parse(testing::key(1).0.as_bytes()).unwrap(),
+            credentials: Some(Credentials { username: "pve1c-0123".into(), password: "s3cr3t".into() }),
+            template: None,
+            mirror_id: Some(mirror.id),
+        };
+        let mut tx = pool.begin().await.unwrap();
+        repositories::create(&mut tx, &new, uuid::Uuid::nil()).await.unwrap();
+        tx.commit().await.unwrap();
+
+        let run = fx.run(&mirror, JobKind::Sync).await;
+        assert_eq!(run.state, RunState::Succeeded, "{:?}", run.error);
+        let seen = fx.logins.lock().unwrap().clone();
+        // base64("pve1c-0123:s3cr3t")
+        let basic = Some("Basic cHZlMWMtMDEyMzpzM2NyM3Q=".to_owned());
+        assert!(!seen.is_empty() && seen.iter().all(|h| *h == basic), "{seen:?}");
+        let origin = std::fs::read_to_string(fx.root.join("ondemand-work/debian").join(ORIGIN)).unwrap();
+        assert!(!origin.contains("s3cr3t") && !origin.contains("pve1c"), "{origin}");
+        assert!(!run.output.contains("s3cr3t"));
+
+        // aptly and reposync would keep the login in their own files.
+        let full = store::set_mode(&pool, &mirror, Mode::Full, ("user", "u1")).await.unwrap();
+        let run = fx.run(&full, JobKind::Sync).await;
+        assert_eq!(run.state, RunState::Failed);
+        assert!(run.error.unwrap().contains("full mode cannot use a login"));
     }
 
     #[sqlx::test]

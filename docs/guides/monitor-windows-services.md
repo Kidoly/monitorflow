@@ -36,7 +36,7 @@ The check is named after the service: for `Spooler`, it is `service_spooler`, an
 
 ## Set it up
 
-From a server with the agent installed:
+The agent looks every 5 minutes at the services running on its server. For IIS, SQL Server, Hyper-V, Active Directory and the DNS Server, **"Recommended checks"**, at the top of the server's **Sensors** tab, proposes the check of their service, with the other checks each one needs, in one click; the guide of each says which. Other services are not recommended. From a server with the agent installed:
 
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
 2. Click **"Add a check"**.
