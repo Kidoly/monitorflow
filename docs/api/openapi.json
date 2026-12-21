@@ -47652,6 +47652,185 @@
         }
       }
     },
+    "/api/v1/servers/{id}/registry": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Read a registry key of a Windows server",
+        "description": "The subkeys and values of `key`, read as the agent's account in the 64-bit view of the registry; without `key`, the two roots the tab shows, `HKLM` and `HKU` (the others are views of these). `key` takes `HKLM\\SOFTWARE\\Example`, `HKEY_LOCAL_MACHINE\\SOFTWARE\\Example` or what the Registry Editor's address bar copies. At most 10,000 subkeys and values together and 6 MiB of names and data (`truncated` beyond); each value's data shows from at most 64 KiB (`cut` beyond). `HKLM\\SAM` and `HKLM\\SECURITY` are refused with `protected`; a key the agent's account may not read is `permission_denied`. `protected` on the key, and on each subkey, says what the tab never changes: Defender's, the firewall's and the protected services' keys, a key that holds one of them, and first-level keys.\n\nWindows servers only. The server must allow the tab itself: `command_kinds.remote_registry` is `accepted` where its administrator installed with `REMOTE_REGISTRY=read` or `change`, or ran `monitorflow-agent remote-access registry read`; `registry_off` otherwise, and on Linux servers, which have no registry. Changing the registry also needs `command_kinds.registry_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's registry session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Not audited: the session's `remote_session.start` is.",
+        "operationId": "read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "`HKLM\\SOFTWARE\\Example` or `HKEY_USERS\\S-1-5-18`; empty or left\nout for the roots.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Key"
+                },
+                "example": {
+                  "account": "NT SERVICE\\MonitorFlowAgent",
+                  "can_change": true,
+                  "parent": "HKLM\\SOFTWARE",
+                  "path": "HKLM\\SOFTWARE\\Example",
+                  "protected": false,
+                  "subkeys": [
+                    {
+                      "name": "Settings",
+                      "path": "HKLM\\SOFTWARE\\Example\\Settings",
+                      "protected": false
+                    }
+                  ],
+                  "truncated": false,
+                  "values": [
+                    {
+                      "cut": false,
+                      "data": "Example",
+                      "name": "",
+                      "size": 16,
+                      "type": "REG_SZ"
+                    },
+                    {
+                      "cut": false,
+                      "data": "%ProgramFiles%\\Example",
+                      "name": "InstallDir",
+                      "size": 46,
+                      "type": "REG_EXPAND_SZ"
+                    },
+                    {
+                      "cut": false,
+                      "data": "3",
+                      "name": "Level",
+                      "size": 4,
+                      "type": "REG_DWORD"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`key` is not a key of `HKLM` or `HKU`: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not (`forbidden`), or the agent's account may not read the key (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, outside the key's reach, or no such registry key: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server does not allow the tab or is not a Windows server (`registry_off`), its agent is older than the tab (`unsupported`) or not connected (`agent_offline`), or the key is `HKLM\\SAM` or `HKLM\\SECURITY` (`protected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session ended, or the agent could not read: `tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/servers/{id}/remote-sessions": {
       "get": {
         "tags": [
@@ -71057,6 +71236,60 @@
           }
         }
       },
+      "Key": {
+        "type": "object",
+        "description": "A key's subkeys and values.",
+        "required": [
+          "path",
+          "subkeys",
+          "values",
+          "truncated",
+          "account",
+          "can_change",
+          "protected"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account the key is read as, `NT SERVICE\\MonitorFlowAgent`."
+          },
+          "can_change": {
+            "type": "boolean",
+            "description": "Whether the registry can be changed there: the server allows the\ntab to change, and its agent and update service can."
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key above, `null` at the roots: what \"up\" opens."
+          },
+          "path": {
+            "type": "string",
+            "description": "The key as the server writes it, `HKLM\\SOFTWARE\\Example`; empty for\nthe roots, which are then its subkeys."
+          },
+          "protected": {
+            "type": "boolean",
+            "description": "This key is Defender's, the firewall's, a protected service's, or\nunder one: its values and subkeys are never changed."
+          },
+          "subkeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Subkey"
+            },
+            "description": "By name, without case."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than 10,000 subkeys and values, or more than 6 MiB of names\nand data: the last values, then the last subkeys, are left out."
+          },
+          "values": {
+            "type": "array",
+            "items": {},
+            "description": "By name, without case; the default value, named `\"\"`, first."
+          }
+        }
+      },
       "KeyView": {
         "type": "object",
         "description": "One key of a dimension over the period.",
@@ -85524,6 +85757,27 @@
           "source": {
             "type": "string",
             "description": "`vg/lv` for LVM, the dataset for ZFS, the device otherwise."
+          }
+        }
+      },
+      "Subkey": {
+        "type": "object",
+        "required": [
+          "name",
+          "path",
+          "protected"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its whole path, what opening it asks for."
+          },
+          "protected": {
+            "type": "boolean",
+            "description": "It is, or holds, a protected key, or it is a first-level key\n(`HKLM\\SOFTWARE`): it is never deleted."
           }
         }
       },

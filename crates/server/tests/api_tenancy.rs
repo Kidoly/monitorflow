@@ -1266,6 +1266,17 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     .unwrap();
             assert_eq!(started, 0);
         }
+        // Registry (ADR-0241): the same for B's server's keys.
+        ("GET", "/api/servers/{id}/registry") => {
+            let uri = format!("{}?key=HKLM", path.replace("{id}", &b.server.to_string()));
+            assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            let started: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM remote_sessions WHERE kind = 'registry'")
+                    .fetch_one(&ctx.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(started, 0);
+        }
         // Not a WebSocket request: refused before any session is touched.
         ("GET", "/api/remote-sessions/{id}/socket") => {
             let uri = path.replace("{id}", &uuid::Uuid::new_v4().to_string());

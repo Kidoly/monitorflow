@@ -601,6 +601,44 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn the_registry_follows_the_terminals_role_and_the_hosts_own_consent(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let viewer = h.login("vera", Role::Viewer, GrantScope::Site(h.site)).await;
+        let admin = h.login("alice", Role::Administrator, GrantScope::Site(h.site)).await;
+        let read = |key: &str| format!("/api/servers/{}/registry?key={}", h.server, percent_encoding::utf8_percent_encode(key, percent_encoding::NON_ALPHANUMERIC));
+        let roots = format!("/api/servers/{}/registry", h.server);
+
+        assert_eq!(h.send("GET", &roots, &viewer, None).await.0, StatusCode::FORBIDDEN);
+        // A Linux server has no registry.
+        h.report(json!({"remote_registry": "unsupported"})).await;
+        let (status, error) = h.send("GET", &roots, &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("registry_off")));
+        assert!(error.to_string().contains("Windows servers only"), "{error}");
+        sqlx::query("UPDATE servers SET os_family = 'windows' WHERE id = $1")
+            .bind(h.server)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // The services' consent is not the registry's.
+        h.report(json!({"remote_services": "accepted", "remote_registry": "off"})).await;
+        let (status, error) = h.send("GET", &roots, &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("registry_off")));
+        assert!(error.to_string().contains("remote-access registry read"), "{error}");
+        h.report(json!({"remote_registry": "accepted"})).await;
+        // A path outside the two roots is refused first; SAM never reaches the agent.
+        let (status, error) = h.send("GET", &read(r"HKCU\Software"), &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::BAD_REQUEST, &json!("invalid")));
+        let (status, error) = h.send("GET", &read(r"HKLM\SAM\Domains"), &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("protected")));
+        assert_eq!(h.send("GET", &read(r"HKLM\SOFTWARE"), &admin, None).await.1["code"], "agent_offline");
+        let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM remote_sessions")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sessions, 0);
+    }
+
+    #[sqlx::test]
     async fn files_follow_the_terminals_role_and_the_hosts_own_consent(pool: PgPool) {
         let h = Harness::new(&pool).await;
         let viewer = h.login("vera", Role::Viewer, GrantScope::Site(h.site)).await;
