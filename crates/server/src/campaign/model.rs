@@ -528,6 +528,7 @@ impl UpdateSpec {
                 .collect(),
             classifications: self.classifications.clone(),
             hold: self.hold.clone(),
+            exclude: Vec::new(),
         }
     }
 

@@ -218,6 +218,7 @@ impl Reports {
             third_party: third_party.packages,
             managers: third_party.managers,
             major_upgrade,
+            held: Vec::new(),
         }));
         true
     }

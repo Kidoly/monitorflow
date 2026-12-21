@@ -5,6 +5,7 @@ pub mod ca_bundle;
 pub mod client;
 pub mod command;
 pub mod config;
+pub mod exclusion;
 pub mod grpc_url;
 pub mod inventory;
 pub mod limit;

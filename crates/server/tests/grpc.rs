@@ -201,6 +201,7 @@ fn hello_v(agent_id: &str, version: &str) -> Envelope {
             command_kinds: Vec::new(),
             system_uuid: String::new(),
             mac_addresses: Vec::new(),
+            ..Hello::default()
         })),
     }
 }
