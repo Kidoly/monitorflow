@@ -19,6 +19,7 @@ import {
   SIGN_IN_PATH,
   SITES_PATH,
   SNMP_LIBRARY_PATH,
+  TAGS_PATH,
   TOKENS_PATH,
   USERS_PATH,
 } from "@/lib/routes";
@@ -28,6 +29,7 @@ import type { IconName } from "../shell/icons";
 export type SettingsId =
   | "preferences"
   | "sites"
+  | "tags"
   | "relays"
   | "add-servers"
   | "import"
@@ -87,6 +89,14 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         href: SITES_PATH,
         icon: "sites",
         keywords: "settings.sites.keywords",
+      },
+      {
+        id: "tags",
+        label: "settings.tags.label",
+        description: text("settings.tags.description"),
+        href: TAGS_PATH,
+        icon: "tag",
+        keywords: "settings.tags.keywords",
       },
       {
         id: "add-servers",

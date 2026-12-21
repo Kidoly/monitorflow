@@ -7,11 +7,12 @@
 //! `server_tags.by_rule`; [`run`] calls it on the leading central server
 //! for the servers that changed, and for the whole fleet every hour.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
 use monitorflow_common::time::Timestamp;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use tokio::time::{interval, MissedTickBehavior};
 use uuid::Uuid;
 
@@ -65,6 +66,46 @@ pub const RULE_MATCHES: &str = "
                     WHERE d.server_id = c.id
                       AND (w.name ILIKE tag_pattern(r.service)
                            OR w.display_name ILIKE tag_pattern(r.service))))";
+
+/// What follows the tag `id` and so keeps it (ADR-0240), by kind and
+/// name: removing the tag is refused while any does.
+pub async fn followers(db: impl PgExecutor<'_>, id: Uuid) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT 'automation rule \"' || name || '\"' FROM automation_rules WHERE tag_id = $1
+         UNION ALL
+         SELECT 'campaign \"' || name || '\"' FROM campaigns WHERE tag_id = $1
+         UNION ALL
+         SELECT 'notification channel \"' || coalesce(nullif(settings ->> 'name', ''), kind)
+                || '\"' FROM notification_channels WHERE tag_id = $1
+         UNION ALL
+         SELECT frequency || ' report schedule' FROM report_schedules WHERE tag_id = $1
+         UNION ALL
+         SELECT 'silence \"' || reason || '\"' FROM silences
+         WHERE tag_id = $1 AND ended_at IS NULL AND ends_at > now()
+         ORDER BY 1",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await
+}
+
+/// The rank of each of a server's tags, `(id, priority, name)`, for the
+/// layer of their checks and thresholds (ADR-0240): 0 for the weakest. A
+/// higher rank is applied later and wins, so of two tags that set the same
+/// value, the higher priority wins, then the first name in alphabetical
+/// order, without case.
+pub fn ranks<'a>(tags: impl IntoIterator<Item = (Uuid, i16, &'a str)>) -> HashMap<Uuid, u32> {
+    let mut tags: Vec<(Uuid, i16, String)> = tags
+        .into_iter()
+        .map(|(id, priority, name)| (id, priority, name.to_lowercase()))
+        .collect();
+    tags.sort_by(|a, b| (a.1, &b.2, b.0).cmp(&(b.1, &a.2, a.0)));
+    tags.dedup_by_key(|t| t.0);
+    tags.into_iter()
+        .zip(0..)
+        .map(|(t, rank)| (t.0, rank))
+        .collect()
+}
 
 /// What [`evaluate`] looks at.
 #[derive(Debug, Clone, Copy)]
@@ -225,5 +266,28 @@ pub async fn run(pool: PgPool, until: impl Future<Output = ()>) {
                 tracing::warn!(%error, "could not apply the rules of tags; will retry")
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_higher_priority_then_the_first_name_ranks_higher() {
+        let id = Uuid::from_u128;
+        let ranks = ranks([
+            (id(1), 50, "web"),
+            (id(2), 70, "databases"),
+            (id(3), 50, "Linux"),
+            (id(4), 0, "all"),
+            (id(1), 50, "web"),
+        ]);
+        assert_eq!(ranks.len(), 4);
+        // all (0) < web (50) < Linux (50, first by name) < databases (70).
+        assert_eq!(
+            [ranks[&id(4)], ranks[&id(1)], ranks[&id(3)], ranks[&id(2)]],
+            [0, 1, 2, 3]
+        );
     }
 }

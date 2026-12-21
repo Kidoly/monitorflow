@@ -1,15 +1,16 @@
 //! Sensor configuration pushed to agents (ADR-0016).
 //!
-//! The effective configuration of a server is three layers, keyed by
+//! The effective configuration of a server is layers, keyed by
 //! `(name, instance)`: [`builtin_defaults`] at its site's check interval
-//! (ADR-0097), then its site's rows, then its own rows. A later layer
-//! replaces a sensor of an earlier one and a disabled row removes it. It is sent after every accepted agent `Hello`
+//! (ADR-0097), then its site's rows, then the rows of its tags from the
+//! weakest (ADR-0240), then its own rows. A later layer replaces a sensor
+//! of an earlier one and a disabled row removes it. It is sent after every accepted agent `Hello`
 //! and again by the [`watcher`] when the server's revision changes.
 
 mod store;
 pub mod watcher;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use monitorflow_common::proto::v1 as proto;
 
@@ -95,11 +96,26 @@ pub fn site_interval(check_interval_ms: Option<i64>) -> u64 {
         .unwrap_or(DEFAULT_INTERVAL_MS)
 }
 
-/// Where a stored row comes from.
+/// Where a stored row comes from, in the order rows are applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Layer {
     Site,
+    /// A row of one of the server's tags, with the tag's rank among them:
+    /// a higher rank is applied later and wins (ADR-0240).
+    Tag(u32),
     Server,
+}
+
+impl Layer {
+    /// The layer of a stored row: the server's own, a tag's ranked with
+    /// [`crate::tags::ranks`], else the site's.
+    pub fn of(server: bool, tag: Option<uuid::Uuid>, ranks: &HashMap<uuid::Uuid, u32>) -> Self {
+        match (server, tag) {
+            (true, _) => Self::Server,
+            (false, Some(tag)) => Self::Tag(ranks.get(&tag).copied().unwrap_or(0)),
+            (false, None) => Self::Site,
+        }
+    }
 }
 
 /// A stored row of `sensor_configs`.
@@ -110,8 +126,8 @@ pub struct Row {
     pub enabled: bool,
 }
 
-/// The built-in defaults every `builtin_interval_ms` overlaid with `rows`,
-/// site rows before server rows, sorted by `(name, instance)`.
+/// The built-in defaults every `builtin_interval_ms` overlaid with `rows`
+/// in the order of their [`Layer`], sorted by `(name, instance)`.
 pub fn resolve(mut rows: Vec<Row>, builtin_interval_ms: u64) -> Vec<Spec> {
     let mut sensors: BTreeMap<(String, String), Spec> = builtin_defaults(builtin_interval_ms)
         .into_iter()
@@ -231,6 +247,37 @@ mod tests {
                 ("service", "nginx", 15_000),
             ]
         );
+    }
+
+    #[test]
+    fn tags_come_between_the_site_and_the_server_the_stronger_last() {
+        let resolved = resolve(
+            vec![
+                row(Layer::Tag(1), "cpu", "", 10_000, true),
+                row(Layer::Site, "cpu", "", 30_000, true),
+                row(Layer::Tag(0), "cpu", "", 20_000, true),
+                row(Layer::Site, "port", "22", 10_000, true),
+                row(Layer::Tag(0), "port", "22", 10_000, false),
+                row(Layer::Tag(2), "memory", "", 20_000, false),
+                row(Layer::Server, "memory", "", 5_000, true),
+            ],
+            DEFAULT_INTERVAL_MS,
+        );
+        assert_eq!(
+            keys(&resolved),
+            [
+                ("cpu", "", 10_000),
+                ("disk", "", 60_000),
+                ("diskio", "", 60_000),
+                ("memory", "", 5_000),
+                ("net", "", 60_000),
+            ]
+        );
+        let ranks = HashMap::from([(uuid::Uuid::from_u128(7), 3)]);
+        let tag = Some(uuid::Uuid::from_u128(7));
+        assert_eq!(Layer::of(false, tag, &ranks), Layer::Tag(3));
+        assert_eq!(Layer::of(true, tag, &ranks), Layer::Server);
+        assert_eq!(Layer::of(false, None, &ranks), Layer::Site);
     }
 
     #[test]

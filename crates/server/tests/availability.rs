@@ -16,6 +16,11 @@ use uuid::Uuid;
 #[macro_use]
 mod alert_common;
 
+use alert_common::{call, login};
+use axum::http::StatusCode;
+use monitorflow_server::api::users::GrantScope;
+use monitorflow_server::api::Role;
+
 /// Minute `m` of the day the tests look at.
 fn t(m: i64) -> Timestamp {
     "2026-10-01T00:00:00Z".parse::<Timestamp>().unwrap() + SignedDuration::from_mins(m)
@@ -134,10 +139,25 @@ async fn silence(pool: &PgPool, server: Uuid, created: i64, start: i64, end: i64
     .unwrap();
 }
 
+/// The machines of a report of `reach` over the day, checking it has no
+/// business service, as a report of a tag has none.
+async fn machine_names(pool: &PgPool, reach: &Reach) -> Vec<String> {
+    let mut db = pool.acquire().await.unwrap();
+    let period = (t(0), t(1440));
+    let report = build(
+        &load(&mut db, reach, period, t(5000)).await.unwrap(),
+        period,
+        t(5000),
+    );
+    assert!(report.services.is_empty(), "a tag has no business service");
+    report.machines.iter().map(|m| m.name.clone()).collect()
+}
+
 fn everything() -> Reach {
     Reach {
         sites: None,
         services_of: None,
+        tag: None,
     }
 }
 
@@ -224,6 +244,7 @@ db_tests! {
         let reach = Reach {
             sites: Some(vec![acme.site]),
             services_of: Some(vec![acme.customer]),
+            tag: None,
         };
         let mut db = pool.acquire().await.unwrap();
         let period = (t(0), t(1440));
@@ -234,6 +255,62 @@ db_tests! {
         assert_eq!(report.services[0].members.len(), 1);
         assert_eq!(report.services[0].met, Some(true));
         assert_eq!(report.summary.outages, 0);
+    }
+
+    #[sqlx::test]
+    async fn a_report_of_a_tag_reads_only_the_servers_with_it(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let acme = place(&pool, "acme").await;
+        let other = place(&pool, "other").await;
+        let tag = |customer: Option<Uuid>, name: &'static str| {
+            sqlx::query_scalar::<_, Uuid>(
+                "INSERT INTO tags (customer_id, name) VALUES ($1, $2) RETURNING id",
+            )
+            .bind(customer)
+            .bind(name)
+            .fetch_one(&pool)
+        };
+        let databases = tag(None, "databases").await.unwrap();
+        let theirs = tag(Some(other.customer), "theirs").await.unwrap();
+        sqlx::query(
+            "INSERT INTO server_tags (server_id, tag_id, by_hand)
+             VALUES ($1, $3, true), ($2, $3, true)",
+        )
+        .bind(acme.db)
+        .bind(other.db)
+        .bind(databases)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO business_services (customer_id, name) VALUES ($1, 'Email')")
+            .bind(acme.customer)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let acme_only = Reach {
+            sites: Some(vec![acme.site]),
+            services_of: Some(vec![acme.customer]),
+            tag: Some(databases),
+        };
+        assert_eq!(machine_names(&pool, &acme_only).await, ["acme-db"]);
+        let everything = Reach { tag: Some(databases), ..everything() };
+        assert_eq!(machine_names(&pool, &everything).await, ["acme-db", "other-db"]);
+
+        // Through the API: the tag is named, and another customer's is refused.
+        let root = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
+        let uri = format!(
+            "/api/availability?from=2026-10-01T00:00:00Z&to=2026-10-02T00:00:00Z\
+             &customer_id={}&tag_id={databases}",
+            acme.customer
+        );
+        let (status, body, _) = call(&pool, "GET", &uri, Some(&root), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["tag_name"], "databases");
+        assert_eq!(body["machines"].as_array().unwrap().len(), 1);
+        assert!(body["services"].as_array().unwrap().is_empty());
+        let uri = format!("/api/availability?customer_id={}&tag_id={theirs}", acme.customer);
+        let (status, _, _) = call(&pool, "GET", &uri, Some(&root), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[sqlx::test]
@@ -280,6 +357,7 @@ db_tests! {
         let reach = Reach {
             sites: Some(vec![p.site]),
             services_of: Some(vec![]),
+            tag: None,
         };
         let mut db = pool.acquire().await.unwrap();
         let period = (t(0), t(1440));
@@ -295,6 +373,7 @@ db_tests! {
         let both = Reach {
             sites: Some(vec![p.site, other]),
             services_of: Some(vec![]),
+            tag: None,
         };
         let report = build(&load(&mut db, &both, period, t(5000)).await.unwrap(), period, t(5000));
         let db_server = report.machines.iter().find(|m| m.id == p.db).unwrap();

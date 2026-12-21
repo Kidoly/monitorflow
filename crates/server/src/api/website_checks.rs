@@ -257,6 +257,8 @@ mod tests {
         EffectiveSensor {
             origin: Origin::Server,
             entry_id: None,
+            tag: None,
+            also_set_by: Vec::new(),
             kind: "http".into(),
             name: "http".into(),
             instance: "shop".into(),
