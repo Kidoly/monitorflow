@@ -236,3 +236,178 @@ fn the_last_run_and_success_are_read_in_detail() {
     );
     assert_eq!(wanted(&rows, &sessions[..3], 1).len(), 1);
 }
+
+#[test]
+fn it_runs_on_the_agent_only_and_takes_nothing() {
+    let none = BTreeMap::new();
+    for place in [Place::Relay, Place::Central] {
+        let Err(error) = crate::build(crate::VEEAM_AGENT, &none, place) else {
+            panic!("built at {place:?}");
+        };
+        let error = error.to_string();
+        assert!(error.contains("not a probe"), "{error}");
+    }
+    assert!(crate::build(crate::VEEAM_AGENT, &none, Place::Check).is_ok());
+    assert_eq!(
+        crate::build(crate::VEEAM_AGENT, &none, Place::Agent(None)).is_ok(),
+        cfg!(unix)
+    );
+    let host = [("host".to_owned(), "10.0.0.5".to_owned())].into();
+    assert!(crate::build(crate::VEEAM_AGENT, &host, Place::Check).is_err());
+}
+
+#[test]
+fn failures_say_what_to_do() {
+    let unknown = refused("job lst", Some(255), "Unknown argument: [lst].\n");
+    assert_eq!(unknown.reason, Reason::Protocol);
+    assert_eq!(
+        unknown.error,
+        "veeamconfig job lst failed (code 255): Unknown argument: [lst]."
+    );
+    let denied = refused("job list", Some(126), "veeamconfig: Permission denied\n");
+    assert_eq!(denied.reason, Reason::Permission);
+    assert!(denied.error.ends_with(DENIED), "{}", denied.error);
+    let killed = refused("session list", None, "");
+    assert_eq!(killed.error, "veeamconfig session list failed (a signal)");
+}
+
+#[cfg(unix)]
+mod running {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    use super::*;
+
+    /// A veeamconfig that answers like 6.3 with the fixtures, in UTC only,
+    /// and notes each call in `calls`.
+    fn fake(dir: &Path) -> PathBuf {
+        std::fs::write(dir.join("jobs.txt"), JOBS).unwrap();
+        std::fs::write(dir.join("sessions.txt"), SESSIONS).unwrap();
+        for text in [FIRST, FAILED, STOPPED, LAST] {
+            let id = text
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("ID: "))
+                .unwrap();
+            std::fs::write(dir.join(format!("{id}.txt")), text).unwrap();
+        }
+        let path = dir.join("veeamconfig");
+        let body = format!(
+            "#!/bin/sh\n\
+             d={}\n\
+             echo \"$*\" >> $d/calls\n\
+             [ \"$TZ\" = UTC ] || {{ echo \"TZ is $TZ\" >&2; exit 255; }}\n\
+             case \"$*\" in\n\
+             'job list') cat $d/jobs.txt ;;\n\
+             'session list') cat $d/sessions.txt ;;\n\
+             'session info --id '*) cat \"$d/$4.txt\" 2>/dev/null || {{ echo \"Failed to get job session by id #[$4].\" >&2; exit 255; }} ;;\n\
+             *) echo \"Unknown argument: [$1].\" >&2; exit 255 ;;\n\
+             esac\n",
+            dir.display()
+        );
+        monitorflow_sensors::testing::write_executable(&path, &body, 0o755);
+        path
+    }
+
+    fn folder() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        dir
+    }
+
+    async fn collect(program: PathBuf) -> Vec<Sample> {
+        let mut check = VeeamAgent::from_params(
+            &mut Params::new(crate::VEEAM_AGENT, &BTreeMap::new()),
+            Place::Agent(None),
+        )
+        .unwrap();
+        check.program = Some(program);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        Sensor::collect(&check, deadline).await.unwrap()
+    }
+
+    fn value(samples: &[Sample], name: &str) -> Option<f64> {
+        samples.iter().find(|s| s.sensor == name).map(|s| s.value)
+    }
+
+    fn calls(dir: &Path) -> Vec<String> {
+        let text = std::fs::read_to_string(dir.join("calls")).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    }
+
+    #[tokio::test]
+    async fn each_job_reads_with_its_last_run_in_detail() {
+        let dir = folder();
+        let samples = collect(fake(dir.path())).await;
+        assert_eq!(value(&samples, "up"), Some(1.0));
+        assert_eq!(value(&samples, "jobs"), Some(1.0));
+        let status = samples.iter().find(|s| s.sensor == "job_status").unwrap();
+        assert_eq!(
+            (status.instance.as_str(), status.value),
+            ("DocumentsBackup", 0.0)
+        );
+        assert_eq!(status.labels["type"], "FileLevel");
+        assert_eq!(status.labels["repository"], "Repository_1");
+        assert_eq!(value(&samples, "job_duration_seconds"), Some(15.0));
+        assert_eq!(value(&samples, "job_written_bytes"), Some(495.6 * MB));
+        assert!(value(&samples, "job_success_age_seconds").unwrap() > 0.0);
+        // The last run is the last success: one session read in detail.
+        let id = "{1fe45fc3-2b65-4d15-b5d8-c9b20987a956}";
+        assert_eq!(
+            calls(dir.path()),
+            [
+                "job list",
+                "session list",
+                &format!("session info --id {id}")
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_session_it_cannot_read_in_detail_keeps_the_list_minutes() {
+        let dir = folder();
+        let program = fake(dir.path());
+        std::fs::remove_file(
+            dir.path()
+                .join("{1fe45fc3-2b65-4d15-b5d8-c9b20987a956}.txt"),
+        )
+        .unwrap();
+        let samples = collect(program).await;
+        assert_eq!(value(&samples, "up"), Some(1.0));
+        assert_eq!(value(&samples, "job_status"), Some(0.0));
+        assert_eq!(value(&samples, "job_duration_seconds"), None);
+        assert_eq!(value(&samples, "job_written_bytes"), None);
+    }
+
+    #[tokio::test]
+    async fn no_job_is_no_job_and_no_session_read() {
+        let dir = folder();
+        let program = fake(dir.path());
+        std::fs::write(dir.path().join("jobs.txt"), "").unwrap();
+        let samples = collect(program).await;
+        assert_eq!(value(&samples, "up"), Some(1.0));
+        assert_eq!(value(&samples, "jobs"), Some(0.0));
+        assert_eq!(calls(dir.path()), ["job list"]);
+    }
+
+    #[tokio::test]
+    async fn what_it_cannot_read_is_down_with_why() {
+        let dir = folder();
+        let program = fake(dir.path());
+        std::fs::write(dir.path().join("sessions.txt"), "Job  Status\n").unwrap();
+        let samples = collect(program.clone()).await;
+        assert_eq!(samples.len(), 1);
+        assert_eq!(value(&samples, "up"), Some(0.0));
+        assert_eq!(samples[0].labels["reason"], "protocol");
+        assert!(samples[0].labels["error"].contains("does not know"));
+
+        // Not allowed to run it, as outside the `veeam` group.
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let samples = collect(program).await;
+        assert_eq!(samples[0].labels["reason"], "permission");
+        assert!(samples[0].labels["error"].contains("usermod -aG veeam"));
+
+        let samples = collect("/nonexistent/veeamconfig".into()).await;
+        assert_eq!(samples[0].labels["reason"], "not_installed");
+    }
+}

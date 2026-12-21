@@ -569,9 +569,11 @@ mod tests {
         }
         // Application checks run here, within the port targets.
         // Kubernetes and Proxmox Backup Server are a probe's alone; restic and borg need their
-        // repository, Veeam its account; Windows Server Backup is on Windows only.
+        // repository, Veeam its account; Windows Server Backup is on Windows only, Veeam
+        // Agent for Linux on Unix only.
         let here = |k: &&&str| {
             (cfg!(unix) || **k != monitorflow_apps::DOCKER)
+                && (cfg!(unix) || **k != monitorflow_apps::VEEAM_AGENT)
                 && (cfg!(windows) || **k != monitorflow_apps::WINDOWS_BACKUP)
                 && **k != monitorflow_apps::KUBERNETES
                 && **k != monitorflow_apps::RESTIC
