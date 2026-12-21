@@ -349,6 +349,20 @@ async fn files_of_a_real_setup() {
     assert_common(&inventory);
     let web = inventory.host("web-01").unwrap();
     assert_eq!(web.groups, vec!["node", "env=production", "role=web"]);
+    // Its labels but `instance` become tags (ADR-0240).
+    let tags: Vec<_> = web
+        .tags
+        .iter()
+        .map(|t| (t.name.as_str(), t.origin.kind.as_str()))
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            ("env:production", "label"),
+            ("job:node", "label"),
+            ("role:web", "label")
+        ]
+    );
     let db = inventory.host("db-01").unwrap();
     assert_eq!(db.groups, vec!["node", "env=production", "role=database"]);
 
