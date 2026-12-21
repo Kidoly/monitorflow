@@ -22,7 +22,7 @@ import { oncePer, useBulkRunner, useSelection } from "@/lib/bulk";
 import { modifiesSite, useMe } from "@/lib/me";
 import { sensorHref, serverHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
-import { LEVEL_LABELS, perInstance, ruleCompact, ruleLevel, ruleSummary, rowRule } from "@/lib/sensorRules";
+import { perInstance, ruleCompact, ruleLabel, ruleLevel, ruleSummary, rowRule } from "@/lib/sensorRules";
 import { type SensorRow, formatSensorValue } from "@/lib/sensors";
 import { PHONE, useMediaQuery } from "@/lib/useMediaQuery";
 import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
@@ -393,12 +393,13 @@ function RuleCell({
   device: boolean;
 }) {
   const shape = rule ? shapeFor(sensors, rule) : shapeOf(sensors, row.metric, row.instance || null);
-  const level = ruleLevel(row.sensor, rule, perInstance(row.sensor, row.instance));
+  const several = perInstance(row.sensor, row.instance);
+  const level = ruleLevel(row.sensor, rule, several);
   return (
     <span className={styles.rule}>
       <Tooltip text={ruleSummary(shape, rule, row.sensor.interval_ms)}>{ruleCompact(shape, rule, row.sensor.interval_ms)}</Tooltip>
       <Label tone="neutral" small>
-        {device && level === "server" ? t("devices.level") : LEVEL_LABELS[level]}
+        {device && level === "server" ? t("devices.level") : ruleLabel(row.sensor, rule, several)}
       </Label>
     </span>
   );

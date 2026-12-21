@@ -12,6 +12,7 @@ import {
   type JmxTested,
   type RecommendedThreshold,
   type SensorConfigEntry,
+  type TagRef,
   api,
   describeError,
 } from "@/lib/api";
@@ -34,12 +35,14 @@ import { type CatalogueEntry, CATALOGUE, entriesFor, mostUsed, pluginEntries } f
 import { type RuleErrors, type RuleForm, describeRule, formOfRule, kindOf, requestOf, ruleRequest } from "@/lib/rules";
 import { every, slowAlertNote } from "@/lib/intervals";
 import { METRIC_PREFIX, sensorInterval } from "@/lib/metrics";
+import { names } from "@/lib/onCall";
 import { siteHref } from "@/lib/routes";
 import { type Severity } from "@/lib/thresholds";
 import { usePolledData } from "@/lib/usePolledData";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
+import { InfoTip } from "@/components/ui/Hint";
 import { Banner, StaleBanner } from "@/components/ui/PageState";
 import { Label } from "@/components/ui/StatusLabel";
 import { Switch } from "@/components/ui/Switch";
@@ -118,16 +121,36 @@ export function MonitoringSettings({ target, canEdit }: { target: Target; canEdi
 }
 
 /**
- * "Site default", "This server only": where a value comes from. Built-in
- * values say nothing: only what differs from the defaults is marked.
+ * "Site default", "Tag databases", "This server only": where a value comes
+ * from. Built-in values say nothing: only what differs from the defaults
+ * is marked. A tag's value names the tags it won over (ADR-0240), so a
+ * priority is never a guess.
  */
-function Origin({ target, origin }: { target: Target; origin: EffectiveThreshold["origin"] }) {
+function Origin({ target, source }: { target: Target; source: Pick<EffectiveThreshold, "origin" | "tag" | "also_set_by"> }) {
+  const { origin } = source;
   if (origin === "default") return null;
   if (target.kind === "site") return <Label tone="info">{t("monitoring.origin.site")}</Label>;
+  if (origin === "tag") return <TagOrigin tag={source.tag} alsoSetBy={source.also_set_by ?? []} />;
   return origin === "site" ? (
     <Label tone="neutral">{t("monitoring.origin.siteDefault")}</Label>
   ) : (
     <Label tone="info">{t("monitoring.origin.server")}</Label>
+  );
+}
+
+function TagOrigin({ tag, alsoSetBy }: { tag: TagRef | undefined; alsoSetBy: TagRef[] }) {
+  return (
+    <span className={styles.origin}>
+      <Label tone="neutral">{tag ? t("monitoring.origin.tag", { name: tag.name }) : t("monitoring.origin.someTag")}</Label>
+      {alsoSetBy.length > 0 && (
+        <>
+          <span className={admin.dim}>
+            {t("monitoring.origin.alsoSetBy", { count: alsoSetBy.length, names: names(alsoSetBy.map((g) => g.name)) })}
+          </span>
+          <InfoTip label={t("monitoring.origin.whyLabel")}>{t("monitoring.origin.why")}</InfoTip>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -169,7 +192,7 @@ function Alerts({ target, data, canEdit, onChanged }: { target: Target; data: Da
                     {describeRule(shape, rule)}
                     {rule.enabled && <SlowNote durationS={rule.duration_s} intervalS={sensorInterval(data.sensors, rule.metric)} />}
                   </span>
-                  <Origin target={target} origin={rule.origin} />
+                  <Origin target={target} source={rule} />
                   {canEdit && editing !== key && (
                     <AlertActions
                       target={target}
@@ -269,13 +292,16 @@ function AlertActions({
           {t("monitoring.turnBackOn")}
         </Button>
       ) : (
-        target.kind === "server" && (
+        target.kind === "server" &&
+        (rule.origin === "tag" ? (
+          <span className={admin.dim}>{t("monitoring.offForTag", { name: rule.tag?.name ?? "" })}</span>
+        ) : (
           <span className={admin.dim}>
             {rich("monitoring.offForSite", {
               site: <Link href={siteHref(target.siteId)}>{t("monitoring.wholeSite")}</Link>,
             })}
           </span>
-        )
+        ))
       )}
       {own && rule.enabled && (
         <Button size="small" onClick={() => void reset()}>
@@ -439,6 +465,9 @@ function ThresholdEditor({
             onChange={setScope}
           />
           {scope === "site" && rule.origin === "server" && <span className={admin.dim}>{t("monitoring.keepsOwn")}</span>}
+          {scope === "site" && rule.origin === "tag" && (
+            <span className={admin.dim}>{t("monitoring.keepsTag", { name: rule.tag?.name ?? "" })}</span>
+          )}
         </fieldset>
       )}
       <RulePreview target={preview} request={"request" in result ? result.request : null} metric={rule.metric} />
@@ -588,7 +617,7 @@ function Checks({ target, data, canEdit, onChanged }: { target: Target; data: Da
                     )
                   )}
                 </span>
-                <Origin target={target} origin={sensor.origin} />
+                <Origin target={target} source={sensor} />
                 {canEdit && (
                   <span className={styles.actions}>
                     {pinnable && (
