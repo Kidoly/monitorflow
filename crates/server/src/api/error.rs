@@ -79,8 +79,9 @@ pub enum ApiError {
     /// in its words and is safe to show.
     #[error("{0}")]
     PsaUnavailable(String),
-    /// A files operation failed on the agent or its session (ADR-0198);
-    /// the message says why and is safe to show.
+    /// A files operation (ADR-0198), or a call of the Processes, Services
+    /// or Registry tab (ADR-0241), failed on the agent or its session; the
+    /// message says why and is safe to show.
     #[error("{message}")]
     Files {
         status: StatusCode,
@@ -147,7 +148,7 @@ impl ApiError {
 }
 
 /// Every code [`ApiError::code`] can give, for the OpenAPI document.
-pub const CODES: [&str; 34] = [
+pub const CODES: [&str; 44] = [
     "invalid_request",
     "invalid",
     "not_found",
@@ -183,6 +184,17 @@ pub const CODES: [&str; 34] = [
     "not_a_folder",
     "not_empty",
     "files_failed",
+    // Processes, services and registry (ADR-0241).
+    "processes_off",
+    "services_off",
+    "registry_off",
+    "changes_off",
+    "unsupported",
+    "protected",
+    "changed",
+    "busy",
+    "tool_session_closed",
+    "tool_failed",
 ];
 
 impl IntoResponse for ApiError {
@@ -289,6 +301,30 @@ mod tests {
             codes.insert(super::super::remote_files::files_error(error).code());
         }
         codes.extend(["files_off", "agent_offline"]);
+        // The tabs of ADR-0241: what the agent answers, and the host.
+        {
+            use crate::remote::tools::ToolsError;
+            use monitorflow_common::remote_tools::{code, Tool};
+            for agent in [
+                code::INVALID,
+                code::NOT_FOUND,
+                code::PROTECTED,
+                code::CHANGED,
+                code::PERMISSION_DENIED,
+                code::CHANGES_OFF,
+                code::BUSY,
+                code::UNSUPPORTED,
+                code::FAILED,
+            ] {
+                codes.insert(super::super::remote_tools::agent_code(agent).1);
+            }
+            codes.insert(
+                super::super::remote_tools::tools_error(ToolsError::NoAnswer(String::new())).code(),
+            );
+            for tool in Tool::ALL {
+                codes.insert(super::super::remote_tools::off_code(tool));
+            }
+        }
         assert_eq!(codes, CODES.into_iter().collect());
     }
 
