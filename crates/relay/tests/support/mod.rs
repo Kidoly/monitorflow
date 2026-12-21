@@ -482,6 +482,7 @@ pub fn hello(agent_id: &str) -> Envelope {
             command_kinds: Vec::new(),
             system_uuid: String::new(),
             mac_addresses: Vec::new(),
+            applies_exclusions: false,
         })),
     }
 }

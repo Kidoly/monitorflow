@@ -228,6 +228,7 @@ impl Harness {
                 command_kinds: Vec::new(),
                 system_uuid: String::new(),
                 mac_addresses: Vec::new(),
+                ..Hello::default()
             })),
         })
         .await
