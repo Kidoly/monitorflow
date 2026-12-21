@@ -30,6 +30,8 @@ To catch errors early, add **"A log file gets a line"** on `/var/log/apache2/err
 
 ## Set it up
 
+On a Linux server, the agent may have seen Apache already: **"Recommended checks"**, at the top of the server's **Sensors** tab, then says "Apache is running" and adds in one click the service check, a port check per port it listens on and a website check of `http://127.0.0.1/`, each with its alert. A site served only under its own name may answer that address with another page: change the website check's address to the site's afterwards. Otherwise:
+
 1. Open **Fleet** and click the server.
 2. On its **"Sensors"** tab, choose **"Add a check"**.
 3. In **"Find a check"**, type `apache` and pick **"Apache running"**.

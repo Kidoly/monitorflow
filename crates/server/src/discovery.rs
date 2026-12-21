@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-pub use probes::Probed;
+pub use probes::{Probed, Socket};
 
 mod probes;
 

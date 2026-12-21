@@ -10,8 +10,9 @@ pub(crate) fn check_file(file: &str) {
     let rule = parse(file, text).unwrap_or_else(|e| panic!("{e}"));
     for (i, example) in rule.examples.iter().enumerate() {
         let facts = example.facts(&rule);
-        let proposed: Vec<String> = rule
-            .detect_in(&facts, &BTreeSet::new())
+        let found = rule.detect_in(&facts, &BTreeSet::new());
+        let proposed: Vec<String> = found
+            .as_ref()
             .map(|found| found.proposals().iter().map(Proposal::render).collect())
             .unwrap_or_default();
         assert_eq!(
@@ -21,6 +22,16 @@ pub(crate) fn check_file(file: &str) {
             i + 1,
             example.proposes
         );
+        if let Some(note) = example.note {
+            let shown = found.as_ref().and_then(|f| f.note()).is_some();
+            assert_eq!(
+                shown,
+                note,
+                "rules/{file}, example {}: the note {}, the example says note = {note}",
+                i + 1,
+                if shown { "shows" } else { "does not show" }
+            );
+        }
     }
 }
 
@@ -106,6 +117,30 @@ fn checks_are_parsed_with_their_alerts_and_checked() {
         problem(&with_check.replace("kind = \"redis\"", "kind = \"Redis\""))
             .contains("kind `Redis`")
     );
+    let asking = with_check.replace("interval_s = 60", "interval_s = 60\nasks = [\"password\"]");
+    assert_eq!(
+        parse("thing.toml", &asking).unwrap().checks[0].asks,
+        ["password"]
+    );
+    assert!(problem(&asking.replace("[\"password\"]", "[\"port\"]")).contains("asks `port`"));
+}
+
+#[test]
+fn ports_can_be_evidence_only() {
+    let text = MINIMAL
+        .replace("units = [\"thing\"]", "units = [\"thing\"]\nports = [7000]")
+        .replace(
+            "systems = [\"linux\"]",
+            "systems = [\"linux\"]\nport_checks = false",
+        );
+    let rule = parse("thing.toml", &text).unwrap();
+    let units = strings(&["thing.service"]);
+    let found = rule
+        .detect_in(&facts(&units, &[7000]), &BTreeSet::new())
+        .unwrap();
+    assert_eq!(found.ports, [7000]);
+    let proposed: Vec<String> = found.proposals().iter().map(Proposal::render).collect();
+    assert_eq!(proposed, ["systemd units=thing.service"]);
 }
 
 fn facts<'a>(units: &'a [String], ports: &'a [u16]) -> Facts<'a> {
@@ -228,6 +263,43 @@ fn files_sockets_and_commands_are_found_when_the_agent_saw_them() {
         rule.detect_in(&seen, &BTreeSet::new()).unwrap().commands,
         commands
     );
+}
+
+#[test]
+fn a_note_can_be_for_sockets_the_agent_may_not_use() {
+    let text = MINIMAL.replace(
+        "units = [\"thing\"]",
+        "units = [\"thing\"]\nsockets = [\"/run/thing.sock\"]",
+    );
+    let note = "[note]\nen = \"Let the agent in.\"\nfr = \"Laissez entrer l’agent.\"\n";
+    let always = parse("thing.toml", &format!("{text}\n{note}")).unwrap();
+    let rule = parse(
+        "thing.toml",
+        &format!("{text}\n{note}if_unusable = [\"/run/thing.sock\"]\n"),
+    )
+    .unwrap();
+    let units = strings(&["thing.service"]);
+    let sockets = strings(&["/run/thing.sock"]);
+    let mut facts = Facts::new(System::Linux, &units, &[]);
+    // Without the socket, or with one the agent may use: no note.
+    let shown = |rule: &Rule, facts: &Facts| {
+        let found = rule.detect_in(facts, &BTreeSet::new()).unwrap();
+        found.note().map(|n| n.en.clone())
+    };
+    assert_eq!(shown(&rule, &facts), None);
+    assert_eq!(shown(&always, &facts).as_deref(), Some("Let the agent in."));
+    facts.sockets = &sockets;
+    facts.usable_sockets = &sockets;
+    assert_eq!(shown(&rule, &facts), None);
+    facts.usable_sockets = &[];
+    assert_eq!(shown(&rule, &facts).as_deref(), Some("Let the agent in."));
+    let found = rule.detect_in(&facts, &BTreeSet::new()).unwrap();
+    assert_eq!(found.unusable_sockets, sockets);
+
+    // A socket the rule does not look for cannot be the note's.
+    let other = format!("{text}\n{note}if_unusable = [\"/run/other.sock\"]\n");
+    assert!(problem(&other)
+        .contains("note.if_unusable: `/run/other.sock` must be one of detect.sockets"));
 }
 
 #[test]
