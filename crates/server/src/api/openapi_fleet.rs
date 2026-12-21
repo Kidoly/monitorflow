@@ -1033,7 +1033,9 @@ fn delete_mirror() {}
 /// from the upstream the first time a server asks for it. Snapshots made
 /// before keep their mode and stay served; once a mirror is on demand,
 /// its full snapshots that nothing uses go at the next retention pass.
-/// Nothing is downloaded until the next sync. Audited as `mirror.mode`.
+/// Nothing is downloaded until the next sync. A mirror copying a
+/// repository with a login stays on demand (ADR-0238). Audited as
+/// `mirror.mode`.
 ///
 /// Global administrators only, as for the list.
 #[utoipa::path(patch, path = "/api/v1/mirrors/{id}", tag = "mirrors",
@@ -1057,7 +1059,8 @@ fn delete_mirror() {}
             "current_snapshot": "20261114T031240Z",
             "last_run": run_summary("sync", "succeeded")
         })),
-        (status = 400, body = ErrorBody, description = "Not a mode: `invalid`"),
+        (status = 400, body = ErrorBody, description = "Not a mode, or `full` for a mirror whose \
+repository has a login: `invalid`"),
         (status = 403, body = ErrorBody, description = "Not a global administrator: `forbidden`; a \
 key outside the \"updates\" area: `api_key_scope`"),
         (status = 404, body = ErrorBody, description = "No such mirror: `not_found`"),
