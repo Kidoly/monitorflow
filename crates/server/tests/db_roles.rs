@@ -7,6 +7,7 @@ use std::process::{Command, Output};
 use std::time::Duration;
 
 use monitorflow_common::config::{DatabaseUrl, ServerConfig};
+use monitorflow_server::audit_chain;
 use monitorflow_server::db::{self, roles, DbError};
 use monitorflow_server::remediation::audit::{self, Actor, NewEvent, NewIncident};
 use sqlx::PgPool;
@@ -184,6 +185,10 @@ db_tests! {
             "UPDATE audit_log SET action = 'forged'",
             "DELETE FROM audit_log",
             "TRUNCATE audit_log",
+            "UPDATE audit_log_chain SET anchor_rows = 0",
+            "DELETE FROM audit_log_chain",
+            "TRUNCATE audit_log_chain",
+            "INSERT INTO audit_log_chain (anchor_rows, anchor_hash) VALUES (0, '\\x00')",
             "UPDATE remediation_incident_events SET kind = 'note'",
             "DELETE FROM remediation_incident_events",
             "TRUNCATE remediation_incident_events CASCADE",
@@ -233,6 +238,11 @@ db_tests! {
             .unwrap();
         assert_eq!(action, "x.y");
         assert!(audit::verify(&app, id).await.unwrap().valid);
+        // Its row is chained all the same, and it can verify the chain
+        // (ADR-0236).
+        let chain = audit_chain::verify(&app).await.unwrap();
+        assert!(chain.valid, "{chain:?}");
+        assert_eq!(chain.entries, 1);
 
         app.close().await;
         drop_role(&owner, &urls.role).await;

@@ -542,6 +542,35 @@ pub struct EffectiveSensor {
     /// `relay`; probe checks come after the agent's.
     pub probe: Option<String>,
     pub probe_relay_id: Option<Uuid>,
+    /// For a ready-made application check (ADR-0183): the metric that
+    /// stands for it in the server's sensor list (ADR-0235). Absent for
+    /// other kinds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary: Option<PrimaryMetric>,
+}
+
+/// The metric that stands for an application check in a server's sensor
+/// list, from its template (ADR-0235).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct PrimaryMetric {
+    /// Its suffix: `container_running` is
+    /// `monitorflow_docker_container_running` for a check named `docker`.
+    pub suffix: &'static str,
+    /// What each instance is when there is one per container or node,
+    /// like `container`: the list shows a row for each, under the check's
+    /// own row. `null` when the check has one value.
+    pub per: Option<&'static str>,
+}
+
+impl PrimaryMetric {
+    /// The primary metric of `kind`'s template; `None` for a kind without one.
+    pub fn of(kind: &str) -> Option<Self> {
+        let template = monitorflow_apps::templates::of(kind)?;
+        Some(Self {
+            suffix: template.primary,
+            per: template.primary_metric().and_then(|m| m.per),
+        })
+    }
 }
 
 /// Whether the built-in checks run at the built-in interval or the site's.
@@ -718,7 +747,7 @@ pub async fn list_server(
 
 /// What the audit log keeps of a row. Parameter values are left out:
 /// future sensors may take credentials as parameters.
-fn audit_summary(entry: &Entry) -> Value {
+pub(super) fn audit_summary(entry: &Entry) -> Value {
     let param_names: Vec<&String> = entry
         .params
         .as_object()
@@ -996,7 +1025,7 @@ pub fn probe_kind(kind: &str) -> bool {
 }
 
 const PROBE_KINDS_TEXT: &str =
-    "`ping`, `port`, `snmp`, `snmp_custom`, `vmware`, `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `kubernetes`, `aws`, `azure` and `gcp`";
+    "`ping`, `port`, `snmp`, `snmp_custom`, `vmware`, `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `kubernetes`, `proxmox`, `aws`, `azure` and `gcp`";
 
 async fn create(
     state: &ApiState,
@@ -1007,14 +1036,40 @@ async fn create(
     let site = owner.site(&state.pool).await?;
     authorize(user, site, true)?;
     let request = body(request)?;
-    let default_alerts = request.default_alerts;
     let mut tx = state.pool.begin().await?;
-    let by = run_by(&mut tx, owner, request.probe.as_deref()).await?;
+    let (entry, details) = insert(&mut tx, owner, site, request).await?;
+    record(&mut tx, user, "sensor_config.create", &entry, details).await?;
+    tx.commit().await?;
+    tracing::info!(user = %user.id, entry = %entry.id, name = %entry.name, "sensor config created");
+    Ok((StatusCode::CREATED, Json(entry)))
+}
+
+/// Adds the row `request` to `owner` of `site` in `tx`, checked as the
+/// create routes check it, with its template's alerts when it asks for
+/// them. Returns the row and what the audit log keeps of it; the caller
+/// records it.
+pub(super) async fn insert(
+    tx: &mut PgConnection,
+    owner: Owner,
+    site: Option<Uuid>,
+    request: EntryRequest,
+) -> Result<(Entry, Value), ApiError> {
+    let default_alerts = request.default_alerts;
+    let by = run_by(&mut *tx, owner, request.probe.as_deref()).await?;
     let mut valid =
         validate_with_host(request, by.address.as_deref()).map_err(ApiError::Invalid)?;
     check_run_by(&mut valid, &by)?;
     check_plugin(&mut *tx, &valid, site).await?;
-    check_lookups(&mut tx, &valid, site).await?;
+    check_lookups(&mut *tx, &valid, site).await?;
+    // Without its token a Proxmox VE check can only fail, and nothing can
+    // propose one: a recommended check is accepted with it (ADR-0233).
+    if valid.kind == monitorflow_apps::PROXMOX && !matches!(valid.secret, SecretChange::Set(_)) {
+        return Err(ApiError::Invalid(
+            "a Proxmox VE check needs `token`: the secret of the read-only token made on the node, \
+             which Proxmox shows once"
+                .into(),
+        ));
+    }
     let (site_id, server_id) = owner.columns();
     let secret = valid.sealed_secret()?;
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
@@ -1044,7 +1099,7 @@ async fn create(
     if default_alerts && monitorflow_apps::is_kind(&entry.kind) {
         // The template's alerts, in the same transaction (ADR-0183).
         let added = super::check_templates::add_alerts(
-            &mut tx,
+            &mut *tx,
             site_id,
             server_id,
             &entry.kind,
@@ -1053,10 +1108,7 @@ async fn create(
         .await?;
         details["alerts_added"] = json!(added);
     }
-    record(&mut tx, user, "sensor_config.create", &entry, details).await?;
-    tx.commit().await?;
-    tracing::info!(user = %user.id, entry = %entry.id, name = %entry.name, "sensor config created");
-    Ok((StatusCode::CREATED, Json(entry)))
+    Ok((entry, details))
 }
 
 /// `POST /api/sites/{id}/sensor_configs`: 201 with the new [`Entry`].
@@ -1339,6 +1391,7 @@ fn effective_sensors_of(
             params: sensor_config::params(e.params.clone()),
             probe: e.probe.clone(),
             probe_relay_id: e.probe_relay_id,
+            primary: PrimaryMetric::of(&e.kind),
         })
         .collect();
     probe.sort_by(|a, b| (&a.name, &a.instance).cmp(&(&b.name, &b.instance)));
@@ -1389,6 +1442,7 @@ fn agent_sensors(entries: &[&Entry], builtin_interval_ms: u64) -> Vec<EffectiveS
             EffectiveSensor {
                 origin,
                 entry_id,
+                primary: PrimaryMetric::of(&spec.kind),
                 kind: spec.kind,
                 name: spec.name,
                 instance: spec.instance,
@@ -1408,6 +1462,19 @@ mod tests {
 
     fn request(value: Value) -> Result<ValidEntry, String> {
         validate_entry(serde_json::from_value(value).unwrap())
+    }
+
+    #[test]
+    fn application_kinds_name_their_primary_metric() {
+        let docker = PrimaryMetric::of("docker").unwrap();
+        assert_eq!(
+            (docker.suffix, docker.per),
+            ("container_running", Some("container"))
+        );
+        assert_eq!(PrimaryMetric::of("mysql").unwrap().per, None);
+        assert_eq!(PrimaryMetric::of("cpu"), None);
+        let json = serde_json::to_value(PrimaryMetric::of("kubernetes")).unwrap();
+        assert_eq!(json, json!({"suffix": "node_ready", "per": "node"}));
     }
 
     #[test]

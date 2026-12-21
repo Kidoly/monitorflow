@@ -32,7 +32,7 @@ Le contrôle du service de temps Windows indique que le service tourne, pas l’
 
 ## Mise en place
 
-Depuis un contrôleur de domaine où l’agent est installé :
+L’agent a peut-être déjà vu le contrôleur de domaine : en haut de l’onglet « Capteurs » du serveur, « Contrôles recommandés » indique alors « Active Directory is running » et ajoute en un clic les contrôles de **Active Directory actif**, **LDAP répond** et **Temps Windows actif** ; quand le serveur DNS tourne aussi, « A DNS server is running » ajoute **Serveur DNS actif** et un contrôle du port 53. Chacun vient avec son alerte. Le contrôle du journal d’événements n’est pas recommandé : ajoutez-le comme ci-dessous. Sinon, depuis un contrôleur de domaine où l’agent est installé :
 
 1. Ouvrez **Parc**, cliquez sur le serveur et restez sur son onglet **Capteurs**.
 2. Cliquez sur **« Ajouter un contrôle »**, tapez `active directory` dans **« Trouver un contrôle »** et choisissez **Active Directory actif**. Le champ **« Service »** contient `NTDS`.

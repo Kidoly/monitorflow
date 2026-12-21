@@ -47,13 +47,14 @@ fn current() -> String {
     CURRENT.into()
 }
 
-/// `replace` sets the host's other sources aside, `add` keeps them
-/// (ADR-0032).
+/// `replace` switches off the host's entries of the distribution the
+/// mirrors replace and keeps third-party repositories, `add` keeps every
+/// source (ADR-0032, ADR-0228).
 #[derive(Debug, Clone, Copy, Deserialize, utoipa::ToSchema)]
 #[schema(as = SourcesMode)]
 #[serde(rename_all = "lowercase")]
 pub enum ModeChoice {
-    /// Sets the server's other sources aside.
+    /// Switches off the server's entries of the distribution.
     Replace,
     /// Keeps them, with the mirrors added.
     Add,

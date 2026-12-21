@@ -6,8 +6,8 @@
 //! every envelope and encode it again, and prost keeps no unknown fields.
 
 use monitorflow_common::proto::v1::{
-    package_manager_status::State, ApplyUpdates, Package, PackageManager, PackageManagerStatus,
-    PackageReport, PackageScope, ThirdPartyPackage, ThirdPartySelection,
+    package_manager_status::State, ApplyUpdates, Package, PackageExclusion, PackageManager,
+    PackageManagerStatus, PackageReport, PackageScope, ThirdPartyPackage, ThirdPartySelection,
 };
 use prost::Message;
 
@@ -158,6 +158,10 @@ fn command() -> ApplyUpdates {
         ],
         classifications: vec!["Security Updates".into()],
         hold: vec!["KB5034441".into()],
+        exclude: vec![PackageExclusion {
+            manager: PackageManager::Apt.into(),
+            pattern: "linux-image-*".into(),
+        }],
     }
 }
 
@@ -185,6 +189,32 @@ fn an_old_agent_reads_the_os_part_of_a_new_command() {
     let old = OldApplyUpdates::decode(new.encode_to_vec().as_slice()).unwrap();
     assert_eq!(old.packages, new.packages);
     assert!(old.security_only && old.allow_reboot);
+}
+
+/// An agent before ADR-0237 reads a command with exclusions as one
+/// without, which is why the server sends them only to agents that report
+/// `Hello.applies_exclusions`.
+#[test]
+fn an_old_agent_drops_the_exclusions() {
+    let new = command();
+    let old = OldApplyUpdates::decode(new.encode_to_vec().as_slice()).unwrap();
+    let passed_on = ApplyUpdates::decode(old.encode_to_vec().as_slice()).unwrap();
+    assert!(passed_on.exclude.is_empty());
+    assert_eq!(passed_on.packages, new.packages);
+}
+
+/// A report from an agent before ADR-0237 holds nothing.
+#[test]
+fn an_old_report_holds_nothing() {
+    let old = OldPackageReport {
+        packages: Vec::new(),
+        reboot_required: false,
+        collected_at_unix_ms: 1,
+    };
+    assert!(PackageReport::decode(old.encode_to_vec().as_slice())
+        .unwrap()
+        .held
+        .is_empty());
 }
 
 /// A command from an older server is an OS update, unchanged.

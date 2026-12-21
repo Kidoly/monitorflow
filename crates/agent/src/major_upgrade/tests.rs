@@ -227,6 +227,39 @@ fn a_plan_reads_both_formats_and_refuses_without_a_debian_source() {
         .starts_with("no enabled source of Debian 12"));
 }
 
+#[test]
+fn on_the_mirrors_the_entries_set_aside_stay_and_third_party_ones_are_listed() {
+    // A Proxmox host on the mirrors since ADR-0228: Debian's line switched
+    // off in place, Proxmox's still on.
+    let root = tempfile::tempdir().unwrap();
+    host(
+        root.path(),
+        &[
+            (
+                "/etc/apt/sources.list",
+                "# Disabled by MonitorFlow, which serves it from its mirror:\n\
+                 # deb http://deb.debian.org/debian bookworm main\n\
+                 deb http://download.proxmox.com/debian/pve bookworm pve-no-subscription\n",
+            ),
+            (
+                "/etc/apt/sources.list.d/monitorflow.sources",
+                "Types: deb\nURIs: http://central:7480/apt/debian-12/current/\n\
+                 Suites: bookworm\nComponents: main\n",
+            ),
+        ],
+    );
+    let plan = sources::plan(root.path(), debian());
+    assert_eq!(plan.refusal, None);
+    assert_eq!(plan.release_entries, 1);
+    assert_eq!(
+        plan.third_party,
+        ["/etc/apt/sources.list: deb http://download.proxmox.com/debian/pve bookworm pve-no-subscription"]
+    );
+    let list = &plan.files[0].rewritten;
+    assert!(list.contains("# deb http://deb.debian.org/debian bookworm main\n"));
+    assert!(list.contains("# deb http://download.proxmox.com/debian/pve bookworm"));
+}
+
 struct Fake {
     held: Vec<String>,
     audit: String,

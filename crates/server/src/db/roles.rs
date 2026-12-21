@@ -13,6 +13,8 @@ use super::{DbError, MIGRATOR};
 /// or ownership. A migration that adds an append-only table adds it here.
 pub const WITHHELD: &[(&str, &str)] = &[
     ("audit_log", "UPDATE, DELETE"),
+    // The audit chain's anchor, written once by its migration.
+    ("audit_log_chain", "INSERT, UPDATE, DELETE"),
     ("remediation_incident_events", "UPDATE, DELETE"),
     ("remediation_incidents", "DELETE"),
     ("incident_events", "UPDATE"),

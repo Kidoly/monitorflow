@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::Router;
 use monitorflow_ai::claude::{explain, ClaudeOptions, ClaudeProvider, MODELS};
-use monitorflow_ai::{AiError, AiProvider, DataBlock, Step, StepRequest};
+use monitorflow_ai::{AiError, AiProvider, DataBlock, Step, StepRequest, SuggestRequest};
 use monitorflow_common::config::{AiConfig, DEFAULT_AI_MODEL};
 use monitorflow_common::redact::Secret;
 use serde_json::{json, Value};
@@ -321,4 +321,38 @@ async fn an_unreachable_api_is_named_in_plain_words() {
 fn the_list_starts_with_the_default_model() {
     assert_eq!(MODELS[0].id, DEFAULT_AI_MODEL);
     assert_eq!(AiConfig::default().model, MODELS[0].id);
+}
+
+#[tokio::test]
+async fn suggestions_are_one_request_with_their_own_tool() {
+    let body = json!({
+        "id": "msg_2", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+        "stop_reason": "tool_use", "stop_details": null,
+        "content": [{"type": "tool_use", "id": "toolu_2", "name": "suggest_checks",
+            "input": {"suggestions": [{
+                "kind": "port", "params": [{"name": "port", "value": "443"}],
+                "interval_seconds": 60, "metric": "up", "comparison": "<",
+                "warning": null, "critical": 1, "duration_minutes": 1,
+                "justification": "nginx listens on 443 and nothing checks it.",
+            }]}}],
+    });
+    let (mock, options) = serve(vec![(200, vec![], body.to_string(), Duration::ZERO)]).await;
+    let provider = ClaudeProvider::new(options).unwrap();
+    let request = SuggestRequest {
+        system_prompt: "Suggest checks.".into(),
+        context: vec![DataBlock {
+            title: "Discovery".into(),
+            content: "port 443 is listening".into(),
+        }],
+    };
+    let got = provider.suggest_checks(&request).await.unwrap();
+    assert_eq!((got.checks.len(), got.left_out), (1, 0));
+    assert_eq!(got.checks[0].params["port"], "443");
+    let seen = mock.seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].1["tools"][0]["name"], "suggest_checks");
+    assert_eq!(
+        seen[0].0["anthropic-beta"],
+        "server-side-fallback-2026-07-01"
+    );
 }

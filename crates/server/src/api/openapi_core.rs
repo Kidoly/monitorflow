@@ -122,7 +122,10 @@ pub mod ex {
             builtin("cpu"), builtin("disk"), builtin("diskio"), builtin("memory"),
             {"origin": "site", "entry_id": SENSOR_CONFIG, "kind": "systemd", "name": "services",
              "instance": "", "interval_ms": 30000, "timeout_ms": null,
-             "params": {"units": "nginx.service,postgresql.service"}}
+             "params": {"units": "nginx.service,postgresql.service"}},
+            {"origin": "site", "entry_id": SENSOR_CONFIG, "kind": "docker", "name": "docker",
+             "instance": "", "interval_ms": 60000, "timeout_ms": null, "params": {"engine": "docker"},
+             "primary": {"suffix": "container_running", "per": "container"}}
         ])
     }
 
@@ -264,7 +267,7 @@ check plugin turned on for the site in `params.plugin`. The answer to a bad row 
 wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\n\
 A server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the \
 server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, \
-`postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe \
+`postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe \
 check of a server with an agent names its `host`; a device's checks default to its address. A website check \
 names its `url` and takes no address. Its `instance` \
 defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep \
@@ -282,7 +285,7 @@ up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the met
 `lookupN_map` are refused: they are added when the check is sent to its probe. \
 `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\n\
 The ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL \
-Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists \
+Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists \
 their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, \
 within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: \
 an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS \
@@ -290,7 +293,11 @@ only (`tls` `verify`), or to the loopback. An `mssql` check names a named instan
 asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows \
 account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; \
 `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` \
-`strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the \
+`strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE \
+node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token \
+(`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, \
+required on a create; \
+`fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the \
 template's alerts, named after the check, where none exists on that metric.\n\n\
 Audited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the \
 parameters but never their values. Connected agents get the change within seconds."
@@ -300,8 +307,10 @@ parameters but never their values. Connected agents get the change within second
 #[utoipa::path(get, path = "/api/v1/servers/{id}/sensors", tag = "sensors",
     summary = "Get a server's effective sensors",
     description = "What the server's agent runs: the built-in checks overlaid with its site's rows, then its \
-own, each with where it comes from (`origin`, and the row's `entry_id`). `revision` is the configuration's; \
-`in_sync` says whether the agent has applied it.\n\n\
+own, each with where it comes from (`origin`, and the row's `entry_id`). A ready-made application check also \
+has `primary`, the metric that stands for it in the server's sensor list, with `per` when there is one row per \
+container or node (ADR-0235). `revision` is the configuration's; `in_sync` says whether the agent has applied \
+it.\n\n\
 **Who**: any role on the server's site. **Area**: `alerts`.",
     params(("id" = uuid::Uuid, Path, description = "The server")),
     responses(
@@ -1175,7 +1184,8 @@ fn server_sources() {}
     summary = "Point a server at chosen mirrors",
     description = concat!("Queues a `configure_sources` command pointing the server's package manager at \
 the mirrors named, of its distribution, each at its newest snapshot (`current`) or a published one. `replace` \
-sets the server's other sources aside; `add` keeps them. `POST .../sources/use-mirror` does the same with \
+switches off the server's entries of the distribution the mirrors replace, recognised by address, and keeps \
+third-party repositories; `add` keeps every source. `POST .../sources/use-mirror` does the same with \
 the mirrors MonitorFlow picks. Audited as `command.create`. **Not safe to repeat**: send \
 `Idempotency-Key` to retry.\n\n\
 **Who**: ", "an administrator of the server's customer as a whole: a global administrator or one of that \
@@ -1192,7 +1202,8 @@ customer. A site administrator may not, and neither may a key that reaches one s
                 "mode": "MODE_REPLACE",
                 "repositories": [{"mirror": "debian-12", "snapshot": "current"},
                                  {"mirror": "debian-12-security", "snapshot": "current"}],
-                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"]
+                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"],
+                "replaces": ["cdrom:", "https://*.debian.org/debian", "https://deb.debian.org/debian"]
             })))),
         (status = 400, description = "No mirror or too many, an unknown mirror or snapshot, a mirror \
 of another distribution, a Windows server, or `ttl_s` out of range: `invalid`", body = ErrorBody),
@@ -1230,7 +1241,7 @@ fn revert_server_sources() {}
 #[utoipa::path(post, path = "/api/v1/servers/{id}/sources/use-mirror", tag = "updates",
     summary = "Point a server at the mirrors of its distribution",
     description = concat!("Queues a `configure_sources` command pointing the server at the mirrors \
-MonitorFlow has for its distribution, replacing its own sources. 409 says why not when it cannot: it uses a \
+MonitorFlow has for its distribution, in place of its distribution's own sources (third-party repositories stay). 409 says why not when it cannot: it uses a \
 mirror already, a change is on its way, a campaign holds its sources, or no mirror fits its distribution. \
 Audited as `command.create`.\n\n\
 **Who**: ", "an administrator of the server's customer as a whole: a global administrator or one of that \
@@ -1242,7 +1253,8 @@ customer. A site administrator may not, and neither may a key that reaches one s
                 "mirror_base_url": "http://monitorflow.example.com:8081", "family": "FAMILY_APT",
                 "mode": "MODE_REPLACE",
                 "repositories": [{"mirror": "debian-12", "snapshot": "current"}],
-                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"]
+                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"],
+                "replaces": ["cdrom:", "https://*.debian.org/debian", "https://deb.debian.org/debian"]
             })))),
         (status = 403, description = "The key may not administer the server's customer: \
 `forbidden`; or outside the key's areas: `api_key_scope`", body = ErrorBody),

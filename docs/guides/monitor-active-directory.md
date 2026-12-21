@@ -32,7 +32,7 @@ The Windows Time check tells you the service runs, not how far the clock is off.
 
 ## Set it up
 
-From a domain controller with the agent installed:
+The agent may have seen the domain controller already: **"Recommended checks"**, at the top of the server's **Sensors** tab, then says "Active Directory is running" and adds in one click the checks of **Active Directory running**, **LDAP answers** and **Windows Time running**; when the DNS Server runs too, "A DNS server is running" adds **DNS Server running** and a port check of 53. Each comes with its alert. The event log check is not recommended: add it as below. Otherwise, from a domain controller with the agent installed:
 
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
 2. Click **"Add a check"**, type `active directory` in **"Find a check"**, and choose **Active Directory running**. The **"Service"** field holds `NTDS`.

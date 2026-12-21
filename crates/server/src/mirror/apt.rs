@@ -5,6 +5,7 @@
 //! prefix `<mirror>/<snapshot>`.
 
 use std::ffi::OsString;
+use std::path::Path;
 
 use super::layout::Layout;
 use super::model::Mirror;
@@ -26,9 +27,10 @@ fn aptly<const N: usize>(layout: &Layout, words: [&str; N]) -> Vec<OsString> {
     args
 }
 
-fn keyring(layout: &Layout) -> OsString {
+/// `-keyring=`: the shared keyring, or the mirror's own (ADR-0238).
+fn keyring(keyring: &Path) -> OsString {
     let mut arg = OsString::from("-keyring=");
-    arg.push(layout.upstream_keyring());
+    arg.push(keyring);
     arg
 }
 
@@ -44,9 +46,9 @@ pub fn list(layout: &Layout) -> Invocation {
     Invocation::new(Tool::Aptly, args)
 }
 
-pub fn create(layout: &Layout, mirror: &Mirror, component: &str) -> Invocation {
+pub fn create(layout: &Layout, mirror: &Mirror, component: &str, keys: &Path) -> Invocation {
     let mut args = aptly(layout, ["mirror", "create"]);
-    args.push(keyring(layout));
+    args.push(keyring(keys));
     // Debian's security archive lists `updates/main` in its `Release` but
     // serves `main`, as apt asks for it.
     args.push("-force-components".into());
@@ -63,9 +65,9 @@ pub fn create(layout: &Layout, mirror: &Mirror, component: &str) -> Invocation {
     Invocation::new(Tool::Aptly, args)
 }
 
-pub fn update(layout: &Layout, mirror: &Mirror, component: &str) -> Invocation {
+pub fn update(layout: &Layout, mirror: &Mirror, component: &str, keys: &Path) -> Invocation {
     let mut args = aptly(layout, ["mirror", "update"]);
-    args.push(keyring(layout));
+    args.push(keyring(keys));
     args.push(mirror_name(mirror, component).into());
     Invocation::new(Tool::Aptly, args)
 }
@@ -241,17 +243,22 @@ pub(crate) mod tests {
         let m = mirror(Family::Apt);
         let c = "-config=/srv/m/aptly.conf";
         let k = "-keyring=/srv/m/upstream-keyring.gpg";
+        let shared = layout.upstream_keyring();
         assert_eq!(
             list(&layout).to_string(),
             format!("aptly mirror list {c} -raw")
         );
         assert_eq!(
-            create(&layout, &m, "main").to_string(),
+            create(&layout, &m, "main", &shared).to_string(),
             format!("aptly mirror create {c} {k} -force-components -architectures=amd64 mf:m:main https://up/debian bookworm main")
         );
         assert_eq!(
-            update(&layout, &m, "contrib").to_string(),
+            update(&layout, &m, "contrib", &shared).to_string(),
             format!("aptly mirror update {c} {k} mf:m:contrib")
+        );
+        assert_eq!(
+            update(&layout, &m, "main", &layout.mirror_keyring(&m)).to_string(),
+            format!("aptly mirror update {c} -keyring=/srv/m/keyrings/m.gpg mf:m:main")
         );
         assert_eq!(
             snapshot(&layout, &m, "main", "s1").to_string(),

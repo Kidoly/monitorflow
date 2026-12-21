@@ -76,8 +76,14 @@ fn start(mut worker: Worker, _spec: &Spec) -> io::Result<Terminal> {
         .spawn()?;
     let mut stdin = child.stdin.take().expect("piped");
     let stdout = child.stdout.take().expect("piped");
-    stdin.write_all(&worker.preamble)?;
-    Ok(join(stdin, stdout, Box::new(Kill(Some(child)))))
+    // Owned by `Kill` before anything can fail: an early return then ends
+    // and reaps the worker, which would otherwise run on, waiting for input.
+    let mut control = Kill(Some(child));
+    if let Err(error) = stdin.write_all(&worker.preamble) {
+        control.kill();
+        return Err(error);
+    }
+    Ok(join(stdin, stdout, Box::new(control)))
 }
 
 /// The worker in a thread of this process, on pipes, for tests.
@@ -98,7 +104,7 @@ fn join(
     mut stdout: impl std::io::Read + Send + 'static,
     control: Box<dyn Control>,
 ) -> Terminal {
-    let (input, requests) = std::sync::mpsc::channel::<Vec<u8>>();
+    let (input, requests) = std::sync::mpsc::sync_channel::<Vec<u8>>(crate::remote::INPUT_QUEUE);
     std::thread::spawn(move || {
         // Ends when the session drops its sender: the worker then reads
         // the end of its input and stops.

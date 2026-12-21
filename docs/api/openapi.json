@@ -387,6 +387,111 @@
         }
       }
     },
+    "/api/v1/audit-log/chain": {
+      "get": {
+        "tags": [
+          "audit-log"
+        ],
+        "summary": "Verify the audit log's hash chain",
+        "description": "Recomputes every hash of the audit log and says whether the chain is\nintact, or gives the first break: `anchor` (an entry from before the\nchain began was changed, removed or added), `gap` (entries removed\nbefore `broken_at`), `prev_hash` (`broken_at` does not follow the entry\nbefore it), `hash` (`broken_at` was changed) or `unchained`\n(`broken_at` was written with the chain switched off). Removing the\nnewest entries leaves a shorter chain that verifies: compare\n`head_hash` with one kept from an earlier answer.\n\nA check reads every entry, so each central server checks at most once\na minute and gives the same answer meanwhile; `checked_at` says when it\nread the log. Changes nothing, and is not audited.",
+        "operationId": "audit_chain",
+        "responses": {
+          "200": {
+            "description": "Whether the chain holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditChain"
+                },
+                "example": {
+                  "anchored": 412,
+                  "anchored_at": "2027-01-13T17:00:00Z",
+                  "broken_at": {
+                    "action": "user.grant",
+                    "id": 2257,
+                    "occurred_at": "2027-01-20T09:14:03.120Z",
+                    "seq": 1841
+                  },
+                  "checked_at": "2027-01-21T08:00:00Z",
+                  "entries": 1840,
+                  "head_hash": "5f1d0c3be2a94c7781f6e0d2b8a31c4e9d07f6a2b5c8e1d4f7a0b3c6d9e2f5a8",
+                  "reason": "hash",
+                  "valid": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auto-update": {
       "get": {
         "tags": [
@@ -5999,7 +6104,7 @@
           "sensors"
         ],
         "summary": "List the ready-made application checks",
-        "description": "The templates of the ready-made application checks (ADR-0183): PostgreSQL (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines through Jolokia (`jmx`) and Docker containers (`docker`). Each says who runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against the server's or device's address; `agent`: the server's agent only), its parameters with their defaults, the metrics it writes, and the alerts that come with it. Metrics are named after the check: `monitorflow_<check name>_<suffix>`, shown here for a check of the default name, its kind.\n\nA check is added with `POST /api/v1/servers/{id}/sensor_configs` (or a site's), with its `kind`, its `params` (the `password` is kept sealed and never returned) and `\"default_alerts\": true` to add the template's alerts as ordinary thresholds where the server or site has none on that metric yet. The account should be read-only: the guides list the least privileges per application.\n\n**Who**: any role. **Area**: `alerts`.",
+        "description": "The templates of the ready-made application checks (ADR-0183): PostgreSQL (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines through Jolokia (`jmx`), Docker containers (`docker`), Kubernetes clusters (`kubernetes`) and Proxmox VE nodes and clusters (`proxmox`, ADR-0233). Each says who runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against the server's or device's address; `agent`: the server's agent only; `probe`: the central server or a relay only), its parameters with their defaults, the metrics it writes, the alerts that come with it, and its `primary`: the metric that stands for it in a server's sensor list, one row per container or node when that metric is `per` one (ADR-0235). Metrics are named after the check: `monitorflow_<check name>_<suffix>`, shown here for a check of the default name, its kind.\n\nA check is added with `POST /api/v1/servers/{id}/sensor_configs` (or a site's), with its `kind`, its `params` (the `password`, or a cluster's `token`, is kept sealed and never returned) and `\"default_alerts\": true` to add the template's alerts as ordinary thresholds where the server or site has none on that metric yet. The account should be read-only: the guides list the least privileges per application.\n\n**Who**: any role. **Area**: `alerts`.",
         "operationId": "list_check_templates",
         "responses": {
           "200": {
@@ -6039,6 +6144,13 @@
                           "unit": ""
                         },
                         {
+                          "description": "`used_memory`",
+                          "metric": "monitorflow_redis_memory_used_bytes",
+                          "per": null,
+                          "suffix": "memory_used_bytes",
+                          "unit": "bytes"
+                        },
+                        {
                           "description": "Used memory against `maxmemory`, when set",
                           "metric": "monitorflow_redis_memory_usage_ratio",
                           "per": null,
@@ -6058,6 +6170,7 @@
                           "name": "password"
                         }
                       ],
+                      "primary": "monitorflow_redis_memory_used_bytes",
                       "runs": "agent_or_probe",
                       "title": "Redis"
                     }
@@ -23253,6 +23366,7 @@
                     }
                   ],
                   "sync_interval_s": 86400,
+                  "upstream_keys": [],
                   "upstream_url": "https://deb.debian.org/debian",
                   "used_by": {
                     "campaigns": [],
@@ -23504,7 +23618,7 @@
           "mirrors"
         ],
         "summary": "Switch a mirror between full and on demand",
-        "description": "Sets what the mirror's next sync downloads (ADR-0142): `full`, every\npackage, or `on_demand`, only the indexes, each package being fetched\nfrom the upstream the first time a server asks for it. Snapshots made\nbefore keep their mode and stay served; once a mirror is on demand,\nits full snapshots that nothing uses go at the next retention pass.\nNothing is downloaded until the next sync. Audited as `mirror.mode`.\n\nGlobal administrators only, as for the list.",
+        "description": "Sets what the mirror's next sync downloads (ADR-0142): `full`, every\npackage, or `on_demand`, only the indexes, each package being fetched\nfrom the upstream the first time a server asks for it. Snapshots made\nbefore keep their mode and stay served; once a mirror is on demand,\nits full snapshots that nothing uses go at the next retention pass.\nNothing is downloaded until the next sync. A mirror copying a\nrepository with a login stays on demand (ADR-0238). Audited as\n`mirror.mode`.\n\nGlobal administrators only, as for the list.",
         "operationId": "update_mirror",
         "parameters": [
           {
@@ -23586,7 +23700,7 @@
             }
           },
           "400": {
-            "description": "Not a mode: `invalid`",
+            "description": "Not a mode, or `full` for a mirror whose repository has a login: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -41460,13 +41574,1000 @@
         }
       }
     },
+    "/api/v1/repositories": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "List repositories",
+        "description": "The repositories shared by every customer and those of the customers\nthe caller sees, by name. Logins are never returned, only whether a\nrepository has one.\n\nAny role. Through an API key: the \"updates\" area.",
+        "operationId": "list_repositories",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "query",
+            "description": "Only the shared repositories and this customer's.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The repositories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryList"
+                },
+                "example": {
+                  "repositories": [
+                    {
+                      "architectures": [],
+                      "components": [
+                        "stable"
+                      ],
+                      "created_at": "2026-12-21T09:00:00Z",
+                      "credentials": false,
+                      "customer_id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+                      "delivery": "direct",
+                      "family": "apt",
+                      "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                      "key": {
+                        "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQINBFit2ioBEADhWpZ8/wvZ6hUTiXOwQHXMAlaFHcPH9hAtr4F1y2+OYdbtMuth\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                        "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                        "user_ids": [
+                          "Docker Release (CE deb) <docker@docker.com>"
+                        ]
+                      },
+                      "mirror_id": null,
+                      "name": "Docker CE",
+                      "slug": "docker-ce",
+                      "suite": "bookworm",
+                      "template": "docker-ce-debian",
+                      "updated_at": "2026-12-21T09:00:00Z",
+                      "url": "https://download.docker.com/linux/debian"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown parameter: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No role: `forbidden`; a key outside the \"updates\" area: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Add a repository",
+        "description": "`delivery` `direct` (the default): a repository one customer's servers\ndownload from themselves, managed by that customer's administrators.\n`delivery` `mirror`: a mirror of this install copies it, named after\nits short name and trusting its key alone, and it is shared by every\ncustomer, managed by global administrators; `mode` is `on_demand` (the\ndefault) or `full`. A mirror copies one tree: no dnf variables in the\nURL and no flat apt repository. A login needs an https URL; through a\nmirror, only the central server sends it, on demand only (`full` would\nleave it in aptly's and reposync's files). `key`\nis the key as `POST /api/v1/repositories/key` answered it, with the\nfingerprint the person checked against the vendor's: the repository is\nrefused when the key has another one. With `template`, the key must\nalso be the one the template's vendor documents, and a login is needed\nwhen the template says so. The short name, made from the name when\nabsent, names its files on servers and never changes.\nAudited as `repository.create`, with the key's fingerprint and never\nthe login.\n\nAdministrators of the customer, or global ones; global administrators\nfor a mirror's. Through an API key: access \"Administer\" and the\n\"updates\" area.",
+        "operationId": "create_repository",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRepositoryRequest"
+              },
+              "example": {
+                "components": [
+                  "stable"
+                ],
+                "customer_id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+                "family": "apt",
+                "key": {
+                  "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                  "fingerprint": "9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88"
+                },
+                "name": "Docker CE",
+                "suite": "bookworm",
+                "template": "docker-ce-debian",
+                "url": "https://download.docker.com/linux/debian"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repository"
+                },
+                "example": {
+                  "architectures": [],
+                  "components": [
+                    "stable"
+                  ],
+                  "created_at": "2026-12-21T09:00:00Z",
+                  "credentials": false,
+                  "customer_id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+                  "delivery": "direct",
+                  "family": "apt",
+                  "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                  "key": {
+                    "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQINBFit2ioBEADhWpZ8/wvZ6hUTiXOwQHXMAlaFHcPH9hAtr4F1y2+OYdbtMuth\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                    "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                    "user_ids": [
+                      "Docker Release (CE deb) <docker@docker.com>"
+                    ]
+                  },
+                  "mirror_id": null,
+                  "name": "Docker CE",
+                  "slug": "docker-ce",
+                  "suite": "bookworm",
+                  "template": "docker-ce-debian",
+                  "updated_at": "2026-12-21T09:00:00Z",
+                  "url": "https://download.docker.com/linux/debian"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field fails its check, the key does not have the fingerprint confirmed or is not the template's, or the template's login is missing: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator of the customer, or not a global administrator for a mirror's: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such customer: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its short name is taken, by another repository of the customer or by a mirror, or the mirror tools are not available: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/key": {
+      "post": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Read a repository key",
+        "description": "Reads an OpenPGP public key, pasted as `armored` or downloaded by the\ncentral server from `url` (armored or binary, at most 256 KiB, no\nredirect followed), and answers its fingerprint and user IDs for a\nperson to check against the vendor's documentation. Changes nothing.\nOnly global administrators may have it downloaded from a private\naddress.\n\nAny administrator. Through an API key: access \"Administer\" and the\n\"updates\" area.",
+        "operationId": "read_repository_key",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadRepositoryKeyRequest"
+              },
+              "example": {
+                "url": "https://download.docker.com/linux/debian/gpg"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryKey"
+                },
+                "example": {
+                  "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQINBFit2ioBEADhWpZ8/wvZ6hUTiXOwQHXMAlaFHcPH9hAtr4F1y2+OYdbtMuth\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                  "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                  "user_ids": [
+                    "Docker Release (CE deb) <docker@docker.com>"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not exactly one of `armored` and `url`, a URL that cannot be downloaded, or what it holds is not one public key: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/templates": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "List repository templates",
+        "description": "Vendors' repositories ready to fill: Proxmox VE, Proxmox Backup Server,\nProxmox's Ceph, Docker CE, PostgreSQL (PGDG), EPEL, Grafana and Zabbix.\nEach gives the URL, the suites to choose from, the components, where the\nvendor publishes its key and the fingerprint its documentation gives.\nRead the key from `key_url` with `POST /api/v1/repositories/key`, then\nadd the repository with `template` set: it is refused unless the key is\nthe one documented. A template needing a login says so in\n`credentials`, and `note` says what to give.\n\nAny role. Through an API key: the \"updates\" area.",
+        "operationId": "list_repository_templates",
+        "responses": {
+          "200": {
+            "description": "The templates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryTemplateList"
+                },
+                "example": {
+                  "templates": [
+                    {
+                      "architectures": [],
+                      "components": [
+                        "stable"
+                      ],
+                      "credentials": false,
+                      "docs": "https://docs.docker.com/engine/install/debian/",
+                      "family": "apt",
+                      "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                      "key": "docker-ce-debian",
+                      "key_url": "https://download.docker.com/linux/debian/gpg",
+                      "name": {
+                        "en": "Docker CE for Debian",
+                        "fr": "Docker CE pour Debian"
+                      },
+                      "note": null,
+                      "suites": [
+                        "trixie",
+                        "bookworm"
+                      ],
+                      "url": "https://download.docker.com/linux/debian",
+                      "vendor": "Docker"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No role: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{id}": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Read a repository",
+        "description": "Never the login, only whether there is one.\n\nAny role that sees its customer; anyone for a shared one. Through an\nAPI key: the \"updates\" area.",
+        "operationId": "repository",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The repository",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repository"
+                },
+                "example": {
+                  "architectures": [],
+                  "components": [
+                    "stable"
+                  ],
+                  "created_at": "2026-12-21T09:00:00Z",
+                  "credentials": false,
+                  "customer_id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+                  "delivery": "direct",
+                  "family": "apt",
+                  "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                  "key": {
+                    "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQINBFit2ioBEADhWpZ8/wvZ6hUTiXOwQHXMAlaFHcPH9hAtr4F1y2+OYdbtMuth\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                    "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                    "user_ids": [
+                      "Docker Release (CE deb) <docker@docker.com>"
+                    ]
+                  },
+                  "mirror_id": null,
+                  "name": "Docker CE",
+                  "slug": "docker-ce",
+                  "suite": "bookworm",
+                  "template": "docker-ce-debian",
+                  "updated_at": "2026-12-21T09:00:00Z",
+                  "url": "https://download.docker.com/linux/debian"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such repository, or not visible: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Remove a repository",
+        "description": "Audited as `repository.delete`. A mirror's repository takes its mirror\nwith it, removed in the background (`mirror.delete`), unless a\ncampaign or a relay still uses the mirror.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
+        "operationId": "delete_repository",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The repository",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to remove it: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such repository, or not visible: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its mirror is still used, by what: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Change a repository",
+        "description": "Only the fields given change. A new key needs the fingerprint the\nperson confirmed, as when adding. `credentials` set to `null` removes\nthe login; absent, it stays. The customer, the short name, the family\nand the delivery never change, nor the source and key of a repository\na mirror copies (add another one); its login may change, as when a\nsubscription is renewed, and the next download uses it. Audited as\n`repository.update`, with the names of the fields that changed.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
+        "operationId": "update_repository",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The repository",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRepositoryRequest"
+              },
+              "example": {
+                "credentials": null,
+                "suite": "trixie"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repository"
+                },
+                "example": {
+                  "architectures": [],
+                  "components": [
+                    "stable"
+                  ],
+                  "created_at": "2026-12-21T09:00:00Z",
+                  "credentials": false,
+                  "customer_id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+                  "delivery": "direct",
+                  "family": "apt",
+                  "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                  "key": {
+                    "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQINBFit2ioBEADhWpZ8/wvZ6hUTiXOwQHXMAlaFHcPH9hAtr4F1y2+OYdbtMuth\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                    "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                    "user_ids": [
+                      "Docker Release (CE deb) <docker@docker.com>"
+                    ]
+                  },
+                  "mirror_id": null,
+                  "name": "Docker CE",
+                  "slug": "docker-ce",
+                  "suite": "bookworm",
+                  "template": "docker-ce-debian",
+                  "updated_at": "2026-12-21T09:00:00Z",
+                  "url": "https://download.docker.com/linux/debian"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field fails its check: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to change it: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such repository, or not visible: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sensor_configs/{id}": {
       "put": {
         "tags": [
           "sensors"
         ],
         "summary": "Replace a sensor row",
-        "description": "Replaces every field of a site's or a server's row; fields left out take their defaults. The row stays on its site or server. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Replaces every field of a site's or a server's row; fields left out take their defaults. The row stays on its site or server. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "update_sensor_config",
         "parameters": [
           {
@@ -46869,7 +47970,7 @@
           "sensors"
         ],
         "summary": "List the checks recommended for a server",
-        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies.\n\nAdding one is adding its checks, and the thresholds that go with them, through the routes of checks and thresholds: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
+        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies. `note`, in English and French, is a step a person takes by hand, from the rule: making the token of a proposed `proxmox` check, whose `params` leave it out.\n\nAdding one is accepting it (`POST /api/v1/servers/{id}/recommendations/accept`), which adds its checks and their alerts: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
         "operationId": "recommendations",
         "parameters": [
           {
@@ -47004,6 +48105,227 @@
           },
           "404": {
             "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/recommendations/accept": {
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Accept recommendations of a server",
+        "description": "Adds the checks of the recommendations named by `key`, with their alerts, in one transaction: all of them or none. The server works out again what it recommends now and adds only that: a request names recommendations and changes their checks, it never proposes a check. A key not recommended now (its checks were added meanwhile, or the agent no longer sees it) is 409, and so is a change naming a check or an alert the recommendation no longer proposes. A dismissed recommendation may be accepted.\n\nEach check runs on the server's agent, every `interval_ms` as proposed (the site's interval of built-in checks when null) unless changed, and is named after what it watches (`service_postgresql_16_main`, `port_5432`, `port_2049_nas_example_com` for a port of another host, the kind for other kinds). A name the server or its site has already is 409. Its alerts are the server's own, on `monitorflow_<name>_<metric>`, as proposed unless changed; both levels `null` adds no alert. An alert the server had on that metric is replaced.\n\nA change names its check as listed (`kind` and `params`, in any order; the check may be sent whole, its other fields are ignored) and replaces its `params`, checked as `POST /api/v1/servers/{id}/sensor_configs` checks them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. A proposed `proxmox` check needs such a change, its `params` with `token`: a check is never created without it (400). Audited as `check_recommendation.accept`, one row per recommendation with the checks and alerts added.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+        "operationId": "accept_recommendations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptRecommendations"
+              },
+              "example": {
+                "accept": [
+                  {
+                    "key": "postgresql"
+                  },
+                  {
+                    "changes": [
+                      {
+                        "alerts": [
+                          {
+                            "critical": null,
+                            "metric": "up",
+                            "warning": 1
+                          }
+                        ],
+                        "check": {
+                          "kind": "port",
+                          "params": {
+                            "host": "nas.example.com",
+                            "port": "2049"
+                          }
+                        },
+                        "interval_ms": 300000
+                      }
+                    ],
+                    "key": "share:/mnt/backup"
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The checks and alerts added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedChecks"
+                },
+                "example": {
+                  "added": [
+                    {
+                      "alerts": [
+                        {
+                          "comparison": "<",
+                          "conditions": [],
+                          "created_at": "2026-12-21T09:30:00Z",
+                          "critical": 1.0,
+                          "duration_s": 60,
+                          "enabled": true,
+                          "function": null,
+                          "hysteresis": 0.0,
+                          "id": "5d2e8a10-7c4b-4f3e-8d21-9b6a0c1e2f34",
+                          "instance": null,
+                          "kind": "value",
+                          "metric": "monitorflow_service_postgresql_16_main_active",
+                          "offset_s": null,
+                          "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                          "site_id": null,
+                          "target": null,
+                          "updated_at": "2026-12-21T09:30:00Z",
+                          "warning": null,
+                          "window_s": null
+                        }
+                      ],
+                      "check": {
+                        "created_at": "2026-12-21T09:30:00Z",
+                        "enabled": true,
+                        "id": "0b8f3c52-6a1e-4d9b-9a40-3f0d2c7e5b11",
+                        "instance": "",
+                        "interval_ms": 60000,
+                        "kind": "systemd",
+                        "name": "service_postgresql_16_main",
+                        "params": {
+                          "units": "postgresql@16-main.service"
+                        },
+                        "probe": null,
+                        "probe_relay_id": null,
+                        "secret_set": false,
+                        "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                        "site_id": null,
+                        "timeout_ms": null,
+                        "updated_at": "2026-12-21T09:30:00Z"
+                      },
+                      "key": "postgresql"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not the expected JSON, no key or more than 64, a key or a check named twice, an alert changed twice, or a check or alert refused: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the server's site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A key not recommended now, a check or alert it no longer proposes, or a check name taken: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -47920,7 +49242,7 @@
           "sensors"
         ],
         "summary": "Read the recent values of a server's sensors",
-        "description": "Every sensor the server runs (its effective configuration), each with the metric that stands for it and, per instance seen, a sparkline of the last hour (30 points, one every two minutes, each the worst value of its step: the highest for usage, the lowest for what is left or up), the last value and its time. `reason` says why a sensor has no series at all (\"No data yet\") or why an instance's last sample is late (\"No data for 5 minutes\"). For other ranges or metrics, use the metric queries.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
+        "description": "Every sensor the server runs (its effective configuration), each with the metric that stands for it (for an application check, its template's `primary`, with a series per container or node when it is `per` one) and, per instance seen, a sparkline of the last hour (30 points, one every two minutes, each the worst value of its step: the highest for usage, the lowest for what is left or up), the last value and its time. `reason` says why a sensor has no series at all (\"No data yet\") or why an instance's last sample is late (\"No data for 5 minutes\"). For other ranges or metrics, use the metric queries.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
         "operationId": "sensor_values",
         "parameters": [
           {
@@ -47999,6 +49321,30 @@
                       "name": "service_nginx",
                       "reason": "No data yet",
                       "series": []
+                    },
+                    {
+                      "instance": "",
+                      "metric": "monitorflow_docker_container_running",
+                      "name": "docker",
+                      "reason": null,
+                      "series": [
+                        {
+                          "instance": "web",
+                          "last_at": "2026-11-16T12:39:52Z",
+                          "last_value": 1.0,
+                          "points": [
+                            [
+                              1763290800,
+                              1.0
+                            ],
+                            [
+                              1763290920,
+                              1.0
+                            ]
+                          ],
+                          "reason": null
+                        }
+                      ]
                     }
                   ],
                   "start": 1763290800,
@@ -48226,7 +49572,7 @@
           "sensors"
         ],
         "summary": "Add a sensor row to a server",
-        "description": "Adds a sensor to one server, or replaces for it the sensor of the same name and instance that its site or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Adds a sensor to one server, or replaces for it the sensor of the same name and instance that its site or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "create_server_sensor_config",
         "parameters": [
           {
@@ -48492,7 +49838,7 @@
           "sensors"
         ],
         "summary": "Get a server's effective sensors",
-        "description": "What the server's agent runs: the built-in checks overlaid with its site's rows, then its own, each with where it comes from (`origin`, and the row's `entry_id`). `revision` is the configuration's; `in_sync` says whether the agent has applied it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
+        "description": "What the server's agent runs: the built-in checks overlaid with its site's rows, then its own, each with where it comes from (`origin`, and the row's `entry_id`). A ready-made application check also has `primary`, the metric that stands for it in the server's sensor list, with `per` when there is one row per container or node (ADR-0235). `revision` is the configuration's; `in_sync` says whether the agent has applied it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
         "operationId": "server_sensors",
         "parameters": [
           {
@@ -48571,6 +49917,22 @@
                       "origin": "site",
                       "params": {
                         "units": "nginx.service,postgresql.service"
+                      },
+                      "timeout_ms": null
+                    },
+                    {
+                      "entry_id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d",
+                      "instance": "",
+                      "interval_ms": 60000,
+                      "kind": "docker",
+                      "name": "docker",
+                      "origin": "site",
+                      "params": {
+                        "engine": "docker"
+                      },
+                      "primary": {
+                        "per": "container",
+                        "suffix": "container_running"
                       },
                       "timeout_ms": null
                     }
@@ -48942,7 +50304,7 @@
           "updates"
         ],
         "summary": "Point a server at chosen mirrors",
-        "description": "Queues a `configure_sources` command pointing the server's package manager at the mirrors named, of its distribution, each at its newest snapshot (`current`) or a published one. `replace` sets the server's other sources aside; `add` keeps them. `POST .../sources/use-mirror` does the same with the mirrors MonitorFlow picks. Audited as `command.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.",
+        "description": "Queues a `configure_sources` command pointing the server's package manager at the mirrors named, of its distribution, each at its newest snapshot (`current`) or a published one. `replace` switches off the server's entries of the distribution the mirrors replace, recognised by address, and keeps third-party repositories; `add` keeps every source. `POST .../sources/use-mirror` does the same with the mirrors MonitorFlow picks. Audited as `command.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.",
         "operationId": "configure_server_sources",
         "parameters": [
           {
@@ -49013,6 +50375,11 @@
                     ],
                     "mirror_base_url": "http://monitorflow.example.com:8081",
                     "mode": "MODE_REPLACE",
+                    "replaces": [
+                      "cdrom:",
+                      "https://*.debian.org/debian",
+                      "https://deb.debian.org/debian"
+                    ],
                     "repositories": [
                       {
                         "mirror": "debian-12",
@@ -49281,7 +50648,7 @@
           "updates"
         ],
         "summary": "Point a server at the mirrors of its distribution",
-        "description": "Queues a `configure_sources` command pointing the server at the mirrors MonitorFlow has for its distribution, replacing its own sources. 409 says why not when it cannot: it uses a mirror already, a change is on its way, a campaign holds its sources, or no mirror fits its distribution. Audited as `command.create`.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.",
+        "description": "Queues a `configure_sources` command pointing the server at the mirrors MonitorFlow has for its distribution, in place of its distribution's own sources (third-party repositories stay). 409 says why not when it cannot: it uses a mirror already, a change is on its way, a campaign holds its sources, or no mirror fits its distribution. Audited as `command.create`.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.",
         "operationId": "server_use_mirror",
         "parameters": [
           {
@@ -49330,6 +50697,11 @@
                     ],
                     "mirror_base_url": "http://monitorflow.example.com:8081",
                     "mode": "MODE_REPLACE",
+                    "replaces": [
+                      "cdrom:",
+                      "https://*.debian.org/debian",
+                      "https://deb.debian.org/debian"
+                    ],
                     "repositories": [
                       {
                         "mirror": "debian-12",
@@ -51207,6 +52579,7 @@
                 },
                 "example": {
                   "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
                   "effective_language": "fr",
                   "enabled": true,
                   "from_config": false,
@@ -51353,6 +52726,7 @@
                 },
                 "example": {
                   "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
                   "effective_language": "fr",
                   "enabled": true,
                   "from_config": false,
@@ -51613,6 +52987,172 @@
         }
       }
     },
+    "/api/v1/settings/ai/check-suggestions": {
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Let people ask the AI for check suggestions",
+        "description": "Whether people may ask the AI for the checks a server lacks\n(ADR-0239), with `POST /api/v1/servers/{id}/ai-suggestions`. Off by\ndefault, also while AI is on: each ask is one paid request to the\nprovider, made only when a person asks. Allowed when the\nconfiguration sets AI too. Audited as `settings.ai_check_suggestions`.\nSafe to repeat.",
+        "operationId": "set_ai_check_suggestions",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiCheckSuggestionsRequest"
+              },
+              "example": {
+                "enabled": true
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The AI settings as they now stand",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiView"
+                },
+                "example": {
+                  "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
+                  "effective_language": "fr",
+                  "enabled": true,
+                  "from_config": false,
+                  "has_key": false,
+                  "language": null,
+                  "model": "local-model",
+                  "models": [
+                    {
+                      "fit": "recommended",
+                      "id": "model-large",
+                      "name": "Model Large",
+                      "note": "Recommended: the best diagnoses"
+                    }
+                  ],
+                  "provider": "openai_compatible"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings/ai/language": {
       "put": {
         "tags": [
@@ -51668,6 +53208,7 @@
                 },
                 "example": {
                   "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
                   "effective_language": "fr",
                   "enabled": true,
                   "from_config": false,
@@ -54999,7 +56540,7 @@
           "sensors"
         ],
         "summary": "Add a sensor row to a site",
-        "description": "Adds a sensor to every server of the site, or replaces the built-in sensor of the same name and instance; with `enabled: false`, removes it. A server's own row still wins over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Adds a sensor to every server of the site, or replaces the built-in sensor of the same name and instance; with `enabled: false`, removes it. A server's own row still wins over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "create_site_sensor_config",
         "parameters": [
           {
@@ -55242,6 +56783,22 @@
                       "origin": "site",
                       "params": {
                         "units": "nginx.service,postgresql.service"
+                      },
+                      "timeout_ms": null
+                    },
+                    {
+                      "entry_id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d",
+                      "instance": "",
+                      "interval_ms": 60000,
+                      "kind": "docker",
+                      "name": "docker",
+                      "origin": "site",
+                      "params": {
+                        "engine": "docker"
+                      },
+                      "primary": {
+                        "per": "container",
+                        "suffix": "container_running"
                       },
                       "timeout_ms": null
                     }
@@ -60387,6 +61944,59 @@
   },
   "components": {
     "schemas": {
+      "AcceptRecommendations": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/recommendations/accept`.",
+        "required": [
+          "accept"
+        ],
+        "properties": {
+          "accept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptedRecommendation"
+            },
+            "description": "The recommendations to accept, each once: 1 to 64."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AcceptedChecks": {
+        "type": "object",
+        "description": "Body of the answer: what was added.",
+        "required": [
+          "added"
+        ],
+        "properties": {
+          "added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddedCheck"
+            }
+          }
+        }
+      },
+      "AcceptedRecommendation": {
+        "type": "object",
+        "description": "A recommendation to accept, by its key, with what a person changed\nin its proposed checks.",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendedCheckChange"
+            },
+            "description": "Changes to some of its checks; the others are added as proposed."
+          },
+          "key": {
+            "type": "string",
+            "description": "The recommendation's `key`, as `GET /api/servers/{id}/recommendations`\nlists it."
+          }
+        },
+        "additionalProperties": false
+      },
       "AccountProvider": {
         "type": "object",
         "description": "The sign-in provider of an account.",
@@ -60497,6 +62107,31 @@
           }
         },
         "additionalProperties": false
+      },
+      "AddedCheck": {
+        "type": "object",
+        "description": "A check added from a recommendation, with its alerts.",
+        "required": [
+          "key",
+          "check",
+          "alerts"
+        ],
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Threshold"
+            },
+            "description": "The server's own thresholds on its metrics."
+          },
+          "check": {
+            "$ref": "#/components/schemas/SensorConfig"
+          },
+          "key": {
+            "type": "string",
+            "description": "The recommendation it comes from."
+          }
+        }
       },
       "AddedServer": {
         "type": "object",
@@ -60630,6 +62265,19 @@
           "sum",
           "count"
         ]
+      },
+      "AiCheckSuggestionsRequest": {
+        "type": "object",
+        "description": "Body of `PUT /api/settings/ai/check-suggestions`.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "AiCommandsChange": {
         "type": "object",
@@ -60942,7 +62590,8 @@
           "has_key",
           "model",
           "models",
-          "effective_language"
+          "effective_language",
+          "check_suggestions"
         ],
         "properties": {
           "base_url": {
@@ -60951,6 +62600,10 @@
               "null"
             ],
             "description": "The address of an `openai_compatible` server, often inside the\noperator's network: null for all but global administrators."
+          },
+          "check_suggestions": {
+            "type": "boolean",
+            "description": "Whether people may ask the AI for the checks a server lacks\n(ADR-0239): off by default, also while AI is on, as each ask is a\npaid request."
           },
           "effective_language": {
             "$ref": "#/components/schemas/Language",
@@ -61072,6 +62725,114 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "AuditChain": {
+        "type": "object",
+        "description": "What a check of the audit log's hash chain found. Field names are part of\nthe API contract.",
+        "required": [
+          "valid",
+          "entries",
+          "anchored",
+          "anchored_at",
+          "head_hash",
+          "checked_at"
+        ],
+        "properties": {
+          "anchored": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Entries from before the chain, which its anchor covers.",
+            "minimum": 0
+          },
+          "anchored_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the chain began."
+          },
+          "broken_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditChainEntry",
+                "description": "The first entry that does not check out; `null` when valid, and for\n`anchor`, which no single entry shows."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When this check read the log."
+          },
+          "entries": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Chained entries checked.",
+            "minimum": 0
+          },
+          "head_hash": {
+            "type": "string",
+            "description": "Hash of the newest entry that checks out (the anchor before there is\none), hex. Kept somewhere else, it shows later whether entries went\nmissing."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditChainBreak",
+                "description": "`null` when valid."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "valid": {
+            "type": "boolean",
+            "description": "`false` when an entry was changed, removed or added behind the\ndatabase's protections."
+          }
+        }
+      },
+      "AuditChainBreak": {
+        "type": "string",
+        "description": "Why the chain does not check out.",
+        "enum": [
+          "anchor",
+          "gap",
+          "prev_hash",
+          "hash",
+          "unchained"
+        ]
+      },
+      "AuditChainEntry": {
+        "type": "object",
+        "description": "The entry where the chain breaks.",
+        "required": [
+          "id",
+          "occurred_at",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The entry's ID."
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its place in the chain; `null` for an entry without one."
           }
         }
       },
@@ -65340,7 +67101,7 @@
             "description": "`apply_updates`, `self_update`, `configure_sources`,\n`revert_sources`, `shell` (AI remediation), `ai_commands`, or\n`take_snapshot` and `delete_snapshot` (local snapshots before AI\nchanges), or `major_upgrade` (from a major upgrade campaign)."
           },
           "parameters": {
-            "description": "What it asks, as JSON, by kind: `{\"packages\", \"security_only\",\n\"allow_reboot\", \"include_os\", \"third_party\", \"classifications\",\n\"hold\"}` for `apply_updates`, `{\"action\", \"manager\", \"packages\":\n[{\"id\", \"source\"}], \"allow_reboot\"}` for `software`, `{\"version\", \"base_urls\",\n\"allow_downgrade\", \"health_timeout_seconds\"}` for `self_update`,\n`{\"mirror_base_url\", \"family\", \"mode\", \"repositories\",\n\"key_fingerprints\"}` for `configure_sources`, `{}` for\n`revert_sources`, `{\"command\", \"timeout_seconds\"}` for `shell`,\n`{\"on\"}` for `ai_commands`, `{\"action\", \"command\"}` for\n`root_action` (ADR-0181), `{\"from\", \"to\", \"impact\"}` for\n`major_upgrade` (ADR-0182); `null` for a kind this version does not\nknow."
+            "description": "What it asks, as JSON, by kind: `{\"packages\", \"security_only\",\n\"allow_reboot\", \"include_os\", \"third_party\", \"classifications\",\n\"hold\"}` for `apply_updates`, `{\"action\", \"manager\", \"packages\":\n[{\"id\", \"source\"}], \"allow_reboot\"}` for `software`, `{\"version\", \"base_urls\",\n\"allow_downgrade\", \"health_timeout_seconds\"}` for `self_update`,\n`{\"mirror_base_url\", \"family\", \"mode\", \"repositories\",\n\"key_fingerprints\", \"replaces\"}` for `configure_sources` (`replaces`:\nin `replace` mode, the addresses whose entries the server switches\noff, ADR-0228), `{}` for\n`revert_sources`, `{\"command\", \"timeout_seconds\"}` for `shell`,\n`{\"on\"}` for `ai_commands`, `{\"action\", \"command\"}` for\n`root_action` (ADR-0181), `{\"from\", \"to\", \"impact\"}` for\n`major_upgrade` (ADR-0182); `null` for a kind this version does not\nknow."
           },
           "requested_by": {
             "type": [
@@ -65401,6 +67162,99 @@
             "format": "int64",
             "description": "Seconds the command waits for the server, 60 to 604800; 3600 by\ndefault.",
             "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateRepositoryRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/repositories`.",
+        "required": [
+          "name",
+          "family",
+          "url",
+          "key"
+        ],
+        "properties": {
+          "architectures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "apt: empty for every architecture the server has."
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "apt: at least one, such as `main`; none for a flat repository."
+          },
+          "credentials": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryCredentials",
+                "description": "A login, for a repository that needs one: https only, and for a\nmirror on demand only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The customer whose servers may use a direct repository; absent for\na mirror's."
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/RepositoryDelivery",
+            "description": "`direct` (the default): servers download from the URL themselves.\n`mirror`: a mirror of this install copies it, shared by every\ncustomer; global administrators only."
+          },
+          "family": {
+            "$ref": "#/components/schemas/MirrorFamily"
+          },
+          "key": {
+            "$ref": "#/components/schemas/RepositoryKeyRequest"
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MirrorMode",
+                "description": "For a mirror: `on_demand` (the default) copies the indexes and\nfetches packages when a server asks; `full` copies everything\n(ADR-0142)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 100 characters."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Names its files on servers: 1 to 64 of a-z, 0-9, `.`, `_` and `-`.\nMade from the name when absent."
+          },
+          "suite": {
+            "type": "string",
+            "description": "apt: a suite such as `bookworm`, or a flat repository's path ending\nwith `/`. Absent for dnf."
+          },
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The template it is filled from, as `GET /api/repositories/templates`\nlists them: the key must then be the one its vendor documents."
+          },
+          "url": {
+            "type": "string",
+            "description": "http or https, without login, query or fragment. A dnf URL may use\n`$releasever`, `$releasever_major`, `$releasever_minor`,\n`$basearch` and `$arch`."
           }
         },
         "additionalProperties": false
@@ -66717,6 +68571,17 @@
             "propertyNames": {
               "type": "string"
             }
+          },
+          "primary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrimaryMetric",
+                "description": "For a ready-made application check (ADR-0183): the metric that\nstands for it in the server's sensor list (ADR-0235). Absent for\nother kinds."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "probe": {
             "type": [
@@ -72467,7 +74332,8 @@
               "snapshots",
               "keep_snapshots",
               "runs",
-              "used_by"
+              "used_by",
+              "upstream_keys"
             ],
             "properties": {
               "keep_snapshots": {
@@ -72489,6 +74355,13 @@
                   "$ref": "#/components/schemas/SnapshotView"
                 },
                 "description": "Its 100 newest snapshots, pruned ones included."
+              },
+              "upstream_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Fingerprints of the keys it alone checks its upstream with\n(ADR-0238); empty when it uses the shared `upstream-keyring.gpg`."
               },
               "used_by": {
                 "$ref": "#/components/schemas/MirrorUsers",
@@ -76082,6 +77955,26 @@
           }
         }
       },
+      "PrimaryMetric": {
+        "type": "object",
+        "description": "The metric that stands for an application check in a server's sensor\nlist, from its template (ADR-0235).",
+        "required": [
+          "suffix"
+        ],
+        "properties": {
+          "per": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What each instance is when there is one per container or node,\nlike `container`: the list shows a row for each, under the check's\nown row. `null` when the check has one value."
+          },
+          "suffix": {
+            "type": "string",
+            "description": "Its suffix: `container_running` is\n`monitorflow_docker_container_running` for a check named `docker`."
+          }
+        }
+      },
       "Probe": {
         "type": "object",
         "description": "One place a site's checks can run from.",
@@ -77610,6 +79503,27 @@
           }
         }
       },
+      "ReadRepositoryKeyRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/repositories/key`: the key as text, or where the\ncentral server downloads it from. Exactly one.",
+        "properties": {
+          "armored": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An armored OpenPGP public key."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An http or https URL serving the key, armored or binary."
+          }
+        },
+        "additionalProperties": false
+      },
       "Recommendation": {
         "type": "object",
         "required": [
@@ -77636,6 +79550,17 @@
             "type": "string",
             "description": "Stable for what it is about, for dismissals: `postgresql`,\n`share:/mnt/backup`."
           },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecommendationNote",
+                "description": "A step a person takes by hand, from the rule: making the token a\nProxmox VE check needs. Null when there is none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "type": "string",
             "description": "\"PostgreSQL is running\"."
@@ -77655,6 +79580,22 @@
           }
         },
         "additionalProperties": false
+      },
+      "RecommendationNote": {
+        "type": "object",
+        "description": "A rule's note in each language of the interface.",
+        "required": [
+          "en",
+          "fr"
+        ],
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "fr": {
+            "type": "string"
+          }
+        }
       },
       "RecommendedAlert": {
         "type": "object",
@@ -77695,6 +79636,34 @@
           }
         }
       },
+      "RecommendedAlertChange": {
+        "type": "object",
+        "description": "New levels for a proposed alert, in its metric's unit. Both `null`:\nthe alert is not added.",
+        "required": [
+          "metric"
+        ],
+        "properties": {
+          "critical": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "metric": {
+            "type": "string",
+            "description": "The alert's `metric` as listed: `active`, `up`."
+          },
+          "warning": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
       "RecommendedCheck": {
         "type": "object",
         "description": "A check a recommendation proposes, as the API takes it, with the\nalerts that come with it.",
@@ -77733,6 +79702,59 @@
             "propertyNames": {
               "type": "string"
             }
+          }
+        }
+      },
+      "RecommendedCheckChange": {
+        "type": "object",
+        "description": "What a person changed in one proposed check.",
+        "required": [
+          "check"
+        ],
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendedAlertChange"
+            },
+            "description": "New levels for some of its proposed alerts; the others are added\nas proposed."
+          },
+          "check": {
+            "$ref": "#/components/schemas/RecommendedCheckRef",
+            "description": "The proposed check as listed: which one this changes."
+          },
+          "interval_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How often it runs, in milliseconds: 10000 to 86400000. By default,\nthe proposed interval, or the site's interval of built-in checks.",
+            "minimum": 0
+          },
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Replace the proposed parameters, checked as for any check of the\nkind; the kind stays."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecommendedCheckRef": {
+        "type": "object",
+        "description": "A proposed check as `GET /api/servers/{id}/recommendations` lists it,\nnamed by its `kind` and `params`; its other fields are ignored.",
+        "required": [
+          "kind",
+          "params"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object"
           }
         }
       },
@@ -79542,6 +81564,299 @@
             "format": "date-time"
           }
         }
+      },
+      "Repository": {
+        "type": "object",
+        "description": "One repository, without its login.",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "delivery",
+          "family",
+          "url",
+          "suite",
+          "components",
+          "architectures",
+          "key",
+          "credentials",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "architectures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Empty: every architecture the server has."
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credentials": {
+            "type": "boolean",
+            "description": "Whether it has a login. The login itself is never returned."
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The customer of a direct repository; `null` for one copied by a\nmirror, shared by every customer."
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/RepositoryDelivery"
+          },
+          "family": {
+            "$ref": "#/components/schemas/MirrorFamily"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "$ref": "#/components/schemas/RepositoryKey"
+          },
+          "mirror_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The mirror copying it, for `delivery` `mirror`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "description": "Names its files on servers (`monitorflow-<slug>`); never changes."
+          },
+          "suite": {
+            "type": "string",
+            "description": "apt suite, or a flat repository's path ending with `/`; empty for\ndnf."
+          },
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The template it was filled from."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "RepositoryCredentials": {
+        "type": "object",
+        "description": "A login for a repository that needs one.",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "Up to 1024 characters, without spaces. Never returned."
+          },
+          "username": {
+            "type": "string",
+            "description": "Up to 1024 characters, without spaces."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RepositoryDelivery": {
+        "type": "string",
+        "description": "How servers get the packages: from the upstream themselves, or from a\nmirror of this install.",
+        "enum": [
+          "direct",
+          "mirror"
+        ]
+      },
+      "RepositoryKey": {
+        "type": "object",
+        "description": "A repository's signing key.",
+        "required": [
+          "fingerprint",
+          "user_ids",
+          "armored"
+        ],
+        "properties": {
+          "armored": {
+            "type": "string",
+            "description": "The key, armored, as servers get it."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "Uppercase hex of the primary key: compare it with the vendor's."
+          },
+          "user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Who the key says it belongs to."
+          }
+        }
+      },
+      "RepositoryKeyRequest": {
+        "type": "object",
+        "description": "The signing key as given, with the fingerprint the person confirmed.",
+        "required": [
+          "armored",
+          "fingerprint"
+        ],
+        "properties": {
+          "armored": {
+            "type": "string",
+            "description": "The OpenPGP public key, armored, as `POST /api/v1/repositories/key`\nanswered it."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "The fingerprint the person checked against the vendor's; the key\nis refused when it has another one."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RepositoryList": {
+        "type": "object",
+        "description": "Body of `GET /api/repositories`, by name.",
+        "required": [
+          "repositories"
+        ],
+        "properties": {
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Repository"
+            }
+          }
+        }
+      },
+      "RepositoryTemplate": {
+        "type": "object",
+        "description": "A vendor's repository, ready to fill.",
+        "required": [
+          "key",
+          "name",
+          "family",
+          "url",
+          "key_url",
+          "fingerprint"
+        ],
+        "properties": {
+          "architectures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "credentials": {
+            "type": "boolean",
+            "description": "Whether it needs a login, such as a subscription key."
+          },
+          "docs": {
+            "type": "string",
+            "description": "The vendor's page it comes from."
+          },
+          "family": {
+            "$ref": "#/components/schemas/MirrorFamily"
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "The key's fingerprint as the vendor documents it."
+          },
+          "key": {
+            "type": "string",
+            "description": "Never changes: repositories made from it keep it."
+          },
+          "key_url": {
+            "type": "string",
+            "description": "Where the vendor publishes its key."
+          },
+          "name": {
+            "$ref": "#/components/schemas/RepositoryTemplateText"
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryTemplateText",
+                "description": "What to fill in or know before using it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "apt: the suites to choose from, the first one by default. Empty for\ndnf."
+          },
+          "url": {
+            "type": "string"
+          },
+          "vendor": {
+            "type": "string",
+            "description": "Who publishes it, such as `Proxmox`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RepositoryTemplateList": {
+        "type": "object",
+        "description": "Body of `GET /api/repositories/templates`.",
+        "required": [
+          "templates"
+        ],
+        "properties": {
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryTemplate"
+            }
+          }
+        }
+      },
+      "RepositoryTemplateText": {
+        "type": "object",
+        "description": "A text in each language of the interface.",
+        "required": [
+          "en",
+          "fr"
+        ],
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "fr": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "ResolveRequest": {
         "type": "object",
@@ -84195,7 +86510,7 @@
       },
       "SourcesMode": {
         "type": "string",
-        "description": "`replace` sets the host's other sources aside, `add` keeps them\n(ADR-0032).",
+        "description": "`replace` switches off the host's entries of the distribution the\nmirrors replace and keeps third-party repositories, `add` keeps every\nsource (ADR-0032, ADR-0228).",
         "enum": [
           "replace",
           "add"
@@ -84551,7 +86866,8 @@
           "runs",
           "params",
           "metrics",
-          "alerts"
+          "alerts",
+          "primary"
         ],
         "properties": {
           "alerts": {
@@ -84583,6 +86899,10 @@
             "items": {
               "$ref": "#/components/schemas/ParamView"
             }
+          },
+          "primary": {
+            "type": "string",
+            "description": "The full name of the metric that stands for the check in a server's\nsensor list (ADR-0235), one of `metrics`; when it is `per` container\nor node, the list has a row for each."
           },
           "runs": {
             "type": "string",
@@ -85274,6 +87594,71 @@
           "mode": {
             "$ref": "#/components/schemas/MirrorMode",
             "description": "What the next sync downloads (ADR-0142)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateRepositoryRequest": {
+        "type": "object",
+        "description": "Body of `PATCH /api/repositories/{id}`: what changes. Its customer,\nshort name, family and delivery stay.",
+        "properties": {
+          "architectures": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "components": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "credentials": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryCredentials",
+                "description": "A new login; `null` removes it; absent keeps it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryKeyRequest",
+                "description": "A new key, with the fingerprint the person confirmed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "suite": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "additionalProperties": false
@@ -86467,6 +88852,10 @@
       "description": "The certificate authority that signs the certificates of the central server, relays and agents for mTLS. These operations show when it expires and change it, planned or after a suspected compromise; they never hand out a key or a certificate. A global administrator's; with a key, access \"Administer\", reach \"Everything\" and the \"administration\" area."
     },
     {
+      "name": "audit-log",
+      "description": "The audit log is hash-chained (ADR-0236): each entry carries the hash of the one before it and its own, so an entry changed, added or removed from the middle by someone who can switch the database's protections off breaks the chain. This says whether it holds. The log spans every customer, so it is a global administrator's; with a key, access \"Administer\", reach \"Everything\" and the \"administration\" area."
+    },
+    {
       "name": "settings",
       "description": "Settings of the whole central server: where install commands download the agent, the address hosts reach the server at, AI, session lifetimes, the package mirror's address, how long metrics and logs are kept, and automatic agent updates. Values the server's configuration file sets win: they are shown as locked and a request to change them is refused with 409. Every change is in the audit log with the old and new values. Changes are a global administrator's; with a key, access \"Administer\" and reach \"Everything\", in the \"administration\" area, except automatic updates, in the \"updates\" area."
     },
@@ -86545,6 +88934,10 @@
     {
       "name": "software",
       "description": "The software catalogue: what campaigns and commands install on servers or remove from them (`software` of `POST /campaigns` and of `POST /servers/{id}/commands`). An entry names a winget package and the source it installs from (Windows), or a package of the distribution for apt (Debian and Ubuntu) or dnf (RHEL and its derivatives), optionally from a mirror of the central server that a campaign adds to the servers' sources first, or an MSI file uploaded with `POST /software/files` (Windows), by its ProductCode. MSI files are served to agents by the mirror listeners of relays and of the central server, plain HTTP, at `/software/<sha256>.msi`, and checked against the SHA-256 in the signed command: anyone who reaches a mirror listener and knows a file's SHA-256 can download it, so an MSI file must hold no license key or password. Each server takes the entries of its own manager. An entry is shared by every customer (`customer_id` null), which only global administrators change, or belongs to one customer, whose administrators change it. A server takes software only where its administrator allowed it at install (`SOFTWARE_FROM_WEB=1` on Windows, `MF_SOFTWARE_FROM_WEB=1` on Linux, or `monitorflow-agent software on`): the central server cannot grant itself that right. It can only take it away, with `POST /servers/{id}/software`. Needs the key area \"updates\"."
+    },
+    {
+      "name": "repositories",
+      "description": "Package repositories of any kind: an apt source or a dnf repository that servers install from next to their distribution, such as a vendor's (Docker, PostgreSQL, Proxmox) or a distribution MonitorFlow's mirrors do not carry. Each has its signing key, whose fingerprint a person checks against the vendor's before saving it, and an optional login, which is sealed and never returned. A direct repository belongs to one customer: servers download from it themselves, and the customer's administrators manage it. A repository copied by a mirror of this install is shared by every customer and managed by global administrators. Through an API key, these routes are in the \"updates\" area."
     },
     {
       "name": "automatic updates",

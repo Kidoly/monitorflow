@@ -51,6 +51,17 @@ impl Layout {
         self.root.join("upstream-keyring.gpg")
     }
 
+    /// Keyrings of the mirrors with upstream keys of their own
+    /// (ADR-0238), one `<mirror>.gpg` each; not served.
+    pub fn keyrings(&self) -> PathBuf {
+        self.root.join("keyrings")
+    }
+
+    /// The own keyring of `mirror`, used when it has upstream keys.
+    pub fn mirror_keyring(&self, mirror: &Mirror) -> PathBuf {
+        self.keyrings().join(format!("{}.gpg", mirror.name))
+    }
+
     /// `GNUPGHOME` holding the signing key.
     pub fn gnupg(&self) -> PathBuf {
         self.root.join("gnupg")
@@ -116,6 +127,7 @@ impl Layout {
         }
         std::fs::create_dir_all(self.root.join("dnf-work"))?;
         std::fs::create_dir_all(self.root.join(ONDEMAND_WORK))?;
+        std::fs::create_dir_all(self.keyrings())?;
         self.store().create()?;
         let gnupg = self.gnupg();
         std::fs::create_dir_all(&gnupg)?;

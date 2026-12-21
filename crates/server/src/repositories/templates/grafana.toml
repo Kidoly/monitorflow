@@ -1,0 +1,30 @@
+# Grafana Labs: Grafana, Loki, Alloy and their other packages.
+#
+# Repositories: https://grafana.com/docs/grafana/latest/setup-grafana/installation/debian/
+# and .../redhat-rhel-fedora/. Fingerprint "B53A E77B ADB6 30A6 8304 6005
+# 963F A277 1045 8545" on https://apt.grafana.com/ and in the key rotation
+# notice of 24 August 2023; the key's life was extended to August 2027.
+# The guides' gpg-full.key also holds the keys rotated out in 2023; gpg.key
+# holds the current one only.
+vendor = "Grafana Labs"
+docs = "https://grafana.com/docs/grafana/latest/setup-grafana/installation/"
+
+[[template]]
+key = "grafana-apt"
+name = { en = "Grafana for Debian and Ubuntu", fr = "Grafana pour Debian et Ubuntu" }
+docs = "https://grafana.com/docs/grafana/latest/setup-grafana/installation/debian/"
+family = "apt"
+url = "https://apt.grafana.com"
+suites = ["stable"]
+components = ["main"]
+key_url = "https://apt.grafana.com/gpg.key"
+fingerprint = "B53AE77BADB630A683046005963FA27710458545"
+
+[[template]]
+key = "grafana-rpm"
+name = { en = "Grafana for RHEL and derivatives", fr = "Grafana pour RHEL et dérivées" }
+docs = "https://grafana.com/docs/grafana/latest/setup-grafana/installation/redhat-rhel-fedora/"
+family = "dnf"
+url = "https://rpm.grafana.com"
+key_url = "https://rpm.grafana.com/gpg.key"
+fingerprint = "B53AE77BADB630A683046005963FA27710458545"

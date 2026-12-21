@@ -40,10 +40,11 @@ pub fn fingerprints(colons: &str) -> Vec<String> {
 }
 
 /// Checks the detached signature `signature` of `file` against the
-/// upstream archive keys, as aptly did before publishing (ADR-0142): only
-/// that keyring, whatever trust the signing home holds, with the status
-/// lines on stdout for [`verified`].
-pub fn verify_upstream(layout: &Layout, signature: &Path, file: &Path) -> Invocation {
+/// upstream archive keys in `keyring`, the shared one or the mirror's own
+/// (ADR-0238), as aptly did before publishing (ADR-0142): only that
+/// keyring, whatever trust the signing home holds, with the status lines
+/// on stdout for [`verified`].
+pub fn verify_upstream(keyring: &Path, signature: &Path, file: &Path) -> Invocation {
     let mut args: Vec<std::ffi::OsString> = [
         "--batch",
         "--no-default-keyring",
@@ -55,7 +56,7 @@ pub fn verify_upstream(layout: &Layout, signature: &Path, file: &Path) -> Invoca
     ]
     .map(Into::into)
     .into();
-    args.push(layout.upstream_keyring().into());
+    args.push(keyring.into());
     args.push("--verify".into());
     args.push(signature.into());
     args.push(file.into());
@@ -256,7 +257,7 @@ mod tests {
         let layout = Layout::new("/srv/m");
         let release = Path::new("/srv/m/w/dists/x/Release");
         assert_eq!(
-            verify_upstream(&layout, Path::new("/s/Release.gpg"), Path::new("/s/Release")).to_string(),
+            verify_upstream(&layout.upstream_keyring(), Path::new("/s/Release.gpg"), Path::new("/s/Release")).to_string(),
             "gpg --batch --no-default-keyring --trust-model always --status-fd 1 --keyring /srv/m/upstream-keyring.gpg --verify /s/Release.gpg /s/Release"
         );
         assert_eq!(
