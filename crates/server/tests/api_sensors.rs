@@ -765,7 +765,7 @@ db_tests! {
         assert_eq!(status, StatusCode::OK);
         let kinds: Vec<&str> = body["templates"].as_array().unwrap().iter()
             .map(|t| t["kind"].as_str().unwrap()).collect();
-        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes", "restic", "borg", "pbs", "windows_backup"]);
+        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes", "restic", "borg", "pbs", "windows_backup", "veeam"]);
 
         // Bad parameters are refused as the agent would.
         let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
@@ -1139,6 +1139,44 @@ db_tests! {
 
         for (_, _, details) in audit(&pool).await {
             assert!(!details.to_string().contains("pbs-s3cret"), "{details}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn veeam_checks_seal_the_password_and_run_on_the_agent_or_a_probe(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let f = fleet(&pool).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
+        let row = |params: Value| json!({"kind": "veeam", "interval_ms": 600_000, "params": params});
+
+        // On the backup server's own agent, against 127.0.0.1.
+        let mut created = row(json!({"user": "VBR01\\monitor", "password": "v33am-pw"}));
+        created["default_alerts"] = json!(true);
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(created)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["secret_set"], true);
+        assert!(!body.to_string().contains("v33am-pw"), "{body}");
+        let config = SensorConfigStore::new(pool.clone()).load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "veeam").unwrap();
+        assert_eq!(check.params["password"], "v33am-pw");
+        let alerts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM thresholds WHERE server_id = $1::uuid AND metric LIKE 'monitorflow_veeam_%'")
+            .bind(f.paris_server.to_string()).fetch_one(&pool).await.unwrap();
+        assert_eq!(alerts, monitorflow_apps::templates::VEEAM_TEMPLATE.alerts.len() as i64);
+
+        // Or from a probe, which needs the server's address.
+        let mut probed = row(json!({"user": "monitor", "password": "v33am-pw"}));
+        probed["probe"] = json!("central");
+        probed["name"] = json!("veeam_dr");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(probed.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        probed["params"]["host"] = json!("vbr-dr.example.lan");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(probed)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+
+        for (_, _, details) in audit(&pool).await {
+            assert!(!details.to_string().contains("v33am-pw"), "{details}");
         }
     }
 }
