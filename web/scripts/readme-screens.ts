@@ -1,7 +1,7 @@
 // Takes the README's screenshots and short tour (docs/images/screens/) from
 // the static demo (docs/demo.md): in English, in the light and the dark
 // theme, at 1280 by 800 pixels, with the demo's banner hidden. The two
-// incident pages have the sidebar collapsed, so the AI's chat stands beside
+// pages with an incident have the sidebar collapsed, so the AI's chat stands beside
 // the incident.
 //
 //   npm run build:demo

@@ -45,20 +45,20 @@ Every server and whether it is online, the ones that need a look first, with the
 
 ### Incidents that tell the whole story
 
-When a limit is crossed, an incident opens with the graph around it, its thresholds and its timeline, and you are notified by email, webhook, Slack, Teams or Discord.
+When a limit is crossed, an incident opens on the sensor's page, with its graph, its thresholds, its timeline and its configuration on one page, and you are notified by email, webhook, Slack, Teams or Discord.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/incident-dark.png">
-  <img alt="An incident page: disk used at 96% on /var/lib/postgresql of db-02, critical and still above the 95% threshold, with the Acknowledge, View sensor and Logs buttons, the last value, peak, opening time and duration, the graph around the incident with its warning and critical thresholds, and the timeline. Beside it, the chat with the AI: its command to delete old PostgreSQL logs waits, with Approve and Reject, above the box to write to it." src="docs/images/screens/incident.png" width="100%">
+  <img alt="The page of the /var/lib/postgresql disk of db-02, with its open incident: disk used at 96%, critical and still above the 95% threshold, with the Acknowledge and Logs buttons, the last value, peak, opening time and duration, the disk's history with its warning and critical thresholds, and the timeline. Beside it, the chat with the AI: its command to delete old PostgreSQL logs waits, with Approve and Reject, above the box to write to it." src="docs/images/screens/incident.png" width="100%">
 </picture>
 
 ### An AI that proposes, a person who decides
 
-The AI diagnoses the alert and proposes commands. Rules, not the AI, decide how risky each one is. Read-only commands, and clearing the package cache or vacuuming the journal, run at once; anything else waits for a person to approve it, unless a site lets low-impact commands run on their own. You can also write to the AI on the incident page: it answers with its next step, under the same rules. Every step goes to an audit log.
+The AI diagnoses the alert and proposes commands. Rules, not the AI, decide how risky each one is. Read-only commands, and clearing the package cache or vacuuming the journal, run at once; anything else waits for a person to approve it, unless a site lets low-impact commands run on their own. You can also write to the AI on the incident, on the sensor's page: it answers with its next step, under the same rules. Every step goes to an audit log.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens/ai-diagnosis-dark.png">
-  <img alt="The incident page of web-03, its / disk at 91%, above a warning threshold lowered since it opened. Beside it, the chat with the AI: after its read-only checks and a cleanup it made on its own, it offers three ways forward, each with a button (Analyse, Fix, Plan), then Run AI again, and the box to write to it with what it changes without a person." src="docs/images/screens/ai-diagnosis.png" width="100%">
+  <img alt="The page of the / disk of web-03 with its open incident, at 91%, above a warning threshold lowered since it opened. Beside it, the chat with the AI: after its read-only checks and a cleanup it made on its own, it offers three ways forward, each with a button (Analyse, Fix, Plan), then Run AI again, and the box to write to it with what it changes without a person." src="docs/images/screens/ai-diagnosis.png" width="100%">
 </picture>
 
 ### Dashboards for the team and the wall screen

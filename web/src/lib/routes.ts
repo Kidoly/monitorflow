@@ -1,4 +1,5 @@
-import { type IncidentFilters, NO_FILTERS, filtersToQuery } from "./incidents";
+import type { Incident } from "./api";
+import { type IncidentFilters, NO_FILTERS, filtersToQuery, onSensorPage } from "./incidents";
 import { shortMetric } from "./metrics";
 
 /** Link to the page of the server `id` (a query parameter, ADR-0020), on `tab` when given. */
@@ -56,9 +57,19 @@ export function incidentsHref(filters: Partial<IncidentFilters> = {}): string {
   return query ? `/incidents/?${query}` : "/incidents/";
 }
 
-/** Link to the page of the incident `id` (a query parameter, like servers). */
+/**
+ * Link to the page of the incident `id` (a query parameter, like servers).
+ * A sensor's incident is on the sensor's page, where this page sends it
+ * (ADR-0227): prefer `incidentPageHref` when the incident is at hand.
+ */
 export function incidentHref(id: string): string {
   return `/incidents/view/?id=${encodeURIComponent(id)}`;
+}
+
+/** Where an incident is shown: its sensor's page, with it chosen, or its own page when offline. */
+export function incidentPageHref(incident: Pick<Incident, "id" | "server_id" | "metric" | "instance">): string {
+  if (!onSensorPage(incident)) return incidentHref(incident.id);
+  return `${sensorHref(incident.server_id, incident.metric, incident.instance)}&incident=${encodeURIComponent(incident.id)}`;
 }
 
 /** Dashboards (ADR-0095). */

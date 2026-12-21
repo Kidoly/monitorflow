@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { t } from "@/i18n";
+import { rich, t } from "@/i18n";
 import {
   ApiError,
   type EffectiveSensor,
   type EffectiveSensors,
   type EffectiveThreshold,
   type Incident,
+  type IncidentDetail,
   type MetricSeries,
+  type RemediationRunStatus,
   type SensorConfigEntry,
   type SensorValueList,
   type ServerDetail,
@@ -20,23 +22,24 @@ import {
   isUnauthorized,
   isAbortError,
 } from "@/lib/api";
-import { RANGES, type Range, chartWindow, metricsError, seriesCsv } from "@/lib/charts";
+import { type ChartWindow, RANGES, type Range, chartWindow, metricsError, seriesCsv } from "@/lib/charts";
 import { diskIoCharts } from "@/lib/diskio";
 import { formatSeconds, unitOf } from "@/lib/format";
+import { INCIDENT_MARGINS, incidentWindow } from "@/lib/incidents";
 import { every } from "@/lib/intervals";
 import { modifiesSite, useMe } from "@/lib/me";
 import { DEFAULT_INTERVAL_S, METRIC_PREFIX } from "@/lib/metrics";
-import { incidentHref, serverHref } from "@/lib/routes";
+import { incidentPageHref, serverHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
 import { type SensorStatus, formatSensorValue, primaryMetric, sensorOf, seriesTitle } from "@/lib/sensors";
 import { incidentValue } from "@/lib/rules";
 import { thresholdFor } from "@/lib/thresholds";
-import { usePolledData } from "@/lib/usePolledData";
+import { REFRESH_MS, usePolledData } from "@/lib/usePolledData";
 import { useUrlParams } from "@/lib/urlState";
 import { UUID } from "@/lib/uuid";
 import { PHONE, useMediaQuery } from "@/lib/useMediaQuery";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
-import { ButtonLink } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { Page } from "@/components/ui/Page";
@@ -49,6 +52,8 @@ import { formatClock, formatDay, formatDuration } from "@/components/ui/time";
 import type { Tone } from "@/components/ui/tone";
 
 import { sensorSiblings, serverSiblings } from "./breadcrumbSiblings";
+import { type Attempt, CHAT_REFRESH_MS, IncidentLayout, awaitsAnswer, incidentMarks, loadAttempts } from "./IncidentLayout";
+import own from "./IncidentPage.module.css";
 import { SensorConfiguration } from "./SensorConfiguration";
 import styles from "./DetailPages.module.css";
 import { saveFile } from "./saveFile";
@@ -57,7 +62,10 @@ import { saveFile } from "./saveFile";
 const SENSOR = /^[a-z0-9_]{1,200}$/;
 const DAY = 86_400_000;
 
-/** The sensor page for the `id`, `sensor` and `instance` query parameters. */
+/**
+ * The sensor page for the `id`, `sensor` and `instance` query parameters: the
+ * page of its incidents too (ADR-0227), the open one or the one `incident` names.
+ */
 export function SensorView() {
   const params = useSearchParams();
   const id = params.get("id");
@@ -79,10 +87,29 @@ interface SensorData {
   recent: SensorValueList | null;
   /** Every incident of this metric and instance, newest first; null when they could not be read. */
   incidents: Incident[] | null;
+  /** The incident the page shows, with what the AI did about it; null when none, or not readable. */
+  shown: Shown | null;
   chart: Chart<MetricSeries>;
   /** More charts of the same instance: a disk's activity (ADR-0092). */
   companions: Companion[];
   range: Range;
+}
+
+interface Shown {
+  incident: IncidentDetail;
+  attempts: Attempt[];
+  run: RemediationRunStatus | null;
+}
+
+type Margin = (typeof INCIDENT_MARGINS)[number];
+
+/** What the URL and the page ask for. */
+interface View {
+  range: Range;
+  /** Around a resolved incident: how much before and after it. */
+  margin: Margin;
+  /** The incident to show, else the open one. */
+  incident: string | null;
 }
 
 type Chart<S> = { start: number; end: number; step: number } & ({ series: S[] } | { error: string });
@@ -100,7 +127,7 @@ const orNull = <T,>(promise: Promise<T>) =>
     return null;
   });
 
-async function loadSensor(id: string, metric: string, instance: string, range: Range, signal: AbortSignal): Promise<SensorData> {
+async function loadSensor(id: string, metric: string, instance: string, view: View, signal: AbortSignal): Promise<SensorData> {
   const [server, config, rows, thresholds, incidents, recent] = await Promise.all([
     api.server(id, signal),
     orNull(api.serverSensors(id, signal)),
@@ -109,13 +136,23 @@ async function loadSensor(id: string, metric: string, instance: string, range: R
     orNull(api.incidents({ server_id: id, limit: 500 }, signal).then((p) => p.incidents)),
     orNull(api.sensorValues(id, signal)),
   ]);
-  const siteSensors = config ? await orNull(api.siteSensors(config.site_id, signal).then((s) => s.sensors)) : null;
+  const mine = incidents?.filter((i) => i.metric === metric && i.instance === instance) ?? null;
+  const shownId = view.incident ?? mine?.find((i) => i.state === "open")?.id ?? null;
+  const [siteSensors, shown] = await Promise.all([
+    config ? orNull(api.siteSensors(config.site_id, signal).then((s) => s.sensors)) : null,
+    shownId ? orNull(loadShown(shownId, signal)) : null,
+  ]);
   const effective = config ? sensorOf(config.sensors, metric) : undefined;
   const intervalS = (effective?.interval_ms ?? DEFAULT_INTERVAL_S * 1000) / 1000;
   const others = effective?.kind === "diskio" ? diskIoCharts(effective.name, metric) : [];
+  // Around a resolved incident, else the range up to now.
+  const past = shown?.incident.resolved_at ? shown.incident : null;
+  const window = past
+    ? incidentWindow(past.opened_at, past.resolved_at, new Date(), view.margin.seconds)
+    : chartWindow(view.range, metric, intervalS, Date.now() / 1000);
   const [chart, companions] = await Promise.all([
-    rangeChart(id, metric, instance, range, intervalS, signal),
-    Promise.all(others.map((c) => companion(id, instance, range, intervalS, c, signal))),
+    rangeChart(id, metric, instance, window, signal),
+    Promise.all(others.map((c) => companion(id, instance, window, c, signal))),
   ]);
   return {
     server,
@@ -123,13 +160,19 @@ async function loadSensor(id: string, metric: string, instance: string, range: R
     rows,
     siteSensors,
     thresholds,
-    incidents: incidents?.filter((i) => i.metric === metric && i.instance === instance) ?? null,
+    incidents: mine,
+    shown,
     late: lateReason(recent, effective, metric, instance),
     recent,
     chart,
     companions,
-    range,
+    range: view.range,
   };
+}
+
+async function loadShown(id: string, signal: AbortSignal): Promise<Shown> {
+  const [incident, rest] = await Promise.all([api.incident(id, signal), loadAttempts(id, signal)]);
+  return { incident, ...rest };
 }
 
 /** The server's sentence for late or missing data of the sensor's own metric, if any. */
@@ -140,16 +183,8 @@ function lateReason(list: SensorValueList | null, sensor: EffectiveSensor | unde
   return shown ? shown.reason : entry.series.length === 0 ? entry.reason : null;
 }
 
-/** `metric` of `instance` (every instance when empty) over `range`, or why it could not be read. */
-async function rangeChart(
-  id: string,
-  metric: string,
-  instance: string,
-  range: Range,
-  intervalS: number,
-  signal: AbortSignal,
-): Promise<Chart<MetricSeries>> {
-  const window = chartWindow(range, metric, intervalS, Date.now() / 1000);
+/** `metric` of `instance` (every instance when empty) over `window`, or why it could not be read. */
+async function rangeChart(id: string, metric: string, instance: string, window: ChartWindow, signal: AbortSignal): Promise<Chart<MetricSeries>> {
   try {
     const { series } = await api.queryRange(
       {
@@ -174,12 +209,11 @@ async function rangeChart(
 async function companion(
   id: string,
   instance: string,
-  range: Range,
-  intervalS: number,
+  window: ChartWindow,
   chart: ReturnType<typeof diskIoCharts>[number],
   signal: AbortSignal,
 ): Promise<Companion> {
-  const parts = await Promise.all(chart.series.map((s) => rangeChart(id, s.metric, instance, range, intervalS, signal)));
+  const parts = await Promise.all(chart.series.map((s) => rangeChart(id, s.metric, instance, window, signal)));
   const { start, end, step } = parts[0]!;
   const failed = parts.find((p) => "error" in p);
   const series = parts.flatMap((part, i) =>
@@ -204,13 +238,27 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
   const metric = `${METRIC_PREFIX}${sensor}`;
   const scope = useScope();
   const me = useMe();
+  const router = useRouter();
   const [params, setParams] = useUrlParams();
   const range = RANGES.find((r) => r.label.replace(" ", "") === params.get("range")) ?? RANGES[1];
+  const margin = INCIDENT_MARGINS.find((m) => m.param === params.get("window")) ?? INCIDENT_MARGINS[0];
+  const chosen = params.get("incident");
+  // The incident on screen stays there once resolved, by hand or not, until the user leaves it.
+  const kept = useRef<string | null>(null);
+  const [answering, setAnswering] = useState(false);
   const fetcher = useCallback(
-    (signal: AbortSignal) => loadSensor(id ?? "", metric, instance, range, signal),
-    [id, metric, instance, range],
+    async (signal: AbortSignal) => {
+      const data = await loadSensor(id ?? "", metric, instance, { range, margin, incident: chosen ?? kept.current }, signal);
+      kept.current = data.shown?.incident.id ?? null;
+      setAnswering(awaitsAnswer(data.shown?.attempts[0]));
+      return data;
+    },
+    [id, metric, instance, range, margin, chosen],
   );
-  const { data, error, stale, failures, updatedAt, refresh } = usePolledData(fetcher, { enabled: valid });
+  const { data, error, stale, failures, updatedAt, refresh } = usePolledData(fetcher, {
+    enabled: valid,
+    intervalMs: answering ? CHAT_REFRESH_MS : REFRESH_MS,
+  });
 
   const effective = data?.config ? sensorOf(data.config.sensors, metric) : undefined;
   const title = seriesTitle(effective, metric, instance);
@@ -218,6 +266,15 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
   useEffect(() => {
     if (documentTitle) document.title = documentTitle;
   }, [documentTitle]);
+  // An incident of another sensor is on that sensor's page.
+  const shownIncident = data?.shown?.incident;
+  const elsewhere =
+    shownIncident && (shownIncident.server_id !== id || shownIncident.metric !== metric || shownIncident.instance !== instance)
+      ? scopedHref(incidentPageHref(shownIncident), scope)
+      : null;
+  useEffect(() => {
+    if (elsewhere) router.replace(elsewhere);
+  }, [elsewhere, router]);
 
   if (!valid || (error instanceof ApiError && error.status === 404)) {
     return (
@@ -227,7 +284,7 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
       />
     );
   }
-  if (!data || !updatedAt) {
+  if (!data || !updatedAt || elsewhere) {
     return error !== null && !isUnauthorized(error) ? (
       <ErrorState what={t("sensors.page.load")} error={describeError(error)} onRetry={refresh} />
     ) : (
@@ -235,7 +292,7 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
     );
   }
 
-  const { server, config, thresholds, incidents, chart } = data;
+  const { server, config, thresholds, incidents, chart, shown } = data;
   const now = updatedAt;
   const format = (v: number) => formatSensorValue(metric, v);
   const open = incidents?.find((i) => i.state === "open");
@@ -247,16 +304,151 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
   const rule = thresholds ? thresholdFor(thresholds, metric, instance) : undefined;
   const ratio = unitOf(metric) === "ratio";
   const serverLink = scopedHref(serverHref(server.id), scope);
+  const past = shown?.incident.state === "resolved";
+  const from = formatClock(new Date(chart.start * 1000)).slice(0, 5);
+  const to = formatClock(new Date(chart.end * 1000)).slice(0, 5);
+
+  const breadcrumb = (
+    <Breadcrumb
+      parents={[
+        { label: t("sensors.page.fleet"), href: scopedHref("/", scope) },
+        { label: server.hostname, href: serverLink, siblings: serverSiblings(server, scope) },
+      ]}
+      siblings={config ? sensorSiblings(server, config.sensors, data.recent, { metric, instance }, scope) : undefined}
+    />
+  );
+  const marks = shown && "series" in chart ? incidentMarks(shown.incident, chart.end, format) : null;
+  const charts = (
+    <>
+      {"error" in chart ? (
+        <Banner tone="bad">{chart.error}</Banner>
+      ) : (
+        <TimeChart
+          title={past ? t("incidents.chart.title") : t("sensors.page.history")}
+          subtitle={
+            past
+              ? undefined
+              : effective && effective.interval_ms > 60_000
+                ? t("sensors.page.subtitleChecked", { from, to, every: every(effective.interval_ms) })
+                : t("sensors.page.subtitle", { from, to })
+          }
+          actions={
+            past ? (
+              <SegmentedControl
+                label={t("incidents.chart.window")}
+                options={INCIDENT_MARGINS.map((m) => ({ value: m.param, label: m.label }))}
+                value={margin.param}
+                onChange={(param) => setParams({ window: param === INCIDENT_MARGINS[0].param ? null : param })}
+              />
+            ) : (
+              <SegmentedControl
+                label={t("sensors.page.range")}
+                options={RANGES.map((r) => ({ value: r.label, label: r.label }))}
+                value={range.label}
+                onChange={(label) => setParams({ range: label === RANGES[1].label ? null : label.replace(" ", "") })}
+              />
+            )
+          }
+          series={series.map((s) => ({ label: s.labels.instance ? seriesTitle(effective, metric, s.labels.instance) : title, points: s.points }))}
+          start={chart.start}
+          end={chart.end}
+          step={chart.step}
+          format={format}
+          min={ratio ? 0 : undefined}
+          max={ratio ? 1 : undefined}
+          {...(marks ?? {
+            thresholds: (["warning", "critical"] as const).flatMap((severity) => {
+              const value = rule?.[severity];
+              return value === null || value === undefined ? [] : [{ severity, value, label: t(`sensors.severity.${severity}`) }];
+            }),
+            markers: open ? [{ t: Date.parse(open.opened_at) / 1000, label: t("sensors.page.opened", { time: formatClock(new Date(open.opened_at)).slice(0, 5) }), kind: "opened" as const }] : [],
+            band: open && { start: Date.parse(open.opened_at) / 1000, severity: open.severity },
+          })}
+          emptyText={t("sensors.page.empty")}
+          footer={
+            series.length > 0 && (
+              <button type="button" className={styles.linkButton} onClick={() => download(title, server.hostname, series)}>
+                {t("sensors.page.csv")}
+              </button>
+            )
+          }
+        />
+      )}
+      {data.companions.map((c) => (
+        <CompanionChart key={c.title} companion={c} />
+      ))}
+    </>
+  );
+  const pair = (
+    <div className={styles.pair}>
+      <SensorConfiguration
+        data={data}
+        sensor={effective}
+        metric={metric}
+        instance={instance}
+        format={format}
+        canEdit={!server.revoked_at && modifiesSite(me, server.customer_id, server.site_id)}
+        onChanged={refresh}
+        startEditing={params.get("edit") === "1"}
+        onEditEnd={() => setParams({ edit: null })}
+      />
+      <TableBox
+        title={t("sensors.page.incidents")}
+        meta={
+          incidents &&
+          t("sensors.page.incidentsMeta", {
+            open: incidents.filter((i) => i.state === "open").length,
+            month: incidents.filter((i) => now.getTime() - Date.parse(i.opened_at) <= 30 * DAY).length,
+          })
+        }
+      >
+        {incidents === null ? (
+          <p>{t("sensors.page.incidentsFailed")}</p>
+        ) : incidents.length === 0 ? (
+          <p>{t("sensors.page.noIncidents")}</p>
+        ) : (
+          <SensorIncidents incidents={incidents} shown={shown?.incident.id ?? null} now={now} format={format} />
+        )}
+      </TableBox>
+    </div>
+  );
+
+  if (shown) {
+    const host = (
+      <Link href={serverLink} className={own.underline}>
+        {server.hostname}
+      </Link>
+    );
+    // Back to what the sensor does now, once the incident on screen is over.
+    const leave = () => {
+      kept.current = null;
+      setParams({ incident: null, window: null });
+      refresh();
+    };
+    return (
+      <Page>
+        {breadcrumb}
+        <IncidentLayout
+          incident={shown.incident}
+          attempts={shown.attempts}
+          run={shown.run}
+          title={rich("incidents.on", { title, host })}
+          actions={past && <Button onClick={leave}>{t("sensors.page.now")}</Button>}
+          now={now}
+          refreshLine={<RefreshLine updatedAt={updatedAt} stale={stale} />}
+          stale={stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
+          chart={charts}
+          after={pair}
+          refresh={refresh}
+          onMessage={refresh}
+        />
+      </Page>
+    );
+  }
 
   return (
     <Page>
-      <Breadcrumb
-        parents={[
-          { label: t("sensors.page.fleet"), href: scopedHref("/", scope) },
-          { label: server.hostname, href: serverLink, siblings: serverSiblings(server, scope) },
-        ]}
-        siblings={config ? sensorSiblings(server, config.sensors, data.recent, { metric, instance }, scope) : undefined}
-      />
+      {breadcrumb}
       <PageHeader
         detail
         title={title}
@@ -272,7 +464,6 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
           </>
         }
         meta={<RefreshLine updatedAt={updatedAt} stale={stale} />}
-        actions={open && <ButtonLink href={scopedHref(incidentHref(open.id), scope)}>{t("sensors.page.openIncident")}</ButtonLink>}
       />
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
       <StatTiles
@@ -290,88 +481,8 @@ export function SensorPage({ id, sensor, instance }: { id: string | null; sensor
             : []),
         ]}
       />
-      {"error" in chart ? (
-        <Banner tone="bad">{chart.error}</Banner>
-      ) : (
-        <TimeChart
-          title={t("sensors.page.history")}
-          subtitle={
-            effective && effective.interval_ms > 60_000
-              ? t("sensors.page.subtitleChecked", {
-                  from: formatClock(new Date(chart.start * 1000)).slice(0, 5),
-                  to: formatClock(new Date(chart.end * 1000)).slice(0, 5),
-                  every: every(effective.interval_ms),
-                })
-              : t("sensors.page.subtitle", {
-                  from: formatClock(new Date(chart.start * 1000)).slice(0, 5),
-                  to: formatClock(new Date(chart.end * 1000)).slice(0, 5),
-                })
-          }
-          actions={
-            <SegmentedControl
-              label={t("sensors.page.range")}
-              options={RANGES.map((r) => ({ value: r.label, label: r.label }))}
-              value={range.label}
-              onChange={(label) => setParams({ range: label === RANGES[1].label ? null : label.replace(" ", "") })}
-            />
-          }
-          series={series.map((s) => ({ label: s.labels.instance ? seriesTitle(effective, metric, s.labels.instance) : title, points: s.points }))}
-          start={chart.start}
-          end={chart.end}
-          step={chart.step}
-          format={format}
-          min={ratio ? 0 : undefined}
-          max={ratio ? 1 : undefined}
-          thresholds={(["warning", "critical"] as const).flatMap((severity) => {
-            const value = rule?.[severity];
-            return value === null || value === undefined ? [] : [{ severity, value, label: t(`sensors.severity.${severity}`) }];
-          })}
-          markers={open ? [{ t: Date.parse(open.opened_at) / 1000, label: t("sensors.page.opened", { time: formatClock(new Date(open.opened_at)).slice(0, 5) }), kind: "opened" }] : []}
-          band={open && { start: Date.parse(open.opened_at) / 1000, severity: open.severity }}
-          emptyText={t("sensors.page.empty")}
-          footer={
-            series.length > 0 && (
-              <button type="button" className={styles.linkButton} onClick={() => download(title, server.hostname, series)}>
-                {t("sensors.page.csv")}
-              </button>
-            )
-          }
-        />
-      )}
-      {data.companions.map((c) => (
-        <CompanionChart key={c.title} companion={c} />
-      ))}
-      <div className={styles.pair}>
-        <SensorConfiguration
-          data={data}
-          sensor={effective}
-          metric={metric}
-          instance={instance}
-          format={format}
-          canEdit={!server.revoked_at && modifiesSite(me, server.customer_id, server.site_id)}
-          onChanged={refresh}
-          startEditing={params.get("edit") === "1"}
-          onEditEnd={() => setParams({ edit: null })}
-        />
-        <TableBox
-          title={t("sensors.page.incidents")}
-          meta={
-            incidents &&
-            t("sensors.page.incidentsMeta", {
-              open: incidents.filter((i) => i.state === "open").length,
-              month: incidents.filter((i) => now.getTime() - Date.parse(i.opened_at) <= 30 * DAY).length,
-            })
-          }
-        >
-          {incidents === null ? (
-            <p>{t("sensors.page.incidentsFailed")}</p>
-          ) : incidents.length === 0 ? (
-            <p>{t("sensors.page.noIncidents")}</p>
-          ) : (
-            <SensorIncidents incidents={incidents} now={now} format={format} />
-          )}
-        </TableBox>
-      </div>
+      {charts}
+      {pair}
     </Page>
   );
 }
@@ -400,9 +511,20 @@ function CompanionChart({ companion }: { companion: Companion }) {
   );
 }
 
-function SensorIncidents({ incidents, now, format }: { incidents: Incident[]; now: Date; format: (v: number) => string }) {
+function SensorIncidents({
+  incidents,
+  shown,
+  now,
+  format,
+}: {
+  incidents: Incident[];
+  /** The incident on screen, which the list says. */
+  shown: string | null;
+  now: Date;
+  format: (v: number) => string;
+}) {
   const scope = useScope();
-  // On a phone: the peak is on the incident's page.
+  // On a phone: the peak is in the incident's tiles.
   const phone = useMediaQuery(PHONE, false);
   const columns: Column<Incident>[] = [
     {
@@ -423,7 +545,11 @@ function SensorIncidents({ incidents, now, format }: { incidents: Incident[]; no
       key: "opened",
       header: t("sensors.page.opened.column"),
       cell: (i) => (
-        <Link href={scopedHref(incidentHref(i.id), scope)} className={i.state === "open" ? styles.strong : undefined}>
+        <Link
+          href={scopedHref(incidentPageHref(i), scope)}
+          className={i.state === "open" ? styles.strong : undefined}
+          aria-current={i.id === shown ? "page" : undefined}
+        >
           {formatDay(new Date(i.opened_at), now)}
         </Link>
       ),

@@ -37,7 +37,7 @@ The website repository, `Kidoly/monitorflow-website`, checks out `web/` of this 
 
 ## Screenshots in the README
 
-The screenshots and the short animation in the README (`docs/images/screens/`) are taken from this demo, in English, in the light and the dark theme, at 1280 by 800 pixels with the banner hidden. The two incident pages are taken with the sidebar collapsed, which leaves room at that width for the AI's chat beside the incident, as on a larger screen. Retake them from the demo when a screen they show changes, so they never show real servers or addresses.
+The screenshots and the short animation in the README (`docs/images/screens/`) are taken from this demo, in English, in the light and the dark theme, at 1280 by 800 pixels with the banner hidden. The two pages with an incident are taken with the sidebar collapsed, which leaves room at that width for the AI's chat beside the incident, as on a larger screen. Retake them from the demo when a screen they show changes, so they never show real servers or addresses.
 
 `web/scripts/readme-screens.ts` takes them all. It drives Chromium with `playwright-core`, which is not a dependency of the web interface: install it in a folder of its own, for example with `npm install --prefix ~/pw playwright-core`, and give that folder to the script. It also needs `ffmpeg` and `img2webp` (from the `webp` tools).
 

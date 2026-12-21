@@ -175,9 +175,10 @@ describe("DashboardPanel", () => {
     expect(screen.getByRole("link", { name: "web-1" })).toHaveAttribute("href", "/servers/view?id=s2");
     expect(screen.getByText("sw-core is down")).toBeInTheDocument();
     expect(screen.getByText("Critical")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Disk used /var" })).toHaveAttribute("href", "/incidents/view?id=i1");
+    // A sensor's alert is on the sensor's page (ADR-0227).
+    expect(screen.getByRole("link", { name: "Disk used /var" })).toHaveAttribute("href", "/servers/sensor?id=s1&sensor=disk_used_ratio&instance=%2Fvar&incident=i1");
     expect(screen.getByRole("link", { name: "db-1" })).toHaveAttribute("href", "/servers/view?id=s1");
-    expect(screen.getByRole("link", { name: "View the alert on db-1" })).toHaveAttribute("href", "/incidents/view?id=i1");
+    expect(screen.getByRole("link", { name: "View the alert on db-1" })).toHaveAttribute("href", "/servers/sensor?id=s1&sensor=disk_used_ratio&instance=%2Fvar&incident=i1");
     expect(screen.getByRole("link", { name: "All alerts" })).toHaveAttribute("href", expect.stringMatching(/^\/incidents/));
     expect(screen.getByRole("columnheader", { name: "Severity" })).toBeInTheDocument();
     // Open for ten minutes, in its largest unit.

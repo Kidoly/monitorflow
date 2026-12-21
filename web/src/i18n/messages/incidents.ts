@@ -38,7 +38,6 @@ export const en = {
   wasOffline: "{host} was offline",
   on: "{title} on {host}",
   inMaintenance: "In maintenance",
-  viewSensor: "View sensor",
   logs: "Logs",
   more: "More actions for this incident",
   "menu.sentTogether": {
@@ -263,7 +262,6 @@ export const fr: Translation<typeof en> = {
   isOffline: "{host} est hors ligne",
   wasOffline: "{host} était hors ligne",
   on: "{title} sur {host}",
-  viewSensor: "Voir le capteur",
   logs: "Journaux",
   more: "Autres actions pour cet incident",
   "menu.sentTogether": {

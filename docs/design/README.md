@@ -57,11 +57,11 @@ History: the handoff's screens and the routes it gave them. Since then, sign-in 
 | 01-sign-in | /signin/ | two error states: wrong credentials, server unreachable |
 | 02-fleet | / | status strip (every page) instead of counters; servers grouped by site, healthy sites folded to one line (ADR-0130) |
 | 03-server-sensors | /servers/view/?id= | facts box, then the sensor list (Sensor, Status, Last value); tabs Sensors / Updates / Commands |
-| 03b-sensor | /servers/sensor/?id=&sensor= | counters, big chart with thresholds and Opened marker, configuration facts, incidents of this sensor |
+| 03b-sensor | /servers/sensor/?id=&sensor= | counters, big chart with thresholds and Opened marker, configuration facts, incidents of this sensor; with an open incident, or one chosen with `&incident=`, the incident's header, tiles, timeline and chat with the AI on the same page (ADR-0227) |
 | 03c-server-updates | /servers/view/?id=&tab=updates | patch workflow: Scan now, counters by status, table with Approve / Reject per row, Apply approved |
 | 03d-server-commands | /servers/view/?id=&tab=commands | command history, output expands under the row |
 | 04-incidents | /incidents/ | filters in URL, Load more 50 |
-| 05-incident | /incidents/view/?id= | same structure as 03b, plus Threshold-when-opened and Timeline, one line for AI remediation |
+| 05-incident | /incidents/view/?id= | an offline server or relay; a sensor's incident is shown on 03b, where this address sends it (ADR-0227) |
 | 06-admin-relays | /settings/relays/ and /settings/relays/view/?id= | list, then detail: facts box + "Servers connecting through <relay>" |
 | 07-admin-sites | /settings/sites/ | grouped by customer, inline New site form, permanent-name note |
 | 08-admin-enrollment-tokens | /settings/add-servers/ | form on top, success panel below (token shown once, Copy, snippet), table with inline revoke |

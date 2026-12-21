@@ -1,13 +1,14 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
-import type { EffectiveSensors, ServerDetail } from "@/lib/api";
+import type { EffectiveSensors, Incident, IncidentDetail, ServerDetail } from "@/lib/api";
+import { REFRESH_MS } from "@/lib/usePolledData";
 import { As, me } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 import { incident } from "@/test/incidents";
-import { setUrl } from "@/test/navigation";
+import { router, setUrl } from "@/test/navigation";
 
 import { SensorPage } from "./SensorPage";
 
@@ -85,22 +86,17 @@ describe("SensorPage", () => {
   afterEach(() => vi.useRealTimers());
 
   it("shows the counters, the history with thresholds, the configuration and the incidents", async () => {
-    const fetchMock = stub();
+    const fetchMock = stub({ [`GET /api/incidents?server_id=${ID}&limit=500`]: { status: 200, body: { incidents: [other, old], next_cursor: null } } });
     render(<SensorPage id={ID} sensor="disk_used_ratio" instance="/var" />);
     expect(await screen.findByRole("heading", { level: 1, name: "Disk used /var" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(/^Fleet›web-1▾›Other sensors of web-1▾$/);
     expect(screen.getByText(/on web-1 · disk sensor · every 30 s/)).toBeInTheDocument();
-    expect(screen.getByText("94.2% used is above the critical limit of 90%")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open incident" })).toHaveAttribute("href", expect.stringContaining(open.id));
 
-    expect(screen.getByRole("group", { name: "Summary" })).toHaveTextContent(
-      /Current94\.2%\s*Peak, 6 h94\.2%\s*Average, 6 h92\.1%\s*Above critical for2 h 52 min/,
-    );
+    expect(screen.getByRole("group", { name: "Summary" })).toHaveTextContent(/^Current94\.2%\s*Peak, 6 h94\.2%\s*Average, 6 h92\.1%$/);
     const chart = screen.getByRole("figure", { name: "History" });
     expect(within(chart).getAllByTestId("chart-threshold")).toHaveLength(2);
     expect(chart).toHaveTextContent(/Warning 80%.*Critical 90%/);
-    expect(within(chart).getByTestId("chart-marker")).toHaveTextContent("Opened 11:40");
-    expect(within(chart).getByTestId("chart-band")).toBeInTheDocument();
+    expect(within(chart).queryByTestId("chart-marker")).not.toBeInTheDocument();
     expect(within(chart).getByRole("button", { name: "Download CSV" })).toBeInTheDocument();
     expect(rangeCalls(fetchMock)[0]).toMatchObject({ metric: "monitorflow_disk_used_ratio", instance: "/var", step: "120" });
 
@@ -115,12 +111,102 @@ describe("SensorPage", () => {
     expect(configuration).toHaveTextContent(/Configuration\s*Out of date/);
 
     const incidents = screen.getByRole("region", { name: "Incidents on this sensor" });
-    expect(incidents).toHaveTextContent("1 open · 2 in 30 days");
+    expect(incidents).toHaveTextContent("0 open · 1 in 30 days");
     const rows = within(incidents).getAllByRole("row").slice(1);
-    expect(rows.map((r) => r.textContent)).toEqual([
-      "Critical open11:40 today2 h 52 min94.6%",
-      "Resolved was Warning14 Oct 03:1048 min83.9%",
-    ]);
+    expect(rows.map((r) => r.textContent)).toEqual(["Resolved was Warning14 Oct 03:1048 min83.9%"]);
+    // A past incident opens on this page, around it (ADR-0227).
+    expect(within(incidents).getByRole("link", { name: "14 Oct 03:10" })).toHaveAttribute(
+      "href",
+      `/servers/sensor?id=${ID}&sensor=disk_used_ratio&instance=%2Fvar&incident=${old.id}`,
+    );
+  });
+
+  describe("its incidents, on the same page (ADR-0227)", () => {
+    const detail = (i: Incident, more: Partial<IncidentDetail> = {}): IncidentDetail => ({
+      ...i,
+      threshold_now: i.threshold,
+      can_acknowledge: true,
+      events: [{ id: 1, kind: "opened", severity: i.severity, value: 0.91, occurred_at: i.opened_at, recorded_at: i.opened_at, details: {} }],
+      ...more,
+    });
+    const nothing = { status: 200, body: { incidents: [], next_cursor: null } };
+    const ai = (i: Incident) => ({
+      [`GET /api/incidents/${i.id}`]: { status: 200, body: detail(i) },
+      [`GET /api/remediation/incidents?alert_incident_id=${i.id}&limit=20`]: nothing,
+    });
+
+    it("shows the open incident: its header, tiles, chart, timeline, then the sensor's configuration and incidents", async () => {
+      stub(ai(open));
+      render(<SensorPage id={ID} sensor="disk_used_ratio" instance="/var" />);
+      const heading = await screen.findByRole("heading", { level: 1 });
+      expect(heading).toHaveTextContent("Disk used /var on web-1");
+      expect(heading.parentElement).toHaveTextContent(/^Disk used \/var on web-1Critical/);
+      expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Acknowledge" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Logs" })).toBeInTheDocument();
+      // Nothing leads to another page for the same sensor.
+      expect(screen.queryByRole("link", { name: "View sensor" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Open incident" })).not.toBeInTheDocument();
+      expect(screen.getByRole("group", { name: "Summary" })).toHaveTextContent(/^Last value96\.2%Peak94\.6%OpenedToday11:40Duration2 h52 min$/);
+      const chart = screen.getByRole("figure", { name: "History" });
+      // The rule in force that judges it, when it opened, and now.
+      expect(chart).toHaveTextContent(/Warning 85%.*Critical 95%/);
+      expect(within(chart).getAllByTestId("chart-marker").map((m) => m.textContent)).toEqual(["Opened 11:40", "Now · open"]);
+      expect(within(chart).getByTestId("chart-band")).toBeInTheDocument();
+      expect(screen.getByRole("region", { name: "Timeline" })).toBeInTheDocument();
+      expect(screen.getByRole("region", { name: "Configuration" })).toBeInTheDocument();
+      const incidents = screen.getByRole("region", { name: "Incidents on this sensor" });
+      expect(within(incidents).getByRole("link", { name: "11:40 today" })).toHaveAttribute("aria-current", "page");
+    });
+
+    it("shows a past incident around it, then goes back to the current state", async () => {
+      setUrl(`/servers/sensor/?id=${ID}&sensor=disk_used_ratio&instance=%2Fvar&incident=${old.id}`);
+      const fetchMock = stub({ ...ai(open), ...ai(old) });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<SensorPage id={ID} sensor="disk_used_ratio" instance="/var" />);
+      const heading = await screen.findByRole("heading", { level: 1 });
+      expect(heading.parentElement).toHaveTextContent(/^Disk used \/var on web-1Resolved$/);
+      const chart = screen.getByRole("figure", { name: "Around the incident" });
+      expect(within(chart).getAllByTestId("chart-marker").map((m) => m.textContent)).toEqual(["Opened 03:10", "Resolved 03:58"]);
+      expect(rangeCalls(fetchMock)[0]).toMatchObject({ start: new Date(2026, 9, 14, 0, 10).toISOString(), end: new Date(2026, 9, 14, 6, 58).toISOString() });
+      expect(within(screen.getByRole("region", { name: "Incidents on this sensor" })).getByRole("link", { name: "14 Oct 03:10" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+
+      await user.click(screen.getByRole("button", { name: "Current state" }));
+      expect(await screen.findByRole("figure", { name: "History" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent(/^Disk used \/var on web-1Critical/);
+      expect(new URLSearchParams(window.location.search).get("incident")).toBeNull();
+    });
+
+    it("keeps the incident on screen once it resolves", async () => {
+      stub({
+        ...ai(open),
+        [`GET /api/incidents?server_id=${ID}&limit=500`]: [
+          { status: 200, body: { incidents: [open, old], next_cursor: null } },
+          { status: 200, body: { incidents: [{ ...open, state: "resolved", resolved_at: NOW.toISOString() }, old], next_cursor: null } },
+        ],
+        [`GET /api/incidents/${open.id}`]: [
+          { status: 200, body: detail(open) },
+          { status: 200, body: detail(open, { state: "resolved", resolved_at: NOW.toISOString() }) },
+        ],
+      });
+      render(<SensorPage id={ID} sensor="disk_used_ratio" instance="/var" />);
+      expect((await screen.findByRole("heading", { level: 1 })).parentElement).toHaveTextContent(/Critical/);
+      await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
+      expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent(/^Disk used \/var on web-1Resolved$/);
+      expect(screen.getByRole("button", { name: "Current state" })).toBeInTheDocument();
+    });
+
+    it("sends an incident of another sensor to that sensor's page", async () => {
+      setUrl(`/servers/sensor/?id=${ID}&sensor=disk_used_ratio&instance=%2Fvar&incident=${other.id}`);
+      stub(ai(other));
+      render(<SensorPage id={ID} sensor="disk_used_ratio" instance="/var" />);
+      await vi.waitFor(() =>
+        expect(router.replace).toHaveBeenCalledWith(`/servers/sensor/?id=${ID}&sensor=disk_used_ratio&instance=%2F&incident=${other.id}`),
+      );
+    });
   });
 
   it("speaks French", async () => {

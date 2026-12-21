@@ -90,9 +90,10 @@ describe("IncidentList", () => {
       "href",
       expect.stringMatching(new RegExp(`^/servers/view/?\\?id=${SERVER_ID}$`)),
     );
+    // On its sensor's page (ADR-0227).
     expect(within(shown[0]!).getByRole("link", { name: "Disk used /var" })).toHaveAttribute(
       "href",
-      expect.stringMatching(new RegExp(`^/incidents/view/?\\?id=${open.id}$`)),
+      expect.stringMatching(new RegExp(`^/servers/sensor/?\\?id=${SERVER_ID}&sensor=disk_used_ratio&instance=%2Fvar&incident=${open.id}$`)),
     );
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
   });
