@@ -109,7 +109,9 @@ pub struct CommandView {
     /// [{"id", "source"}], "allow_reboot"}` for `software`, `{"version", "base_urls",
     /// "allow_downgrade", "health_timeout_seconds"}` for `self_update`,
     /// `{"mirror_base_url", "family", "mode", "repositories",
-    /// "key_fingerprints"}` for `configure_sources`, `{}` for
+    /// "key_fingerprints", "replaces"}` for `configure_sources` (`replaces`:
+    /// in `replace` mode, the addresses whose entries the server switches
+    /// off, ADR-0228), `{}` for
     /// `revert_sources`, `{"command", "timeout_seconds"}` for `shell`,
     /// `{"on"}` for `ai_commands`, `{"action", "command"}` for
     /// `root_action` (ADR-0181), `{"from", "to", "impact"}` for
@@ -216,6 +218,7 @@ pub(crate) fn parameters(kind: &str, payload: &[u8]) -> Value {
                     "mode": p.mode().as_str_name(),
                     "repositories": repositories,
                     "key_fingerprints": p.keys.iter().map(|k| &k.fingerprint).collect::<Vec<_>>(),
+                    "replaces": p.replaces,
                 })
             }
             Err(_) => Value::Null,

@@ -271,6 +271,50 @@ db_tests! {
         assert_eq!(view["effective_language"], "en");
     }
 
+    /// Check suggestions by the AI (ADR-0239): off by default, switched
+    /// by global administrators only, also while the configuration sets
+    /// AI, and audited.
+    #[sqlx::test]
+    async fn check_suggestions_have_their_own_switch(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let root = admin(&pool).await;
+        let mut settings = ApiSettings::default();
+        settings.ai.config.enabled = true;
+        let (_, view, _) = call(&pool, settings.clone(), "GET", AI, Some(&root), None).await;
+        assert_eq!(view["check_suggestions"], false);
+
+        let pool = &pool;
+        let put = |cookie: String, body: Value| {
+            let settings = settings.clone();
+            async move {
+                call(pool, settings, "PUT", "/api/settings/ai/check-suggestions", Some(&cookie), Some(body))
+                    .await
+            }
+        };
+        let operator = login(pool, "operator", Role::Operator, GrantScope::Global).await;
+        let (status, _, _) = put(operator, json!({ "enabled": true })).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _, _) = put(root.clone(), json!({ "enabled": "yes" })).await;
+        assert!(status.is_client_error(), "{status}");
+
+        let (status, view, _) = put(root.clone(), json!({ "enabled": true })).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(view["check_suggestions"], true);
+        let (_, view, _) = put(root.clone(), json!({ "enabled": false })).await;
+        assert_eq!(view["check_suggestions"], false);
+
+        let audited: Vec<Value> = sqlx::query_scalar(
+            "SELECT details FROM audit_log WHERE action = 'settings.ai_check_suggestions' ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        assert_eq!(audited, [
+            json!({ "old": false, "new": true }),
+            json!({ "old": true, "new": false }),
+        ]);
+    }
+
     #[sqlx::test]
     async fn off_by_default_and_readable_by_every_user(pool: PgPool) {
         monitorflow_server::secrets::install_for_tests();

@@ -59,6 +59,9 @@ pub struct Distribution {
     /// What an on-demand mirror needs at least: its indexes.
     pub index_bytes: u64,
     repositories: &'static [Repository],
+    /// The addresses hosts usually take this distribution from, besides
+    /// the repositories' own: what its mirrors stand in for (ADR-0228).
+    addresses: &'static [&'static str],
 }
 
 /// An apt archive and its historical archive.
@@ -110,6 +113,38 @@ const UBUNTU: Upstream = Upstream {
     url: "http://archive.ubuntu.com/ubuntu",
     archive: "https://snapshot.ubuntu.com/ubuntu",
 };
+/// Where Debian hosts take Debian from: `deb.debian.org`, the country
+/// mirrors `ftp.<country>.debian.org`, the security archive in its old and
+/// new layouts, the old redirector and the installation disc.
+const DEBIAN_ADDRESSES: &[&str] = &[
+    "https://*.debian.org/debian",
+    "https://*.debian.org/debian-security",
+    "https://security.debian.org",
+    "https://http.debian.net/debian",
+    "cdrom:",
+];
+/// The archive with its country and cloud mirrors, security and the
+/// installation disc.
+const UBUNTU_ADDRESSES: &[&str] = &[
+    "https://*.archive.ubuntu.com/ubuntu",
+    "https://security.ubuntu.com/ubuntu",
+    "cdrom:",
+];
+/// The mirror list `rocky.repo` names, and the trees its commented
+/// `baseurl` and the vault name.
+const ROCKY_ADDRESSES: &[&str] = &[
+    "https://mirrors.rockylinux.org/mirrorlist",
+    "https://dl.rockylinux.org/pub/rocky",
+    "https://dl.rockylinux.org/$contentdir",
+    "https://dl.rockylinux.org/vault/rocky",
+];
+/// The mirror list `almalinux-*.repo` names, and the trees of its
+/// commented `baseurl` and the vault; not ELevate's, which leapp needs.
+const ALMALINUX_ADDRESSES: &[&str] = &[
+    "https://mirrors.almalinux.org/mirrorlist",
+    "https://repo.almalinux.org/almalinux",
+    "https://vault.almalinux.org",
+];
 /// What the Debian installer enables.
 const DEBIAN_COMPONENTS: &[&str] = &["main", "non-free-firmware"];
 /// Without `restricted`, whose kernel modules are several hundred GiB in
@@ -139,6 +174,7 @@ pub const CATALOG: &[Distribution] = &[
                 DEBIAN_COMPONENTS,
             ),
         ],
+        addresses: DEBIAN_ADDRESSES,
     },
     Distribution {
         id: "debian-12",
@@ -162,6 +198,7 @@ pub const CATALOG: &[Distribution] = &[
                 DEBIAN_COMPONENTS,
             ),
         ],
+        addresses: DEBIAN_ADDRESSES,
     },
     Distribution {
         id: "ubuntu-24.04",
@@ -185,6 +222,7 @@ pub const CATALOG: &[Distribution] = &[
                 UBUNTU_COMPONENTS,
             ),
         ],
+        addresses: UBUNTU_ADDRESSES,
     },
     Distribution {
         id: "ubuntu-22.04",
@@ -208,6 +246,7 @@ pub const CATALOG: &[Distribution] = &[
                 UBUNTU_COMPONENTS,
             ),
         ],
+        addresses: UBUNTU_ADDRESSES,
     },
     Distribution {
         id: "rocky-10",
@@ -230,6 +269,7 @@ pub const CATALOG: &[Distribution] = &[
                 "/AppStream/x86_64/os/",
             ),
         ],
+        addresses: ROCKY_ADDRESSES,
     },
     Distribution {
         id: "rocky-9",
@@ -252,6 +292,7 @@ pub const CATALOG: &[Distribution] = &[
                 "/AppStream/x86_64/os/",
             ),
         ],
+        addresses: ROCKY_ADDRESSES,
     },
     Distribution {
         id: "almalinux-10",
@@ -274,6 +315,7 @@ pub const CATALOG: &[Distribution] = &[
                 "/AppStream/x86_64/os/",
             ),
         ],
+        addresses: ALMALINUX_ADDRESSES,
     },
     Distribution {
         id: "almalinux-9",
@@ -296,6 +338,7 @@ pub const CATALOG: &[Distribution] = &[
                 "/AppStream/x86_64/os/",
             ),
         ],
+        addresses: ALMALINUX_ADDRESSES,
     },
 ];
 
@@ -322,6 +365,23 @@ pub fn archives(name: &str, synced: Timestamp, minor: Option<u32>) -> Vec<String
             .map(|m| format!("{prefix}{m}{suffix}"))
             .collect(),
     }
+}
+
+/// The addresses the catalog mirror `name` stands in for (ADR-0228):
+/// every repository of its distribution and the distribution's usual
+/// addresses. Empty for a mirror outside the catalog.
+pub fn replaced(name: &str) -> Vec<&'static str> {
+    CATALOG
+        .iter()
+        .find(|d| d.repositories.iter().any(|r| r.name == name))
+        .map(|d| {
+            d.repositories
+                .iter()
+                .map(|r| r.url)
+                .chain(d.addresses.iter().copied())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub fn find(id: &str) -> Option<&'static Distribution> {
@@ -474,6 +534,25 @@ mod tests {
         }
         for os in ["debian 11", "ubuntu 24.10", "rhel 9.4", "debian", ""] {
             assert!(for_os_version(os).is_none(), "{os}");
+        }
+    }
+
+    #[test]
+    fn a_catalog_mirror_replaces_its_distribution_and_others_nothing() {
+        let security = replaced("debian-12-security");
+        assert_eq!(security, replaced("debian-12"));
+        assert!(security.contains(&"https://deb.debian.org/debian"));
+        assert!(security.contains(&"https://deb.debian.org/debian-security"));
+        assert!(security.contains(&"cdrom:"));
+        assert!(
+            replaced("rocky-9-appstream").contains(&"https://mirrors.rockylinux.org/mirrorlist")
+        );
+        assert!(!replaced("almalinux-9-baseos")
+            .iter()
+            .any(|a| a.contains("elevate")));
+        assert!(replaced("my-own-mirror").is_empty());
+        for distribution in CATALOG {
+            assert!(!distribution.addresses.is_empty(), "{}", distribution.id);
         }
     }
 

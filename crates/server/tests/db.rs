@@ -130,6 +130,7 @@ db_tests! {
             [
                 "acknowledge_links",
                 "agent_auto_updates",
+                "ai_check_suggestions",
                 "alert_states",
                 "api_idempotency",
                 "api_keys",
@@ -155,6 +156,7 @@ db_tests! {
                 "customers",
                 "dashboards",
                 "dependencies",
+                "discovery_scans",
                 "display_link_dashboards",
                 "display_links",
                 "display_sessions",

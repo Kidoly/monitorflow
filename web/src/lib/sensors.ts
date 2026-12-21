@@ -98,10 +98,12 @@ export function perWords(per: string): PerWords {
   };
 }
 
-/** A container's or node's state, 1 or 0 (ADR-0235), unlike a count such as `containers_running`. */
-export function stateOf(shortMetric: string): "running" | "ready" | null {
+/** A container's or node's state, 1 or 0 (ADR-0235), unlike a count such as `containers_running` or `nodes_online`. */
+export function stateOf(shortMetric: string): "running" | "ready" | "online" | null {
   if (/[^s]_running$/.test(shortMetric)) return "running";
   if (/[^s]_ready$/.test(shortMetric)) return "ready";
+  // A Proxmox VE node in its cluster (ADR-0233).
+  if (/[^s]_online$/.test(shortMetric)) return "online";
   return null;
 }
 
@@ -198,6 +200,7 @@ export function formatSensorValue(metric: string, value: number | null | undefin
   const state = value === 0 || value === 1 ? stateOf(short) : null;
   if (state === "running") return value === 1 ? t("sensors.value.running") : t("sensors.value.stopped");
   if (state === "ready") return value === 1 ? t("sensors.value.ready") : t("sensors.value.notReady");
+  if (state === "online") return value === 1 ? t("sensors.value.online") : t("sensors.value.offline");
   return formatValue(value, unitOf(metric));
 }
 

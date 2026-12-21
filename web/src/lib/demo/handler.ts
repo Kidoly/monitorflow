@@ -259,7 +259,11 @@ const ROUTES: [RegExp, Handler][] = [
     recommendations: server(id!).role === "db" && !isWindows(server(id!))
       ? [{
           key: "port:5432", title: "PostgreSQL listens on port 5432", evidence: ["postgres listens on 0.0.0.0:5432"],
-          checks: [{ kind: "port", params: { port: "5432" } }], dismissed_by: null, dismissed_at: null,
+          checks: [{
+            kind: "port", params: { port: "5432" }, interval_ms: null,
+            alerts: [{ metric: "up", comparison: "<", warning: null, critical: 1, duration_s: 60 }],
+          }],
+          note: null, dismissed_by: null, dismissed_at: null,
         }]
       : [],
   })],
@@ -418,6 +422,11 @@ const ROUTES: [RegExp, Handler][] = [
     );
     return { events, next_cursor: null };
   }],
+  // The whole audit log's hash chain (ADR-0236), intact.
+  [/^\/api\/audit-log\/chain$/, () => ({
+    valid: true, entries: 1840, anchored: 0, anchored_at: ago(90 * DAY), reason: null, broken_at: null,
+    head_hash: "5f1d0c3a9e2b47d86c1f0a3e5b7d9c2e4f6a8b0c1d3e5f7a9b2c4d6e8f0a1b3c", checked_at: ago(0),
+  })],
   [/^\/api\/commands\/([^/]+)$/, ([id]) => {
     const command = SERVERS.flatMap(commandsOf).find((c) => c.id === id);
     return { ...found(command), stdout: command?.state === "succeeded" ? "Done.\n" : null, stderr: null };

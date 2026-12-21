@@ -10,7 +10,9 @@
 //! most [`MAX_DOWNLOADS`] run at a time; the others wait their turn.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -19,7 +21,7 @@ use tokio::sync::{watch, Semaphore};
 
 use super::origin::{Origin, ORIGIN};
 use super::packages::{PackageList, PACKAGES};
-use super::repo::fetch::{Expect, FetchError, Fetcher};
+use super::repo::fetch::{Expect, FetchError, Fetcher, Login};
 use super::repo::meta::{Algorithm, Checksum, Package};
 use super::serve::SOFTWARE_DIR;
 use super::store::{self, Store};
@@ -59,6 +61,18 @@ pub enum Source {
     Listener(Fetcher),
 }
 
+/// What [`Logins::login`] answers.
+pub type LoginFuture<'a> = Pin<Box<dyn Future<Output = Result<Option<Login>, String>> + Send + 'a>>;
+
+/// The login of a mirror's upstream, looked up for each download so a
+/// changed one applies at once (ADR-0238). It goes to the upstream only,
+/// never to the distribution's archives, and never into `.origin`, which
+/// snapshots publish.
+pub trait Logins: Send + Sync {
+    /// The login of the mirror named `mirror`; `None` without one.
+    fn login<'a>(&'a self, mirror: &'a str) -> LoginFuture<'a>;
+}
+
 /// A package to fetch.
 struct Wanted {
     family: Family,
@@ -95,6 +109,8 @@ struct Inner {
     lists: Mutex<Vec<(PathBuf, SystemTime, Arc<PackageList>)>>,
     /// Called with the stored size after each package kept.
     kept: Option<Box<dyn Fn(u64) + Send + Sync>>,
+    /// Logins of the upstreams that need one ([`Source::Origin`] only).
+    logins: Option<Arc<dyn Logins>>,
 }
 
 /// Fetches on-demand packages; clones share their downloads.
@@ -125,6 +141,17 @@ impl OnDemand {
         source: Source,
         kept: Option<Box<dyn Fn(u64) + Send + Sync>>,
     ) -> Self {
+        Self::with_logins(store, source, kept, None)
+    }
+
+    /// As [`Self::with_hook`], sending upstreams the login `logins` gives
+    /// for their mirror.
+    pub fn with_logins(
+        store: Store,
+        source: Source,
+        kept: Option<Box<dyn Fn(u64) + Send + Sync>>,
+        logins: Option<Arc<dyn Logins>>,
+    ) -> Self {
         Self(Arc::new(Inner {
             store,
             source,
@@ -132,6 +159,7 @@ impl OnDemand {
             inflight: Mutex::new(HashMap::new()),
             lists: Mutex::new(Vec::new()),
             kept,
+            logins,
         }))
     }
 
@@ -285,9 +313,21 @@ impl OnDemand {
                     .map_err(|e| DemandError::Local(e.to_string()))?
                     .map_err(|e| DemandError::Local(format!("cannot read .origin: {e}")))?
                     .ok_or_else(|| DemandError::Local("the snapshot has no .origin".into()))?;
-                std::iter::once(origin.upstream)
-                    .chain(origin.archives)
-                    .map(|base| (client.at(&base), entry.path.clone()))
+                let login = match &self.0.logins {
+                    Some(logins) => logins
+                        .login(&wanted.mirror)
+                        .await
+                        .map_err(DemandError::Local)?,
+                    None => None,
+                };
+                let upstream = client.at(&origin.upstream);
+                let upstream = match login {
+                    Some(login) => upstream.with_login(login),
+                    None => upstream,
+                };
+                std::iter::once(upstream)
+                    .chain(origin.archives.iter().map(|base| client.at(base)))
+                    .map(|fetcher| (fetcher, entry.path.clone()))
                     .collect()
             }
         };

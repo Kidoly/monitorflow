@@ -218,3 +218,12 @@ fn base_urls_get_a_trailing_slash() {
         ]
     );
 }
+
+#[test]
+fn preallocation_follows_content_length_up_to_the_limit() {
+    assert_eq!(preallocation(None, 1000), 0);
+    assert_eq!(preallocation(Some(10), 1000), 10);
+    assert_eq!(preallocation(Some(1000), 1000), 1000);
+    // A server may announce anything: it never reserves more than the limit.
+    assert_eq!(preallocation(Some(u64::MAX), 1000), 1000);
+}

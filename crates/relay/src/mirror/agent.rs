@@ -9,10 +9,11 @@ use std::path::Path;
 use std::str::FromStr;
 
 use monitorflow_common::release::{
-    self, cached_versions, Platform, PublicKey, Version, SIGNATURE, SUMS, VERSION_FILE,
+    self, cached_versions, Platform, PublicKey, ReleaseError, Version, SIGNATURE, SUMS,
+    VERSION_FILE,
 };
 
-use super::fetch::Fetcher;
+use super::fetch::{Expect, Fetcher};
 
 /// Releases kept: the newest and the one before, for agents still on it.
 pub const KEEP: usize = 2;
@@ -62,6 +63,62 @@ async fn cached(dir: &Path) -> Result<Vec<Version>, String> {
         .map_err(|e| format!("{}: {e}", dir.display()))
 }
 
+/// Writes the small files of a release into `staging`, then streams each
+/// binary the upstream holds to disk, so none is ever whole in memory. A
+/// binary is hashed as it arrives and kept only if its digest is the one
+/// the verified `SHA256SUMS` lists.
+async fn stage(
+    fetcher: &Fetcher,
+    staging: &Path,
+    base: &str,
+    verified: &release::Release,
+    small: [(&str, &Vec<u8>); 3],
+) -> Result<(), String> {
+    let fail = |path: &Path, e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    tokio::fs::create_dir_all(staging)
+        .await
+        .map_err(|e| fail(staging, &e))?;
+    for (name, bytes) in small {
+        let path = staging.join(name);
+        tokio::fs::write(&path, bytes)
+            .await
+            .map_err(|e| fail(&path, &e))?;
+    }
+    let mut binaries = 0;
+    for platform in [
+        Platform::LinuxX86_64,
+        Platform::LinuxAarch64,
+        Platform::WindowsX86_64,
+    ] {
+        let name = platform.agent_asset();
+        let Ok(expected) = verified.digest(name) else {
+            continue;
+        };
+        let dest = staging.join(name);
+        // The upstream may hold only some binaries.
+        let Some(got) = fetcher
+            .file(&format!("{base}/{name}"), &dest, Expect::AtMost(MAX_BINARY))
+            .await
+            .map_err(|e| e.to_string())?
+        else {
+            continue;
+        };
+        let actual = got.checksum.hex().to_owned();
+        if actual != hex(&expected) {
+            return Err(ReleaseError::Mismatch(name.to_owned()).to_string());
+        }
+        binaries += 1;
+    }
+    if binaries == 0 {
+        return Err("the upstream has no binary".to_owned());
+    }
+    Ok(())
+}
+
+fn hex(digest: &[u8; 32]) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Downloads, checks and publishes one release.
 async fn copy(
     fetcher: &Fetcher,
@@ -91,59 +148,31 @@ async fn copy(
             verified.version
         ));
     }
-    let mut files = vec![
-        (SUMS, sums),
-        (SIGNATURE, signature),
-        (VERSION_FILE, version_file),
-    ];
-    for platform in [
-        Platform::LinuxX86_64,
-        Platform::LinuxAarch64,
-        Platform::WindowsX86_64,
-    ] {
-        let name = platform.agent_asset();
-        if verified.digest(name).is_err() {
-            continue;
-        }
-        let path = format!("{base}/{name}");
-        // The upstream may hold only some binaries.
-        let Some(bytes) = fetcher
-            .bytes(&path, MAX_BINARY)
-            .await
-            .map_err(|e| e.to_string())?
-        else {
-            continue;
-        };
-        verified
-            .check(name, &bytes)
-            .map_err(|e| format!("agent release {version}: {e}"))?;
-        files.push((name, bytes));
-    }
-    if files.len() == 3 {
-        return Err(format!(
-            "agent release {version}: the upstream has no binary"
-        ));
-    }
     // Built under a dot name, which the listener does not serve, then
     // renamed into place.
     let staging = dir.join(format!(".{version}.part"));
     let target = dir.join(version.to_string());
-    let fail = |path: &Path| {
-        let path = path.display().to_string();
-        move |e: std::io::Error| format!("{path}: {e}")
-    };
     let _ = tokio::fs::remove_dir_all(&staging).await;
-    tokio::fs::create_dir_all(&staging)
-        .await
-        .map_err(fail(&staging))?;
-    for (name, bytes) in files {
-        let path = staging.join(name);
-        tokio::fs::write(&path, bytes).await.map_err(fail(&path))?;
+    let built = stage(
+        fetcher,
+        &staging,
+        &base,
+        &verified,
+        [
+            (SUMS, &sums),
+            (SIGNATURE, &signature),
+            (VERSION_FILE, &version_file),
+        ],
+    )
+    .await;
+    if let Err(error) = built {
+        let _ = tokio::fs::remove_dir_all(&staging).await;
+        return Err(format!("agent release {version}: {error}"));
     }
     let _ = tokio::fs::remove_dir_all(&target).await;
     tokio::fs::rename(&staging, &target)
         .await
-        .map_err(fail(&target))?;
+        .map_err(|e| format!("{}: {e}", target.display()))?;
     tracing::info!(%version, "agent release copied");
     Ok(())
 }

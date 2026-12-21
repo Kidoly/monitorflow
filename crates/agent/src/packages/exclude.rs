@@ -1,7 +1,11 @@
 //! Package exclusions in the `packages update` helper (ADR-0237): the
 //! packages and apps an update leaves alone, as the signed command lists
-//! them. Nothing is written on the host for them: dnf takes `--exclude`,
-//! Flatpak and snap name what they update.
+//! them. Nothing is written on the host for them: apt names what it
+//! upgrades and keeps each excluded package at its installed version
+//! ([`apt`]), dnf takes `--exclude`, Flatpak and snap name what they
+//! update.
+
+pub mod apt;
 
 use monitorflow_common::exclusion::{self, excluded_by};
 use monitorflow_common::proto::v1::{PackageExclusion, PackageManager};

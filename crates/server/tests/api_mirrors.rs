@@ -19,6 +19,7 @@ use monitorflow_server::grpc::Registry;
 use monitorflow_server::mirror::{
     store, Family, Invocation, Layout, MirrorSpec, Mirrors, Output, RunError, Runner,
 };
+use monitorflow_server::repositories::store as repositories;
 use prost::Message;
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -405,6 +406,57 @@ db_tests! {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert_eq!(h.call("GET", &mirror, &admin, None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test]
+    async fn a_mirrored_repository_with_a_login_is_copied_on_demand_only(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let h = Harness::new(&pool);
+        let admin = h.user("root", Role::Administrator, GrantScope::Global).await;
+        let (armored, fingerprint) = monitorflow_common::openpgp::testing::key(1);
+        let pve = json!({
+            "delivery": "mirror", "name": "Proxmox VE Enterprise", "slug": "pve-enterprise",
+            "family": "apt", "url": "https://enterprise.proxmox.com/debian/pve",
+            "suite": "trixie", "components": ["pve-enterprise"],
+            "key": { "armored": armored, "fingerprint": fingerprint },
+            "credentials": { "username": "pve1c-0123", "password": "s3cr3t" },
+        });
+        let h = &h;
+        let send = |method: &'static str, path: String, body: Value| {
+            let admin = admin.clone();
+            async move { h.call(method, &path, &admin, Some(body)).await }
+        };
+
+        let mut full = pve.clone();
+        full["mode"] = json!("full");
+        let (status, error) = send("POST", "/api/repositories".into(), full).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error["error"].as_str().unwrap().contains("full mode"), "{error}");
+        let mut clear = pve.clone();
+        clear["url"] = json!("http://enterprise.proxmox.com/debian/pve");
+        let (status, error) = send("POST", "/api/repositories".into(), clear).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error["error"].as_str().unwrap().contains("https"), "{error}");
+
+        let (status, created) = send("POST", "/api/repositories".into(), pve).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!(created["credentials"], true);
+        let mirror = format!("/api/mirrors/{}", created["mirror_id"].as_str().unwrap());
+        let (status, _) = send("PATCH", mirror.clone(), json!({ "mode": "full" })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // A renewed subscription: the next download reads it.
+        let path = format!("/api/repositories/{}", created["id"].as_str().unwrap());
+        let renewed = json!({ "credentials": { "username": "pve1c-4567", "password": "n3w" } });
+        assert_eq!(send("PATCH", path.clone(), renewed).await.0, StatusCode::OK);
+        let login = repositories::mirror_login(&pool, "pve-enterprise").await.unwrap().unwrap();
+        assert_eq!((login.username.as_str(), login.password.as_str()), ("pve1c-4567", "n3w"));
+
+        // Without a login, full mode is allowed again.
+        assert_eq!(send("PATCH", path, json!({ "credentials": null })).await.0, StatusCode::OK);
+        assert!(repositories::mirror_login(&pool, "pve-enterprise").await.unwrap().is_none());
+        let (status, switched) = send("PATCH", mirror, json!({ "mode": "full" })).await;
+        assert_eq!(status, StatusCode::OK, "{switched}");
     }
 
     #[sqlx::test]

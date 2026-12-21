@@ -108,6 +108,9 @@ describe("thresholds in plain words", () => {
     const nodes = { ...sensor("kubernetes", "k8s", {}), primary: { suffix: "node_ready", per: "node" } };
     expect(shapeOf([nodes], "monitorflow_k8s_node_ready", "worker-1")).toMatchObject({ type: "event", noun: "node worker-1", text: "is not ready" });
     expect(shapeOf([docker], "monitorflow_docker_containers_running", null).type).toBe("number");
+    const proxmox = { ...sensor("proxmox", "proxmox", {}), primary: { suffix: "node_online", per: "node" } };
+    const offline = rule({ metric: "monitorflow_proxmox_node_online", comparison: "<", warning: null, critical: 1, duration_s: 300 });
+    expect(describeThreshold(shapeFor([proxmox], offline), offline)).toBe("Critical when a node is offline for 5 min.");
   });
 });
 
@@ -170,7 +173,7 @@ describe("adding a check", () => {
     expect(threshold).toBeNull();
     expect(more).toEqual([]);
     expect(CHECK_TYPES.find((t) => t.kind === "docker")).toMatchObject({ os: "linux", anyRunner: false, probe: false });
-    expect(DEVICE_CHECK_TYPES.filter((t) => t.template).map((t) => t.kind)).toEqual(["postgresql", "mysql", "mssql", "redis", "jmx", "kubernetes"]);
+    expect(DEVICE_CHECK_TYPES.filter((t) => t.template).map((t) => t.kind)).toEqual(["postgresql", "mysql", "mssql", "redis", "jmx", "proxmox", "kubernetes"]);
     const mssql = CHECK_TYPES.find((t) => t.kind === "mssql")!;
     const mssqlValues = Object.fromEntries(mssql.fields.map((f) => [f.key, f.initial ?? ""]));
     expect(checkRequests(mssql, { ...mssqlValues, password: "pw" }, 60_000).sensor).toMatchObject({
@@ -226,6 +229,33 @@ describe("adding a check", () => {
     expect(threshold).toBeNull();
     expect(k8s.fields.find((f) => f.key === "token")).toMatchObject({ input: "password" });
     expect(k8s.fields.find((f) => f.key === "token")?.optional).toBeFalsy();
+  });
+
+  it("reads a Proxmox node or cluster with a token, its certificate pinned (ADR-0233)", () => {
+    const pve = CHECK_TYPES.find((t) => t.kind === "proxmox")!;
+    expect(pve).toMatchObject({ template: true, anyRunner: true, os: null });
+    const values = Object.fromEntries(pve.fields.map((f) => [f.key, f.initial ?? ""]));
+    const print = "AB:".repeat(31) + "AB";
+    const { sensor: request, threshold } = checkRequests(pve, { ...values, token: "3f2a7c1e-0000", fingerprint: print }, 60_000);
+    expect(request).toEqual({
+      kind: "proxmox",
+      name: "proxmox",
+      interval_ms: 60_000,
+      default_alerts: true,
+      params: { host: "127.0.0.1", token_id: "monitorflow@pve!monitorflow", token: "3f2a7c1e-0000", fingerprint: print, port: "8006" },
+    });
+    expect(threshold).toBeNull();
+    expect(pve.fields.find((f) => f.key === "token")).toMatchObject({ input: "password" });
+    expect(checkErrors(pve, values)).toHaveProperty("token");
+    expect(checkErrors(pve, { ...values, token: "x", token_id: "monitorflow" })).toHaveProperty("token_id");
+    expect(checkErrors(pve, { ...values, token: "x", fingerprint: "abc" })).toHaveProperty("fingerprint");
+    expect(checkErrors(pve, { ...values, token: "x", token_id: "watcher@pam!ro_1" })).toEqual({});
+    // From a probe, at the device's address.
+    const device = DEVICE_CHECK_TYPES.find((t) => t.kind === "proxmox")!;
+    expect(device).toMatchObject({ probe: true });
+    expect(device.fields[0]!.initial).toBeUndefined();
+    expect(checkTitle(sensor("proxmox", "proxmox", { host: "192.0.2.11" }))).toBe("Proxmox VE on 192.0.2.11");
+    expect(checkTitle(sensor("proxmox", "proxmox", { host: "127.0.0.1" }))).toBe("Proxmox VE");
   });
 
   it("gives a check the texts of the server's system, the shared ones for a site", () => {

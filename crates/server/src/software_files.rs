@@ -14,6 +14,7 @@ use futures_util::StreamExt;
 use monitorflow_common::software::{valid_product_code, valid_sha256, MAX_MSI_BYTES};
 use sqlx::PgPool;
 use tokio::io::AsyncWriteExt;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 /// Directory under `mirror_dir`, and the URL path of the mirror listener.
 pub const DIR: &str = monitorflow_common::mirror::serve::SOFTWARE_DIR;
@@ -21,6 +22,13 @@ pub const DIR: &str = monitorflow_common::mirror::serve::SOFTWARE_DIR;
 pub const MAX_FILE_BYTES: u64 = MAX_MSI_BYTES;
 /// What the central server keeps of them in all.
 pub const MAX_TOTAL_BYTES: u64 = 20 << 30;
+/// Uploads received at once, over all users: each one writes up to
+/// [`MAX_FILE_BYTES`] to disk before the total is checked.
+pub const MAX_CONCURRENT_UPLOADS: usize = 2;
+/// Longest wait for the next piece of an upload body.
+pub const READ_IDLE: Duration = Duration::from_secs(60);
+/// Longest time to receive one upload.
+pub const READ_TOTAL: Duration = Duration::from_secs(3600);
 /// How long a file nothing names stays: past a command's longest time to
 /// live, 7 days, so a command queued before its entry went still finds it.
 pub const KEEP_UNREFERENCED: Duration = Duration::from_secs(8 * 24 * 3600);
@@ -29,6 +37,14 @@ pub const SWEEP_EVERY: Duration = Duration::from_secs(3600);
 /// Temporary files older than this are left over by a stopped server.
 const STALE_TEMP: Duration = Duration::from_secs(24 * 3600);
 const TEMP_PREFIX: &str = ".upload-";
+
+static UPLOAD_SLOTS: Semaphore = Semaphore::const_new(MAX_CONCURRENT_UPLOADS);
+
+/// A place for one more upload, until the permit is dropped; `None` when
+/// [`MAX_CONCURRENT_UPLOADS`] are running.
+pub fn upload_slot() -> Option<SemaphorePermit<'static>> {
+    UPLOAD_SLOTS.try_acquire().ok()
+}
 
 /// `<mirror_dir>/software`.
 #[derive(Debug, Clone)]
@@ -43,8 +59,16 @@ pub enum UploadError {
     Empty,
     #[error("the file is larger than 2 GiB, Windows Installer's limit")]
     TooLarge,
+    #[error(
+        "the central server keeps at most {} GiB of MSI files; remove entries nothing needs, \
+         and their files go 8 days later",
+        MAX_TOTAL_BYTES >> 30
+    )]
+    Quota,
     #[error("the upload stopped: {0}")]
     Cut(String),
+    #[error("the upload was too slow")]
+    Timeout,
     #[error("{0}")]
     Io(#[from] io::Error),
 }
@@ -81,28 +105,59 @@ impl Store {
     }
 
     /// Writes `body` to a temporary file of the store, hashing it, and
-    /// refuses more than [`MAX_FILE_BYTES`]. The caller keeps or removes
-    /// the file.
-    pub async fn receive(&self, body: Body) -> Result<Received, UploadError> {
+    /// refuses more than [`MAX_FILE_BYTES`] or `remaining` bytes, the room
+    /// left under [`MAX_TOTAL_BYTES`], as soon as they are passed. Gives up
+    /// when the body stalls for [`READ_IDLE`] or takes [`READ_TOTAL`]. The
+    /// caller keeps or removes the file.
+    pub async fn receive(&self, body: Body, remaining: u64) -> Result<Received, UploadError> {
+        self.receive_within(body, remaining, READ_IDLE, READ_TOTAL)
+            .await
+    }
+
+    async fn receive_within(
+        &self,
+        body: Body,
+        remaining: u64,
+        idle: Duration,
+        total: Duration,
+    ) -> Result<Received, UploadError> {
         tokio::fs::create_dir_all(&self.dir).await?;
         let temp = self.temp_path();
-        let result = self.write(&temp, body).await;
+        let result =
+            match tokio::time::timeout(total, self.write(&temp, body, remaining, idle)).await {
+                Ok(result) => result,
+                Err(_) => Err(UploadError::Timeout),
+            };
         if result.is_err() {
             let _ = tokio::fs::remove_file(&temp).await;
         }
         result
     }
 
-    async fn write(&self, temp: &Path, body: Body) -> Result<Received, UploadError> {
+    async fn write(
+        &self,
+        temp: &Path,
+        body: Body,
+        remaining: u64,
+        idle: Duration,
+    ) -> Result<Received, UploadError> {
         let mut file = tokio::fs::File::create(temp).await?;
         let mut context = ring::digest::Context::new(&ring::digest::SHA256);
         let mut size = 0u64;
         let mut stream = body.into_data_stream();
-        while let Some(chunk) = stream.next().await {
+        let limit = remaining.min(MAX_FILE_BYTES);
+        while let Some(chunk) = tokio::time::timeout(idle, stream.next())
+            .await
+            .map_err(|_| UploadError::Timeout)?
+        {
             let chunk = chunk.map_err(|e| UploadError::Cut(e.to_string()))?;
             size += chunk.len() as u64;
-            if size > MAX_FILE_BYTES {
-                return Err(UploadError::TooLarge);
+            if size > limit {
+                return Err(if limit < MAX_FILE_BYTES {
+                    UploadError::Quota
+                } else {
+                    UploadError::TooLarge
+                });
             }
             context.update(&chunk);
             file.write_all(&chunk).await?;
@@ -125,6 +180,16 @@ impl Store {
         permissions.set_readonly(true);
         std::fs::set_permissions(&received.temp, permissions)?;
         std::fs::rename(&received.temp, dest)
+    }
+}
+
+/// Refuses an upload whose declared `Content-Length` already exceeds the
+/// largest file or the `remaining` room, before a byte is read.
+pub fn check_declared(length: Option<u64>, remaining: u64) -> Result<(), UploadError> {
+    match length {
+        Some(n) if n > MAX_FILE_BYTES => Err(UploadError::TooLarge),
+        Some(n) if n > remaining => Err(UploadError::Quota),
+        _ => Ok(()),
     }
 }
 
@@ -201,6 +266,12 @@ const REFERENCED: &str = "(EXISTS (SELECT 1 FROM software_catalog c WHERE c.file
 /// stale uploads.
 pub async fn sweep(pool: &PgPool, store: &Store) -> Result<Swept, sqlx::Error> {
     let mut tx = pool.begin().await?;
+    // The lock of an upload (`store_file`): held until the files are gone
+    // from the disk too, so an upload of the same file does not find its
+    // row, then lose the file under it.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('software_files'))")
+        .execute(&mut *tx)
+        .await?;
     // SQL-safe: interpolates only the constant REFERENCED.
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE software_files f SET unreferenced_since = NULL
@@ -225,7 +296,6 @@ pub async fn sweep(pool: &PgPool, store: &Store) -> Result<Swept, sqlx::Error> {
     let known: Vec<String> = sqlx::query_scalar("SELECT sha256 FROM software_files")
         .fetch_all(&mut *tx)
         .await?;
-    tx.commit().await?;
     let mut swept = Swept::default();
     for (sha256, size) in &gone {
         match std::fs::remove_file(store.path(sha256)) {
@@ -239,6 +309,7 @@ pub async fn sweep(pool: &PgPool, store: &Store) -> Result<Swept, sqlx::Error> {
         swept.removed += 1;
         swept.freed_bytes += u64::try_from(*size).unwrap_or(0);
     }
+    tx.commit().await?;
     let dir = store.dir.clone();
     let orphans = tokio::task::spawn_blocking(move || orphans(&dir, &known))
         .await
@@ -365,7 +436,10 @@ mod tests {
     async fn uploads_are_hashed_bounded_and_kept_read_only() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::in_mirror_dir(dir.path());
-        let received = store.receive(Body::from("hello")).await.unwrap();
+        let received = store
+            .receive(Body::from("hello"), MAX_TOTAL_BYTES)
+            .await
+            .unwrap();
         assert_eq!(received.size, 5);
         assert_eq!(
             received.sha256,
@@ -375,12 +449,50 @@ mod tests {
         let kept = store.path(&received.sha256);
         assert!(std::fs::metadata(&kept).unwrap().permissions().readonly());
         assert!(matches!(
-            store.receive(Body::empty()).await,
+            store.receive(Body::empty(), MAX_TOTAL_BYTES).await,
             Err(UploadError::Empty)
+        ));
+        // Past the room left, the upload stops at once.
+        assert!(matches!(
+            store.receive(Body::from("hello"), 4).await,
+            Err(UploadError::Quota)
         ));
         // Nothing is left of a refused upload.
         let left: Vec<_> = std::fs::read_dir(store.dir()).unwrap().collect();
         assert_eq!(left.len(), 1);
+    }
+
+    #[test]
+    fn a_declared_length_over_the_room_is_refused_up_front() {
+        assert!(check_declared(None, 10).is_ok());
+        assert!(check_declared(Some(10), 10).is_ok());
+        assert!(matches!(
+            check_declared(Some(11), 10),
+            Err(UploadError::Quota)
+        ));
+        assert!(matches!(
+            check_declared(Some(MAX_FILE_BYTES + 1), u64::MAX),
+            Err(UploadError::TooLarge)
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_stalled_upload_times_out_and_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::in_mirror_dir(dir.path());
+        let stalled = Body::from_stream(futures_util::stream::pending::<
+            Result<axum::body::Bytes, io::Error>,
+        >());
+        let result = store
+            .receive_within(
+                stalled,
+                MAX_TOTAL_BYTES,
+                Duration::from_millis(50),
+                Duration::from_secs(60),
+            )
+            .await;
+        assert!(matches!(result, Err(UploadError::Timeout)), "{result:?}");
+        assert_eq!(std::fs::read_dir(store.dir()).unwrap().count(), 0);
     }
 
     #[test]

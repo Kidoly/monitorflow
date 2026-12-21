@@ -162,6 +162,12 @@ describe("application checks (ADR-0235)", () => {
     expect(perWords("container").count(1)).toBe("1 container");
     expect(formatSensorValue("monitorflow_docker_container_running", 0)).toBe("stopped");
     expect(formatSensorValue("monitorflow_k8s_node_ready", 1)).toBe("ready");
+    // A Proxmox VE node (ADR-0233): its state in words, the cluster's count as a number.
+    const proxmox: EffectiveSensor = { ...sensor("proxmox", "proxmox"), primary: { suffix: "node_online", per: "node" } };
+    expect(seriesTitle(proxmox, "monitorflow_proxmox_node_online", "pve-02")).toBe("Node pve-02");
+    expect(formatSensorValue("monitorflow_proxmox_node_online", 0)).toBe("offline");
+    expect(formatSensorValue("monitorflow_proxmox_node_online", 1)).toBe("online");
+    expect(formatSensorValue("monitorflow_proxmox_nodes_online", 2)).toBe("2");
     expect(formatSensorValue("monitorflow_docker_containers_running", 1)).toBe("1");
   });
 

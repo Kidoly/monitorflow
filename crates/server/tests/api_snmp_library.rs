@@ -145,6 +145,15 @@ db_tests! {
         assert_eq!(raid["kind"], json!("column"));
         assert_eq!(raid["suggestion"]["table"], json!("1.3.6.1.4.1.99999.3.1.1"));
         assert_eq!(raid["suggestion"]["name_column"], json!("1.3.6.1.4.1.99999.3.1.1.2"), "{raid}");
+        // An OID prefix finds it; wildcards in a search match themselves only.
+        let mib_objects = |found: &serde_json::Value| found["objects"].as_array().unwrap().iter().filter(|o| o["source"] == json!("mib")).count();
+        let (_, found) = send(&pool, "GET", "/api/snmp-objects?q=1.3.6.1.4.1.99999.3", &viewer, None).await;
+        assert!(mib_objects(&found) > 0, "{found}");
+        for wildcard in ["%25", "_", "1.3.6.1.4.1.9999_", "1%25"] {
+            let (status, found) = send(&pool, "GET", &format!("/api/snmp-objects?q={wildcard}"), &viewer, None).await;
+            assert_eq!(status, StatusCode::OK, "{found}");
+            assert_eq!(mib_objects(&found), 0, "{wildcard}: {found}");
+        }
         // The library answers too.
         let (_, found) = send(&pool, "GET", "/api/snmp-objects?q=sessions", &viewer, None).await;
         assert!(found.to_string().contains("1.3.6.1.4.1.12356.101.4.1.8.0"), "{found}");

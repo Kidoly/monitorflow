@@ -218,6 +218,7 @@ pub struct AgentStreamService {
     commands: Option<Commands>,
     relay_commands: Option<RelayCommands>,
     remote: Option<RemoteHub>,
+    discovery_settings: Option<crate::discovery_settings::Push>,
     settings: StreamSettings,
     /// Started by the first stream, which runs on the runtime.
     seen: Arc<OnceLock<SeenWriter>>,
@@ -238,6 +239,7 @@ impl AgentStreamService {
             commands: None,
             relay_commands: None,
             remote: None,
+            discovery_settings: None,
             settings,
             seen: Arc::default(),
         }
@@ -280,6 +282,13 @@ impl AgentStreamService {
     /// Carries the frames of agents' remote sessions (ADR-0190).
     pub fn with_remote(mut self, remote: RemoteHub) -> Self {
         self.remote = Some(remote);
+        self
+    }
+
+    /// Sends agents their discovery settings soon after Hello (ADR-0232);
+    /// without it they are sent at the task's next poll, if one runs.
+    pub fn with_discovery_settings(mut self, push: crate::discovery_settings::Push) -> Self {
+        self.discovery_settings = Some(push);
         self
     }
 
@@ -489,6 +498,9 @@ impl AgentService for AgentStreamService {
         if let (Some(commands), PeerRole::Agent) = (&self.commands, role) {
             commands.dispatch(&id);
         }
+        if let (Some(push), PeerRole::Agent) = (&self.discovery_settings, role) {
+            push.wake();
+        }
         if let (Some(commands), PeerRole::Relay) = (&self.relay_commands, role) {
             commands.dispatch(&id);
         }
@@ -534,10 +546,12 @@ impl AgentService for AgentStreamService {
             remote: self.remote.clone(),
             event,
             invalid_logged: None,
+            sample_limit: ingest::SampleLimit::for_peer(role == PeerRole::Relay),
             log_limit: ingest::journal::LogLimit::default(),
             invalid_logs_logged: None,
             pending_logs: ingest::journal::Pending::default(),
             last_discovery: None,
+            last_scan_answer: None,
             last_inventory: [None, None],
             inventory_asked: Arc::new(AtomicBool::new(false)),
             writes: Arc::new(Semaphore::new(WRITES_PER_STREAM)),
@@ -601,6 +615,8 @@ struct Connection {
     event: StreamEvent,
     /// When invalid samples were last logged.
     invalid_logged: Option<Instant>,
+    /// This stream's sample rate limit.
+    sample_limit: ingest::SampleLimit,
     /// This stream's log line rate limit (ADR-0091).
     log_limit: ingest::journal::LogLimit,
     /// When invalid log lines were last logged.
@@ -609,6 +625,8 @@ struct Connection {
     pending_logs: ingest::journal::Pending,
     /// When this stream's last discovery report was taken (ADR-0134).
     last_discovery: Option<Instant>,
+    /// When this stream's last answer to "Scan now" was taken (ADR-0232).
+    last_scan_answer: Option<Instant>,
     /// When this stream's last inventory reports were taken (ADR-0187):
     /// one with only a hash, then one with a body. Each kind has its own
     /// window, so the change an agent sends just after the hash of a new
@@ -631,6 +649,11 @@ const WRITES_PER_STREAM: usize = 2;
 /// Fewest seconds between two discovery reports stored for one stream;
 /// agents send one every 5 minutes at most.
 const DISCOVERY_EVERY: Duration = Duration::from_secs(60);
+
+/// Fewest seconds between two answers to "Scan now" taken from one
+/// stream, apart from its other reports (ADR-0232); agents answer at most
+/// as often.
+const SCAN_ANSWER_EVERY: Duration = Duration::from_secs(10);
 
 /// Fewest seconds between two inventory reports taken from one stream,
 /// answers to the server's requests aside; agents send one when a stream
@@ -769,10 +792,13 @@ impl Connection {
 
     /// Validates a batch and queues it for VictoriaMetrics. Invalid
     /// samples are dropped and counted; the stream stays open (ADR-0013).
-    fn samples(&mut self, batch: SampleBatch) {
+    fn samples(&mut self, mut batch: SampleBatch) {
         self.counters.sample_batches += 1;
         self.counters.samples += batch.samples.len() as u64;
-        let checked = ingest::check_batch(&self.identity, batch, Timestamp::now().as_millisecond());
+        let now_ms = Timestamp::now().as_millisecond();
+        // Over the stream's rate: dropped and counted, like a full queue.
+        self.counters.dropped_samples += self.sample_limit.apply(&mut batch, now_ms);
+        let checked = ingest::check_batch(&self.identity, batch, now_ms);
         let (invalid, first_error) = (checked.invalid, checked.first_error);
         self.counters.invalid_samples += invalid;
         // Never waits: a full engine queue drops the batch and counts it.
@@ -1033,15 +1059,18 @@ impl Connection {
             Some(Payload::Discovery(report)) => {
                 tracing::debug!(agent_id = %id, sequence, services = report.services.len(), "discovery report");
                 // Only an agent speaks for its machine, at most once a
-                // minute per stream (ADR-0134).
-                let due = self
-                    .last_discovery
-                    .is_none_or(|at| at.elapsed() >= DISCOVERY_EVERY);
-                if self.role != PeerRole::Agent || !due {
+                // minute per stream (ADR-0134), and answers "Scan now" at
+                // most every 10 s besides (ADR-0232).
+                let (last, every) = if report.scan_id.is_empty() {
+                    (&mut self.last_discovery, DISCOVERY_EVERY)
+                } else {
+                    (&mut self.last_scan_answer, SCAN_ANSWER_EVERY)
+                };
+                if self.role != PeerRole::Agent || last.is_some_and(|at| at.elapsed() < every) {
                     tracing::debug!(agent_id = %id, sequence, "ignoring the discovery report");
                     return;
                 }
-                self.last_discovery = Some(Instant::now());
+                *last = Some(Instant::now());
                 let (inventory, id) = (self.inventory.clone(), id.clone());
                 let received_at = Timestamp::now();
                 tokio::spawn(async move {

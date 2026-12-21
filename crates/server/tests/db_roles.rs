@@ -7,6 +7,7 @@ use std::process::{Command, Output};
 use std::time::Duration;
 
 use monitorflow_common::config::{DatabaseUrl, ServerConfig};
+use monitorflow_server::audit_chain;
 use monitorflow_server::db::{self, roles, DbError};
 use monitorflow_server::remediation::audit::{self, Actor, NewEvent, NewIncident};
 use sqlx::PgPool;
@@ -237,16 +238,11 @@ db_tests! {
             .unwrap();
         assert_eq!(action, "x.y");
         assert!(audit::verify(&app, id).await.unwrap().valid);
-        // Its row is chained all the same (ADR-0236).
-        let chained: bool = sqlx::query_scalar(
-            "SELECT seq = 1 AND prev_hash = (SELECT anchor_hash FROM audit_log_chain)
-                    AND hash = audit_log_hash(prev_hash, a)
-             FROM audit_log a",
-        )
-        .fetch_one(&app)
-        .await
-        .unwrap();
-        assert!(chained);
+        // Its row is chained all the same, and it can verify the chain
+        // (ADR-0236).
+        let chain = audit_chain::verify(&app).await.unwrap();
+        assert!(chain.valid, "{chain:?}");
+        assert_eq!(chain.entries, 1);
 
         app.close().await;
         drop_role(&owner, &urls.role).await;

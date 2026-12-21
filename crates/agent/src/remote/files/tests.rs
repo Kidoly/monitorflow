@@ -263,3 +263,28 @@ fn the_worker_answers_each_request_by_its_number() {
     }
     assert!(dir.path().join("g").exists());
 }
+
+/// A name the file system accepts (250 bytes) must not make the upload's
+/// temporary name too long to create (NAME_MAX is 255).
+#[test]
+fn temporary_names_stay_within_the_file_name_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a".repeat(250), "é".repeat(125), "x".to_owned()] {
+        let target = dir.path().join(&name);
+        let temp = ops::temporary(&s(&target));
+        let file_name = Path::new(&temp).file_name().unwrap().to_str().unwrap();
+        assert!(file_name.len() <= 255, "{} bytes", file_name.len());
+        assert!(file_name.starts_with('.') && file_name.contains(".mf-upload-"));
+        assert_eq!(Path::new(&temp).parent(), Some(dir.path()));
+        fs::write(&temp, b"x").expect("the temporary file can be created");
+    }
+}
+
+#[test]
+fn names_are_cut_at_character_boundaries() {
+    assert_eq!(ops::truncated("abc", 200), "abc");
+    assert_eq!(ops::truncated("abcdef", 3), "abc");
+    // `é` is two bytes: a cut inside it goes back to its start.
+    assert_eq!(ops::truncated("aéé", 2), "a");
+    assert_eq!(ops::truncated("aéé", 3), "aé");
+}
