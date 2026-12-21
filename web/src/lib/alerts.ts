@@ -729,6 +729,22 @@ function appTypes(device: boolean): CheckType[] {
         ];
       },
     },
+    // The backup of Windows Server Backup, read by the agent with a script
+    // built into it (ADR-0242): nothing to fill in.
+    {
+      ...common,
+      kind: "windows_backup",
+      os: "windows",
+      probe: false,
+      anyRunner: false,
+      schedule: { intervalMs: 600_000, timeoutMs: 120_000 },
+      get label() {
+        return t("checks.type.windowsBackup");
+      },
+      get fields(): CheckField[] {
+        return [];
+      },
+    },
     {
       ...common,
       kind: "docker",
@@ -1126,6 +1142,8 @@ function ownTitle(sensor: EffectiveSensor): string {
       const host = remoteHost(params);
       return host ? t("checks.title.appOn", { app: t("checks.type.pbs"), host }) : t("checks.type.pbs");
     }
+    case "windows_backup":
+      return t("checks.type.windowsBackup");
     case "borg":
       if (!params.repository) return t("checks.type.borg");
       return params.glob
