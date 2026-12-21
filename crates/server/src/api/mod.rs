@@ -891,7 +891,6 @@ mod openapi_scripts;
 mod openapi_settings;
 mod openapi_snmp;
 mod openapi_software;
-mod openapi_sso;
 mod openapi_system;
 mod openapi_users;
 mod openapi_virtualization;
@@ -951,8 +950,11 @@ pub mod website_checks;
 use std::future::Future;
 use std::sync::Arc;
 
-use axum::extract::DefaultBodyLimit;
-use axum::middleware;
+use axum::extract::{DefaultBodyLimit, Request};
+use axum::http::header::{CACHE_CONTROL, X_CONTENT_TYPE_OPTIONS};
+use axum::http::HeaderValue;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{delete, get, post, put};
 use axum::Router;
 use monitorflow_common::config::ServerConfig;
@@ -2035,7 +2037,23 @@ pub fn router(state: ApiState) -> Router {
         .fallback(not_found)
         .layer(middleware::from_fn(auth::csrf_guard))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        // Outermost, so that the answers of the layers above carry them too.
+        .layer(middleware::from_fn(response_headers))
         .with_state(state)
+}
+
+/// `X-Content-Type-Options: nosniff` on every answer, and `Cache-Control:
+/// no-store` on those whose handler set no cache policy of its own: what
+/// the API answers is for the person or the key that asked, and no cache
+/// between keeps it for another.
+async fn response_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if !headers.contains_key(CACHE_CONTROL) {
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
 }
 
 /// Serves [`router`] on `listener` until `shutdown` resolves, then lets
@@ -2062,6 +2080,57 @@ pub async fn serve(
 
 async fn not_found() -> ApiError {
     ApiError::NotFound
+}
+
+#[cfg(test)]
+mod header_tests {
+    use axum::body::Body;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    /// One fallback that answers by path: `routes()` of the OpenAPI tests
+    /// reads this file for route registrations, so none is written here.
+    async fn answer(path: &str) -> Response {
+        let app = Router::new()
+            .fallback(|request: Request| async move {
+                if request.uri().path() == "/cached" {
+                    ([(CACHE_CONTROL, "private, max-age=60")], "cached").into_response()
+                } else {
+                    "plain".into_response()
+                }
+            })
+            .layer(middleware::from_fn(response_headers));
+        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        app.oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn answers_are_not_sniffed_or_cached_by_default() {
+        let response = answer("/plain").await;
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+    }
+
+    #[tokio::test]
+    async fn a_handler_keeps_its_own_cache_policy() {
+        let response = answer("/cached").await;
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(response.headers()[CACHE_CONTROL], "private, max-age=60");
+    }
+
+    #[tokio::test]
+    async fn the_error_of_a_missing_route_has_them_too() {
+        let app = Router::new()
+            .fallback(|| async { StatusCode::NOT_FOUND })
+            .layer(middleware::from_fn(response_headers));
+        let request = Request::builder().uri("/x").body(Body::empty()).unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+    }
 }
 
 #[cfg(test)]

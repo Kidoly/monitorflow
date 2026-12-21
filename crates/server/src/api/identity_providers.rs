@@ -1,6 +1,9 @@
 //! Settings › Sign-in (ADR-0145): sign-in providers, their test, and the
 //! groups that give roles. Global administrators only. Secrets are sealed
 //! and never returned; a provider is turned on only after its test passes.
+//! Never through an API key (ADR-0245): a provider maps its groups to
+//! roles, a way in that would outlive the key. v1 leaves these routes out
+//! ([`super::v1::left_out`]); the writes and the test refuse a key too.
 
 use std::collections::HashMap;
 
@@ -300,6 +303,7 @@ pub async fn test(
     user: CurrentUser,
     request: Result<Json<TestRequest>, JsonRejection>,
 ) -> Result<Json<TestResult>, ApiError> {
+    user.in_person()?;
     require_global_admin(&user)?;
     let request = body(request)?;
     let settings = request.settings.checked().map_err(invalid)?;
@@ -406,6 +410,7 @@ pub async fn create(
     user: CurrentUser,
     request: Result<Json<ProviderRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ProviderView>), ApiError> {
+    user.in_person()?;
     require_global_admin(&user)?;
     let request = body(request)?;
     let name = config::name(&request.name).map_err(invalid)?;
@@ -454,6 +459,7 @@ pub async fn update(
     Path(id): Path<String>,
     request: Result<Json<ProviderRequest>, JsonRejection>,
 ) -> Result<Json<ProviderView>, ApiError> {
+    user.in_person()?;
     require_global_admin(&user)?;
     let id = parse_id(&id)?;
     let request = body(request)?;
@@ -533,6 +539,7 @@ pub async fn delete(
     user: CurrentUser,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
+    user.in_person()?;
     require_global_admin(&user)?;
     let id = parse_id(&id)?;
     let mut tx = state.pool.begin().await?;
@@ -608,6 +615,7 @@ pub async fn set_groups(
     Path(id): Path<String>,
     request: Result<Json<Mappings>, JsonRejection>,
 ) -> Result<Json<Mappings>, ApiError> {
+    user.in_person()?;
     require_global_admin(&user)?;
     let id = parse_id(&id)?;
     let request = body(request)?;

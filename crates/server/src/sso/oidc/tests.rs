@@ -221,3 +221,47 @@ fn groups_and_names_from_claims() {
 fn form_encoding() {
     assert_eq!(form(&[("a b", "c&d=é")]), "a%20b=c%26d%3D%C3%A9");
 }
+
+#[tokio::test]
+async fn a_failed_fetch_is_not_repeated_for_a_few_seconds() {
+    let cache = Cache::default();
+    let id = Uuid::from_u128(1);
+    let built = std::cell::Cell::new(0);
+    let failing = || {
+        built.set(built.get() + 1);
+        Err(OidcError::Unreachable("down".into()))
+    };
+    let first = cache.get_with(id, &settings(), failing).await;
+    assert!(matches!(first, Err(OidcError::Unreachable(_))));
+    let second = cache.get_with(id, &settings(), failing).await;
+    assert_eq!(second.err(), Some(OidcError::Unreachable("down".into())));
+    assert_eq!(built.get(), 1, "no client built, nothing fetched");
+
+    // Other settings are another provider's outage; so is a changed one.
+    let mut other = settings();
+    other.client_id = "other".into();
+    other.issuer = "https://other.example.com".into();
+    let _ = cache.get_with(id, &other, failing).await;
+    assert_eq!(built.get(), 2);
+
+    cache.forget(id);
+    let _ = cache.get_with(id, &other, failing).await;
+    assert_eq!(built.get(), 3);
+}
+
+#[tokio::test]
+async fn a_hit_builds_no_client() {
+    let cache = Cache::default();
+    let id = Uuid::from_u128(2);
+    let entry = Arc::new(EntryView {
+        discovery: discovery(),
+        keys: JwkSet::default(),
+        version: version(&settings()),
+        fetched: Instant::now(),
+    });
+    cache.entries.lock().unwrap().insert(id, entry);
+    let got = cache
+        .get_with(id, &settings(), || panic!("a hit needs no client"))
+        .await;
+    assert!(got.is_ok());
+}
