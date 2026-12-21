@@ -1,0 +1,16 @@
+/* A tag's badge with its description under it. */
+.name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.description {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.priority {
+  max-width: 120px;
+}
