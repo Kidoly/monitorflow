@@ -1,6 +1,7 @@
 //! Package exclusions of sites and servers through the API (ADR-0237): who
-//! reads and changes them, what is audited, and how the package lists
-//! mark what they match. Ignored without `DATABASE_URL`.
+//! reads and changes them, what is audited, how the package lists mark
+//! what they match, and what a single update carries. Ignored without
+//! `DATABASE_URL`.
 
 mod api_support;
 
@@ -12,6 +13,7 @@ use monitorflow_common::proto::v1::{
 use monitorflow_server::api::users::GrantScope;
 use monitorflow_server::api::Role;
 use monitorflow_server::commands::PackageStore;
+use monitorflow_server::exclusions;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -238,5 +240,39 @@ db_tests! {
         assert!(PackageStore::new(pool.clone()).replace("agent-1", &later).await.unwrap());
         let (_, packages) = h.send("GET", &format!("/api/servers/{}/packages", h.server), &viewer, None).await;
         assert!(packages["packages"].as_array().unwrap().iter().all(|p| p["held"] == false));
+    }
+
+    #[sqlx::test]
+    async fn an_update_carries_the_rules_its_agent_applies(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let admin = h.login("admin", Role::Administrator, GrantScope::Customer(h.customer)).await;
+        let site_rules = json!({"exclusions": [rule("os", "linux-image-*"), rule("os", "KB5034441")]});
+        let site_uri = format!("/api/sites/{}/update-exclusions", h.site);
+        assert_eq!(h.send("PUT", &site_uri, &admin, Some(site_rules)).await.0, StatusCode::OK);
+        let own = json!({"exclusions": [rule("os", "postgresql-*")]});
+        let server_uri = format!("/api/servers/{}/update-exclusions", h.server);
+        assert_eq!(h.send("PUT", &server_uri, &admin, Some(own)).await.0, StatusCode::OK);
+        let uri = format!("/api/servers/{}/commands", h.server);
+        let update = json!({"kind": "apply_updates", "packages": ["openssl", "linux-image-amd64"]});
+
+        // An agent that predates exclusions would install what they leave
+        // alone.
+        let (status, body) = h.send("POST", &uri, &admin, Some(update.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], exclusions::TOO_OLD);
+
+        exclusions::store_hello(&pool, "agent-1", true).await.unwrap();
+        let (status, created) = h.send("POST", &uri, &admin, Some(update)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!(created["parameters"]["packages"], json!(["openssl"]));
+        assert_eq!(
+            created["parameters"]["exclude"],
+            json!([{"manager": "apt", "pattern": "linux-image-*"},
+                   {"manager": "apt", "pattern": "postgresql-*"}])
+        );
+        let kernel = json!({"kind": "apply_updates", "packages": ["linux-image-amd64"]});
+        let (status, body) = h.send("POST", &uri, &admin, Some(kernel)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], exclusions::ALL_EXCLUDED);
     }
 }
