@@ -179,6 +179,32 @@ describe("adding a check", () => {
     expect(checkErrors(mssql, { ...mssqlValues, port: "0" })).toHaveProperty("port");
   });
 
+  it("reads a restic repository every 10 minutes, its secrets under More options (ADR-0242)", () => {
+    const restic = CHECK_TYPES.find((t) => t.kind === "restic")!;
+    expect(restic).toMatchObject({ template: true, os: "linux", anyRunner: false, probe: false });
+    expect(DEVICE_CHECK_TYPES.some((t) => t.kind === "restic")).toBe(false);
+    const values = Object.fromEntries(restic.fields.map((f) => [f.key, f.initial ?? ""]));
+    expect(checkErrors(restic, values)).toHaveProperty("repository");
+    expect(checkErrors(restic, values)).toHaveProperty("password");
+    const given = { ...values, repository: "s3:s3.example.com/backups", password: "pw", storage_user: "AKIA", storage_key: "sk" };
+    const { sensor: request, threshold } = checkRequests(restic, given, 60_000);
+    expect(request).toEqual({
+      kind: "restic",
+      name: "restic",
+      interval_ms: 600_000,
+      timeout_ms: 120_000,
+      default_alerts: true,
+      params: { repository: "s3:s3.example.com/backups", password: "pw", storage_user: "AKIA", storage_key: "sk", group_by: "host,paths" },
+    });
+    expect(threshold).toBeNull();
+    expect(restic.fields.filter((f) => f.advanced).map((f) => f.key)).toEqual(["storage_user", "storage_key", "group_by"]);
+    expect(restic.fields.filter((f) => f.input === "password").map((f) => f.key)).toEqual(["password", "storage_key"]);
+    // Other checks keep the interval the form gives, without a timeout.
+    expect(checkRequests(CHECK_TYPES.find((t) => t.kind === "redis")!, {}, 60_000).sensor).not.toHaveProperty("timeout_ms");
+    expect(checkTitle(sensor("restic", "restic", { repository: "/srv/restic" }))).toBe("restic backups to /srv/restic");
+    expect(checkTitle(sensor("restic", "restic", {}))).toBe("restic backups");
+  });
+
   it("reads a JVM through Jolokia, with its template's alerts", () => {
     const jmx = CHECK_TYPES.find((t) => t.kind === "jmx")!;
     expect(jmx).toMatchObject({ template: true, anyRunner: true, os: null });

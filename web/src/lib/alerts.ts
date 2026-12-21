@@ -280,6 +280,8 @@ export interface CheckType {
   anyRunner?: boolean;
   /** Its alerts are its template's, added by the server (ADR-0183). */
   template?: boolean;
+  /** How often it runs and how long one run may take, when not as other checks: backups every 10 minutes (ADR-0242). */
+  schedule?: { intervalMs: number; timeoutMs: number };
   /** Alerts that come with it besides its own event, like a website's certificate (ADR-0150). */
   moreAlerts?: (metricOf: (suffix: string) => string, values: Record<string, string>) => ThresholdRequest[];
 }
@@ -636,6 +638,43 @@ function appTypes(device: boolean): CheckType[] {
   if (device) return [...types, kubernetes];
   return [
     ...types,
+    // The backup jobs of a restic repository, read by the agent with the
+    // restic program installed on the server (ADR-0242).
+    {
+      ...common,
+      kind: "restic",
+      os: "linux",
+      probe: false,
+      anyRunner: false,
+      schedule: { intervalMs: 600_000, timeoutMs: 120_000 },
+      get label() {
+        return t("checks.type.restic");
+      },
+      get fields(): CheckField[] {
+        return [
+          { key: "repository", label: t("checks.field.repository"), placeholder: "/srv/restic", hint: t("checks.field.repositoryHint") },
+          { key: "password", label: t("checks.field.password"), placeholder: "", hint: t("checks.field.resticPasswordHint"), input: "password" },
+          { key: "storage_user", label: t("checks.field.storageUser"), placeholder: "", hint: t("checks.field.storageUserHint"), optional: true, advanced: true },
+          { key: "storage_key", label: t("checks.field.storageKey"), placeholder: "", hint: t("checks.field.storageKeyHint"), optional: true, advanced: true, input: "password" },
+          {
+            key: "group_by",
+            label: t("checks.field.groupBy"),
+            placeholder: "",
+            initial: "host,paths",
+            optional: true,
+            advanced: true,
+            input: "select",
+            options: [
+              { value: "host,paths", label: t("checks.field.groupByHostPaths") },
+              { value: "host", label: t("checks.field.groupByHost") },
+              { value: "paths", label: t("checks.field.groupByPaths") },
+              { value: "host,paths,tags", label: t("checks.field.groupByAll") },
+            ],
+            hint: t("checks.field.groupByHint"),
+          },
+        ];
+      },
+    },
     {
       ...common,
       kind: "docker",
@@ -863,7 +902,13 @@ export function checkRequests(
   const params = Object.fromEntries(
     type.fields.map((f) => [f.key, (values[f.key] ?? "").trim()]).filter(([, value]) => value !== ""),
   );
-  const sensor: SensorConfigRequest = { kind: type.kind, name, interval_ms: intervalMs, params: { ...params, ...type.fixed } };
+  const sensor: SensorConfigRequest = {
+    kind: type.kind,
+    name,
+    interval_ms: type.schedule?.intervalMs ?? intervalMs,
+    ...(type.schedule && { timeout_ms: type.schedule.timeoutMs }),
+    params: { ...params, ...type.fixed },
+  };
   // A template's alerts come from the server (ADR-0183).
   if (type.template) return { sensor: { ...sensor, default_alerts: true }, threshold: null, more: [] };
   const event = EVENTS[type.kind];
@@ -1018,6 +1063,8 @@ function ownTitle(sensor: EffectiveSensor): string {
     }
     case "docker":
       return t("checks.type.docker");
+    case "restic":
+      return params.repository ? t("checks.title.restic", { repository: params.repository }) : t("checks.type.restic");
     case "kubernetes": {
       const host = remoteHost(params);
       return host ? t("checks.title.appOn", { app: t("checks.type.kubernetes"), host }) : t("checks.type.kubernetes");

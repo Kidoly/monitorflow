@@ -39,6 +39,10 @@ Les guides existent aussi [en anglais](../README.md).
 - [Comment surveiller MongoDB](surveiller-mongodb.md) : Soyez alerté quand MongoDB s’arrête ou n’accepte plus de connexions sur un serveur Linux, avec les contrôles du service mongod et du port 27017 de MonitorFlow.
 - [Comment surveiller SQL Server](surveiller-sql-server.md) : Suivez les connexions, lots de requêtes, la durée de vie des pages, les blocages, la taille des bases et des journaux et les réplicas Always On de SQL Server, et soyez alerté quand il ne répond plus, avec le contrôle prêt à l’emploi de MonitorFlow.
 
+## Sauvegardes
+
+- [Comment surveiller les sauvegardes restic](surveiller-restic.md) : Sachez pour chaque travail de sauvegarde restic quand date son dernier succès, combien de temps il a pris et ce qu’il a ajouté, et soyez alerté quand une sauvegarde est trop ancienne ou s’arrête, avec le contrôle restic prêt à l’emploi de MonitorFlow.
+
 ## Web et virtualisation
 
 - [Comment surveiller nginx](surveiller-nginx.md) : Soyez alerté quand nginx s’arrête, quand les ports 80 et 443 ne répondent plus ou quand son journal d’erreurs signale des erreurs critiques, sur chaque serveur Linux.

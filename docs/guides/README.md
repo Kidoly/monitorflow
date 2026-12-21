@@ -39,6 +39,10 @@ Guides are also available [in French](fr/README.md).
 - [How to monitor MongoDB](monitor-mongodb.md): Get alerted when MongoDB stops or stops accepting connections on a Linux server, with the mongod service and port 27017 checks of MonitorFlow.
 - [How to monitor SQL Server](monitor-sql-server.md): Watch SQL Server's connections, batch requests, page life expectancy, blocking, database and log sizes and Always On replicas, and get alerted when it stops answering, with MonitorFlow's ready-made check.
 
+## Backups
+
+- [How to monitor restic backups](monitor-restic.md): Know for each restic backup job when it last succeeded, how long it took and what it added, and get alerted when a backup is too old or stops, with MonitorFlow's ready-made restic check.
+
 ## Web and virtualisation
 
 - [How to monitor nginx](monitor-nginx.md): Get alerted when nginx stops, when ports 80 and 443 stop answering, or when its error log reports critical errors, on every Linux server.
