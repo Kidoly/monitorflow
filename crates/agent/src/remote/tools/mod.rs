@@ -156,6 +156,11 @@ pub fn apply(tool: Tool, payload: &[u8]) -> ToolAnswer {
             Ok(request) => processes::end_linux::end_at(std::path::Path::new("/proc"), &request),
             Err(_) => error(code::INVALID, "the request does not decode"),
         },
+        #[cfg(windows)]
+        Tool::Processes => match monitorflow_common::proto::v1::ProcessEnd::decode(payload) {
+            Ok(request) => processes::end_windows::end(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
         _ => {
             let _ = payload;
             error(
