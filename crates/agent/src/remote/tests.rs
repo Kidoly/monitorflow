@@ -863,10 +863,10 @@ mod tool_sessions {
         async fn change(&self, command: &Command) -> ToolAnswer {
             self.0.lock().unwrap().push(command.clone());
             ToolAnswer {
-                body: Some(tool_answer::Body::Changed(ToolChanged {
+                body: Some(tool_answer::Body::Changed(Box::new(ToolChanged {
                     message: "done".into(),
                     ..ToolChanged::default()
-                })),
+                }))),
             }
         }
     }
@@ -968,6 +968,7 @@ mod tool_sessions {
             Some(tool_answer::Body::Changed(_)) => "changed",
             Some(tool_answer::Body::Processes(_)) => "processes",
             Some(tool_answer::Body::Services(_)) => "services",
+            Some(tool_answer::Body::Key(_)) => "key",
             None => "none",
         }
     }

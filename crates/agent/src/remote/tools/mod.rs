@@ -16,6 +16,7 @@
 #[cfg(unix)]
 pub mod helper;
 pub mod processes;
+pub mod registry;
 pub mod services;
 #[cfg(test)]
 mod tests;
@@ -145,6 +146,12 @@ pub fn answer(session: &Session, call: ToolCall) -> ToolAnswer {
             }
             services::list(&session.runtime)
         }
+        Some(tool_call::Op::ListKey(request)) => {
+            if tool != Tool::Registry {
+                return not_this_tool(tool);
+            }
+            registry::list(&request)
+        }
         None => error(
             code::UNSUPPORTED,
             "this agent does not know this request; it updates by itself",
@@ -168,14 +175,28 @@ pub fn apply(tool: Tool, payload: &[u8]) -> ToolAnswer {
             Ok(request) => processes::end_windows::end(&request),
             Err(_) => error(code::INVALID, "the request does not decode"),
         },
+        #[cfg(target_os = "linux")]
+        Tool::Services => match monitorflow_common::proto::v1::ServiceChange::decode(payload) {
+            Ok(request) => services::change_linux::change(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        #[cfg(windows)]
+        Tool::Services => match monitorflow_common::proto::v1::ServiceChange::decode(payload) {
+            Ok(request) => services::change_windows::change(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        #[cfg(windows)]
+        Tool::Registry => match monitorflow_common::proto::v1::RegistryChange::decode(payload) {
+            Ok(request) => registry::change_windows::change(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        // Linux has no registry; other systems change nothing.
+        #[cfg(not(windows))]
         _ => {
             let _ = payload;
             error(
                 code::UNSUPPORTED,
-                format!(
-                    "this agent cannot change {} yet; it updates by itself",
-                    tool.name()
-                ),
+                format!("this agent cannot change {} on this system", tool.name()),
             )
         }
     }

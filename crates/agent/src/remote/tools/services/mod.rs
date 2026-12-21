@@ -1,10 +1,17 @@
 //! The Services tab's list (ADR-0241), read as the agent's account:
-//! systemd's units on Linux ([`linux`]).
+//! systemd's units on Linux ([`linux`]), the Service Control Manager on
+//! Windows ([`windows`]).
 
+#[cfg(target_os = "linux")]
+pub mod change_linux;
+#[cfg(windows)]
+pub mod change_windows;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(test)]
 mod tests;
+#[cfg(windows)]
+pub mod windows;
 
 use monitorflow_common::proto::v1::{tool_answer, ServiceInfo, ServiceList, ToolAnswer};
 use monitorflow_common::remote_tools::{code, error, MAX_SERVICES};
@@ -27,8 +34,8 @@ pub fn finish(mut services: Vec<ServiceInfo>, account: String) -> ServiceList {
 pub enum ListError {
     #[error("this server does not run systemd: the Services tab lists systemd's services")]
     NoSystemd,
-    #[error("this agent cannot list services on this system yet; it updates by itself")]
-    NotYet,
+    #[error("services are listed on Linux and Windows only")]
+    Elsewhere,
     #[error("cannot list the services: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -43,10 +50,18 @@ fn read(runtime: &tokio::runtime::Handle) -> Result<ServiceList, ListError> {
         let account = crate::remote::files::ops::account::current().name;
         Ok(finish(runtime.block_on(linux::list())?, account))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     {
         let _ = runtime;
-        Err(ListError::NotYet)
+        Ok(finish(
+            windows::list()?,
+            r"NT SERVICE\MonitorFlowAgent".to_owned(),
+        ))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = runtime;
+        Err(ListError::Elsewhere)
     }
 }
 
@@ -56,7 +71,7 @@ pub fn list(runtime: &tokio::runtime::Handle) -> ToolAnswer {
         Ok(list) => ToolAnswer {
             body: Some(tool_answer::Body::Services(list)),
         },
-        Err(e @ (ListError::NoSystemd | ListError::NotYet)) => {
+        Err(e @ (ListError::NoSystemd | ListError::Elsewhere)) => {
             error(code::UNSUPPORTED, e.to_string())
         }
         Err(e) => error(code::FAILED, e.to_string()),
