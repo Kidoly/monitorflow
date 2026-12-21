@@ -74,6 +74,9 @@ pub async fn followers(db: impl PgExecutor<'_>, id: Uuid) -> Result<Vec<String>,
         "SELECT 'automation rule \"' || name || '\"' FROM automation_rules WHERE tag_id = $1
          UNION ALL
          SELECT 'campaign \"' || name || '\"' FROM campaigns WHERE tag_id = $1
+         UNION ALL
+         SELECT 'silence \"' || reason || '\"' FROM silences
+         WHERE tag_id = $1 AND ended_at IS NULL AND ends_at > now()
          ORDER BY 1",
     )
     .bind(id)

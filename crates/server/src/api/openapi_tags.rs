@@ -141,7 +141,7 @@ fn update_tag() {}
     summary = "Remove a tag",
     description = "Removes the tag: it comes off every server, with its rules, checks and \
 thresholds. Refused while something follows the tag or plans from it (an automation rule, a \
-campaign); the answer names them, to change or remove first. Script runs and campaign runs made \
+campaign, a silence not ended); the answer names them, to change, end or remove first. Script runs and campaign runs made \
 already keep their servers.\n\n\
 **Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
     params(("id" = uuid::Uuid, Path, description = "The tag")),

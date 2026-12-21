@@ -1047,4 +1047,118 @@ db_tests! {
         assert_eq!(post(&pool, &root, body).await, StatusCode::CREATED);
         assert_eq!(listed(&pool, &root, "").await.len(), 4);
     }
+
+    #[sqlx::test]
+    async fn a_silence_of_a_tag_holds_only_the_servers_with_it(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let a = place(&pool, "a").await;
+        let b = place(&pool, "b").await;
+        let db: Uuid = sqlx::query_scalar(
+            "INSERT INTO servers (peer_id, site_id, hostname, os_family)
+             VALUES ('a-db', $1, 'a-db', 'debian') RETURNING id",
+        )
+        .bind(a.site)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let tag = |customer: Option<Uuid>, name: &str| {
+            sqlx::query_scalar::<_, Uuid>(
+                "INSERT INTO tags (customer_id, name) VALUES ($1, $2) RETURNING id",
+            )
+            .bind(customer)
+            .bind(name.to_owned())
+            .fetch_one(&pool)
+        };
+        let databases = tag(Some(a.customer), "databases").await.unwrap();
+        let theirs = tag(Some(b.customer), "databases").await.unwrap();
+        let global = tag(None, "production").await.unwrap();
+        let put = |server: Uuid| {
+            sqlx::query("INSERT INTO server_tags (server_id, tag_id, by_hand) VALUES ($1, $2, true)")
+                .bind(server)
+                .bind(databases)
+                .execute(&pool)
+        };
+        put(db).await.unwrap();
+        let (dispatcher, seen) = channel(&pool).await;
+        let root = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
+
+        let with = |scope: &str, target: Option<Uuid>, tag: Uuid| {
+            let mut body = request(scope, target);
+            body["tag_id"] = json!(tag);
+            body
+        };
+        let (status, made, _) = call(
+            &pool,
+            "POST",
+            SILENCES,
+            Some(&root),
+            Some(with("customer", Some(a.customer), databases)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert_eq!(made["tag_id"], databases.to_string());
+        assert_eq!(made["tag_name"], "databases");
+        let audit = audited(&pool, "silence.create").await;
+        assert_eq!(audit[0]["tag_id"], databases.to_string());
+
+        // The server with the tag is silenced, the other one is not.
+        let quiet = open(&pool, db, "critical").await;
+        let loud = open(&pool, a.server, "critical").await;
+        settle(&dispatcher).await;
+        assert_eq!(
+            taken(&seen),
+            ["Critical: cpu_usage_percent is 91 on a-web (a / a-site)"]
+        );
+        assert_eq!(sign(&pool, &root, quiet).await, (true, true));
+        assert_eq!(sign(&pool, &root, loud).await, (false, false));
+        for (server, silenced) in [(db, true), (a.server, false)] {
+            let uri = format!("/api/servers/{server}");
+            let (_, body, _) = call(&pool, "GET", &uri, Some(&root), None).await;
+            assert_eq!(!body["silenced_until"].is_null(), silenced, "{body}");
+        }
+        assert_eq!(listed(&pool, &root, &format!("?server_id={db}")).await.len(), 1);
+        assert!(listed(&pool, &root, &format!("?server_id={}", a.server)).await.is_empty());
+        assert!(listed(&pool, &root, &format!("?site_id={}", a.site)).await.is_empty());
+
+        // It follows the tag: a server that gets it is silenced from then on.
+        put(a.server).await.unwrap();
+        open_disk(&pool, a.server, "/").await;
+        settle(&dispatcher).await;
+        assert!(taken(&seen).is_empty());
+
+        // The tag stays while the silence has not ended.
+        let uri = format!("/api/tags/{databases}");
+        let (status, body, _) = call(&pool, "DELETE", &uri, Some(&root), None).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let error = body["error"].as_str().unwrap();
+        assert!(error.contains("silence \"planned maintenance\""), "{body}");
+
+        // A tag narrows a customer or everything only, to its own servers.
+        for bad in [
+            with("server", Some(a.server), databases),
+            with("site", Some(a.site), databases),
+            with("customer", Some(a.customer), theirs),
+            with("all", None, databases),
+        ] {
+            assert_eq!(post(&pool, &root, bad.clone()).await, StatusCode::BAD_REQUEST, "{bad}");
+        }
+        assert_eq!(
+            post(&pool, &root, with("customer", Some(a.customer), Uuid::new_v4())).await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(post(&pool, &root, with("all", None, global)).await, StatusCode::CREATED);
+        let body = with("customer", Some(b.customer), global);
+        assert_eq!(post(&pool, &root, body).await, StatusCode::CREATED);
+
+        // Once ended, the tag can go; the silence stays in history.
+        end(&pool, made["id"].as_str().unwrap().parse().unwrap()).await;
+        let (status, body, _) = call(&pool, "DELETE", &uri, Some(&root), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM silences WHERE tag_id = $1")
+            .bind(databases)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(kept, 1);
+    }
 }
