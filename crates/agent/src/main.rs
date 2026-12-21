@@ -1018,20 +1018,59 @@ async fn run(config: AgentConfig, stop: Shutdown) -> anyhow::Result<()> {
     // Remote terminals and desktops (ADR-0190), only where the host
     // allowed each.
     use monitorflow_agent::remote::{self, Allowed, RemoteSessionHandler, Spawners};
+    use monitorflow_common::remote_tools::Tool;
+    // The registry is Windows' only.
+    let tool = |tool: Tool| match tool.on_linux() || cfg!(windows) {
+        true => tool.access(&config.remote),
+        false => monitorflow_common::config::ToolAccess::Off,
+    };
+    let allowed = Allowed {
+        terminal: config.remote.terminal,
+        desktop: config.remote.desktop && cfg!(windows),
+        files: config.remote.files,
+        processes: tool(Tool::Processes),
+        services: tool(Tool::Services),
+        registry: tool(Tool::Registry),
+    };
     let (remote, remote_end) = remote::link(
-        Allowed {
-            terminal: config.remote.terminal,
-            desktop: config.remote.desktop && cfg!(windows),
-            files: config.remote.files,
-        },
+        allowed,
         Box::new(updates.clone()),
         Spawners {
             terminal: remote::platform_spawner(config.remote.terminal_user.clone()),
             desktop: remote::desktop::spawner(),
             files: remote::files::spawner(config.remote.terminal_user.clone()),
+            tools: remote::tools::spawner(Arc::new(remote::tools::Unavailable)),
         },
         remote::platform_announce(),
     );
+    // The Processes, Services and Registry tabs (ADR-0241), each where
+    // the host allowed it; their changes run inside their sessions only.
+    for tool in Tool::ALL {
+        if !tool.on_linux() && cfg!(unix) {
+            for kind in [tool.session_kind(), tool.change_kind()] {
+                handlers.register(
+                    kind,
+                    Arc::new(monitorflow_agent::commands::unsupported::Unsupported::new(
+                        "the registry",
+                        "Linux",
+                    )),
+                );
+            }
+            continue;
+        }
+        handlers.register(
+            tool.session_kind(),
+            Arc::new(RemoteSessionHandler::tool(remote.clone(), tool)),
+        );
+        handlers.register(
+            tool.change_kind(),
+            Arc::new(remote::tools::ChangeHandler::new(
+                tool,
+                allowed.tool(tool).changes(),
+                false,
+            )),
+        );
+    }
     #[cfg(windows)]
     handlers.register(
         monitorflow_common::command::REMOTE_DESKTOP,

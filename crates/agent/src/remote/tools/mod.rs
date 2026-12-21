@@ -8,6 +8,10 @@
 //! it is to the privileged side ([`Privileged`]), which checks it again:
 //! the `remote-change` root helper through sudo on Linux, the update
 //! service on Windows.
+//!
+//! The commands of those changes are also reported in `Hello`
+//! ([`ChangeHandler`]), so the central server shows the tab's actions
+//! where they can run, but they never run from the command queue.
 
 #[cfg(test)]
 mod tests;
@@ -16,12 +20,13 @@ use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use monitorflow_common::proto::v1::{tool_call, Command, ToolAnswer, ToolCall};
+use monitorflow_common::proto::v1::{tool_call, Command, CommandAcceptance, ToolAnswer, ToolCall};
 use monitorflow_common::remote_tools::{code, error, Tool, MAX_CALLS};
 use prost::Message;
 use tokio::sync::mpsc;
 
 use super::{Control, Spawner, Spec, Terminal};
+use crate::commands::{Handler, Output};
 
 /// Where changes are done, as root or LocalSystem, from the command the
 /// central server signed.
@@ -208,5 +213,46 @@ impl Privileged for Unavailable {
             code::UNSUPPORTED,
             "this agent cannot change anything yet; it updates by itself",
         )
+    }
+}
+
+/// `process_change`, `service_change` or `registry_change`: accepted
+/// where the host allows the tool to change and the privileged side is
+/// there (the sudo line on Linux). The command itself runs inside a
+/// session of its tool only, never from the command queue.
+pub struct ChangeHandler {
+    tool: Tool,
+    changes: bool,
+    privileged: bool,
+}
+
+impl ChangeHandler {
+    pub fn new(tool: Tool, changes: bool, privileged: bool) -> Self {
+        Self {
+            tool,
+            changes,
+            privileged,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Handler for ChangeHandler {
+    fn acceptance(&self) -> CommandAcceptance {
+        if !self.changes {
+            CommandAcceptance::Disabled
+        } else if !self.privileged {
+            CommandAcceptance::Unsupported
+        } else {
+            CommandAcceptance::Accepted
+        }
+    }
+
+    async fn run(&self, _payload: &[u8]) -> Output {
+        Output::rejected(format!(
+            "`{}` commands run inside a {} session only",
+            self.tool.change_kind(),
+            self.tool.name()
+        ))
     }
 }
