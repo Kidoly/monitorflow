@@ -1131,6 +1131,40 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 "{uri}"
             );
         }
+        // Discovery interval and Scan now (ADR-0232): B's site and server
+        // do not exist for A, a change leaves B's interval as it was, and
+        // no scan is asked of B's agent.
+        ("GET", "/api/sites/{id}/discovery-interval")
+        | ("PUT", "/api/sites/{id}/discovery-interval") => {
+            let uri = path.replace("{id}", &b.site.to_string());
+            let body = method.eq("PUT").then(|| json!({ "interval_s": 3600 }));
+            assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
+            let interval: i32 =
+                sqlx::query_scalar("SELECT discovery_interval_s FROM sites WHERE id = $1")
+                    .bind(b.site)
+                    .fetch_one(&ctx.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(interval, 300);
+            let uri = path.replace("{id}", &a.site.to_string());
+            let body = method.eq("PUT").then(|| json!({ "interval_s": 300 }));
+            assert_eq!(
+                ctx.status(method, &uri, body).await,
+                StatusCode::OK,
+                "{uri}"
+            );
+        }
+        ("GET", "/api/servers/{id}/discovery") | ("POST", "/api/servers/{id}/discovery/scan") => {
+            let uri = path.replace("{id}", &b.server.to_string());
+            assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            let asked: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM discovery_scans WHERE server_id = $1")
+                    .bind(b.server)
+                    .fetch_one(&ctx.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(asked, 0);
+        }
         ("POST", "/api/servers/{id}/recommendations/dismiss")
         | ("POST", "/api/servers/{id}/recommendations/restore") => {
             let uri = path.replace("{id}", &b.server.to_string());
