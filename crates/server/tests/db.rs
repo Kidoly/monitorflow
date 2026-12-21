@@ -134,6 +134,7 @@ db_tests! {
                 "api_idempotency",
                 "api_keys",
                 "audit_log",
+                "audit_log_chain",
                 "auto_rollouts",
                 "automation_firings",
                 "automation_rules",

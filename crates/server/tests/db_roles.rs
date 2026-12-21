@@ -184,6 +184,10 @@ db_tests! {
             "UPDATE audit_log SET action = 'forged'",
             "DELETE FROM audit_log",
             "TRUNCATE audit_log",
+            "UPDATE audit_log_chain SET anchor_rows = 0",
+            "DELETE FROM audit_log_chain",
+            "TRUNCATE audit_log_chain",
+            "INSERT INTO audit_log_chain (anchor_rows, anchor_hash) VALUES (0, '\\x00')",
             "UPDATE remediation_incident_events SET kind = 'note'",
             "DELETE FROM remediation_incident_events",
             "TRUNCATE remediation_incident_events CASCADE",
@@ -233,6 +237,16 @@ db_tests! {
             .unwrap();
         assert_eq!(action, "x.y");
         assert!(audit::verify(&app, id).await.unwrap().valid);
+        // Its row is chained all the same (ADR-0236).
+        let chained: bool = sqlx::query_scalar(
+            "SELECT seq = 1 AND prev_hash = (SELECT anchor_hash FROM audit_log_chain)
+                    AND hash = audit_log_hash(prev_hash, a)
+             FROM audit_log a",
+        )
+        .fetch_one(&app)
+        .await
+        .unwrap();
+        assert!(chained);
 
         app.close().await;
         drop_role(&owner, &urls.role).await;
