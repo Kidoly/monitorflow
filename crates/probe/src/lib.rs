@@ -99,7 +99,9 @@ pub const PROBE_RUNS: &[&str] = &[
     monitorflow_apps::MSSQL,
     monitorflow_apps::REDIS,
     monitorflow_apps::JMX,
+    monitorflow_apps::VEEAM,
     monitorflow_apps::KUBERNETES,
+    monitorflow_apps::PBS,
 ];
 
 /// One check of a probe.

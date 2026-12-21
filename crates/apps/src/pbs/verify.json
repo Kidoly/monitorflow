@@ -1,0 +1,23 @@
+{
+ "data": [
+  {
+   "id": "v-store2",
+   "last-run-endtime": 1797824599,
+   "last-run-state": "OK",
+   "last-run-upid": "UPID:bb9e519a9b3a:00000029:00538101:00000007:6B28A057:verificationjob:store2\\x3av\\x2dstore2:root@pam:",
+   "next-run": 1797897600,
+   "schedule": "daily",
+   "store": "store2"
+  },
+  {
+   "id": "v-store1",
+   "last-run-endtime": 1797824598,
+   "last-run-state": "OK",
+   "last-run-upid": "UPID:bb9e519a9b3a:00000029:00538101:00000006:6B28A056:verificationjob:store1\\x3av\\x2dstore1:root@pam:",
+   "next-run": 1797897600,
+   "schedule": "daily",
+   "store": "store1"
+  }
+ ],
+ "digest": "e77487ad6d1c5b667af0e5caf0d66d352d91ec93ee6b063fdd1f24690de51adf"
+}
