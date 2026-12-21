@@ -150,3 +150,20 @@ fn spec_of(tool: Tool) -> Spec {
         changes: false,
     }
 }
+
+#[tokio::test]
+async fn changes_are_reported_and_never_run_from_the_queue() {
+    let cases = [
+        (false, false, CommandAcceptance::Disabled),
+        (false, true, CommandAcceptance::Disabled),
+        (true, false, CommandAcceptance::Unsupported),
+        (true, true, CommandAcceptance::Accepted),
+    ];
+    for (changes, privileged, acceptance) in cases {
+        let handler = ChangeHandler::new(Tool::Services, changes, privileged);
+        assert_eq!(handler.acceptance(), acceptance, "{changes} {privileged}");
+        let output = handler.run(b"").await;
+        assert!(output.rejected, "{output:?}");
+        assert!(output.error.unwrap().contains("services session"));
+    }
+}

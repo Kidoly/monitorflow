@@ -57,8 +57,7 @@ impl Setup {
     async fn start(pool: &PgPool, allowed: bool) -> Self {
         let allowed = Allowed {
             terminal: allowed,
-            desktop: false,
-            files: false,
+            ..Allowed::default()
         };
         let unused = remote::desktop::connector("127.0.0.1:9".parse().unwrap());
         Self::start_with(pool, allowed, unused).await
@@ -131,6 +130,7 @@ impl Setup {
                 terminal: remote::platform_spawner(None),
                 desktop,
                 files: remote::files::worker_at(env!("CARGO_BIN_EXE_monitorflow-agent").into()),
+                tools: remote::tools::spawner(Arc::new(remote::tools::Unavailable)),
             },
             Arc::new(move |m| said.lock().unwrap().push(m)),
         );
@@ -478,7 +478,7 @@ db_tests! {
         const BURST: usize = 4 * 1024 * 1024;
         let burst = rdp::burst(BURST);
         let service = rdp::start(burst.clone()).await;
-        let allowed = Allowed { terminal: false, desktop: true, files: false };
+        let allowed = Allowed { desktop: true, ..Allowed::default() };
         let s = Setup::start_with(&pool, allowed, remote::desktop::connector(service.address)).await;
         let id = s.session_of("desktop").await;
         // A terminal's hello cannot take a desktop's token.
@@ -561,7 +561,7 @@ db_tests! {
         answer.extend(sample::demand_active(64, 48));
         answer.extend(sample::bitmap(4, 8, 2, 2, [200, 100, 50]));
         let service = rdp::start(answer.clone()).await;
-        let allowed = Allowed { terminal: false, desktop: true, files: false };
+        let allowed = Allowed { desktop: true, ..Allowed::default() };
         let s = Setup::start_with(&pool, allowed, remote::desktop::connector(service.address)).await;
         let id = s.session_of("desktop").await;
         sqlx::query("UPDATE remote_sessions SET recorded = true WHERE id = $1")
@@ -603,7 +603,7 @@ db_tests! {
         let mut first = sample::connect_response(1);
         first.extend(sample::clipboard_offers_text());
         let second = sample::clipboard_text("hello");
-        let allowed = Allowed { terminal: false, desktop: true, files: false };
+        let allowed = Allowed { desktop: true, ..Allowed::default() };
         // A service per session, in turn.
         let mut services = Vec::new();
         for _ in 0..2 {
@@ -663,7 +663,7 @@ db_tests! {
     #[sqlx::test(migrations = "../server/migrations")]
     async fn a_recorded_desktop_refuses_a_screen_it_cannot_read(pool: PgPool) {
         let service = rdp::start(sample::connect_response(0)).await;
-        let allowed = Allowed { terminal: false, desktop: true, files: false };
+        let allowed = Allowed { desktop: true, ..Allowed::default() };
         let s = Setup::start_with(&pool, allowed, remote::desktop::connector(service.address)).await;
         let id = s.session_of("desktop").await;
         sqlx::query("UPDATE remote_sessions SET recorded = true WHERE id = $1")
@@ -690,7 +690,7 @@ db_tests! {
     async fn a_desktop_needs_the_hosts_consent_and_its_token(pool: PgPool) {
         // Terminals allowed, desktops not: the browser gets an RDCleanPath error.
         let service = rdp::start(Vec::new()).await;
-        let terminal_only = Allowed { terminal: true, desktop: false, files: false };
+        let terminal_only = Allowed { terminal: true, ..Allowed::default() };
         let s = Setup::start_with(&pool, terminal_only, remote::desktop::connector(service.address)).await;
         let id = s.session_of("desktop").await;
         let mut browser = s.desktop(id);
@@ -719,7 +719,7 @@ db_tests! {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let nowhere = closed.local_addr().unwrap();
         drop(closed);
-        let allowed = Allowed { terminal: false, desktop: true, files: false };
+        let allowed = Allowed { desktop: true, ..Allowed::default() };
         let s = Setup::start_with(&pool, allowed, remote::desktop::connector(nowhere)).await;
         let id = s.session_of("desktop").await;
         let mut browser = s.desktop(id);
@@ -742,9 +742,8 @@ type Picture = (i32, i32, i32, i32, i32, i32, Vec<u8>);
 async fn a_real_rdp_service_is_recorded_through_the_proxy(pool: PgPool) {
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], rdp_client::port()));
     let allowed = Allowed {
-        terminal: false,
         desktop: true,
-        files: false,
+        ..Allowed::default()
     };
     let s = Setup::start_with(&pool, allowed, remote::desktop::connector(address)).await;
     let id = s.session_of("desktop").await;
@@ -899,9 +898,8 @@ mod files {
 
     async fn files_setup(pool: &PgPool, files: bool) -> Setup {
         let allowed = Allowed {
-            terminal: false,
-            desktop: false,
             files,
+            ..Allowed::default()
         };
         let unused = remote::desktop::connector("127.0.0.1:9".parse().unwrap());
         Setup::start_with(pool, allowed, unused).await
