@@ -1,4 +1,5 @@
 use super::*;
+use crate::proto::v1::RegistryChange;
 
 fn key(text: &str) -> KeyPath {
     KeyPath::parse(text).unwrap()
@@ -153,4 +154,168 @@ fn data_shows_as_regedit_does() {
     );
     assert_eq!(data_text(3, &[1, 10, 255]), "01 0a ff");
     assert_eq!(data_text(3, &[]), "");
+}
+
+#[test]
+fn data_reads_back_as_written() {
+    for (name, text) in [
+        (kind::SZ, "C:\\Program Files\\Example"),
+        (kind::SZ, ""),
+        (kind::EXPAND_SZ, "%SystemRoot%\\system32"),
+        (kind::MULTI_SZ, "first\nsecond, with a comma\nthird é"),
+        (kind::MULTI_SZ, ""),
+        (kind::DWORD, "4294967295"),
+        (kind::DWORD, "0"),
+        (kind::QWORD, "18446744073709551615"),
+        (kind::BINARY, "01 0a ff"),
+        (kind::BINARY, ""),
+    ] {
+        let (number, bytes) = data_bytes(name, text).unwrap();
+        assert_eq!(kind::name(number), name);
+        assert_eq!(data_text(number, &bytes), text, "{name} {text:?}");
+    }
+}
+
+#[test]
+fn data_is_stored_as_windows_does() {
+    assert_eq!(data_bytes(kind::SZ, "A").unwrap().1, [0x41, 0, 0, 0]);
+    assert_eq!(
+        data_bytes(kind::MULTI_SZ, "A\r\nB\n").unwrap().1,
+        [0x41, 0, 0, 0, 0x42, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(data_bytes(kind::MULTI_SZ, "").unwrap().1, [0, 0]);
+    assert_eq!(data_bytes(kind::DWORD, "0x10").unwrap().1, [16, 0, 0, 0]);
+    assert_eq!(
+        data_bytes(kind::QWORD, " 1 ").unwrap().1,
+        [1, 0, 0, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(
+        data_bytes(kind::BINARY, "01,0A,ff").unwrap().1,
+        [1, 10, 255]
+    );
+    assert_eq!(data_bytes(kind::BINARY, "010aff").unwrap().1, [1, 10, 255]);
+}
+
+#[test]
+fn data_that_does_not_fit_its_type_is_refused() {
+    assert_eq!(data_bytes("REG_LINK", "x"), Err(Invalid::Type));
+    assert_eq!(data_bytes(kind::SZ, "a\0b"), Err(Invalid::Nul));
+    assert!(matches!(
+        data_bytes(kind::MULTI_SZ, "a\n\nb"),
+        Err(Invalid::Data(_))
+    ));
+    assert!(matches!(
+        data_bytes(kind::DWORD, "4294967296"),
+        Err(Invalid::Data(_))
+    ));
+    assert!(matches!(
+        data_bytes(kind::DWORD, "-1"),
+        Err(Invalid::Data(_))
+    ));
+    assert!(matches!(
+        data_bytes(kind::QWORD, "many"),
+        Err(Invalid::Data(_))
+    ));
+    assert!(matches!(
+        data_bytes(kind::BINARY, "0a f"),
+        Err(Invalid::Data(_))
+    ));
+    assert!(matches!(
+        data_bytes(kind::BINARY, "zz"),
+        Err(Invalid::Data(_))
+    ));
+    assert_eq!(
+        data_bytes(kind::BINARY, &"00".repeat(MAX_DATA + 1)),
+        Err(Invalid::LongData)
+    );
+    assert!(data_bytes(kind::BINARY, &"00".repeat(MAX_DATA)).is_ok());
+}
+
+fn change(op: &str, key: &str) -> RegistryChange {
+    RegistryChange {
+        op: op.into(),
+        key: key.into(),
+        ..RegistryChange::default()
+    }
+}
+
+#[test]
+fn a_change_is_checked_before_it_runs() {
+    let set = RegistryChange {
+        name: "Level".into(),
+        kind: kind::DWORD.into(),
+        data: "3".into(),
+        ..change(op::SET_VALUE, "HKLM\\SOFTWARE\\Example")
+    };
+    let checked = checked(&set).unwrap();
+    assert_eq!(checked.op, op::SET_VALUE);
+    assert_eq!(checked.key.to_string(), "HKLM\\SOFTWARE\\Example");
+    assert_eq!(checked.name, "Level");
+    assert_eq!(checked.data, Some((4, vec![3, 0, 0, 0])));
+    assert!(!checked.recursive);
+    // A key's change names no value; recursive is for deleting a key.
+    let create = RegistryChange {
+        name: "ignored".into(),
+        recursive: true,
+        ..change(op::CREATE_KEY, "HKLM\\SOFTWARE\\Example\\New")
+    };
+    let created = super::checked(&create).unwrap();
+    assert_eq!(
+        (created.name.as_str(), created.data, created.recursive),
+        ("", None, false)
+    );
+    let delete = RegistryChange {
+        recursive: true,
+        ..change(op::DELETE_KEY, "HKLM\\SOFTWARE\\Example")
+    };
+    assert!(super::checked(&delete).unwrap().recursive);
+    // The default value is named by the empty name.
+    assert!(super::checked(&change(
+        op::DELETE_VALUE,
+        "HKU\\S-1-5-18\\Software\\Example"
+    ))
+    .is_ok());
+}
+
+#[test]
+fn a_change_refused_says_why_with_the_tabs_code() {
+    let refused = |request: RegistryChange| super::checked(&request).unwrap_err();
+    let unknown = refused(change("rename_key", "HKLM\\SOFTWARE\\Example"));
+    assert_eq!(
+        (unknown.code(), unknown.to_string().as_str()),
+        (
+            "invalid",
+            "`rename_key` is not a change of the Registry tab"
+        )
+    );
+    assert_eq!(
+        refused(change(op::CREATE_KEY, "HKCU\\Software")).code(),
+        "invalid"
+    );
+    assert_eq!(
+        refused(change(op::CREATE_KEY, "HKLM")),
+        Refused::Invalid(Invalid::RootKey)
+    );
+    let wrong_type = RegistryChange {
+        kind: "REG_LINK".into(),
+        ..change(op::SET_VALUE, "HKLM\\SOFTWARE\\Example")
+    };
+    assert_eq!(refused(wrong_type), Refused::Invalid(Invalid::Type));
+    let nul_name = RegistryChange {
+        name: "a\0b".into(),
+        ..change(op::DELETE_VALUE, "HKLM\\SOFTWARE\\Example")
+    };
+    assert_eq!(refused(nul_name), Refused::Invalid(Invalid::Nul));
+    let defender = refused(change(
+        op::DELETE_VALUE,
+        "HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Paths",
+    ));
+    assert_eq!(defender.code(), "protected");
+    assert!(defender.to_string().starts_with(
+        "HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Paths cannot be changed"
+    ));
+    assert_eq!(
+        refused(change(op::DELETE_KEY, "HKLM\\SOFTWARE")).code(),
+        "protected"
+    );
 }
