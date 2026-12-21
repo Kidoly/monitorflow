@@ -11,6 +11,7 @@ import { ServerMajorUpgrade } from "./MajorUpgrade";
 import { PackageSources } from "./PackageSources";
 import { PendingUpdates } from "./PendingUpdates";
 import { ServerRollback } from "./ServerRollback";
+import { ServerUpdateExclusions } from "./UpdateExclusions";
 
 /**
  * The Updates tab. The server page had no updates section before the
@@ -30,6 +31,7 @@ export function ServerUpdatesTab({ server }: { server: ServerDetail }) {
   return (
     <Page>
       <PendingUpdates server={server} />
+      <ServerUpdateExclusions server={server} />
       <PackageSources server={server} />
       <ServerRollback server={server} />
       <ServerMajorUpgrade server={server} />
