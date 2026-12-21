@@ -861,8 +861,9 @@ pub fn software_refusal(state: Option<&str>, os_family: &str) -> Option<&'static
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum SourcesMode {
-    /// The pinned mirrors are the server's only package sources during
-    /// its update.
+    /// The pinned mirrors stand in for the server's sources of their
+    /// distribution during its update; third-party repositories stay
+    /// (ADR-0228).
     Replace,
     /// They are added to the server's own sources.
     Add,

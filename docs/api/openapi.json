@@ -48942,7 +48942,7 @@
           "updates"
         ],
         "summary": "Point a server at chosen mirrors",
-        "description": "Queues a `configure_sources` command pointing the server's package manager at the mirrors named, of its distribution, each at its newest snapshot (`current`) or a published one. `replace` sets the server's other sources aside; `add` keeps them. `POST .../sources/use-mirror` does the same with the mirrors MonitorFlow picks. Audited as `command.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.",
+        "description": "Queues a `configure_sources` command pointing the server's package manager at the mirrors named, of its distribution, each at its newest snapshot (`current`) or a published one. `replace` switches off the server's entries of the distribution the mirrors replace, recognised by address, and keeps third-party repositories; `add` keeps every source. `POST .../sources/use-mirror` does the same with the mirrors MonitorFlow picks. Audited as `command.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.",
         "operationId": "configure_server_sources",
         "parameters": [
           {
@@ -49013,6 +49013,11 @@
                     ],
                     "mirror_base_url": "http://monitorflow.example.com:8081",
                     "mode": "MODE_REPLACE",
+                    "replaces": [
+                      "cdrom:",
+                      "https://*.debian.org/debian",
+                      "https://deb.debian.org/debian"
+                    ],
                     "repositories": [
                       {
                         "mirror": "debian-12",
@@ -49281,7 +49286,7 @@
           "updates"
         ],
         "summary": "Point a server at the mirrors of its distribution",
-        "description": "Queues a `configure_sources` command pointing the server at the mirrors MonitorFlow has for its distribution, replacing its own sources. 409 says why not when it cannot: it uses a mirror already, a change is on its way, a campaign holds its sources, or no mirror fits its distribution. Audited as `command.create`.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.",
+        "description": "Queues a `configure_sources` command pointing the server at the mirrors MonitorFlow has for its distribution, in place of its distribution's own sources (third-party repositories stay). 409 says why not when it cannot: it uses a mirror already, a change is on its way, a campaign holds its sources, or no mirror fits its distribution. Audited as `command.create`.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.",
         "operationId": "server_use_mirror",
         "parameters": [
           {
@@ -49330,6 +49335,11 @@
                     ],
                     "mirror_base_url": "http://monitorflow.example.com:8081",
                     "mode": "MODE_REPLACE",
+                    "replaces": [
+                      "cdrom:",
+                      "https://*.debian.org/debian",
+                      "https://deb.debian.org/debian"
+                    ],
                     "repositories": [
                       {
                         "mirror": "debian-12",
@@ -65340,7 +65350,7 @@
             "description": "`apply_updates`, `self_update`, `configure_sources`,\n`revert_sources`, `shell` (AI remediation), `ai_commands`, or\n`take_snapshot` and `delete_snapshot` (local snapshots before AI\nchanges), or `major_upgrade` (from a major upgrade campaign)."
           },
           "parameters": {
-            "description": "What it asks, as JSON, by kind: `{\"packages\", \"security_only\",\n\"allow_reboot\", \"include_os\", \"third_party\", \"classifications\",\n\"hold\"}` for `apply_updates`, `{\"action\", \"manager\", \"packages\":\n[{\"id\", \"source\"}], \"allow_reboot\"}` for `software`, `{\"version\", \"base_urls\",\n\"allow_downgrade\", \"health_timeout_seconds\"}` for `self_update`,\n`{\"mirror_base_url\", \"family\", \"mode\", \"repositories\",\n\"key_fingerprints\"}` for `configure_sources`, `{}` for\n`revert_sources`, `{\"command\", \"timeout_seconds\"}` for `shell`,\n`{\"on\"}` for `ai_commands`, `{\"action\", \"command\"}` for\n`root_action` (ADR-0181), `{\"from\", \"to\", \"impact\"}` for\n`major_upgrade` (ADR-0182); `null` for a kind this version does not\nknow."
+            "description": "What it asks, as JSON, by kind: `{\"packages\", \"security_only\",\n\"allow_reboot\", \"include_os\", \"third_party\", \"classifications\",\n\"hold\"}` for `apply_updates`, `{\"action\", \"manager\", \"packages\":\n[{\"id\", \"source\"}], \"allow_reboot\"}` for `software`, `{\"version\", \"base_urls\",\n\"allow_downgrade\", \"health_timeout_seconds\"}` for `self_update`,\n`{\"mirror_base_url\", \"family\", \"mode\", \"repositories\",\n\"key_fingerprints\", \"replaces\"}` for `configure_sources` (`replaces`:\nin `replace` mode, the addresses whose entries the server switches\noff, ADR-0228), `{}` for\n`revert_sources`, `{\"command\", \"timeout_seconds\"}` for `shell`,\n`{\"on\"}` for `ai_commands`, `{\"action\", \"command\"}` for\n`root_action` (ADR-0181), `{\"from\", \"to\", \"impact\"}` for\n`major_upgrade` (ADR-0182); `null` for a kind this version does not\nknow."
           },
           "requested_by": {
             "type": [
@@ -84195,7 +84205,7 @@
       },
       "SourcesMode": {
         "type": "string",
-        "description": "`replace` sets the host's other sources aside, `add` keeps them\n(ADR-0032).",
+        "description": "`replace` switches off the host's entries of the distribution the\nmirrors replace and keeps third-party repositories, `add` keeps every\nsource (ADR-0032, ADR-0228).",
         "enum": [
           "replace",
           "add"

@@ -1175,7 +1175,8 @@ fn server_sources() {}
     summary = "Point a server at chosen mirrors",
     description = concat!("Queues a `configure_sources` command pointing the server's package manager at \
 the mirrors named, of its distribution, each at its newest snapshot (`current`) or a published one. `replace` \
-sets the server's other sources aside; `add` keeps them. `POST .../sources/use-mirror` does the same with \
+switches off the server's entries of the distribution the mirrors replace, recognised by address, and keeps \
+third-party repositories; `add` keeps every source. `POST .../sources/use-mirror` does the same with \
 the mirrors MonitorFlow picks. Audited as `command.create`. **Not safe to repeat**: send \
 `Idempotency-Key` to retry.\n\n\
 **Who**: ", "an administrator of the server's customer as a whole: a global administrator or one of that \
@@ -1192,7 +1193,8 @@ customer. A site administrator may not, and neither may a key that reaches one s
                 "mode": "MODE_REPLACE",
                 "repositories": [{"mirror": "debian-12", "snapshot": "current"},
                                  {"mirror": "debian-12-security", "snapshot": "current"}],
-                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"]
+                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"],
+                "replaces": ["cdrom:", "https://*.debian.org/debian", "https://deb.debian.org/debian"]
             })))),
         (status = 400, description = "No mirror or too many, an unknown mirror or snapshot, a mirror \
 of another distribution, a Windows server, or `ttl_s` out of range: `invalid`", body = ErrorBody),
@@ -1230,7 +1232,7 @@ fn revert_server_sources() {}
 #[utoipa::path(post, path = "/api/v1/servers/{id}/sources/use-mirror", tag = "updates",
     summary = "Point a server at the mirrors of its distribution",
     description = concat!("Queues a `configure_sources` command pointing the server at the mirrors \
-MonitorFlow has for its distribution, replacing its own sources. 409 says why not when it cannot: it uses a \
+MonitorFlow has for its distribution, in place of its distribution's own sources (third-party repositories stay). 409 says why not when it cannot: it uses a \
 mirror already, a change is on its way, a campaign holds its sources, or no mirror fits its distribution. \
 Audited as `command.create`.\n\n\
 **Who**: ", "an administrator of the server's customer as a whole: a global administrator or one of that \
@@ -1242,7 +1244,8 @@ customer. A site administrator may not, and neither may a key that reaches one s
                 "mirror_base_url": "http://monitorflow.example.com:8081", "family": "FAMILY_APT",
                 "mode": "MODE_REPLACE",
                 "repositories": [{"mirror": "debian-12", "snapshot": "current"}],
-                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"]
+                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"],
+                "replaces": ["cdrom:", "https://*.debian.org/debian", "https://deb.debian.org/debian"]
             })))),
         (status = 403, description = "The key may not administer the server's customer: \
 `forbidden`; or outside the key's areas: `api_key_scope`", body = ErrorBody),

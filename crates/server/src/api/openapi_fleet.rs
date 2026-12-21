@@ -757,7 +757,8 @@ fn command(kind: &str) -> serde_json::Value {
                 { "mirror": "debian-12", "snapshot": "current" },
                 { "mirror": "debian-12-security", "snapshot": "current" }
             ],
-            "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"]
+            "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"],
+            "replaces": ["cdrom:", "https://*.debian.org/debian", "https://deb.debian.org/debian"]
         })
     } else {
         json!({})
@@ -1132,8 +1133,9 @@ fn server_sources() {}
 ///
 /// Queues a `configure_sources` command that points the server's apt or
 /// dnf at the mirrors and snapshots named, through the server's relay when
-/// it has one that carries them. `replace` sets the server's other sources
-/// aside, `add` keeps them. The command is signed, sent to the agent and
+/// it has one that carries them. `replace` switches off the server's
+/// entries of the distribution the mirrors replace and keeps third-party
+/// repositories, `add` keeps every source. The command is signed, sent to the agent and
 /// audited as `command.create`; follow it in the server's commands.
 ///
 /// Needs the administrator role on the server's customer. Through an API
@@ -1187,8 +1189,9 @@ fn revert_server_sources() {}
 /// Point a server at the mirrors of its distribution
 ///
 /// Without naming a mirror: queues a `configure_sources` command that
-/// replaces the server's sources with the `current` snapshots of the
-/// mirrors of the distribution it runs, as `GET …/sources` describes them.
+/// replaces the server's sources of its distribution with the `current`
+/// snapshots of the mirrors of the distribution it runs, as `GET
+/// …/sources` describes them. Third-party repositories stay.
 /// The command waits up to 24 hours for an offline server. Audited as
 /// `command.create`.
 ///
