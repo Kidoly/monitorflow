@@ -2,7 +2,8 @@
 //! devices of the report's sites, their relays, the incidents and silences
 //! that overlap the period, and the business services (ADR-0155).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use monitorflow_common::time::Timestamp;
 use sqlx::PgConnection;
@@ -58,6 +59,9 @@ pub struct Silence {
     pub reason: String,
     /// An occurrence of a maintenance window.
     pub window: bool,
+    /// A silence of a tag: the servers with it today, as reports use
+    /// today's tags (ADR-0240).
+    pub tagged: Option<Arc<HashSet<Uuid>>>,
 }
 
 /// What something depends on (ADR-0152): while it is down, what depends
@@ -131,6 +135,10 @@ pub struct Reach {
     /// The customers whose services are included; `None` for all, empty
     /// for none.
     pub services_of: Option<Vec<Uuid>>,
+    /// Only the servers with this tag now, and no business service, as a
+    /// service is a customer's, not a tag's (ADR-0240). Today's tags, as
+    /// reports use today's dependencies.
+    pub tag: Option<Uuid>,
 }
 
 /// An incident event: `(kind, severity, occurred_at)`.
@@ -184,6 +192,7 @@ type SilenceRow = (
     Timestamp,
     String,
     bool,
+    Option<Uuid>,
 );
 
 /// Reads what a report over `period` within `reach` needs; `now` ends what
@@ -206,12 +215,14 @@ pub async fn load(
          FROM servers s JOIN sites si ON si.id = s.site_id
          WHERE ($1 OR s.site_id = ANY($2)) AND s.created_at < $4
            AND (s.revoked_at IS NULL OR s.revoked_at > $3)
+           AND ($5::uuid IS NULL OR s.id IN (SELECT server_id FROM server_tags WHERE tag_id = $5))
          ORDER BY si.name, s.hostname, s.id",
     )
     .bind(all_sites)
     .bind(&sites)
     .bind(from)
     .bind(end)
+    .bind(reach.tag)
     .fetch_all(&mut *db)
     .await?;
     let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
@@ -255,7 +266,7 @@ pub async fn load(
     let silences: Vec<SilenceRow> = sqlx::query_as(
         "SELECT x.server_id, x.relay_id, x.site_id, x.customer_id, x.checks,
                 GREATEST(x.starts_at, x.created_at), coalesce(x.ended_at, x.ends_at),
-                x.reason, x.window_id IS NOT NULL
+                x.reason, x.window_id IS NOT NULL, x.tag_id
          FROM silences x
          WHERE GREATEST(x.starts_at, x.created_at) < $2
            AND coalesce(x.ended_at, x.ends_at) > $1
@@ -266,6 +277,20 @@ pub async fn load(
     .bind(end)
     .fetch_all(&mut *db)
     .await?;
+    let tags: Vec<Uuid> = silences.iter().filter_map(|r| r.9).collect();
+    let mut tagged: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
+    if !tags.is_empty() {
+        let rows: Vec<(Uuid, Uuid)> =
+            sqlx::query_as("SELECT tag_id, server_id FROM server_tags WHERE tag_id = ANY($1)")
+                .bind(&tags)
+                .fetch_all(&mut *db)
+                .await?;
+        for (tag, server) in rows {
+            tagged.entry(tag).or_default().insert(server);
+        }
+    }
+    let tagged: HashMap<Uuid, Arc<HashSet<Uuid>>> =
+        tagged.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
     let silences = silences
         .into_iter()
         .map(|r| Silence {
@@ -277,9 +302,13 @@ pub async fn load(
             span: (r.5, r.6),
             reason: r.7,
             window: r.8,
+            tagged: r.9.map(|tag| tagged.get(&tag).cloned().unwrap_or_default()),
         })
         .collect();
-    let services = services(db, reach).await?;
+    let services = match reach.tag {
+        Some(_) => Vec::new(),
+        None => services(db, reach).await?,
+    };
     let mut names: Vec<String> = sqlx::query_scalar("SELECT DISTINCT name FROM sensor_configs")
         .fetch_all(&mut *db)
         .await?;

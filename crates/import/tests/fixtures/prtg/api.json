@@ -236,7 +236,7 @@
   "prtg-version": "24.1.92.1554",
   "treesize": 1
  },
- "/api/table.json?content=devices&columns=objid,name,parentid,host,status&count=*": {
+ "/api/table.json?content=devices&columns=objid,name,parentid,host,status,tags&count=*": {
   "devices": [
    {
     "host": "192.0.2.10",
@@ -248,7 +248,9 @@
     "parentid": 50,
     "parentid_raw": 50,
     "status": 3,
-    "status_raw": 3
+    "status_raw": 3,
+    "tags": "",
+    "tags_raw": ""
    },
    {
     "host": "web01.example.net",
@@ -260,7 +262,9 @@
     "parentid": 51,
     "parentid_raw": 51,
     "status": 3,
-    "status_raw": 3
+    "status_raw": 3,
+    "tags": "web nginx",
+    "tags_raw": "web nginx"
    },
    {
     "host": "192.0.2.2",
@@ -272,7 +276,9 @@
     "parentid": 52,
     "parentid_raw": 52,
     "status": 3,
-    "status_raw": 3
+    "status_raw": 3,
+    "tags": "",
+    "tags_raw": ""
    },
    {
     "host": "198.51.100.20",
@@ -284,13 +290,15 @@
     "parentid": 60,
     "parentid_raw": 60,
     "status": 7,
-    "status_raw": 7
+    "status_raw": 7,
+    "tags": "",
+    "tags_raw": ""
    }
   ],
   "prtg-version": "24.1.92.1554",
   "treesize": 4
  },
- "/api/table.json?content=groups&columns=objid,name,parentid,status&count=*": {
+ "/api/table.json?content=groups&columns=objid,name,parentid,status,tags&count=*": {
   "groups": [
    {
     "name": "Root",
@@ -300,7 +308,9 @@
     "parentid": -1000,
     "parentid_raw": -1000,
     "status": 3,
-    "status_raw": 3
+    "status_raw": 3,
+    "tags": "",
+    "tags_raw": ""
    },
    {
     "name": "Local Probe",
@@ -310,7 +320,9 @@
     "parentid": 0,
     "parentid_raw": 0,
     "status": 3,
-    "status_raw": 3
+    "status_raw": 3,
+    "tags": "paris",
+    "tags_raw": "paris"
    },
    {
     "name": "Servers",
@@ -320,7 +332,9 @@
     "parentid": 1,
     "parentid_raw": 1,
     "status": 3,
-    "status_raw": 3
+    "status_raw": 3,
+    "tags": "prod",
+    "tags_raw": "prod"
    },
    {
     "name": "Web",
@@ -330,7 +344,9 @@
     "parentid": 50,
     "parentid_raw": 50,
     "status": 3,
-    "status_raw": 3
+    "status_raw": 3,
+    "tags": "",
+    "tags_raw": ""
    },
    {
     "name": "Network",
@@ -340,7 +356,9 @@
     "parentid": 1,
     "parentid_raw": 1,
     "status": 3,
-    "status_raw": 3
+    "status_raw": 3,
+    "tags": "",
+    "tags_raw": ""
    },
    {
     "name": "Branch Probe",
@@ -350,7 +368,9 @@
     "parentid": 0,
     "parentid_raw": 0,
     "status": 3,
-    "status_raw": 3
+    "status_raw": 3,
+    "tags": "",
+    "tags_raw": ""
    }
   ],
   "prtg-version": "24.1.92.1554",
@@ -394,7 +414,7 @@
   "prtg-version": "24.1.92.1554",
   "treesize": 4
  },
- "/api/table.json?content=probenodes&columns=objid,name,parentid,status&count=*&filter_parentid=0": {
+ "/api/table.json?content=probenodes&columns=objid,name,parentid,status,tags&count=*&filter_parentid=0": {
   "probenodes": [
    {
     "name": "Local Probe",
@@ -404,7 +424,9 @@
     "parentid": 0,
     "parentid_raw": 0,
     "status": 3,
-    "status_raw": 3
+    "status_raw": 3,
+    "tags": "paris",
+    "tags_raw": "paris"
    },
    {
     "name": "Branch Probe",
@@ -414,7 +436,9 @@
     "parentid": 0,
     "parentid_raw": 0,
     "status": 3,
-    "status_raw": 3
+    "status_raw": 3,
+    "tags": "",
+    "tags_raw": ""
    }
   ],
   "prtg-version": "24.1.92.1554",

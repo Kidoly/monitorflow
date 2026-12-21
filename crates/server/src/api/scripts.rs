@@ -592,11 +592,12 @@ pub async fn delete(
 
 // Runs.
 
-/// The servers of `target`, checked against what the user reads.
+/// The servers of `target`, checked against what the user reads. A tag's
+/// target gets the customer of the tag when it has one.
 async fn target_servers(
     db: &mut PgConnection,
     user: &CurrentUser,
-    target: &Target,
+    target: &mut Target,
 ) -> Result<Vec<TargetServer>, ApiError> {
     match target {
         Target::Servers { server_ids } => {
@@ -615,13 +616,36 @@ async fn target_servers(
         } => {
             let customer: Option<Uuid> =
                 sqlx::query_scalar("SELECT customer_id FROM business_services WHERE id = $1")
-                    .bind(business_service_id)
+                    .bind(*business_service_id)
                     .fetch_optional(&mut *db)
                     .await?;
             let customers = readable_customers(db, user).await?;
             if !customer.is_some_and(|c| customers.contains(c)) {
                 return Err(ApiError::NotFound);
             }
+        }
+        Target::Tag {
+            tag_id,
+            customer_id,
+        } => {
+            let owner = super::tags::reach(db, user, *tag_id, false).await?;
+            let customers = readable_customers(db, user).await?;
+            if customer_id.is_some_and(|c| !customers.contains(c)) {
+                return Err(ApiError::NotFound);
+            }
+            *customer_id = match (owner, *customer_id) {
+                (Some(own), Some(asked)) if own != asked => {
+                    return Err(ApiError::Invalid(
+                        "This tag belongs to another customer.".into(),
+                    ))
+                }
+                (None, None) => {
+                    return Err(ApiError::Invalid(
+                        "Choose the customer whose servers with this tag run it.".into(),
+                    ))
+                }
+                (owner, asked) => asked.or(owner),
+            };
         }
     }
     let servers = run::servers_of(&mut *db, target).await?;
@@ -670,13 +694,13 @@ pub async fn start(
     Path(id): Path<String>,
     request: Result<Json<RunRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<RunDetail>), ApiError> {
-    let request = body(request)?;
+    let mut request = body(request)?;
     let mut db = state.pool.acquire().await?;
     let (script, _) = readable(&mut db, &user, &id).await?;
     if script.deleted_at.is_some() {
         return Err(ApiError::Conflict("The script was deleted.".into()));
     }
-    let servers = target_servers(&mut db, &user, &request.target).await?;
+    let servers = target_servers(&mut db, &user, &mut request.target).await?;
     let customer = servers[0].customer_id;
     if script.customer_id.is_some_and(|own| own != customer) {
         return Err(ApiError::Invalid(

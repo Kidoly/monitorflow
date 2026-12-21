@@ -1,0 +1,54 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 9px;
+  border: 1px solid var(--neutral-border);
+  border-radius: var(--radius-pill);
+  background: var(--neutral-bg);
+  color: var(--neutral);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+}
+
+.gray {
+  background: var(--tag-gray);
+}
+
+.blue {
+  background: var(--tag-blue);
+}
+
+.teal {
+  background: var(--tag-teal);
+}
+
+.green {
+  background: var(--tag-green);
+}
+
+.yellow {
+  background: var(--tag-yellow);
+}
+
+.orange {
+  background: var(--tag-orange);
+}
+
+.red {
+  background: var(--tag-red);
+}
+
+.purple {
+  background: var(--tag-purple);
+}

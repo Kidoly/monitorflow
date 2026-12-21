@@ -1,5 +1,6 @@
-//! Campaign storage (ADR-0033): targets frozen into waves, windows and
-//! their evaluation in PostgreSQL, user actions and their audit. Ignored
+//! Campaign storage (ADR-0033): targets frozen into waves, from servers,
+//! a site or a tag (ADR-0240), windows and their evaluation in
+//! PostgreSQL, user actions and their audit. Ignored
 //! without `DATABASE_URL`.
 
 use std::time::Duration;
@@ -74,6 +75,7 @@ async fn tenant(pool: &PgPool, name: &str) -> Tenant {
 fn campaign(t: &Tenant) -> NewCampaign {
     NewCampaign {
         customer_id: t.customer,
+        tag_id: None,
         name: "october".into(),
         site_id: Some(t.site),
         server_ids: Vec::new(),
@@ -410,5 +412,83 @@ db_tests! {
         .execute(&pool)
         .await;
         assert!(bad.is_err());
+    }
+
+    #[sqlx::test]
+    async fn a_tag_plans_its_servers_when_saved_and_again_later(pool: PgPool) {
+        let t = tenant(&pool, "acme").await;
+        let other = tenant(&pool, "other").await;
+        let store = CampaignStore::new(pool.clone());
+        let tag = |customer: Option<Uuid>, name: &str| {
+            let pool = pool.clone();
+            let name = name.to_owned();
+            async move {
+                sqlx::query_scalar::<_, Uuid>(
+                    "INSERT INTO tags (customer_id, name) VALUES ($1, $2) RETURNING id",
+                )
+                .bind(customer)
+                .bind(name)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        let put = |server: Uuid, tag: Uuid| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query("INSERT INTO server_tags (server_id, tag_id, by_hand) VALUES ($1, $2, true)")
+                    .bind(server)
+                    .bind(tag)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+        };
+        let front = tag(Some(t.customer), "front").await;
+        let linux = tag(None, "linux").await;
+        put(t.servers[0], front).await;
+        // A global tag reaches only the campaign's customer.
+        put(t.servers[1], linux).await;
+        put(other.servers[0], linux).await;
+
+        let mut new = campaign(&t);
+        new.site_id = None;
+        new.tag_id = Some(front);
+        let row = store.create(&new, USER).await.unwrap();
+        assert_eq!(row.tag_id, Some(front));
+        assert_eq!(waves(&pool, row.id).await, [vec![t.servers[0]]]);
+        // Frozen: a server given the tag later is not in this plan...
+        put(t.servers[2], front).await;
+        assert_eq!(waves(&pool, row.id).await, [vec![t.servers[0]]]);
+        // ...until the campaign is edited or runs again.
+        new.waves = Vec::new();
+        store.update(row.id, &new, USER).await.unwrap();
+        assert_eq!(waves(&pool, row.id).await, [vec![t.servers[0], t.servers[2]]]);
+        sqlx::query("UPDATE campaigns SET state = 'completed', started_at = now(), finished_at = now() WHERE id = $1")
+            .bind(row.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        put(t.servers[1], front).await;
+        store.relaunch(row.id, false, USER).await.unwrap();
+        assert_eq!(waves(&pool, row.id).await, std::slice::from_ref(&t.servers));
+
+        let mut global = campaign(&t);
+        global.site_id = None;
+        global.tag_id = Some(linux);
+        global.name = "global".into();
+        let row = store.create(&global, USER).await.unwrap();
+        assert_eq!(waves(&pool, row.id).await, [vec![t.servers[1]]]);
+        // Another customer's tag is unknown here.
+        global.tag_id = Some(tag(Some(other.customer), "theirs").await);
+        global.name = "theirs".into();
+        match store.create(&global, USER).await {
+            Err(CampaignError::Invalid(message)) => assert!(message.starts_with("unknown tag"), "{message}"),
+            other => panic!("{other:?}"),
+        }
+        // The tags stay while campaigns plan from them.
+        let followers = monitorflow_server::tags::followers(&pool, front).await.unwrap();
+        assert_eq!(followers, ["campaign \"october\""]);
+        assert!(sqlx::query("DELETE FROM tags WHERE id = $1").bind(linux).execute(&pool).await.is_err());
     }
 }

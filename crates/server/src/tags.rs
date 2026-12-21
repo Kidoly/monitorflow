@@ -12,7 +12,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use monitorflow_common::time::Timestamp;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use tokio::time::{interval, MissedTickBehavior};
 use uuid::Uuid;
 
@@ -66,6 +66,28 @@ pub const RULE_MATCHES: &str = "
                     WHERE d.server_id = c.id
                       AND (w.name ILIKE tag_pattern(r.service)
                            OR w.display_name ILIKE tag_pattern(r.service))))";
+
+/// What follows the tag `id` and so keeps it (ADR-0240), by kind and
+/// name: removing the tag is refused while any does.
+pub async fn followers(db: impl PgExecutor<'_>, id: Uuid) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT 'automation rule \"' || name || '\"' FROM automation_rules WHERE tag_id = $1
+         UNION ALL
+         SELECT 'campaign \"' || name || '\"' FROM campaigns WHERE tag_id = $1
+         UNION ALL
+         SELECT 'notification channel \"' || coalesce(nullif(settings ->> 'name', ''), kind)
+                || '\"' FROM notification_channels WHERE tag_id = $1
+         UNION ALL
+         SELECT frequency || ' report schedule' FROM report_schedules WHERE tag_id = $1
+         UNION ALL
+         SELECT 'silence \"' || reason || '\"' FROM silences
+         WHERE tag_id = $1 AND ended_at IS NULL AND ends_at > now()
+         ORDER BY 1",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await
+}
 
 /// The rank of each of a server's tags, `(id, priority, name)`, for the
 /// layer of their checks and thresholds (ADR-0240): 0 for the weakest. A

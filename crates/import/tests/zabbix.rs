@@ -82,6 +82,21 @@ fn hosts_and_custom_items(inventory: &Inventory, live: bool) {
     assert_eq!(web.os, Os::Debian);
     assert_eq!(web.groups, ["Linux servers", "Web"]);
     assert_eq!(web.origin.kind, "host");
+    // Its host groups, then its templates, become tags (ADR-0240).
+    let tags: Vec<_> = web
+        .tags
+        .iter()
+        .map(|t| (t.name.as_str(), t.origin.kind.as_str()))
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            ("Linux servers", "group"),
+            ("Web", "group"),
+            ("Linux by Zabbix agent", "template"),
+            ("Nginx by Zabbix agent", "template")
+        ]
+    );
 
     // Custom items of db-01.
     let port = check(
