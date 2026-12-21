@@ -64,6 +64,8 @@ pub struct Covered {
     pub units: BTreeSet<String>,
     /// `(host, port)` of port checks.
     pub ports: BTreeSet<(String, u16)>,
+    /// Windows service names, in lowercase, as Windows compares them.
+    pub windows_services: BTreeSet<String>,
 }
 
 const LOCAL_HOSTS: &[&str] = &["127.0.0.1", "localhost", "::1", "[::1]"];
@@ -97,6 +99,14 @@ impl Covered {
                     self.ports.insert((host, port));
                 }
             }
+            "windows_service" => {
+                for name in param("services").unwrap_or_default().split(',') {
+                    let name = name.trim();
+                    if !name.is_empty() {
+                        self.windows_services.insert(name.to_ascii_lowercase());
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -109,6 +119,8 @@ impl Covered {
                 (Some(host), Some(port)) => self.ports.contains(&(host.clone(), port)),
                 _ => false,
             },
+            "windows_service" => param("services")
+                .is_some_and(|name| self.windows_services.contains(&name.to_ascii_lowercase())),
             _ => false,
         }
     }
@@ -173,10 +185,20 @@ pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<R
         .filter(|p| p.local)
         .map(|p| p.port)
         .collect();
+    // Only a Windows machine's: a rule for both systems would otherwise
+    // read them on a Linux machine whose report has some.
+    let windows_services: Vec<String> = match system {
+        System::Windows => found
+            .windows_services
+            .iter()
+            .map(|s| s.name.clone())
+            .collect(),
+        System::Linux => Vec::new(),
+    };
     let facts = Facts {
         system,
         units: &found.services,
-        windows_services: &[],
+        windows_services: &windows_services,
         ports: &ports,
     };
     let mut out = Vec::new();
@@ -217,7 +239,8 @@ pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<R
     for mount in &found.mounts {
         let port_number = match mount.fs_type.as_str() {
             "nfs" | "nfs4" => 2049,
-            "cifs" | "smb3" => 445,
+            // `smb`: a network drive of a Windows agent (ADR-0231).
+            "cifs" | "smb3" | "smb" => 445,
             _ => continue,
         };
         if mount.source_host.is_empty() {
@@ -243,7 +266,7 @@ pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::discovery::{Mount, Port};
+    use crate::discovery::{Mount, Port, WindowsService};
 
     fn found(services: &[&str], ports: &[(u16, bool)]) -> Discovered {
         Discovered {
@@ -396,6 +419,88 @@ mod tests {
         assert_eq!(r[0].title, "/mnt/backup is a share on nas.example.com");
         assert_eq!(r[0].checks, [port(2049, "nas.example.com")]);
         assert_eq!(r[1].checks, [port(445, "files.example.com")]);
+    }
+
+    /// What a Windows agent reports on a server running IIS, the default
+    /// instance of SQL Server and a named one, and Active Directory.
+    fn windows_server() -> Discovered {
+        let mut discovered = found(&[], &[(80, true), (1433, true), (389, true), (53, true)]);
+        discovered.windows_services = [
+            "W3SVC",
+            "MSSQLSERVER",
+            "MSSQL$SQLEXPRESS",
+            "NTDS",
+            "DNS",
+            "Dnscache",
+        ]
+        .iter()
+        .map(|name| WindowsService {
+            name: (*name).to_owned(),
+            display_name: String::new(),
+        })
+        .collect();
+        discovered.mounts = vec![Mount {
+            path: "Z:\\".into(),
+            fs_type: "smb".into(),
+            source_host: "nas.example.com".into(),
+        }];
+        discovered
+    }
+
+    fn windows_service(name: &str) -> Proposed {
+        proposed(Proposal {
+            kind: "windows_service".into(),
+            params: BTreeMap::from([("services".to_owned(), name.to_owned())]),
+            interval_s: None,
+            alerts: vec![rules::down_alert("active")],
+        })
+    }
+
+    #[test]
+    fn windows_services_recommend_their_checks() {
+        let r = recommend(&windows_server(), System::Windows, &Covered::default());
+        assert_eq!(
+            keys(&r),
+            [
+                "active-directory",
+                "dns",
+                "iis",
+                "mssql-instances",
+                "mssql-windows",
+                "share:Z:\\"
+            ]
+        );
+        let iis = &r[2];
+        assert_eq!(iis.title, "IIS is running");
+        assert_eq!(iis.evidence, ["W3SVC is running", "port 80 is listening"]);
+        assert_eq!(iis.checks[0], windows_service("W3SVC"));
+        assert_eq!(iis.checks[1], port(80, "127.0.0.1"));
+        assert_eq!(iis.checks[2].kind, "http");
+        assert_eq!(r[3].checks, [windows_service("MSSQL$SQLEXPRESS")]);
+        assert_eq!(r[4].checks[2].params["auth"], "windows");
+        // SQL Server's own check comes with its kind's alerts.
+        assert!(!r[4].checks[2].alerts.is_empty());
+        assert_eq!(r[5].checks, [port(445, "nas.example.com")]);
+        // Linux rules do not read Windows services: only ports and the
+        // share make recommendations there.
+        assert!(
+            recommend(&windows_server(), System::Linux, &Covered::default())
+                .iter()
+                .all(|r| !r.title.ends_with("is running"))
+        );
+    }
+
+    #[test]
+    fn windows_services_the_server_checks_are_left_out() {
+        let mut covered = Covered::default();
+        covered.add("windows_service", |k| {
+            (k == "services").then(|| "w3svc, Dns".to_owned())
+        });
+        let r = recommend(&windows_server(), System::Windows, &covered);
+        let iis = r.iter().find(|r| r.key == "iis").unwrap();
+        assert!(!iis.checks.contains(&windows_service("W3SVC")));
+        let dns = r.iter().find(|r| r.key == "dns").unwrap();
+        assert_eq!(dns.checks, [port(53, "127.0.0.1")]);
     }
 
     #[test]

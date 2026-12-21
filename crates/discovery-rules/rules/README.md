@@ -46,7 +46,7 @@ proposes = []
 | Field | What it matches |
 | --- | --- |
 | `units` | Running systemd services, by name without `.service`. `postgresql` matches `postgresql.service` and the template instance `postgresql@16-main.service`, never `postgresql-backup.service`. Needs `"linux"` in `systems`. |
-| `windows_services` | Running Windows services, by service name (not the display name), regardless of case. Needs `"windows"` in `systems`. |
+| `windows_services` | Running Windows services, by service name (not the display name), regardless of case. A name ending in `$` matches every instance: `MSSQL$` matches `MSSQL$SQLEXPRESS`, never `MSSQLSERVER`. Needs `"windows"` in `systems`. |
 | `ports` | Listening TCP ports that a check on 127.0.0.1 reaches. |
 | `port_alone` | `true` when one of `ports` listening is enough without a service: only for a port nothing else uses, like a database's in a container. Ports 80 and 443 are not: any web server has them. |
 

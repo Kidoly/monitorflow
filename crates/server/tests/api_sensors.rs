@@ -514,6 +514,56 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn windows_servers_get_recommendations_from_their_services(pool: PgPool) {
+        let f = fleet(&pool).await;
+        let uri = format!("/api/servers/{}/recommendations", f.paris_server);
+        let operator = login(&pool, "paris-op", Role::Operator, GrantScope::Site(f.paris)).await;
+        sqlx::query("UPDATE servers SET os_family = 'windows' WHERE id = $1")
+            .bind(f.paris_server)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO server_discovery (server_id, report, reported_at)
+             VALUES ($1, $2, now())",
+        )
+        .bind(f.paris_server)
+        .bind(json!({
+            "services": [],
+            "ports": [{ "port": 80, "loopback_only": false, "local": true }],
+            "mounts": [{ "path": "C:\\", "fs_type": "ntfs", "source_host": "" }],
+            "windows_services": [{ "name": "W3SVC", "display_name": "World Wide Web Publishing Service" }],
+        }))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (status, body) = send(&pool, "GET", &uri, &operator, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let recommendations = body["recommendations"].as_array().unwrap();
+        assert_eq!(recommendations.len(), 1, "{body}");
+        let iis = &recommendations[0];
+        assert_eq!((&iis["key"], &iis["title"]), (&json!("iis"), &json!("IIS is running")));
+        let kinds: Vec<&str> = iis["checks"].as_array().unwrap().iter().map(|c| c["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["windows_service", "port", "http"]);
+        assert_eq!(iis["checks"][0]["params"], json!({ "services": "W3SVC" }));
+
+        // A check of the service, named in another case, covers it.
+        let (status, body) = send(
+            &pool,
+            "POST",
+            &format!("/api/servers/{}/sensor_configs", f.paris_server),
+            &operator,
+            Some(json!({ "kind": "windows_service", "name": "service_w3svc", "interval_ms": 60_000, "params": { "services": "w3svc" } })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let (_, body) = send(&pool, "GET", &uri, &operator, None).await;
+        let kinds: Vec<&str> =
+            body["recommendations"][0]["checks"].as_array().unwrap().iter().map(|c| c["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["port", "http"]);
+    }
+
+    #[sqlx::test]
     async fn usage_counts_servers_over_the_sites_read(pool: PgPool) {
         let f = fleet(&pool).await;
         // A second Paris server, and a removed one that counts for nothing.

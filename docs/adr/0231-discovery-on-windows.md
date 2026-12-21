@@ -23,11 +23,20 @@ The script prints one JSON document. The agent reads it with code that runs and 
 
 **What the server keeps.** The server bounds Windows services like the rest of the report: at most 256, names in the charset of the `windows_service` check, once each without case as Windows compares them, display names of at most 256 bytes without control characters. A mount path may now be a Windows drive (`D:\`) besides an absolute Unix path. The services go into the same `server_discovery.report` document, as `windows_services`, written only when there are some: rows of Linux agents are unchanged and no migration is needed. A display name is text from the agent and is shown as text.
 
-**Recommendations.** This change adds no rule. The rules that recommend by a port alone now apply to Windows servers as well (SQL Server on 1433, a web server on 80 or 443); they propose port checks on 127.0.0.1, which the Windows agent runs. Rules for Windows services (IIS, SQL Server, Hyper-V, Active Directory, DNS) come in their own change, on the declarative rules.
+**Recommendations.** Rules apply to the systems they name (ADR-0229): those for Linux, the ones that recommend by a port alone included, say nothing on a Windows server. The server gives the rules a report's Windows services for a Windows server only. A rule names Windows services regardless of case, and a name ending in `$` matches every instance, as a unit name matches a systemd template: `MSSQL$` finds `MSSQL$SQLEXPRESS`, never `MSSQLSERVER`. The Windows rules, each a file in `crates/discovery-rules/rules`:
+
+- `iis` (`W3SVC`): the service, ports 80 and 443 when they listen, and a website check of `http://127.0.0.1/` that passes on any answer below 500 without following redirects, so a site bound to a host name does not alert, while the 503 of a stopped application pool does.
+- `mssql-windows` (`MSSQLSERVER`, the default instance): the service, port 1433, and the SQL Server check signed in as the agent's own account (`auth = "windows"`, no user, no password). A person creates its login; the rule's note says how.
+- `mssql-instances` (`MSSQL$…`): the service of each named instance. A rule's checks are fixed, so it cannot put an instance's name in a SQL Server check; its note says how to add one.
+- `hyperv` (`vmms`): the service and the Hyper-V check every 5 minutes (ADR-0156), whose group membership the note gives.
+- `active-directory` (`NTDS`): the service, port 389 and the Windows Time service. Netlogon runs on every member of a domain, so it does not show a domain controller.
+- `dns`, now for both systems: the `DNS` service on Windows (not `Dnscache`, the client every Windows runs) and port 53.
+
+A network drive (`smb`) recommends a check of port 445 on its file server, as a CIFS share does on Linux.
 
 ## Consequences
 
-- A Windows server's page says when its agent last looked, as a Linux server's does, and gets the port recommendations at once. An older Windows agent still reports nothing; the page says so, and the agent updates by itself.
+- A Windows server's page says when its agent last looked, as a Linux server's does, and recommends checks for IIS, SQL Server, Hyper-V, Active Directory and DNS. An older Windows agent still reports nothing; the page says so, and the agent updates by itself.
 - A Windows agent starts Windows PowerShell every 5 minutes, which costs more than the Linux agent's one `systemctl`. Native calls (`EnumServicesStatusExW`, `GetExtendedTcpTable`) would cost less and can replace the script later without changing the report.
 - The agent's account sees only the drives mapped in its own session, so most hosts report no network drive.
-- Rules for Windows services read `windows_services` only, and propose checks of existing kinds: `windows_service`, the SQL Server check, `hyperv`, a website check.
+- More Windows software is one rule file away, proposing checks of existing kinds only: `windows_service`, `port`, `mssql`, `hyperv`, `http`.
