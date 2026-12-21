@@ -26,10 +26,12 @@ pub use spans::{Span, Spans};
 
 /// The whole report of `customer` (its sites and services), or of
 /// everything when `None`: what a schedule sends, with no user to narrow it.
-/// With `zone`, the uptime at the period's end comes with it (ADR-0180).
+/// With `tag`, only the servers with it now (ADR-0240). With `zone`, the
+/// uptime at the period's end comes with it (ADR-0180).
 pub async fn for_customer(
     db: &mut sqlx::PgConnection,
     customer: Option<uuid::Uuid>,
+    tag: Option<uuid::Uuid>,
     period: Span,
     now: Timestamp,
     zone: Option<TimeZone>,
@@ -39,6 +41,7 @@ pub async fn for_customer(
             data::Reach {
                 sites: None,
                 services_of: None,
+                tag,
             },
             None,
         ),
@@ -57,6 +60,7 @@ pub async fn for_customer(
                 data::Reach {
                     sites: Some(sites),
                     services_of: Some(vec![id]),
+                    tag,
                 },
                 name,
             )
@@ -66,6 +70,13 @@ pub async fn for_customer(
     let mut report = report::build(&data, period, now);
     report.customer_id = customer;
     report.customer_name = name;
+    if let Some(tag) = tag {
+        report.tag_id = Some(tag);
+        report.tag_name = sqlx::query_scalar("SELECT name FROM tags WHERE id = $1")
+            .bind(tag)
+            .fetch_optional(&mut *db)
+            .await?;
+    }
     let uptime = match zone {
         Some(zone) => Some(uptime_at_end(db, &reach, period, &zone, now).await?),
         None => None,
