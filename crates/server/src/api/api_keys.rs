@@ -102,6 +102,8 @@ impl Area {
             ("servers" | "relays" | "sites", Some(sub)) => match sub {
                 "sensors" | "sensor_configs" | "thresholds" | "offline-alerts"
                 | "check-interval" | "dependencies" => Self::Alerts,
+                // Accepting adds checks and alerts (ADR-0230).
+                "recommendations" if segments.get(3) == Some(&"accept") => Self::Alerts,
                 "commands" | "packages" | "sources" | "rollback" | "update"
                 | "agent-auto-update" | "software" | "major-upgrade" => Self::Updates,
                 "ai-commands" => Self::Remediation,
@@ -825,6 +827,11 @@ mod tests {
                 &post,
                 "/api/servers/{id}/recommendations/dismiss",
                 Some(Area::Servers),
+            ),
+            (
+                &post,
+                "/api/servers/{id}/recommendations/accept",
+                Some(Area::Alerts),
             ),
             (&post, "/api/relays/{id}/update", Some(Area::Updates)),
             (&post, "/api/servers/{id}/commands", Some(Area::Updates)),

@@ -1118,6 +1118,23 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let body = Some(json!({ "key": "postgresql" }));
             assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
         }
+        // Accepting adds checks to B's server only for B (ADR-0230).
+        ("POST", "/api/servers/{id}/recommendations/accept") => {
+            let rows = || async {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM sensor_configs WHERE server_id = $1",
+                )
+                .bind(b.server)
+                .fetch_one(&ctx.pool)
+                .await
+                .unwrap()
+            };
+            let before = rows().await;
+            let uri = path.replace("{id}", &b.server.to_string());
+            let body = Some(json!({ "accept": [{ "key": "postgresql" }] }));
+            assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
+            assert_eq!(rows().await, before);
+        }
         ("POST", "/api/servers/{id}/commands") => {
             let uri = path.replace("{id}", &b.server.to_string());
             let body = json!({ "kind": "apply_updates" });

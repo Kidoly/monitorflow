@@ -83,6 +83,7 @@
 //! | GET | `/api/servers/{id}/recommendations` | read | [`recommendations::RecommendationList`]: checks recommended from what the agent saw (ADR-0134) |
 //! | POST | `/api/servers/{id}/recommendations/dismiss` | modify | body [`recommendations::KeyRequest`], a current recommendation; 204 |
 //! | POST | `/api/servers/{id}/recommendations/restore` | modify | body [`recommendations::KeyRequest`], a dismissed one; 204 |
+//! | POST | `/api/servers/{id}/recommendations/accept` | modify | body [`recommendation_accept::AcceptRequest`], current recommendations with changes to their checks; 201 [`recommendation_accept::AcceptResult`]: the checks and alerts added in one transaction; audited (ADR-0230) |
 //! | GET | `/api/servers/{id}/website-checks` | read | [`website_checks::WebsiteChecks`]: each website check with its last status, time, final URL and certificate (ADR-0150) |
 //! | GET | `/api/check-templates` | read | [`check_templates::CheckTemplates`]: what each ready-made application check measures and its default alerts (ADR-0183) |
 //! | GET | `/api/checks/usage` | read | [`checks::UsageList`]: servers running each check, over the sites read, for the catalogue's "Most used" |
@@ -907,6 +908,7 @@ pub mod psa;
 pub mod psa_assets;
 pub mod psa_links;
 pub mod public_address;
+pub mod recommendation_accept;
 pub mod recommendations;
 pub mod relays;
 pub mod release_import;
@@ -1624,6 +1626,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/servers/{id}/recommendations/restore",
             post(recommendations::restore),
+        )
+        .route(
+            "/api/servers/{id}/recommendations/accept",
+            post(recommendation_accept::accept),
         )
         .route("/api/checks/usage", get(checks::usage))
         .route("/api/check-templates", get(check_templates::list))

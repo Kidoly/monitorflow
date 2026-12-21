@@ -46878,7 +46878,7 @@
           "sensors"
         ],
         "summary": "List the checks recommended for a server",
-        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies.\n\nAdding one is adding its checks, and the thresholds that go with them, through the routes of checks and thresholds: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
+        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies.\n\nAdding one is accepting it (`POST /api/v1/servers/{id}/recommendations/accept`), which adds its checks and their alerts: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
         "operationId": "recommendations",
         "parameters": [
           {
@@ -47013,6 +47013,227 @@
           },
           "404": {
             "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/recommendations/accept": {
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Accept recommendations of a server",
+        "description": "Adds the checks of the recommendations named by `key`, with their alerts, in one transaction: all of them or none. The server works out again what it recommends now and adds only that: a request names recommendations and changes their checks, it never proposes a check. A key not recommended now (its checks were added meanwhile, or the agent no longer sees it) is 409, and so is a change naming a check or an alert the recommendation no longer proposes. A dismissed recommendation may be accepted.\n\nEach check runs on the server's agent, every `interval_ms` as proposed (the site's interval of built-in checks when null) unless changed, and is named after what it watches (`service_postgresql_16_main`, `port_5432`, `port_2049_nas_example_com` for a port of another host, the kind for other kinds). A name the server or its site has already is 409. Its alerts are the server's own, on `monitorflow_<name>_<metric>`, as proposed unless changed; both levels `null` adds no alert. An alert the server had on that metric is replaced.\n\nA change names its check as listed (`kind` and `params`, in any order; the check may be sent whole, its other fields are ignored) and replaces its `params`, checked as `POST /api/v1/servers/{id}/sensor_configs` checks them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. Audited as `check_recommendation.accept`, one row per recommendation with the checks and alerts added.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+        "operationId": "accept_recommendations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptRecommendations"
+              },
+              "example": {
+                "accept": [
+                  {
+                    "key": "postgresql"
+                  },
+                  {
+                    "changes": [
+                      {
+                        "alerts": [
+                          {
+                            "critical": null,
+                            "metric": "up",
+                            "warning": 1
+                          }
+                        ],
+                        "check": {
+                          "kind": "port",
+                          "params": {
+                            "host": "nas.example.com",
+                            "port": "2049"
+                          }
+                        },
+                        "interval_ms": 300000
+                      }
+                    ],
+                    "key": "share:/mnt/backup"
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The checks and alerts added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedChecks"
+                },
+                "example": {
+                  "added": [
+                    {
+                      "alerts": [
+                        {
+                          "comparison": "<",
+                          "conditions": [],
+                          "created_at": "2026-12-21T09:30:00Z",
+                          "critical": 1.0,
+                          "duration_s": 60,
+                          "enabled": true,
+                          "function": null,
+                          "hysteresis": 0.0,
+                          "id": "5d2e8a10-7c4b-4f3e-8d21-9b6a0c1e2f34",
+                          "instance": null,
+                          "kind": "value",
+                          "metric": "monitorflow_service_postgresql_16_main_active",
+                          "offset_s": null,
+                          "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                          "site_id": null,
+                          "target": null,
+                          "updated_at": "2026-12-21T09:30:00Z",
+                          "warning": null,
+                          "window_s": null
+                        }
+                      ],
+                      "check": {
+                        "created_at": "2026-12-21T09:30:00Z",
+                        "enabled": true,
+                        "id": "0b8f3c52-6a1e-4d9b-9a40-3f0d2c7e5b11",
+                        "instance": "",
+                        "interval_ms": 60000,
+                        "kind": "systemd",
+                        "name": "service_postgresql_16_main",
+                        "params": {
+                          "units": "postgresql@16-main.service"
+                        },
+                        "probe": null,
+                        "probe_relay_id": null,
+                        "secret_set": false,
+                        "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                        "site_id": null,
+                        "timeout_ms": null,
+                        "updated_at": "2026-12-21T09:30:00Z"
+                      },
+                      "key": "postgresql"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not the expected JSON, no key or more than 64, a key or a check named twice, an alert changed twice, or a check or alert refused: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the server's site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A key not recommended now, a check or alert it no longer proposes, or a check name taken: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -60452,6 +60673,59 @@
   },
   "components": {
     "schemas": {
+      "AcceptRecommendations": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/recommendations/accept`.",
+        "required": [
+          "accept"
+        ],
+        "properties": {
+          "accept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptedRecommendation"
+            },
+            "description": "The recommendations to accept, each once: 1 to 64."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AcceptedChecks": {
+        "type": "object",
+        "description": "Body of the answer: what was added.",
+        "required": [
+          "added"
+        ],
+        "properties": {
+          "added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddedCheck"
+            }
+          }
+        }
+      },
+      "AcceptedRecommendation": {
+        "type": "object",
+        "description": "A recommendation to accept, by its key, with what a person changed\nin its proposed checks.",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendedCheckChange"
+            },
+            "description": "Changes to some of its checks; the others are added as proposed."
+          },
+          "key": {
+            "type": "string",
+            "description": "The recommendation's `key`, as `GET /api/servers/{id}/recommendations`\nlists it."
+          }
+        },
+        "additionalProperties": false
+      },
       "AccountProvider": {
         "type": "object",
         "description": "The sign-in provider of an account.",
@@ -60562,6 +60836,31 @@
           }
         },
         "additionalProperties": false
+      },
+      "AddedCheck": {
+        "type": "object",
+        "description": "A check added from a recommendation, with its alerts.",
+        "required": [
+          "key",
+          "check",
+          "alerts"
+        ],
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Threshold"
+            },
+            "description": "The server's own thresholds on its metrics."
+          },
+          "check": {
+            "$ref": "#/components/schemas/SensorConfig"
+          },
+          "key": {
+            "type": "string",
+            "description": "The recommendation it comes from."
+          }
+        }
       },
       "AddedServer": {
         "type": "object",
@@ -77799,6 +78098,34 @@
           }
         }
       },
+      "RecommendedAlertChange": {
+        "type": "object",
+        "description": "New levels for a proposed alert, in its metric's unit. Both `null`:\nthe alert is not added.",
+        "required": [
+          "metric"
+        ],
+        "properties": {
+          "critical": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "metric": {
+            "type": "string",
+            "description": "The alert's `metric` as listed: `active`, `up`."
+          },
+          "warning": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
       "RecommendedCheck": {
         "type": "object",
         "description": "A check a recommendation proposes, as the API takes it, with the\nalerts that come with it.",
@@ -77837,6 +78164,59 @@
             "propertyNames": {
               "type": "string"
             }
+          }
+        }
+      },
+      "RecommendedCheckChange": {
+        "type": "object",
+        "description": "What a person changed in one proposed check.",
+        "required": [
+          "check"
+        ],
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendedAlertChange"
+            },
+            "description": "New levels for some of its proposed alerts; the others are added\nas proposed."
+          },
+          "check": {
+            "$ref": "#/components/schemas/RecommendedCheckRef",
+            "description": "The proposed check as listed: which one this changes."
+          },
+          "interval_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How often it runs, in milliseconds: 10000 to 86400000. By default,\nthe proposed interval, or the site's interval of built-in checks.",
+            "minimum": 0
+          },
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Replace the proposed parameters, checked as for any check of the\nkind; the kind stays."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecommendedCheckRef": {
+        "type": "object",
+        "description": "A proposed check as `GET /api/servers/{id}/recommendations` lists it,\nnamed by its `kind` and `params`; its other fields are ignored.",
+        "required": [
+          "kind",
+          "params"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object"
           }
         }
       },
