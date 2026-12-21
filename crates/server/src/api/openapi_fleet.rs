@@ -757,7 +757,8 @@ fn command(kind: &str) -> serde_json::Value {
                 { "mirror": "debian-12", "snapshot": "current" },
                 { "mirror": "debian-12-security", "snapshot": "current" }
             ],
-            "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"]
+            "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"],
+            "replaces": ["cdrom:", "https://*.debian.org/debian", "https://deb.debian.org/debian"]
         })
     } else {
         json!({})
@@ -980,7 +981,8 @@ fn add_mirrors() {}
             "used_by": {
                 "campaigns": [],
                 "servers": [{ "id": "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d", "hostname": "web-1" }]
-            }
+            },
+            "upstream_keys": []
         })),
         (status = 403, body = ErrorBody, description = "Not a global administrator: `forbidden`; a \
 key outside the \"updates\" area: `api_key_scope`"),
@@ -1032,7 +1034,9 @@ fn delete_mirror() {}
 /// from the upstream the first time a server asks for it. Snapshots made
 /// before keep their mode and stay served; once a mirror is on demand,
 /// its full snapshots that nothing uses go at the next retention pass.
-/// Nothing is downloaded until the next sync. Audited as `mirror.mode`.
+/// Nothing is downloaded until the next sync. A mirror copying a
+/// repository with a login stays on demand (ADR-0238). Audited as
+/// `mirror.mode`.
 ///
 /// Global administrators only, as for the list.
 #[utoipa::path(patch, path = "/api/v1/mirrors/{id}", tag = "mirrors",
@@ -1056,7 +1060,8 @@ fn delete_mirror() {}
             "current_snapshot": "20261114T031240Z",
             "last_run": run_summary("sync", "succeeded")
         })),
-        (status = 400, body = ErrorBody, description = "Not a mode: `invalid`"),
+        (status = 400, body = ErrorBody, description = "Not a mode, or `full` for a mirror whose \
+repository has a login: `invalid`"),
         (status = 403, body = ErrorBody, description = "Not a global administrator: `forbidden`; a \
 key outside the \"updates\" area: `api_key_scope`"),
         (status = 404, body = ErrorBody, description = "No such mirror: `not_found`"),
@@ -1132,8 +1137,9 @@ fn server_sources() {}
 ///
 /// Queues a `configure_sources` command that points the server's apt or
 /// dnf at the mirrors and snapshots named, through the server's relay when
-/// it has one that carries them. `replace` sets the server's other sources
-/// aside, `add` keeps them. The command is signed, sent to the agent and
+/// it has one that carries them. `replace` switches off the server's
+/// entries of the distribution the mirrors replace and keeps third-party
+/// repositories, `add` keeps every source. The command is signed, sent to the agent and
 /// audited as `command.create`; follow it in the server's commands.
 ///
 /// Needs the administrator role on the server's customer. Through an API
@@ -1187,8 +1193,9 @@ fn revert_server_sources() {}
 /// Point a server at the mirrors of its distribution
 ///
 /// Without naming a mirror: queues a `configure_sources` command that
-/// replaces the server's sources with the `current` snapshots of the
-/// mirrors of the distribution it runs, as `GET …/sources` describes them.
+/// replaces the server's sources of its distribution with the `current`
+/// snapshots of the mirrors of the distribution it runs, as `GET
+/// …/sources` describes them. Third-party repositories stay.
 /// The command waits up to 24 hours for an offline server. Audited as
 /// `command.create`.
 ///

@@ -228,6 +228,7 @@ impl Harness {
                 command_kinds: Vec::new(),
                 system_uuid: String::new(),
                 mac_addresses: Vec::new(),
+                ..Hello::default()
             })),
         })
         .await
@@ -616,6 +617,13 @@ impl AiProvider for WrittenWhileAnswering {
             audit::append(&self.pool, id, message).await.unwrap();
         }
         answer
+    }
+
+    async fn suggest_checks(
+        &self,
+        request: &monitorflow_ai::SuggestRequest,
+    ) -> Result<monitorflow_ai::Suggestions, monitorflow_ai::AiError> {
+        self.ai.suggest_checks(request).await
     }
 }
 

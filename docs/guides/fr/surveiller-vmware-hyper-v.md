@@ -81,6 +81,8 @@ Sur un Windows dans une autre langue, le groupe porte un nom traduit, comme « 
 | Point de contrôle de plus de 7 jours | Avertissement |
 | État de la réplication | Avertissement, critique quand Hyper-V le dit critique, pendant 10 minutes |
 
+Quand l’agent voit Hyper-V tourner (son service `vmms`), « Contrôles recommandés », en haut de l’onglet « Capteurs » du serveur, indique « Hyper-V is running », propose ce contrôle avec celui de `vmms`, et rappelle le groupe ci-dessus.
+
 ## Les machines virtuelles et les serveurs déjà surveillés
 
 MonitorFlow relie chaque machine virtuelle au serveur ou à l’équipement du même client qui lui correspond : par son identifiant matériel (que l’agent remonte), sa carte réseau, son adresse, ou son nom quand rien d’autre ne correspond. La ligne de la machine virtuelle nomme son serveur et la façon dont elle a été associée, et la page du serveur dit « Machine virtuelle web-01 sur l’hôte esx-02 de vcenter-1 ». Quand une association est fausse, **Pas celui-ci** la retire pour de bon ; **Associer automatiquement** la rend à l’association automatique.

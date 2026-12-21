@@ -110,7 +110,7 @@ fn valid_flatpak_ref(reference: &str) -> bool {
 /// Flatpak's application ID rules: 3 to 255 bytes, at least three
 /// elements, each a letter or `_` and then letters, digits and `_`, with
 /// `-` also allowed in the last one.
-fn valid_flatpak_id(id: &str) -> bool {
+pub(crate) fn valid_flatpak_id(id: &str) -> bool {
     let elements: Vec<&str> = id.split('.').collect();
     let last = elements.len().saturating_sub(1);
     (3..=255).contains(&id.len())

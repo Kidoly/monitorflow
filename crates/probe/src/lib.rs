@@ -100,6 +100,7 @@ pub const PROBE_RUNS: &[&str] = &[
     monitorflow_apps::REDIS,
     monitorflow_apps::JMX,
     monitorflow_apps::KUBERNETES,
+    monitorflow_apps::PROXMOX,
 ];
 
 /// One check of a probe.

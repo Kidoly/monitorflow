@@ -3,7 +3,9 @@
 //!
 //! [`apply`] checks the whole spec first, signing key fingerprints
 //! included, then records every file it will change in the active backup
-//! before touching any of them. A failure midway, or of the
+//! before touching any of them. In `replace` mode it switches off only the
+//! host's entries at the addresses the spec `replaces` (ADR-0228), or
+//! every other source when the spec names none. A failure midway, or of the
 //! [`PostCheck`] after the change, reverts to the originals. Applying
 //! the same spec again changes nothing. [`revert`] restores the originals
 //! byte for byte, with their modes and owners, and removes MonitorFlow's
@@ -18,6 +20,7 @@ mod backup;
 mod check;
 mod dnf;
 mod key;
+mod replaces;
 #[cfg(test)]
 mod tests;
 
@@ -34,6 +37,7 @@ use serde::{Deserialize, Serialize};
 
 use backup::{disk_path, io_error, read_regular, Action, Backup};
 pub use check::SystemCheck;
+use replaces::Replaces;
 
 /// First lines of every file MonitorFlow writes.
 const HEADER: &str = "# Managed by MonitorFlow (ADR-0032). Changes are overwritten;\n\
@@ -106,6 +110,9 @@ struct Spec {
     apt: Vec<AptRepository>,
     dnf: Vec<DnfRepository>,
     keys: Vec<(String, key::PublicKey)>,
+    /// In `replace` mode, the addresses whose entries are switched off;
+    /// empty for every other source.
+    replaces: Replaces,
 }
 
 /// One change to the host, recorded in the backup before it runs.
@@ -127,14 +134,17 @@ pub fn apply(
     let spec = Spec::check(spec)?;
     let _lock = backup::lock(root)?;
     let mut changed = Vec::new();
+    let replaces = &spec.replaces.given;
     let mut backup = match Backup::active(root)? {
-        Some(active) if active.is_for(spec.family, spec.mode) => active,
+        Some(active) if active.is_for(spec.family, spec.mode, replaces) => active,
         Some(active) => {
-            // Another family or mode starts again from the originals.
+            // Another family, mode or set of addresses starts again from
+            // the originals: a host whose sources were all set aside gets
+            // its third-party ones back (ADR-0228).
             changed = active.restore()?;
-            Backup::new(root, spec.family, spec.mode)
+            Backup::new(root, spec.family, spec.mode, replaces)
         }
-        None => Backup::new(root, spec.family, spec.mode),
+        None => Backup::new(root, spec.family, spec.mode, replaces),
     };
     let steps = plan(&spec, root, &mut backup)?;
     if steps.is_empty() {
@@ -250,12 +260,15 @@ fn plan(spec: &Spec, root: &Path, backup: &mut Backup) -> Result<Vec<Step>, Erro
         let Some((current, _)) = read_regular(&disk_path(root, &path))? else {
             continue;
         };
-        let (step, action) = match spec.family {
-            Family::Apt => (Step::Remove(path.clone()), Action::Moved),
-            Family::Dnf => match dnf::disable(&current) {
-                disabled if disabled == current => continue,
-                disabled => (Step::Rewrite(path.clone(), disabled), Action::Disabled),
-            },
+        let disabled = match spec.family {
+            Family::Apt if spec.replaces.is_empty() => None,
+            Family::Apt => Some(apt::disable(&path, &current, &spec.replaces)),
+            Family::Dnf => Some(dnf::disable(&current, &spec.replaces)),
+        };
+        let (step, action) = match disabled {
+            None => (Step::Remove(path.clone()), Action::Moved),
+            Some(disabled) if disabled == current => continue,
+            Some(disabled) => (Step::Rewrite(path.clone(), disabled), Action::Disabled),
         };
         match backup
             .entry(&path)
@@ -393,6 +406,10 @@ impl Spec {
         if family == Family::Apt && spec.keys.is_empty() {
             return invalid("apt repositories need a signing key".into());
         }
+        let replaces = match mode {
+            Mode::Replace => Replaces::parse(&spec.replaces).map_err(Error::Invalid)?,
+            Mode::Add => Replaces::default(),
+        };
         let mut keys: Vec<(String, key::PublicKey)> = Vec::new();
         for signing in &spec.keys {
             token("key name", &signing.name)?;
@@ -414,6 +431,7 @@ impl Spec {
             apt: spec.apt.clone(),
             dnf: spec.dnf.clone(),
             keys,
+            replaces,
         })
     }
 }

@@ -1,11 +1,13 @@
 # Port 53 alone is often a local resolver, like systemd-resolved, which
-# needs no check of its own.
+# needs no check of its own. On Windows, the DNS Server service is `DNS`;
+# the DNS Client every Windows runs is `Dnscache`.
 key = "dns"
 name = { en = "A DNS server", fr = "Un serveur DNS" }
-systems = ["linux"]
+systems = ["linux", "windows"]
 
 [detect]
 units = ["named", "bind9", "unbound"]
+windows_services = ["DNS"]
 ports = [53]
 
 [[example]]
@@ -14,5 +16,17 @@ ports = [53]
 proposes = ["systemd units=named.service", "port host=127.0.0.1 port=53"]
 
 [[example]]
+ports = [53]
+proposes = []
+
+[[example]]
+system = "windows"
+windows_services = ["DNS"]
+ports = [53]
+proposes = ["windows_service services=DNS", "port host=127.0.0.1 port=53"]
+
+[[example]]
+system = "windows"
+windows_services = ["Dnscache"]
 ports = [53]
 proposes = []

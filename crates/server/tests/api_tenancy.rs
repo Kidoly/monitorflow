@@ -720,6 +720,25 @@ impl Ctx {
         .unwrap()
     }
 
+    /// A direct repository of `customer` (ADR-0238).
+    async fn repository(&self, customer: Uuid) -> Uuid {
+        let (armored, fingerprint) = monitorflow_common::openpgp::testing::key(1);
+        sqlx::query_scalar(
+            "INSERT INTO package_repositories (customer_id, name, slug, family, delivery, url,
+                                               suite, components, key_fingerprint, key_armored)
+             VALUES ($1, 'Docker CE', $2, 'apt', 'direct',
+                     'https://download.docker.com/linux/debian', 'bookworm', '{stable}', $3, $4)
+             RETURNING id",
+        )
+        .bind(customer)
+        .bind(format!("r-{}", Uuid::new_v4().simple()))
+        .bind(fingerprint)
+        .bind(armored)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
+    }
+
     /// A confirmed import into `site` (ADR-0146).
     async fn import(&self, site: Uuid) -> Uuid {
         sqlx::query_scalar(
@@ -1117,6 +1136,23 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let uri = path.replace("{id}", &b.server.to_string());
             let body = Some(json!({ "key": "postgresql" }));
             assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
+        }
+        // Accepting adds checks to B's server only for B (ADR-0230).
+        ("POST", "/api/servers/{id}/recommendations/accept") => {
+            let rows = || async {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM sensor_configs WHERE server_id = $1",
+                )
+                .bind(b.server)
+                .fetch_one(&ctx.pool)
+                .await
+                .unwrap()
+            };
+            let before = rows().await;
+            let uri = path.replace("{id}", &b.server.to_string());
+            let body = Some(json!({ "accept": [{ "key": "postgresql" }] }));
+            assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
+            assert_eq!(rows().await, before);
         }
         ("POST", "/api/servers/{id}/commands") => {
             let uri = path.replace("{id}", &b.server.to_string());
@@ -1734,6 +1770,50 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let (_, body) = ctx.call(method, path, None).await;
             assert!(Ctx::mentions(&body, a.incident));
         }
+        // Direct repositories belong to one customer (ADR-0238): B's are
+        // neither listed, read, changed nor removed, and A cannot add one
+        // for B.
+        ("GET", "/api/repositories") => {
+            let theirs = ctx.repository(b.customer).await;
+            for query in [String::new(), format!("?customer_id={}", b.customer)] {
+                let (status, body) = ctx.call(method, &format!("{path}{query}"), None).await;
+                assert_eq!(status, StatusCode::OK, "{query}");
+                assert!(!Ctx::mentions(&body, theirs), "{query}: {body}");
+                assert!(!Ctx::mentions(&body, b.customer), "{query}: {body}");
+            }
+        }
+        ("POST", "/api/repositories") => {
+            let (armored, fingerprint) = monitorflow_common::openpgp::testing::key(1);
+            let body = json!({
+                "customer_id": b.customer, "name": "Docker CE", "family": "apt",
+                "url": "https://download.docker.com/linux/debian", "suite": "bookworm",
+                "components": ["stable"],
+                "key": { "armored": armored, "fingerprint": fingerprint },
+            });
+            assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
+        }
+        // Templates are the same for everyone.
+        ("GET", "/api/repositories/templates") => {
+            let (status, body) = ctx.call(method, path, None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(!Ctx::mentions(&body, b.customer));
+        }
+        // Reading a key touches no customer's data.
+        ("POST", "/api/repositories/key") => {
+            let (armored, fingerprint) = monitorflow_common::openpgp::testing::key(1);
+            let (status, body) = ctx
+                .call(method, path, Some(json!({ "armored": armored })))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["fingerprint"], fingerprint);
+        }
+        ("GET", "/api/repositories/{id}")
+        | ("PATCH", "/api/repositories/{id}")
+        | ("DELETE", "/api/repositories/{id}") => {
+            let uri = path.replace("{id}", &ctx.repository(b.customer).await.to_string());
+            let body = method.eq("PATCH").then(|| json!({ "name": "Mine" }));
+            assert_eq!(ctx.status(method, &uri, body).await, not_found);
+        }
         // Mirrors are global: a customer administrator sees none of them.
         ("GET", "/api/mirrors")
         | ("POST", "/api/mirrors")
@@ -1802,7 +1882,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             assert_eq!(status, StatusCode::OK);
             assert_eq!(
                 body["templates"].as_array().map(Vec::len),
-                Some(7),
+                Some(8),
                 "{body}"
             );
         }
@@ -1832,6 +1912,11 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
         ("GET", "/api/backups") | ("POST", "/api/backups") | ("GET", "/api/backups/{name}") => {
             let uri = path.replace("{name}", "monitorflow-backup-20261029T030000Z-daily.tar.gz");
             assert_eq!(ctx.status(method, &uri, None).await, StatusCode::FORBIDDEN);
+        }
+        // The audit log spans every customer: global administrators only
+        // (ADR-0236).
+        ("GET", "/api/audit-log/chain") => {
+            assert_eq!(ctx.status(method, path, None).await, StatusCode::FORBIDDEN);
         }
         // The license covers the central server itself: global
         // administrators only (ADR-0100).
@@ -1909,6 +1994,11 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 "POST" => Some(json!({})),
                 _ => None,
             };
+            assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
+        }
+        // Check suggestions by the AI (ADR-0239): global administrators.
+        ("PUT", "/api/settings/ai/check-suggestions") => {
+            let body = Some(json!({ "enabled": true }));
             assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
         }
         // The language of AI diagnoses (ADR-0181): global administrators.

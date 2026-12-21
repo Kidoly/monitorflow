@@ -5,14 +5,15 @@
 //! sample is late carries why, in the words of [`reason::no_data`].
 //!
 //! Each sensor stands for one metric, picked by kind as the web interface
-//! picks it (`web/src/lib/sensors.ts`), and each point of a sparkline is
-//! the worst value of its step: the highest for usage, the lowest for
-//! what is left or up.
+//! picks it (`web/src/lib/sensors.ts`), an application check by its
+//! template (ADR-0235), and each point of a sparkline is the worst value
+//! of its step: the highest for usage, the lowest for what is left or up.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Path, State};
 use axum::Json;
+use monitorflow_apps::templates::{self, Template};
 use monitorflow_common::time::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
@@ -100,7 +101,10 @@ fn primary(sensor: &EffectiveSensor) -> (String, Option<String>, Rollup) {
             None => (None, None, Rollup::Last),
         },
         "script" => (Some("status"), None, Rollup::Max),
-        _ => (None, None, Rollup::Last),
+        kind => match templates::of(kind) {
+            Some(template) => return application(sensor, template),
+            None => (None, None, Rollup::Last),
+        },
     };
     let metric = match suffix {
         Some(suffix) => format!("{METRIC_PREFIX}{}_{suffix}", sensor.name),
@@ -115,6 +119,27 @@ fn primary(sensor: &EffectiveSensor) -> (String, Option<String>, Rollup) {
     let instance = Some(sensor.instance.as_str())
         .filter(|i| !i.is_empty() && !own_instances)
         .or(instance)
+        .map(str::to_owned);
+    (metric, instance, rollup)
+}
+
+/// A ready-made application check stands for its template's primary
+/// metric (ADR-0235), summed up as its default alert looks at it; one per
+/// container or node names its instances itself.
+fn application(sensor: &EffectiveSensor, template: &Template) -> (String, Option<String>, Rollup) {
+    let metric = templates::metric_name(&sensor.name, template.primary);
+    let alert = template
+        .alerts
+        .iter()
+        .find(|a| a.suffix == template.primary);
+    let rollup = match alert.map(|a| a.comparison) {
+        Some(">" | ">=") => Rollup::Max,
+        Some("<" | "<=") => Rollup::Min,
+        _ => Rollup::Last,
+    };
+    let own = template.primary_metric().is_some_and(|m| m.per.is_some());
+    let instance = Some(sensor.instance.as_str())
+        .filter(|i| !i.is_empty() && !own)
         .map(str::to_owned);
     (metric, instance, rollup)
 }
@@ -341,6 +366,7 @@ mod tests {
             params: Map::new(),
             probe: None,
             probe_relay_id: None,
+            primary: None,
         }
     }
 
@@ -452,6 +478,38 @@ mod tests {
                 sensor.kind
             );
         }
+    }
+
+    #[test]
+    fn application_checks_stand_for_their_template_primary() {
+        // One row per container: the containers name their instances.
+        let docker = primary(&sensor("docker", "docker", ""));
+        assert_eq!(
+            docker,
+            (
+                "monitorflow_docker_container_running".into(),
+                None,
+                Rollup::Min
+            )
+        );
+        // From a probe, a cluster's nodes still name theirs.
+        let nodes = primary(&sensor("kubernetes", "k8s_prod", "central"));
+        assert_eq!(
+            nodes,
+            ("monitorflow_k8s_prod_node_ready".into(), None, Rollup::Min)
+        );
+        // One value, kept to the probe's instance; the worst is the highest.
+        let pg = primary(&sensor("postgresql", "pg_main", "central"));
+        assert_eq!(
+            pg,
+            (
+                "monitorflow_pg_main_connections_ratio".into(),
+                Some("central".into()),
+                Rollup::Max
+            )
+        );
+        // Without a default alert, the last value.
+        assert_eq!(primary(&sensor("redis", "redis", "")).2, Rollup::Last);
     }
 
     #[test]

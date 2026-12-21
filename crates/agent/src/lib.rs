@@ -12,6 +12,7 @@ pub mod commands;
 pub mod data_folder;
 #[cfg(unix)]
 pub mod discovery;
+pub mod discovery_settings;
 pub mod enroll;
 #[cfg(windows)]
 pub mod eventlog;
@@ -27,6 +28,8 @@ pub mod major_upgrade;
 pub mod os;
 pub mod packages;
 pub mod plugins;
+#[cfg(unix)]
+pub(crate) mod process_group;
 pub mod remote;
 pub mod remote_access;
 pub mod renew;

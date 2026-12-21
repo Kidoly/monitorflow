@@ -38,6 +38,23 @@ message ApplyUpdates {
   // KB numbers or update IDs, whatever else selects them. Sent under the
   // same condition as `classifications`.
   repeated string hold = 7;
+  // Linux only (ADR-0237): packages this command leaves alone, whatever
+  // else selects them, named ones included. Agents before ADR-0237 ignore
+  // it, so the server sends it only to agents that report
+  // `Hello.applies_exclusions`. Windows exclusions travel as `hold` and
+  // `ThirdPartySelection.hold`; a Windows agent refuses this field.
+  repeated PackageExclusion exclude = 8;
+}
+
+// A package an update leaves alone (ADR-0237).
+message PackageExclusion {
+  // APT or DNF, the host's own manager, for the distribution's packages;
+  // FLATPAK or SNAP for their apps.
+  PackageManager manager = 1;
+  // A name, or a pattern where `*` stands for any run of characters, in
+  // the manager's grammar (`common::exclusion::valid_pattern`). A Flatpak
+  // pattern matches a ref or its application ID.
+  string pattern = 2;
 }
 
 // The third-party package managers (ADR-0138). A later one is a new value.
@@ -156,6 +173,11 @@ message PackageReport {
   // Linux only (ADR-0182): the next release, the checks before upgrading to
   // it and the last major upgrade. Absent from agents before ADR-0182.
   MajorUpgradeReport major_upgrade = 8;
+  // Linux only (ADR-0237): the OS packages the host holds, by name: what
+  // `apt-mark showhold` lists, or the names of dnf's version locks.
+  // MonitorFlow shows them and never changes them. Empty from agents
+  // before ADR-0237.
+  repeated string held = 9;
 }
 
 // An app a third-party manager installed, identified by manager, id and

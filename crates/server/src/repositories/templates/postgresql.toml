@@ -1,0 +1,68 @@
+# PostgreSQL from the PostgreSQL Global Development Group (PGDG).
+#
+# apt: https://www.postgresql.org/download/linux/debian/ and
+# https://wiki.postgresql.org/wiki/Apt. Key ACCC4CF8, given there as
+# "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8".
+#
+# dnf: the URLs are those of pgdg-redhat-all.repo in
+# https://download.postgresql.org/pub/repos/yum/reporpms/EL-9-x86_64/pgdg-redhat-repo-latest.noarch.rpm.
+# Key: https://yum.postgresql.org/keys/, "D4BF 08AE 67A0 B4C7 A1DB CCD2 40BC
+# A2B4 08B4 0D20" on https://yum.postgresql.org/repopackages/, the key since
+# the rotation of 3 January 2024. It signs the x86_64 packages; aarch64 ones
+# have their own key (B031 F89F C983 E982 6290 6B6E 177B 343B B973 8825),
+# added with the free form.
+vendor = "PostgreSQL"
+docs = "https://www.postgresql.org/download/"
+
+[[template]]
+key = "postgresql-pgdg-apt"
+name = { en = "PostgreSQL (PGDG) for Debian and Ubuntu", fr = "PostgreSQL (PGDG) pour Debian et Ubuntu" }
+docs = "https://wiki.postgresql.org/wiki/Apt"
+family = "apt"
+url = "https://apt.postgresql.org/pub/repos/apt"
+suites = ["trixie-pgdg", "bookworm-pgdg", "noble-pgdg", "jammy-pgdg"]
+components = ["main"]
+key_url = "https://www.postgresql.org/media/keys/ACCC4CF8.asc"
+fingerprint = "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
+
+[[template]]
+key = "postgresql-pgdg-19-el"
+name = { en = "PostgreSQL 19 (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL 19 (PGDG) pour RHEL et dérivées, x86_64" }
+docs = "https://yum.postgresql.org/repopackages/"
+family = "dnf"
+url = "https://download.postgresql.org/pub/repos/yum/19/redhat/rhel-$releasever_major.$releasever_minor-$basearch"
+key_url = "https://yum.postgresql.org/keys/PGDG-RPM-GPG-KEY-RHEL"
+fingerprint = "D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20"
+note.en = "Add PostgreSQL common (PGDG) too: it holds the packages every version needs."
+note.fr = "Ajoutez aussi PostgreSQL commun (PGDG) : il contient les paquets dont chaque version a besoin."
+
+[[template]]
+key = "postgresql-pgdg-18-el"
+name = { en = "PostgreSQL 18 (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL 18 (PGDG) pour RHEL et dérivées, x86_64" }
+docs = "https://yum.postgresql.org/repopackages/"
+family = "dnf"
+url = "https://download.postgresql.org/pub/repos/yum/18/redhat/rhel-$releasever_major.$releasever_minor-$basearch"
+key_url = "https://yum.postgresql.org/keys/PGDG-RPM-GPG-KEY-RHEL"
+fingerprint = "D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20"
+note.en = "Add PostgreSQL common (PGDG) too: it holds the packages every version needs."
+note.fr = "Ajoutez aussi PostgreSQL commun (PGDG) : il contient les paquets dont chaque version a besoin."
+
+[[template]]
+key = "postgresql-pgdg-17-el"
+name = { en = "PostgreSQL 17 (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL 17 (PGDG) pour RHEL et dérivées, x86_64" }
+docs = "https://yum.postgresql.org/repopackages/"
+family = "dnf"
+url = "https://download.postgresql.org/pub/repos/yum/17/redhat/rhel-$releasever_major.$releasever_minor-$basearch"
+key_url = "https://yum.postgresql.org/keys/PGDG-RPM-GPG-KEY-RHEL"
+fingerprint = "D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20"
+note.en = "Add PostgreSQL common (PGDG) too: it holds the packages every version needs."
+note.fr = "Ajoutez aussi PostgreSQL commun (PGDG) : il contient les paquets dont chaque version a besoin."
+
+[[template]]
+key = "postgresql-pgdg-common-el"
+name = { en = "PostgreSQL common (PGDG) for RHEL and derivatives, x86_64", fr = "PostgreSQL commun (PGDG) pour RHEL et dérivées, x86_64" }
+docs = "https://yum.postgresql.org/repopackages/"
+family = "dnf"
+url = "https://download.postgresql.org/pub/repos/yum/common/redhat/rhel-$releasever_major.$releasever_minor-$basearch"
+key_url = "https://yum.postgresql.org/keys/PGDG-RPM-GPG-KEY-RHEL"
+fingerprint = "D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20"

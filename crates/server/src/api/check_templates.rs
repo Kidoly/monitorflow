@@ -2,8 +2,8 @@
 //! alerts a check gets when it is added with them.
 //!
 //! The checks themselves are ordinary rows of `sensor_configs` of kinds
-//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `docker` and
-//! `kubernetes`, made with the routes of [`super::sensors`]; a template
+//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `docker`, `kubernetes`
+//! and `proxmox`, made with the routes of [`super::sensors`]; a template
 //! only says what such a check measures and which thresholds come with it.
 
 use axum::Json;
@@ -35,6 +35,10 @@ pub struct TemplateView {
     pub params: Vec<ParamView>,
     pub metrics: Vec<MetricView>,
     pub alerts: Vec<AlertView>,
+    /// The full name of the metric that stands for the check in a server's
+    /// sensor list (ADR-0235), one of `metrics`; when it is `per` container
+    /// or node, the list has a row for each.
+    pub primary: String,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -107,6 +111,7 @@ fn view(t: &Template) -> TemplateView {
                 duration_s: a.minutes * 60,
             })
             .collect(),
+        primary: templates::metric_name(t.kind, t.primary),
     }
 }
 
@@ -165,10 +170,16 @@ mod tests {
     #[test]
     fn views_name_full_metrics() {
         let views: Vec<_> = templates::TEMPLATES.iter().map(view).collect();
-        assert_eq!(views.len(), 7);
+        assert_eq!(views.len(), 8);
         assert_eq!(views[4].kind, "jmx");
         let k8s = views.iter().find(|v| v.kind == "kubernetes").unwrap();
         assert_eq!((k8s.runs, k8s.default_port), ("probe", Some(6443)));
+        let pve = views.iter().find(|v| v.kind == "proxmox").unwrap();
+        assert_eq!((pve.runs, pve.default_port), ("agent_or_probe", Some(8006)));
+        assert!(pve
+            .params
+            .iter()
+            .any(|p| p.name == "token" && p.default.is_none()));
         let pg = &views[0];
         assert_eq!(pg.kind, "postgresql");
         assert!(pg
@@ -195,6 +206,14 @@ mod tests {
         assert_eq!(views[2].kind, "mssql");
         assert_eq!(views[5].kind, "docker");
         assert_eq!(views[5].runs, "agent");
+        assert_eq!(views[5].primary, "monitorflow_docker_container_running");
+        for v in &views {
+            assert!(
+                v.metrics.iter().any(|m| m.metric == v.primary),
+                "{}",
+                v.kind
+            );
+        }
         assert_eq!(views[4].runs, "agent_or_probe");
     }
 }

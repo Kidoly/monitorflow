@@ -191,6 +191,40 @@ fn dnf_spec(mode: ProtoMode) -> ConfigureSources {
     spec
 }
 
+/// The addresses of Debian and Rocky Linux, as the server sends them.
+fn replacing(mut spec: ConfigureSources) -> ConfigureSources {
+    spec.replaces = [
+        "https://*.debian.org/debian",
+        "https://*.debian.org/debian-security",
+        "https://mirrors.rockylinux.org/mirrorlist",
+        "https://dl.rockylinux.org/pub/rocky",
+    ]
+    .map(String::from)
+    .to_vec();
+    spec
+}
+
+/// A Proxmox VE host: its repository in `sources.list` next to Debian's,
+/// Docker's in a file of its own, and Debian's security in deb822.
+fn proxmox() -> tempfile::TempDir {
+    let root = debian();
+    let r = root.path();
+    write(
+        r,
+        "/etc/apt/sources.list",
+        "deb http://ftp.fr.debian.org/debian bookworm main contrib\n\
+         deb http://download.proxmox.com/debian/pve bookworm pve-no-subscription\n",
+        0o644,
+    );
+    write(
+        r,
+        "/etc/apt/sources.list.d/debian.sources",
+        "Types: deb\nURIs: http://deb.debian.org/debian-security\nSuites: bookworm-security\nComponents: main\n",
+        0o644,
+    );
+    root
+}
+
 fn backups(root: &Path) -> usize {
     fs::read_dir(root.join(backup::STATE_DIR))
         .unwrap()
@@ -550,6 +584,10 @@ fn invalid_specs_are_refused() {
         ),
         ("signing key", Box::new(|s| s.keys.clear())),
         (
+            "not a URL prefix",
+            Box::new(|s| s.replaces = vec!["deb.debian.org/debian".into()]),
+        ),
+        (
             "repeated",
             Box::new(|s| s.keys.push(signing_key("archive", 1))),
         ),
@@ -575,4 +613,110 @@ fn a_symlinked_source_is_refused() {
     std::os::unix::fs::symlink("/dev/null", r.join("etc/apt/sources.list.d/link.list")).unwrap();
     let error = apply(&apt_spec(ProtoMode::Replace, "current"), r, &Check::ok()).unwrap_err();
     assert!(error.to_string().contains("not a regular file"), "{error}");
+}
+
+#[test]
+fn apt_replace_with_addresses_keeps_third_party_entries() {
+    let root = proxmox();
+    let r = root.path();
+    let before = snapshot(r);
+    let spec = replacing(apt_spec(ProtoMode::Replace, "current"));
+    let outcome = apply(&spec, r, &Check::ok()).unwrap();
+    assert_eq!(
+        read(r, "/etc/apt/sources.list"),
+        format!(
+            "{}\n# deb http://ftp.fr.debian.org/debian bookworm main contrib\n\
+             deb http://download.proxmox.com/debian/pve bookworm pve-no-subscription\n",
+            apt::NOTE
+        )
+    );
+    assert!(read(r, "/etc/apt/sources.list.d/debian.sources").ends_with("Enabled: no\n"));
+    // Docker's and the vendor's are not the distribution's.
+    assert_eq!(
+        read(r, "/etc/apt/sources.list.d/docker.list"),
+        "deb https://download.docker.com/linux/debian bookworm stable\n"
+    );
+    assert!(exists(r, "/etc/apt/sources.list.d/vendor.sources"));
+    let changed: Vec<&str> = outcome.changed.iter().filter_map(|p| p.to_str()).collect();
+    assert_eq!(
+        changed,
+        [
+            "/etc/apt/keyrings",
+            "/etc/apt/keyrings/monitorflow-archive.asc",
+            apt::SOURCES,
+            "/etc/apt/sources.list",
+            "/etc/apt/sources.list.d/debian.sources",
+        ]
+    );
+    // The disabled file keeps its mode, and the same spec changes nothing.
+    let mode = fs::metadata(r.join("etc/apt/sources.list")).unwrap().mode();
+    assert_eq!(mode & 0o7777, 0o644);
+    assert!(apply(&spec, r, &Check::ok()).unwrap().changed.is_empty());
+    assert_eq!(backups(r), 1);
+    revert(r).unwrap();
+    assert_eq!(snapshot(r), before);
+}
+
+#[test]
+fn rhel_replace_with_addresses_keeps_third_party_repositories() {
+    let root = rhel();
+    let r = root.path();
+    write(
+        r,
+        "/etc/yum.repos.d/rocky.repo",
+        "[baseos]\nmirrorlist=https://mirrors.rockylinux.org/mirrorlist?repo=BaseOS-9\nenabled=1\n\n\
+         [local]\nname=Kept, it names no address\n",
+        0o644,
+    );
+    let before = snapshot(r);
+    apply(&replacing(dnf_spec(ProtoMode::Replace)), r, &Check::ok()).unwrap();
+    assert_eq!(
+        read(r, "/etc/yum.repos.d/rocky.repo"),
+        "[baseos]\nenabled=0\nmirrorlist=https://mirrors.rockylinux.org/mirrorlist?repo=BaseOS-9\n\n\
+         [local]\nname=Kept, it names no address\n"
+    );
+    assert_eq!(
+        read(r, "/etc/yum.repos.d/epel.repo"),
+        "[epel]\nname=EPEL\nenabled = 1\n"
+    );
+    revert(r).unwrap();
+    assert_eq!(snapshot(r), before);
+}
+
+#[test]
+fn a_host_whose_sources_were_all_set_aside_gets_its_third_party_ones_back() {
+    let root = proxmox();
+    let r = root.path();
+    let before = snapshot(r);
+    // What an agent or a server before ADR-0228 did.
+    apply(&apt_spec(ProtoMode::Replace, "current"), r, &Check::ok()).unwrap();
+    assert!(!exists(r, "/etc/apt/sources.list.d/docker.list"));
+    let check = Check::ok();
+    let outcome = apply(
+        &replacing(apt_spec(ProtoMode::Replace, "current")),
+        r,
+        &check,
+    )
+    .unwrap();
+    assert_eq!(check.calls.get(), 1);
+    assert!(outcome
+        .changed
+        .contains(&PathBuf::from("/etc/apt/sources.list.d/docker.list")));
+    assert!(exists(r, "/etc/apt/sources.list.d/docker.list"));
+    assert!(read(r, "/etc/apt/sources.list").contains("\ndeb http://download.proxmox.com/"));
+    assert_eq!(backups(r), 2);
+    revert(r).unwrap();
+    assert_eq!(snapshot(r), before);
+}
+
+#[test]
+fn add_mode_ignores_the_addresses() {
+    let root = proxmox();
+    let r = root.path();
+    let list = read(r, "/etc/apt/sources.list");
+    let mut spec = replacing(apt_spec(ProtoMode::Add, "current"));
+    spec.replaces.push("not a prefix".into());
+    apply(&spec, r, &Check::ok()).unwrap();
+    assert_eq!(read(r, "/etc/apt/sources.list"), list);
+    assert!(!read(r, "/etc/apt/sources.list.d/debian.sources").contains("Enabled"));
 }

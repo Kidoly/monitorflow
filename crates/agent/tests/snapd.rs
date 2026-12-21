@@ -213,7 +213,7 @@ async fn the_helper_refreshes_installed_snaps_only() {
     };
     let named = ["example-app".to_owned(), "example-gone".to_owned()];
     let mut outcome = Outcome::default();
-    app_update::run(PackageManager::Snap, &named, &tools, &mut outcome).await;
+    app_update::run(PackageManager::Snap, &named, &[], &tools, &mut outcome).await;
     assert!(outcome.error.is_none(), "{:?}", outcome.error);
     assert_eq!(
         outcome.notes,
@@ -222,5 +222,23 @@ async fn the_helper_refreshes_installed_snaps_only() {
     assert_eq!(
         std::fs::read_to_string(&calls).unwrap(),
         "refresh example-app\n"
+    );
+
+    // With an exclusion, every installed snap it does not match is named
+    // (ADR-0237).
+    let exclude = [monitorflow_common::proto::v1::PackageExclusion {
+        manager: PackageManager::Snap.into(),
+        pattern: "example-b*".into(),
+    }];
+    let mut outcome = Outcome::default();
+    app_update::run(PackageManager::Snap, &[], &exclude, &tools, &mut outcome).await;
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(
+        outcome.notes,
+        [(0, "snap: not updated, excluded: example-base".to_owned())]
+    );
+    assert_eq!(
+        std::fs::read_to_string(&calls).unwrap(),
+        "refresh example-app\nrefresh example-app\n"
     );
 }

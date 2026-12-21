@@ -93,7 +93,7 @@ fn fake() -> (Fake, Spawner) {
     let spawner: Spawner = Arc::new(move |spec: &Spec| {
         seen.lock().unwrap().specs.push(spec.clone());
         let (output_tx, output_rx) = mpsc::channel(16);
-        let (input_tx, input_rx) = std::sync::mpsc::channel();
+        let (input_tx, input_rx) = std::sync::mpsc::sync_channel(INPUT_QUEUE);
         output.lock().unwrap().push(output_tx);
         *input.lock().unwrap() = Some(input_rx);
         Ok(Terminal {

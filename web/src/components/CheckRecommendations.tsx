@@ -1,46 +1,39 @@
 "use client";
 
-import { useCallback, useId, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { ApiError, type CheckRecommendation, type ProposedCheck, api, describeError } from "@/lib/api";
-import { rich, t } from "@/i18n";
-import { CHECK_TYPES, checkRequests, checkTitle, saveThreshold } from "@/lib/alerts";
+import { type CheckRecommendation, type ProposedCheck, type RecommendedCheckChange, api, describeError } from "@/lib/api";
+import { activeLocale, rich, t } from "@/i18n";
+import { CHECK_TYPES, type CheckType, checkErrors, checkTitle } from "@/lib/alerts";
 import { usePolledData } from "@/lib/usePolledData";
 import { Button } from "@/components/ui/Button";
+import { cx } from "@/components/ui/cx";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { Switch } from "@/components/ui/Switch";
+
+import { IntervalSelect } from "./IntervalSelect";
+import { FormField, SlowNote } from "./MonitoringSettings";
 
 import admin from "./AdminPages.module.css";
 import styles from "./CheckRecommendations.module.css";
+import form from "./MonitoringSettings.module.css";
 
 /** "Service postgresql@16-main.service", "Port 5432": what Add creates. */
 function proposedTitle(check: ProposedCheck): string {
   return checkTitle({ origin: "server", entry_id: null, kind: check.kind, name: check.kind, instance: "", interval_ms: 0, timeout_ms: null, params: check.params });
 }
 
-/**
- * Adds the checks of `recommendation` to the server, each with the alert
- * that comes with it, as Add a check does. One that exists already is
- * left as it is.
- */
-async function addRecommended(serverId: string, recommendation: CheckRecommendation, intervalMs: number): Promise<void> {
-  const owner = { kind: "servers" as const, id: serverId };
-  for (const check of recommendation.checks) {
-    const type = CHECK_TYPES.find((k) => k.kind === check.kind);
-    if (!type) continue;
-    const { sensor, threshold } = checkRequests(type, check.params, intervalMs);
-    try {
-      await api.createSensor(owner, sensor);
-    } catch (e) {
-      if (!(e instanceof ApiError && e.status === 409)) throw e;
-      continue;
-    }
-    if (threshold) await saveThreshold(owner, threshold);
-  }
+/** Whether `check` lacks a value only a person has, like a Proxmox VE token (ADR-0233): Add then opens Edit. */
+function needsInput(check: ProposedCheck): boolean {
+  const type = CHECK_TYPES.find((k) => k.kind === check.kind);
+  return type !== undefined && Object.keys(checkErrors(type, check.params)).length > 0;
 }
 
 /**
  * What the agent saw running that nothing checks yet (ADR-0134), with
- * Add and Dismiss. Nothing is added without a click.
+ * Add, Edit and Dismiss. Add asks the server to add the checks it
+ * proposes with their alerts, in one call (ADR-0230); Edit first shows
+ * them in the fields of Add a check. Nothing is added without a click.
  */
 export function CheckRecommendations({
   serverId,
@@ -51,7 +44,7 @@ export function CheckRecommendations({
 }: {
   serverId: string;
   osFamily: string;
-  /** How often the checks it adds run: the site's interval. */
+  /** The site's interval, for the proposed checks that have none of their own. */
   intervalMs: number;
   canEdit: boolean;
   onAdded: () => void;
@@ -62,6 +55,15 @@ export function CheckRecommendations({
   const [showDismissed, setShowDismissed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ key: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  // Cancel gives the focus back to the Edit button it came from.
+  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (refocus.current === null) return;
+    editButtons.current.get(refocus.current)?.focus();
+    refocus.current = null;
+  });
 
   if (!data.data) return null;
   const { reported_at, recommendations } = data.data;
@@ -108,11 +110,14 @@ export function CheckRecommendations({
         {(showDismissed ? recommendations : open).map((r) => {
           const isDismissed = r.dismissed_at !== null;
           const count = r.checks.length;
+          // Add then opens the Edit form for that value: its label says so (DESIGN.md).
+          const opensForm = r.checks.some(needsInput);
           return (
             <li key={r.key} className={styles.item}>
               <div className={styles.text}>
                 <span className={styles.name}>{r.title}</span>
                 <span className={admin.dim}>{r.evidence.join(", ")}.</span>
+                {r.note && !isDismissed && <span className={admin.dim}>{r.note[activeLocale()]}</span>}
                 <span className={styles.adds}>
                   {isDismissed
                     ? r.dismissed_by
@@ -126,7 +131,7 @@ export function CheckRecommendations({
                   </span>
                 )}
               </div>
-              {canEdit && (
+              {canEdit && editing !== r.key && (
                 <span className={styles.actions}>
                   {isDismissed ? (
                     <Button
@@ -142,10 +147,26 @@ export function CheckRecommendations({
                         variant="k"
                         size="small"
                         disabled={busy !== null}
-                        aria-label={t("checks.rec.addLabel", { count, title: r.title })}
-                        onClick={() => void act(r.key, () => addRecommended(serverId, r, intervalMs), onAdded)}
+                        aria-label={t(opensForm ? "checks.rec.addLabelForm" : "checks.rec.addLabel", { count, title: r.title })}
+                        onClick={() =>
+                          opensForm
+                            ? setEditing(r.key)
+                            : void act(r.key, () => api.acceptRecommendations(serverId, [{ key: r.key }]).then(() => undefined), onAdded)
+                        }
                       >
-                        {busy === r.key ? t("checks.rec.adding") : t("checks.rec.add", { count })}
+                        {busy === r.key ? t("checks.rec.adding") : t(opensForm ? "checks.rec.addForm" : "checks.rec.add", { count })}
+                      </Button>
+                      <Button
+                        size="small"
+                        disabled={busy !== null}
+                        ref={(el) => {
+                          if (el) editButtons.current.set(r.key, el);
+                          else editButtons.current.delete(r.key);
+                        }}
+                        aria-label={t("checks.rec.editLabel", { title: r.title })}
+                        onClick={() => setEditing(r.key)}
+                      >
+                        {t("checks.rec.edit")}
                       </Button>
                       <Button
                         size="small"
@@ -159,6 +180,22 @@ export function CheckRecommendations({
                   )}
                 </span>
               )}
+              {canEdit && editing === r.key && !isDismissed && (
+                <EditRecommendation
+                  recommendation={r}
+                  intervalMs={intervalMs}
+                  onAccept={(changes) => api.acceptRecommendations(serverId, [{ key: r.key, changes }])}
+                  onDone={() => {
+                    setEditing(null);
+                    onAdded();
+                    data.refresh();
+                  }}
+                  onCancel={() => {
+                    refocus.current = r.key;
+                    setEditing(null);
+                  }}
+                />
+              )}
             </li>
           );
         })}
@@ -169,5 +206,146 @@ export function CheckRecommendations({
         </Button>
       )}
     </section>
+  );
+}
+
+/** One proposed check in the Edit form: its fields, how often, and whether its alerts are added. */
+interface Draft {
+  check: ProposedCheck;
+  type: CheckType | undefined;
+  values: Record<string, string>;
+  intervalMs: number;
+  alert: boolean;
+}
+
+/** The site's interval of built-in checks, unless the check proposes its own. */
+const draftOf = (check: ProposedCheck, siteIntervalMs: number): Draft => {
+  const type = CHECK_TYPES.find((k) => k.kind === check.kind);
+  const values = Object.fromEntries((type?.fields ?? []).map((f) => [f.key, check.params[f.key] ?? f.initial ?? ""]));
+  return { check, type, values, intervalMs: check.interval_ms ?? siteIntervalMs, alert: true };
+};
+
+/**
+ * What the server is sent for `draft`: the check as proposed, and the
+ * person's values. With its alert switched on, its alerts go as proposed;
+ * switched off, each is sent without levels, so none is added.
+ */
+function changeOf({ check, type, values, intervalMs, alert }: Draft): RecommendedCheckChange {
+  const params = type
+    ? {
+        ...Object.fromEntries(type.fields.map((f) => [f.key, (values[f.key] ?? "").trim()]).filter(([, value]) => value !== "")),
+        ...type.fixed,
+      }
+    : undefined;
+  const alerts = alert ? undefined : check.alerts.map(({ metric }) => ({ metric, warning: null, critical: null }));
+  return { check: { kind: check.kind, params: check.params }, params, interval_ms: intervalMs, alerts };
+}
+
+/**
+ * The checks of a recommendation in the fields of Add a check, filled in
+ * with what it proposes; Add sends what the person changed with the
+ * recommendation's key, and the server adds them (ADR-0230).
+ */
+function EditRecommendation({
+  recommendation,
+  intervalMs,
+  onAccept,
+  onDone,
+  onCancel,
+}: {
+  recommendation: CheckRecommendation;
+  intervalMs: number;
+  onAccept: (changes: RecommendedCheckChange[]) => Promise<unknown>;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [drafts, setDrafts] = useState(() => recommendation.checks.map((check) => draftOf(check, intervalMs)));
+  const [errors, setErrors] = useState<Record<string, string>[]>([]);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const count = drafts.length;
+  const titleId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  // Opened from the keyboard, the person carries on in its first field.
+  useEffect(() => formRef.current?.querySelector<HTMLElement>("input, select")?.focus(), []);
+
+  const change = (index: number, next: Partial<Draft>) => setDrafts((all) => all.map((d, i) => (i === index ? { ...d, ...next } : d)));
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const found = drafts.map((d) => (d.type ? checkErrors(d.type, d.values) : {}));
+    setErrors(found);
+    if (found.some((e) => Object.keys(e).length > 0)) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await onAccept(drafts.map(changeOf));
+      onDone();
+    } catch (e) {
+      setFailure(t("checks.rec.failed", { error: describeError(e) }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form ref={formRef} className={cx(form.form, styles.edit)} onSubmit={(e) => void submit(e)} noValidate aria-labelledby={titleId}>
+      <h4 id={titleId} className={form.formTitle}>
+        {t("checks.rec.editForm", { title: recommendation.title })}
+      </h4>
+      {drafts.map((draft, index) => (
+        <fieldset key={index} className={styles.check}>
+          <legend className={styles.legend}>{proposedTitle(draft.check)}</legend>
+          {draft.type && (
+            <div className={form.fields}>
+              {draft.type.fields
+                .filter((field) => !field.advanced)
+                .map((field) => (
+                  <FormField
+                    key={field.key}
+                    field={field}
+                    value={draft.values[field.key] ?? ""}
+                    error={errors[index]?.[field.key]}
+                    onChange={(value) => change(index, { values: { ...draft.values, [field.key]: value } })}
+                  />
+                ))}
+            </div>
+          )}
+          <div className={admin.field}>
+            <span>{t("monitoring.howOften")}</span>
+            <IntervalSelect
+              label={t("monitoring.howOftenToCheck")}
+              value={draft.intervalMs}
+              onChange={(ms) => change(index, { intervalMs: ms ?? draft.check.interval_ms ?? intervalMs })}
+            />
+          </div>
+          {draft.check.alerts.length > 0 && (
+            <>
+              <Switch
+                checked={draft.alert}
+                onChange={(alert) => change(index, { alert })}
+                label={draft.check.alerts.some((a) => a.critical !== null) ? t("monitoring.raiseCritical") : t("monitoring.raiseWarning")}
+              />
+              {draft.alert && (
+                <SlowNote durationS={Math.max(...draft.check.alerts.map((a) => a.duration_s))} intervalS={draft.intervalMs / 1000} />
+              )}
+            </>
+          )}
+        </fieldset>
+      ))}
+      <div className={form.buttons}>
+        <Button variant="k" type="submit" disabled={busy}>
+          {busy ? t("checks.rec.adding") : t("checks.rec.add", { count })}
+        </Button>
+        <Button variant="ghost" onClick={onCancel} disabled={busy}>
+          {t("monitoring.cancel")}
+        </Button>
+        {failure && (
+          <span role="alert" className={admin.hintError}>
+            {failure}
+          </span>
+        )}
+      </div>
+    </form>
   );
 }
