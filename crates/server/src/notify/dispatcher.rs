@@ -400,7 +400,7 @@ impl Dispatcher {
                 &schedules,
                 &directory,
                 &channels,
-                (event.customer_id, event.site_id),
+                (event.customer_id, event.site_id, event.server_id()),
                 now,
             );
             extra.unrouted.insert(event.id);
@@ -454,7 +454,7 @@ impl Dispatcher {
                 .filter(|e| match extra_channels.get(&e.id) {
                     Some(named) if named.contains(&channel.id) => true,
                     _ if extra.unrouted.contains(&e.id) || channel.follow_up_only => false,
-                    _ => channel.coverage.includes(e.customer_id, e.site_id),
+                    _ => channel.hears(e.customer_id, e.site_id, e.server_id()),
                 })
                 .filter(|e| !targets.people.contains_key(&e.id))
                 .filter(|e| {
