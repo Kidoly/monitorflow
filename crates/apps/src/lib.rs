@@ -31,6 +31,7 @@ pub mod postgresql;
 mod rates;
 pub mod redis;
 mod resp;
+pub mod restic;
 mod tds;
 pub mod templates;
 // Docker's socket exists on Unix only; Windows reports the check unsupported.
