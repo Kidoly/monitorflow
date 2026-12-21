@@ -14,6 +14,8 @@ The words MonitorFlow uses with people: on screen, in the installers, in the CLI
 | Session, Recording | Session, Enregistrement | One use of a remote terminal, desktop or of a server's files: who opened it, when, how long, why it ended; and what it showed, kept for replay by the site's administrators | transcript, log, replay file | `remote_sessions`, `remote_session_recordings`, `remote_desktop_frames` |
 | Customer | Client | An MSP's client, owning sites. Said only to someone who sees two or more; a single company or a customer's own user never reads it (ADR-0104) | tenant, organisation, default | `customers`, `customer_id` |
 | All sites | Tous les sites | For a single company: a choice covering its one customer as a whole | All of default | `customer_id` set, `site_id` null |
+| Tag | Étiquette | A name and a colour put on servers and devices across sites, by hand or by its rules ("databases", "production"), which can bring checks and alerts and be chosen wherever servers are. A customer's own, or global, made by global administrators. It gives no right on a server | label, group, category, policy | `tags`, `tag_id`, `server_tags` |
+| By hand, By a rule | À la main, Par une règle | How a tag came on a server: a person put it there, or one of the tag's rules matches the server | manual, automatic, dynamic | `by_hand`, `by_rule` |
 | Name | Nom | What an agent or relay is called | peer ID | `peer_id` |
 | Addresses | Adresses | The names or IP addresses agents use to reach a relay | server names, SANs | `server_names`, `--server-name`, `SERVER_NAMES` |
 | Install command | Commande d’installation | The line to paste on a machine | enrollment token, install key | `install_keys`, `MF_TOKEN` |
