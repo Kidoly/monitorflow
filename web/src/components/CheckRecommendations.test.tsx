@@ -12,13 +12,15 @@ import { CheckRecommendations } from "./CheckRecommendations";
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
 const ROUTE = "GET /api/servers/srv-1/recommendations";
+const down = (metric: string) => ({ metric, comparison: "<", warning: null, critical: 1, duration_s: 60 });
+const ACCEPT = "POST /api/servers/srv-1/recommendations/accept";
 const postgres: CheckRecommendation = {
   key: "postgresql",
   title: "PostgreSQL is running",
   evidence: ["postgresql@16-main.service is running", "port 5432 is listening"],
   checks: [
-    { kind: "systemd", params: { units: "postgresql@16-main.service" } },
-    { kind: "port", params: { port: "5432", host: "127.0.0.1" } },
+    { kind: "systemd", params: { units: "postgresql@16-main.service" }, interval_ms: null, alerts: [down("active")] },
+    { kind: "port", params: { port: "5432", host: "127.0.0.1" }, interval_ms: 30_000, alerts: [down("up")] },
   ],
   dismissed_by: null,
   dismissed_at: null,
@@ -27,7 +29,7 @@ const share: CheckRecommendation = {
   key: "share:/mnt/backup",
   title: "/mnt/backup is a share on nas.lan",
   evidence: ["/mnt/backup is mounted from nas.lan (nfs4)"],
-  checks: [{ kind: "port", params: { port: "2049", host: "nas.lan" } }],
+  checks: [{ kind: "port", params: { port: "2049", host: "nas.lan" }, interval_ms: null, alerts: [down("up")] }],
   dismissed_by: "alice",
   dismissed_at: new Date().toISOString(),
 };
@@ -35,7 +37,7 @@ const share: CheckRecommendation = {
 const props = { serverId: "srv-1", osFamily: "debian", intervalMs: 60_000, onAdded: vi.fn() };
 
 describe("CheckRecommendations", () => {
-  it("adds every proposed check with its alert in one click", async () => {
+  it("adds every proposed check with its alert in one call", async () => {
     const user = userEvent.setup();
     const onAdded = vi.fn();
     const fetchMock = stubFetch({
@@ -43,9 +45,7 @@ describe("CheckRecommendations", () => {
         { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [postgres, share] } },
         { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [share] } },
       ],
-      "POST /api/servers/srv-1/sensor_configs": [{ status: 201, body: {} }, { status: 409, body: { error: "exists" } }],
-      "GET /api/servers/srv-1/thresholds": { status: 200, body: { entries: [] } },
-      "POST /api/servers/srv-1/thresholds": { status: 201, body: {} },
+      [ACCEPT]: { status: 201, body: { added: [] } },
     });
     render(<CheckRecommendations {...props} canEdit onAdded={onAdded} />);
 
@@ -59,15 +59,105 @@ describe("CheckRecommendations", () => {
 
     await user.click(within(box).getByRole("button", { name: "Add 2 checks for PostgreSQL is running" }));
     await vi.waitFor(() => expect(onAdded).toHaveBeenCalled());
-    expect(sentBodies(fetchMock, "POST /api/servers/srv-1/sensor_configs")).toEqual([
-      { kind: "systemd", name: "service_postgresql_16_main", interval_ms: 60_000, params: { units: "postgresql@16-main.service" } },
-      { kind: "port", name: "port_5432", interval_ms: 60_000, params: { port: "5432", host: "127.0.0.1" } },
-    ]);
-    // The port check existed already: only the service's alert is added.
-    expect(sentBodies(fetchMock, "POST /api/servers/srv-1/thresholds")).toEqual([
-      expect.objectContaining({ metric: "monitorflow_service_postgresql_16_main_active", critical: 1 }),
-    ]);
+    // The server adds what it proposes: the request names the recommendation only.
+    expect(sentBodies(fetchMock, ACCEPT)).toEqual([{ accept: [{ key: "postgresql" }] }]);
     expect(await within(box).findByText("Nothing to add: what runs here is checked.")).toBeInTheDocument();
+  });
+
+  it("edits the proposed checks in the fields of Add a check before adding them", async () => {
+    const user = userEvent.setup();
+    const onAdded = vi.fn();
+    const fetchMock = stubFetch({
+      [ROUTE]: { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [postgres] } },
+      [ACCEPT]: [{ status: 409, body: { error: "a check named `port_5433` exists already on this server or its site", code: "conflict" } }, { status: 201, body: { added: [] } }],
+    });
+    render(<CheckRecommendations {...props} canEdit onAdded={onAdded} />);
+
+    const edit = await screen.findByRole("button", { name: "Edit before adding: PostgreSQL is running" });
+    expect(edit).toHaveTextContent("Edit…");
+    await user.click(edit);
+    const form = screen.getByRole("form", { name: "Checks to add for PostgreSQL is running" });
+    expect(within(form).getByRole("heading", { name: "Checks to add for PostgreSQL is running" })).toBeInTheDocument();
+    // The form's buttons take the place of the recommendation's: one Add on screen.
+    expect(screen.queryByRole("button", { name: "Add 2 checks for PostgreSQL is running" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dismiss PostgreSQL is running" })).not.toBeInTheDocument();
+    const service = within(form).getByRole("group", { name: "Service postgresql@16-main.service" });
+    const port = within(form).getByRole("group", { name: "Port 5432" });
+    expect(within(service).getByRole("textbox", { name: "Service" })).toHaveValue("postgresql@16-main.service");
+    expect(within(service).getByRole("textbox", { name: "Service" })).toHaveFocus();
+    expect(within(port).getByRole("textbox", { name: "Address" })).toHaveValue("127.0.0.1");
+
+    const portField = within(port).getByRole("textbox", { name: "Port" });
+    await user.clear(portField);
+    await user.type(portField, "70000");
+    await user.click(within(form).getByRole("button", { name: "Add 2 checks" }));
+    expect(within(port).getByText("Enter a port from 1 to 65535.")).toBeInTheDocument();
+    expect(sentBodies(fetchMock, ACCEPT)).toEqual([]);
+
+    await user.clear(portField);
+    await user.type(portField, "5433");
+    await user.click(within(service).getByRole("switch", { name: "Raise a critical alert when it fails" }));
+    await user.click(within(form).getByRole("button", { name: "Add 2 checks" }));
+    // The server's refusal stays in the form, which keeps what was typed.
+    expect(await within(form).findByRole("alert")).toHaveTextContent("a check named `port_5433` exists already");
+    await user.click(within(form).getByRole("button", { name: "Add 2 checks" }));
+    await vi.waitFor(() => expect(onAdded).toHaveBeenCalled());
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(sentBodies(fetchMock, ACCEPT)[1]).toEqual({
+      accept: [
+        {
+          key: "postgresql",
+          changes: [
+            {
+              // Switched off, its alert goes without levels; the site's interval, as it proposes none.
+              check: { kind: "systemd", params: { units: "postgresql@16-main.service" } },
+              params: { units: "postgresql@16-main.service" },
+              interval_ms: 60_000,
+              alerts: [{ metric: "active", warning: null, critical: null }],
+            },
+            {
+              // Its alert as proposed, and the interval it proposes.
+              check: { kind: "port", params: { port: "5432", host: "127.0.0.1" } },
+              params: { port: "5433", host: "127.0.0.1" },
+              interval_ms: 30_000,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("offers no alert switch for a check that proposes none", async () => {
+    const user = userEvent.setup();
+    const redis: CheckRecommendation = {
+      ...postgres,
+      key: "redis",
+      title: "Redis is running",
+      checks: [{ kind: "port", params: { port: "6379", host: "127.0.0.1" }, interval_ms: null, alerts: [] }],
+    };
+    const fetchMock = stubFetch({
+      [ROUTE]: { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [redis] } },
+      [ACCEPT]: { status: 201, body: { added: [] } },
+    });
+    render(<CheckRecommendations {...props} canEdit />);
+
+    await user.click(await screen.findByRole("button", { name: "Edit before adding: Redis is running" }));
+    const form = screen.getByRole("form", { name: "Checks to add for Redis is running" });
+    expect(within(form).queryByRole("switch")).not.toBeInTheDocument();
+    // Cancel closes it and gives the focus back to Edit.
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit before adding: Redis is running" })).toHaveFocus();
+    expect(sentBodies(fetchMock, ACCEPT)).toEqual([]);
+
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Add check" }));
+    const port = { port: "6379", host: "127.0.0.1" };
+    await vi.waitFor(() =>
+      expect(sentBodies(fetchMock, ACCEPT)).toEqual([
+        { accept: [{ key: "redis", changes: [{ check: { kind: "port", params: port }, params: port, interval_ms: 60_000 }] }] },
+      ]),
+    );
   });
 
   it("speaks French, leaving the agent's findings as they came", async () => {
@@ -78,6 +168,7 @@ describe("CheckRecommendations", () => {
     expect(screen.getByText("PostgreSQL is running")).toBeInTheDocument();
     expect(screen.getByText("Ajoute : Service postgresql@16-main.service, Port 5432, chacun avec son alerte.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ajouter 2 contrôles pour PostgreSQL is running" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Modifier avant d’ajouter : PostgreSQL is running" })).toHaveTextContent("Modifier…");
     expect(screen.getByRole("button", { name: "Afficher les écartés (1)" })).toBeInTheDocument();
   });
 

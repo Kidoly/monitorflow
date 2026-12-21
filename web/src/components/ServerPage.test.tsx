@@ -794,8 +794,8 @@ describe("ServerPage", () => {
           title: "PostgreSQL is running",
           evidence: ["postgresql@16-main.service is running", "port 5432 is listening"],
           checks: [
-            { kind: "systemd", params: { units: "postgresql@16-main.service" } },
-            { kind: "port", params: { port: "5432", host: "127.0.0.1" } },
+            { kind: "systemd", params: { units: "postgresql@16-main.service" }, interval_ms: null, alerts: [] },
+            { kind: "port", params: { port: "5432", host: "127.0.0.1" }, interval_ms: null, alerts: [] },
           ],
           dismissed_by: null,
           dismissed_at: null,
@@ -896,9 +896,7 @@ describe("ServerPage", () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
       const fetchMock = open(operator, {
         [`GET /api/servers/${ID}/recommendations`]: [ok(recommended), ok({ ...recommended, recommendations: [] })],
-        [`POST /api/servers/${ID}/sensor_configs`]: { status: 201, body: {} },
-        [`GET /api/servers/${ID}/thresholds`]: ok({ entries: [] }),
-        [`POST /api/servers/${ID}/thresholds`]: { status: 201, body: {} },
+        [`POST /api/servers/${ID}/recommendations/accept`]: { status: 201, body: { added: [] } },
       });
       const box = await screen.findByRole("region", { name: "Recommended checks" });
       const table = await screen.findByRole("table", { name: "Sensors" });
@@ -909,10 +907,7 @@ describe("ServerPage", () => {
 
       await user.click(within(box).getByRole("button", { name: "Add 2 checks for PostgreSQL is running" }));
       await vi.waitFor(() =>
-        expect(sent(fetchMock, "POST", `/api/servers/${ID}/sensor_configs`)).toMatchObject({
-          kind: "systemd",
-          params: { units: "postgresql@16-main.service" },
-        }),
+        expect(sent(fetchMock, "POST", `/api/servers/${ID}/recommendations/accept`)).toEqual({ accept: [{ key: "postgresql" }] }),
       );
       // The tab reads its sensors again, so the new checks show as rows.
       await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));

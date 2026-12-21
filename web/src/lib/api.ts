@@ -1639,6 +1639,18 @@ export interface SiteThresholds {
 export interface ProposedCheck {
   kind: string;
   params: Record<string, string>;
+  /** How often it runs; null for the site's interval. */
+  interval_ms: number | null;
+  alerts: RecommendedAlert[];
+}
+
+/** An alert a proposed check comes with, on one of its metrics by suffix (`active`, `up`). */
+export interface RecommendedAlert {
+  metric: string;
+  comparison: string;
+  warning: number | null;
+  critical: number | null;
+  duration_s: number;
 }
 
 /** What the agent saw that nothing checks yet (`GET /api/servers/{id}/recommendations`). */
@@ -1655,6 +1667,22 @@ export interface RecommendationList {
   /** When the agent last reported what runs; null before it has. */
   reported_at: string | null;
   recommendations: CheckRecommendation[];
+}
+
+/** What a person changed in one proposed check before accepting it (ADR-0230). */
+export interface RecommendedCheckChange {
+  /** The proposed check as listed: which one this changes. */
+  check: Pick<ProposedCheck, "kind" | "params">;
+  params?: Record<string, string>;
+  interval_ms?: number;
+  /** New levels of proposed alerts, by metric; both null leaves one out. The others are added as proposed. */
+  alerts?: { metric: string; warning: number | null; critical: number | null }[];
+}
+
+/** A recommendation to accept, by its key (`POST /api/servers/{id}/recommendations/accept`). */
+export interface AcceptedRecommendation {
+  key: string;
+  changes?: RecommendedCheckChange[];
 }
 
 export type ConfigOwner = { kind: "sites" | "servers"; id: string };
@@ -6473,6 +6501,10 @@ export const api = {
 
   restoreRecommendation: (serverId: string, key: string) =>
     request<void>(`/api/servers/${encodeURIComponent(serverId)}/recommendations/restore`, { method: "POST", body: { key } }),
+
+  /** Adds the checks of `accept` with their alerts, in one transaction (ADR-0230). */
+  acceptRecommendations: (serverId: string, accept: AcceptedRecommendation[]) =>
+    request<unknown>(`/api/servers/${encodeURIComponent(serverId)}/recommendations/accept`, { method: "POST", body: { accept } }),
 
   deleteSensor: (id: string) =>
     request<void>(`/api/sensor_configs/${encodeURIComponent(id)}`, {
