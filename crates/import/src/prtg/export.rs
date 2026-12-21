@@ -206,6 +206,12 @@ fn object(
         }
     }
     object.schedule = settings.get("schedule").and_then(|v| schedule_name(v));
+    if kind != Kind::Sensor {
+        object.tags = settings
+            .get("tags")
+            .map(|t| super::tree::split_tags(t))
+            .unwrap_or_default();
+    }
     object.depends = Depends::parse(
         settings.get("dependencytype").map(String::as_str),
         settings.get("dependency").map(String::as_str),
