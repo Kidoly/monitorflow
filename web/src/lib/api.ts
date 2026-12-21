@@ -3549,6 +3549,8 @@ export interface UpdateSpec {
   classifications?: string[];
   /** Windows updates never installed: KB numbers or update IDs (ADR-0188). Absent from older servers. */
   hold?: string[];
+  /** Packages and apps left out of the update (ADR-0237), with the site's and server's own. Absent from older servers. */
+  exclude?: PackageExclusion[];
 }
 
 /** A third-party package manager (ADR-0138): winget on Windows, Flatpak and Snap on Linux. */
@@ -3895,6 +3897,8 @@ export interface CampaignRequest {
   classifications?: string[];
   /** Windows updates never installed: KB numbers or update IDs (ADR-0188). */
   hold?: string[];
+  /** Packages and apps left out of the update (ADR-0237), on top of the site's and server's exclusions. */
+  exclude?: PackageExclusion[];
   /** A software campaign (ADR-0188): each server takes the entries of its manager; no packages nor apps. */
   software?: SoftwareSelection;
   /** Run again by itself at each window (ADR-0188): needs a weekly, monthly or yearly window. */

@@ -53,6 +53,7 @@ import {
   runsRelease,
   shortWindow,
   softwareFamilies,
+  splitNames,
 } from "@/lib/campaigns";
 import { formatDuration, formatOs } from "@/lib/format";
 import { shortTime } from "@/lib/mirrors";
@@ -283,7 +284,10 @@ export function CampaignForm({
   const what = whatOf(draft);
   // OS updates of Windows servers take approved classifications and held updates (ADR-0188).
   const osUpdate = !wholeSystem && !softwareUpdate && includesOs(draft.sources);
-  const wingetApps = !wholeSystem && !softwareUpdate && includesApps(draft.sources) && draft.managers.includes("winget");
+  const appsUpdate = !wholeSystem && !softwareUpdate && includesApps(draft.sources);
+  const wingetApps = appsUpdate && draft.managers.includes("winget");
+  const flatpakApps = appsUpdate && draft.managers.includes("flatpak");
+  const snapApps = appsUpdate && draft.managers.includes("snap");
   const leftOut = servers.filter((s) => noPackages(s) && (s.site_id === draft.siteId || draft.serverIds.includes(s.id))).length;
   const request =
     locked && source
@@ -550,6 +554,16 @@ export function CampaignForm({
                   servers={targets.filter((s) => s.os_family === "windows").length}
                   os={osUpdate}
                   apps={wingetApps}
+                />
+              )}
+              {(osUpdate || flatpakApps || snapApps) && (
+                <LinuxSettings
+                  draft={draft}
+                  set={set}
+                  servers={targets.filter((s) => s.os_family !== "windows").length}
+                  os={osUpdate}
+                  flatpak={flatpakApps}
+                  snap={snapApps}
                 />
               )}
             </Locked>
@@ -1178,6 +1192,59 @@ function WindowsSettings({
             />
           </label>
         )}
+      </div>
+    </details>
+  );
+}
+
+/** The draft fields of a campaign's exclusions (ADR-0237), as typed. */
+type ExcludeField = "exclude" | "flatpakExclude" | "snapExclude";
+
+/** The Linux packages, Flatpak apps and snaps the campaign leaves out, next to the Windows settings. */
+function LinuxSettings({
+  draft,
+  set,
+  servers,
+  os,
+  flatpak,
+  snap,
+}: {
+  draft: CampaignDraft;
+  set: (patch: Partial<CampaignDraft>) => void;
+  servers: number;
+  os: boolean;
+  flatpak: boolean;
+  snap: boolean;
+}) {
+  const fields = ([os && "exclude", flatpak && "flatpakExclude", snap && "snapExclude"] as const).filter(
+    (f): f is ExcludeField => f !== false,
+  );
+  const count = fields.reduce((n, f) => n + splitNames(draft[f]).length, 0);
+  return (
+    <details className={own.windowsSettings}>
+      <summary>
+        <strong>{t("campaigns.what.linux")}</strong>
+        <span className={own.dim}>
+          {" · "}
+          {t("campaigns.what.windowsServers", { count: servers })}
+          {count > 0 && ` · ${t("campaigns.what.exclusions", { count })}`}
+        </span>
+      </summary>
+      <div className={own.windowsBody}>
+        {fields.map((f) => (
+          <label key={f} className={own.fld}>
+            {t(`campaigns.form.${f}`)}
+            <textarea
+              className={own.textarea}
+              value={draft[f]}
+              onChange={(e) => set({ [f]: e.target.value })}
+              rows={1}
+              placeholder={t(`campaigns.form.${f}Placeholder`)}
+              spellCheck={false}
+            />
+          </label>
+        ))}
+        <span className={own.note}>{t("campaigns.form.excludeNote")}</span>
       </div>
     </details>
   );
