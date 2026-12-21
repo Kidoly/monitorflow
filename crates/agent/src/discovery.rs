@@ -290,6 +290,7 @@ pub async fn scan() -> DiscoveryReport {
         services,
         ports: parse_listening(&[&tcp, &tcp6]),
         mounts: parse_mounts(&mounts),
+        windows_services: Vec::new(),
     }
 }
 

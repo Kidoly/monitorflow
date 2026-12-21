@@ -12,9 +12,10 @@ use monitorflow_common::config::TlsPaths;
 use monitorflow_common::proto::v1::agent_service_client::AgentServiceClient;
 use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::{
-    Command, CommandAcceptance, CommandKindState, DeviceSamples, DiscoveredPort, DiscoveryReport,
-    Envelope, Heartbeat, Hello, LogBatch, LogEntry, ProbeConfigAck, ProbeResults, ProbeTestResult,
-    RelayMirrors, Sample, SampleBatch, SensorConfigAck, ServedMirror,
+    Command, CommandAcceptance, CommandKindState, DeviceSamples, DiscoveredMount, DiscoveredPort,
+    DiscoveredWindowsService, DiscoveryReport, Envelope, Heartbeat, Hello, LogBatch, LogEntry,
+    ProbeConfigAck, ProbeResults, ProbeTestResult, RelayMirrors, Sample, SampleBatch,
+    SensorConfigAck, ServedMirror,
 };
 use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{self, Identity, PeerIdentity, PeerRole};
@@ -1384,6 +1385,7 @@ db_tests! {
             services: services.iter().map(|s| (*s).to_owned()).collect(),
             ports: vec![DiscoveredPort { port: 5432, loopback_only: false, local: true }],
             mounts: Vec::new(),
+            windows_services: Vec::new(),
         };
         let stored = || async {
             sqlx::query_as::<_, (serde_json::Value, i32)>(
@@ -1430,6 +1432,62 @@ db_tests! {
         h.wait_until("agent heartbeat", |r| r.get(PeerRole::Agent, "agent-1").is_some_and(|i| i.last_sequence == 4)).await;
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(stored().await.unwrap().0["services"], serde_json::json!(["postgresql@16-main.service"]));
+    }
+
+    #[sqlx::test]
+    async fn windows_agents_report_their_services_and_drives(pool: PgPool) {
+        let paris = site(&pool, "paris").await;
+        enrolled(&pool, "web-01", paris).await;
+        let h = db_harness(&pool, settings()).await;
+        let service = |name: &str, display_name: &str| DiscoveredWindowsService {
+            name: name.to_owned(),
+            display_name: display_name.to_owned(),
+        };
+        let agent = h.open(&h.ca.client("web-01", 10), hello("web-01")).await.unwrap();
+        agent
+            .send(
+                2,
+                Payload::Discovery(DiscoveryReport {
+                    collected_at_unix_ms: 1,
+                    windows_services: vec![
+                        service("W3SVC", "World Wide Web Publishing Service"),
+                        service("bad\\name", ""),
+                    ],
+                    ports: vec![DiscoveredPort { port: 80, loopback_only: false, local: true }],
+                    mounts: vec![DiscoveredMount {
+                        path: "C:\\".into(),
+                        fs_type: "ntfs".into(),
+                        source_host: String::new(),
+                    }],
+                    ..DiscoveryReport::default()
+                }),
+            )
+            .await;
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        let (report_json, dropped) = loop {
+            let row = sqlx::query_as::<_, (serde_json::Value, i32)>(
+                "SELECT d.report, d.dropped FROM server_discovery d
+                 JOIN servers s ON s.id = d.server_id WHERE s.peer_id = 'web-01'",
+            )
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+            if let Some(row) = row {
+                break row;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "timed out: report stored");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert_eq!(
+            report_json,
+            serde_json::json!({
+                "services": [],
+                "ports": [{ "port": 80, "loopback_only": false, "local": true }],
+                "mounts": [{ "path": "C:\\", "fs_type": "ntfs", "source_host": "" }],
+                "windows_services": [{ "name": "W3SVC", "display_name": "World Wide Web Publishing Service" }],
+            })
+        );
+        assert_eq!(dropped, 1);
     }
 
     #[sqlx::test]

@@ -147,8 +147,20 @@ message DiscoveryReport {
   repeated string services = 2;
   // Listening TCP ports. At most 128.
   repeated DiscoveredPort ports = 3;
-  // Mounted file systems that hold data. At most 64.
+  // Mounted file systems that hold data; on Windows, the fixed and
+  // network drives, like "C:\". At most 64.
   repeated DiscoveredMount mounts = 4;
+  // Running Windows services, from a Windows agent, which leaves
+  // `services` empty (ADR-0231). At most 256.
+  repeated DiscoveredWindowsService windows_services = 6;
+}
+
+message DiscoveredWindowsService {
+  // The key name the windows_service check takes, like "W3SVC" or
+  // "MSSQL$SQLEXPRESS".
+  string name = 1;
+  // Like "World Wide Web Publishing Service". At most 256 bytes.
+  string display_name = 2;
 }
 
 message DiscoveredPort {
@@ -162,7 +174,8 @@ message DiscoveredPort {
 
 message DiscoveredMount {
   string path = 1;
-  // Like "ext4", "nfs4" or "cifs".
+  // Like "ext4", "nfs4" or "cifs"; "ntfs", "refs" or "smb" (a network
+  // drive) on Windows.
   string fs_type = 2;
   // The file server of a network share, like "nas.lan"; empty otherwise.
   string source_host = 3;
