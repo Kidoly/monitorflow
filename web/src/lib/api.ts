@@ -512,6 +512,54 @@ export interface ServiceChanged {
   after: string;
 }
 
+/** `GET /api/servers/{id}/registry` (ADR-0241): a key's subkeys and values; the roots for the empty path. */
+export interface RegistryKey {
+  /** `HKLM\SOFTWARE\Example`; empty for the roots, which are then its subkeys. */
+  path: string;
+  /** The key above, null at the roots ("" for a root: the roots). */
+  parent: string | null;
+  subkeys: RegistrySubkey[];
+  values: RegistryValue[];
+  /** Too many entries or too much data: the last values, then the last keys, are left out. */
+  truncated: boolean;
+  /** The account the key is read as. */
+  account: string;
+  /** The server allows changing the registry, and its agent and update service can. */
+  can_change: boolean;
+  /** Defender's, the firewall's, a protected service's key, or under one: never changed. */
+  protected: boolean;
+}
+
+export interface RegistrySubkey {
+  name: string;
+  path: string;
+  /** It is, or holds, a protected key, or is a first-level key: never deleted. */
+  protected: boolean;
+}
+
+/** One value; its data as the tab shows it (strings, lines, decimal numbers, hex bytes). */
+export interface RegistryValue {
+  /** "" for the key's default value. */
+  name: string;
+  type: string;
+  data: string;
+  size: number;
+  /** Larger than 64 KiB: only its start is shown. */
+  cut: boolean;
+}
+
+/** The types the tab writes. */
+export type RegistryType = "REG_SZ" | "REG_EXPAND_SZ" | "REG_MULTI_SZ" | "REG_DWORD" | "REG_QWORD" | "REG_BINARY";
+
+/** What a change of the registry did. */
+export interface RegistryChanged {
+  message: string;
+  before: { type: string; data: string } | null;
+  after: { type: string; data: string } | null;
+  /** A key deleted with what it held: how many keys and values went. */
+  deleted: number;
+}
+
 /** What ending a process did. */
 export interface ProcessEnded {
   message: string;
@@ -6984,6 +7032,32 @@ export const api = {
       method: "POST",
       body: { name, action },
     }),
+
+  /** A registry key of a Windows server, or the roots for "" (ADR-0241). */
+  registry: (serverId: string, key: string, signal?: AbortSignal) =>
+    request<RegistryKey>(`/api/servers/${encodeURIComponent(serverId)}/registry?key=${encodeURIComponent(key)}`, { signal }),
+
+  /** Creates or replaces a value; audited with what was there. */
+  setRegistryValue: (serverId: string, body: { key: string; name: string; type: RegistryType; data: string }) =>
+    request<RegistryChanged>(`/api/servers/${encodeURIComponent(serverId)}/registry/values`, { method: "PUT", body }),
+
+  /** Deletes a value ("" for the default value); audited. */
+  deleteRegistryValue: (serverId: string, key: string, name: string) =>
+    request<RegistryChanged>(
+      `/api/servers/${encodeURIComponent(serverId)}/registry/values?key=${encodeURIComponent(key)}&name=${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    ),
+
+  /** Creates a key under one that exists; audited. */
+  createRegistryKey: (serverId: string, key: string) =>
+    request<RegistryChanged>(`/api/servers/${encodeURIComponent(serverId)}/registry/keys`, { method: "POST", body: { key } }),
+
+  /** Deletes a key, with what it holds when `recursive`; audited. */
+  deleteRegistryKey: (serverId: string, key: string, recursive: boolean) =>
+    request<RegistryChanged>(
+      `/api/servers/${encodeURIComponent(serverId)}/registry/keys?key=${encodeURIComponent(key)}&recursive=${recursive}`,
+      { method: "DELETE" },
+    ),
 
   /** Ends a process and what it started, named by its ID and start; audited. */
   endProcess: (serverId: string, pid: number, startedAtMs: number) =>
