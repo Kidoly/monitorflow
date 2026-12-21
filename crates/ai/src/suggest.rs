@@ -156,6 +156,12 @@ pub(crate) fn tool() -> Tool {
     }
 }
 
+/// The JSON schema of the answer as a whole, for a model asked for
+/// structured output instead of a tool call.
+pub(crate) fn schema() -> Value {
+    tool().schema
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {

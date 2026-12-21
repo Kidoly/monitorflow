@@ -618,6 +618,13 @@ impl AiProvider for WrittenWhileAnswering {
         }
         answer
     }
+
+    async fn suggest_checks(
+        &self,
+        request: &monitorflow_ai::SuggestRequest,
+    ) -> Result<monitorflow_ai::Suggestions, monitorflow_ai::AiError> {
+        self.ai.suggest_checks(request).await
+    }
 }
 
 /// What [`StubHook`] does.
