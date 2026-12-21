@@ -3655,6 +3655,8 @@ export interface Campaign {
   customer_name: string;
   name: string;
   site_id: string | null;
+  /** The tag it plans from (ADR-0240); absent without one. */
+  tag_id?: string | null;
   state: CampaignState;
   /** Why it ended, for final states. */
   error: string | null;
@@ -3846,11 +3848,13 @@ export interface CampaignList {
   next_cursor: string | null;
 }
 
-/** Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`; a `site_id` or `server_ids` is required. */
+/** Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`; a `site_id`, `tag_id` or `server_ids` is required. */
 export interface CampaignRequest {
   customer_id: string;
   name: string;
   site_id?: string;
+  /** Every server of the customer with this tag when saved (ADR-0240). */
+  tag_id?: string;
   server_ids: string[];
   waves: WaveSpec[];
   packages: string[];
@@ -5427,7 +5431,9 @@ export interface ScriptRequest {
 export type ScriptTarget =
   | { kind: "servers"; server_ids: string[] }
   | { kind: "site"; site_id: string }
-  | { kind: "business_service"; business_service_id: string };
+  | { kind: "business_service"; business_service_id: string }
+  /** The customer's servers with the tag when the run is made (ADR-0240); a global tag needs `customer_id`. */
+  | { kind: "tag"; tag_id: string; customer_id?: string };
 
 export interface ScriptRunRequest {
   target: ScriptTarget;
@@ -5519,6 +5525,8 @@ export interface AutomationRule {
   parameters: Record<string, string>;
   enabled: boolean;
   cooldown_minutes: number;
+  /** Only servers of its place with this tag, at each event (ADR-0240). */
+  tag_id?: string | null;
   created_at: string;
   updated_at: string;
   can_manage: boolean;
@@ -5548,6 +5556,7 @@ export interface AutomationRuleRequest {
   parameters: Record<string, string>;
   enabled: boolean;
   cooldown_minutes: number;
+  tag_id?: string | null;
 }
 
 export const api = {
