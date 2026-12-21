@@ -418,6 +418,8 @@ export const en = {
   "field.veeamUserHint": "An account with the Backup Viewer role in Veeam, which can only read: the guide shows how to make one.",
   "field.veeamFingerprintHint": "Its certificate's SHA-256 when this machine does not trust it, as Veeam's own is self-signed: the check's error shows it.",
   "entry.veeam.description": "Each job of a Veeam backup server, Veeam Agent jobs it manages included: whether its last run succeeded, when it last succeeded, how long it took and how much it wrote, with alerts when a job fails, ends with a warning or its last success is too old.",
+  "type.veeamAgent": "Veeam Agent for Linux",
+  "entry.veeam-agent.description": "Each job of a standalone Veeam Agent for Linux: whether its last backup succeeded, when it last succeeded, how long it took and how much it transferred, with alerts when a backup fails, ends with a warning or is too old. The agent's user must join the veeam group.",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -837,4 +839,6 @@ export const fr: Translation<typeof en> = {
   "field.veeamUserHint": "Un compte avec le rôle Backup Viewer dans Veeam, qui ne peut que lire : le guide montre comment le créer.",
   "field.veeamFingerprintHint": "Le SHA-256 de son certificat quand cette machine ne le reconnaît pas, celui de Veeam étant auto-signé : l’erreur du contrôle l’affiche.",
   "entry.veeam.description": "Chaque travail d’un serveur de sauvegarde Veeam, y compris les travaux Veeam Agent qu’il gère : si sa dernière exécution a réussi, son dernier succès, sa durée et ce qu’il a écrit, avec des alertes quand un travail échoue, se termine par un avertissement ou que son dernier succès est trop ancien.",
+  "type.veeamAgent": "Veeam Agent pour Linux",
+  "entry.veeam-agent.description": "Chaque travail d’un Veeam Agent pour Linux autonome : si sa dernière sauvegarde a réussi, son dernier succès, sa durée et ce qu’elle a transféré, avec des alertes quand une sauvegarde échoue, se termine par un avertissement ou est trop ancienne. L’utilisateur de l’agent doit rejoindre le groupe veeam.",
 };
