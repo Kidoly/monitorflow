@@ -16,6 +16,7 @@
 #[cfg(unix)]
 pub mod helper;
 pub mod processes;
+pub mod registry;
 pub mod services;
 #[cfg(test)]
 mod tests;
@@ -144,6 +145,12 @@ pub fn answer(session: &Session, call: ToolCall) -> ToolAnswer {
                 return not_this_tool(tool);
             }
             services::list(&session.runtime)
+        }
+        Some(tool_call::Op::ListKey(request)) => {
+            if tool != Tool::Registry {
+                return not_this_tool(tool);
+            }
+            registry::list(&request)
         }
         None => error(
             code::UNSUPPORTED,
