@@ -90,8 +90,8 @@
 //! | PUT | `/api/sites/{id}/check-interval` | modify | body and answer [`check_interval::CheckInterval`] `{"interval_ms"}`, 10 s to 24 h or `null` for the built-in one: how often the site's built-in checks run; audited (ADR-0097) |
 //! | GET | `/api/sites/{id}/sensor_configs` | read | [`sensors::EntryList`] of the site's rows |
 //! | POST | `/api/sites/{id}/sensor_configs` | modify | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`] |
-//! | PUT | `/api/sensor_configs/{id}` | modify | body [`sensors::EntryRequest`], replaces the row; 200 [`sensors::Entry`] |
-//! | DELETE | `/api/sensor_configs/{id}` | modify | 204 |
+//! | PUT | `/api/sensor_configs/{id}` | modify, or manage the tag of a tag's row | body [`sensors::EntryRequest`], replaces the row; 200 [`sensors::Entry`] |
+//! | DELETE | `/api/sensor_configs/{id}` | modify, or manage the tag of a tag's row | 204 |
 //! | GET | `/api/sites` | any role | [`sites::SiteList`]: `{"sites": [{"id", "name", "server_count", "relay_count", "customer_id", "customer_name"}]}`, readable sites by name |
 //! | GET | `/api/relays` | any role | [`relays::RelayList`], paginated like servers, see below |
 //! | GET | `/api/relays/{id}` | read | [`relays::RelayDetail`]: a listing row plus `certificate` and attached `servers` |
@@ -141,6 +141,10 @@
 //! | PUT | `/api/tags/{id}` | manage the tag | the same body, its customer kept; [`tags::TagView`]; audited |
 //! | DELETE | `/api/tags/{id}` | manage the tag | 204; it comes off every server; audited |
 //! | POST | `/api/tags/preview` | as for making the tag | body [`tag_rules::PreviewRequest`]; [`tag_rules::Preview`]: the readable servers the rules match now; nothing saved |
+//! | GET | `/api/tags/{id}/sensor_configs` | read the tag | [`sensors::EntryList`] of the tag's rows, which its servers get over their site's |
+//! | POST | `/api/tags/{id}/sensor_configs` | manage the tag | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`]; checks of agents only |
+//! | GET | `/api/tags/{id}/thresholds` | read the tag | [`thresholds::EntryList`] of the tag's rows |
+//! | POST | `/api/tags/{id}/thresholds` | manage the tag | body [`thresholds::EntryRequest`]; 201 [`thresholds::Entry`] |
 //! | PUT | `/api/servers/{id}/tags` | modify | body [`server_tags::ServerTagsRequest`]; [`server_tags::ServerTagList`]: the tags put on it by hand, those of rules kept; audited as `server.tags` |
 //! | GET | `/api/availability` | any role | `from`, `to`, `customer_id`; [`crate::availability::report::Report`] of what the user reads (ADR-0155) |
 //! | GET, POST | `/api/report-schedules` | administrator of the whole customer, global for everything | body [`report_schedules::ScheduleRequest`]; [`report_schedules::ScheduleList`], 201 [`report_schedules::ScheduleView`]; audited (ADR-0155) |
@@ -216,8 +220,8 @@
 //! | GET | `/api/sites/{id}/thresholds/effective` | read | [`thresholds::SiteEffective`]: built-in defaults overlaid with the site's rows |
 //! | GET | `/api/sites/{id}/thresholds` | read | [`thresholds::EntryList`] of the site's rows |
 //! | POST | `/api/sites/{id}/thresholds` | modify | body [`thresholds::EntryRequest`]; 201 [`thresholds::Entry`] |
-//! | PUT | `/api/thresholds/{id}` | modify | body [`thresholds::EntryRequest`], replaces the row; 200 [`thresholds::Entry`] |
-//! | DELETE | `/api/thresholds/{id}` | modify | 204 |
+//! | PUT | `/api/thresholds/{id}` | modify, or manage the tag of a tag's row | body [`thresholds::EntryRequest`], replaces the row; 200 [`thresholds::Entry`] |
+//! | DELETE | `/api/thresholds/{id}` | modify, or manage the tag of a tag's row | 204 |
 //! | POST | `/api/servers/{id}/thresholds/preview` | read | body [`threshold_preview::PreviewRequest`]; [`threshold_preview::ServerPreview`]: the rule replayed on the last days, nothing written (ADR-0153) |
 //! | POST | `/api/sites/{id}/thresholds/preview` | read | body [`threshold_preview::PreviewRequest`]; [`threshold_preview::SitePreview`] over up to 20 servers |
 //! | GET | `/api/servers/{id}/metrics` | read | [`metrics::MetricList`]: metric names and instances of the last day |
@@ -506,23 +510,25 @@
 //!
 //! # Sensor configuration
 //!
-//! Site and server rows of `sensor_configs` (ADR-0016). A body is
-//! `{"kind", "name"?, "instance"?, "interval_ms", "timeout_ms"?, "params"?,
-//! "enabled"?}`: `name` defaults to the kind, `params` is a flat object of
-//! strings, numbers and booleans. Rows are checked with the agent's rules
+//! Site, tag (ADR-0240) and server rows of `sensor_configs` (ADR-0016). A
+//! body is `{"kind", "name"?, "instance"?, "interval_ms", "timeout_ms"?,
+//! "params"?, "enabled"?}`: `name` defaults to the kind, `params` is a
+//! flat object of strings, numbers and booleans. Rows are checked with the agent's rules
 //! and sensor registry; an invalid one is 400 with `{"error"}` saying why,
 //! a second row with the same name and instance for one owner 409. Every
 //! change is audited (`sensor_config.create`, `.update`, `.delete`,
 //! parameter names only) and bumps the revision, so agents get it at the
 //! next poll. `interval_ms` is 10 s to 24 h (ADR-0097); the effective
 //! views carry the interval of the built-in checks, `check_interval_ms`,
-//! and whether the site sets it, `check_interval_origin`.
+//! and whether the site sets it, `check_interval_origin`. A server's rows
+//! win over its tags', the tags' over its site's; between two tags, the
+//! higher priority wins, then the name first in alphabetical order.
 //!
 //! # Thresholds
 //!
-//! Site and server rows of `thresholds` (ADR-0017). A body is `{"metric",
-//! "instance"?, "comparison", "warning"?, "critical"?, "duration_s"?,
-//! "hysteresis"?, "enabled"?}`: `metric` is `monitorflow_` and a sensor
+//! Site, tag (ADR-0240) and server rows of `thresholds` (ADR-0017), in
+//! the layers of checks. A body is `{"metric", "instance"?, "comparison",
+//! "warning"?, "critical"?, "duration_s"?, "hysteresis"?, "enabled"?}`: `metric` is `monitorflow_` and a sensor
 //! metric name, a null or absent `instance` covers every instance,
 //! `comparison` is `>`, `>=`, `<` or `<=`. An enabled row needs a warning
 //! or a critical value, critical on the alarm side of warning; `duration_s`
@@ -1374,6 +1380,14 @@ pub fn router(state: ApiState) -> Router {
             get(tags::get).put(tags::update).delete(tags::remove),
         )
         .route("/api/servers/{id}/tags", put(server_tags::set))
+        .route(
+            "/api/tags/{id}/sensor_configs",
+            get(sensors::list_tag).post(sensors::create_tag),
+        )
+        .route(
+            "/api/tags/{id}/thresholds",
+            get(thresholds::list_tag).post(thresholds::create_tag),
+        )
         .route(
             "/api/dependencies",
             get(dependencies::list).post(dependencies::create),

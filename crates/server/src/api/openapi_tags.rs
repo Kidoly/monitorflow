@@ -8,11 +8,14 @@ use utoipa::OpenApi;
 
 use super::openapi::{Common, ErrorBody};
 use super::openapi_core::ex;
-use super::{server_tags, tag_rules, tags};
+use super::{sensors, server_tags, tag_rules, tags, thresholds};
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(list_tags, create_tag, get_tag, update_tag, remove_tag, preview_tags, set_server_tags),
+    paths(
+        list_tags, create_tag, get_tag, update_tag, remove_tag, preview_tags, set_server_tags,
+        tag_sensor_configs, create_tag_sensor_config, tag_thresholds, create_tag_threshold,
+    ),
     components(schemas(ErrorBody)),
     modifiers(&Common),
 )]
@@ -193,3 +196,110 @@ outside the key's areas: `api_key_scope`", body = ErrorBody),
 `not_found`", body = ErrorBody),
     ))]
 fn set_server_tags() {}
+
+/// A tag's row checking PostgreSQL every minute.
+fn tag_sensor_config() -> Value {
+    ex::merge(
+        ex::sensor_config(),
+        json!({
+            "site_id": null, "tag_id": TAG, "kind": "systemd", "name": "services",
+            "params": {"units": "postgresql.service"}
+        }),
+    )
+}
+
+/// A tag's row warning earlier on disk space.
+fn tag_threshold() -> Value {
+    ex::merge(
+        ex::threshold(),
+        json!({
+            "site_id": null, "tag_id": TAG, "metric": "monitorflow_disk_used_ratio",
+            "comparison": ">", "warning": 0.75, "critical": 0.9, "duration_s": 300
+        }),
+    )
+}
+
+#[utoipa::path(get, path = "/api/v1/tags/{id}/sensor_configs", tag = "sensors",
+    summary = "List a tag's sensor rows",
+    description = "The rows set on the tag (ADR-0240), which every server with the tag inherits over its \
+site's rows, by name and instance, in full.\n\n\
+**Who**: any role that sees the tag. **Area**: `alerts`.",
+    params(("id" = uuid::Uuid, Path, description = "The tag")),
+    responses(
+        (status = 200, description = "The tag's rows", body = sensors::EntryList,
+            example = json!({"entries": [tag_sensor_config()]})),
+        (status = 404, description = "No such tag, or one the key does not see: `not_found`",
+            body = ErrorBody),
+    ))]
+fn tag_sensor_configs() {}
+
+#[utoipa::path(post, path = "/api/v1/tags/{id}/sensor_configs", tag = "sensors",
+    summary = "Add a sensor row to a tag",
+    description = "Adds a sensor to every server and device with the tag, now and as the tag comes and \
+goes, or replaces the sensor of the same name and instance that their site or the built-in checks give; with \
+`enabled: false`, removes it. A server's own row still wins over its tags'; between two tags of a server, the \
+higher priority wins, then the first in alphabetical order. The body and its rules are those of a site's \
+row (`POST /api/v1/sites/{id}/sensor_configs`): a tag's checks run on agents, never from a relay. A plugin \
+check needs a plugin that every server the tag may go on can use. Audited as `sensor_config.create`.\n\n\
+**Who**: those who manage the tag: a global administrator for a global tag, an administrator of the whole \
+customer for its own. **Area**: `alerts`.",
+    params(("id" = uuid::Uuid, Path, description = "The tag")),
+    request_body(content = sensors::EntryRequest, example = json!({
+        "kind": "systemd", "name": "services", "interval_ms": 30000,
+        "params": {"units": "postgresql.service"}
+    })),
+    responses(
+        (status = 201, description = "The new row", body = sensors::Entry,
+            example = json!(tag_sensor_config())),
+        (status = 400, description = "The row is not valid, and `error` says why: `invalid`",
+            body = ErrorBody),
+        (status = 403, description = "The key sees the tag but does not manage it: `forbidden`; or \
+outside the key's areas: `api_key_scope`", body = ErrorBody),
+        (status = 404, description = "No such tag, or one the key does not see: `not_found`",
+            body = ErrorBody),
+        (status = 409, description = "The tag has a row with this name and instance already: \
+`conflict`", body = ErrorBody),
+    ))]
+fn create_tag_sensor_config() {}
+
+#[utoipa::path(get, path = "/api/v1/tags/{id}/thresholds", tag = "thresholds",
+    summary = "List a tag's threshold rows",
+    description = "The rows set on the tag (ADR-0240), which every server with the tag inherits over its \
+site's rows, by metric and instance (the row for every instance first), in full.\n\n\
+**Who**: any role that sees the tag. **Area**: `alerts`.",
+    params(("id" = uuid::Uuid, Path, description = "The tag")),
+    responses(
+        (status = 200, description = "The tag's rows", body = thresholds::EntryList,
+            example = json!({"entries": [tag_threshold()]})),
+        (status = 404, description = "No such tag, or one the key does not see: `not_found`",
+            body = ErrorBody),
+    ))]
+fn tag_thresholds() {}
+
+#[utoipa::path(post, path = "/api/v1/tags/{id}/thresholds", tag = "thresholds",
+    summary = "Add a threshold row to a tag",
+    description = "Sets a threshold for every server and device with the tag, now and as the tag comes \
+and goes, replacing the one of the same metric, instance and kind that their site or the built-in \
+thresholds give; with `enabled: false`, turns it off. A server's own row still wins over its tags'; between \
+two tags of a server, the higher priority wins, then the first in alphabetical order. The body and its rules \
+are those of a site's row (`POST /api/v1/sites/{id}/thresholds`). Audited as `threshold.create`.\n\n\
+**Who**: those who manage the tag: a global administrator for a global tag, an administrator of the whole \
+customer for its own. **Area**: `alerts`.",
+    params(("id" = uuid::Uuid, Path, description = "The tag")),
+    request_body(content = thresholds::EntryRequest, example = json!({
+        "metric": "monitorflow_disk_used_ratio", "comparison": ">",
+        "warning": 0.75, "critical": 0.9, "duration_s": 300
+    })),
+    responses(
+        (status = 201, description = "The new row", body = thresholds::Entry,
+            example = json!(tag_threshold())),
+        (status = 400, description = "The row is not valid, and `error` says why: `invalid`",
+            body = ErrorBody),
+        (status = 403, description = "The key sees the tag but does not manage it: `forbidden`; or \
+outside the key's areas: `api_key_scope`", body = ErrorBody),
+        (status = 404, description = "No such tag, or one the key does not see: `not_found`",
+            body = ErrorBody),
+        (status = 409, description = "The tag has a row for this metric and instance already: \
+`conflict`", body = ErrorBody),
+    ))]
+fn create_tag_threshold() {}

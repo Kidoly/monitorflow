@@ -470,8 +470,8 @@ pub fn check_interval(interval_ms: u64) -> Result<(), String> {
     }
 }
 
-/// One row of `sensor_configs`. Exactly one of `site_id` and `server_id`
-/// is set.
+/// One row of `sensor_configs`. Exactly one of `site_id`, `server_id` and
+/// `tag_id` is set.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 #[schema(as = SensorConfig)]
 pub struct Entry {
@@ -480,6 +480,9 @@ pub struct Entry {
     pub site_id: Option<Uuid>,
     /// Set for one server's row.
     pub server_id: Option<Uuid>,
+    /// Set for a tag's row, which the servers carrying it inherit over
+    /// their site's (ADR-0240).
+    pub tag_id: Option<Uuid>,
     pub kind: String,
     pub name: String,
     pub instance: String,
@@ -630,7 +633,7 @@ pub struct SiteEffective {
 }
 
 pub(super) const ENTRY_COLUMNS: &str =
-    "id, site_id, server_id, kind, name, instance, interval_ms, \
+    "id, site_id, server_id, tag_id, kind, name, instance, interval_ms, \
                              timeout_ms, params, enabled, probe, probe_relay_id, \
                              secret IS NOT NULL AS secret_set, created_at, updated_at";
 
@@ -667,13 +670,6 @@ pub(super) async fn audit_by(
     .await
 }
 
-async fn site_exists(pool: &PgPool, site: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar("SELECT id FROM sites WHERE id = $1")
-        .bind(site)
-        .fetch_optional(pool)
-        .await
-}
-
 pub(super) async fn site_of_server(
     pool: &PgPool,
     server: Uuid,
@@ -684,43 +680,104 @@ pub(super) async fn site_of_server(
         .await
 }
 
-/// Who owns a row: the site it applies to, or one server of a site.
+/// Who owns a row: the site it applies to, one server of a site, or a tag
+/// its servers carry (ADR-0240).
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Owner {
     Site(Uuid),
     Server(Uuid),
+    Tag(Uuid),
+}
+
+/// Where a row's owner is: the site of a site or a server, the customer
+/// of a tag (`None` for a global one).
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Place {
+    pub site: Option<Uuid>,
+    pub customer: Option<Uuid>,
 }
 
 impl Owner {
-    pub(super) fn columns(self) -> (Option<Uuid>, Option<Uuid>) {
-        match self {
-            Self::Site(id) => (Some(id), None),
-            Self::Server(id) => (None, Some(id)),
+    /// The owner of a row with these columns; `site` for a site's row.
+    pub(super) fn of(server: Option<Uuid>, tag: Option<Uuid>, site: Option<Uuid>) -> Self {
+        match (server, tag) {
+            (Some(server), _) => Self::Server(server),
+            (None, Some(tag)) => Self::Tag(tag),
+            (None, None) => Self::Site(site.unwrap_or_default()),
         }
     }
 
-    /// The site whose roles decide access, if the owner exists.
-    pub(super) async fn site(self, pool: &PgPool) -> Result<Option<Uuid>, sqlx::Error> {
+    /// `site_id`, `server_id` and `tag_id` of its rows.
+    pub(super) fn columns(self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
         match self {
-            Self::Site(id) => site_exists(pool, id).await,
-            Self::Server(id) => site_of_server(pool, id).await,
+            Self::Site(id) => (Some(id), None, None),
+            Self::Server(id) => (None, Some(id), None),
+            Self::Tag(id) => (None, None, Some(id)),
         }
+    }
+
+    /// Checks `user` may read the owner's rows, or change them with
+    /// `modify`: by the roles of the site for a site or a server, by
+    /// managing the tag for a tag. 404 for an owner that does not exist.
+    pub(super) async fn authorize(
+        self,
+        db: &mut PgConnection,
+        user: &CurrentUser,
+        modify: bool,
+    ) -> Result<Place, ApiError> {
+        let site = match self {
+            Self::Tag(id) => {
+                let customer = super::tags::reach(db, user, id, modify).await?;
+                return Ok(Place {
+                    site: None,
+                    customer,
+                });
+            }
+            Self::Site(id) => {
+                sqlx::query_scalar("SELECT id FROM sites WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(&mut *db)
+                    .await?
+            }
+            Self::Server(id) => {
+                sqlx::query_scalar("SELECT site_id FROM servers WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(&mut *db)
+                    .await?
+            }
+        };
+        Ok(Place {
+            site: Some(authorize(user, site, modify)?),
+            customer: None,
+        })
     }
 }
 
 async fn list(state: &ApiState, user: &CurrentUser, owner: Owner) -> Result<EntryList, ApiError> {
-    authorize(user, owner.site(&state.pool).await?, false)?;
-    let (site_id, server_id) = owner.columns();
+    let mut conn = state.pool.acquire().await?;
+    owner.authorize(&mut conn, user, false).await?;
+    let (site_id, server_id, tag_id) = owner.columns();
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
     let entries = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ENTRY_COLUMNS} FROM sensor_configs
-         WHERE site_id = $1 OR server_id = $2 ORDER BY name, instance"
+         WHERE site_id = $1 OR server_id = $2 OR tag_id = $3 ORDER BY name, instance"
     )))
     .bind(site_id)
     .bind(server_id)
-    .fetch_all(&state.pool)
+    .bind(tag_id)
+    .fetch_all(&mut *conn)
     .await?;
     Ok(EntryList { entries })
+}
+
+/// `GET /api/tags/{id}/sensor_configs`: the checks a tag brings
+/// (ADR-0240), for those who see it.
+pub async fn list_tag(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<Json<EntryList>, ApiError> {
+    Ok(Json(list(&state, &user, Owner::Tag(parse_id(&id)?)).await?))
 }
 
 /// `GET /api/sites/{id}/sensor_configs`.
@@ -756,6 +813,7 @@ fn audit_summary(entry: &Entry) -> Value {
     json!({
         "site_id": entry.site_id,
         "server_id": entry.server_id,
+        "tag_id": entry.tag_id,
         "kind": entry.kind,
         "name": entry.name,
         "instance": entry.instance,
@@ -804,20 +862,21 @@ fn write_error(error: sqlx::Error, entry: &ValidEntry) -> ApiError {
     }
 }
 
-/// A check plugin's row: the plugin must be a check turned on for `site`
-/// (ADR-0103), and the other params its settings. Disabled rows only
-/// remove a sensor, so they pass.
+/// A check plugin's row: the plugin must be a check turned on for the
+/// site, or for a tag's customer (everywhere for a global tag) (ADR-0103),
+/// and the other params its settings. Disabled rows only remove a sensor,
+/// so they pass.
 async fn check_plugin(
     db: impl sqlx::PgExecutor<'_>,
     valid: &ValidEntry,
-    site: Option<Uuid>,
+    place: Place,
 ) -> Result<(), ApiError> {
     if valid.kind != CHECK_KIND || !valid.enabled {
         return Ok(());
     }
     let mut values = sensor_config::params(valid.params.clone());
     let name = values.remove(PLUGIN_PARAM).unwrap_or_default();
-    let installed = plugins::usable(db, &name, None, site)
+    let installed = plugins::usable(db, &name, place.customer, place.site)
         .await?
         .filter(|p| p.manifest.kind == monitorflow_plugin::Kind::Check)
         .ok_or_else(|| {
@@ -884,7 +943,8 @@ pub(super) async fn run_by(
         return match wanted {
             None => Ok(RunBy::default()),
             Some(_) => Err(ApiError::Invalid(
-                "`probe` is for a server's own check: a site's checks run on its agents".into(),
+                "`probe` is for a server's own check: the checks of a site or a tag run on agents"
+                    .into(),
             )),
         };
     };
@@ -1033,29 +1093,29 @@ async fn create(
     owner: Owner,
     request: Result<Json<EntryRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Entry>), ApiError> {
-    let site = owner.site(&state.pool).await?;
-    authorize(user, site, true)?;
     let request = body(request)?;
     let default_alerts = request.default_alerts;
     let mut tx = state.pool.begin().await?;
+    let place = owner.authorize(&mut tx, user, true).await?;
     let by = run_by(&mut tx, owner, request.probe.as_deref()).await?;
     let mut valid =
         validate_with_host(request, by.address.as_deref()).map_err(ApiError::Invalid)?;
     check_run_by(&mut valid, &by)?;
-    check_plugin(&mut *tx, &valid, site).await?;
-    check_lookups(&mut tx, &valid, site).await?;
-    let (site_id, server_id) = owner.columns();
+    check_plugin(&mut *tx, &valid, place).await?;
+    check_lookups(&mut tx, &valid, place.site).await?;
+    let (site_id, server_id, tag_id) = owner.columns();
     let secret = valid.sealed_secret()?;
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
     let entry: Entry = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO sensor_configs
-             (site_id, server_id, kind, name, instance, interval_ms, timeout_ms, params, enabled,
-              probe, probe_relay_id, secret)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+             (site_id, server_id, tag_id, kind, name, instance, interval_ms, timeout_ms, params,
+              enabled, probe, probe_relay_id, secret)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING {ENTRY_COLUMNS}"
     )))
     .bind(site_id)
     .bind(server_id)
+    .bind(tag_id)
     .bind(&valid.kind)
     .bind(&valid.name)
     .bind(&valid.instance)
@@ -1074,8 +1134,7 @@ async fn create(
         // The template's alerts, in the same transaction (ADR-0183).
         let added = super::check_templates::add_alerts(
             &mut tx,
-            site_id,
-            server_id,
+            (site_id, server_id, tag_id),
             &entry.kind,
             &entry.name,
         )
@@ -1108,13 +1167,24 @@ pub async fn create_server(
     create(&state, &user, Owner::Server(parse_id(&id)?), request).await
 }
 
+/// `POST /api/tags/{id}/sensor_configs`: 201 with the new [`Entry`], for
+/// those who manage the tag (ADR-0240).
+pub async fn create_tag(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    request: Result<Json<EntryRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<Entry>), ApiError> {
+    create(&state, &user, Owner::Tag(parse_id(&id)?), request).await
+}
+
 /// Locks the row `id` in `tx` after checking the user may change it;
-/// with the site it configures.
+/// with its owner and where that is.
 async fn lock_entry(
     tx: &mut PgConnection,
     user: &CurrentUser,
     id: Uuid,
-) -> Result<(Entry, Option<Uuid>), ApiError> {
+) -> Result<(Entry, Owner, Place), ApiError> {
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
     let entry: Option<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ENTRY_COLUMNS} FROM sensor_configs WHERE id = $1 FOR UPDATE"
@@ -1122,21 +1192,14 @@ async fn lock_entry(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let site = match &entry {
-        Some(Entry {
-            server_id: Some(server),
-            ..
-        }) => {
-            sqlx::query_scalar("SELECT site_id FROM servers WHERE id = $1")
-                .bind(server)
-                .fetch_optional(&mut *tx)
-                .await?
-        }
-        Some(entry) => entry.site_id,
-        None => None,
+    let Some(entry) = entry else {
+        // As for a row outside the user's sites.
+        authorize(user, None, true)?;
+        return Err(ApiError::NotFound);
     };
-    authorize(user, site, true)?;
-    Ok((entry.ok_or(ApiError::NotFound)?, site))
+    let owner = Owner::of(entry.server_id, entry.tag_id, entry.site_id);
+    let place = owner.authorize(tx, user, true).await?;
+    Ok((entry, owner, place))
 }
 
 /// `PUT /api/sensor_configs/{id}`: replaces the row; 200 with the
@@ -1149,12 +1212,8 @@ pub async fn update(
 ) -> Result<Json<Entry>, ApiError> {
     let id = parse_id(&id)?;
     let mut tx = state.pool.begin().await?;
-    let (before, site) = lock_entry(&mut tx, &user, id).await?;
+    let (before, owner, place) = lock_entry(&mut tx, &user, id).await?;
     let request = body(request)?;
-    let owner = match before.server_id {
-        Some(server) => Owner::Server(server),
-        None => Owner::Site(site.unwrap_or_default()),
-    };
     let by = run_by(&mut tx, owner, request.probe.as_deref()).await?;
     let mut valid = validate_full(request, by.address.as_deref(), before.secret_set)
         .map_err(ApiError::Invalid)?;
@@ -1168,8 +1227,8 @@ pub async fn update(
         )));
     }
     check_run_by(&mut valid, &by)?;
-    check_plugin(&mut *tx, &valid, site).await?;
-    check_lookups(&mut tx, &valid, site).await?;
+    check_plugin(&mut *tx, &valid, place).await?;
+    check_lookups(&mut tx, &valid, place.site).await?;
     let keep = valid.secret == SecretChange::Keep;
     let secret = valid.sealed_secret()?;
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
@@ -1211,7 +1270,7 @@ pub async fn delete(
 ) -> Result<StatusCode, ApiError> {
     let id = parse_id(&id)?;
     let mut tx = state.pool.begin().await?;
-    let (entry, _) = lock_entry(&mut tx, &user, id).await?;
+    let (entry, _, _) = lock_entry(&mut tx, &user, id).await?;
     sqlx::query("DELETE FROM sensor_configs WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
@@ -1571,6 +1630,7 @@ mod tests {
             id: Uuid::new_v4(),
             site_id: owner.filter(|_| !server),
             server_id: owner.filter(|_| server),
+            tag_id: None,
             kind: name.into(),
             name: name.into(),
             instance: instance.into(),

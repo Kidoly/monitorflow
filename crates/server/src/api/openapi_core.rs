@@ -39,12 +39,14 @@ use super::{
     tags(
         (name = "sensors", description = "What each server checks and how often. A server runs the built-in \
 checks (cpu, memory, disk and disk activity, every minute or at its site's interval), overlaid with its site's \
-rows, then its own: a row replaces the sensor of the same name and instance below it, and a disabled row removes \
-it. Agents pick up a change within seconds; the effective view says whether the agent runs the current \
+rows, then its tags' (ADR-0240), then its own: a row replaces the sensor of the same name and instance below it, \
+and a disabled row removes it. When two tags of a server set the same sensor, the one with the higher priority \
+wins; at the same priority, the first in alphabetical order. Agents pick up a change within seconds; the effective view says whether the agent runs the current \
 configuration. Offline alerts and the site's check interval are here too. Area `alerts`."),
         (name = "thresholds", description = "When a metric opens an incident. Every server is checked \
 against the built-in thresholds (CPU, memory, disk space, disk wait), overlaid with its site's rows, then its \
-own: a row replaces the threshold of the same metric and instance below it, and a disabled row turns it off. \
+tags' (ADR-0240), then its own: a row replaces the threshold of the same metric and instance below it, and a \
+disabled row turns it off. Between two tags, the higher priority wins, then the first in alphabetical order. \
 A threshold opens a warning or critical incident once the value has stayed past it for `duration_s`, and \
 resolves it once the value is back by more than the recovery margin (`hysteresis`). Area `alerts`."),
     )
@@ -103,7 +105,7 @@ pub mod ex {
     /// A site's row checking two services every 30 seconds.
     pub fn sensor_config() -> Value {
         json!({
-            "id": SENSOR_CONFIG, "site_id": SITE, "server_id": null,
+            "id": SENSOR_CONFIG, "site_id": SITE, "server_id": null, "tag_id": null,
             "kind": "systemd", "name": "services", "instance": "",
             "interval_ms": 30000, "timeout_ms": null,
             "params": {"units": "nginx.service,postgresql.service"},
@@ -134,7 +136,7 @@ pub mod ex {
     /// A site's row on available memory.
     pub fn threshold() -> Value {
         json!({
-            "id": THRESHOLD, "site_id": SITE, "server_id": null,
+            "id": THRESHOLD, "site_id": SITE, "server_id": null, "tag_id": null,
             "metric": "monitorflow_memory_available_ratio", "instance": null,
             "comparison": "<", "warning": 0.15, "critical": 0.05,
             "duration_s": 600, "hysteresis": 0.02, "enabled": true, "kind": "value",
@@ -342,7 +344,7 @@ fn server_sensor_configs() {}
 #[utoipa::path(post, path = "/api/v1/servers/{id}/sensor_configs", tag = "sensors",
     summary = "Add a sensor row to a server",
     description = concat!("Adds a sensor to one server, or replaces for it the sensor of the same name and instance \
-that its site or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n\
+that its site, its tags or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n\
 **Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\n", sensor_config_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The server")),
     request_body(content = sensors::EntryRequest, examples(
@@ -425,7 +427,7 @@ fn site_sensor_configs() {}
 #[utoipa::path(post, path = "/api/v1/sites/{id}/sensor_configs", tag = "sensors",
     summary = "Add a sensor row to a site",
     description = concat!("Adds a sensor to every server of the site, or replaces the built-in sensor of the same name \
-and instance; with `enabled: false`, removes it. A server's own row still wins over the site's.\n\n\
+and instance; with `enabled: false`, removes it. A server's tags and its own rows still win over the site's.\n\n\
 **Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\n", sensor_config_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The site")),
     request_body(content = sensors::EntryRequest, example = json!({
@@ -448,9 +450,10 @@ fn create_site_sensor_config() {}
 
 #[utoipa::path(put, path = "/api/v1/sensor_configs/{id}", tag = "sensors",
     summary = "Replace a sensor row",
-    description = concat!("Replaces every field of a site's or a server's row; fields left out take their defaults. \
-The row stays on its site or server. Safe to repeat.\n\n\
-**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\n", sensor_config_rules!()),
+    description = concat!("Replaces every field of a site's, a tag's or a server's row; fields left out take their \
+defaults. The row stays where it is. Safe to repeat.\n\n\
+**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who \
+manage the tag. **Area**: `alerts`.\n\n", sensor_config_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The row")),
     request_body(content = sensors::EntryRequest, example = json!({
         "kind": "systemd", "name": "services", "interval_ms": 60000,
@@ -469,16 +472,17 @@ The row stays on its site or server. Safe to repeat.\n\n\
 outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 404, description = "No such row, or outside the key's reach: `not_found`",
             body = ErrorBody),
-        (status = 409, description = "Another row of the same site or server has this name and \
+        (status = 409, description = "Another row of the same site, tag or server has this name and \
 instance: `conflict`", body = ErrorBody),
     ))]
 fn update_sensor_config() {}
 
 #[utoipa::path(delete, path = "/api/v1/sensor_configs/{id}", tag = "sensors",
     summary = "Delete a sensor row",
-    description = "Deletes a site's or a server's row: what it replaced or removed below comes back. A second \
+    description = "Deletes a site's, a tag's or a server's row: what it replaced or removed below comes back. A second \
 request is 404.\n\n\
-**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.",
+**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who \
+manage the tag. **Area**: `alerts`.",
     params(("id" = uuid::Uuid, Path, description = "The row")),
     responses(
         (status = 204, description = "Deleted"),
@@ -629,8 +633,8 @@ fn server_thresholds() {}
 #[utoipa::path(post, path = "/api/v1/servers/{id}/thresholds", tag = "thresholds",
     summary = "Add a threshold row to a server",
     description = concat!("Sets a threshold for one server, replacing for it the one of the same metric and \
-instance that its site or the built-in thresholds give; with `enabled: false`, turns that threshold off for \
-it.\n\n\
+instance that its site, its tags or the built-in thresholds give; with `enabled: false`, turns that threshold \
+off for it.\n\n\
 **Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\n",
         threshold_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The server")),
@@ -710,8 +714,8 @@ fn site_thresholds() {}
 #[utoipa::path(post, path = "/api/v1/sites/{id}/thresholds", tag = "thresholds",
     summary = "Add a threshold row to a site",
     description = concat!("Sets a threshold for every server of the site, replacing the built-in one of the \
-same metric and instance; with `enabled: false`, turns it off. A server's own row still wins over the \
-site's.\n\n\
+same metric and instance; with `enabled: false`, turns it off. A server's tags and its own rows still win \
+over the site's.\n\n\
 **Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\n",
         threshold_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The site")),
@@ -798,9 +802,10 @@ fn preview_site_threshold() {}
 
 #[utoipa::path(put, path = "/api/v1/thresholds/{id}", tag = "thresholds",
     summary = "Replace a threshold row",
-    description = concat!("Replaces every field of a site's or a server's row; fields left out take their \
-defaults. The row stays on its site or server. Safe to repeat.\n\n\
-**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\n",
+    description = concat!("Replaces every field of a site's, a tag's or a server's row; fields left out take \
+their defaults. The row stays where it is. Safe to repeat.\n\n\
+**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who \
+manage the tag. **Area**: `alerts`.\n\n",
         threshold_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The row")),
     request_body(content = thresholds::EntryRequest, example = json!({
@@ -818,16 +823,18 @@ defaults. The row stays on its site or server. Safe to repeat.\n\n\
 outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 404, description = "No such row, or outside the key's reach: `not_found`",
             body = ErrorBody),
-        (status = 409, description = "Another row of the same site or server has this metric and \
-instance: `conflict`", body = ErrorBody),
+        (status = 409, description = "Another row of the same site, tag or server has this metric \
+and instance: `conflict`", body = ErrorBody),
     ))]
 fn update_threshold() {}
 
 #[utoipa::path(delete, path = "/api/v1/thresholds/{id}", tag = "thresholds",
     summary = "Delete a threshold row",
-    description = "Deletes a site's or a server's row: what it replaced or turned off below comes back. \
+    description = "Deletes a site's, a tag's or a server's row: what it replaced or turned off below comes \
+back. \
 Audited as `threshold.delete`. A second request is 404.\n\n\
-**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.",
+**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who \
+manage the tag. **Area**: `alerts`.",
     params(("id" = uuid::Uuid, Path, description = "The row")),
     responses(
         (status = 204, description = "Deleted"),
