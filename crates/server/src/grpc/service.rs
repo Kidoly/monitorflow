@@ -1054,6 +1054,9 @@ impl Connection {
             Some(Payload::InventoryRequest(_)) => {
                 tracing::warn!(agent_id = %id, sequence, "ignoring InventoryRequest sent upstream")
             }
+            Some(Payload::DiscoverySettings(_)) => {
+                tracing::warn!(agent_id = %id, sequence, "ignoring DiscoverySettings sent upstream")
+            }
             Some(Payload::RelayMirrors(report)) => {
                 tracing::debug!(agent_id = %id, sequence, mirrors = report.mirrors.len(), "relay mirror report");
                 // Only a relay speaks for its own mirrors.

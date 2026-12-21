@@ -250,6 +250,7 @@ mod tests {
     fn keeps_what_is_well_formed_and_counts_the_rest() {
         let report = DiscoveryReport {
             collected_at_unix_ms: 1,
+            scan_id: String::new(),
             services: [
                 "ssh.service",
                 "postgresql@16-main.service",

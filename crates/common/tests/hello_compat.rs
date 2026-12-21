@@ -1,5 +1,6 @@
-//! `Hello.command_kinds` (ADR-0076), the hardware fields (ADR-0093) and
-//! `applies_exclusions` (ADR-0237) between versions. `OldHello` is the
+//! `Hello.command_kinds` (ADR-0076), the hardware fields (ADR-0093),
+//! `applies_exclusions` (ADR-0237) and `discovery_settings` (ADR-0232)
+//! between versions. `OldHello` is the
 //! message of 0.1.0, field for field. Relays decode every envelope and
 //! encode it again, and prost keeps no unknown fields, so a 0.1.0 relay
 //! passes on what `OldHello` holds.
@@ -38,6 +39,7 @@ fn reporting() -> Hello {
             kind: "shell".into(),
             acceptance: CommandAcceptance::Disabled.into(),
         }],
+        discovery_settings: true,
         system_uuid: "1b3e2f80-6c0a-4e1b-9c3d-2a4b5c6d7e8f".into(),
         mac_addresses: vec!["bc:24:11:00:00:01".into()],
         applies_exclusions: true,
@@ -67,6 +69,7 @@ fn an_old_relay_loses_the_report_and_nothing_else() {
         passed_on,
         Hello {
             command_kinds: Vec::new(),
+            discovery_settings: false,
             system_uuid: String::new(),
             mac_addresses: Vec::new(),
             // So the server sends it no exclusion (ADR-0237).
@@ -84,6 +87,7 @@ fn an_old_agent_reports_nothing() {
     };
     let hello = Hello::decode(old.encode_to_vec().as_slice()).unwrap();
     assert!(hello.command_kinds.is_empty());
+    assert!(!hello.discovery_settings);
 }
 
 /// A value from a newer agent decodes, and reads as unspecified.

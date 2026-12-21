@@ -1383,6 +1383,7 @@ db_tests! {
         let h = db_harness(&pool, settings()).await;
         let report = |services: &[&str]| DiscoveryReport {
             collected_at_unix_ms: 1,
+            scan_id: String::new(),
             services: services.iter().map(|s| (*s).to_owned()).collect(),
             ports: vec![DiscoveredPort { port: 5432, loopback_only: false, local: true }],
             mounts: Vec::new(),
