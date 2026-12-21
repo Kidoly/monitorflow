@@ -980,7 +980,8 @@ fn add_mirrors() {}
             "used_by": {
                 "campaigns": [],
                 "servers": [{ "id": "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d", "hostname": "web-1" }]
-            }
+            },
+            "upstream_keys": []
         })),
         (status = 403, body = ErrorBody, description = "Not a global administrator: `forbidden`; a \
 key outside the \"updates\" area: `api_key_scope`"),

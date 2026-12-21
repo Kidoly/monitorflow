@@ -14,6 +14,7 @@ use sqlx::PgPool;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
+use super::keyring::{self, Keyring};
 use super::layout::{self, Layout};
 use super::model::{self, Family, Invalid, Mirror, Mode, Run, RunKind, Trigger};
 use super::runner::{keep_tail, Invocation, Runner, OUTPUT_TAIL};
@@ -294,8 +295,9 @@ impl Job {
         let layout = self.mirrors.layout.clone();
         let prepared = layout.clone();
         Self::blocking(move || prepared.prepare()).await?;
+        let keyring = keyring::prepare(&self.mirrors.pool, &layout, &self.mirror).await?;
         if self.mirror.mode == Mode::OnDemand {
-            return self.sync_on_demand(&layout).await;
+            return self.sync_on_demand(&layout, &keyring).await;
         }
         match self.mirror.family {
             Family::Apt => {
@@ -303,11 +305,21 @@ impl Job {
                 let existing: Vec<&str> = existing.lines().map(str::trim).collect();
                 for component in self.mirror.components.clone() {
                     if !existing.contains(&apt::mirror_name(&self.mirror, &component).as_str()) {
-                        self.step(apt::create(&layout, &self.mirror, &component))
-                            .await?;
-                    }
-                    self.step(apt::update(&layout, &self.mirror, &component))
+                        self.step(apt::create(
+                            &layout,
+                            &self.mirror,
+                            &component,
+                            &keyring.path,
+                        ))
                         .await?;
+                    }
+                    self.step(apt::update(
+                        &layout,
+                        &self.mirror,
+                        &component,
+                        &keyring.path,
+                    ))
+                    .await?;
                 }
             }
             Family::Dnf => {
@@ -322,7 +334,7 @@ impl Job {
 
     /// Downloads the indexes only (ADR-0142), the upstream's `Release`
     /// verified with gpg before anything it lists is read.
-    async fn sync_on_demand(&mut self, layout: &Layout) -> Result<(), Failed> {
+    async fn sync_on_demand(&mut self, layout: &Layout, keyring: &Keyring) -> Result<(), Failed> {
         self.log
             .push_str(&format!("# indexes of {}\n", self.mirror.upstream_url));
         let mut staging = ondemand::Staging::start(layout, &self.mirror).await?;
@@ -330,13 +342,17 @@ impl Job {
             Family::Apt => {
                 let (release, signature) = staging.apt_roots().await?;
                 let status = self
-                    .step(signing::verify_upstream(layout, &signature, &release))
+                    .step(signing::verify_upstream(
+                        &keyring.path,
+                        &signature,
+                        &release,
+                    ))
                     .await?;
                 if !signing::verified(&status) {
-                    return Err(Failed(
-                        "the upstream's Release is not signed by a valid key of upstream-keyring.gpg (an expired or revoked key is refused)"
-                            .into(),
-                    ));
+                    return Err(Failed(format!(
+                        "the upstream's Release is not signed by a valid key of {} (an expired or revoked key is refused)",
+                        keyring.describe()
+                    )));
                 }
                 staging.apt_indexes().await?;
             }

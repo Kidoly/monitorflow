@@ -225,7 +225,7 @@ In the production compose the tools run in the `mirror` sidecar, which shares `m
 
 1. Install `aptly`, `dnf-plugins-core` (for `reposync`), `createrepo_c` and `gpg`, or set their paths under `[mirror]`.
 2. Create the signing key with `monitorflow-server mirror key generate`, or import an existing secret key with `monitorflow-server mirror key import --file key.asc`. It lives in `<mirror_dir>/gnupg` without a passphrase; the public half is written to `<mirror_dir>/keys/monitorflow-archive.asc`.
-3. For apt, add the upstream archive keys to the keyring aptly verifies with: `gpg --no-default-keyring --keyring <mirror_dir>/upstream-keyring.gpg --import /usr/share/keyrings/debian-archive-keyring.gpg`.
+3. For apt, give the mirror the keys its upstream signs with: `monitorflow-server mirror add … --key-file vendor.asc` (armored or binary, repeat for several). The mirror then checks its upstream with those keys alone, written to `<mirror_dir>/keyrings/<mirror>.gpg` before each sync (ADR-0238). A mirror added without keys uses the shared keyring, which an administrator fills with `gpg --no-default-keyring --keyring <mirror_dir>/upstream-keyring.gpg --import /usr/share/keyrings/debian-archive-keyring.gpg`.
 4. `monitorflow-server mirror add …`, then `mirror sync --name <mirror>`.
 
 ### Mirrors on relays

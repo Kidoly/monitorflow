@@ -14,7 +14,8 @@
 //! administrator can add in one click (ADR-0067). [`ondemand`] syncs a
 //! mirror's indexes only, its packages fetched when asked for
 //! (ADR-0142), [`cache`] keeps what they fetch under a cap and
-//! [`prefetch`] fetches pending updates ahead.
+//! [`prefetch`] fetches pending updates ahead. [`keyring`] keeps the
+//! upstream keys of a mirror that has its own (ADR-0238).
 //! [`retention`] removes
 //! the snapshots nothing needs (ADR-0074), and with them what [`removal`]
 //! was asked to delete (ADR-0075).
@@ -25,6 +26,7 @@ pub mod catalog;
 pub mod dnf;
 pub mod http;
 pub mod jobs;
+pub mod keyring;
 pub mod layout;
 pub mod model;
 pub mod ondemand;
