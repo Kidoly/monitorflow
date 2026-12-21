@@ -41604,8 +41604,8 @@
         "tags": [
           "repositories"
         ],
-        "summary": "Add a direct repository",
-        "description": "A repository one customer's servers download from themselves. `key`\nis the key as `POST /api/v1/repositories/key` answered it, with the\nfingerprint the person checked against the vendor's: the repository is\nrefused when the key has another one. With `template`, the key must\nalso be the one the template's vendor documents, and a login is needed\nwhen the template says so. The short name, made from the name when\nabsent, names its files on servers and never changes.\nAudited as `repository.create`, with the key's fingerprint and never\nthe login.\n\nAdministrators of the customer, or global ones. Through an API key:\naccess \"Administer\" and the \"updates\" area.",
+        "summary": "Add a repository",
+        "description": "`delivery` `direct` (the default): a repository one customer's servers\ndownload from themselves, managed by that customer's administrators.\n`delivery` `mirror`: a mirror of this install copies it, named after\nits short name and trusting its key alone, and it is shared by every\ncustomer, managed by global administrators; `mode` is `on_demand` (the\ndefault) or `full`. A mirror copies one tree: no dnf variables in the\nURL, no flat apt repository, and no login yet. `key`\nis the key as `POST /api/v1/repositories/key` answered it, with the\nfingerprint the person checked against the vendor's: the repository is\nrefused when the key has another one. With `template`, the key must\nalso be the one the template's vendor documents, and a login is needed\nwhen the template says so. The short name, made from the name when\nabsent, names its files on servers and never changes.\nAudited as `repository.create`, with the key's fingerprint and never\nthe login.\n\nAdministrators of the customer, or global ones; global administrators\nfor a mirror's. Through an API key: access \"Administer\" and the\n\"updates\" area.",
         "operationId": "create_repository",
         "parameters": [
           {
@@ -41703,7 +41703,7 @@
             }
           },
           "403": {
-            "description": "Not an administrator of the customer: `forbidden`",
+            "description": "Not an administrator of the customer, or not a global administrator for a mirror's: `forbidden`",
             "content": {
               "application/json": {
                 "schema": {
@@ -41723,7 +41723,7 @@
             }
           },
           "409": {
-            "description": "Its short name is taken, by another repository of the customer or by a mirror: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "Its short name is taken, by another repository of the customer or by a mirror, or the mirror tools are not available: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -42165,7 +42165,7 @@
           "repositories"
         ],
         "summary": "Remove a repository",
-        "description": "Audited as `repository.delete`.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
+        "description": "Audited as `repository.delete`. A mirror's repository takes its mirror\nwith it, removed in the background (`mirror.delete`), unless a\ncampaign or a relay still uses the mirror.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
         "operationId": "delete_repository",
         "parameters": [
           {
@@ -42235,7 +42235,7 @@
             }
           },
           "409": {
-            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "description": "Its mirror is still used, by what: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -42289,7 +42289,7 @@
           "repositories"
         ],
         "summary": "Change a repository",
-        "description": "Only the fields given change. A new key needs the fingerprint the\nperson confirmed, as when adding. `credentials` set to `null` removes\nthe login; absent, it stays. The customer, the short name, the family\nand the delivery never change. Audited as `repository.update`, with\nthe names of the fields that changed.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
+        "description": "Only the fields given change. A new key needs the fingerprint the\nperson confirmed, as when adding. `credentials` set to `null` removes\nthe login; absent, it stays. The customer, the short name, the family\nand the delivery never change, nor the source, key and login of a\nrepository a mirror copies (add another one). Audited as `repository.update`, with\nthe names of the fields that changed.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
         "operationId": "update_repository",
         "parameters": [
           {
@@ -66758,9 +66758,8 @@
       },
       "CreateRepositoryRequest": {
         "type": "object",
-        "description": "Body of `POST /api/repositories`: a direct repository.",
+        "description": "Body of `POST /api/repositories`.",
         "required": [
-          "customer_id",
           "name",
           "family",
           "url",
@@ -66793,15 +66792,33 @@
             ]
           },
           "customer_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "description": "The customer whose servers may use it."
+            "description": "The customer whose servers may use a direct repository; absent for\na mirror's."
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/RepositoryDelivery",
+            "description": "`direct` (the default): servers download from the URL themselves.\n`mirror`: a mirror of this install copies it, shared by every\ncustomer; global administrators only."
           },
           "family": {
             "$ref": "#/components/schemas/MirrorFamily"
           },
           "key": {
             "$ref": "#/components/schemas/RepositoryKeyRequest"
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MirrorMode",
+                "description": "For a mirror: `on_demand` (the default) copies the indexes and\nfetches packages when a server asks; `full` copies everything\n(ADR-0142)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "type": "string",

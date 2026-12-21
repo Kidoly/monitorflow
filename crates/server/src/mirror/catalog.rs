@@ -17,7 +17,7 @@ use serde::Serialize;
 use super::model::{Family, MirrorSpec, Mode};
 
 const GIB: u64 = 1 << 30;
-const DAILY_S: i32 = 24 * 60 * 60;
+pub const DAILY_S: i32 = 24 * 60 * 60;
 
 /// One upstream repository: an apt suite, or a dnf repository when there
 /// are no components.

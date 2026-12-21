@@ -78,9 +78,15 @@ fn docker() -> serde_json::Value {
     ))]
 fn list_repositories() {}
 
-/// Add a direct repository
+/// Add a repository
 ///
-/// A repository one customer's servers download from themselves. `key`
+/// `delivery` `direct` (the default): a repository one customer's servers
+/// download from themselves, managed by that customer's administrators.
+/// `delivery` `mirror`: a mirror of this install copies it, named after
+/// its short name and trusting its key alone, and it is shared by every
+/// customer, managed by global administrators; `mode` is `on_demand` (the
+/// default) or `full`. A mirror copies one tree: no dnf variables in the
+/// URL, no flat apt repository, and no login yet. `key`
 /// is the key as `POST /api/v1/repositories/key` answered it, with the
 /// fingerprint the person checked against the vendor's: the repository is
 /// refused when the key has another one. With `template`, the key must
@@ -90,8 +96,9 @@ fn list_repositories() {}
 /// Audited as `repository.create`, with the key's fingerprint and never
 /// the login.
 ///
-/// Administrators of the customer, or global ones. Through an API key:
-/// access "Administer" and the "updates" area.
+/// Administrators of the customer, or global ones; global administrators
+/// for a mirror's. Through an API key: access "Administer" and the
+/// "updates" area.
 #[utoipa::path(post, path = "/api/v1/repositories", tag = "repositories",
     request_body(content = repositories::CreateRequest, example = json!({
         "customer_id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
@@ -111,11 +118,11 @@ fn list_repositories() {}
         (status = 400, body = ErrorBody, description = "A field fails its check, the key does not \
 have the fingerprint confirmed or is not the template's, or the template's login is missing: \
 `invalid`"),
-        (status = 403, body = ErrorBody, description = "Not an administrator of the customer: \
-`forbidden`"),
+        (status = 403, body = ErrorBody, description = "Not an administrator of the customer, or not \
+a global administrator for a mirror's: `forbidden`"),
         (status = 404, body = ErrorBody, description = "No such customer: `not_found`"),
         (status = 409, body = ErrorBody, description = "Its short name is taken, by another repository \
-of the customer or by a mirror: `conflict`"),
+of the customer or by a mirror, or the mirror tools are not available: `conflict`"),
     ))]
 fn create_repository() {}
 
@@ -195,7 +202,8 @@ fn repository() {}
 /// Only the fields given change. A new key needs the fingerprint the
 /// person confirmed, as when adding. `credentials` set to `null` removes
 /// the login; absent, it stays. The customer, the short name, the family
-/// and the delivery never change. Audited as `repository.update`, with
+/// and the delivery never change, nor the source, key and login of a
+/// repository a mirror copies (add another one). Audited as `repository.update`, with
 /// the names of the fields that changed.
 ///
 /// Administrators of its customer; global administrators for a shared
@@ -216,7 +224,9 @@ fn update_repository() {}
 
 /// Remove a repository
 ///
-/// Audited as `repository.delete`.
+/// Audited as `repository.delete`. A mirror's repository takes its mirror
+/// with it, removed in the background (`mirror.delete`), unless a
+/// campaign or a relay still uses the mirror.
 ///
 /// Administrators of its customer; global administrators for a shared
 /// one. Through an API key: access "Administer" and the "updates" area.
@@ -226,5 +236,6 @@ fn update_repository() {}
         (status = 204, description = "Removed"),
         (status = 403, body = ErrorBody, description = "Not allowed to remove it: `forbidden`"),
         (status = 404, body = ErrorBody, description = "No such repository, or not visible: `not_found`"),
+        (status = 409, body = ErrorBody, description = "Its mirror is still used, by what: `conflict`"),
     ))]
 fn delete_repository() {}

@@ -340,6 +340,74 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn any_vendor_repository_is_mirrored_with_its_own_key(pool: PgPool) {
+        let h = Harness::new(&pool);
+        let admin = h.user("root", Role::Administrator, GrantScope::Global).await;
+        let customer: Uuid = sqlx::query_scalar("INSERT INTO customers (name) VALUES ('acme') RETURNING id")
+            .fetch_one(&pool).await.unwrap();
+        let local = h.user("local", Role::Administrator, GrantScope::Customer(customer)).await;
+        let (armored, fingerprint) = monitorflow_common::openpgp::testing::key(1);
+        let grafana = json!({
+            "delivery": "mirror", "name": "Grafana", "family": "apt",
+            "url": "https://apt.grafana.com", "suite": "stable", "components": ["main"],
+            "key": { "armored": armored, "fingerprint": fingerprint },
+        });
+
+        // Shared by every customer: global administrators only, and one
+        // tree a mirror can copy.
+        let h = &h;
+        let add = |cookie: String, body: Value| async move {
+            h.call("POST", "/api/repositories", &cookie, Some(body)).await
+        };
+        assert_eq!(add(local.clone(), grafana.clone()).await.0, StatusCode::FORBIDDEN);
+        let mut owned = grafana.clone();
+        owned["customer_id"] = json!(customer);
+        assert_eq!(add(admin.clone(), owned).await.0, StatusCode::BAD_REQUEST);
+        let docker = json!({
+            "delivery": "mirror", "name": "Docker", "family": "dnf",
+            "url": "https://download.docker.com/linux/rhel/$releasever/$basearch/stable",
+            "key": { "armored": armored, "fingerprint": fingerprint },
+        });
+        let (status, error) = add(admin.clone(), docker).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error["error"].as_str().unwrap().contains("dnf variables"), "{error}");
+
+        let (status, created) = add(admin.clone(), grafana).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!((created["delivery"].as_str(), &created["customer_id"]), (Some("mirror"), &Value::Null));
+        let mirror = format!("/api/mirrors/{}", created["mirror_id"].as_str().unwrap());
+        let (status, detail) = h.call("GET", &mirror, &admin, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!((detail["name"].as_str(), detail["mode"].as_str()), (Some("grafana"), Some("on_demand")));
+        assert_eq!(detail["upstream_keys"], json!([fingerprint]));
+        let audited: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log WHERE action IN ('mirror.create', 'repository.create') ORDER BY id")
+            .fetch_all(&pool).await.unwrap();
+        assert_eq!(audited, ["mirror.create", "repository.create"]);
+
+        // Every customer sees it; only global administrators change it,
+        // and its source stays.
+        let (_, list) = h.call("GET", "/api/repositories", &local, None).await;
+        assert_eq!(list["repositories"][0]["slug"], "grafana");
+        let path = format!("/api/repositories/{}", created["id"].as_str().unwrap());
+        let rename = json!({ "name": "Grafana Labs" });
+        assert_eq!(h.call("PATCH", &path, &local, Some(rename.clone())).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(h.call("PATCH", &path, &admin, Some(rename)).await.0, StatusCode::OK);
+        let beta = json!({ "suite": "beta" });
+        assert_eq!(h.call("PATCH", &path, &admin, Some(beta)).await.0, StatusCode::BAD_REQUEST);
+
+        // Removing it removes its mirror.
+        assert_eq!(h.call("DELETE", &path, &admin, None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(h.call("GET", &path, &admin, None).await.0, StatusCode::NOT_FOUND);
+        for _ in 0..500 {
+            if h.call("GET", &mirror, &admin, None).await.0 == StatusCode::NOT_FOUND {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(h.call("GET", &mirror, &admin, None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test]
     async fn a_global_administrator_deletes_a_mirror_nothing_uses(pool: PgPool) {
         let h = Harness::new(&pool);
         let admin = h.user("root", Role::Administrator, GrantScope::Global).await;
