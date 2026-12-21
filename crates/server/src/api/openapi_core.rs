@@ -295,7 +295,8 @@ account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows a
 `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` \
 `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE \
 node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token \
-(`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password; \
+(`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, \
+required on a create; \
 `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the \
 template's alerts, named after the check, where none exists on that metric.\n\n\
 Audited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the \

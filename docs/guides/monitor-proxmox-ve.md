@@ -106,6 +106,8 @@ The public API adds the same check: `POST /api/v1/servers/{id}/sensor_configs`, 
 
 The answer says `"secret_set": true` and never returns the token. An update without `token` keeps it, as long as `host` and `port` stay the same: a kept token never follows the check to another address. An update with a new `fingerprint` keeps it too, which is how to trust a renewed certificate without typing the token again.
 
+A check without `token` is refused (400). To accept the recommendation instead (`POST /api/v1/servers/{id}/recommendations/accept`), give the Proxmox check's change its `params` with `token`.
+
 ## Snapshots before changes
 
 MonitorFlow can also take a Proxmox snapshot of a server's VM or container before an AI remediation command or an update campaign changes it, so the change can be rolled back. This uses the Proxmox API from the central server, and is off by default: turn it on in the `[proxmox]` section of the central server's `server.toml`, with one `[[proxmox.clusters]]` entry per cluster (any node's API address and an API token). Give that token `VM.Snapshot`, `VM.Snapshot.Rollback` and `VM.Audit` on the VMs and containers, and `Datastore.Audit`; its secret goes in a file that only the central server reads. It is a different token from the check's: it can change VMs, so it stays out of the database. [`server.example.toml`](https://github.com/Kidoly/monitorflow/blob/main/deploy/config/server.example.toml) lists every setting. Each server is matched to its VM or container by itself; the **"Rollback"** line of the server's **"Details"** shows the match and corrects it.

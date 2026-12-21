@@ -566,6 +566,7 @@ db_tests! {
 
     #[sqlx::test]
     async fn a_proxmox_node_is_offered_its_check_until_it_has_one(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
         let f = fleet(&pool).await;
         let uri = format!("/api/servers/{}/recommendations", f.paris_server);
         let operator = login(&pool, "paris-op", Role::Operator, GrantScope::Site(f.paris)).await;
@@ -605,17 +606,50 @@ db_tests! {
         assert!(recommendation["note"]["en"].as_str().unwrap().contains("pveum"));
         assert!(recommendation["note"]["fr"].as_str().unwrap().contains("pveum"));
 
-        // Once the server has a Proxmox check, its defaults left out, only
-        // the service and the port are left.
+        // Without its token, no Proxmox check is made: neither added by
+        // hand nor by accepting the recommendation as proposed.
+        let secret = "3f2a7c1e-5b4d-4e8a-9c6f-0123456789ab";
+        let configs = format!("/api/servers/{}/sensor_configs", f.paris_server);
+        let (status, body) = send(&pool, "POST", &configs, &operator, Some(json!({ "kind": "proxmox", "interval_ms": 60_000, "params": {} }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(body["error"].as_str().unwrap().contains("needs `token`"), "{body}");
+        let accept = format!("{uri}/accept");
+        let (status, body) = send(&pool, "POST", &accept, &operator, Some(json!({ "accept": [{ "key": "proxmox" }] }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let (_, body) = send(&pool, "GET", &uri, &operator, None).await;
+        assert_eq!(kinds(&body), ["systemd", "port", "proxmox"], "nothing was added");
+
+        // Accepted with the token pasted, its secret sealed; the
+        // recommendation is gone.
+        let proposed = body["recommendations"][0]["checks"][2].clone();
+        let mut params = proposed["params"].clone();
+        params["token"] = json!(secret);
         let (status, body) = send(
             &pool,
             "POST",
-            &format!("/api/servers/{}/sensor_configs", f.paris_server),
+            &accept,
             &operator,
-            Some(json!({ "kind": "proxmox", "interval_ms": 60_000, "params": { "token": "3f2a7c1e-5b4d-4e8a-9c6f-0123456789ab" } })),
+            Some(json!({ "accept": [{ "key": "proxmox", "changes": [{ "check": proposed, "params": params }] }] })),
         )
         .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert!(!body.to_string().contains(secret), "{body}");
+        let (_, body) = send(&pool, "GET", &configs, &operator, None).await;
+        let row = body["entries"].as_array().unwrap().iter().find(|e| e["kind"] == "proxmox").unwrap().clone();
+        assert_eq!(row["secret_set"], true);
+        assert!(row["params"].get("token").is_none(), "{row}");
+        let (_, body) = send(&pool, "GET", &uri, &operator, None).await;
+        assert_eq!(body["recommendations"], json!([]));
+        let audit: Vec<(Value,)> = sqlx::query_as("SELECT details FROM audit_log").fetch_all(&pool).await.unwrap();
+        assert!(audit.iter().all(|(d,)| !d.to_string().contains(secret)));
+
+        // A Proxmox check the server has, here left to its defaults,
+        // covers the proposal on its own.
+        sqlx::query("DELETE FROM sensor_configs WHERE server_id = $1 AND kind <> 'proxmox'")
+            .bind(f.paris_server)
+            .execute(&pool)
+            .await
+            .unwrap();
         let (_, body) = send(&pool, "GET", &uri, &operator, None).await;
         assert_eq!(kinds(&body), ["systemd", "port"]);
     }
