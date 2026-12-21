@@ -20,9 +20,11 @@ The central server turns what it saw into recommendations: "PostgreSQL is runnin
 
 1. Open **Fleet** and click the server.
 2. On its **Sensors** tab, **"Recommended checks"** lists each recommendation with what the agent saw and the checks it adds.
-3. **"Add 2 checks"** (or **"Add check"**) adds those checks, with their alerts, like adding them by hand. **"Dismiss"** hides a recommendation for this server for good; **"Show dismissed"** lists it again with **"Bring back"**.
+3. **"Add 2 checks"** (or **"Add check"**) adds those checks, with their alerts, like adding them by hand. **"Edit…"** shows them first in the fields of **"Add a check"**, to change a service, an address, how often or an alert. **"Dismiss"** hides a recommendation for this server for good; **"Show dismissed"** lists it again with **"Bring back"**.
 
 Viewers see the recommendations; operators and administrators of the site add and dismiss them.
+
+Just installed something? **"Scan now"**, at the top of the box, asks the agent to look at once instead of waiting for the site's interval. The button reads **"Scanning…"** until the agent answers, usually within seconds, and the box then shows what it found. The request is written to the audit log as `discovery.scan`. An agent that is not up to date shows **"Update the agent to use Scan now."** instead, and a server whose agent is not connected says so.
 
 ## Choose how often agents look
 
@@ -41,7 +43,8 @@ The public API does the same with an API key whose areas include `servers`:
 
 - `GET /api/v1/servers/{id}/recommendations` lists a server's recommendations.
 - `GET /api/v1/sites/{id}/discovery-interval` reads the site's interval, `PUT` with `{"interval_s": 3600}` sets it (60 to 86400 seconds).
-- `GET /api/v1/servers/{id}/discovery` says whether the server's agent follows it.
+- `GET /api/v1/servers/{id}/discovery` says whether the server's agent follows it, and how the last Scan now went.
+- `POST /api/v1/servers/{id}/discovery/scan` is Scan now. It answers 202, or 409 when the agent is too old or not connected.
 
 ## Troubleshooting
 
