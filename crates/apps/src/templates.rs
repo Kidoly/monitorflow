@@ -2,7 +2,7 @@
 //! the template the server applies when a check is added with its
 //! default alerts, and lists in its API.
 
-use crate::{DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, POSTGRESQL, REDIS};
+use crate::{DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, POSTGRESQL, PROXMOX, REDIS};
 
 /// One metric of a kind, by its suffix: the check's name, `_`, then this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +47,17 @@ pub struct Template {
     pub params: &'static [Param],
     pub metrics: &'static [Metric],
     pub alerts: &'static [Alert],
+    /// The suffix of the metric that stands for the check in a server's
+    /// sensor list (ADR-0235): its value and last hour on the check's row,
+    /// or, for a metric `per` container, node or database, one row each.
+    pub primary: &'static str,
+}
+
+impl Template {
+    /// The metric `primary` names.
+    pub fn primary_metric(&self) -> Option<&'static Metric> {
+        self.metrics.iter().find(|m| m.suffix == self.primary)
+    }
 }
 
 const fn m(
@@ -255,6 +266,7 @@ pub const POSTGRESQL_TEMPLATE: Template = Template {
             5,
         ),
     ],
+    primary: "connections_ratio",
 };
 
 pub const MYSQL_TEMPLATE: Template = Template {
@@ -351,6 +363,7 @@ pub const MYSQL_TEMPLATE: Template = Template {
             5,
         ),
     ],
+    primary: "connections_ratio",
 };
 
 pub const MSSQL_TEMPLATE: Template = Template {
@@ -524,6 +537,7 @@ pub const MSSQL_TEMPLATE: Template = Template {
             5,
         ),
     ],
+    primary: "connections_ratio",
 };
 
 pub const REDIS_TEMPLATE: Template = Template {
@@ -626,6 +640,7 @@ pub const REDIS_TEMPLATE: Template = Template {
         a("aof_write_ok", "<", None, Some(1.0), 0),
         a("primary_link_up", "<", None, Some(1.0), 2),
     ],
+    primary: "memory_used_bytes",
 };
 
 pub const JMX_TEMPLATE: Template = Template {
@@ -876,6 +891,7 @@ pub const JMX_TEMPLATE: Template = Template {
         a("kafka_offline_partitions", ">", None, Some(0.0), 2),
         a("kafka_handler_idle_ratio", "<", Some(0.2), None, 10),
     ],
+    primary: "heap_usage_ratio",
 };
 
 pub const DOCKER_TEMPLATE: Template = Template {
@@ -988,6 +1004,7 @@ pub const DOCKER_TEMPLATE: Template = Template {
         a("container_memory_ratio", ">", Some(0.9), None, 5),
         a("container_image_outdated", ">", Some(0.0), None, 60),
     ],
+    primary: "container_running",
 };
 
 pub const KUBERNETES_TEMPLATE: Template = Template {
@@ -1255,10 +1272,149 @@ pub const KUBERNETES_TEMPLATE: Template = Template {
         a("namespace_jobs_failed", ">", Some(0.0), None, 0),
         a("node_memory_usage_ratio", ">", Some(0.9), None, 10),
     ],
+    primary: "node_ready",
+};
+
+pub const PROXMOX_TEMPLATE: Template = Template {
+    kind: PROXMOX,
+    title: "Proxmox VE",
+    runs: "agent_or_probe",
+    default_port: Some(crate::proxmox::DEFAULT_PORT),
+    params: &[
+        HOST,
+        p("port", Some("8006"), "Port of the API"),
+        p(
+            "token_id",
+            Some(crate::proxmox::DEFAULT_TOKEN_ID),
+            "The API token's full ID, `user@realm!tokenid`; the token needs the `PVEAuditor` role on `/`, as its user does",
+        ),
+        p(
+            "token",
+            None,
+            "The token's secret, kept sealed by the server, never returned; absent from an update, the stored one is kept",
+        ),
+        p(
+            "fingerprint",
+            None,
+            "The SHA-256 fingerprint of the API's certificate, to trust it when the machine's roots and the name do not: Proxmox's own certificate is signed by the cluster's CA",
+        ),
+    ],
+    metrics: &[
+        m(
+            "up",
+            "",
+            None,
+            "1 when the API answered and took the token, labels `version`, `cluster` and `unread` (what could not be read); 0 with labels `reason` and `error`",
+        ),
+        m(
+            "response_seconds",
+            "seconds",
+            None,
+            "Time to read the version",
+        ),
+        m(
+            "quorate",
+            "",
+            None,
+            "1 while the cluster has quorum; absent for a node alone",
+        ),
+        m("nodes", "count", None, "Nodes of the cluster"),
+        m("nodes_online", "count", None, "Nodes the cluster sees online"),
+        m("node_online", "", Some("node"), "1 while the node is online"),
+        m(
+            "node_cpu_usage_ratio",
+            "ratio",
+            Some("node"),
+            "Processor use of the node",
+        ),
+        m(
+            "node_memory_used_bytes",
+            "bytes",
+            Some("node"),
+            "Memory the node uses",
+        ),
+        m(
+            "node_memory_total_bytes",
+            "bytes",
+            Some("node"),
+            "Memory of the node",
+        ),
+        m(
+            "node_memory_usage_ratio",
+            "ratio",
+            Some("node"),
+            "Memory used against the node's memory",
+        ),
+        m(
+            "storage_active",
+            "",
+            Some("storage"),
+            "1 when the storage is available; per `node/storage`, or by its name alone when shared, then 0 when a node cannot reach it, named in label `unreachable_from`; labels `type` and `shared`",
+        ),
+        m(
+            "storage_used_bytes",
+            "bytes",
+            Some("storage"),
+            "Space used on the storage",
+        ),
+        m(
+            "storage_total_bytes",
+            "bytes",
+            Some("storage"),
+            "Size of the storage",
+        ),
+        m(
+            "storage_usage_ratio",
+            "ratio",
+            Some("storage"),
+            "Space used against the storage's size",
+        ),
+        m(
+            "ha_resources",
+            "count",
+            None,
+            "Resources managed by high availability",
+        ),
+        m(
+            "ha_resources_error",
+            "count",
+            None,
+            "High availability resources in the `error` state, which a person must clear, named in label `resources`",
+        ),
+        m(
+            "guests",
+            "count",
+            None,
+            "Virtual machines and containers, templates left out",
+        ),
+        m(
+            "guests_running",
+            "count",
+            None,
+            "Virtual machines and containers that run",
+        ),
+        m(
+            "guests_onboot_stopped",
+            "count",
+            None,
+            "VMs and containers set to start at boot that are stopped, on online nodes, named in label `guests` (`100 (web-01)`)",
+        ),
+    ],
+    alerts: &[
+        a("up", "<", None, Some(1.0), 2),
+        a("quorate", "<", None, Some(1.0), 2),
+        a("node_online", "<", None, Some(1.0), 5),
+        a("node_memory_usage_ratio", ">", Some(0.9), Some(0.95), 10),
+        a("storage_usage_ratio", ">", Some(0.85), Some(0.95), 5),
+        a("ha_resources_error", ">", None, Some(0.0), 0),
+        a("guests_onboot_stopped", ">", Some(0.0), None, 10),
+    ],
+    // One row per node under the check, as for Kubernetes (ADR-0235).
+    primary: "node_online",
 };
 
 /// Every template, in the order they are offered.
-pub const TEMPLATES: [Template; 7] = [
+pub const TEMPLATES: [Template; 8] = [
     POSTGRESQL_TEMPLATE,
     MYSQL_TEMPLATE,
     MSSQL_TEMPLATE,
@@ -1266,6 +1422,7 @@ pub const TEMPLATES: [Template; 7] = [
     JMX_TEMPLATE,
     DOCKER_TEMPLATE,
     KUBERNETES_TEMPLATE,
+    PROXMOX_TEMPLATE,
 ];
 
 /// The template of `kind`.
@@ -1307,6 +1464,29 @@ mod tests {
             assert_eq!(names.len(), t.metrics.len(), "{}", t.kind);
         }
         assert_eq!(metric_name("postgresql", "up"), "monitorflow_postgresql_up");
+    }
+
+    #[test]
+    fn each_template_names_its_primary_metric() {
+        for t in TEMPLATES {
+            assert!(t.primary_metric().is_some(), "{} {}", t.kind, t.primary);
+        }
+        let docker = of("docker").and_then(Template::primary_metric).unwrap();
+        assert_eq!(
+            (docker.suffix, docker.per),
+            ("container_running", Some("container"))
+        );
+        let kubernetes = of("kubernetes").and_then(Template::primary_metric).unwrap();
+        assert_eq!(kubernetes.per, Some("node"));
+        let proxmox = of("proxmox").and_then(Template::primary_metric).unwrap();
+        assert_eq!((proxmox.suffix, proxmox.per), ("node_online", Some("node")));
+        assert_eq!(
+            of("postgresql")
+                .and_then(Template::primary_metric)
+                .unwrap()
+                .per,
+            None
+        );
         assert!(of("redis").is_some() && of("cpu").is_none());
         assert_eq!(of("mssql").map(|t| t.default_port), Some(Some(1433)));
     }

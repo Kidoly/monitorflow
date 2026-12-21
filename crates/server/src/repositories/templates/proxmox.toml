@@ -1,0 +1,120 @@
+# Proxmox VE 9, Proxmox Backup Server 4 and the Ceph builds of Proxmox VE 9,
+# all on Debian 13 (trixie). Proxmox VE 8 and Proxmox Backup Server 3 reached
+# their end of life in 2026.
+#
+# Repositories: https://pve.proxmox.com/wiki/Package_Repositories,
+# https://pve.proxmox.com/pve-docs/chapter-sysadmin.html and
+# https://pbs.proxmox.com/docs/installation.html.
+#
+# Key: the Proxmox Trixie Release Key, one of the two keys of
+# https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg,
+# the file the guides give with its SHA-256 sum
+# (136673be77aba35dcce385b28737689ad64fd785a797e57897589aed08db6e45). A
+# repository trusts one key, so the templates fetch it alone from
+# proxmox-release-trixie.gpg, which holds that key only.
+#
+# Enterprise logins: Proxmox writes `login <subscription key>` and
+# `password <server ID>` for enterprise.proxmox.com (proxmox-subscription
+# src/files.rs), which is what MonitorFlow writes too.
+vendor = "Proxmox"
+docs = "https://pve.proxmox.com/wiki/Package_Repositories"
+
+[[template]]
+key = "proxmox-ve-9"
+name = { en = "Proxmox VE 9, no-subscription", fr = "Proxmox VE 9, sans abonnement" }
+family = "apt"
+url = "http://download.proxmox.com/debian/pve"
+suites = ["trixie"]
+components = ["pve-no-subscription"]
+key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
+fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
+
+[[template]]
+key = "proxmox-ve-9-enterprise"
+name = { en = "Proxmox VE 9, Enterprise", fr = "Proxmox VE 9, Enterprise" }
+family = "apt"
+url = "https://enterprise.proxmox.com/debian/pve"
+suites = ["trixie"]
+components = ["pve-enterprise"]
+key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
+fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
+credentials = true
+note.en = "Login: the server's Proxmox subscription key. Password: its server ID, on its Subscription page in Proxmox. Each server has its own: add one repository per server and assign it to that server only."
+note.fr = "Identifiant : la clé d’abonnement Proxmox du serveur. Mot de passe : son ID de serveur, sur sa page Abonnement dans Proxmox. Chaque serveur a les siens : ajoutez un dépôt par serveur et affectez-le à ce seul serveur."
+
+[[template]]
+key = "proxmox-backup-server-4"
+name = { en = "Proxmox Backup Server 4, no-subscription", fr = "Proxmox Backup Server 4, sans abonnement" }
+docs = "https://pbs.proxmox.com/docs/installation.html"
+family = "apt"
+url = "http://download.proxmox.com/debian/pbs"
+suites = ["trixie"]
+components = ["pbs-no-subscription"]
+key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
+fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
+
+[[template]]
+key = "proxmox-backup-server-4-enterprise"
+name = { en = "Proxmox Backup Server 4, Enterprise", fr = "Proxmox Backup Server 4, Enterprise" }
+docs = "https://pbs.proxmox.com/docs/installation.html"
+family = "apt"
+url = "https://enterprise.proxmox.com/debian/pbs"
+suites = ["trixie"]
+components = ["pbs-enterprise"]
+key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
+fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
+credentials = true
+note.en = "Login: the server's Proxmox subscription key. Password: its server ID, on its Subscription page in Proxmox. Each server has its own: add one repository per server and assign it to that server only."
+note.fr = "Identifiant : la clé d’abonnement Proxmox du serveur. Mot de passe : son ID de serveur, sur sa page Abonnement dans Proxmox. Chaque serveur a les siens : ajoutez un dépôt par serveur et affectez-le à ce seul serveur."
+
+[[template]]
+key = "proxmox-ceph-tentacle"
+name = { en = "Ceph Tentacle for Proxmox VE 9, no-subscription", fr = "Ceph Tentacle pour Proxmox VE 9, sans abonnement" }
+family = "apt"
+url = "http://download.proxmox.com/debian/ceph-tentacle"
+suites = ["trixie"]
+components = ["no-subscription"]
+key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
+fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
+note.en = "Only for a Ceph cluster already on Tentacle: moving Ceph to a new release follows the Proxmox upgrade guide."
+note.fr = "Seulement pour un cluster Ceph déjà en Tentacle : passer Ceph à une nouvelle version suit le guide de mise à niveau de Proxmox."
+
+[[template]]
+key = "proxmox-ceph-tentacle-enterprise"
+name = { en = "Ceph Tentacle for Proxmox VE 9, Enterprise", fr = "Ceph Tentacle pour Proxmox VE 9, Enterprise" }
+family = "apt"
+url = "https://enterprise.proxmox.com/debian/ceph-tentacle"
+suites = ["trixie"]
+components = ["enterprise"]
+key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
+fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
+credentials = true
+note.en = "The server's Proxmox subscription key and server ID, as for Proxmox VE Enterprise. Only for a Ceph cluster already on Tentacle."
+note.fr = "La clé d’abonnement Proxmox et l’ID du serveur, comme pour Proxmox VE Enterprise. Seulement pour un cluster Ceph déjà en Tentacle."
+
+[[template]]
+key = "proxmox-ceph-squid"
+name = { en = "Ceph Squid for Proxmox VE 9, no-subscription", fr = "Ceph Squid pour Proxmox VE 9, sans abonnement" }
+docs = "https://pve.proxmox.com/wiki/Upgrade_from_8_to_9"
+family = "apt"
+url = "http://download.proxmox.com/debian/ceph-squid"
+suites = ["trixie"]
+components = ["no-subscription"]
+key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
+fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
+note.en = "For a Ceph cluster still on Squid, whose end of life Proxmox estimated for September 2026: plan the move to Tentacle."
+note.fr = "Pour un cluster Ceph encore en Squid, dont Proxmox estimait la fin de vie à septembre 2026 : prévoyez le passage à Tentacle."
+
+[[template]]
+key = "proxmox-ceph-squid-enterprise"
+name = { en = "Ceph Squid for Proxmox VE 9, Enterprise", fr = "Ceph Squid pour Proxmox VE 9, Enterprise" }
+docs = "https://pve.proxmox.com/wiki/Upgrade_from_8_to_9"
+family = "apt"
+url = "https://enterprise.proxmox.com/debian/ceph-squid"
+suites = ["trixie"]
+components = ["enterprise"]
+key_url = "https://enterprise.proxmox.com/debian/proxmox-release-trixie.gpg"
+fingerprint = "24B30F06ECC1836A4E5EFECBA7BCD1420BFE778E"
+credentials = true
+note.en = "The server's Proxmox subscription key and server ID, as for Proxmox VE Enterprise. For a Ceph cluster still on Squid: plan the move to Tentacle."
+note.fr = "La clé d’abonnement Proxmox et l’ID du serveur, comme pour Proxmox VE Enterprise. Pour un cluster Ceph encore en Squid : prévoyez le passage à Tentacle."

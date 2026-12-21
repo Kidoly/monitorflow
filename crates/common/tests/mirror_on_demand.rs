@@ -1,32 +1,38 @@
 //! Fetching the packages of on-demand snapshots on their first request
 //! (ADR-0142), against a fake upstream that counts its requests: kept and
 //! served from the store, refused when they do not match, one download
-//! for concurrent requests, nothing fetched outside the package list, and
-//! the historical archive when the upstream lost a package.
+//! for concurrent requests, nothing fetched outside the package list, the
+//! historical archive when the upstream lost a package, and the login of
+//! an upstream that needs one, sent to it alone (ADR-0238).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::http::{StatusCode, Uri};
-use monitorflow_common::mirror::demand::{OnDemand, Source};
+use axum::http::{HeaderMap, StatusCode, Uri};
+use monitorflow_common::mirror::demand::{LoginFuture, Logins, OnDemand, Source};
 use monitorflow_common::mirror::origin::{Origin, ORIGIN};
 use monitorflow_common::mirror::packages::{PackageList, PACKAGES};
-use monitorflow_common::mirror::repo::fetch::Fetcher;
+use monitorflow_common::mirror::repo::fetch::{Fetcher, Login};
 use monitorflow_common::mirror::repo::meta::{Algorithm, Entry, Package};
 use monitorflow_common::mirror::store::Store;
 use monitorflow_common::mirror::{serve, swap_current, Family, Served};
+use monitorflow_common::redact::Secret;
 use tokio::net::TcpListener;
 
 /// Files of the fake upstream, by URL path.
 type Files = Vec<(String, Vec<u8>)>;
+
+/// Each GET's path and `Authorization` header.
+type Sent = Vec<(String, Option<String>)>;
 
 /// The fake upstream's files, by URL path, and how many GETs each got.
 #[derive(Clone, Default)]
 struct Upstream {
     files: Arc<std::sync::Mutex<Files>>,
     hits: Arc<AtomicUsize>,
+    logins: Arc<std::sync::Mutex<Sent>>,
 }
 
 impl Upstream {
@@ -39,8 +45,19 @@ impl Upstream {
     }
 }
 
-async fn upstream_file(State(up): State<Upstream>, uri: Uri) -> (StatusCode, Vec<u8>) {
+async fn upstream_file(
+    State(up): State<Upstream>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> (StatusCode, Vec<u8>) {
     up.hits.fetch_add(1, Ordering::SeqCst);
+    let authorization = headers
+        .get("authorization")
+        .map(|v| v.to_str().unwrap().to_owned());
+    up.logins
+        .lock()
+        .unwrap()
+        .push((uri.path().to_owned(), authorization));
     // Slow enough for concurrent requests to meet.
     tokio::time::sleep(Duration::from_millis(200)).await;
     let found = up
@@ -84,6 +101,24 @@ struct Fixture {
 /// `bad.deb` (upstream sends other bytes) and `old.deb` (only in the
 /// archive), and a listener over it.
 async fn fixture() -> Fixture {
+    fixture_with(None).await
+}
+
+/// The login of the mirror `debian`, and none for any other.
+struct DebianLogin;
+
+impl Logins for DebianLogin {
+    fn login<'a>(&'a self, mirror: &'a str) -> LoginFuture<'a> {
+        Box::pin(async move {
+            Ok((mirror == "debian").then(|| Login {
+                username: Secret::new("user"),
+                password: Secret::new("pass"),
+            }))
+        })
+    }
+}
+
+async fn fixture_with(logins: Option<Arc<dyn Logins>>) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let up = Upstream::default();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -120,7 +155,7 @@ async fn fixture() -> Fixture {
     let store = Store::under(dir.path());
     store.prepare().unwrap();
     let client = Fetcher::with_agent("http://unused", Duration::from_secs(5), "test").unwrap();
-    let ondemand = OnDemand::new(store.clone(), Source::Origin(client));
+    let ondemand = OnDemand::with_logins(store.clone(), Source::Origin(client), None, logins);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(serve::serve_with(
@@ -219,6 +254,29 @@ async fn only_what_the_package_list_names_is_fetched() {
         assert_eq!(get(&fx.base, path).await.0, StatusCode::NOT_FOUND, "{path}");
     }
     assert_eq!(fx.up.hits(), 0);
+}
+
+#[tokio::test]
+async fn an_upstream_login_goes_to_the_upstream_alone() {
+    let fx = fixture_with(Some(Arc::new(DebianLogin))).await;
+    let (status, _) = get(&fx.base, "/apt/debian/current/pool/main/a/a.deb").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = get(&fx.base, "/apt/debian/current/pool/main/o/old.deb").await;
+    assert_eq!(status, StatusCode::OK);
+    // base64("user:pass")
+    let basic = Some("Basic dXNlcjpwYXNz".to_owned());
+    let sent = fx.up.logins.lock().unwrap().clone();
+    assert_eq!(
+        sent,
+        [
+            ("/debian/pool/main/a/a.deb".into(), basic.clone()),
+            ("/debian/pool/main/o/old.deb".into(), basic),
+            ("/gone/pool/main/o/old.deb".into(), None),
+            ("/archive/x/pool/main/o/old.deb".into(), None),
+        ]
+    );
+    let origin = std::fs::read_to_string(fx.snapshot.join(ORIGIN)).unwrap();
+    assert!(!origin.contains("pass"), "{origin}");
 }
 
 #[tokio::test]

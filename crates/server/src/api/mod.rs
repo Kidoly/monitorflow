@@ -83,6 +83,7 @@
 //! | GET | `/api/servers/{id}/recommendations` | read | [`recommendations::RecommendationList`]: checks recommended from what the agent saw (ADR-0134) |
 //! | POST | `/api/servers/{id}/recommendations/dismiss` | modify | body [`recommendations::KeyRequest`], a current recommendation; 204 |
 //! | POST | `/api/servers/{id}/recommendations/restore` | modify | body [`recommendations::KeyRequest`], a dismissed one; 204 |
+//! | POST | `/api/servers/{id}/recommendations/accept` | modify | body [`recommendation_accept::AcceptRequest`], current recommendations with changes to their checks; 201 [`recommendation_accept::AcceptResult`]: the checks and alerts added in one transaction; audited (ADR-0230) |
 //! | GET | `/api/servers/{id}/website-checks` | read | [`website_checks::WebsiteChecks`]: each website check with its last status, time, final URL and certificate (ADR-0150) |
 //! | GET | `/api/check-templates` | read | [`check_templates::CheckTemplates`]: what each ready-made application check measures and its default alerts (ADR-0183) |
 //! | GET | `/api/checks/usage` | read | [`checks::UsageList`]: servers running each check, over the sites read, for the catalogue's "Most used" |
@@ -156,6 +157,7 @@
 //! | PUT | `/api/settings/ai` | global administrator | body [`ai::SetRequest`]; 200 [`ai::AiView`]; 400 with the reason in plain words when the key or model fails its test; 409 while `[ai] enabled = true` in the configuration; audited, without the key |
 //! | DELETE | `/api/settings/ai` | global administrator | forgets the key and turns AI off; 200 [`ai::AiView`]; 409 as above; audited |
 //! | PUT | `/api/settings/ai/language` | global administrator | body [`ai::LanguageRequest`], `{"language": "fr"}` or `null` to follow the users' languages; 200 [`ai::AiView`]; allowed while the configuration sets AI; audited as `settings.ai_language` (ADR-0181) |
+//! | PUT | `/api/settings/ai/check-suggestions` | global administrator | body [`ai::CheckSuggestionsRequest`], `{"enabled": true}`; 200 [`ai::AiView`]; whether people may ask the AI for the checks a server lacks, off by default; allowed while the configuration sets AI; audited as `settings.ai_check_suggestions` (ADR-0239) |
 //! | POST | `/api/settings/ai/test` | global administrator | body [`ai::TestRequest`]; 200 [`notifications::TestResult`]; saves nothing |
 //! | POST | `/api/settings/ai/models` | global administrator | body [`ai::TestRequest`] without `model`; 200 [`ai::ModelList`], the models the provider's server offers, or why it could not say |
 //! | GET | `/api/settings/ai/subscription` | global administrator | 200 [`ai::SubscriptionView`]: whether Claude Code is installed and signed in on this central server, for a Claude plan (ADR-0222), and the command that does it |
@@ -172,6 +174,13 @@
 //! | DELETE | `/api/mirrors/{id}` | global administrator | 202 with the listing item once the mirror is being deleted, in the background, until its detail answers 404; 409 saying what still uses it (ADR-0075) |
 //! | POST | `/api/mirrors/{id}/sync` | global administrator | 202 [`mirrors::RunSummary`] of the started sync; 409 while busy |
 //! | POST | `/api/mirrors/{id}/snapshots` | global administrator | body `{"name"?}`; 202 [`mirrors::RunSummary`]; 409 while busy or never synced |
+//! | GET | `/api/repositories` | any role | [`repositories::List`]: the shared repositories and those of the customers the user sees (ADR-0238); `?customer_id=` narrows to one |
+//! | POST | `/api/repositories` | administrator of the customer; global for `delivery` `mirror` | body [`repositories::CreateRequest`], a direct repository with its key and the fingerprint confirmed, or one a new mirror copies, shared by every customer; 201 [`repositories::View`]; 409 when its short name is taken; audited `repository.create` |
+//! | POST | `/api/repositories/key` | an administrator | body [`repositories::KeyLookup`], a key pasted or a URL the central server downloads it from (public addresses only, except for global administrators); 200 [`repositories::KeyView`], its fingerprint and user IDs; changes nothing |
+//! | GET | `/api/repositories/templates` | any role | [`repositories::TemplateList`]: vendors' repositories ready to fill, with the URL, suites, components, key URL and fingerprint from their documentation (ADR-0238) |
+//! | GET | `/api/repositories/{id}` | sees its customer | [`repositories::View`]; never the login |
+//! | PATCH | `/api/repositories/{id}` | administrator of its customer, global for a shared one | body [`repositories::UpdateRequest`]; 200 [`repositories::View`]; audited `repository.update` |
+//! | DELETE | `/api/repositories/{id}` | administrator of its customer, global for a shared one | 204, its mirror removed in the background; 409 while the mirror is used; audited `repository.delete` |
 //! | GET | `/api/servers/{id}/sources` | a role on the site | [`package_sources::SourcesStatus`]: where the server's packages come from, and why it cannot use a mirror; for Windows, where Windows Update takes its updates from (ADR-0086) |
 //! | POST | `/api/servers/{id}/sources/use-mirror` | administrator of the customer | 201 with the command pointing the server at the mirrors of its distribution; 409 saying why not |
 //! | GET | `/api/sites/{id}/sources` | a role on the site | [`package_sources::SiteSources`] |
@@ -281,6 +290,7 @@
 //! | GET | `/api/server-update/history` | global administrator | `limit`; [`server_update::History`]: the server's updates, newest first (ADR-0172) |
 //! | POST | `/api/server-update` | global administrator | body `{"version"}`; 202 `{"id"}`; 400 unless newer, 409 without a running updater or while busy; audited |
 //! | GET | `/api/backups` | global administrator | [`backups::BackupsView`]: last backup, next one and the files kept (ADR-0058) |
+//! | GET | `/api/audit-log/chain` | global administrator | [`crate::audit_chain::ChainReport`]: whether the audit log's hash chain is intact, or its first break; checked at most once a minute per central server (ADR-0236) |
 //! | POST | `/api/backups` | global administrator | "Back up now"; 202 `{"id"}`; 409 without a running updater or while one runs; audited |
 //! | GET | `/api/backups/{name}` | global administrator | the backup file as an attachment; audited |
 //! | GET | `/api/license` | global administrator | [`license::LicenseView`]: the Enterprise license key and where it stands (ADR-0100) |
@@ -818,9 +828,11 @@ pub mod access;
 pub mod agent_files;
 pub mod ai;
 pub mod ai_commands;
+pub mod ai_suggestions;
 pub mod api_keys;
 pub mod approvals;
 pub(crate) mod audit;
+pub mod audit_log;
 pub mod auth;
 pub mod auto_update;
 pub mod auto_update_versions;
@@ -887,6 +899,7 @@ mod openapi_psa;
 pub mod openapi_remediation;
 mod openapi_remote;
 mod openapi_reports;
+mod openapi_repositories;
 mod openapi_scripts;
 mod openapi_settings;
 mod openapi_snmp;
@@ -907,6 +920,7 @@ pub mod psa;
 pub mod psa_assets;
 pub mod psa_links;
 pub mod public_address;
+pub mod recommendation_accept;
 pub mod recommendations;
 pub mod relays;
 pub mod release_import;
@@ -918,6 +932,7 @@ pub mod remediation_runs;
 mod remote_files;
 mod remote_sessions;
 pub mod report_schedules;
+pub mod repositories;
 pub mod revoke;
 pub mod roles;
 pub mod rollback;
@@ -1109,6 +1124,8 @@ pub struct ApiState {
     pub ca_rotation: Option<crate::ca_rotation::Rotator>,
     /// Recent dashboard query answers (ADR-0095).
     pub dashboard_cache: Arc<dashboard_data::Cache>,
+    /// The last check of the audit log's hash chain (ADR-0236).
+    pub audit_chain: Arc<audit_log::ChainCache>,
     /// Rate limits of screens showing display links (ADR-0099).
     pub display_limits: Arc<display::Limits>,
     /// Rate limits of API keys (ADR-0101).
@@ -1143,6 +1160,7 @@ impl ApiState {
             release_import: release_import::ImportLock::default(),
             ca_rotation: None,
             dashboard_cache: Arc::default(),
+            audit_chain: Arc::default(),
             display_limits: Arc::default(),
             api_key_limits: Arc::default(),
             login_limits: Arc::default(),
@@ -1445,6 +1463,18 @@ pub fn router(state: ApiState) -> Router {
                 .patch(mirrors::update)
                 .delete(mirrors::delete),
         )
+        .route(
+            "/api/repositories",
+            get(repositories::list).post(repositories::create),
+        )
+        .route("/api/repositories/key", post(repositories::read_key))
+        .route("/api/repositories/templates", get(repositories::templates))
+        .route(
+            "/api/repositories/{id}",
+            get(repositories::detail)
+                .patch(repositories::update)
+                .delete(repositories::delete),
+        )
         .route("/api/mirrors/{id}/sync", post(mirrors::sync))
         .route("/api/mirrors/{id}/snapshots", post(mirrors::snapshot))
         .route("/api/incidents", get(incidents::list))
@@ -1625,6 +1655,10 @@ pub fn router(state: ApiState) -> Router {
             "/api/servers/{id}/recommendations/restore",
             post(recommendations::restore),
         )
+        .route(
+            "/api/servers/{id}/recommendations/accept",
+            post(recommendation_accept::accept),
+        )
         .route("/api/checks/usage", get(checks::usage))
         .route("/api/check-templates", get(check_templates::list))
         .route("/api/sites/{id}/sensors", get(sensors::effective_site))
@@ -1798,6 +1832,7 @@ pub fn router(state: ApiState) -> Router {
             post(release_import::from_url),
         )
         .route("/api/backups", get(backups::get).post(backups::start))
+        .route("/api/audit-log/chain", get(audit_log::chain))
         .route(
             "/api/certificate-authority",
             get(certificate_authority::get),
@@ -1897,6 +1932,10 @@ pub fn router(state: ApiState) -> Router {
             get(ai::get).put(ai::set).delete(ai::remove_key),
         )
         .route("/api/settings/ai/language", put(ai::set_language))
+        .route(
+            "/api/settings/ai/check-suggestions",
+            put(ai::set_check_suggestions),
+        )
         .route("/api/settings/ai/test", post(ai::test))
         .route("/api/settings/ai/models", post(ai::models))
         .route("/api/settings/ai/subscription", get(ai::subscription))

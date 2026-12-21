@@ -1,14 +1,20 @@
 //! Package source configuration commands (ADR-0035): the
 //! `ConfigureSources` spec the server builds from its mirrors (ADR-0030)
 //! for one server, with the mirror signing key and the URL its agent
-//! reaches the mirrors at.
+//! reaches the mirrors at. In `replace` mode it names the addresses the
+//! mirrors stand in for, so the agent keeps third-party repositories
+//! (ADR-0228).
+
+use std::collections::{BTreeSet, HashMap};
 
 use monitorflow_common::proto::v1::configure_sources::{
     AptRepository, DnfRepository, Family as ProtoFamily, Mode, SigningKey,
 };
 use monitorflow_common::proto::v1::ConfigureSources;
-use sqlx::PgExecutor;
+use prost::Message;
+use sqlx::{PgConnection, PgExecutor};
 
+use crate::mirror::catalog;
 use crate::mirror::layout::Layout;
 use crate::mirror::signing::{self, KeyError, SigningError};
 use crate::mirror::{relays, store, Family, Mirror, RunError, Runner};
@@ -20,6 +26,8 @@ pub const CURRENT: &str = "current";
 pub const KEY_NAME: &str = "archive";
 /// Most mirrors in one spec.
 pub const MAX_MIRRORS: usize = 32;
+/// Most addresses in `replaces`, as the agent takes them.
+const MAX_REPLACES: usize = 64;
 
 /// A mirror and the snapshot a server is pointed at.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,7 +154,110 @@ pub fn build(
                 .collect();
         }
     }
+    if mode == Mode::Replace {
+        spec.replaces = replaces(
+            selected
+                .iter()
+                .map(|s| (s.mirror.name.as_str(), Some(s.mirror.upstream_url.as_str()))),
+        )?;
+    }
     Ok(spec)
+}
+
+/// The addresses `mirrors`, by name and upstream URL, stand in for
+/// (ADR-0228): each upstream and, for a mirror of the catalog, every
+/// address of its distribution. Sorted, without repeats. An upstream the
+/// agent would not take as a prefix is left out.
+pub fn replaces<'a>(
+    mirrors: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+) -> Result<Vec<String>, String> {
+    let mut addresses = BTreeSet::new();
+    for (name, upstream) in mirrors {
+        if let Some(url) = upstream.filter(|url| prefix_ok(url)) {
+            addresses.insert(url.trim_end_matches('/').to_owned());
+        }
+        addresses.extend(catalog::replaced(name).into_iter().map(str::to_owned));
+    }
+    if addresses.len() > MAX_REPLACES {
+        return Err(format!(
+            "these mirrors stand in for more than {MAX_REPLACES} addresses"
+        ));
+    }
+    Ok(addresses.into_iter().collect())
+}
+
+/// An http(s) URL the agent compares as a prefix: an ASCII host, no
+/// query, no space, at most 512 bytes.
+fn prefix_ok(url: &str) -> bool {
+    let Some(rest) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let host = rest.split('/').next().unwrap_or_default();
+    url.len() <= 512
+        && !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-[]:".contains(c))
+        && !url.contains(|c: char| c.is_whitespace() || c.is_control() || "?#@".contains(c))
+}
+
+/// `payload`, a `configure_sources` spec, with the addresses of its
+/// mirrors when it is in `replace` mode without them: a payload made
+/// before ADR-0228, sent again by a campaign, so the server does not lose
+/// its third-party repositories again. Any other payload is returned as
+/// it is.
+pub async fn with_replaces(
+    conn: &mut PgConnection,
+    payload: Vec<u8>,
+) -> Result<Vec<u8>, sqlx::Error> {
+    let names = match ConfigureSources::decode(payload.as_slice()) {
+        Ok(spec) if spec.mode() == Mode::Replace && spec.replaces.is_empty() => spec
+            .apt
+            .into_iter()
+            .map(|r| r.mirror)
+            .chain(spec.dnf.into_iter().map(|r| r.mirror)),
+        _ => return Ok(payload),
+    };
+    let mut upstreams = HashMap::new();
+    for name in names {
+        if let Some(mirror) = store::by_name(&mut *conn, &name).await? {
+            upstreams.insert(name, mirror.upstream_url);
+        }
+    }
+    Ok(fill_replaces(payload, |name| upstreams.get(name).cloned()))
+}
+
+/// [`with_replaces`], with `upstream` giving a mirror's upstream URL by
+/// name.
+fn fill_replaces(payload: Vec<u8>, upstream: impl Fn(&str) -> Option<String>) -> Vec<u8> {
+    let Ok(mut spec) = ConfigureSources::decode(payload.as_slice()) else {
+        return payload;
+    };
+    if spec.mode() != Mode::Replace || !spec.replaces.is_empty() {
+        return payload;
+    }
+    let names: Vec<&str> = spec
+        .apt
+        .iter()
+        .map(|r| r.mirror.as_str())
+        .chain(spec.dnf.iter().map(|r| r.mirror.as_str()))
+        .collect();
+    let upstreams: Vec<Option<String>> = names.iter().map(|name| upstream(name)).collect();
+    match replaces(
+        names
+            .iter()
+            .copied()
+            .zip(upstreams.iter().map(Option::as_deref)),
+    ) {
+        Ok(addresses) if !addresses.is_empty() => {
+            spec.replaces = addresses;
+            spec.encode_to_vec()
+        }
+        _ => payload,
+    }
 }
 
 /// The mirror `name` with `snapshot` checked: published, or [`CURRENT`]
@@ -284,6 +395,13 @@ mod tests {
         assert_eq!(spec.keys.len(), 1);
         assert_eq!(spec.keys[0].name, KEY_NAME);
         assert_eq!(spec.keys[0].fingerprint, "AAAA");
+        // Replace mode names Debian's addresses, for its upstream and as
+        // the catalog's distribution.
+        assert!(spec
+            .replaces
+            .contains(&"https://*.debian.org/debian".to_owned()));
+        assert!(spec.replaces.contains(&"cdrom:".to_owned()));
+        assert!(spec.replaces.is_sorted());
 
         let spec = build(
             "https://mf.example",
@@ -303,6 +421,47 @@ mod tests {
         assert_eq!(spec.dnf[0].snapshot, "20261024T000000Z");
         assert_eq!(spec.dnf[0].gpgcheck, None);
         assert!(spec.apt.is_empty());
+        // Add mode keeps every source: no addresses.
+        assert!(spec.replaces.is_empty());
+    }
+
+    #[test]
+    fn a_mirror_outside_the_catalog_replaces_its_upstream() {
+        let own = |url: &'static str| move |_: &str| Some(url.to_owned());
+        let names = |upstream: Option<&str>| replaces([("vendor", upstream)]).unwrap();
+        assert_eq!(
+            names(Some("https://apt.example.com/vendor/")),
+            ["https://apt.example.com/vendor"]
+        );
+        assert!(names(Some("https://ex ample.com/x")).is_empty());
+        assert!(names(Some("https://bücher.example/x")).is_empty());
+        assert!(names(None).is_empty());
+
+        // A payload of before ADR-0228 gets its addresses when sent again.
+        let old = ConfigureSources {
+            mode: Mode::Replace as i32,
+            apt: vec![AptRepository {
+                mirror: "vendor".into(),
+                ..AptRepository::default()
+            }],
+            ..ConfigureSources::default()
+        };
+        let filled = fill_replaces(old.encode_to_vec(), own("http://apt.example.com/v"));
+        let filled = ConfigureSources::decode(filled.as_slice()).unwrap();
+        assert_eq!(filled.replaces, ["http://apt.example.com/v"]);
+        assert_eq!(filled.apt, old.apt);
+        // Add mode, one that has them, or nothing known: as it was.
+        let add = ConfigureSources {
+            mode: Mode::Add as i32,
+            ..old.clone()
+        }
+        .encode_to_vec();
+        assert_eq!(fill_replaces(add.clone(), own("http://a.example")), add);
+        let done = filled.encode_to_vec();
+        assert_eq!(fill_replaces(done.clone(), own("http://b.example")), done);
+        let unknown = old.encode_to_vec();
+        assert_eq!(fill_replaces(unknown.clone(), |_| None), unknown);
+        assert_eq!(fill_replaces(vec![0xff], |_| None), [0xff]);
     }
 
     #[test]

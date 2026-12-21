@@ -295,6 +295,26 @@ fn a_watchdog_that_cannot_start_puts_the_old_binary_back() {
 }
 
 #[test]
+fn a_status_that_cannot_be_written_puts_the_old_binary_back() {
+    let host = Host::new();
+    // The status is written through a temporary file of this name: a
+    // directory in its place fails the write once the binary is replaced.
+    let blocker = host
+        .paths
+        .state_dir
+        .join(format!(".{}.tmp", crate::self_update::STATUS_FILE));
+    fs::create_dir_all(&blocker).unwrap();
+    let services = FakeServices::default();
+    let result = host.install(host.update("c-1", "0.3.0", 0), &services);
+    assert!(matches!(result, Err(HelperError::Io(..))), "{result:?}");
+    assert_eq!(host.installed(), elf("0.2.0"));
+    assert!(
+        services.calls.lock().unwrap().is_empty(),
+        "no watchdog was started"
+    );
+}
+
+#[test]
 fn the_watchdog_keeps_a_new_agent_that_connects() {
     let host = Host::new();
     let services = FakeServices {

@@ -975,6 +975,11 @@ export interface EffectiveSensor {
   /** Who runs it (ADR-0148): null or absent for the agent, `central` or `relay`. */
   probe?: Probe["probe"] | null;
   probe_relay_id?: string | null;
+  /**
+   * An application check's metric for the sensor list (ADR-0235), from its
+   * template; `per` names its instances when there is a row for each.
+   */
+  primary?: { suffix: string; per: string | null };
 }
 
 /** Where a site's network checks can run from (ADR-0148). */
@@ -1634,6 +1639,18 @@ export interface SiteThresholds {
 export interface ProposedCheck {
   kind: string;
   params: Record<string, string>;
+  /** How often it runs; null for the site's interval. */
+  interval_ms: number | null;
+  alerts: RecommendedAlert[];
+}
+
+/** An alert a proposed check comes with, on one of its metrics by suffix (`active`, `up`). */
+export interface RecommendedAlert {
+  metric: string;
+  comparison: string;
+  warning: number | null;
+  critical: number | null;
+  duration_s: number;
 }
 
 /** What the agent saw that nothing checks yet (`GET /api/servers/{id}/recommendations`). */
@@ -1642,6 +1659,8 @@ export interface CheckRecommendation {
   title: string;
   evidence: string[];
   checks: ProposedCheck[];
+  /** A step a person takes by hand, from the rule (making a token), in each language; null when there is none. */
+  note: { en: string; fr: string } | null;
   dismissed_by: string | null;
   dismissed_at: string | null;
 }
@@ -1650,6 +1669,22 @@ export interface RecommendationList {
   /** When the agent last reported what runs; null before it has. */
   reported_at: string | null;
   recommendations: CheckRecommendation[];
+}
+
+/** What a person changed in one proposed check before accepting it (ADR-0230). */
+export interface RecommendedCheckChange {
+  /** The proposed check as listed: which one this changes. */
+  check: Pick<ProposedCheck, "kind" | "params">;
+  params?: Record<string, string>;
+  interval_ms?: number;
+  /** New levels of proposed alerts, by metric; both null leaves one out. The others are added as proposed. */
+  alerts?: { metric: string; warning: number | null; critical: number | null }[];
+}
+
+/** A recommendation to accept, by its key (`POST /api/servers/{id}/recommendations/accept`). */
+export interface AcceptedRecommendation {
+  key: string;
+  changes?: RecommendedCheckChange[];
 }
 
 export type ConfigOwner = { kind: "sites" | "servers"; id: string };
@@ -3095,6 +3130,24 @@ export interface ChainReport {
   head_hash: string | null;
 }
 
+/** Why the audit log's hash chain breaks (ADR-0236). */
+export type AuditChainBreak = "anchor" | "gap" | "prev_hash" | "hash" | "unchained";
+
+/** `GET /api/audit-log/chain`: whether the audit log's hash chain holds (ADR-0236). */
+export interface AuditChain {
+  valid: boolean;
+  /** Chained entries checked. */
+  entries: number;
+  /** Entries from before the chain, covered by its anchor. */
+  anchored: number;
+  anchored_at: string;
+  reason: AuditChainBreak | null;
+  /** The first entry that does not check out; null when valid and for `anchor`. */
+  broken_at: { id: number; seq: number | null; occurred_at: string; action: string } | null;
+  head_hash: string;
+  checked_at: string;
+}
+
 /** `GET /api/remediation/incidents/{id}`. */
 export interface RemediationIncidentDetail extends RemediationIncident {
   site_name: string;
@@ -3618,7 +3671,7 @@ export interface CampaignSoftware {
 
 /** Published mirror snapshots a campaign installs from (ADR-0038). */
 export interface SourcesPin {
-  /** `replace` sets the host's other sources aside, `add` keeps them. */
+  /** `replace` switches off the host's sources of the distribution, keeping third-party ones; `add` keeps them all. */
   mode: "replace" | "add";
   mirrors: { name: string; snapshot: string }[];
 }
@@ -6469,6 +6522,10 @@ export const api = {
   restoreRecommendation: (serverId: string, key: string) =>
     request<void>(`/api/servers/${encodeURIComponent(serverId)}/recommendations/restore`, { method: "POST", body: { key } }),
 
+  /** Adds the checks of `accept` with their alerts, in one transaction (ADR-0230). */
+  acceptRecommendations: (serverId: string, accept: AcceptedRecommendation[]) =>
+    request<unknown>(`/api/servers/${encodeURIComponent(serverId)}/recommendations/accept`, { method: "POST", body: { accept } }),
+
   deleteSensor: (id: string) =>
     request<void>(`/api/sensor_configs/${encodeURIComponent(id)}`, {
       method: "DELETE",
@@ -6773,6 +6830,9 @@ export const api = {
 
   backups: (signal?: AbortSignal) =>
     request<BackupsView>("/api/backups", { signal }),
+  /** Whether the audit log's hash chain holds; global administrators only, checked at most once a minute (ADR-0236). */
+  auditChain: (signal?: AbortSignal) =>
+    request<AuditChain>("/api/audit-log/chain", { signal }),
   startBackup: () =>
     request<{ id: string }>("/api/backups", { method: "POST" }),
   checkServerUpdate: () =>

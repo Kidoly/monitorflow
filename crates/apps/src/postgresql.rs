@@ -91,6 +91,7 @@ impl Postgresql {
 
     async fn read(&self, round: &mut Round) -> Result<Vec<Sample>, Failure> {
         let started = Instant::now();
+        self.target.guard().await?;
         let mut conn = PgConnection::connect_with(&self.options())
             .await
             .map_err(|e| failure(&e))?;

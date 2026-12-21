@@ -32,7 +32,7 @@ Le contrôle « Une ligne dans un fichier journal » ne peut pas encore suivre
 
 ## Mise en place
 
-Depuis un serveur Windows où l’agent est installé :
+L’agent a peut-être déjà vu IIS : en haut de l’onglet « Capteurs » du serveur, « Contrôles recommandés » indique alors « IIS is running » et ajoute en un clic le contrôle du service IIS, un contrôle des ports 80 et 443 quand ils écoutent, et un contrôle de site web sur `http://127.0.0.1/`, chacun avec son alerte. Le contrôle de site web passe sur toute réponse en dessous de 500 : un site lié à un nom d’hôte, qui répond 404 à cette adresse, ne déclenche pas d’alerte, alors qu’un 503, la réponse d’IIS quand un pool d’applications est arrêté, en déclenche une. Sinon, depuis un serveur Windows où l’agent est installé :
 
 1. Ouvrez « Parc », cliquez sur le serveur et restez sur son onglet « Capteurs ».
 2. Cliquez sur « Ajouter un contrôle ».
