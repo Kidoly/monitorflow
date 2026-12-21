@@ -41461,6 +41461,732 @@
         }
       }
     },
+    "/api/v1/repositories": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "List repositories",
+        "description": "The repositories shared by every customer and those of the customers\nthe caller sees, by name. Logins are never returned, only whether a\nrepository has one.\n\nAny role. Through an API key: the \"updates\" area.",
+        "operationId": "list_repositories",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "query",
+            "description": "Only the shared repositories and this customer's.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The repositories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryList"
+                },
+                "example": {
+                  "repositories": [
+                    {
+                      "architectures": [],
+                      "components": [
+                        "stable"
+                      ],
+                      "created_at": "2026-12-21T09:00:00Z",
+                      "credentials": false,
+                      "customer_id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+                      "delivery": "direct",
+                      "family": "apt",
+                      "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                      "key": {
+                        "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQINBFit2ioBEADhWpZ8/wvZ6hUTiXOwQHXMAlaFHcPH9hAtr4F1y2+OYdbtMuth\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                        "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                        "user_ids": [
+                          "Docker Release (CE deb) <docker@docker.com>"
+                        ]
+                      },
+                      "mirror_id": null,
+                      "name": "Docker CE",
+                      "slug": "docker-ce",
+                      "suite": "bookworm",
+                      "template": null,
+                      "updated_at": "2026-12-21T09:00:00Z",
+                      "url": "https://download.docker.com/linux/debian"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown parameter: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No role: `forbidden`; a key outside the \"updates\" area: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Add a direct repository",
+        "description": "A repository one customer's servers download from themselves. `key`\nis the armored key with the fingerprint the person checked against\nthe vendor's: the repository is refused when the key has another one. The short name, made from the\nname when absent, names its files on servers and never changes.\nAudited as `repository.create`, with the key's fingerprint and never\nthe login.\n\nAdministrators of the customer, or global ones. Through an API key:\naccess \"Administer\" and the \"updates\" area.",
+        "operationId": "create_repository",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRepositoryRequest"
+              },
+              "example": {
+                "components": [
+                  "stable"
+                ],
+                "customer_id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+                "family": "apt",
+                "key": {
+                  "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                  "fingerprint": "9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88"
+                },
+                "name": "Docker CE",
+                "suite": "bookworm",
+                "url": "https://download.docker.com/linux/debian"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repository"
+                },
+                "example": {
+                  "architectures": [],
+                  "components": [
+                    "stable"
+                  ],
+                  "created_at": "2026-12-21T09:00:00Z",
+                  "credentials": false,
+                  "customer_id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+                  "delivery": "direct",
+                  "family": "apt",
+                  "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                  "key": {
+                    "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQINBFit2ioBEADhWpZ8/wvZ6hUTiXOwQHXMAlaFHcPH9hAtr4F1y2+OYdbtMuth\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                    "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                    "user_ids": [
+                      "Docker Release (CE deb) <docker@docker.com>"
+                    ]
+                  },
+                  "mirror_id": null,
+                  "name": "Docker CE",
+                  "slug": "docker-ce",
+                  "suite": "bookworm",
+                  "template": null,
+                  "updated_at": "2026-12-21T09:00:00Z",
+                  "url": "https://download.docker.com/linux/debian"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field fails its check, or the key does not have the fingerprint confirmed: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator of the customer: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such customer: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its short name is taken, by another repository of the customer or by a mirror: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{id}": {
+      "get": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Read a repository",
+        "description": "Never the login, only whether there is one.\n\nAny role that sees its customer; anyone for a shared one. Through an\nAPI key: the \"updates\" area.",
+        "operationId": "repository",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The repository",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repository"
+                },
+                "example": {
+                  "architectures": [],
+                  "components": [
+                    "stable"
+                  ],
+                  "created_at": "2026-12-21T09:00:00Z",
+                  "credentials": false,
+                  "customer_id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+                  "delivery": "direct",
+                  "family": "apt",
+                  "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                  "key": {
+                    "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQINBFit2ioBEADhWpZ8/wvZ6hUTiXOwQHXMAlaFHcPH9hAtr4F1y2+OYdbtMuth\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                    "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                    "user_ids": [
+                      "Docker Release (CE deb) <docker@docker.com>"
+                    ]
+                  },
+                  "mirror_id": null,
+                  "name": "Docker CE",
+                  "slug": "docker-ce",
+                  "suite": "bookworm",
+                  "template": null,
+                  "updated_at": "2026-12-21T09:00:00Z",
+                  "url": "https://download.docker.com/linux/debian"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such repository, or not visible: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Remove a repository",
+        "description": "Audited as `repository.delete`.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
+        "operationId": "delete_repository",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The repository",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to remove it: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such repository, or not visible: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Change a repository",
+        "description": "Only the fields given change. A new key needs the fingerprint the\nperson confirmed, as when adding. `credentials` set to `null` removes\nthe login; absent, it stays. The customer, the short name, the family\nand the delivery never change. Audited as `repository.update`, with\nthe names of the fields that changed.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
+        "operationId": "update_repository",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The repository",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRepositoryRequest"
+              },
+              "example": {
+                "credentials": null,
+                "suite": "trixie"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repository"
+                },
+                "example": {
+                  "architectures": [],
+                  "components": [
+                    "stable"
+                  ],
+                  "created_at": "2026-12-21T09:00:00Z",
+                  "credentials": false,
+                  "customer_id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+                  "delivery": "direct",
+                  "family": "apt",
+                  "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                  "key": {
+                    "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQINBFit2ioBEADhWpZ8/wvZ6hUTiXOwQHXMAlaFHcPH9hAtr4F1y2+OYdbtMuth\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                    "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                    "user_ids": [
+                      "Docker Release (CE deb) <docker@docker.com>"
+                    ]
+                  },
+                  "mirror_id": null,
+                  "name": "Docker CE",
+                  "slug": "docker-ce",
+                  "suite": "bookworm",
+                  "template": null,
+                  "updated_at": "2026-12-21T09:00:00Z",
+                  "url": "https://download.docker.com/linux/debian"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field fails its check: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to change it: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such repository, or not visible: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sensor_configs/{id}": {
       "put": {
         "tags": [
@@ -65376,6 +66102,75 @@
         },
         "additionalProperties": false
       },
+      "CreateRepositoryRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/repositories`: a direct repository.",
+        "required": [
+          "customer_id",
+          "name",
+          "family",
+          "url",
+          "key"
+        ],
+        "properties": {
+          "architectures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "apt: empty for every architecture the server has."
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "apt: at least one, such as `main`; none for a flat repository."
+          },
+          "credentials": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryCredentials",
+                "description": "A login, for a repository that needs one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The customer whose servers may use it."
+          },
+          "family": {
+            "$ref": "#/components/schemas/MirrorFamily"
+          },
+          "key": {
+            "$ref": "#/components/schemas/RepositoryKeyRequest"
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 100 characters."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Names its files on servers: 1 to 64 of a-z, 0-9, `.`, `_` and `-`.\nMade from the name when absent."
+          },
+          "suite": {
+            "type": "string",
+            "description": "apt: a suite such as `bookworm`, or a flat repository's path ending\nwith `/`. Absent for dnf."
+          },
+          "url": {
+            "type": "string",
+            "description": "http or https, without login, query or fragment. A dnf URL may use\n`$releasever`, `$releasever_major`, `$releasever_minor`,\n`$basearch` and `$arch`."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreatedEnrollmentToken": {
         "allOf": [
           {
@@ -79489,6 +80284,189 @@
           }
         }
       },
+      "Repository": {
+        "type": "object",
+        "description": "One repository, without its login.",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "delivery",
+          "family",
+          "url",
+          "suite",
+          "components",
+          "architectures",
+          "key",
+          "credentials",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "architectures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Empty: every architecture the server has."
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credentials": {
+            "type": "boolean",
+            "description": "Whether it has a login. The login itself is never returned."
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The customer of a direct repository; `null` for one copied by a\nmirror, shared by every customer."
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/RepositoryDelivery"
+          },
+          "family": {
+            "$ref": "#/components/schemas/MirrorFamily"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "$ref": "#/components/schemas/RepositoryKey"
+          },
+          "mirror_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The mirror copying it, for `delivery` `mirror`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "description": "Names its files on servers (`monitorflow-<slug>`); never changes."
+          },
+          "suite": {
+            "type": "string",
+            "description": "apt suite, or a flat repository's path ending with `/`; empty for\ndnf."
+          },
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The template it was filled from."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "RepositoryCredentials": {
+        "type": "object",
+        "description": "A login for a repository that needs one.",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "Up to 1024 characters, without spaces. Never returned."
+          },
+          "username": {
+            "type": "string",
+            "description": "Up to 1024 characters, without spaces."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RepositoryDelivery": {
+        "type": "string",
+        "description": "How servers get the packages: from the upstream themselves, or from a\nmirror of this install.",
+        "enum": [
+          "direct",
+          "mirror"
+        ]
+      },
+      "RepositoryKey": {
+        "type": "object",
+        "description": "A repository's signing key.",
+        "required": [
+          "fingerprint",
+          "user_ids",
+          "armored"
+        ],
+        "properties": {
+          "armored": {
+            "type": "string",
+            "description": "The key, armored, as servers get it."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "Uppercase hex of the primary key: compare it with the vendor's."
+          },
+          "user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Who the key says it belongs to."
+          }
+        }
+      },
+      "RepositoryKeyRequest": {
+        "type": "object",
+        "description": "The signing key as given, with the fingerprint the person confirmed.",
+        "required": [
+          "armored",
+          "fingerprint"
+        ],
+        "properties": {
+          "armored": {
+            "type": "string",
+            "description": "The OpenPGP public key, armored, as `POST /api/v1/repositories/key`\nanswered it."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "The fingerprint the person checked against the vendor's; the key\nis refused when it has another one."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RepositoryList": {
+        "type": "object",
+        "description": "Body of `GET /api/repositories`, by name.",
+        "required": [
+          "repositories"
+        ],
+        "properties": {
+          "repositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Repository"
+            }
+          }
+        }
+      },
       "ResolveRequest": {
         "type": "object",
         "description": "Body of `POST /api/incidents/{id}/resolve`: nothing yet.",
@@ -85224,6 +86202,71 @@
         },
         "additionalProperties": false
       },
+      "UpdateRepositoryRequest": {
+        "type": "object",
+        "description": "Body of `PATCH /api/repositories/{id}`: what changes. Its customer,\nshort name, family and delivery stay.",
+        "properties": {
+          "architectures": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "components": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "credentials": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryCredentials",
+                "description": "A new login; `null` removes it; absent keeps it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryKeyRequest",
+                "description": "A new key, with the fingerprint the person confirmed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "suite": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateRun": {
         "type": "object",
         "description": "One update of the server, running or finished.",
@@ -86491,6 +87534,10 @@
     {
       "name": "software",
       "description": "The software catalogue: what campaigns and commands install on servers or remove from them (`software` of `POST /campaigns` and of `POST /servers/{id}/commands`). An entry names a winget package and the source it installs from (Windows), or a package of the distribution for apt (Debian and Ubuntu) or dnf (RHEL and its derivatives), optionally from a mirror of the central server that a campaign adds to the servers' sources first, or an MSI file uploaded with `POST /software/files` (Windows), by its ProductCode. MSI files are served to agents by the mirror listeners of relays and of the central server, plain HTTP, at `/software/<sha256>.msi`, and checked against the SHA-256 in the signed command: anyone who reaches a mirror listener and knows a file's SHA-256 can download it, so an MSI file must hold no license key or password. Each server takes the entries of its own manager. An entry is shared by every customer (`customer_id` null), which only global administrators change, or belongs to one customer, whose administrators change it. A server takes software only where its administrator allowed it at install (`SOFTWARE_FROM_WEB=1` on Windows, `MF_SOFTWARE_FROM_WEB=1` on Linux, or `monitorflow-agent software on`): the central server cannot grant itself that right. It can only take it away, with `POST /servers/{id}/software`. Needs the key area \"updates\"."
+    },
+    {
+      "name": "repositories",
+      "description": "Package repositories of any kind: an apt source or a dnf repository that servers install from next to their distribution, such as a vendor's (Docker, PostgreSQL, Proxmox) or a distribution MonitorFlow's mirrors do not carry. Each has its signing key, whose fingerprint a person checks against the vendor's before saving it, and an optional login, which is sealed and never returned. A direct repository belongs to one customer: servers download from it themselves, and the customer's administrators manage it. A repository copied by a mirror of this install is shared by every customer and managed by global administrators. Through an API key, these routes are in the \"updates\" area."
     },
     {
       "name": "automatic updates",
