@@ -119,6 +119,7 @@ export function linuxInstallCommand(
   remoteTerminal = false,
   softwareFromWeb = false,
   remoteFiles = false,
+  tools: ToolChoices = NO_TOOLS,
 ): Command {
   const vars = [
     aiFromWeb && FROM_WEB,
@@ -126,10 +127,30 @@ export function linuxInstallCommand(
     majorFromWeb && MAJOR_FROM_WEB,
     remoteTerminal && REMOTE_TERMINAL,
     remoteFiles && REMOTE_FILES,
+    // Processes and services (ADR-0241); the registry is Windows only.
+    tools.processes !== "off" && `MF_REMOTE_PROCESSES=${tools.processes}`,
+    tools.services !== "off" && `MF_REMOTE_SERVICES=${tools.services}`,
     softwareFromWeb && SOFTWARE_FROM_WEB,
   ].filter((v): v is string => Boolean(v));
   return installerCommand(target, source, origin, relay, vars);
 }
+
+/**
+ * How far a tool of a server's page reaches on the host (ADR-0241): not at
+ * all, reading only, or reading and changing.
+ */
+export type ToolAccess = "off" | "read" | "change";
+
+/** The consent of each tool of ADR-0241, as the Add servers page offers it. */
+export interface ToolChoices {
+  processes: ToolAccess;
+  services: ToolAccess;
+  /** Windows only. */
+  registry: ToolAccess;
+}
+
+/** Every tool refused, the default of a new install. */
+export const NO_TOOLS: ToolChoices = { processes: "off", services: "off", registry: "off" };
 
 /** Allows major upgrades of the distribution from the web interface, Linux only (ADR-0182). */
 const MAJOR_FROM_WEB = "MF_MAJOR_UPGRADES_FROM_WEB=1";
@@ -315,6 +336,7 @@ export function windowsInstallCommand(
   softwareFromWeb = false,
   remoteDesktop = false,
   remoteFiles = false,
+  tools: ToolChoices = NO_TOOLS,
 ): Command {
   const files = base(target.install, source, origin);
   if ("unavailable" in files) return files;
@@ -330,6 +352,10 @@ export function windowsInstallCommand(
     remoteDesktop && "REMOTE_DESKTOP=1",
     // Files (ADR-0198): a consent of their own too.
     remoteFiles && "REMOTE_FILES=1",
+    // Processes, services and the registry (ADR-0241): each its own consent.
+    tools.processes !== "off" && `REMOTE_PROCESSES=${tools.processes}`,
+    tools.services !== "off" && `REMOTE_SERVICES=${tools.services}`,
+    tools.registry !== "off" && `REMOTE_REGISTRY=${tools.registry}`,
     // Software from the catalogue with winget (ADR-0188).
     softwareFromWeb && "SOFTWARE_FROM_WEB=1",
   ].filter(Boolean);

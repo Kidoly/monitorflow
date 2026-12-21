@@ -31,7 +31,10 @@ import { formatWhen } from "@/lib/clock";
 import {
   type Command,
   type InstallTarget,
+  NO_TOOLS,
   SOURCES,
+  type ToolAccess,
+  type ToolChoices,
   isSafeUrl,
   isServerAddress,
   sourceWord,
@@ -972,6 +975,8 @@ function useAgentCommands(token: InstallTarget, initialRelay = "") {
   const [remoteFiles, setRemoteFiles] = useState(false);
   // Off by default (ADR-0188): software from the catalogue, with winget, apt or dnf.
   const [softwareFromWeb, setSoftwareFromWeb] = useState(false);
+  // Not allowed by default (ADR-0241): each tool, reading apart from changing.
+  const [tools, setTools] = useState<ToolChoices>(NO_TOOLS);
   const valid = relay.trim() === "" || isServerAddress(relay);
   const through = valid ? relay : "";
   const origin = pageOrigin();
@@ -987,6 +992,7 @@ function useAgentCommands(token: InstallTarget, initialRelay = "") {
       remoteTerminal,
       softwareFromWeb,
       remoteFiles,
+      tools,
     ),
     windows: windowsInstallCommand(
       token,
@@ -999,6 +1005,7 @@ function useAgentCommands(token: InstallTarget, initialRelay = "") {
       softwareFromWeb,
       remoteDesktop,
       remoteFiles,
+      tools,
     ),
   };
   // One note when both commands are missing for the same reason.
@@ -1013,7 +1020,7 @@ function useAgentCommands(token: InstallTarget, initialRelay = "") {
     { os: "windows", checked: remoteDesktop, onChange: setRemoteDesktop, label: "agent.remoteDesktop", note: "agent.remoteDesktopNote" },
     { os: null, checked: softwareFromWeb, onChange: setSoftwareFromWeb, label: "agent.softwareFromWeb", note: "agent.softwareFromWebNote" },
   ] as const;
-  return { source, setSource, relay, setRelay, valid, switches, commands, shared };
+  return { source, setSource, relay, setRelay, valid, switches, tools, setTools, commands, shared };
 }
 
 type AgentCommands = ReturnType<typeof useAgentCommands>;
@@ -1070,7 +1077,52 @@ function AgentOptions({
             note={t(`install.${s.note}`)}
           />
         ))}
+      {TOOLS.filter((tool) => !os || tool.os === null || tool.os === os).map((tool) => (
+        <ToolChoice
+          key={tool.name}
+          name={tool.name}
+          value={agent.tools[tool.name]}
+          onChange={(access) => agent.setTools((tools) => ({ ...tools, [tool.name]: access }))}
+        />
+      ))}
     </>
+  );
+}
+
+/** The tools of a server's page with a consent of their own (ADR-0241). */
+const TOOLS = [
+  { name: "processes", os: null },
+  { name: "services", os: null },
+  { name: "registry", os: "windows" },
+] as const satisfies readonly { name: keyof ToolChoices; os: Os | null }[];
+
+const ACCESS: readonly ToolAccess[] = ["off", "read", "change"];
+
+/** What one tool may do on the host: not allowed, read only, or read and change. */
+function ToolChoice({
+  name,
+  value,
+  onChange,
+}: {
+  name: keyof ToolChoices;
+  value: ToolAccess;
+  onChange: (access: ToolAccess) => void;
+}) {
+  const id = useId();
+  return (
+    <div className={styles.field}>
+      <label htmlFor={id}>
+        {t(`install.agent.tool.${name}`)}{" "}
+        <span className={styles.fieldNote}>{t(`install.agent.tool.${name}Note`)}</span>
+      </label>
+      <select id={id} className={fieldClass} value={value} onChange={(e) => onChange(e.target.value as ToolAccess)}>
+        {ACCESS.map((access) => (
+          <option key={access} value={access}>
+            {t(`install.agent.tool.${access}`)}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }
 

@@ -25,6 +25,7 @@ use monitorflow_agent::stream::{Agent, StreamSettings};
 use monitorflow_agent::upload::{Uplink, UploadSettings};
 use monitorflow_agent::{os, shutdown};
 use monitorflow_common::config::{self, AgentConfig};
+use monitorflow_common::remote_tools::Tool;
 use monitorflow_common::{logging, tls};
 use monitorflow_sensors::{metric_name, registry, Sample};
 
@@ -246,6 +247,47 @@ enum RemoteAccessWhat {
         #[arg(value_enum)]
         state: OnOff,
     },
+    /// The Processes tab (ADR-0241): `read` lets people of the roles the
+    /// central server allows see the processes here, their command lines
+    /// included, `change` also end them as root; `off` refuses both.
+    Processes {
+        #[arg(value_enum)]
+        access: Access,
+    },
+    /// The Services tab (ADR-0241): `read` shows the services, `change`
+    /// also starts, stops and restarts them and sets their start at boot,
+    /// never the agent's, Defender's or the firewall's; `off` refuses
+    /// both.
+    Services {
+        #[arg(value_enum)]
+        access: Access,
+    },
+    /// Windows: the Registry tab (ADR-0241): `read` lets people browse the
+    /// registry as the agent's account, `change` also write it as
+    /// LocalSystem; `off` refuses both.
+    #[cfg(windows)]
+    Registry {
+        #[arg(value_enum)]
+        access: Access,
+    },
+}
+
+/// How far a tool of the server's page reaches here (ADR-0241).
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Off,
+    Read,
+    Change,
+}
+
+impl From<Access> for config::ToolAccess {
+    fn from(access: Access) -> Self {
+        match access {
+            Access::Off => config::ToolAccess::Off,
+            Access::Read => config::ToolAccess::Read,
+            Access::Change => config::ToolAccess::Change,
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -481,6 +523,22 @@ async fn console(cli: Cli) -> anyhow::Result<()> {
             what: RemoteAccessWhat::Files { state },
         }) => {
             return set_remote_files(&cli.config, state == OnOff::On).await;
+        }
+        Some(Command::RemoteAccess {
+            what: RemoteAccessWhat::Processes { access },
+        }) => {
+            return set_remote_tool(&cli.config, Tool::Processes, access.into()).await;
+        }
+        Some(Command::RemoteAccess {
+            what: RemoteAccessWhat::Services { access },
+        }) => {
+            return set_remote_tool(&cli.config, Tool::Services, access.into()).await;
+        }
+        #[cfg(windows)]
+        Some(Command::RemoteAccess {
+            what: RemoteAccessWhat::Registry { access },
+        }) => {
+            return set_remote_tool(&cli.config, Tool::Registry, access.into()).await;
         }
         Some(Command::RemoteAccess {
             what: RemoteAccessWhat::TerminalUser { account },
@@ -798,6 +856,28 @@ async fn set_remote_files(path: &Path, on: bool) -> anyhow::Result<()> {
     };
     let then = format!("restart the agent to apply it: {RESTART}");
     report(path, what, outcome == Outcome::Changed, &then);
+    Ok(())
+}
+
+/// `remote-access processes|services|registry off|read|change`: sets
+/// the tool's key of `[remote]` (ADR-0241).
+async fn set_remote_tool(
+    path: &Path,
+    tool: Tool,
+    access: config::ToolAccess,
+) -> anyhow::Result<()> {
+    use monitorflow_agent::remote_access::{self, Outcome};
+
+    let file = path.to_owned();
+    let (outcome, _) =
+        tokio::task::spawn_blocking(move || remote_access::set_tool(&file, tool, access)).await??;
+    let what = match access {
+        config::ToolAccess::Off => format!("the {} tab is refused", tool.name()),
+        config::ToolAccess::Read => format!("the {} tab may read but not change", tool.name()),
+        config::ToolAccess::Change => format!("the {} tab may read and change", tool.name()),
+    };
+    let then = format!("restart the agent to apply it: {RESTART}");
+    report(path, &what, outcome == Outcome::Changed, &then);
     Ok(())
 }
 

@@ -17,22 +17,32 @@ const OFF: &str = "off";
 const UNSUPPORTED: &str = "unsupported";
 
 /// The kinds stored. An agent names only what it runs, but its report
-/// passes through relays, so nothing else reaches the database.
-const KINDS: [&str; 16] = [
+/// passes through relays, so nothing else reaches the database. Every
+/// kind an agent reports must be here, or the server never learns it
+/// (`remote_files` and `software_msi` were missing until ADR-0241).
+const KINDS: [&str; 24] = [
     command::AI_COMMANDS,
     command::APPLY_UPDATES,
     command::CONFIGURE_SOURCES,
     command::DELETE_SNAPSHOT,
     command::LEAPP_PREUPGRADE,
     command::MAJOR_UPGRADE,
+    command::PROCESS_CHANGE,
+    command::REGISTRY_CHANGE,
     command::REMOTE_DESKTOP,
+    command::REMOTE_FILES,
+    command::REMOTE_PROCESSES,
+    command::REMOTE_REGISTRY,
+    command::REMOTE_SERVICES,
     command::REMOTE_SESSION,
     command::REVERT_SOURCES,
     command::ROOT_ACTION,
     command::RUN_SCRIPT,
     command::SELF_UPDATE,
+    command::SERVICE_CHANGE,
     command::SHELL,
     command::SOFTWARE,
+    command::SOFTWARE_MSI,
     command::SOFTWARE_OFF,
     command::TAKE_SNAPSHOT,
 ];
@@ -311,6 +321,31 @@ mod tests {
                 ("shell", OFF),
             ])
         );
+    }
+
+    #[test]
+    fn files_msi_and_the_tools_are_stored() {
+        let kinds = [
+            "remote_files",
+            "software_msi",
+            "remote_processes",
+            "remote_services",
+            "remote_registry",
+            "process_change",
+            "service_change",
+            "registry_change",
+        ];
+        let hello = Hello {
+            command_kinds: kinds
+                .iter()
+                .map(|kind| state(kind, CommandAcceptance::Accepted.into()))
+                .collect(),
+            ..Hello::default()
+        };
+        let stored = from_hello(&hello).unwrap();
+        for kind in kinds {
+            assert_eq!(stored.get(kind), Some(&ACCEPTED), "{kind}");
+        }
     }
 
     #[test]
