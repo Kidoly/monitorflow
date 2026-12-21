@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useCallback, useState } from "react";
+import { type FormEvent, useCallback, useId, useState } from "react";
 
 import { t } from "@/i18n";
 import {
@@ -16,8 +16,10 @@ import { administersCustomer, useMe } from "@/lib/me";
 import { usePolledData } from "@/lib/usePolledData";
 
 import styles from "./PackageSources.module.css";
+import layout from "./UpdateExclusions.module.css";
 import { Button, fieldClass } from "./ui/Button";
 import { type Column, DataTable } from "./ui/DataTable";
+import { Field, FieldRow, FormActions } from "./ui/Form";
 import { Banner, ErrorState, LoadingBlock } from "./ui/PageState";
 import { TableBox } from "./ui/TableBox";
 
@@ -82,6 +84,7 @@ function UpdateExclusions({ owner }: { owner: Owner }) {
   const [pattern, setPattern] = useState("");
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const hintId = useId();
 
   if (!data) {
     return error ? (
@@ -149,7 +152,6 @@ function UpdateExclusions({ owner }: { owner: Owner }) {
           <p className={styles.dim}>{t("exclusions.none")}</p>
         ) : (
           <DataTable
-            dense
             bare
             label={t("exclusions.title")}
             columns={columns}
@@ -159,6 +161,7 @@ function UpdateExclusions({ owner }: { owner: Owner }) {
             rowActions={(r) =>
               canEdit && !r.fromSite ? (
                 <Button
+                  variant="danger"
                   size="small"
                   disabled={saving}
                   aria-label={t("exclusions.removeLabel", { pattern: r.rule.pattern })}
@@ -171,34 +174,40 @@ function UpdateExclusions({ owner }: { owner: Owner }) {
           />
         )}
         {canEdit && (
-          <form className={styles.actions} onSubmit={add}>
-            <select
-              className={fieldClass}
-              aria-label={t("exclusions.column.manager")}
-              value={manager}
-              onChange={(e) => setManager(e.target.value as ExclusionManager)}
-            >
-              {kinds.map((m) => (
-                <option key={m} value={m}>
-                  {t(`exclusions.manager.${m}`)}
-                </option>
-              ))}
-            </select>
-            <input
-              className={fieldClass}
-              aria-label={t("exclusions.column.pattern")}
-              value={pattern}
-              onChange={(e) => setPattern(e.target.value)}
-              placeholder={placeholder(manager, owner)}
-              spellCheck={false}
-              autoComplete="off"
-            />
-            <Button type="submit" disabled={saving || pattern.trim() === ""}>
-              {saving ? t("exclusions.saving") : t("exclusions.add")}
-            </Button>
+          <form className={layout.form} onSubmit={add}>
+            {/* The hint goes under the row, so that both controls stay level. */}
+            <FieldRow columns="minmax(0, 220px) minmax(0, 1fr)">
+              <Field label={t("exclusions.column.manager")}>
+                <select className={fieldClass} value={manager} onChange={(e) => setManager(e.target.value as ExclusionManager)}>
+                  {kinds.map((m) => (
+                    <option key={m} value={m}>
+                      {t(`exclusions.manager.${m}`)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={t("exclusions.column.pattern")}>
+                <input
+                  className={fieldClass}
+                  value={pattern}
+                  onChange={(e) => setPattern(e.target.value)}
+                  placeholder={placeholder(manager, owner)}
+                  aria-describedby={hintId}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </Field>
+            </FieldRow>
+            <p id={hintId} className={styles.note}>
+              {t("exclusions.hint")}
+            </p>
+            <FormActions>
+              <Button variant="k" type="submit" disabled={saving || pattern.trim() === ""}>
+                {saving ? t("exclusions.saving") : t("exclusions.add")}
+              </Button>
+            </FormActions>
           </form>
         )}
-        {canEdit && <p className={styles.note}>{t("exclusions.hint")}</p>}
       </div>
     </TableBox>
   );
