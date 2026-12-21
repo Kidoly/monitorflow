@@ -41,6 +41,22 @@ use uuid::Uuid;
 const TIMEOUT: Duration = Duration::from_secs(15);
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+/// The privileged side of tool sessions: these tests change nothing.
+struct NoChanges;
+
+#[async_trait::async_trait]
+impl remote::tools::Privileged for NoChanges {
+    async fn change(
+        &self,
+        _command: &monitorflow_common::proto::v1::Command,
+    ) -> monitorflow_common::proto::v1::ToolAnswer {
+        monitorflow_common::remote_tools::error(
+            monitorflow_common::remote_tools::code::UNSUPPORTED,
+            "no changes in these tests",
+        )
+    }
+}
+
 struct Setup {
     _pki: Pki,
     _data: TempDir,
@@ -130,7 +146,7 @@ impl Setup {
                 terminal: remote::platform_spawner(None),
                 desktop,
                 files: remote::files::worker_at(env!("CARGO_BIN_EXE_monitorflow-agent").into()),
-                tools: remote::tools::spawner(Arc::new(remote::tools::Unavailable)),
+                tools: remote::tools::spawner(Arc::new(NoChanges)),
             },
             Arc::new(move |m| said.lock().unwrap().push(m)),
         );
