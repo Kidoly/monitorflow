@@ -190,8 +190,11 @@ struct Tenant {
     script: Uuid,
     script_run: Uuid,
     automation_rule: Uuid,
-    /// A tag of the customer put on the server by hand (ADR-0240).
+    /// A tag of the customer put on the server by hand (ADR-0240), with a
+    /// check and a threshold.
     tag: Uuid,
+    tag_sensor: Uuid,
+    tag_threshold: Uuid,
 }
 
 async fn tenant(pool: &PgPool, name: &str) -> Tenant {
@@ -583,8 +586,26 @@ async fn tenant(pool: &PgPool, name: &str) -> Tenant {
     .fetch_one(pool)
     .await
     .unwrap();
+    let tag_sensor = one(
+        "INSERT INTO sensor_configs (tag_id, kind, name, interval_ms)
+         VALUES ($1, 'memory', 'memory', 10000) RETURNING id",
+    )
+    .bind(tag)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let tag_threshold = one(
+        "INSERT INTO thresholds (tag_id, metric, comparison, warning)
+         VALUES ($1, 'monitorflow_memory_available_ratio', '<', 0.1) RETURNING id",
+    )
+    .bind(tag)
+    .fetch_one(pool)
+    .await
+    .unwrap();
     Tenant {
         tag,
+        tag_sensor,
+        tag_threshold,
         script,
         script_run,
         automation_rule,
@@ -2939,6 +2960,18 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             assert!(Ctx::mentions(&body, a.server), "{body}");
             assert!(!Ctx::mentions(&body, b.server), "{body}");
         }
+        ("GET", "/api/tags/{id}/sensor_configs")
+        | ("GET", "/api/tags/{id}/thresholds")
+        | ("POST", "/api/tags/{id}/sensor_configs")
+        | ("POST", "/api/tags/{id}/thresholds") => {
+            let body = match (method, path.ends_with("sensor_configs")) {
+                ("GET", _) => None,
+                (_, true) => Some(sensor_body()),
+                (_, false) => Some(threshold_body()),
+            };
+            let uri = path.replace("{id}", &b.tag.to_string());
+            assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
+        }
         ("PUT", "/api/servers/{id}/tags") => {
             let uri = path.replace("{id}", &b.server.to_string());
             let body = json!({"tag_ids": [b.tag]});
@@ -3289,7 +3322,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             }
         }
         ("PUT", "/api/sensor_configs/{id}") | ("DELETE", "/api/sensor_configs/{id}") => {
-            for id in [b.site_sensor, b.server_sensor] {
+            for id in [b.site_sensor, b.server_sensor, b.tag_sensor] {
                 let uri = format!("/api/sensor_configs/{id}");
                 assert_eq!(
                     ctx.status(method, &uri, Some(sensor_body())).await,
@@ -3299,7 +3332,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             }
         }
         ("PUT", "/api/thresholds/{id}") | ("DELETE", "/api/thresholds/{id}") => {
-            for id in [b.site_threshold, b.server_threshold] {
+            for id in [b.site_threshold, b.server_threshold, b.tag_threshold] {
                 let uri = format!("/api/thresholds/{id}");
                 assert_eq!(
                     ctx.status(method, &uri, Some(threshold_body())).await,

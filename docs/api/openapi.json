@@ -41464,7 +41464,7 @@
           "sensors"
         ],
         "summary": "Replace a sensor row",
-        "description": "Replaces every field of a site's or a server's row; fields left out take their defaults. The row stays on its site or server. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Replaces every field of a site's, a tag's or a server's row; fields left out take their defaults. The row stays where it is. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who manage the tag. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "update_sensor_config",
         "parameters": [
           {
@@ -41529,6 +41529,7 @@
                   "secret_set": false,
                   "server_id": null,
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                  "tag_id": null,
                   "timeout_ms": null,
                   "updated_at": "2026-11-14T09:40:00Z"
                 }
@@ -41576,7 +41577,7 @@
             }
           },
           "409": {
-            "description": "Another row of the same site or server has this name and instance: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "Another row of the same site, tag or server has this name and instance: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -41630,7 +41631,7 @@
           "sensors"
         ],
         "summary": "Delete a sensor row",
-        "description": "Deletes a site's or a server's row: what it replaced or removed below comes back. A second request is 404.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.",
+        "description": "Deletes a site's, a tag's or a server's row: what it replaced or removed below comes back. A second request is 404.\n\n**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who manage the tag. **Area**: `alerts`.",
         "operationId": "delete_sensor_config",
         "parameters": [
           {
@@ -48185,6 +48186,7 @@
                       "secret_set": false,
                       "server_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                       "site_id": null,
+                      "tag_id": null,
                       "timeout_ms": null,
                       "updated_at": "2026-11-02T10:15:00Z"
                     }
@@ -48268,7 +48270,7 @@
           "sensors"
         ],
         "summary": "Add a sensor row to a server",
-        "description": "Adds a sensor to one server, or replaces for it the sensor of the same name and instance that its site or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Adds a sensor to one server, or replaces for it the sensor of the same name and instance that its site, its tags or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "create_server_sensor_config",
         "parameters": [
           {
@@ -48431,6 +48433,7 @@
                   "secret_set": false,
                   "server_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                   "site_id": null,
+                  "tag_id": null,
                   "timeout_ms": null,
                   "updated_at": "2026-11-02T10:15:00Z"
                 }
@@ -49884,6 +49887,7 @@
                       "offset_s": null,
                       "server_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                       "site_id": null,
+                      "tag_id": null,
                       "target": null,
                       "updated_at": "2026-11-02T10:20:00Z",
                       "warning": 0.9,
@@ -49969,7 +49973,7 @@
           "thresholds"
         ],
         "summary": "Add a threshold row to a server",
-        "description": "Sets a threshold for one server, replacing for it the one of the same metric and instance that its site or the built-in thresholds give; with `enabled: false`, turns that threshold off for it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
+        "description": "Sets a threshold for one server, replacing for it the one of the same metric and instance that its site, its tags or the built-in thresholds give; with `enabled: false`, turns that threshold off for it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
         "operationId": "create_server_threshold",
         "parameters": [
           {
@@ -50116,6 +50120,7 @@
                   "offset_s": null,
                   "server_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                   "site_id": null,
+                  "tag_id": null,
                   "target": null,
                   "updated_at": "2026-11-02T10:20:00Z",
                   "warning": 0.9,
@@ -55133,6 +55138,7 @@
                       "secret_set": false,
                       "server_id": null,
                       "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "tag_id": null,
                       "timeout_ms": null,
                       "updated_at": "2026-11-02T10:15:00Z"
                     }
@@ -55216,7 +55222,7 @@
           "sensors"
         ],
         "summary": "Add a sensor row to a site",
-        "description": "Adds a sensor to every server of the site, or replaces the built-in sensor of the same name and instance; with `enabled: false`, removes it. A server's own row still wins over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Adds a sensor to every server of the site, or replaces the built-in sensor of the same name and instance; with `enabled: false`, removes it. A server's tags and its own rows still win over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "create_site_sensor_config",
         "parameters": [
           {
@@ -55281,6 +55287,7 @@
                   "secret_set": false,
                   "server_id": null,
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                  "tag_id": null,
                   "timeout_ms": null,
                   "updated_at": "2026-11-02T10:15:00Z"
                 }
@@ -56012,6 +56019,7 @@
                       "offset_s": null,
                       "server_id": null,
                       "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "tag_id": null,
                       "target": null,
                       "updated_at": "2026-11-02T10:20:00Z",
                       "warning": 0.15,
@@ -56097,7 +56105,7 @@
           "thresholds"
         ],
         "summary": "Add a threshold row to a site",
-        "description": "Sets a threshold for every server of the site, replacing the built-in one of the same metric and instance; with `enabled: false`, turns it off. A server's own row still wins over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
+        "description": "Sets a threshold for every server of the site, replacing the built-in one of the same metric and instance; with `enabled: false`, turns it off. A server's tags and its own rows still win over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
         "operationId": "create_site_threshold",
         "parameters": [
           {
@@ -56164,6 +56172,7 @@
                   "offset_s": null,
                   "server_id": null,
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                  "tag_id": null,
                   "target": null,
                   "updated_at": "2026-11-02T10:20:00Z",
                   "warning": 0.15,
@@ -59648,13 +59657,602 @@
         }
       }
     },
+    "/api/v1/tags/{id}/sensor_configs": {
+      "get": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "List a tag's sensor rows",
+        "description": "The rows set on the tag (ADR-0240), which every server with the tag inherits over its site's rows, by name and instance, in full.\n\n**Who**: any role that sees the tag. **Area**: `alerts`.",
+        "operationId": "tag_sensor_configs",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag's rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SensorConfigList"
+                },
+                "example": {
+                  "entries": [
+                    {
+                      "created_at": "2026-11-02T10:15:00Z",
+                      "enabled": true,
+                      "id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d",
+                      "instance": "",
+                      "interval_ms": 30000,
+                      "kind": "systemd",
+                      "name": "services",
+                      "params": {
+                        "units": "postgresql.service"
+                      },
+                      "secret_set": false,
+                      "server_id": null,
+                      "site_id": null,
+                      "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                      "timeout_ms": null,
+                      "updated_at": "2026-11-02T10:15:00Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Add a sensor row to a tag",
+        "description": "Adds a sensor to every server and device with the tag, now and as the tag comes and goes, or replaces the sensor of the same name and instance that their site or the built-in checks give; with `enabled: false`, removes it. A server's own row still wins over its tags'; between two tags of a server, the higher priority wins, then the first in alphabetical order. The body and its rules are those of a site's row (`POST /api/v1/sites/{id}/sensor_configs`): a tag's checks run on agents, never from a relay. A plugin check needs a plugin that every server the tag may go on can use. Audited as `sensor_config.create`.\n\n**Who**: those who manage the tag: a global administrator for a global tag, an administrator of the whole customer for its own. **Area**: `alerts`.",
+        "operationId": "create_tag_sensor_config",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SensorConfigRequest"
+              },
+              "example": {
+                "interval_ms": 30000,
+                "kind": "systemd",
+                "name": "services",
+                "params": {
+                  "units": "postgresql.service"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new row",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SensorConfig"
+                },
+                "example": {
+                  "created_at": "2026-11-02T10:15:00Z",
+                  "enabled": true,
+                  "id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d",
+                  "instance": "",
+                  "interval_ms": 30000,
+                  "kind": "systemd",
+                  "name": "services",
+                  "params": {
+                    "units": "postgresql.service"
+                  },
+                  "secret_set": false,
+                  "server_id": null,
+                  "site_id": null,
+                  "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                  "timeout_ms": null,
+                  "updated_at": "2026-11-02T10:15:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The row is not valid, and `error` says why: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key sees the tag but does not manage it: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The tag has a row with this name and instance already: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/{id}/thresholds": {
+      "get": {
+        "tags": [
+          "thresholds"
+        ],
+        "summary": "List a tag's threshold rows",
+        "description": "The rows set on the tag (ADR-0240), which every server with the tag inherits over its site's rows, by metric and instance (the row for every instance first), in full.\n\n**Who**: any role that sees the tag. **Area**: `alerts`.",
+        "operationId": "tag_thresholds",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag's rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThresholdList"
+                },
+                "example": {
+                  "entries": [
+                    {
+                      "comparison": ">",
+                      "conditions": [],
+                      "created_at": "2026-11-02T10:20:00Z",
+                      "critical": 0.9,
+                      "duration_s": 300,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.02,
+                      "id": "d4e5f6a7-b8c9-4dae-8fb0-c1d2e3f4a5b6",
+                      "instance": null,
+                      "kind": "value",
+                      "metric": "monitorflow_disk_used_ratio",
+                      "offset_s": null,
+                      "server_id": null,
+                      "site_id": null,
+                      "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                      "target": null,
+                      "updated_at": "2026-11-02T10:20:00Z",
+                      "warning": 0.75,
+                      "window_s": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "thresholds"
+        ],
+        "summary": "Add a threshold row to a tag",
+        "description": "Sets a threshold for every server and device with the tag, now and as the tag comes and goes, replacing the one of the same metric, instance and kind that their site or the built-in thresholds give; with `enabled: false`, turns it off. A server's own row still wins over its tags'; between two tags of a server, the higher priority wins, then the first in alphabetical order. The body and its rules are those of a site's row (`POST /api/v1/sites/{id}/thresholds`). Audited as `threshold.create`.\n\n**Who**: those who manage the tag: a global administrator for a global tag, an administrator of the whole customer for its own. **Area**: `alerts`.",
+        "operationId": "create_tag_threshold",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThresholdRequest"
+              },
+              "example": {
+                "comparison": ">",
+                "critical": 0.9,
+                "duration_s": 300,
+                "metric": "monitorflow_disk_used_ratio",
+                "warning": 0.75
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new row",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Threshold"
+                },
+                "example": {
+                  "comparison": ">",
+                  "conditions": [],
+                  "created_at": "2026-11-02T10:20:00Z",
+                  "critical": 0.9,
+                  "duration_s": 300,
+                  "enabled": true,
+                  "function": null,
+                  "hysteresis": 0.02,
+                  "id": "d4e5f6a7-b8c9-4dae-8fb0-c1d2e3f4a5b6",
+                  "instance": null,
+                  "kind": "value",
+                  "metric": "monitorflow_disk_used_ratio",
+                  "offset_s": null,
+                  "server_id": null,
+                  "site_id": null,
+                  "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                  "target": null,
+                  "updated_at": "2026-11-02T10:20:00Z",
+                  "warning": 0.75,
+                  "window_s": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The row is not valid, and `error` says why: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key sees the tag but does not manage it: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The tag has a row for this metric and instance already: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/thresholds/{id}": {
       "put": {
         "tags": [
           "thresholds"
         ],
         "summary": "Replace a threshold row",
-        "description": "Replaces every field of a site's or a server's row; fields left out take their defaults. The row stays on its site or server. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
+        "description": "Replaces every field of a site's, a tag's or a server's row; fields left out take their defaults. The row stays where it is. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who manage the tag. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
         "operationId": "update_threshold",
         "parameters": [
           {
@@ -59721,6 +60319,7 @@
                   "offset_s": null,
                   "server_id": null,
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                  "tag_id": null,
                   "target": null,
                   "updated_at": "2026-11-14T09:40:00Z",
                   "warning": 0.2,
@@ -59770,7 +60369,7 @@
             }
           },
           "409": {
-            "description": "Another row of the same site or server has this metric and instance: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "Another row of the same site, tag or server has this metric and instance: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -59824,7 +60423,7 @@
           "thresholds"
         ],
         "summary": "Delete a threshold row",
-        "description": "Deletes a site's or a server's row: what it replaced or turned off below comes back. Audited as `threshold.delete`. A second request is 404.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.",
+        "description": "Deletes a site's, a tag's or a server's row: what it replaced or turned off below comes back. Audited as `threshold.delete`. A second request is 404.\n\n**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who manage the tag. **Area**: `alerts`.",
         "operationId": "delete_threshold",
         "parameters": [
           {
@@ -81880,7 +82479,7 @@
       },
       "SensorConfig": {
         "type": "object",
-        "description": "One row of `sensor_configs`. Exactly one of `site_id` and `server_id`\nis set.",
+        "description": "One row of `sensor_configs`. Exactly one of `site_id`, `server_id` and\n`tag_id` is set.",
         "required": [
           "id",
           "kind",
@@ -81957,6 +82556,14 @@
             ],
             "format": "uuid",
             "description": "Set for a site's row, which its servers inherit."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set for a tag's row, which the servers carrying it inherit over\ntheir site's (ADR-0240)."
           },
           "timeout_ms": {
             "type": [
@@ -86305,7 +86912,7 @@
       },
       "Threshold": {
         "type": "object",
-        "description": "One row of `thresholds`. Exactly one of `site_id` and `server_id` is\nset.",
+        "description": "One row of `thresholds`. Exactly one of `site_id`, `server_id` and\n`tag_id` is set.",
         "required": [
           "id",
           "metric",
@@ -86404,6 +87011,14 @@
             ],
             "format": "uuid",
             "description": "Set for a site's row, which its servers inherit."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set for a tag's row, which the servers with the tag inherit over\ntheir site's (ADR-0240)."
           },
           "target": {
             "type": [
@@ -88011,11 +88626,11 @@
     },
     {
       "name": "sensors",
-      "description": "What each server checks and how often. A server runs the built-in checks (cpu, memory, disk and disk activity, every minute or at its site's interval), overlaid with its site's rows, then its own: a row replaces the sensor of the same name and instance below it, and a disabled row removes it. Agents pick up a change within seconds; the effective view says whether the agent runs the current configuration. Offline alerts and the site's check interval are here too. Area `alerts`."
+      "description": "What each server checks and how often. A server runs the built-in checks (cpu, memory, disk and disk activity, every minute or at its site's interval), overlaid with its site's rows, then its tags' (ADR-0240), then its own: a row replaces the sensor of the same name and instance below it, and a disabled row removes it. When two tags of a server set the same sensor, the one with the higher priority wins; at the same priority, the first in alphabetical order. Agents pick up a change within seconds; the effective view says whether the agent runs the current configuration. Offline alerts and the site's check interval are here too. Area `alerts`."
     },
     {
       "name": "thresholds",
-      "description": "When a metric opens an incident. Every server is checked against the built-in thresholds (CPU, memory, disk space, disk wait), overlaid with its site's rows, then its own: a row replaces the threshold of the same metric and instance below it, and a disabled row turns it off. A threshold opens a warning or critical incident once the value has stayed past it for `duration_s`, and resolves it once the value is back by more than the recovery margin (`hysteresis`). Area `alerts`."
+      "description": "When a metric opens an incident. Every server is checked against the built-in thresholds (CPU, memory, disk space, disk wait), overlaid with its site's rows, then its tags' (ADR-0240), then its own: a row replaces the threshold of the same metric and instance below it, and a disabled row turns it off. Between two tags, the higher priority wins, then the first in alphabetical order. A threshold opens a warning or critical incident once the value has stayed past it for `duration_s`, and resolves it once the value is back by more than the recovery margin (`hysteresis`). Area `alerts`."
     },
     {
       "name": "notifications",

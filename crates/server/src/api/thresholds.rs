@@ -1,9 +1,10 @@
 //! Threshold endpoints (ADR-0017): the effective thresholds of a server,
-//! and the site and server rows of `thresholds`.
+//! and the site, tag (ADR-0240) and server rows of `thresholds`.
 //!
 //! Access follows the sensor configuration endpoints: every role reads the
 //! sites it covers, operators and above change them, and a site or server
-//! the user cannot read is not found. Changes bump the threshold revision
+//! the user cannot read is not found. A tag's rows are read by those who
+//! see the tag and changed by those who manage it. Changes bump the threshold revision
 //! through the schema's trigger, and the engine reloads the servers
 //! concerned at its next poll. The API writes `thresholds` only; incidents,
 //! their events and alert states belong to the engine.
@@ -448,8 +449,8 @@ impl ValidEntry {
     }
 }
 
-/// One row of `thresholds`. Exactly one of `site_id` and `server_id` is
-/// set.
+/// One row of `thresholds`. Exactly one of `site_id`, `server_id` and
+/// `tag_id` is set.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 #[schema(as = Threshold)]
 pub struct Entry {
@@ -458,6 +459,9 @@ pub struct Entry {
     pub site_id: Option<Uuid>,
     /// Set for one server's row.
     pub server_id: Option<Uuid>,
+    /// Set for a tag's row, which the servers with the tag inherit over
+    /// their site's (ADR-0240).
+    pub tag_id: Option<Uuid>,
     pub metric: String,
     /// `null`: every instance.
     pub instance: Option<String>,
@@ -567,23 +571,37 @@ pub struct SiteEffective {
     pub recommended: Vec<RecommendedThreshold>,
 }
 
-const ENTRY_COLUMNS: &str = "id, site_id, server_id, metric, instance, comparison, warning, \
+const ENTRY_COLUMNS: &str =
+    "id, site_id, server_id, tag_id, metric, instance, comparison, warning, \
                              critical, duration_s, hysteresis, enabled, kind, function, window_s, \
                              offset_s, target, conditions, created_at, updated_at";
 
 async fn list(state: &ApiState, user: &CurrentUser, owner: Owner) -> Result<EntryList, ApiError> {
-    authorize(user, owner.site(&state.pool).await?, false)?;
-    let (site_id, server_id) = owner.columns();
+    let mut conn = state.pool.acquire().await?;
+    owner.authorize(&mut conn, user, false).await?;
+    let (site_id, server_id, tag_id) = owner.columns();
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
     let entries = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ENTRY_COLUMNS} FROM thresholds
-         WHERE site_id = $1 OR server_id = $2 ORDER BY metric, instance NULLS FIRST, kind"
+         WHERE site_id = $1 OR server_id = $2 OR tag_id = $3
+         ORDER BY metric, instance NULLS FIRST, kind"
     )))
     .bind(site_id)
     .bind(server_id)
-    .fetch_all(&state.pool)
+    .bind(tag_id)
+    .fetch_all(&mut *conn)
     .await?;
     Ok(EntryList { entries })
+}
+
+/// `GET /api/tags/{id}/thresholds`: the thresholds a tag brings
+/// (ADR-0240), for those who see it.
+pub async fn list_tag(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<Json<EntryList>, ApiError> {
+    Ok(Json(list(&state, &user, Owner::Tag(parse_id(&id)?)).await?))
 }
 
 /// `GET /api/sites/{id}/thresholds`.
@@ -613,6 +631,7 @@ fn audit_summary(entry: &Entry) -> Value {
     json!({
         "site_id": entry.site_id,
         "server_id": entry.server_id,
+        "tag_id": entry.tag_id,
         "metric": entry.metric,
         "instance": entry.instance,
         "comparison": entry.comparison,
@@ -675,16 +694,17 @@ async fn create(
     owner: Owner,
     request: Result<Json<EntryRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Entry>), ApiError> {
-    authorize(user, owner.site(&state.pool).await?, true)?;
-    let valid = validate_entry(body(request)?).map_err(ApiError::Invalid)?;
-    let (site_id, server_id) = owner.columns();
     let mut tx = state.pool.begin().await?;
+    owner.authorize(&mut tx, user, true).await?;
+    let valid = validate_entry(body(request)?).map_err(ApiError::Invalid)?;
+    let (site_id, server_id, tag_id) = owner.columns();
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
     let entry: Entry = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO thresholds
-             (site_id, server_id, metric, instance, comparison, warning, critical, duration_s,
-              hysteresis, enabled, kind, function, window_s, offset_s, target, conditions)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+             (site_id, server_id, tag_id, metric, instance, comparison, warning, critical,
+              duration_s, hysteresis, enabled, kind, function, window_s, offset_s, target,
+              conditions)
+         VALUES ($1, $2, $17, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          RETURNING {ENTRY_COLUMNS}"
     )))
     .bind(site_id)
@@ -703,6 +723,7 @@ async fn create(
     .bind(valid.offset_s)
     .bind(valid.target)
     .bind(valid.conditions_json())
+    .bind(tag_id)
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| write_error(e, &valid))?;
@@ -739,6 +760,17 @@ pub async fn create_server(
     create(&state, &user, Owner::Server(parse_id(&id)?), request).await
 }
 
+/// `POST /api/tags/{id}/thresholds`: 201 with the new [`Entry`], for
+/// those who manage the tag.
+pub async fn create_tag(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    request: Result<Json<EntryRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<Entry>), ApiError> {
+    create(&state, &user, Owner::Tag(parse_id(&id)?), request).await
+}
+
 /// Locks the row `id` in `tx` after checking the user may change it.
 async fn lock_entry(
     tx: &mut PgConnection,
@@ -752,21 +784,15 @@ async fn lock_entry(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let site = match &entry {
-        Some(Entry {
-            server_id: Some(server),
-            ..
-        }) => {
-            sqlx::query_scalar("SELECT site_id FROM servers WHERE id = $1")
-                .bind(server)
-                .fetch_optional(&mut *tx)
-                .await?
-        }
-        Some(entry) => entry.site_id,
-        None => None,
+    let Some(entry) = entry else {
+        // As for a row outside the user's sites.
+        authorize(user, None, true)?;
+        return Err(ApiError::NotFound);
     };
-    authorize(user, site, true)?;
-    entry.ok_or(ApiError::NotFound)
+    Owner::of(entry.server_id, entry.tag_id, entry.site_id)
+        .authorize(tx, user, true)
+        .await?;
+    Ok(entry)
 }
 
 /// `PUT /api/thresholds/{id}`: replaces the row; 200 with the updated
@@ -891,14 +917,17 @@ pub async fn effective_site(
     user: CurrentUser,
     Path(id): Path<String>,
 ) -> Result<Json<SiteEffective>, ApiError> {
-    let owner = Owner::Site(parse_id(&id)?);
-    let site_id = authorize(&user, owner.site(&state.pool).await?, false)?;
+    let mut conn = state.pool.acquire().await?;
+    let place = Owner::Site(parse_id(&id)?)
+        .authorize(&mut conn, &user, false)
+        .await?;
+    let site_id = place.site.unwrap_or_default();
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
     let entries: Vec<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ENTRY_COLUMNS} FROM thresholds WHERE site_id = $1"
     )))
     .bind(site_id)
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?;
     Ok(Json(SiteEffective {
         site_id,
@@ -1142,6 +1171,7 @@ mod tests {
             id: Uuid::new_v4(),
             site_id: owner.filter(|_| !server),
             server_id: owner.filter(|_| server),
+            tag_id: None,
             metric: DISK.into(),
             instance: instance.map(Into::into),
             comparison: ">".into(),

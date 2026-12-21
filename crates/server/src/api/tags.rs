@@ -351,6 +351,18 @@ async fn visible(
     manage: bool,
 ) -> Result<(Uuid, Option<Uuid>), ApiError> {
     let id = parse_id(id)?;
+    Ok((id, reach(db, user, id, manage).await?))
+}
+
+/// The customer of the tag `id`, `None` for a global one, if `user` sees
+/// it, or 404; with `manage`, 403 unless the user manages it. What the
+/// rows of a tag, its checks and thresholds, are read and changed with.
+pub(super) async fn reach(
+    db: &mut PgConnection,
+    user: &CurrentUser,
+    id: Uuid,
+    manage: bool,
+) -> Result<Option<Uuid>, ApiError> {
     let seen = seen_customers(db, user).await?;
     let owner: Option<Option<Uuid>> =
         sqlx::query_scalar("SELECT customer_id FROM tags WHERE id = $1")
@@ -362,7 +374,7 @@ async fn visible(
             if manage && !manages(user, customer) {
                 Err(ApiError::Forbidden)
             } else {
-                Ok((id, customer))
+                Ok(customer)
             }
         }
         _ => Err(ApiError::NotFound),
