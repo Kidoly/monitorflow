@@ -11,8 +11,9 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
+use crate::answer::Tool;
 use crate::{AiError, CheckSuggestion, Suggestions, COMPARISONS, MAX_SUGGESTIONS};
 
 pub const SUGGEST_TOOL: &str = "suggest_checks";
@@ -32,6 +33,99 @@ pub(crate) const MAX_INTERVAL: u32 = 86_400;
 pub(crate) const MAX_DURATION: u32 = 1440;
 /// Longest justification, in characters.
 pub(crate) const MAX_JUSTIFICATION: usize = 300;
+
+/// Rule every adapter that calls tools adds to the server's prompt.
+pub(crate) const RULES_TOOL: &str = "\
+Answer only by calling the tool `suggest_checks` exactly once, with the checks to \
+add, or with an empty list when nothing is missing. Never answer with text alone.";
+
+/// The tool, for adapters that call tools. Every field is required and
+/// nothing else may join, as strict modes need: `warning` and `critical`
+/// take null instead of being left out. Strict modes take no length or
+/// number limits, so the descriptions state them and [`parse`] checks
+/// them.
+pub(crate) fn tool() -> Tool {
+    let text = |description: &str| json!({"type": "string", "description": description});
+    let level = |description: &str| json!({"type": ["number", "null"], "description": description});
+    Tool {
+        name: SUGGEST_TOOL,
+        description: "Suggest the checks this server lacks, each with its alert. A person reads \
+            every suggestion and adds it, changes it or refuses it; nothing is added alone.",
+        schema: json!({
+            "type": "object",
+            "properties": {
+                "suggestions": {
+                    "type": "array",
+                    "description": format!(
+                        "At most {MAX_SUGGESTIONS} checks, the most useful first; an empty \
+                         list when nothing is missing."
+                    ),
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "kind": text("A kind of the catalogue, like `systemd`."),
+                            "params": {
+                                "type": "array",
+                                "description": format!(
+                                    "Its parameters, at most {MAX_PARAMS}, as the catalogue \
+                                     names them. Never a password, token or other secret."
+                                ),
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": text("Like `units`."),
+                                        "value": text("Like `nginx.service`, on one line."),
+                                    },
+                                    "required": ["name", "value"],
+                                    "additionalProperties": false,
+                                },
+                            },
+                            "interval_seconds": {
+                                "type": "integer",
+                                "description": format!(
+                                    "How often it runs, {MIN_INTERVAL} to {MAX_INTERVAL} seconds."
+                                ),
+                            },
+                            "metric": text(
+                                "The suffix of a metric the kind produces, which the alert \
+                                 watches, like `active`."
+                            ),
+                            "comparison": {
+                                "type": "string",
+                                "enum": COMPARISONS,
+                                "description": "The side of the values that alarms.",
+                            },
+                            "warning": level("The value that opens a warning, or null."),
+                            "critical": level(
+                                "The value that opens a critical incident, or null. At least \
+                                 one of warning and critical is a number."
+                            ),
+                            "duration_minutes": {
+                                "type": "integer",
+                                "description": format!(
+                                    "How long the value must stay past it before an incident \
+                                     opens, 0 to {MAX_DURATION} minutes."
+                                ),
+                            },
+                            "justification": text(&format!(
+                                "Why this server needs it, from what the data shows: one \
+                                 sentence of at most {MAX_JUSTIFICATION} characters, in the \
+                                 language the instructions ask for."
+                            )),
+                        },
+                        "required": [
+                            "kind", "params", "interval_seconds", "metric", "comparison",
+                            "warning", "critical", "duration_minutes", "justification",
+                        ],
+                        "additionalProperties": false,
+                    },
+                },
+            },
+            "required": ["suggestions"],
+            "additionalProperties": false,
+        }),
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -177,7 +271,6 @@ fn level(value: Value) -> Result<Option<f64>, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn nginx() -> Value {
         json!({
@@ -284,5 +377,35 @@ mod tests {
         let many: Vec<Value> = (0..MAX_SUGGESTIONS + 2).map(|_| nginx()).collect();
         let got = parse(json!({ "suggestions": many })).unwrap();
         assert_eq!((got.checks.len(), got.left_out), (MAX_SUGGESTIONS, 2));
+    }
+
+    #[test]
+    fn the_strict_schema_requires_every_field_and_states_the_limits() {
+        let schema = tool().schema;
+        let item = &schema["properties"]["suggestions"]["items"];
+        let properties: Vec<&String> = item["properties"].as_object().unwrap().keys().collect();
+        let required: Vec<&str> = item["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(properties.len(), required.len());
+        for name in properties {
+            assert!(required.contains(&name.as_str()), "{name}");
+        }
+        assert_eq!(item["additionalProperties"], false);
+        assert_eq!(
+            item["properties"]["params"]["items"]["additionalProperties"],
+            false
+        );
+        assert_eq!(
+            item["properties"]["warning"]["type"],
+            json!(["number", "null"])
+        );
+        let text = schema.to_string();
+        for limit in [MAX_SUGGESTIONS, MAX_PARAMS, MAX_JUSTIFICATION] {
+            assert!(text.contains(&format!("{limit}")), "{limit}");
+        }
     }
 }

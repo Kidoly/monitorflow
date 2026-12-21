@@ -36,8 +36,6 @@ pub mod claude;
 mod http;
 pub mod openai;
 pub mod subscription;
-// The adapters that read these checks come in the next changes.
-#[cfg_attr(not(test), allow(dead_code))]
 mod suggest;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
