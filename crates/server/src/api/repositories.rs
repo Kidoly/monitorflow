@@ -20,6 +20,10 @@ use super::auth::CurrentUser;
 use super::sensors::{body, parse_id};
 use super::server_update::require_global_admin;
 use super::{ApiError, ApiState};
+use crate::mirror::catalog::DAILY_S;
+use crate::mirror::removal::{self, RemovalError};
+use crate::mirror::store::{self as mirror_store, StoreError as MirrorStoreError};
+use crate::mirror::{MirrorSpec, Mode};
 use crate::notify::send;
 use crate::repositories::model::{
     slug_from, validate_url, Credentials, Delivery, Family, KeyRequest, Source,
@@ -127,13 +131,19 @@ pub struct ListParams {
     pub customer_id: Option<Uuid>,
 }
 
-/// Body of `POST /api/repositories`: a direct repository.
+/// Body of `POST /api/repositories`.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[schema(as = CreateRepositoryRequest)]
 #[serde(deny_unknown_fields)]
 pub struct CreateRequest {
-    /// The customer whose servers may use it.
-    pub customer_id: Uuid,
+    /// `direct` (the default): servers download from the URL themselves.
+    /// `mirror`: a mirror of this install copies it, shared by every
+    /// customer; global administrators only.
+    #[serde(default)]
+    pub delivery: Delivery,
+    /// The customer whose servers may use a direct repository; absent for
+    /// a mirror's.
+    pub customer_id: Option<Uuid>,
     /// 1 to 100 characters.
     pub name: String,
     /// Names its files on servers: 1 to 64 of a-z, 0-9, `.`, `_` and `-`.
@@ -160,6 +170,10 @@ pub struct CreateRequest {
     /// The template it is filled from, as `GET /api/repositories/templates`
     /// lists them: the key must then be the one its vendor documents.
     pub template: Option<String>,
+    /// For a mirror: `on_demand` (the default) copies the indexes and
+    /// fetches packages when a server asks; `full` copies everything
+    /// (ADR-0142).
+    pub mode: Option<Mode>,
 }
 
 /// Body of `GET /api/repositories/templates`.
@@ -287,6 +301,39 @@ pub async fn detail(
     Ok(Json(visible(&state, &user, &id).await?.into()))
 }
 
+/// The mirror copying `new`, named after it, trusting its key alone
+/// (ADR-0238). A mirror copies one tree: no dnf variables, no flat apt
+/// repository, and no login yet.
+fn mirrored(new: &New, mode: Mode) -> Result<MirrorSpec, ApiError> {
+    let source = &new.source;
+    let refused = if new.credentials.is_some() {
+        Some("a mirror cannot use a repository's login yet: deliver it directly")
+    } else if source.url.contains('$') {
+        Some("a mirror copies one tree: write the URL without dnf variables, one repository per release")
+    } else if source.suite.ends_with('/') {
+        Some("a mirror cannot copy a flat repository: deliver it directly")
+    } else {
+        None
+    };
+    if let Some(message) = refused {
+        return Err(ApiError::Invalid(message.into()));
+    }
+    let spec = MirrorSpec {
+        name: new.slug.clone(),
+        family: source.family,
+        upstream_url: source.url.clone(),
+        distribution: source.suite.clone(),
+        components: source.components.clone(),
+        architectures: source.architectures.clone(),
+        sync_interval_s: Some(DAILY_S),
+        auto_snapshot: true,
+        mode,
+    };
+    spec.validate()
+        .map_err(|invalid| ApiError::Invalid(invalid.0))?;
+    Ok(spec)
+}
+
 /// `POST /api/repositories`: 201 with the repository, audited as
 /// `repository.create`.
 pub async fn create(
@@ -295,13 +342,36 @@ pub async fn create(
     request: Result<Json<CreateRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<View>), ApiError> {
     let request = body(request)?;
-    authorize_change(&user, Some(request.customer_id))?;
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)")
-        .bind(request.customer_id)
-        .fetch_one(&state.pool)
-        .await?;
-    if !exists {
-        return Err(ApiError::NotFound);
+    match (request.delivery, request.customer_id) {
+        (Delivery::Direct, Some(customer)) => {
+            authorize_change(&user, Some(customer))?;
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)")
+                    .bind(customer)
+                    .fetch_one(&state.pool)
+                    .await?;
+            if !exists {
+                return Err(ApiError::NotFound);
+            }
+            if request.mode.is_some() {
+                return Err(ApiError::Invalid(
+                    "only a repository copied by a mirror has a mode".into(),
+                ));
+            }
+        }
+        (Delivery::Mirror, None) => authorize_change(&user, None)?,
+        (Delivery::Direct, None) => {
+            return Err(ApiError::Invalid(
+                "a direct repository belongs to a customer: give customer_id".into(),
+            ))
+        }
+        (Delivery::Mirror, Some(_)) => {
+            require_global_admin(&user)?;
+            return Err(ApiError::Invalid(
+                "a repository copied by a mirror is shared by every customer: leave customer_id out"
+                    .into(),
+            ));
+        }
     }
     let key = request
         .key
@@ -320,8 +390,8 @@ pub async fn create(
             .accepts(request.family, &key.fingerprint)
             .map_err(|invalid| ApiError::Invalid(invalid.0))?;
     }
-    let new = New {
-        customer_id: Some(request.customer_id),
+    let mut new = New {
+        customer_id: request.customer_id,
         slug: request.slug.unwrap_or_else(|| slug_from(&request.name)),
         name: request.name,
         source: Source {
@@ -331,13 +401,39 @@ pub async fn create(
             components: request.components,
             architectures: request.architectures,
         },
-        delivery: Delivery::Direct,
+        delivery: request.delivery,
         key,
         credentials: request.credentials,
         template: request.template,
         mirror_id: None,
     };
+    new.validate()
+        .map_err(|invalid| ApiError::Invalid(invalid.0))?;
+    let spec = match new.delivery {
+        Delivery::Mirror => {
+            let spec = mirrored(&new, request.mode.unwrap_or(Mode::OnDemand))?;
+            let mirrors = super::mirrors::ready(&state).await?;
+            super::mirrors::prepare(mirrors).await?;
+            Some(spec)
+        }
+        Delivery::Direct => None,
+    };
     let mut tx = state.pool.begin().await?;
+    if let Some(spec) = spec {
+        let actor = user.id.to_string();
+        let keys = std::slice::from_ref(&new.key);
+        let mirror = mirror_store::create_in(&mut tx, &spec, keys, ("user", &actor))
+            .await
+            .map_err(|e| match e {
+                MirrorStoreError::Duplicate(_) => ApiError::Conflict(format!(
+                    "a mirror is named `{}`: choose another short name",
+                    spec.name
+                )),
+                MirrorStoreError::Invalid(invalid) => ApiError::Invalid(invalid.0),
+                MirrorStoreError::Database(e) => ApiError::Database(e),
+            })?;
+        new.mirror_id = Some(mirror.id);
+    }
     let repository = store::create(&mut tx, &new, user.id).await?;
     tx.commit().await?;
     tracing::info!(user = %user.id, repository = %repository.id, slug = %repository.slug, "repository added");
@@ -377,6 +473,13 @@ pub async fn update(
         key,
         credentials: request.credentials,
     };
+    let copied = changes.source.is_some() || changes.key.is_some() || changes.credentials.is_some();
+    if current.delivery == Delivery::Mirror && copied {
+        return Err(ApiError::Invalid(
+            "the source, key and login of a repository copied by a mirror stay: add another one"
+                .into(),
+        ));
+    }
     let mut tx = state.pool.begin().await?;
     let updated = store::update(&mut tx, &current, &changes, user.id).await?;
     tx.commit().await?;
@@ -391,6 +494,22 @@ pub async fn delete(
 ) -> Result<StatusCode, ApiError> {
     let current = visible(&state, &user, &id).await?;
     authorize_change(&user, current.customer_id)?;
+    if let Some(mirror) = current.mirror_id {
+        // Its mirror goes too, in the background, unless something uses it.
+        let actor = user.id.to_string();
+        removal::request(&state.pool, mirror, ("user", &actor))
+            .await
+            .map_err(|e| match e {
+                RemovalError::NotFound => ApiError::NotFound,
+                RemovalError::InUse(_) | RemovalError::Check(_) => {
+                    ApiError::Conflict(e.to_string())
+                }
+                RemovalError::Database(e) => ApiError::Database(e),
+            })?;
+        if let Some(mirrors) = &state.mirrors {
+            removal::start(mirrors.clone());
+        }
+    }
     let mut tx = state.pool.begin().await?;
     store::delete(&mut tx, &current, user.id).await?;
     tx.commit().await?;
@@ -507,7 +626,7 @@ mod tests {
         assert!(request.credentials.is_none() && request.slug.is_none());
         assert!(serde_json::from_value::<CreateRequest>(serde_json::json!({
             "customer_id": Uuid::nil(), "name": "x", "family": "dnf", "url": "https://x",
-            "key": {"armored": "k", "fingerprint": "f"}, "delivery": "mirror"
+            "key": {"armored": "k", "fingerprint": "f"}, "mirror_id": Uuid::nil()
         }))
         .is_err());
     }

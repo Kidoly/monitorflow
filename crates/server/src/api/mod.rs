@@ -173,12 +173,12 @@
 //! | POST | `/api/mirrors/{id}/sync` | global administrator | 202 [`mirrors::RunSummary`] of the started sync; 409 while busy |
 //! | POST | `/api/mirrors/{id}/snapshots` | global administrator | body `{"name"?}`; 202 [`mirrors::RunSummary`]; 409 while busy or never synced |
 //! | GET | `/api/repositories` | any role | [`repositories::List`]: the shared repositories and those of the customers the user sees (ADR-0238); `?customer_id=` narrows to one |
-//! | POST | `/api/repositories` | administrator of the customer | body [`repositories::CreateRequest`], a direct repository with its key and the fingerprint confirmed; 201 [`repositories::View`]; 409 when its short name is taken; audited `repository.create` |
+//! | POST | `/api/repositories` | administrator of the customer; global for `delivery` `mirror` | body [`repositories::CreateRequest`], a direct repository with its key and the fingerprint confirmed, or one a new mirror copies, shared by every customer; 201 [`repositories::View`]; 409 when its short name is taken; audited `repository.create` |
 //! | POST | `/api/repositories/key` | an administrator | body [`repositories::KeyLookup`], a key pasted or a URL the central server downloads it from (public addresses only, except for global administrators); 200 [`repositories::KeyView`], its fingerprint and user IDs; changes nothing |
 //! | GET | `/api/repositories/templates` | any role | [`repositories::TemplateList`]: vendors' repositories ready to fill, with the URL, suites, components, key URL and fingerprint from their documentation (ADR-0238) |
 //! | GET | `/api/repositories/{id}` | sees its customer | [`repositories::View`]; never the login |
 //! | PATCH | `/api/repositories/{id}` | administrator of its customer, global for a shared one | body [`repositories::UpdateRequest`]; 200 [`repositories::View`]; audited `repository.update` |
-//! | DELETE | `/api/repositories/{id}` | administrator of its customer, global for a shared one | 204; audited `repository.delete` |
+//! | DELETE | `/api/repositories/{id}` | administrator of its customer, global for a shared one | 204, its mirror removed in the background; 409 while the mirror is used; audited `repository.delete` |
 //! | GET | `/api/servers/{id}/sources` | a role on the site | [`package_sources::SourcesStatus`]: where the server's packages come from, and why it cannot use a mirror; for Windows, where Windows Update takes its updates from (ADR-0086) |
 //! | POST | `/api/servers/{id}/sources/use-mirror` | administrator of the customer | 201 with the command pointing the server at the mirrors of its distribution; 409 saying why not |
 //! | GET | `/api/sites/{id}/sources` | a role on the site | [`package_sources::SiteSources`] |
