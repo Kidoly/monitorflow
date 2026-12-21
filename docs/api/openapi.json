@@ -49023,6 +49023,328 @@
         }
       }
     },
+    "/api/v1/servers/{id}/services": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "List a server's services",
+        "description": "Every service of the server, by name, at most 5,000 (`truncated` beyond): systemd's services on Linux, units that exist but never loaded included, templates left out; the Win32 services of the Service Control Manager on Windows, not drivers. `state` and `start` use the same words on both systems; `detail` and `start_detail` give systemd's own. `protected` marks the agent, its update service, Defender and the firewall, which can be started but not stopped, restarted or disabled. `can_change` says whether services can be changed there.\n\nThe server must allow the tab itself: `command_kinds.remote_services` is `accepted` where its administrator ran the installer with `MF_REMOTE_SERVICES=read` or `change`, or `monitorflow-agent remote-access services read`; `services_off` otherwise. Changing a service also needs `command_kinds.service_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's services session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Not audited: the session's `remote_session.start` is.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The services",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Services"
+                },
+                "example": {
+                  "account": "monitorflow",
+                  "can_change": true,
+                  "services": [
+                    {
+                      "account": null,
+                      "description": "A high performance web server and a reverse proxy server",
+                      "detail": "active (running)",
+                      "name": "nginx.service",
+                      "pid": null,
+                      "protected": false,
+                      "start": "automatic",
+                      "start_detail": "enabled",
+                      "state": "running"
+                    }
+                  ],
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server does not allow the tab (`services_off`), it does not run systemd (`unsupported`), or its agent is not connected (`agent_offline`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session ended, or the agent could not list: `tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/services/actions": {
+      "post": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Start, stop, restart a service or change whether it starts at boot",
+        "description": "`start`, `stop` or `restart` the service `name`, or `enable` (start at boot) or `disable` (not at boot) it. Linux: `systemctl <action> -- <unit>` as root, for a unit of systemd's grammar ending in `.service`, never a template. Windows: the Service Control Manager as LocalSystem; `restart` stops then starts, `enable` sets the start type to automatic and `disable` to manual. Each waits for the service at most 90 seconds. The central server signs the change for the server's agent, and the root helper (Linux) or the update service (Windows) checks it again before acting. Refused with `protected` for `stop`, `restart` and `disable` of the agent, its update service, Defender and the firewall.\n\nThe server must allow the tab itself: `command_kinds.remote_services` is `accepted` where its administrator ran the installer with `MF_REMOTE_SERVICES=read` or `change`, or `monitorflow-agent remote-access services read`; `services_off` otherwise. Changing a service also needs `command_kinds.service_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's services session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_services.start`, `.stop`, `.restart`, `.enable` or `.disable` once the agent answers, with the service's name, what it was before and is after, and the outcome (`done`, the error's code, or `unknown` when the session ended before an answer).",
+        "operationId": "act",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionRequest"
+              },
+              "example": {
+                "action": "restart",
+                "name": "nginx.service"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceChanged"
+                },
+                "example": {
+                  "after": "active (running), enabled",
+                  "before": "active (running), enabled",
+                  "message": "nginx.service restarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `permission_denied`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or no such service: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`services_off`, `changes_off`, `unsupported` (an agent, an update service or sudo rules older than the tab), `agent_offline` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed` (the service did not start or stop, with systemd's or Windows' reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/servers/{id}/software": {
       "post": {
         "tags": [
@@ -60859,6 +61181,25 @@
             "description": "`null` from a notification link or a script that sent none."
           }
         }
+      },
+      "ActionRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/services/actions`.",
+        "required": [
+          "name",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "`start`, `stop`, `restart`, `enable` (start at boot) or `disable`\n(not at boot)."
+          },
+          "name": {
+            "type": "string",
+            "description": "The service's `name`, as the list gave it."
+          }
+        },
+        "additionalProperties": false
       },
       "AddMirrorRequest": {
         "type": "object",
@@ -82343,6 +82684,121 @@
               "null"
             ],
             "description": "Peer ID of the relay carrying the live stream, if any."
+          }
+        }
+      },
+      "Service": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "state",
+          "protected"
+        ],
+        "properties": {
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Windows: the account it runs as, and its process ID while it runs."
+          },
+          "description": {
+            "type": "string",
+            "description": "The unit's description, the Windows service's display name."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "systemd's own words, `active (exited)`; `null` on Windows."
+          },
+          "name": {
+            "type": "string",
+            "description": "The systemd unit (`nginx.service`) or the Windows service's name\n(`Spooler`): what an action names."
+          },
+          "pid": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "protected": {
+            "type": "boolean",
+            "description": "The agent, its update service, Defender or the firewall: `stop`,\n`restart` and `disable` are refused with `protected`."
+          },
+          "start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whether it starts at boot: `automatic`, `delayed` (Windows),\n`manual`, `disabled`, or `static` (systemd units that another unit\nstarts, which `enable` and `disable` do not change); `null` where\nthe agent's account may not read it."
+          },
+          "start_detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The unit file's state, `enabled`, `indirect`; `null` on Windows."
+          },
+          "state": {
+            "type": "string",
+            "description": "`running`, `stopped`, `failed`, `starting`, `stopping`, `paused`\nor `other`."
+          }
+        }
+      },
+      "ServiceChanged": {
+        "type": "object",
+        "description": "What a change of a service did.",
+        "required": [
+          "message",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string",
+            "description": "What it was before and is after: `active (running), enabled`, or\n`running, automatic`."
+          },
+          "message": {
+            "type": "string",
+            "description": "In a sentence: \"nginx.service restarted\"."
+          }
+        }
+      },
+      "Services": {
+        "type": "object",
+        "description": "A server's services, by name.",
+        "required": [
+          "services",
+          "truncated",
+          "account",
+          "can_change"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account the list is read as: `monitorflow`, or\n`NT SERVICE\\MonitorFlowAgent`."
+          },
+          "can_change": {
+            "type": "boolean",
+            "description": "Whether services can be changed there: the server allows the tab\nto change, and its agent can."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Service"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than 5,000 services: the last by name are left out."
           }
         }
       },

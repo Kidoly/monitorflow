@@ -1252,6 +1252,20 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     .unwrap();
             assert_eq!(started, 0);
         }
+        // Services (ADR-0241): B's server does not exist for A, no
+        // services session starts and nothing changes.
+        ("GET", "/api/servers/{id}/services") | ("POST", "/api/servers/{id}/services/actions") => {
+            let uri = path.replace("{id}", &b.server.to_string());
+            let body =
+                (method == "POST").then(|| json!({ "name": "nginx.service", "action": "stop" }));
+            assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
+            let started: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM remote_sessions WHERE kind = 'services'")
+                    .fetch_one(&ctx.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(started, 0);
+        }
         // Not a WebSocket request: refused before any session is touched.
         ("GET", "/api/remote-sessions/{id}/socket") => {
             let uri = path.replace("{id}", &uuid::Uuid::new_v4().to_string());
