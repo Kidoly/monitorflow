@@ -1243,6 +1243,9 @@ async fn a_restore_refuses_setuid_files_foreign_owners_and_devices() {
         .unwrap_err();
         assert_eq!(error, format!("the backup is refused: {expected}"));
         assert!(host.state().calls.is_empty(), "nothing was touched");
+        // Not even the manifest and the dump were extracted.
+        assert!(!work.path().join(MANIFEST).exists());
+        assert!(!work.path().join(DATABASE).exists());
         assert_eq!(std::fs::read_to_string(&key).unwrap(), "live");
     }
 }
