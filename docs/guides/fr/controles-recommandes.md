@@ -20,9 +20,11 @@ Le serveur central en tire des recommandations : « PostgreSQL is running » 
 
 1. Ouvrez « Parc » et cliquez sur le serveur.
 2. Sur son onglet « Capteurs », « Contrôles recommandés » liste chaque recommandation avec ce que l’agent a vu et les contrôles qu’elle ajoute.
-3. « Ajouter 2 contrôles » (ou « Ajouter le contrôle ») ajoute ces contrôles avec leurs alertes, comme un ajout à la main. « Écarter » masque une recommandation pour ce serveur ; « Afficher les écartés » la montre de nouveau avec « Rétablir ».
+3. « Ajouter 2 contrôles » (ou « Ajouter le contrôle ») ajoute ces contrôles avec leurs alertes, comme un ajout à la main. « Modifier… » les montre d’abord dans les champs de « Ajouter un contrôle », pour changer un service, une adresse, la fréquence ou une alerte. « Écarter » masque une recommandation pour ce serveur ; « Afficher les écartés » la montre de nouveau avec « Rétablir ».
 
 Les lecteurs voient les recommandations ; les opérateurs et les administrateurs du site les ajoutent et les écartent.
+
+Vous venez d’installer quelque chose ? « Analyser maintenant », en haut du cadre, demande à l’agent de regarder tout de suite au lieu d’attendre l’intervalle du site. Le bouton indique « Analyse en cours… » jusqu’à la réponse de l’agent, en général en quelques secondes, puis le cadre montre ce qu’il a trouvé. La demande est inscrite au journal d’audit sous `discovery.scan`. Pour un agent qui n’est pas à jour, le cadre demande de le mettre à jour, et pour un serveur dont l’agent n’est pas connecté, il le dit.
 
 ## Choisir à quelle fréquence les agents regardent
 
@@ -41,7 +43,8 @@ L’API publique fait de même avec une clé d’API dont les domaines comprenne
 
 - `GET /api/v1/servers/{id}/recommendations` liste les recommandations d’un serveur.
 - `GET /api/v1/sites/{id}/discovery-interval` lit l’intervalle du site, `PUT` avec `{"interval_s": 3600}` le règle (de 60 à 86400 secondes).
-- `GET /api/v1/servers/{id}/discovery` indique si l’agent du serveur le suit.
+- `GET /api/v1/servers/{id}/discovery` indique si l’agent du serveur le suit, et où en est la dernière demande « Analyser maintenant ».
+- `POST /api/v1/servers/{id}/discovery/scan` correspond à « Analyser maintenant ». Il répond 202, ou 409 si l’agent est trop ancien ou pas connecté.
 
 ## En cas de problème
 
