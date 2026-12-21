@@ -98,6 +98,13 @@ pub struct EntryRequest {
     /// or a kubeconfig's `certificate-authority-data`), sealed together
     /// and never returned (an update without `token` keeps both; one
     /// with it replaces both), and `namespaces` (a regular expression).
+    /// `restic` (ADR-0242), run by the server's Linux agent only, takes
+    /// `repository` (a local path, `sftp:`, `rest:`, `s3:`, `b2:` or
+    /// `azure:`), `password`, `storage_user` and `storage_key` (the
+    /// storage's read-only credentials, for `rest:`, `s3:`, `b2:` and
+    /// `azure:`), sealed together like a cluster's (an update without
+    /// `password` keeps both while `repository` stays the same), and
+    /// `group_by` (`host,paths`).
     /// `GET /api/check-templates` lists what each measures.
     #[serde(default)]
     #[schema(value_type = Object)]
@@ -179,7 +186,8 @@ impl ValidEntry {
 
 /// Whether a kept password still goes where it was meant for: the same
 /// kind, and the same scheme, host and port of a website check's `url`,
-/// or the same `host` and `port` of an application check.
+/// or the same `host` and `port` of an application check (the same
+/// `repository` of a backup check, ADR-0242).
 fn same_destination(kind_before: &str, before: &Value, after: &ValidEntry) -> bool {
     if kind_before != after.kind {
         return false;
@@ -190,7 +198,7 @@ fn same_destination(kind_before: &str, before: &Value, after: &ValidEntry) -> bo
             Value::Null => None,
             other => Some(other.to_string()),
         };
-        return ["host", "port"]
+        return monitorflow_apps::destination_params(&after.kind)
             .iter()
             .all(|key| text(before, key) == text(&after.params, key));
     }

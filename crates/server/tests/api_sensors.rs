@@ -765,7 +765,7 @@ db_tests! {
         assert_eq!(status, StatusCode::OK);
         let kinds: Vec<&str> = body["templates"].as_array().unwrap().iter()
             .map(|t| t["kind"].as_str().unwrap()).collect();
-        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes"]);
+        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes", "restic"]);
 
         // Bad parameters are refused as the agent would.
         let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
@@ -926,6 +926,82 @@ db_tests! {
 
         for (_, _, details) in audit(&pool).await {
             assert!(!details.to_string().contains("jmx-s3cret"), "{details}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn restic_checks_seal_both_secrets_and_watch_each_job(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let f = fleet(&pool).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
+        let repository = "s3:s3.example.com/backups";
+
+        // A repository is read by the server's own agent.
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
+            "kind": "restic", "interval_ms": 600_000, "probe": "central",
+            "params": {"repository": repository, "password": "rest1c-pw"}
+        }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
+            "kind": "restic", "interval_ms": 600_000, "timeout_ms": 120_000,
+            "default_alerts": true,
+            "params": {"repository": repository, "password": "rest1c-pw",
+                "storage_user": "AKIAEXAMPLE", "storage_key": "s3-s3cret"}
+        }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["secret_set"], true);
+        let text = body.to_string();
+        assert!(!text.contains("rest1c-pw") && !text.contains("s3-s3cret"), "{text}");
+        let id = body["id"].as_str().unwrap().to_owned();
+
+        // Failures, a last success too old, and a job gone silent.
+        let rules: Vec<(String, String, Option<f64>, Option<f64>)> = sqlx::query_as(
+            "SELECT metric, kind, warning, critical FROM thresholds
+             WHERE server_id = $1 ORDER BY metric, kind DESC")
+            .bind(f.paris_server).fetch_all(&pool).await.unwrap();
+        let day = 86_400.0;
+        assert_eq!(rules, [
+            ("monitorflow_restic_job_status".into(), "value".into(), Some(1.0), Some(2.0)),
+            ("monitorflow_restic_job_status".into(), "nodata".into(), Some(day), None),
+            ("monitorflow_restic_job_success_age_seconds".into(), "value".into(),
+                Some(26.0 * 3600.0), Some(50.0 * 3600.0)),
+            ("monitorflow_restic_up".into(), "value".into(), None, Some(1.0)),
+        ]);
+
+        // The agent gets both secrets over its stream.
+        let store = SensorConfigStore::new(pool.clone());
+        let config = store.load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "restic").unwrap();
+        assert_eq!(check.params["password"], "rest1c-pw");
+        assert_eq!(check.params["storage_key"], "s3-s3cret");
+
+        // Kept for the same repository, given again for another one, and
+        // never a storage key without the password.
+        let row = |params: Value| json!({"kind": "restic", "interval_ms": 600_000, "params": params});
+        let put = format!("/api/sensor_configs/{id}");
+        let same = row(json!({"repository": repository, "storage_user": "AKIAEXAMPLE", "group_by": "host"}));
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(same)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let config = store.load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "restic").unwrap();
+        assert_eq!(check.params["storage_key"], "s3-s3cret");
+        let moved = row(json!({"repository": "s3:s3.example.com/other"}));
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(moved)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("password"), "{body}");
+        let key_alone = row(json!({"repository": repository, "storage_key": "other"}));
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(key_alone)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        let created = audit(&pool).await.into_iter()
+            .find(|(action, _, _)| action == "sensor_config.create").unwrap().2;
+        assert!(created["alerts_added"].to_string().contains("monitorflow_restic_job_status (nodata)"),
+            "{created}");
+        for (_, _, details) in audit(&pool).await {
+            let text = details.to_string();
+            assert!(!text.contains("rest1c-pw") && !text.contains("s3-s3cret"), "{text}");
         }
     }
 }

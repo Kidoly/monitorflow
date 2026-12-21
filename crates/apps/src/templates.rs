@@ -2,7 +2,7 @@
 //! the template the server applies when a check is added with its
 //! default alerts, and lists in its API.
 
-use crate::{DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, POSTGRESQL, REDIS};
+use crate::{backup, restic, DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, POSTGRESQL, REDIS, RESTIC};
 
 /// One metric of a kind, by its suffix: the check's name, `_`, then this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1316,7 +1316,45 @@ pub const KUBERNETES_TEMPLATE: Template = Template {
 };
 
 /// Every template, in the order they are offered.
-pub const TEMPLATES: [Template; 7] = [
+pub const RESTIC_TEMPLATE: Template = Template {
+    kind: RESTIC,
+    title: "restic",
+    runs: "agent",
+    default_port: None,
+    params: &[
+        p(
+            restic::REPOSITORY_PARAM,
+            None,
+            "Where the repository is: a local path, `sftp:`, `rest:`, `s3:`, `b2:` or `azure:`, as restic writes it",
+        ),
+        p(
+            "password",
+            None,
+            "The repository's password, best a key of its own; kept sealed by the server, never returned",
+        ),
+        p(
+            restic::STORAGE_USER_PARAM,
+            None,
+            "For `rest:`, `s3:`, `b2:` and `azure:`, the storage's account or key ID, read-only",
+        ),
+        p(
+            restic::STORAGE_KEY_PARAM,
+            None,
+            "Its secret key, sealed with the password; absent from an update, the stored one is kept",
+        ),
+        p(
+            restic::GROUP_BY_PARAM,
+            Some(restic::DEFAULT_GROUP_BY),
+            "What makes a job: snapshots of the same `host,paths` by default, as `restic snapshots --group-by` takes it",
+        ),
+    ],
+    metrics: &backup::METRICS,
+    alerts: &backup::ALERTS,
+    primary: backup::PRIMARY,
+    schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
+};
+
+pub const TEMPLATES: [Template; 8] = [
     POSTGRESQL_TEMPLATE,
     MYSQL_TEMPLATE,
     MSSQL_TEMPLATE,
@@ -1324,6 +1362,7 @@ pub const TEMPLATES: [Template; 7] = [
     JMX_TEMPLATE,
     DOCKER_TEMPLATE,
     KUBERNETES_TEMPLATE,
+    RESTIC_TEMPLATE,
 ];
 
 /// The template of `kind`.
@@ -1396,6 +1435,9 @@ mod tests {
             None
         );
         assert!(of("redis").is_some() && of("cpu").is_none());
+        let restic = of("restic").unwrap();
+        assert_eq!(restic.primary_metric().map(|m| m.per), Some(Some("job")));
+        assert_eq!(restic.schedule, Some((600, 120)));
         assert_eq!(of("postgresql").unwrap().schedule, None);
         assert_eq!(of("mssql").map(|t| t.default_port), Some(Some(1433)));
     }
