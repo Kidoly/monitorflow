@@ -317,3 +317,71 @@ mod end {
         assert_eq!(code_of(&end_at(root, &gone)), code::NOT_FOUND);
     }
 }
+
+#[cfg(windows)]
+mod nt_end {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use monitorflow_common::proto::v1::{tool_answer, ProcessEnd};
+    use monitorflow_common::remote_tools::code;
+
+    use super::super::end_windows::end;
+    use super::super::tree;
+    use super::super::windows::snapshot;
+    use super::code_of;
+
+    #[test]
+    fn a_process_and_what_it_started_end_together() {
+        // cmd starts a ping that runs for a minute.
+        let mut cmd = Command::new("cmd")
+            .args(["/C", "ping -n 60 127.0.0.1 >NUL"])
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = cmd.id();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let started_at_ms = loop {
+            let snapshot = snapshot().unwrap();
+            let me = snapshot.processes.iter().find(|p| p.pid == pid).unwrap();
+            if tree(&snapshot.processes, pid, me.started_at_ms)
+                .unwrap()
+                .len()
+                >= 2
+            {
+                break me.started_at_ms;
+            }
+            assert!(Instant::now() < deadline, "ping did not start");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let other = ProcessEnd {
+            pid,
+            started_at_ms: started_at_ms - 10_000,
+        };
+        assert_eq!(code_of(&end(&other)), code::CHANGED);
+        let ended = end(&ProcessEnd { pid, started_at_ms });
+        let Some(tool_answer::Body::Changed(done)) = &ended.body else {
+            panic!("{ended:?}")
+        };
+        assert!(done.count >= 2, "{done:?}");
+        assert_eq!(done.name.to_lowercase(), "cmd.exe");
+        assert!(!cmd.wait().unwrap().success());
+        // System, and the first critical process of Windows.
+        let system = ProcessEnd {
+            pid: 4,
+            started_at_ms: 0,
+        };
+        assert_eq!(code_of(&end(&system)), code::PROTECTED);
+        let snapshot = snapshot().unwrap();
+        let smss = snapshot
+            .processes
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case("smss.exe"))
+            .unwrap();
+        let smss = ProcessEnd {
+            pid: smss.pid,
+            started_at_ms: smss.started_at_ms,
+        };
+        assert_eq!(code_of(&end(&smss)), code::PROTECTED);
+    }
+}
