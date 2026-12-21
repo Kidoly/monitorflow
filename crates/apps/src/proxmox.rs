@@ -308,11 +308,12 @@ fn why(status: u16, failure: &Failure) -> &'static str {
     }
 }
 
-/// `1 stopped guest`, `2 stopped guests`.
+/// `1 stopped VM or container`, `2 stopped VMs and containers`, as
+/// the glossary names guests on screen.
 fn stopped_guests(count: usize) -> String {
     match count {
-        1 => "1 stopped guest".to_owned(),
-        n => format!("{n} stopped guests"),
+        1 => "1 stopped VM or container".to_owned(),
+        n => format!("{n} stopped VMs and containers"),
     }
 }
 

@@ -1397,7 +1397,7 @@ pub const PROXMOX_TEMPLATE: Template = Template {
             "guests_onboot_stopped",
             "count",
             None,
-            "Guests set to start at boot that are stopped, on online nodes, named in label `guests` (`100 (web-01)`)",
+            "VMs and containers set to start at boot that are stopped, on online nodes, named in label `guests` (`100 (web-01)`)",
         ),
     ],
     alerts: &[

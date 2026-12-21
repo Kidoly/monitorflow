@@ -247,7 +247,7 @@ async fn refusals_say_what_to_do() {
     assert_eq!(up.value, 1.0);
     assert_eq!(
         up.labels["unread"],
-        "HA (not allowed), settings of 1 stopped guest"
+        "HA (not allowed), settings of 1 stopped VM or container"
     );
     assert!(find(&samples, "ha_resources", "").is_none());
     assert_eq!(value(&samples, "guests_onboot_stopped", ""), Some(0.0));
