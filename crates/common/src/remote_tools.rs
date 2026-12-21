@@ -1,9 +1,124 @@
 //! The Processes, Services and Registry tabs of a server's page
 //! (ADR-0241): what the agent, its root helper, the Windows update
 //! service and the central server agree on.
+//!
+//! A call or an answer crosses a session in parts ([`parts`],
+//! [`Assembler`]) of at most [`MAX_CHUNK`] bytes, so that each sealed
+//! frame fits in a PostgreSQL notification between central server
+//! instances (ADR-0190).
+
+use std::collections::HashMap;
 
 use crate::command;
 use crate::config::{AgentRemoteConfig, ToolAccess};
+use crate::proto::v1::{tool_answer, ToolAnswer, ToolError, ToolPart};
+use crate::remote::MAX_CHUNK;
+
+/// The largest call or answer either side takes, whole.
+pub const MAX_MESSAGE: usize = 8 * 1024 * 1024;
+/// Calls one session runs at once.
+pub const MAX_CALLS: usize = 4;
+/// How long a signed change lives, from when the central server signs it.
+pub const CHANGE_LIFETIME_MS: i64 = 2 * 60 * 1000;
+
+/// `ToolError.code`, also the API's `code` for the same failures.
+pub mod code {
+    /// The call or its payload is not valid.
+    pub const INVALID: &str = "invalid";
+    /// What the call names does not exist (any more).
+    pub const NOT_FOUND: &str = "not_found";
+    /// It is on a list of what must not move (ADR-0241).
+    pub const PROTECTED: &str = "protected";
+    /// The process ID now names another process.
+    pub const CHANGED: &str = "changed";
+    pub const PERMISSION_DENIED: &str = "permission_denied";
+    /// The host allows this tool to read, not to change.
+    pub const CHANGES_OFF: &str = "changes_off";
+    /// The update service is busy with updates.
+    pub const BUSY: &str = "busy";
+    /// This system, or this agent, cannot do it.
+    pub const UNSUPPORTED: &str = "unsupported";
+    pub const FAILED: &str = "failed";
+}
+
+/// An answer that says why a call failed.
+pub fn error(code: &str, message: impl Into<String>) -> ToolAnswer {
+    ToolAnswer {
+        body: Some(tool_answer::Body::Error(ToolError {
+            code: code.to_owned(),
+            message: message.into(),
+        })),
+    }
+}
+
+/// `message`, encoded as call or answer `id`, in parts of at most
+/// [`MAX_CHUNK`] bytes; an empty message is one empty part.
+pub fn parts(id: u32, message: &[u8]) -> Vec<ToolPart> {
+    if message.is_empty() {
+        return vec![ToolPart {
+            id,
+            part: Vec::new(),
+            last: true,
+        }];
+    }
+    let count = message.len().div_ceil(MAX_CHUNK);
+    message
+        .chunks(MAX_CHUNK)
+        .enumerate()
+        .map(|(i, chunk)| ToolPart {
+            id,
+            part: chunk.to_vec(),
+            last: i + 1 == count,
+        })
+        .collect()
+}
+
+/// Why parts were refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PartError {
+    #[error("a call or answer is larger than {MAX_MESSAGE} bytes")]
+    TooLarge,
+    #[error("more than {MAX_CALLS} calls are under way")]
+    TooMany,
+    #[error("a part is larger than {MAX_CHUNK} bytes")]
+    PartTooLarge,
+}
+
+/// Puts parts back together, at most [`MAX_CALLS`] messages at once and
+/// each at most [`MAX_MESSAGE`] bytes.
+#[derive(Debug, Default)]
+pub struct Assembler {
+    open: HashMap<u32, Vec<u8>>,
+}
+
+impl Assembler {
+    /// Takes `part`; returns its message once whole. A refused part
+    /// drops what its message had.
+    pub fn push(&mut self, part: ToolPart) -> Result<Option<(u32, Vec<u8>)>, PartError> {
+        if part.part.len() > MAX_CHUNK {
+            self.open.remove(&part.id);
+            return Err(PartError::PartTooLarge);
+        }
+        if !self.open.contains_key(&part.id) && self.open.len() >= MAX_CALLS {
+            return Err(PartError::TooMany);
+        }
+        let message = self.open.entry(part.id).or_default();
+        if message.len() + part.part.len() > MAX_MESSAGE {
+            self.open.remove(&part.id);
+            return Err(PartError::TooLarge);
+        }
+        message.extend_from_slice(&part.part);
+        if !part.last {
+            return Ok(None);
+        }
+        Ok(self.open.remove(&part.id).map(|message| (part.id, message)))
+    }
+
+    /// Forgets message `id`, whole or not.
+    pub fn forget(&mut self, id: u32) {
+        self.open.remove(&id);
+    }
+}
 
 /// One tool of a server's page, with a consent of its own on the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -99,5 +214,51 @@ mod tests {
         assert_eq!(Tool::Services.access(&remote), ToolAccess::Change);
         assert_eq!(Tool::Registry.access(&remote), ToolAccess::Off);
         assert!(!Tool::Registry.on_linux() && Tool::Services.on_linux());
+    }
+
+    #[test]
+    fn messages_cross_in_parts_and_come_back_whole() {
+        let message: Vec<u8> = (0..(MAX_CHUNK * 2 + 10)).map(|i| i as u8).collect();
+        let parts = parts(7, &message);
+        assert_eq!(parts.len(), 3);
+        assert!(parts.iter().all(|p| p.id == 7 && p.part.len() <= MAX_CHUNK));
+        assert_eq!(parts.iter().filter(|p| p.last).count(), 1);
+        let mut assembler = Assembler::default();
+        let mut whole = None;
+        for part in parts {
+            whole = assembler.push(part).unwrap();
+        }
+        assert_eq!(whole, Some((7, message)));
+        // An empty message is one part.
+        let empty = super::parts(8, &[]);
+        assert_eq!(empty.len(), 1);
+        assert_eq!(assembler.push(empty[0].clone()), Ok(Some((8, Vec::new()))));
+    }
+
+    #[test]
+    fn the_assembler_bounds_sizes_and_calls() {
+        let mut assembler = Assembler::default();
+        let part = |id, len, last| ToolPart {
+            id,
+            part: vec![0; len],
+            last,
+        };
+        assert_eq!(
+            assembler.push(part(1, MAX_CHUNK + 1, true)),
+            Err(PartError::PartTooLarge)
+        );
+        for id in 0..MAX_CALLS as u32 {
+            assert_eq!(assembler.push(part(id, 1, false)), Ok(None));
+        }
+        assert_eq!(assembler.push(part(99, 1, true)), Err(PartError::TooMany));
+        assembler.forget(0);
+        assert_eq!(assembler.push(part(99, 1, true)), Ok(Some((99, vec![0]))));
+        // One message past the largest is dropped whole.
+        let mut big = Assembler::default();
+        for _ in 0..MAX_MESSAGE / MAX_CHUNK {
+            assert_eq!(big.push(part(5, MAX_CHUNK, false)), Ok(None));
+        }
+        assert_eq!(big.push(part(5, 1, true)), Err(PartError::TooLarge));
+        assert_eq!(big.push(part(5, 1, true)), Ok(Some((5, vec![0]))));
     }
 }

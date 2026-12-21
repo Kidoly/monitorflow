@@ -266,6 +266,8 @@ async fn a_session_carries_keys_resizes_and_output_sealed() {
             rows: 40,
             request: Vec::new(),
             max_transfer_bytes: 0,
+            tool: None,
+            changes: false,
         }
     );
     // The signed command, framed for the root helper.
@@ -397,6 +399,8 @@ async fn a_real_shell_runs_on_a_pseudo_terminal() {
         rows: 30,
         request: Vec::new(),
         max_transfer_bytes: 0,
+        tool: None,
+        changes: false,
     };
     let mut command = std::process::Command::new("/bin/sh");
     command.arg("-i");
@@ -442,6 +446,8 @@ async fn a_helper_gets_the_request_on_a_pipe_and_the_terminal_on_stdout() {
         rows: 20,
         request: Vec::new(),
         max_transfer_bytes: 0,
+        tool: None,
+        changes: false,
     };
     // What `remote-shell` does: read the request to its end, then take the
     // terminal of stdout as stdin.

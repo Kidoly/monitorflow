@@ -44,6 +44,7 @@ mod pty_unix;
 mod pty_windows;
 #[cfg(test)]
 mod tests;
+pub mod tools;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -60,6 +61,7 @@ use monitorflow_common::remote::{
 use monitorflow_common::remote_files::{
     FILES, MAX_REQUESTS, MAX_TRANSFER_BYTES, MIN_TRANSFER_BYTES, WINDOW as FILES_WINDOW,
 };
+use monitorflow_common::remote_tools::Tool;
 use prost::Message;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{sleep_until, Instant};
@@ -202,6 +204,10 @@ pub struct Spec {
     pub request: Vec<u8>,
     /// Files sessions: the largest transfer, from the signed command.
     pub max_transfer_bytes: u64,
+    /// Tool sessions (ADR-0241): the tool, and whether the host allows
+    /// it to change.
+    pub tool: Option<Tool>,
+    pub changes: bool,
 }
 
 /// A shell on a pseudo-terminal: what it prints, and how to type into it,
@@ -483,6 +489,8 @@ impl Remote {
             rows: open.rows as u16,
             request,
             max_transfer_bytes: open.max_transfer_bytes.min(MAX_TRANSFER_BYTES),
+            tool: None,
+            changes: false,
         };
         let spawner = match kind {
             Kind::Terminal => self.shared.spawners.terminal.clone(),
@@ -718,10 +726,13 @@ impl Session {
             Some(remote_data::Body::Close(reason)) => {
                 Err(closed_reason(&reason, "closed from the web interface"))
             }
-            // Files sessions run apart (ADR-0198); here these mean nothing.
+            // Files and tool sessions run apart (ADR-0198, ADR-0241);
+            // here these mean nothing.
             Some(remote_data::Body::Output(_))
             | Some(remote_data::Body::FileRequest(_))
             | Some(remote_data::Body::FileResponse(_))
+            | Some(remote_data::Body::ToolRequest(_))
+            | Some(remote_data::Body::ToolResponse(_))
             | None => Ok(false),
         }
     }
