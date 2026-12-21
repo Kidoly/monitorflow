@@ -1,0 +1,9 @@
+/* Scan now, at the end of the recommended checks' header (ADR-0232). */
+
+.scan {
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
