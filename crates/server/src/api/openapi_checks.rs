@@ -204,7 +204,8 @@ fn check_usage() {}
     summary = "List the ready-made application checks",
     description = "The templates of the ready-made application checks (ADR-0183): PostgreSQL \
 (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines \
-through Jolokia (`jmx`), Docker containers (`docker`) and Kubernetes clusters (`kubernetes`). Each says who \
+through Jolokia (`jmx`), Docker containers (`docker`), Kubernetes clusters (`kubernetes`) and the backup \
+jobs of a restic repository (`restic`, ADR-0242). Each says who \
 runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against \
 the server's or device's address; `agent`: the server's agent only; `probe`: the central server or a relay \
 only), its parameters with their defaults, the \
