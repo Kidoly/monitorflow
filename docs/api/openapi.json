@@ -48537,7 +48537,7 @@
           "sensors"
         ],
         "summary": "Get a server's effective sensors",
-        "description": "What the server's agent runs: the built-in checks overlaid with its site's rows, then its own, each with where it comes from (`origin`, and the row's `entry_id`). A ready-made application check also has `primary`, the metric that stands for it in the server's sensor list, with `per` when there is one row per container or node (ADR-0235). `revision` is the configuration's; `in_sync` says whether the agent has applied it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
+        "description": "What the server's agent runs: the built-in checks overlaid with its site's rows, then its tags', then its own, each with where it comes from (`origin`, and the row's `entry_id`). A sensor from a tag names it in `tag`; `also_set_by` lists the server's other tags that set the same sensor, which it won over. A ready-made application check also has `primary`, the metric that stands for it in the server's sensor list, with `per` when there is one row per container or node (ADR-0235). `revision` is the configuration's; `in_sync` says whether the agent has applied it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
         "operationId": "server_sensors",
         "parameters": [
           {
@@ -50226,7 +50226,7 @@
           "thresholds"
         ],
         "summary": "Get a server's effective thresholds",
-        "description": "The thresholds MonitorFlow checks the server's metrics against: the built-in ones overlaid with its site's rows, then its own, each with where it comes from. Muted ones are listed with `enabled: false`. One metric and instance can have one rule of each `kind`. `recommended` lists rules MonitorFlow suggests for the site that nobody added or declined yet: post one to the site's thresholds to add it, or the same with `enabled: false` to decline it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
+        "description": "The thresholds MonitorFlow checks the server's metrics against: the built-in ones overlaid with its site's rows, then its tags', then its own, each with where it comes from. A threshold from a tag names it in `tag`; `also_set_by` lists the server's other tags that set it, which it won over. Muted ones are listed with `enabled: false`. One metric and instance can have one rule of each `kind`. `recommended` lists rules MonitorFlow suggests for the site that nobody added or declined yet: post one to the site's thresholds to add it, or the same with `enabled: false` to decline it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
         "operationId": "server_thresholds_effective",
         "parameters": [
           {
@@ -68433,6 +68433,13 @@
           "params"
         ],
         "properties": {
+          "also_set_by": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRef"
+            },
+            "description": "The server's other tags that set it too and lost, the strongest\nfirst; absent when none did."
+          },
           "entry_id": {
             "type": [
               "string",
@@ -68493,6 +68500,17 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagRef",
+                "description": "The tag it comes from when `origin` is `tag` (ADR-0240)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "timeout_ms": {
             "type": [
@@ -68583,6 +68601,13 @@
           "conditions"
         ],
         "properties": {
+          "also_set_by": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRef"
+            },
+            "description": "The server's other tags that set the same metric, instance and\nkind, the strongest first: the value above won over them."
+          },
           "comparison": {
             "type": "string",
             "description": "`>`, `>=`, `<` or `<=`."
@@ -68647,6 +68672,17 @@
           },
           "origin": {
             "$ref": "#/components/schemas/LayerOrigin"
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagRef",
+                "description": "The tag of that row, when `origin` is `tag`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "target": {
             "type": [
@@ -72130,6 +72166,7 @@
         "enum": [
           "default",
           "site",
+          "tag",
           "server"
         ]
       },
@@ -86551,6 +86588,23 @@
             "format": "uuid"
           },
           "site_name": {
+            "type": "string"
+          }
+        }
+      },
+      "TagRef": {
+        "type": "object",
+        "description": "A tag, by ID and name.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
             "type": "string"
           }
         }
