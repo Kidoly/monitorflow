@@ -120,6 +120,8 @@ export const GENERAL_SETTINGS_PATH = "/settings/general/";
 /** Settings pages (ADR-0029). */
 export const RELAYS_PATH = "/settings/relays/";
 export const SITES_PATH = "/settings/sites/";
+/** Tags on servers, by hand or by rules, and the policies they carry (ADR-0240). */
+export const TAGS_PATH = "/settings/tags/";
 /** Install commands and single-use tokens. */
 export const TOKENS_PATH = "/settings/add-servers/";
 /** Adding a device watched without the agent (ADR-0148). */
