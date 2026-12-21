@@ -437,5 +437,21 @@ db_tests! {
         let update = format!("/api/sensor_configs/{}", created["id"].as_str().unwrap());
         let changed = row(json!({"plugin": "web", "url": "https://other.example"}));
         assert_eq!(json_call(&pool, "PUT", &update, &acme_admin, Some(changed)).await.0, StatusCode::OK);
+
+        // A tag's check (ADR-0240) needs the plugin wherever the tag may
+        // go: the whole customer, not one of its sites.
+        let tag: Uuid = sqlx::query_scalar("INSERT INTO tags (customer_id, name) VALUES ($1, 'shops') RETURNING id")
+            .bind(acme)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let tag_rows = format!("/api/tags/{tag}/sensor_configs");
+        let shop = || row(json!({"plugin": "web", "url": "https://shop.example"}));
+        let (status, body) = json_call(&pool, "POST", &tag_rows, &acme_admin, Some(shop())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let places = json!({"places": [{"customer_id": acme}]});
+        json_call(&pool, "PUT", &format!("/api/plugins/{id}/places"), &root, Some(places)).await;
+        let (status, body) = json_call(&pool, "POST", &tag_rows, &acme_admin, Some(shop())).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
     }
 }

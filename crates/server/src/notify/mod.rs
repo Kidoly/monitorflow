@@ -21,6 +21,9 @@ pub mod push;
 pub mod send;
 pub mod silence;
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use lettre::message::Mailbox;
 use monitorflow_common::redact::Secret;
 use serde::{Deserialize, Serialize};
@@ -371,10 +374,27 @@ pub struct Channel {
     /// Hears only the follow-up steps that name it, not every event it
     /// covers (ADR-0082).
     pub follow_up_only: bool,
+    /// Hears only of servers with this tag (ADR-0240).
+    pub tag_id: Option<Uuid>,
+    /// The servers with `tag_id` now, loaded with it.
+    pub tagged: Arc<HashSet<Uuid>>,
 }
 
+impl Channel {
+    /// Whether the channel hears of an event about `customer`, `site` and
+    /// `server`: what it covers, and only a server with its tag when it
+    /// has one, so never an event about no server.
+    pub fn hears(&self, customer: Option<Uuid>, site: Option<Uuid>, server: Option<Uuid>) -> bool {
+        self.coverage.includes(customer, site)
+            && (self.tag_id.is_none() || server.is_some_and(|s| self.tagged.contains(&s)))
+    }
+}
+
+/// With `tagged`, the servers of its tag now.
 const CHANNEL_COLUMNS: &str =
-    "id, kind, settings, secret, customer_id, site_id, public_only, follow_up_only";
+    "id, kind, settings, secret, customer_id, site_id, public_only, follow_up_only, tag_id,
+     ARRAY(SELECT g.server_id FROM server_tags g
+           WHERE g.tag_id = notification_channels.tag_id) AS tagged";
 
 fn channel(row: &sqlx::postgres::PgRow) -> Result<Channel, sqlx::Error> {
     let kind: String = row.try_get("kind")?;
@@ -394,6 +414,8 @@ fn channel(row: &sqlx::postgres::PgRow) -> Result<Channel, sqlx::Error> {
         public_only: row.try_get("public_only")?,
         person: false,
         follow_up_only: row.try_get("follow_up_only")?,
+        tag_id: row.try_get("tag_id")?,
+        tagged: Arc::new(row.try_get::<Vec<Uuid>, _>("tagged")?.into_iter().collect()),
     })
 }
 
@@ -521,6 +543,21 @@ pub async fn set_follow_up_only(
     sqlx::query("UPDATE notification_channels SET follow_up_only = $2 WHERE id = $1")
         .bind(id)
         .bind(follow_up_only)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Makes channel `id` hear only of servers with `tag`, or of all it covers
+/// again (ADR-0240).
+pub async fn set_tag(
+    db: impl PgExecutor<'_>,
+    id: Uuid,
+    tag: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE notification_channels SET tag_id = $2 WHERE id = $1")
+        .bind(id)
+        .bind(tag)
         .execute(db)
         .await?;
     Ok(())
@@ -657,6 +694,35 @@ mod tests {
         assert!(includes(by_site, at_site));
         assert!(!includes(by_site, at_sibling) && !includes(by_site, at_customer));
         assert!(!includes(by_site, elsewhere) && !includes(by_site, nowhere));
+    }
+
+    #[test]
+    fn a_channel_with_a_tag_hears_only_of_servers_with_it() {
+        let (customer, site) = (Some(Uuid::from_u128(1)), Some(Uuid::from_u128(3)));
+        let (tagged, other) = (Uuid::from_u128(10), Uuid::from_u128(11));
+        let mut channel = Channel {
+            id: Uuid::from_u128(9),
+            destination: Destination::Webhook(Webhook {
+                url: "https://hooks.example/x".into(),
+            }),
+            secret: None,
+            secret_error: None,
+            coverage: Coverage::Customer(Uuid::from_u128(1)),
+            public_only: false,
+            person: false,
+            follow_up_only: false,
+            tag_id: None,
+            tagged: Arc::new(HashSet::from([tagged])),
+        };
+        assert!(channel.hears(customer, site, Some(other)));
+        assert!(channel.hears(customer, None, None));
+        channel.tag_id = Some(Uuid::from_u128(20));
+        assert!(channel.hears(customer, site, Some(tagged)));
+        assert!(!channel.hears(customer, site, Some(other)));
+        // An event about no server, like a relay's, has no tag.
+        assert!(!channel.hears(customer, site, None));
+        // The tag never widens what it covers.
+        assert!(!channel.hears(Some(Uuid::from_u128(2)), None, Some(tagged)));
     }
 
     #[test]

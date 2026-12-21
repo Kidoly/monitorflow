@@ -147,7 +147,7 @@ fn shape(request: &TagRequest) -> Result<Valid, String> {
 }
 
 /// Whether `user` manages the tags of `customer`, or the global ones.
-fn manages(user: &CurrentUser, customer: Option<Uuid>) -> bool {
+pub(super) fn manages(user: &CurrentUser, customer: Option<Uuid>) -> bool {
     let administered = user.administered_customers();
     match customer {
         None => administered == Scope::All,
@@ -351,6 +351,18 @@ async fn visible(
     manage: bool,
 ) -> Result<(Uuid, Option<Uuid>), ApiError> {
     let id = parse_id(id)?;
+    Ok((id, reach(db, user, id, manage).await?))
+}
+
+/// The customer of the tag `id`, `None` for a global one, if `user` sees
+/// it, or 404; with `manage`, 403 unless the user manages it. What the
+/// rows of a tag, its checks and thresholds, are read and changed with.
+pub(super) async fn reach(
+    db: &mut PgConnection,
+    user: &CurrentUser,
+    id: Uuid,
+    manage: bool,
+) -> Result<Option<Uuid>, ApiError> {
     let seen = seen_customers(db, user).await?;
     let owner: Option<Option<Uuid>> =
         sqlx::query_scalar("SELECT customer_id FROM tags WHERE id = $1")
@@ -362,7 +374,7 @@ async fn visible(
             if manage && !manages(user, customer) {
                 Err(ApiError::Forbidden)
             } else {
-                Ok((id, customer))
+                Ok(customer)
             }
         }
         _ => Err(ApiError::NotFound),
@@ -482,6 +494,18 @@ pub async fn remove(
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
     let (id, customer) = visible(&mut tx, &user, &id, true).await?;
+    // Locked first, so no rule can name it meanwhile.
+    sqlx::query("SELECT 1 FROM tags WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let followers = crate::tags::followers(&mut *tx, id).await?;
+    if !followers.is_empty() {
+        return Err(ApiError::Conflict(format!(
+            "The tag is in use by {}: change or remove them first.",
+            followers.join(", ")
+        )));
+    }
     let name: String = sqlx::query_scalar("DELETE FROM tags WHERE id = $1 RETURNING name")
         .bind(id)
         .fetch_one(&mut *tx)

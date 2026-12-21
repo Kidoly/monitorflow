@@ -344,4 +344,64 @@ db_tests! {
         let (status, _) = send(&pool, "DELETE", &format!("{SCHEDULES}/{id}"), &admin, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
     }
+
+    #[sqlx::test]
+    async fn a_schedule_of_a_tag_reports_its_servers_at_each_sending(pool: PgPool) {
+        let (port, mails) = smtp_server().await;
+        let (acme, channel) = customer(&pool, "acme", 30, port).await;
+        let (globex, _) = customer(&pool, "globex", 90, port).await;
+        let tag = |customer: Uuid, name: &'static str| {
+            sqlx::query_scalar::<_, Uuid>(
+                "INSERT INTO tags (customer_id, name) VALUES ($1, $2) RETURNING id",
+            )
+            .bind(customer)
+            .bind(name)
+            .fetch_one(&pool)
+        };
+        let databases = tag(acme, "databases").await.unwrap();
+        let theirs = tag(globex, "databases").await.unwrap();
+        let admin = login(&pool, "ada", Role::Administrator, GrantScope::Customer(acme)).await;
+        let mut body = schedule(acme, channel);
+        body["tag_id"] = json!(databases);
+        let (status, view) = send(&pool, "POST", SCHEDULES, &admin, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::CREATED, "{view}");
+        assert_eq!(view["tag_name"], "databases");
+        let id = view["id"].as_str().unwrap().to_owned();
+
+        // No server has the tag yet: the report has none.
+        let uri = format!("{SCHEDULES}/{id}/send");
+        let (_, sent) = send(&pool, "POST", &uri, &admin, None).await;
+        assert_eq!(sent["ok"], true, "{sent}");
+        let mail = mails.lock().unwrap().pop().unwrap();
+        assert!(mail.contains("Subject: Availability report, acme, databases, "), "{mail}");
+        let (from, to) = latest(Frequency::Monthly, &paris(), Timestamp::now());
+        let day = |at: Timestamp| at.in_zone(&paris()).strftime("%Y-%m-%d").to_string();
+        let stem = format!("availability-acme-databases-{}-{}", day(from), day(to));
+        let csv = String::from_utf8(attachment(&mail, &format!("{stem}.csv")).unwrap()).unwrap();
+        assert!(!csv.contains("server,acme-web,"), "{csv}");
+        // It follows the tag: once the server has it, the next report shows it.
+        sqlx::query(
+            "INSERT INTO server_tags (server_id, tag_id, by_hand)
+             SELECT id, $1, true FROM servers WHERE hostname = 'acme-web'",
+        )
+        .bind(databases)
+        .execute(&pool)
+        .await
+        .unwrap();
+        send(&pool, "POST", &uri, &admin, None).await;
+        let mail = mails.lock().unwrap().pop().unwrap();
+        let csv = String::from_utf8(attachment(&mail, &format!("{stem}.csv")).unwrap()).unwrap();
+        assert!(csv.contains("server,acme-web,"), "{csv}");
+
+        // The tag stays while the schedule names it; another customer's
+        // tag is refused.
+        let root = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
+        let tag_uri = format!("/api/tags/{databases}");
+        let (status, error) = send(&pool, "DELETE", &tag_uri, &root, None).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(error["error"].as_str().unwrap().contains("monthly report schedule"), "{error}");
+        body["tag_id"] = json!(theirs);
+        let (status, _) = send(&pool, "PUT", &format!("{SCHEDULES}/{id}"), &root, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
 }

@@ -108,6 +108,11 @@ pub enum Servers {
     List {
         ids: Vec<Uuid>,
     },
+    /// The servers with a tag at each view (ADR-0240). Once the tag is
+    /// removed, the panel shows none and says so.
+    Tag {
+        id: Uuid,
+    },
 }
 
 /// What a panel draws (ADR-0095, ADR-0178). Several kinds draw the same
@@ -838,6 +843,7 @@ pub(super) fn named(spec: &Spec) -> (Vec<Uuid>, Vec<Uuid>, Vec<Uuid>) {
             Servers::Site { id } => sites.push(*id),
             Servers::Customer { id } => customers.push(*id),
             Servers::List { ids } => servers.extend(ids),
+            Servers::Tag { .. } => {}
         }
     }
     for list in [&mut sites, &mut customers, &mut servers] {
@@ -845,6 +851,59 @@ pub(super) fn named(spec: &Spec) -> (Vec<Uuid>, Vec<Uuid>, Vec<Uuid>) {
         list.dedup();
     }
     (sites, customers, servers)
+}
+
+/// The tags the panels name.
+pub(super) fn named_tags(spec: &Spec) -> Vec<Uuid> {
+    let tags: BTreeSet<Uuid> = spec
+        .panels
+        .iter()
+        .filter_map(|p| match p.servers {
+            Servers::Tag { id } => Some(id),
+            _ => None,
+        })
+        .collect();
+    tags.into_iter().collect()
+}
+
+/// Refuses a spec naming a tag the editor cannot see, or another
+/// customer's than the one the dashboard is shared within: a global tag
+/// fits any sharing.
+async fn check_tags(
+    db: &sqlx::PgPool,
+    user: &CurrentUser,
+    sharing: Sharing,
+    spec: &Spec,
+) -> Result<(), ApiError> {
+    let tags = named_tags(spec);
+    if tags.is_empty() {
+        return Ok(());
+    }
+    let mut conn = db.acquire().await?;
+    let within: Option<Uuid> = match sharing {
+        Sharing::Personal => None,
+        Sharing::Customer { id } => Some(id),
+        Sharing::Site { id } => {
+            sqlx::query_scalar("SELECT customer_id FROM sites WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+    };
+    for tag in tags {
+        let ok = match super::tags::reach(&mut conn, user, tag, false).await {
+            Ok(None) => true,
+            Ok(owner) => sharing == Sharing::Personal || owner == within,
+            Err(ApiError::NotFound) => false,
+            Err(error) => return Err(error),
+        };
+        if !ok {
+            return Err(ApiError::Invalid(
+                "A panel names a tag that does not exist, or that this dashboard's sharing does not cover.".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Refuses a spec naming a site, customer or server that the editor
@@ -904,6 +963,7 @@ async fn check_targets(
             "A panel names a site, customer or server that does not exist, or that this dashboard's sharing does not cover.".into(),
         ));
     }
+    check_tags(db, user, sharing, spec).await?;
     check_maps(db, user, sharing, spec).await
 }
 

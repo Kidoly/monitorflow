@@ -23,6 +23,7 @@ const SHOWN_CHOSEN = 40;
 export function CampaignServerPicker({
   servers,
   siteId,
+  tagId = "",
   selected,
   onChange,
   unavailable,
@@ -32,6 +33,8 @@ export function CampaignServerPicker({
   servers: Server[];
   /** Servers of this site are in the campaign already. */
   siteId: string;
+  /** And those with this tag (ADR-0240). */
+  tagId?: string;
   selected: string[];
   onChange: (ids: string[]) => void;
   /** Why a server cannot be chosen, or null when it can. */
@@ -43,7 +46,7 @@ export function CampaignServerPicker({
   const matches = useMemo(() => searchServers(servers, query), [servers, query]);
   const byId = useMemo(() => new Map(servers.map((s) => [s.id, s])), [servers]);
   const chosen = new Set(selected);
-  const inSite = (s: Server) => siteId !== "" && s.site_id === siteId;
+  const inSite = (s: Server) => (siteId !== "" && s.site_id === siteId) || (tagId !== "" && (s.tags ?? []).some((g) => g.id === tagId));
   const addable = matches.filter((s) => unavailable(s) === null && !inSite(s) && !chosen.has(s.id));
   const pages = Math.max(1, Math.ceil(matches.length / PICKER_PAGE));
   const current = Math.min(page, pages - 1);

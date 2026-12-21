@@ -34,6 +34,16 @@ pub struct Event {
 }
 
 impl Event {
+    /// The server it is about, from `details.server.id`.
+    pub fn server_id(&self) -> Option<Uuid> {
+        self.details
+            .get("server")?
+            .get("id")?
+            .as_str()?
+            .parse()
+            .ok()
+    }
+
     /// What "Send test" delivers.
     pub fn test() -> Self {
         let now = Timestamp::now();
