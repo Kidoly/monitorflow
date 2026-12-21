@@ -827,6 +827,7 @@ pub mod access;
 pub mod agent_files;
 pub mod ai;
 pub mod ai_commands;
+pub mod ai_suggestions;
 pub mod api_keys;
 pub mod approvals;
 pub(crate) mod audit;
