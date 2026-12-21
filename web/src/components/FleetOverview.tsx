@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { t } from "@/i18n";
-import { type Server, api, describeError, isUnauthorized } from "@/lib/api";
+import { type Server, type TagColor, api, describeError, isUnauthorized } from "@/lib/api";
 import { updateAvailable } from "@/lib/agentVersion";
 import { formatOs } from "@/lib/format";
 import { useBulkRunner, useSelection } from "@/lib/bulk";
@@ -64,14 +64,37 @@ function toRows(servers: Server[], latest: string | null): Row[] {
 }
 
 const byName = new Intl.Collator("en", { numeric: true });
+
+/** Tags shown as quick filters; the others are in the "More tags" list (ADR-0240). */
+const QUICK_TAGS = 6;
+
+/** The tags the servers carry, each with how many carry it, the most used first, then by name. */
+function fleetTags(rows: Row[]): { id: string; name: string; color: TagColor; total: number }[] {
+  const byId = new Map<string, { id: string; name: string; color: TagColor; total: number }>();
+  for (const r of rows) {
+    for (const g of r.server.tags ?? []) {
+      const seen = byId.get(g.id);
+      if (seen) seen.total += 1;
+      else byId.set(g.id, { id: g.id, name: g.name, color: g.color, total: 1 });
+    }
+  }
+  return [...byId.values()].sort((a, b) => b.total - a.total || byName.compare(a.name, b.name));
+}
 const offlineFirst = (a: Row, b: Row) =>
   PRESENCES.indexOf(a.presence) - PRESENCES.indexOf(b.presence) || byName.compare(a.server.hostname, b.server.hostname);
 /** Whatever cannot be reached, or waits for its agent, needs a look. */
 const groupOf = (r: Row): FleetGroup => (r.presence === "online" ? "online" : "look");
 
-/** What the search matches: name, system, site, address. */
+/** What the search matches: name, system, site, address, tags. */
 const haystack = (r: Row) =>
-  [r.server.hostname, r.server.peer_id, formatOs(r.server.os_family, r.server.os_version), r.server.site_name, r.server.address ?? ""]
+  [
+    r.server.hostname,
+    r.server.peer_id,
+    formatOs(r.server.os_family, r.server.os_version),
+    r.server.site_name,
+    r.server.address ?? "",
+    ...(r.server.tags ?? []).map((g) => g.name),
+  ]
     .join(" ")
     .toLowerCase();
 
@@ -114,16 +137,30 @@ export function FleetOverview() {
   // `state` comes from the status strip at the top of every page (ADR-0130).
   const state = params.get("state");
   const site = siteFilter ? params.get("site") : null;
+  // The tags its servers carry (ADR-0240): none, no tag filter.
+  const tags = fleetTags(all);
+  const tag = tags.length > 0 ? params.get("tag") : null;
+  const tagged = (r: Row, id: string) => (r.server.tags ?? []).some((g) => g.id === id);
   const query = params.get("q")?.trim().toLowerCase() ?? "";
   // The quick filters count what the other filters leave.
-  const narrowed = all.filter(
+  const others = all.filter(
     (r) =>
       (!isServerState(state) || serverState(r.server) === state) &&
       (!site || r.server.site_id === site) &&
       (!query || haystack(r).includes(query)),
   );
+  const narrowed = tag ? others.filter((r) => tagged(r, tag)) : others;
   const filtered = narrowed.filter((r) => matchesShow(r, show));
-  const anyFilter = [SHOW, "state", "site", "q"].some((k) => params.get(k));
+  // A tag's count leaves the chosen tag aside, so the other tags keep theirs.
+  const shownOthers = others.filter((r) => matchesShow(r, show));
+  const tagChips: FleetChip[] = tags.slice(0, QUICK_TAGS).map((g) => ({
+    value: g.id,
+    label: g.name,
+    color: g.color,
+    count: shownOthers.filter((r) => tagged(r, g.id)).length,
+  }));
+  const moreTags = tags.slice(QUICK_TAGS);
+  const anyFilter = [SHOW, "state", "site", "tag", "q"].some((k) => params.get(k));
 
   const selection = useSelection();
   const bulk = useBulkRunner<Server>(selection, (s) => s.id, (s) => s.hostname, refresh);
@@ -288,14 +325,22 @@ export function FleetOverview() {
         <>
           <FleetFilters
             chips={{ name: SHOW, label: t("fleet.chip.label"), all: { label: t("fleet.chip.all"), count: narrowed.length }, options: chips }}
-            site={siteFilter ? { name: "site", label: t("fleet.filter.site"), options: sites.map(([value, label]) => ({ value, label })) } : undefined}
+            toggles={{ name: "tag", label: t("fleet.filter.tags"), options: tagChips }}
+            selects={[
+              ...(siteFilter
+                ? [{ name: "site", label: t("fleet.filter.site"), all: t("fleet.filter.allSites"), options: sites.map(([value, label]) => ({ value, label })) }]
+                : []),
+              ...(moreTags.length > 0
+                ? [{ name: "tag", label: t("fleet.filter.moreTags"), all: t("fleet.filter.moreTags"), options: moreTags.map((g) => ({ value: g.id, label: g.name })) }]
+                : []),
+            ]}
             search={{ name: "q", label: t("fleet.search"), placeholder: t("fleet.searchPlaceholder") }}
             clears={["state"]}
           />
           {!data ? (
             <DataTable label={t("fleet.table")} columns={columns} rows={[]} rowKey={(r) => r.key} loading />
           ) : filtered.length === 0 ? (
-            <NoMatches names={[SHOW, "q", "state", ...(siteFilter ? ["site"] : [])]}>{t("fleet.noMatch")}</NoMatches>
+            <NoMatches names={[SHOW, "q", "state", ...(siteFilter ? ["site"] : []), ...(tags.length > 0 ? ["tag"] : [])]}>{t("fleet.noMatch")}</NoMatches>
           ) : (
             // One block, so the bar takes no gap of the page while it is empty.
             <div>

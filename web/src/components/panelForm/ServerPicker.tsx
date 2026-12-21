@@ -11,17 +11,18 @@ import { type Segment, SegmentedControl } from "@/components/ui/SegmentedControl
 
 import admin from "../AdminPages.module.css";
 import own from "./ServerPicker.module.css";
-import { type ServersChoice, type ServersProblem, addMatches, matchServers, serverChoices, serversMessage, serversProblem } from "./servers";
+import { type ServersChoice, type ServersProblem, addMatches, matchServers, serverChoices, serversMessage, serversProblem, tagsOf } from "./servers";
 
 /** Servers listed at once in "Chosen"; the search narrows the rest. */
 const SHOWN_SERVERS = 100;
 
-const ORDER: readonly ServersChoice[] = ["all", "site", "customer", "list"];
+const ORDER: readonly ServersChoice[] = ["all", "site", "customer", "tag", "list"];
 
 const KIND_LABEL = {
   all: "dashboards.form.every",
   site: "dashboards.form.oneSite",
   customer: "dashboards.form.oneCustomer",
+  tag: "dashboards.form.tagged",
   list: "dashboards.form.chosen",
 } as const;
 
@@ -58,6 +59,7 @@ export function ServerPicker({
   const focusNext = useRef<string | null | undefined>(undefined);
 
   const places = useMemo(() => placesOf(servers), [servers]);
+  const tags = useMemo(() => tagsOf(servers), [servers]);
   const byId = useMemo(() => new Map(servers.map((s) => [s.id, s])), [servers]);
   const choices = serverChoices(servers, within, multiCustomer);
   // A stored kind no longer offered (one site left) still shows as chosen.
@@ -106,7 +108,7 @@ export function ServerPicker({
     setLeftOut(0);
     if (kind === "all") return onChange({ kind });
     if (kind === "list") return onChange({ kind, ids: chosen });
-    const first = kind === "site" ? places.sites[0]?.id : places.customers[0]?.id;
+    const first = kind === "site" ? places.sites[0]?.id : kind === "tag" ? tags[0]?.id : places.customers[0]?.id;
     onChange({ kind, id: first ?? "" });
   }
 
@@ -143,6 +145,20 @@ export function ServerPicker({
               </option>
             ))}
           </select>
+        </label>
+      )}
+      {value.kind === "tag" && (
+        <label className={`${admin.field} ${own.place}`}>
+          {t("dashboards.form.tag")}
+          <select className={fieldClass} value={value.id} onChange={(e) => onChange({ kind: "tag", id: e.target.value })}>
+            {!tags.some((g) => g.id === value.id) && <option value={value.id}>{t("tags.select.gone")}</option>}
+            {tags.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+          <span className={admin.fieldNote}>{t("dashboards.form.tagNote")}</span>
         </label>
       )}
       {value.kind === "customer" && (

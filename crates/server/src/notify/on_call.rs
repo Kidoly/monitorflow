@@ -646,6 +646,8 @@ pub fn contact_channels(person: &Person, mail: Option<&Channel>) -> Vec<Channel>
                 public_only: mail.public_only,
                 person: true,
                 follow_up_only: false,
+                tag_id: None,
+                tagged: Default::default(),
             });
         }
     }
@@ -660,6 +662,8 @@ pub fn contact_channels(person: &Person, mail: Option<&Channel>) -> Vec<Channel>
             public_only: *public_only,
             person: true,
             follow_up_only: false,
+            tag_id: None,
+            tagged: Default::default(),
         });
     }
     out
@@ -1290,6 +1294,8 @@ mod tests {
             public_only: false,
             person: false,
             follow_up_only: false,
+            tag_id: None,
+            tagged: Default::default(),
         }
     }
 

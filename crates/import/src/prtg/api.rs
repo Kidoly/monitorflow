@@ -110,6 +110,11 @@ pub fn objects(body: &str, kind: Kind) -> Result<Vec<Object>, ReadError> {
         };
         let mut object = Object::new(id, kind, name, parent);
         object.paused = paused(int(&row, "status"));
+        if kind != Kind::Sensor {
+            object.tags = text(&row, "tags")
+                .map(|t| super::tree::split_tags(&t))
+                .unwrap_or_default();
+        }
         if kind == Kind::Device {
             object.host = text(&row, "host").filter(|h| !h.is_empty());
         }
@@ -574,7 +579,7 @@ pub async fn read(fetch: Arc<dyn Fetch>, now: Timestamp) -> Result<Tree, ReadErr
     let probes = objects(
         &table(
             "probenodes",
-            "objid,name,parentid,status",
+            "objid,name,parentid,status,tags",
             Some(("filter_parentid", "0")),
         )
         .await?,
@@ -582,14 +587,14 @@ pub async fn read(fetch: Arc<dyn Fetch>, now: Timestamp) -> Result<Tree, ReadErr
     )?;
     let probe_ids: std::collections::HashSet<_> = probes.iter().map(|p| p.id).collect();
     let groups: Vec<Object> = objects(
-        &table("groups", "objid,name,parentid,status", None).await?,
+        &table("groups", "objid,name,parentid,status,tags", None).await?,
         Kind::Group,
     )?
     .into_iter()
     .filter(|g| !probe_ids.contains(&g.id))
     .collect();
     let devices = objects(
-        &table("devices", "objid,name,parentid,host,status", None).await?,
+        &table("devices", "objid,name,parentid,host,status,tags", None).await?,
         Kind::Device,
     )?;
     let sensors = objects(

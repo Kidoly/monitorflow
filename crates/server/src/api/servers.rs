@@ -330,6 +330,8 @@ const SELECT_SERVERS: &str = concat!(
            AND (num_nonnulls(x.server_id, x.relay_id, x.site_id, x.customer_id) = 0
                 OR x.server_id = s.id OR x.site_id = s.site_id
                 OR x.customer_id = si.customer_id)
+           AND (x.tag_id IS NULL OR EXISTS (
+                SELECT 1 FROM server_tags g WHERE g.tag_id = x.tag_id AND g.server_id = s.id))
          ORDER BY x.ends_at DESC LIMIT 1) sl ON true
      -- The latest acknowledgement of its open incidents.
      LEFT JOIN LATERAL (
