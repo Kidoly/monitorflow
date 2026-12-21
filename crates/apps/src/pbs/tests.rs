@@ -199,3 +199,78 @@ fn sync_and_verify_jobs_are_jobs_of_their_own() {
     assert_eq!(warned[0].last.as_ref().unwrap().outcome, Outcome::Warning);
     assert!(warned[0].last_success.is_some());
 }
+
+fn build(pairs: &[(&str, &str)], place: Place<'_>) -> Result<Pbs, BuildError> {
+    let map: std::collections::BTreeMap<String, String> = pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    let mut p = Params::new(crate::PBS, &map);
+    let pbs = Pbs::from_params(&mut p, place)?;
+    p.finish()?;
+    Ok(pbs)
+}
+
+fn error(pairs: &[(&str, &str)], place: Place<'_>) -> String {
+    build(pairs, place).err().unwrap().to_string()
+}
+
+#[test]
+fn parameters_are_checked() {
+    let pbs = build(
+        &[
+            ("host", "pbs.example.com"),
+            ("token", "6f1c-secret"),
+            (
+                "fingerprint",
+                "8a:80:54:e6:64:1c:32:65:09:4d:64:c8:b7:5d:9f:01:73:28:9e:dc:2c:2e:15:44:8e:b4:0d:a5:b3:4d:31:c1",
+            ),
+        ],
+        Place::Central,
+    )
+    .unwrap();
+    assert_eq!(pbs.base, "https://pbs.example.com:8007/api2/json");
+    assert!(pbs.authorization.is_sensitive());
+    assert_eq!(
+        pbs.authorization.to_str().unwrap(),
+        "PBSAPIToken=monitorflow@pbs!monitorflow:6f1c-secret"
+    );
+    assert!(!format!("{pbs:?}").contains("6f1c-secret"));
+    assert!(error(&[], Place::Relay).contains("token"));
+    assert!(error(&[("token", "a b")], Place::Relay).contains("visible"));
+    for bad in [
+        "monitorflow@pbs",
+        "monitorflow!x",
+        "a@b!c:d",
+        "@pbs!x",
+        "a@pbs!",
+    ] {
+        assert!(
+            error(&[("token", "t"), ("token_id", bad)], Place::Relay).contains("token_id"),
+            "{bad}"
+        );
+    }
+    assert!(build(
+        &[("token", "t"), ("token_id", "root@pam!mon-1")],
+        Place::Relay
+    )
+    .is_ok());
+    assert!(error(&[("token", "t"), ("fingerprint", "ab")], Place::Relay).contains("SHA-256"));
+    assert!(error(&[("token", "t")], Place::Agent(None)).contains("not by an agent"));
+    assert!(error(&[("token", "t"), ("port", "0")], Place::Relay).contains("port"));
+}
+
+#[test]
+fn the_token_is_sealed_alone() {
+    assert_eq!(crate::secret_params(crate::PBS), ["token"]);
+    let given = std::collections::BTreeMap::from([("token".to_owned(), "s3cret".to_owned())]);
+    let sealed = crate::seal_form(crate::PBS, &given);
+    assert_eq!(sealed, "s3cret");
+    let mut opened = std::collections::BTreeMap::new();
+    crate::open_into(crate::PBS, &sealed, &mut opened);
+    assert_eq!(opened.get("token").map(String::as_str), Some("s3cret"));
+    // A password stays a password.
+    let mut opened = std::collections::BTreeMap::new();
+    crate::open_into(crate::REDIS, "pw", &mut opened);
+    assert_eq!(opened.get("password").map(String::as_str), Some("pw"));
+}

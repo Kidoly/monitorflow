@@ -568,13 +568,14 @@ mod tests {
             assert!(builtin.build(kind, &config).is_ok(), "{kind}");
         }
         // Application checks run here, within the port targets.
-        // Kubernetes is a probe's alone; restic and borg need their
+        // Kubernetes and Proxmox Backup Server are a probe's alone; restic and borg need their
         // repository.
         let here = |k: &&&str| {
             (cfg!(unix) || **k != monitorflow_apps::DOCKER)
                 && **k != monitorflow_apps::KUBERNETES
                 && **k != monitorflow_apps::RESTIC
                 && **k != monitorflow_apps::BORG
+                && **k != monitorflow_apps::PBS
         };
         for kind in monitorflow_apps::KINDS.iter().filter(here) {
             assert!(builtin.build(kind, &config).is_ok(), "{kind}");
@@ -597,6 +598,7 @@ mod tests {
         assert!(builtin
             .build(monitorflow_apps::KUBERNETES, &config)
             .is_err());
+        assert!(builtin.build(monitorflow_apps::PBS, &config).is_err());
         let mut ping = config.clone();
         ping.params.insert("host".into(), "192.0.2.1".into());
         let error = builtin.build("ping", &ping).err().unwrap();
