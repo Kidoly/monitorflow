@@ -754,6 +754,72 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn proxmox_checks_seal_their_token(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let f = fleet(&pool).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
+        let secret = "3f2a7c1e-5b4d-4e8a-9c6f-0123456789ab";
+        let print = "AB:".repeat(31) + "AB";
+
+        // A token ID that is not one is refused as the agent would.
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
+            "kind": "proxmox", "interval_ms": 60_000, "params": {"token_id": "monitorflow", "token": secret}
+        }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("user@realm!tokenid"), "{body}");
+
+        // On the node's own agent by default, with its alerts.
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
+            "kind": "proxmox", "interval_ms": 60_000, "default_alerts": true,
+            "params": {"token": secret, "fingerprint": print}
+        }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["secret_set"], true);
+        assert!(!body.to_string().contains(secret), "{body}");
+        assert_eq!(body["params"], json!({"fingerprint": print}));
+        let id = body["id"].as_str().unwrap().to_owned();
+        let alerts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM thresholds WHERE server_id = $1 AND metric LIKE 'monitorflow_proxmox_%'")
+            .bind(f.paris_server).fetch_one(&pool).await.unwrap();
+        assert_eq!(alerts, monitorflow_apps::templates::PROXMOX_TEMPLATE.alerts.len() as i64);
+        let sent = || async {
+            let config = SensorConfigStore::new(pool.clone()).load("agent-paris").await.unwrap().unwrap();
+            config.sensors.iter().find(|s| s.kind == "proxmox").unwrap().params.clone()
+        };
+        assert_eq!(sent().await["token"], secret);
+
+        // An update without the token keeps it, but not for another node.
+        let put = format!("/api/sensor_configs/{id}");
+        let row = |params: Value| json!({"kind": "proxmox", "interval_ms": 120_000, "params": params});
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(row(json!({"fingerprint": print})))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(sent().await["token"], secret);
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(row(json!({"host": "192.0.2.12"})))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("`token`"), "{body}");
+
+        // From a probe, at a device's address.
+        let (status, device) = send(&pool, "POST", "/api/devices", &operator, Some(json!({
+            "site_id": f.paris, "name": "pve-cluster", "address": "192.0.2.11"
+        }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{device}");
+        let device = device["id"].as_str().unwrap().to_owned();
+        let (status, body) = send(&pool, "POST", &format!("/api/servers/{device}/sensor_configs"), &operator, Some(json!({
+            "kind": "proxmox", "interval_ms": 60_000, "probe": "central", "params": {"token": secret}
+        }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let sets = ProbeStore::new(pool.clone()).load().await.unwrap();
+        let check = sets["central"].checks.iter().find(|c| c.kind == "proxmox").unwrap();
+        assert_eq!(check.config.params["token"], secret);
+        assert_eq!(check.config.params["host"], "192.0.2.11");
+
+        for (_, _, details) in audit(&pool).await {
+            assert!(!details.to_string().contains(secret), "{details}");
+        }
+    }
+
+    #[sqlx::test]
     async fn application_checks_keep_their_password_and_bring_their_alerts(pool: PgPool) {
         monitorflow_server::secrets::install_for_tests();
         let f = fleet(&pool).await;
@@ -765,7 +831,7 @@ db_tests! {
         assert_eq!(status, StatusCode::OK);
         let kinds: Vec<&str> = body["templates"].as_array().unwrap().iter()
             .map(|t| t["kind"].as_str().unwrap()).collect();
-        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes"]);
+        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes", "proxmox"]);
 
         // Bad parameters are refused as the agent would.
         let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
