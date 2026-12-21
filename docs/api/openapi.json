@@ -46318,6 +46318,158 @@
         }
       }
     },
+    "/api/v1/servers/{id}/processes": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "List a server's processes",
+        "description": "Every process the agent's account sees, the busiest first, at most 5,000 (`truncated` beyond): name, ID, parent, user, processor, memory, command line (cut at 4 KiB) and start. On Linux the agent reads `/proc` and sees every process and its command line, unless `/proc` is mounted with `hidepid` (`hidden`); on Windows the user and the command line of other accounts' processes are `null`. `cpu_percent` is the share of all the machine's processors used since this person's previous list of the server; the first list measures over one second. `can_end` says whether processes can be ended there.\n\nThe server must allow the tab itself: `command_kinds.remote_processes` is `accepted` where its administrator ran the installer with `MF_REMOTE_PROCESSES=read` or `change`, or `monitorflow-agent remote-access processes read`; `processes_off` otherwise. Ending a process also needs `command_kinds.process_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's processes session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Not audited: the session's `remote_session.start` is.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The processes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Processes"
+                },
+                "example": {
+                  "account": "monitorflow",
+                  "can_end": true,
+                  "hidden": false,
+                  "memory_total_bytes": 8589934592,
+                  "processes": [
+                    {
+                      "command_line": "nginx: master process /usr/sbin/nginx -g daemon on;",
+                      "cpu_percent": 12.5,
+                      "memory_bytes": 18874368,
+                      "name": "nginx",
+                      "parent_pid": 1,
+                      "pid": 812,
+                      "started_at_ms": 1766300000000,
+                      "user": "root"
+                    }
+                  ],
+                  "processors": 4,
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server does not allow the tab (`processes_off`), or its agent is not connected (`agent_offline`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session ended, or the agent could not list: `tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/servers/{id}/proxmox": {
       "get": {
         "tags": [
@@ -67307,7 +67459,17 @@
               "not_a_file",
               "not_a_folder",
               "not_empty",
-              "files_failed"
+              "files_failed",
+              "processes_off",
+              "services_off",
+              "registry_off",
+              "changes_off",
+              "unsupported",
+              "protected",
+              "changed",
+              "busy",
+              "tool_session_closed",
+              "tool_failed"
             ]
           },
           "error": {
@@ -76234,6 +76396,110 @@
               "$ref": "#/components/schemas/Probe"
             },
             "description": "The central server first, then the relays by name."
+          }
+        }
+      },
+      "Process": {
+        "type": "object",
+        "required": [
+          "pid",
+          "parent_pid",
+          "name",
+          "cpu_percent",
+          "memory_bytes",
+          "started_at_ms"
+        ],
+        "properties": {
+          "command_line": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cut at 4 KiB; `null` where the agent's account may not read it."
+          },
+          "cpu_percent": {
+            "type": "number",
+            "format": "float",
+            "description": "The share of all the machine's processors it used since this\nperson's previous list of the server, 0 to 100."
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Resident memory on Linux, the working set on Windows, in bytes.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_pid": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "pid": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "started_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it started, Unix milliseconds. With `pid`, names the process:\nan ID is used again once its process ends."
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` where the agent's account may not see it."
+          }
+        }
+      },
+      "Processes": {
+        "type": "object",
+        "description": "A server's processes, the busiest first.",
+        "required": [
+          "processes",
+          "truncated",
+          "processors",
+          "memory_total_bytes",
+          "hidden",
+          "account",
+          "can_end"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account the list is read as: `monitorflow`, or\n`NT SERVICE\\MonitorFlowAgent`."
+          },
+          "can_end": {
+            "type": "boolean",
+            "description": "Whether processes can be ended there: the server allows the tab to\nchange, and its agent can."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Linux: `/proc` is mounted with `hidepid`, so only the agent's own\nprocesses are listed."
+          },
+          "memory_total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "processes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Process"
+            }
+          },
+          "processors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The machine's processors and memory, in bytes.",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than 5,000 processes: the least busy are left out."
           }
         }
       },

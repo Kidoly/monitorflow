@@ -883,6 +883,7 @@ mod openapi_maintenance;
 mod openapi_maps;
 mod openapi_network_scans;
 mod openapi_plugins;
+mod openapi_processes;
 mod openapi_psa;
 pub mod openapi_remediation;
 mod openapi_remote;
@@ -916,7 +917,9 @@ pub mod remediation_incidents;
 pub mod remediation_messages;
 pub mod remediation_runs;
 mod remote_files;
+mod remote_processes;
 mod remote_sessions;
+mod remote_tools;
 pub mod report_schedules;
 pub mod revoke;
 pub mod roles;
@@ -1762,6 +1765,8 @@ pub fn router(state: ApiState) -> Router {
             "/api/servers/{id}/files/folders",
             post(remote_files::create_folder),
         )
+        // The Processes tab of a server (ADR-0241).
+        .route("/api/servers/{id}/processes", get(remote_processes::list))
         .route("/api/remote-sessions/{id}", get(remote_sessions::detail))
         .route(
             "/api/remote-sessions/{id}/close",

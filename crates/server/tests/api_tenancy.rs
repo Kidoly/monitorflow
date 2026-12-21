@@ -1239,6 +1239,18 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     .unwrap();
             assert_eq!(started, 0);
         }
+        // Processes (ADR-0241): B's server does not exist for A, and no
+        // processes session starts.
+        ("GET", "/api/servers/{id}/processes") => {
+            let uri = path.replace("{id}", &b.server.to_string());
+            assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            let started: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM remote_sessions WHERE kind = 'processes'")
+                    .fetch_one(&ctx.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(started, 0);
+        }
         // Not a WebSocket request: refused before any session is touched.
         ("GET", "/api/remote-sessions/{id}/socket") => {
             let uri = path.replace("{id}", &uuid::Uuid::new_v4().to_string());

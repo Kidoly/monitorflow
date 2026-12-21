@@ -1271,3 +1271,75 @@ mod tools {
         }
     }
 }
+
+mod processes {
+    //! The Processes tab's routes over HTTP, through a real agent's
+    //! session (ADR-0241).
+
+    use monitorflow_common::config::ToolAccess;
+    use monitorflow_common::redact::Secret;
+    use monitorflow_server::api::auth::CSRF_HEADER;
+    use monitorflow_server::api::users::{self, GrantScope};
+    use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
+
+    use super::*;
+
+    db_tests! {
+        #[sqlx::test(migrations = "../server/migrations")]
+        async fn the_api_lists_processes_through_the_agent(pool: PgPool) {
+            let allowed = Allowed { processes: ToolAccess::Change, ..Allowed::default() };
+            let unused = remote::desktop::connector("127.0.0.1:9".parse().unwrap());
+            let s = Setup::start_with(&pool, allowed, unused).await;
+            let deadline = tokio::time::Instant::now() + TIMEOUT;
+            while s.registry.live(monitorflow_common::tls::PeerRole::Agent, "web-01").is_none() {
+                assert!(tokio::time::Instant::now() < deadline, "the agent never connected");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            // What the agent's Hello would report.
+            sqlx::query(
+                "UPDATE servers SET kind = 'agent', command_kinds =
+                     '{\"remote_processes\": \"accepted\", \"process_change\": \"accepted\"}'
+                 WHERE id = $1",
+            )
+            .bind(s.server_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+            users::create_user_with(&pool, "root", &Secret::new("correct horse battery"), Role::Administrator, GrantScope::Global, "test")
+                .await
+                .unwrap();
+            let state = ApiState::new(pool.clone(), s.registry.clone(), ApiSettings::default())
+                .with_remote(s.hub.clone());
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, api::router(state)).await });
+            let http = reqwest::Client::new();
+            let login = http
+                .post(format!("{base}/api/auth/login"))
+                .header(CSRF_HEADER, "1")
+                .json(&json!({"username": "root", "password": "correct horse battery"}))
+                .send()
+                .await
+                .unwrap();
+            assert!(login.status().is_success(), "{}", login.status());
+            let cookie = login.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+            let processes = format!("{base}/api/servers/{}/processes", s.server_id);
+
+            // This test's own process is in the list, read through the agent.
+            let listed = http.get(&processes).header("cookie", &cookie).send().await.unwrap();
+            assert_eq!(listed.status(), reqwest::StatusCode::OK);
+            let listed: Value = listed.json().await.unwrap();
+            assert_eq!(listed["can_end"], true);
+            assert!(listed["processors"].as_u64().unwrap() > 0);
+            let me = listed["processes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["pid"] == std::process::id())
+                .cloned()
+                .expect("this process");
+            assert!(me["command_line"].is_string(), "{me}");
+        }
+    }
+}
