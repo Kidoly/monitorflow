@@ -170,6 +170,17 @@ fn private_address(host: &str) -> SendError {
     ))
 }
 
+/// The sentence for a name that gave no public address. A name that does
+/// not exist and one that resolves to a private address read the same, so
+/// a person who may only reach public addresses cannot probe which names
+/// exist on the server's own network.
+fn no_public_address(host: &str) -> SendError {
+    SendError::new(format!(
+        "{host} does not resolve to a public address: it is a private address, or the name does \
+         not exist. Only a global administrator can allow private addresses."
+    ))
+}
+
 /// Resolves names to their public addresses only. The connection uses
 /// what this returns, so a name that changes after a check cannot slip
 /// through.
@@ -188,10 +199,10 @@ impl Resolve for PublicResolver {
 async fn public_addresses(host: &str, port: u16) -> Result<Vec<SocketAddr>, SendError> {
     let found = tokio::net::lookup_host((host, port))
         .await
-        .map_err(|error| SendError::new(format!("Could not find {host}: {error}")))?;
+        .map_err(|_| no_public_address(host))?;
     let public: Vec<SocketAddr> = found.filter(|a| is_public(a.ip())).collect();
     if public.is_empty() {
-        return Err(private_address(host));
+        return Err(no_public_address(host));
     }
     Ok(public)
 }
@@ -230,7 +241,7 @@ pub async fn deliver(
         }
         Destination::Webhook(webhook) => {
             refuse_private_literal(channel, &webhook.url)?;
-            post_webhook(http, webhook, secret, message).await
+            post_webhook(http, webhook, secret, message, channel.public_only).await
         }
         Destination::Slack(_) | Destination::Teams(_) | Destination::Discord(_) => {
             // Saving refuses addresses in chat URLs; a row written another
@@ -288,6 +299,7 @@ async fn post_webhook(
     webhook: &Webhook,
     secret: Option<&Secret>,
     message: &Message,
+    public_only: bool,
 ) -> Result<(), SendError> {
     let body = serde_json::to_vec(&message.payload).unwrap_or_default();
     let headers: Vec<(&str, &str)> = [(EVENT_HEADER, "event"), (DELIVERY_HEADER, "id")]
@@ -297,7 +309,21 @@ async fn post_webhook(
     post_signed(http, &webhook.url, &headers, secret, body)
         .await
         .map(drop)
-        .map_err(|refused| refused.error)
+        .map_err(|refused| webhook_error(refused, &webhook.url, public_only))
+}
+
+/// The error of a refused webhook. A channel that may reach private
+/// addresses can point at a service of the server's own network, so what
+/// that service answered stays out: the error is shown to people who may
+/// not see that network.
+fn webhook_error(refused: Refused, url: &str, public_only: bool) -> SendError {
+    let status = refused
+        .status
+        .and_then(|status| reqwest::StatusCode::from_u16(status).ok());
+    match status {
+        Some(status) if !public_only => webhook_refusal(url, status, ""),
+        _ => refused.error,
+    }
 }
 
 /// Why [`post_signed`] failed: the answer's status when there was one.
@@ -839,6 +865,61 @@ mod tests {
         assert_eq!(
             plain.message,
             "example.com answered 404 Not Found: see /docs/a"
+        );
+    }
+
+    #[test]
+    fn a_private_channel_does_not_show_what_the_service_answered() {
+        let url = "https://intranet.example.com/hook";
+        let status = reqwest::StatusCode::INTERNAL_SERVER_ERROR;
+        let answered = || Refused {
+            status: Some(status.as_u16()),
+            error: webhook_refusal(url, status, "stack trace: db 10.0.0.7 password rejected"),
+        };
+        let private = webhook_error(answered(), url, false);
+        assert_eq!(
+            private.message,
+            "intranet.example.com answered 500 Internal Server Error."
+        );
+        // A channel limited to public addresses keeps the explanation.
+        let public = webhook_error(answered(), url, true);
+        assert!(public.message.contains("db 10.0.0.7"), "{public}");
+        // Without an answer there is nothing to leave out.
+        let unreachable = Refused {
+            status: None,
+            error: SendError::new("Could not connect to intranet.example.com: refused"),
+        };
+        assert_eq!(
+            webhook_error(unreachable.clone(), url, false),
+            unreachable.error
+        );
+    }
+
+    #[test]
+    fn an_unknown_name_and_a_private_one_read_the_same() {
+        let sentence = no_public_address("host.test").message;
+        assert!(sentence.contains("private address"), "{sentence}");
+        assert!(sentence.starts_with("host.test does not resolve"));
+        assert_eq!(
+            sentence.replace("host.test", "other.test"),
+            no_public_address("other.test").message
+        );
+    }
+
+    #[tokio::test]
+    async fn a_missing_name_and_localhost_give_the_same_refusal() {
+        let local = public_addresses("localhost", 0).await.unwrap_err();
+        let missing = public_addresses("no-such-name.invalid", 0)
+            .await
+            .unwrap_err();
+        assert_eq!(local.message, no_public_address("localhost").message);
+        assert_eq!(
+            missing.message,
+            no_public_address("no-such-name.invalid").message
+        );
+        assert_eq!(
+            local.message.replace("localhost", "x"),
+            missing.message.replace("no-such-name.invalid", "x")
         );
     }
 

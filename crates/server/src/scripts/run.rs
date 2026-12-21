@@ -16,7 +16,9 @@
 //! A run due now or later is `scheduled`; [`dispatch`] queues its
 //! commands once its time comes, classifying again so a rule added since
 //! still refuses it, and so does a rule change that rates it higher than
-//! the tier it was approved at.
+//! the tier it was approved at. The person who asked is checked again
+//! too: a disabled account, or one that lost the script's `run_role` on a
+//! server's site, runs nothing there.
 
 use std::collections::BTreeMap;
 
@@ -33,7 +35,8 @@ use uuid::Uuid;
 
 use super::store::{self, Script};
 use super::{classify, Interpreter};
-use crate::api::Role;
+use crate::api::access::{Access, Scope};
+use crate::api::{Role, RoleGrant};
 use crate::commands::acceptance::script_refusal;
 use crate::commands::{CommandStore, Commands, NewCommand};
 use crate::remediation::risk::{self, Decision, Tier};
@@ -247,6 +250,85 @@ struct Claimed {
     requested_by: Option<Uuid>,
     /// The tier it was approved at, by a person or by the rules.
     tier: String,
+    /// Who approved it when it was not its requester.
+    decided_by: Option<Uuid>,
+}
+
+/// What the person who started a run may still do when it is due.
+#[derive(Debug)]
+enum Requester {
+    /// An automation rule: its tier was checked when it started.
+    Automation,
+    /// The account was disabled or removed.
+    Disabled,
+    Person {
+        /// Sites where they still hold the script's `run_role`.
+        run: Scope,
+        /// Sites where they may approve the run's tier; `None` when
+        /// someone else approved it, so their own role is not what lets it
+        /// run.
+        approve: Option<Scope>,
+    },
+}
+
+impl Requester {
+    /// Reads the account and grants of `user` now.
+    async fn load(
+        db: &mut sqlx::PgConnection,
+        user: Option<Uuid>,
+        run_role: Role,
+        approve_role: Option<Role>,
+    ) -> Result<Self, sqlx::Error> {
+        let Some(user) = user else {
+            return Ok(Self::Automation);
+        };
+        let enabled: Option<bool> =
+            sqlx::query_scalar("SELECT disabled_at IS NULL FROM users WHERE id = $1")
+                .bind(user)
+                .fetch_optional(&mut *db)
+                .await?;
+        if enabled != Some(true) {
+            return Ok(Self::Disabled);
+        }
+        let rows: Vec<(String, Option<Uuid>, Option<Uuid>)> =
+            sqlx::query_as("SELECT role, customer_id, site_id FROM user_roles WHERE user_id = $1")
+                .bind(user)
+                .fetch_all(&mut *db)
+                .await?;
+        let grants: Vec<RoleGrant> = rows
+            .into_iter()
+            .filter_map(|(role, customer_id, site_id)| {
+                Some(RoleGrant {
+                    role: role.parse().ok()?,
+                    customer_id,
+                    site_id,
+                })
+            })
+            .collect();
+        let access = Access::load(&mut *db, &grants).await?;
+        Ok(Self::Person {
+            run: access.sites(|r| r >= run_role),
+            approve: approve_role.map(|role| access.sites(|r| r >= role)),
+        })
+    }
+
+    /// Why the person may not run the script on a server of `site`, or
+    /// `None` when they may.
+    fn refusal(&self, site: Uuid) -> Option<&'static str> {
+        match self {
+            Self::Automation => None,
+            Self::Disabled => Some("the account that started the run is disabled or removed"),
+            Self::Person { run, approve } => {
+                if !run.contains(site) {
+                    Some("the person who started the run no longer has the role to run this script on this site")
+                } else if approve.as_ref().is_some_and(|scope| !scope.contains(site)) {
+                    Some("the person who started the run can no longer approve its risk tier on this site")
+                } else {
+                    None
+                }
+            }
+        }
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -271,7 +353,7 @@ pub async fn dispatch(
     let claimed: Option<Claimed> = sqlx::query_as(
         "UPDATE script_runs SET state = 'dispatched', dispatched_at = now()
          WHERE id = $1 AND state = 'scheduled' AND scheduled_at <= now()
-         RETURNING script_id, version, parameters, requested_by, tier",
+         RETURNING script_id, version, parameters, requested_by, tier, decided_by",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
@@ -283,6 +365,19 @@ pub async fn dispatch(
     let approved = Tier::parse(&claimed.tier).unwrap_or(Tier::ReadOnly);
     let script = store::get(&mut *tx, claimed.script_id).await?;
     let version = store::version(&mut *tx, claimed.script_id, claimed.version).await?;
+    // The person may have lost access since they asked, or been disabled.
+    // When another person approved the run, that approval stands for the
+    // tier; the requester still needs the script's run role.
+    let requester = match &script {
+        Some(script) => {
+            let approve_role = claimed
+                .decided_by
+                .is_none()
+                .then(|| approver_role(approved));
+            Requester::load(&mut tx, claimed.requested_by, script.run_role, approve_role).await?
+        }
+        None => Requester::Automation,
+    };
     let due: Vec<Due> = sqlx::query_as(
         "SELECT t.server_id, s.site_id, st.customer_id, s.os_family, s.peer_id,
                 s.revoked_at IS NOT NULL AS removed, s.command_kinds->>'run_script' AS acceptance
@@ -307,6 +402,8 @@ pub async fn dispatch(
                 let decision = classify(script.interpreter, &version.body, &values, &rules[&place]);
                 if server.removed {
                     Some("the server was removed".to_owned())
+                } else if let Some(why) = requester.refusal(server.site_id) {
+                    Some(why.to_owned())
                 } else if !script.interpreter.fits(&server.os_family) {
                     Some(format!(
                         "this server runs {}; the script is for {}",
@@ -440,6 +537,56 @@ mod tests {
             }
         );
         assert!(serde_json::from_value::<Target>(serde_json::json!({"kind": "all"})).is_err());
+    }
+
+    fn site(n: u128) -> Uuid {
+        Uuid::from_u128(n)
+    }
+
+    #[test]
+    fn the_requester_is_checked_again_on_every_site() {
+        // An automation rule has no person to check.
+        assert_eq!(Requester::Automation.refusal(site(1)), None);
+        // A disabled or removed account runs nothing.
+        assert!(Requester::Disabled
+            .refusal(site(1))
+            .unwrap()
+            .contains("disabled"));
+        let person = Requester::Person {
+            run: Scope::Only(vec![site(1), site(2)]),
+            approve: Some(Scope::Only(vec![site(1)])),
+        };
+        assert_eq!(person.refusal(site(1)), None);
+        // Lost the run role on site 3.
+        assert!(person
+            .refusal(site(3))
+            .unwrap()
+            .contains("no longer has the role to run"));
+        // Still runs on site 2 but may not approve the tier there.
+        assert!(person
+            .refusal(site(2))
+            .unwrap()
+            .contains("can no longer approve"));
+    }
+
+    #[test]
+    fn an_approval_by_someone_else_stands_for_the_tier() {
+        let approved_by_other = Requester::Person {
+            run: Scope::Only(vec![site(2)]),
+            approve: None,
+        };
+        assert_eq!(approved_by_other.refusal(site(2)), None);
+        assert!(approved_by_other.refusal(site(1)).is_some());
+        let everywhere = Requester::Person {
+            run: Scope::All,
+            approve: Some(Scope::All),
+        };
+        assert_eq!(everywhere.refusal(site(9)), None);
+        let nothing = Requester::Person {
+            run: Scope::Only(Vec::new()),
+            approve: Some(Scope::All),
+        };
+        assert!(nothing.refusal(site(9)).is_some());
     }
 
     #[test]
