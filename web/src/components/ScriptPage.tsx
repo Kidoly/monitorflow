@@ -15,6 +15,7 @@ import {
   type ScriptRun,
   type Server,
   type Site,
+  type Tag,
   api,
   describeError,
   isAbortError,
@@ -261,9 +262,10 @@ interface Places {
   servers: Server[];
   sites: Site[];
   services: BusinessService[];
+  tags: Tag[];
 }
 
-/** Run now or at a time, on servers, a site or a business service. */
+/** Run now or at a time, on servers, a site, a business service or the servers with a tag. */
 function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStarted: (runId: string) => void; onCancel: () => void }) {
   const me = useMe();
   const multiCustomer = useMultiCustomer();
@@ -272,6 +274,8 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
   const [servers, setServers] = useState<string[]>([]);
   const [site, setSite] = useState("");
   const [service, setService] = useState("");
+  const [tag, setTag] = useState("");
+  const [tagCustomer, setTagCustomer] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [version, setVersion] = useState(String(script.script.version));
   const [when, setWhen] = useState("");
@@ -285,21 +289,28 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
       api.servers(controller.signal),
       api.sites(controller.signal),
       api.businessServices(controller.signal).catch(() => ({ services: [] })),
+      api.tags(controller.signal).catch(() => ({ tags: [] })),
     ])
-      .then(([s, si, bs]) => setPlaces({ servers: s.servers, sites: si.sites, services: bs.services }))
-      .catch((e) => !isAbortError(e) && setPlaces({ servers: [], sites: [], services: [] }));
+      .then(([s, si, bs, tg]) => setPlaces({ servers: s.servers, sites: si.sites, services: bs.services, tags: tg.tags }))
+      .catch((e) => !isAbortError(e) && setPlaces({ servers: [], sites: [], services: [], tags: [] }));
     return () => controller.abort();
   }, []);
   const fits = (s: Server) => (windows ? s.os_family === "windows" : s.os_family !== "windows");
   const ofOwner = (customerId: string) => !owner || owner === customerId;
   const serverChoices = (places?.servers ?? []).filter((s) => fits(s) && ofOwner(s.customer_id) && s.revoked_at === null);
+  const tagChoices = (places?.tags ?? []).filter((g) => g.customer_id === null || ofOwner(g.customer_id));
+  // A global tag runs on one customer's servers: the script's, the only one, or the one chosen.
+  const global = tagChoices.find((g) => g.id === tag)?.customer_id === null;
+  const tagCustomers = [...new Map((places?.sites ?? []).filter((s) => ofOwner(s.customer_id)).map((s) => [s.customer_id, s.customer_name]))];
+  const runCustomer = !global ? "" : (owner ?? (tagCustomers.length === 1 ? tagCustomers[0]![0] : tagCustomer));
   const selectedVersion = script.versions.find((v) => String(v.version) === version) ?? script.versions[0];
   const parameters = selectedVersion?.parameters ?? script.script.parameters;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const target = targetOf(kind, { servers, site, service });
+    const target = targetOf(kind, { servers, site, service, tag, tagCustomer: runCustomer });
     if (typeof target === "string") return setError(target);
+    if (kind === "tag" && global && !runCustomer) return setError(t("scripts.run.noTagCustomer"));
     const given = valuesOf(parameters, values);
     if (typeof given === "string") return setError(given);
     setBusy(true);
@@ -332,6 +343,7 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
               { value: "servers", label: t("scripts.run.onServers") },
               { value: "site", label: t("scripts.run.onSite") },
               { value: "business_service", label: t("scripts.run.onService") },
+              ...(tagChoices.length > 0 ? [{ value: "tag", label: t("scripts.run.onTag") }] : []),
             ]}
             value={kind}
             onChange={(v) => setKind(v as TargetKind)}
@@ -386,6 +398,35 @@ function RunForm({ script, onStarted, onCancel }: { script: ScriptDetail; onStar
                   ))}
               </select>
             </label>
+          )}
+          {kind === "tag" && (
+            <>
+              <label className={admin.field}>
+                {t("scripts.run.tag")}
+                <select className={fieldClass} value={tag} onChange={(e) => setTag(e.target.value)}>
+                  <option value="">{t("scripts.run.choose")}</option>
+                  {tagChoices.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {multiCustomer ? `${g.customer_name ?? t("tags.global")} · ${g.name}` : g.name}
+                    </option>
+                  ))}
+                </select>
+                <span className={admin.fieldNote}>{t("scripts.run.tagNote")}</span>
+              </label>
+              {global && !owner && tagCustomers.length > 1 && (
+                <label className={admin.field}>
+                  {t("scripts.run.tagCustomer")}
+                  <select className={fieldClass} value={tagCustomer} onChange={(e) => setTagCustomer(e.target.value)}>
+                    <option value="">{t("scripts.run.choose")}</option>
+                    {tagCustomers.map(([id, name]) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </>
           )}
           {parameters.length > 0 && (
             <div className={styles.row}>

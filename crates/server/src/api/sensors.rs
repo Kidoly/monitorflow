@@ -642,6 +642,18 @@ pub struct SiteEffective {
     pub sensors: Vec<EffectiveSensor>,
 }
 
+/// Body of `GET /api/tags/{id}/sensors`: what a tag brings (ADR-0240).
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = TagSensors)]
+pub struct TagEffective {
+    pub tag_id: Uuid,
+    /// Interval of the built-in checks where the site sets none, in
+    /// milliseconds; a tag does not change it, each server keeps its site's.
+    pub check_interval_ms: u64,
+    /// By name and instance; those from the tag have `origin` `tag`.
+    pub sensors: Vec<EffectiveSensor>,
+}
+
 pub(super) const ENTRY_COLUMNS: &str =
     "id, site_id, server_id, tag_id, kind, name, instance, interval_ms, \
                              timeout_ms, params, enabled, probe, probe_relay_id, \
@@ -1369,6 +1381,35 @@ pub async fn effective_site(
         check_interval_ms,
         check_interval_origin,
         sensors: effective_sensors(&entries, check_interval_ms),
+    }))
+}
+
+/// `GET /api/tags/{id}/sensors`: the built-in defaults overlaid with the
+/// tag's rows (ADR-0240), as a server with only this tag, on a site
+/// without rows, runs them.
+pub async fn effective_tag(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<Json<TagEffective>, ApiError> {
+    let tag_id = parse_id(&id)?;
+    let mut conn = state.pool.acquire().await?;
+    Owner::Tag(tag_id)
+        .authorize(&mut conn, &user, false)
+        .await?;
+    // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
+    let entries: Vec<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ENTRY_COLUMNS} FROM sensor_configs WHERE tag_id = $1"
+    )))
+    .bind(tag_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let tags = ServerTags::only(&mut *conn, tag_id).await?;
+    let (check_interval_ms, _) = builtin_interval(None);
+    Ok(Json(TagEffective {
+        tag_id,
+        check_interval_ms,
+        sensors: effective_sensors_of(&entries, check_interval_ms, false, &tags),
     }))
 }
 

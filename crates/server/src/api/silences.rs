@@ -7,6 +7,10 @@
 //! everything a global administrator: what the user could change anyway.
 //! The same goes for ending one. A user sees what covers its sites, so
 //! never another customer's silences.
+//!
+//! A silence of a customer or of everything may take only the servers with
+//! a tag (ADR-0240): a global tag, or one of the customer. It follows the
+//! tag, judged at each event.
 
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
@@ -16,13 +20,14 @@ use jiff::SignedDuration;
 use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::PgExecutor;
+use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
 use super::access::authorize;
 use super::auth::CurrentUser;
 use super::notifications::{audit_by, is_global_admin};
 use super::sensors::{body, parse_id};
+use super::tags::reach;
 use super::{ApiError, ApiState};
 use crate::notify::silence::{CheckRef, MAX_CHECKS};
 use crate::sensor_config::builtin_defaults;
@@ -79,6 +84,10 @@ pub struct CreateRequest {
     /// (ADR-0151): 1 to 20. Absent or `null`: everything of the target.
     #[serde(default)]
     pub checks: Option<Vec<CheckRef>>,
+    /// Only the servers with this tag, now and as tags change (ADR-0240):
+    /// with `customer` or `all`, a global tag or one of the customer.
+    #[serde(default)]
+    pub tag_id: Option<Uuid>,
 }
 
 /// One silence.
@@ -113,6 +122,11 @@ pub struct SilenceView {
     /// The maintenance window it is an occurrence of, `null` for a one-off
     /// silence (ADR-0151).
     pub window_id: Option<Uuid>,
+    /// Only the servers with this tag (ADR-0240); `null` for all of the
+    /// target.
+    pub tag_id: Option<Uuid>,
+    /// The tag's name; `null` without a tag, or once the tag is removed.
+    pub tag_name: Option<String>,
     /// Whether this user may end it.
     #[sqlx(default)]
     pub can_end: bool,
@@ -135,13 +149,15 @@ const SELECT: &str = "SELECT x.id,
         COALESCE(s.hostname, r.name, si.name, c.name) AS target_name,
         si.id AS site_id, c.id AS customer_id, x.starts_at, x.ends_at,
         x.starts_at <= now() AS active, x.reason,
-        u.username AS created_by_username, x.created_at, x.checks, x.window_id
+        u.username AS created_by_username, x.created_at, x.checks, x.window_id,
+        x.tag_id, tg.name AS tag_name
     FROM silences x
     LEFT JOIN servers s ON s.id = x.server_id
     LEFT JOIN relays r ON r.id = x.relay_id
     LEFT JOIN sites si ON si.id = COALESCE(x.site_id, s.site_id, r.site_id)
     LEFT JOIN customers c ON c.id = COALESCE(x.customer_id, si.customer_id)
-    LEFT JOIN users u ON u.id = x.created_by";
+    LEFT JOIN users u ON u.id = x.created_by
+    LEFT JOIN tags tg ON tg.id = x.tag_id";
 
 /// The silences a user sees: on its sites, on a customer it has a site or
 /// a grant of, and everything, which covers its sites too. Binds `$1` to
@@ -223,6 +239,10 @@ pub async fn list(
                 OR num_nonnulls(x.server_id, x.relay_id, x.site_id, x.customer_id) = 0
                 OR x.server_id = $5 OR x.relay_id = $6
                 OR x.site_id = $7 OR x.customer_id = $8)
+           -- A silence of a tag covers a server with it, never a relay or
+           -- a whole site.
+           AND (NOT $4 OR x.tag_id IS NULL OR EXISTS (
+                SELECT 1 FROM server_tags g WHERE g.tag_id = x.tag_id AND g.server_id = $5))
          ORDER BY x.starts_at, x.ends_at, x.id"
     )))
     .bind(all)
@@ -345,6 +365,38 @@ pub(super) async fn known_checks(
     Ok(unique)
 }
 
+/// Refuses the tag `tag` of a silence: 404 when the user cannot see it,
+/// 400 outside a customer or everything, or of another customer. Locks the
+/// tag until the silence is written, so it cannot be removed meanwhile.
+async fn tag_within(
+    db: &mut PgConnection,
+    user: &CurrentUser,
+    request: &CreateRequest,
+    tag: Uuid,
+) -> Result<(), ApiError> {
+    let owner = reach(&mut *db, user, tag, false).await?;
+    let customer = match request.scope {
+        Target::Customer => request.target_id,
+        Target::All => None,
+        _ => {
+            return Err(ApiError::Invalid(
+                "Only a customer or everything can be narrowed to a tag.".into(),
+            ))
+        }
+    };
+    if owner.is_some() && owner != customer {
+        return Err(ApiError::Invalid(
+            "A silence's tag is a global tag or one of the customer it covers.".into(),
+        ));
+    }
+    sqlx::query("SELECT 1 FROM tags WHERE id = $1 FOR KEY SHARE")
+        .bind(tag)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    Ok(())
+}
+
 /// The reason trimmed and the period, or why not; the error is a sentence
 /// for the form.
 fn validate(request: &CreateRequest, now: Timestamp) -> Result<(String, Timestamp), String> {
@@ -393,6 +445,9 @@ pub async fn create(
     let checks = checks.map(sqlx::types::Json);
     let column = |target| request.target_id.filter(|_| request.scope == target);
     let mut tx = state.pool.begin().await?;
+    if let Some(tag) = request.tag_id {
+        tag_within(&mut tx, &user, &request, tag).await?;
+    }
     // The same silence asked twice (a menu choice picked again before the
     // page showed the first) is the one already there, not a second row.
     // The lock makes two such requests at once wait for each other.
@@ -406,6 +461,7 @@ pub async fn create(
            AND site_id IS NOT DISTINCT FROM $3 AND customer_id IS NOT DISTINCT FROM $4
            AND ended_at IS NULL AND starts_at <= $5 AND ends_at = $6 AND reason = $7
            AND checks IS NOT DISTINCT FROM $8 AND window_id IS NULL
+           AND tag_id IS NOT DISTINCT FROM $9
          ORDER BY created_at LIMIT 1",
     )
     .bind(column(Target::Server))
@@ -416,6 +472,7 @@ pub async fn create(
     .bind(request.ends_at)
     .bind(&reason)
     .bind(&checks)
+    .bind(request.tag_id)
     .fetch_optional(&mut *tx)
     .await?;
     if let Some(id) = same {
@@ -431,8 +488,8 @@ pub async fn create(
     }
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO silences (server_id, relay_id, site_id, customer_id, starts_at, ends_at,
-                               reason, created_by, checks)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
+                               reason, created_by, checks, tag_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
     )
     .bind(column(Target::Server))
     .bind(column(Target::Relay))
@@ -443,6 +500,7 @@ pub async fn create(
     .bind(&reason)
     .bind(user.id)
     .bind(&checks)
+    .bind(request.tag_id)
     .fetch_one(&mut *tx)
     .await?;
     audit_by(
@@ -457,6 +515,7 @@ pub async fn create(
             "ends_at": request.ends_at,
             "reason": reason,
             "checks": checks,
+            "tag_id": request.tag_id,
         }),
     )
     .await?;
@@ -520,6 +579,7 @@ pub async fn end(
             "planned_end": silence.ends_at,
             "started": silence.active,
             "window_id": silence.window_id,
+            "tag_id": silence.tag_id,
         }),
     )
     .await?;
@@ -543,6 +603,7 @@ mod tests {
             ends_at: at(ends_at),
             reason: reason.into(),
             checks: None,
+            tag_id: None,
         }
     }
 

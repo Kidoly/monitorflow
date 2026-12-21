@@ -1,7 +1,8 @@
 //! The script library, its runs and automation rules (ADR-0189): who may
 //! manage and run scripts, versions, classification and approval, the
 //! signed command each server gets, servers that refuse scripts, rules
-//! fired by events with their limits, and scripts the AI proposes.
+//! fired by events with their limits, tags as targets (ADR-0240), and
+//! scripts the AI proposes.
 //! Ignored without `DATABASE_URL`.
 
 mod api_support;
@@ -399,5 +400,88 @@ db_tests! {
         }
         let (decision, resolved) = classify("df -h").await.unwrap();
         assert_eq!((decision.tier, resolved.is_none()), (Tier::ReadOnly, true));
+    }
+
+    #[sqlx::test]
+    async fn runs_and_rules_take_the_servers_of_a_tag(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let root = h.login("root", Role::Administrator, GrantScope::Global).await;
+        let admin = h.login("alice", Role::Administrator, GrantScope::Customer(h.customer)).await;
+        let id = |v: &Value, path: &[&str]| {
+            path.iter().fold(v, |v, k| &v[*k]).as_str().unwrap().to_owned()
+        };
+        let (_, script) = h.send("POST", "/api/remediation/scripts", &admin, Some(h.script("disk", "df -h\n", "operator"))).await;
+        let script = id(&script, &["script", "id"]);
+        // web-1 has the customer's tag and a global one; a server of
+        // another customer has the global one too.
+        let (_, front) = h.send("POST", "/api/tags", &admin, Some(json!({"customer_id": h.customer, "name": "front"}))).await;
+        let front = id(&front, &["id"]);
+        let (_, linux) = h.send("POST", "/api/tags", &root, Some(json!({"name": "linux"}))).await;
+        let linux = id(&linux, &["id"]);
+        let (status, _) = h.send("PUT", &format!("/api/servers/{}/tags", h.web1), &admin, Some(json!({"tag_ids": [front, linux]}))).await;
+        assert_eq!(status, StatusCode::OK);
+        let other: Uuid = sqlx::query_scalar(
+            "WITH c AS (INSERT INTO customers (name) VALUES ('other') RETURNING id),
+                  s AS (INSERT INTO sites (name, customer_id) SELECT 'lyon', id FROM c RETURNING id),
+                  v AS (INSERT INTO servers (peer_id, site_id, hostname, os_family)
+                        SELECT 'db-9', id, 'db-9', 'debian' FROM s RETURNING id),
+                  t AS (INSERT INTO server_tags (server_id, tag_id, by_hand)
+                        SELECT id, $1, true FROM v)
+             SELECT id FROM c")
+            .bind(Uuid::parse_str(&linux).unwrap())
+            .fetch_one(&pool).await.unwrap();
+
+        // A run on a tag: the customer's servers with it, frozen when made.
+        let runs = format!("/api/remediation/scripts/{script}/runs");
+        let run = |target: Value| Some(json!({"target": target, "parameters": {"days": "1"}}));
+        let hosts = |detail: &Value| -> Vec<String> {
+            detail["servers"].as_array().unwrap().iter()
+                .map(|s| s["hostname"].as_str().unwrap().to_owned()).collect()
+        };
+        let (status, made) = h.send("POST", &runs, &admin, run(json!({"kind": "tag", "tag_id": front}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert_eq!(hosts(&made), ["web-1"]);
+        assert_eq!(made["run"]["target"], json!({"kind": "tag", "tag_id": front, "customer_id": h.customer}));
+        // A global tag needs its customer, and gives only that customer's
+        // servers the caller reads.
+        assert_eq!(h.send("POST", &runs, &admin, run(json!({"kind": "tag", "tag_id": linux}))).await.0, StatusCode::BAD_REQUEST);
+        let mut wrong = json!({"kind": "tag", "tag_id": front, "customer_id": other});
+        assert_eq!(h.send("POST", &runs, &root, run(wrong.clone())).await.0, StatusCode::BAD_REQUEST);
+        wrong["tag_id"] = json!(linux);
+        assert_eq!(h.send("POST", &runs, &admin, run(wrong)).await.0, StatusCode::NOT_FOUND);
+        let (status, global) = h.send("POST", &runs, &root, run(json!({"kind": "tag", "tag_id": linux, "customer_id": h.customer}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{global}");
+        assert_eq!(hosts(&global), ["web-1"]);
+
+        // A rule with the tag takes only events of servers that have it.
+        let rule = json!({
+            "name": "Disk on front", "customer_id": h.customer, "tag_id": front,
+            "event": "incident_opened", "metric": "monitorflow_disk_used_ratio",
+            "script_id": script, "parameters": {"days": "2"},
+        });
+        let mut elsewhere = rule.clone();
+        elsewhere["customer_id"] = Value::Null;
+        assert_eq!(h.send("POST", "/api/remediation/automation-rules", &root, Some(elsewhere)).await.0, StatusCode::BAD_REQUEST);
+        let (status, created) = h.send("POST", "/api/remediation/automation-rules", &admin, Some(rule)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!(created["rule"]["tag_id"], json!(front));
+        let rule_id = id(&created, &["rule", "id"]);
+        h.incident_opened(h.web2, "monitorflow_disk_used_ratio").await;
+        assert_eq!(automation::fire(&pool, None).await.unwrap(), 0);
+        h.incident_opened(h.web1, "monitorflow_disk_used_ratio").await;
+        assert_eq!(automation::fire(&pool, None).await.unwrap(), 1);
+
+        // The tag cannot go while the rule follows it; runs made keep
+        // their servers once it went.
+        let tag_uri = format!("/api/tags/{front}");
+        let (status, refused) = h.send("DELETE", &tag_uri, &admin, None).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(refused["error"].as_str().unwrap().contains("automation rule \"Disk on front\""), "{refused}");
+        let rule_uri = format!("/api/remediation/automation-rules/{rule_id}");
+        assert_eq!(h.send("DELETE", &rule_uri, &admin, None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(h.send("DELETE", &tag_uri, &admin, None).await.0, StatusCode::NO_CONTENT);
+        let run_uri = format!("/api/remediation/script-runs/{}", id(&made, &["run", "id"]));
+        let (_, kept) = h.send("GET", &run_uri, &admin, None).await;
+        assert_eq!(hosts(&kept), ["web-1"]);
     }
 }

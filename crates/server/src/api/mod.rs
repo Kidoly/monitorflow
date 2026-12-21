@@ -119,7 +119,7 @@
 //! | PUT | `/api/sites/{id}/agent-auto-update` | customer administrator | body `{"enabled": true, false or null}`; [`sites::SiteView`]; audited (ADR-0055) |
 //! | PUT | `/api/sites/{id}/offline-alerts`, `/api/servers/{id}/offline-alerts`, `/api/relays/{id}/offline-alerts` | modify | body and answer `{"enabled": bool}`: offline incidents on or muted; audited (ADR-0072) |
 //! | GET | `/api/silences` | any role | [`silences::SilenceList`]: active and upcoming silences of the user's scope, or with `server_id`, `relay_id` or `site_id` those covering it (ADR-0079) |
-//! | POST | `/api/silences` | modify the scope | body [`silences::CreateRequest`]; 201 [`silences::SilenceView`]; audited |
+//! | POST | `/api/silences` | modify the scope | body [`silences::CreateRequest`], a customer or everything narrowed to a tag's servers or not (ADR-0240); 201 [`silences::SilenceView`]; audited |
 //! | POST | `/api/silences/{id}/end` | modify the scope | 204: ended now, or called off before it started; 409 once over; audited |
 //! | GET | `/api/maintenance-windows` | any role | `site_id` or `server_id`; [`maintenance_windows::WindowList`]: silences that come back, with their next windows (ADR-0151) |
 //! | POST | `/api/maintenance-windows` | modify the site | body [`maintenance_windows::WindowRequest`]; 201 [`maintenance_windows::WindowView`]; audited |
@@ -139,19 +139,21 @@
 //! | POST | `/api/tags` | global administrator for a global tag, administrator of the whole customer for its own | body [`tags::TagRequest`]; 201 [`tags::TagView`], put on the servers its rules match; 409 for a name in use; audited |
 //! | GET | `/api/tags/{id}` | read | [`tags::TagView`]; its rules only for those who manage it |
 //! | PUT | `/api/tags/{id}` | manage the tag | the same body, its customer kept; [`tags::TagView`]; audited |
-//! | DELETE | `/api/tags/{id}` | manage the tag | 204; it comes off every server; audited |
+//! | DELETE | `/api/tags/{id}` | manage the tag | 204; it comes off every server with its rules, checks and thresholds; 409 naming what follows it; audited |
 //! | POST | `/api/tags/preview` | as for making the tag | body [`tag_rules::PreviewRequest`]; [`tag_rules::Preview`]: the readable servers the rules match now; nothing saved |
 //! | GET | `/api/tags/{id}/sensor_configs` | read the tag | [`sensors::EntryList`] of the tag's rows, which its servers get over their site's |
 //! | POST | `/api/tags/{id}/sensor_configs` | manage the tag | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`]; checks of agents only |
 //! | GET | `/api/tags/{id}/thresholds` | read the tag | [`thresholds::EntryList`] of the tag's rows |
 //! | POST | `/api/tags/{id}/thresholds` | manage the tag | body [`thresholds::EntryRequest`]; 201 [`thresholds::Entry`] |
+//! | GET | `/api/tags/{id}/sensors` | read the tag | [`sensors::TagEffective`]: built-in checks overlaid with the tag's rows |
+//! | GET | `/api/tags/{id}/thresholds/effective` | read the tag | [`thresholds::TagEffective`]: built-in thresholds overlaid with the tag's rows |
 //! | PUT | `/api/servers/{id}/tags` | modify | body [`server_tags::ServerTagsRequest`]; [`server_tags::ServerTagList`]: the tags put on it by hand, those of rules kept; audited as `server.tags` |
-//! | GET | `/api/availability` | any role | `from`, `to`, `customer_id`; [`crate::availability::report::Report`] of what the user reads (ADR-0155) |
+//! | GET | `/api/availability` | any role | `from`, `to`, `customer_id`, `tag_id` (ADR-0240); [`crate::availability::report::Report`] of what the user reads (ADR-0155) |
 //! | GET, POST | `/api/report-schedules` | administrator of the whole customer, global for everything | body [`report_schedules::ScheduleRequest`]; [`report_schedules::ScheduleList`], 201 [`report_schedules::ScheduleView`]; audited (ADR-0155) |
 //! | PUT, DELETE | `/api/report-schedules/{id}` | the same | the same body; [`report_schedules::ScheduleView`], 204; audited |
 //! | POST | `/api/report-schedules/{id}/send` | the same | [`report_schedules::SentView`]: the latest period sent now; audited as `report.sent` |
 //! | GET | `/api/availability/report` | any role | the same and `format` (`csv` or `pdf`), `language`, `time_zone`; the report as a file |
-//! | GET | `/api/availability/uptime` | any role | `customer_id`, `at`, `time_zone`; [`crate::availability::uptime::Uptime`]: 24 h, 7, 30 and 90 days and 90 daily bars (ADR-0180) |
+//! | GET | `/api/availability/uptime` | any role | `customer_id`, `tag_id`, `at`, `time_zone`; [`crate::availability::uptime::Uptime`]: 24 h, 7, 30 and 90 days and 90 daily bars (ADR-0180) |
 //! | GET | `/api/dependencies` | any role | `server_id` or `relay_id`; [`dependencies::DependencyList`]: what is behind what (ADR-0152) |
 //! | POST | `/api/dependencies` | modify every end's site | body [`dependencies::DependencyRequest`]: children behind one parent, all or none; 201 [`dependencies::DependencyList`]; 409 on a loop or a duplicate; audited |
 //! | DELETE | `/api/dependencies/{id}` | modify both ends' sites | 204; audited |
@@ -324,7 +326,7 @@
 //! | GET | `/api/major-upgrades` | read | [`major_upgrades::MajorUpgradeList`]: per server, the next release, the checks before upgrading to it, the rollback and the last upgrade (ADR-0182); `customer_id`, `site_id`, `server_id` |
 //! | GET | `/api/servers/{id}/rollback` | read | [`rollback::RollbackView`]: what a change gets first, a Proxmox, LVM or ZFS snapshot or why none, and the local snapshots with when they are deleted (ADR-0094) |
 //! | GET | `/api/notifications/channels` | any administrator | [`notifications::ChannelList`]: the channels of what the user administers, without secrets, with `has_secret` and the last error (ADR-0060, ADR-0078) |
-//! | POST | `/api/notifications/channels` | administrator of what it covers | body [`notifications::ChannelRequest`]; 201 [`notifications::ChannelView`]; 403 for anything else; audited |
+//! | POST | `/api/notifications/channels` | administrator of what it covers | body [`notifications::ChannelRequest`], narrowed to a tag's servers or not (ADR-0240); 201 [`notifications::ChannelView`]; 403 for anything else; audited |
 //! | PUT | `/api/notifications/channels/{id}` | administrator of what it covers | body [`notifications::ChannelRequest`], an empty secret keeps the stored one unless the destination changes, an empty webhook URL keeps the stored one, whose path views never show (ADR-0123); 200 [`notifications::ChannelView`]; 404 for a channel the user does not manage, 403 for a coverage they do not; audited |
 //! | DELETE | `/api/notifications/channels/{id}` | administrator of what it covers | 204; 404 for a channel the user does not manage; audited |
 //! | POST | `/api/notifications/channels/{id}/test` | administrator of what it covers | sends a test now; 200 [`notifications::TestResult`] `{"ok", "error"}`; 404 for a channel the user does not manage |
@@ -1390,6 +1392,11 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/tags/{id}/thresholds",
             get(thresholds::list_tag).post(thresholds::create_tag),
+        )
+        .route("/api/tags/{id}/sensors", get(sensors::effective_tag))
+        .route(
+            "/api/tags/{id}/thresholds/effective",
+            get(thresholds::effective_tag),
         )
         .route(
             "/api/dependencies",
