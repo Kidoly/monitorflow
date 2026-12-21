@@ -185,6 +185,7 @@ impl Harness {
             system_uuid: String::new(),
             mac_addresses: Vec::new(),
             applies_exclusions: false,
+            ..Hello::default()
         };
         tx.send(Envelope {
             sequence: 1,
