@@ -1,0 +1,40 @@
+{
+ "data": [
+  {
+   "backup-type": "host",
+   "backup-id": "db-2",
+   "backup-time": 1797824553,
+   "verification": {
+    "upid": "UPID:bb9e519a9b3a:00000029:00538101:00000005:6B28A04C:verify:store1:root@pam:",
+    "state": "ok"
+   },
+   "size": 29276285,
+   "owner": "root@pam",
+   "protected": false
+  },
+  {
+   "backup-type": "host",
+   "backup-id": "web-1",
+   "backup-time": 1797824550,
+   "verification": {
+    "upid": "UPID:bb9e519a9b3a:00000029:00538101:00000005:6B28A04C:verify:store1:root@pam:",
+    "state": "ok"
+   },
+   "size": 1409574,
+   "owner": "root@pam",
+   "protected": false
+  },
+  {
+   "backup-type": "host",
+   "backup-id": "web-1",
+   "backup-time": 1797824552,
+   "verification": {
+    "upid": "UPID:bb9e519a9b3a:00000029:00538101:00000005:6B28A04C:verify:store1:root@pam:",
+    "state": "ok"
+   },
+   "size": 1409571,
+   "owner": "root@pam",
+   "protected": false
+  }
+ ]
+}
