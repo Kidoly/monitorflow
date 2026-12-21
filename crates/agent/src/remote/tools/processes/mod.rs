@@ -1,5 +1,6 @@
 //! The Processes tab's list (ADR-0241), read as the agent's account:
-//! `/proc` on Linux ([`linux`]).
+//! `/proc` on Linux ([`linux`]), `NtQuerySystemInformation` on Windows
+//! ([`windows`]).
 //!
 //! Each process's processor is the share of all the machine's
 //! processors it used since the session's previous list, as Task Manager
@@ -9,6 +10,8 @@
 pub mod linux;
 #[cfg(test)]
 mod tests;
+#[cfg(windows)]
+pub mod windows;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -164,8 +167,10 @@ pub fn cut(text: &str, max: usize) -> String {
 pub fn snapshot() -> std::io::Result<Snapshot> {
     #[cfg(target_os = "linux")]
     return linux::snapshot(std::path::Path::new("/proc"));
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    return windows::snapshot();
+    #[cfg(not(any(target_os = "linux", windows)))]
     Err(std::io::Error::other(
-        "this agent cannot list processes yet; it updates by itself",
+        "processes are listed on Linux and Windows only",
     ))
 }

@@ -163,3 +163,29 @@ mod proc {
             .all(|p| p.pid != 2 && p.parent_pid != 2));
     }
 }
+#[cfg(windows)]
+mod nt {
+    #[test]
+    fn this_process_is_listed_with_its_command_line() {
+        let snapshot = super::super::windows::snapshot().unwrap();
+        let me = snapshot
+            .processes
+            .iter()
+            .find(|p| p.pid == std::process::id())
+            .expect("this process");
+        assert!(!me.command_line.is_empty(), "{me:?}");
+        assert!(!me.user.is_empty(), "{me:?}");
+        assert!(me.name.to_lowercase().ends_with(".exe"), "{me:?}");
+        assert!(snapshot.processes.iter().any(|p| p.pid == 4));
+        assert!(snapshot.processors > 0 && snapshot.memory_total_bytes > 0);
+        let now = monitorflow_common::time::Timestamp::now().as_millisecond();
+        assert!(me.started_at_ms > now - 24 * 3600 * 1000 && me.started_at_ms <= now + 2_000);
+    }
+
+    #[test]
+    fn file_times_become_unix_milliseconds() {
+        use super::super::windows::unix_ms;
+        assert_eq!(unix_ms(116_444_736_000_000_000), 0);
+        assert_eq!(unix_ms(116_444_736_000_000_000 + 15_000_000), 1_500);
+    }
+}
