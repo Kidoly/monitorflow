@@ -865,6 +865,7 @@ mod tool_sessions {
             ToolAnswer {
                 body: Some(tool_answer::Body::Changed(ToolChanged {
                     message: "done".into(),
+                    ..ToolChanged::default()
                 })),
             }
         }

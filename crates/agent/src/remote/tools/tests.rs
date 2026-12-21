@@ -16,6 +16,7 @@ impl Privileged for Done {
         ToolAnswer {
             body: Some(tool_answer::Body::Changed(ToolChanged {
                 message: "done".into(),
+                ..ToolChanged::default()
             })),
         }
     }
@@ -193,6 +194,7 @@ async fn the_update_service_gets_each_tools_own_step() {
     let done = ToolAnswer {
         body: Some(tool_answer::Body::Changed(ToolChanged {
             message: "done".into(),
+            ..ToolChanged::default()
         })),
     };
     let cases = [
@@ -317,6 +319,7 @@ mod sudo {
         let done = ToolAnswer {
             body: Some(tool_answer::Body::Changed(ToolChanged {
                 message: "ended 3 processes".into(),
+                ..ToolChanged::default()
             })),
         };
         std::fs::write(fakes.path("answer.bin"), done.encode_to_vec()).unwrap();

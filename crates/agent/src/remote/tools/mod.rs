@@ -149,14 +149,24 @@ pub fn answer(session: &Session, call: ToolCall) -> ToolAnswer {
 /// command's, once the privileged side checked the command and the
 /// host's consent: the `remote-change` helper as root on Linux, the
 /// update service as LocalSystem on Windows.
-pub fn apply(tool: Tool, _payload: &[u8]) -> ToolAnswer {
-    error(
-        code::UNSUPPORTED,
-        format!(
-            "this agent cannot change {} yet; it updates by itself",
-            tool.name()
-        ),
-    )
+pub fn apply(tool: Tool, payload: &[u8]) -> ToolAnswer {
+    match tool {
+        #[cfg(target_os = "linux")]
+        Tool::Processes => match monitorflow_common::proto::v1::ProcessEnd::decode(payload) {
+            Ok(request) => processes::end_linux::end_at(std::path::Path::new("/proc"), &request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        _ => {
+            let _ = payload;
+            error(
+                code::UNSUPPORTED,
+                format!(
+                    "this agent cannot change {} yet; it updates by itself",
+                    tool.name()
+                ),
+            )
+        }
+    }
 }
 
 /// A call or an answer between the session and its worker: the call's
