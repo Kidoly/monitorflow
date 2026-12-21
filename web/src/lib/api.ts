@@ -480,7 +480,9 @@ export type PanelServers =
   | { kind: "all" }
   | { kind: "site"; id: string }
   | { kind: "customer"; id: string }
-  | { kind: "list"; ids: string[] };
+  | { kind: "list"; ids: string[] }
+  /** The servers with the tag at each view (ADR-0240). */
+  | { kind: "tag"; id: string };
 
 /**
  * How a panel is drawn (ADR-0178). `area`, `columns` and `heatmap` draw
@@ -5046,6 +5048,9 @@ export interface AvailabilityMaintenance {
 export interface AvailabilityReport {
   customer_id: string | null;
   customer_name: string | null;
+  /** The tag it reads the servers of (ADR-0240); absent without one. */
+  tag_id?: string | null;
+  tag_name?: string | null;
   from: string;
   to: string;
   generated_at: string;
@@ -5167,6 +5172,9 @@ export interface ReportSchedule {
   next_to: string;
   next_send_at: string;
   created_at: string;
+  /** Only the servers with this tag at each send (ADR-0240). */
+  tag_id?: string | null;
+  tag_name?: string | null;
 }
 
 export interface ReportScheduleRequest {
@@ -5179,6 +5187,8 @@ export interface ReportScheduleRequest {
   channel_id: string;
   recipients: string[];
   enabled: boolean;
+  /** Absent or null: every server it covers. */
+  tag_id?: string | null;
 }
 
 /** Answer of sending a scheduled report now. */
@@ -5226,10 +5236,18 @@ export interface AvailabilityQuery {
   from: string;
   to: string;
   customer_id?: string | null;
+  /** Only the servers with this tag (ADR-0240). */
+  tag_id?: string | null;
 }
 
 function availabilityPath(path: string, query: AvailabilityQuery, extra: Record<string, string> = {}): string {
-  return withQuery(path, { from: query.from, to: query.to, ...extra, customer_id: query.customer_id || undefined });
+  return withQuery(path, {
+    from: query.from,
+    to: query.to,
+    ...extra,
+    customer_id: query.customer_id || undefined,
+    tag_id: query.tag_id || undefined,
+  });
 }
 
 /** Where the report's file is downloaded from, in `language` and `zone`. */
@@ -5840,9 +5858,13 @@ export const api = {
     request<AvailabilityReport>(availabilityPath("/api/availability", query), { signal }),
 
   /** The last 24 hours, 7, 30 and 90 days and 90 daily bars, days cut in `time_zone` (ADR-0180). */
-  uptime: (query: { customer_id?: string | null; time_zone: string }, signal?: AbortSignal) =>
+  uptime: (query: { customer_id?: string | null; tag_id?: string | null; time_zone: string }, signal?: AbortSignal) =>
     request<Uptime>(
-      withQuery("/api/availability/uptime", { time_zone: query.time_zone, customer_id: query.customer_id || undefined }),
+      withQuery("/api/availability/uptime", {
+        time_zone: query.time_zone,
+        customer_id: query.customer_id || undefined,
+        tag_id: query.tag_id || undefined,
+      }),
       { signal },
     ),
 
