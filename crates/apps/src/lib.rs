@@ -43,6 +43,7 @@ pub mod templates;
 // Docker's socket exists on Unix only; Windows reports the check unsupported.
 #[cfg(unix)]
 mod unix_http;
+pub mod veeam;
 pub mod windows_backup;
 
 use std::collections::BTreeMap;
