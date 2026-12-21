@@ -88,6 +88,9 @@
 //! | GET | `/api/check-templates` | read | [`check_templates::CheckTemplates`]: what each ready-made application check measures and its default alerts (ADR-0183) |
 //! | GET | `/api/checks/usage` | read | [`checks::UsageList`]: servers running each check, over the sites read, for the catalogue's "Most used" |
 //! | GET | `/api/sites/{id}/sensors` | read | [`sensors::SiteEffective`]: built-in defaults overlaid with the site's rows |
+//! | GET, PUT | `/api/sites/{id}/discovery-interval` | read, modify | body and answer [`discovery_settings::DiscoveryInterval`] `{"interval_s"}`, 60 to 86400: how often the site's agents look at what runs; audited (ADR-0232) |
+//! | GET | `/api/servers/{id}/discovery` | read | [`discovery_settings::DiscoveryState`]: the interval, whether the agent takes it, the last "Scan now" |
+//! | POST | `/api/servers/{id}/discovery/scan` | modify | 202 [`discovery_settings::DiscoveryState`]: the agent looks now; 409 when it cannot or is not connected; audited |
 //! | PUT | `/api/sites/{id}/check-interval` | modify | body and answer [`check_interval::CheckInterval`] `{"interval_ms"}`, 10 s to 24 h or `null` for the built-in one: how often the site's built-in checks run; audited (ADR-0097) |
 //! | GET | `/api/sites/{id}/sensor_configs` | read | [`sensors::EntryList`] of the site's rows |
 //! | POST | `/api/sites/{id}/sensor_configs` | modify | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`] |
@@ -848,6 +851,7 @@ pub mod dashboard_data;
 pub mod dashboards;
 pub mod dependencies;
 pub mod devices;
+pub mod discovery_settings;
 pub mod display;
 mod error;
 pub mod flows;
@@ -883,6 +887,7 @@ pub mod openapi_core;
 mod openapi_dashboards;
 mod openapi_dependencies;
 mod openapi_devices;
+mod openapi_discovery;
 mod openapi_files;
 mod openapi_flows;
 mod openapi_imports;
@@ -1135,6 +1140,9 @@ pub struct ApiState {
     pub probes: Option<crate::probes::Probes>,
     /// Runs remote terminals (ADR-0190); `None` refuses to start them.
     pub remote: Option<crate::remote::RemoteHub>,
+    /// Sends agents a new discovery interval or scan at once (ADR-0232);
+    /// `None` leaves them to the task's next poll.
+    pub discovery_settings: Option<crate::discovery_settings::Push>,
 }
 
 impl ApiState {
@@ -1161,6 +1169,7 @@ impl ApiState {
             oidc: crate::sso::oidc::Cache::default(),
             probes: None,
             remote: None,
+            discovery_settings: None,
         }
     }
 
@@ -1198,6 +1207,12 @@ impl ApiState {
     /// Wakes `commands` when a command is queued.
     pub fn with_commands(mut self, commands: Commands) -> Self {
         self.commands = Some(commands);
+        self
+    }
+
+    /// Wakes the task that sends discovery settings (ADR-0232).
+    pub fn with_discovery_settings(mut self, push: crate::discovery_settings::Push) -> Self {
+        self.discovery_settings = Some(push);
         self
     }
 
@@ -1382,6 +1397,18 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/sites/{id}/offline-alerts", put(offline_alerts::site))
         .route("/api/sites/{id}/check-interval", put(check_interval::site))
+        .route(
+            "/api/sites/{id}/discovery-interval",
+            get(discovery_settings::site).put(discovery_settings::set_site),
+        )
+        .route(
+            "/api/servers/{id}/discovery",
+            get(discovery_settings::server),
+        )
+        .route(
+            "/api/servers/{id}/discovery/scan",
+            post(discovery_settings::scan),
+        )
         .route(
             "/api/servers/{id}/offline-alerts",
             put(offline_alerts::server),

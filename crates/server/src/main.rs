@@ -671,6 +671,7 @@ async fn main() -> anyhow::Result<()> {
         .with_crl(crl.clone())
         .with_ca_rotation(rotator.clone())
         .with_commands(commands.clone())
+        .with_discovery_settings(discovery_settings)
         .with_remote(remote)
         .with_relay_commands(relay_commands.clone())
         .with_mirrors(mirrors.clone())

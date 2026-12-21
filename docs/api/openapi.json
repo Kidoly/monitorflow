@@ -44514,6 +44514,259 @@
         }
       }
     },
+    "/api/v1/servers/{id}/discovery": {
+      "get": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Read how a server's agent looks at what runs",
+        "description": "The interval of the server's site, whether its agent takes it and \"Scan now\" (`takes_settings`: false for agents too old, which look every 5 minutes, and for servers without an agent), and the server's last scan: when it was asked, when the agent answered, and whether it still waits. A scan waits until the agent's report comes, or 10 minutes.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
+        "operationId": "server_discovery",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The server's discovery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryState"
+                },
+                "example": {
+                  "interval_s": 300,
+                  "scan": {
+                    "answered_at": null,
+                    "requested_at": "2026-12-21T09:14:02Z",
+                    "waiting": true
+                  },
+                  "takes_settings": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/discovery/scan": {
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Ask a server's agent to look at what runs now",
+        "description": "The agent looks at once (or 10 seconds after its last look) and sends what it sees, even when nothing changed, so `GET /api/v1/servers/{id}/recommendations` follows within seconds. The answer is the server's discovery with the new scan waiting; `scan.answered_at` is set when the report came. Each call asks for a new scan, which replaces the last. Audited as `discovery.scan`.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `servers`.",
+        "operationId": "scan_server",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Asked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryState"
+                },
+                "example": {
+                  "interval_s": 300,
+                  "scan": {
+                    "answered_at": null,
+                    "requested_at": "2026-12-21T09:14:02Z",
+                    "waiting": true
+                  },
+                  "takes_settings": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the server's site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conflict`: the server's agent is too old to take it, or there is no agent, or it is not connected; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/servers/{id}/files": {
       "get": {
         "tags": [
@@ -55653,6 +55906,269 @@
           },
           "400": {
             "description": "Under 10 seconds or over 24 hours: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such site, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/discovery-interval": {
+      "get": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Read how often a site's agents look at what runs",
+        "description": "Seconds between two looks of the site's agents at what runs on their machine (services, listening ports, mounted file systems), from which checks are recommended. 300 until someone sets it.\n\n**Who**: any role on the site. **Area**: `servers`.",
+        "operationId": "site_discovery_interval",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The interval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryInterval"
+                },
+                "example": {
+                  "interval_s": 300
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such site, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Set how often a site's agents look at what runs",
+        "description": "Sets how often the site's agents look at what runs on their machine, from 60 seconds to 86400 (24 hours). Connected agents get it within seconds, counted from their last look; agents too old to take it keep looking every 5 minutes (`GET /api/v1/servers/{id}/discovery` says which). Audited as `site.discovery_interval` with the old and new values when it changes. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `servers`.",
+        "operationId": "set_site_discovery_interval",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoveryInterval"
+              },
+              "examples": {
+                "default": {
+                  "summary": "Back to every 5 minutes",
+                  "value": {
+                    "interval_s": 300
+                  }
+                },
+                "hourly": {
+                  "summary": "Every hour",
+                  "value": {
+                    "interval_s": 3600
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The interval as set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryInterval"
+                },
+                "example": {
+                  "interval_s": 3600
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Under 60 seconds or over 24 hours, or not the expected JSON: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -68077,6 +68593,77 @@
             "type": "integer",
             "format": "int64",
             "description": "Bytes of the period in no key above."
+          }
+        }
+      },
+      "DiscoveryInterval": {
+        "type": "object",
+        "description": "Body of the request and of the answer.",
+        "required": [
+          "interval_s"
+        ],
+        "properties": {
+          "interval_s": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds between two looks of the site's agents at what runs, 60\n(1 minute) to 86400 (24 hours); 300 until someone sets it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DiscoveryScan": {
+        "type": "object",
+        "description": "A server's \"Scan now\" and its agent's answer.",
+        "required": [
+          "requested_at",
+          "waiting"
+        ],
+        "properties": {
+          "answered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the agent's report for it came; null while it waits."
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "waiting": {
+            "type": "boolean",
+            "description": "Sent to the agent and not answered yet. False once answered, and\nafter 10 minutes without an answer."
+          }
+        }
+      },
+      "DiscoveryState": {
+        "type": "object",
+        "description": "Body of `GET /api/servers/{id}/discovery`.",
+        "required": [
+          "interval_s",
+          "takes_settings"
+        ],
+        "properties": {
+          "interval_s": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds between two looks, the interval of the server's site."
+          },
+          "scan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveryScan",
+                "description": "The server's last \"Scan now\", if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "takes_settings": {
+            "type": "boolean",
+            "description": "The agent said in its last connection that it follows the\ninterval and takes \"Scan now\". False for older agents, which look\nevery 5 minutes, and for servers without an agent."
           }
         }
       },

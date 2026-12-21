@@ -107,7 +107,7 @@ impl Area {
                 "commands" | "packages" | "sources" | "rollback" | "update"
                 | "agent-auto-update" | "software" | "major-upgrade" => Self::Updates,
                 "ai-commands" => Self::Remediation,
-                "probes" | "networks" => Self::Servers,
+                "probes" | "networks" | "discovery-interval" => Self::Servers,
                 _ if first == "sites" => Self::Administration,
                 _ => Self::Servers,
             },
@@ -823,6 +823,16 @@ mod tests {
             (&get, "/api/checks/usage", Some(Area::Alerts)),
             (&get, "/api/check-templates", Some(Area::Alerts)),
             (&get, "/api/servers/{id}/sensor-values", Some(Area::Servers)),
+            (
+                &post,
+                "/api/servers/{id}/discovery/scan",
+                Some(Area::Servers),
+            ),
+            (
+                &get,
+                "/api/sites/{id}/discovery-interval",
+                Some(Area::Servers),
+            ),
             (
                 &post,
                 "/api/servers/{id}/recommendations/dismiss",
