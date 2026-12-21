@@ -298,7 +298,11 @@ account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows a
 Linux agent, never from a probe: `repository` (a local path, `sftp:`, `rest:`, `s3:`, `b2:` or `azure:`), \
 `password`, `storage_user` and `storage_key` (the storage's read-only credentials) and `group_by` \
 (`host,paths`); `password` and `storage_key` are sealed together and never returned: an update without \
-`password` keeps both while `repository` stays the same. Backup checks run every 10 minutes \
+`password` keeps both while `repository` stays the same. `borg` (ADR-0242) reads a Borg repository, or the \
+series of archives `glob` selects, as one backup job with the `borg` program of the server's Linux agent: \
+`repository` (a local path, `ssh://user@host:port/path` or `user@host:path`) and `password` (the \
+passphrase, empty for an unencrypted repository; sealed, never returned, kept by an update without it while \
+`repository` stays the same). Backup checks run every 10 minutes \
 (`interval_ms` and `timeout_ms` of their template). On a create, `\"default_alerts\": true` also adds the \
 template's alerts, named after the check, where none exists on that metric and kind.\n\n\
 Audited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the \

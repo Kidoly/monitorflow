@@ -568,11 +568,13 @@ mod tests {
             assert!(builtin.build(kind, &config).is_ok(), "{kind}");
         }
         // Application checks run here, within the port targets.
-        // Kubernetes is a probe's alone; restic needs its repository.
+        // Kubernetes is a probe's alone; restic and borg need their
+        // repository.
         let here = |k: &&&str| {
             (cfg!(unix) || **k != monitorflow_apps::DOCKER)
                 && **k != monitorflow_apps::KUBERNETES
                 && **k != monitorflow_apps::RESTIC
+                && **k != monitorflow_apps::BORG
         };
         for kind in monitorflow_apps::KINDS.iter().filter(here) {
             assert!(builtin.build(kind, &config).is_ok(), "{kind}");
@@ -584,6 +586,12 @@ mod tests {
         restic.params.insert("password".into(), "secret".into());
         assert_eq!(
             builtin.build(monitorflow_apps::RESTIC, &restic).is_ok(),
+            cfg!(unix)
+        );
+        let mut borg = config.clone();
+        borg.params.insert("repository".into(), "/srv/borg".into());
+        assert_eq!(
+            builtin.build(monitorflow_apps::BORG, &borg).is_ok(),
             cfg!(unix)
         );
         assert!(builtin
