@@ -72,6 +72,8 @@ pub const RULE_MATCHES: &str = "
 pub async fn followers(db: impl PgExecutor<'_>, id: Uuid) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT 'automation rule \"' || name || '\"' FROM automation_rules WHERE tag_id = $1
+         UNION ALL
+         SELECT 'campaign \"' || name || '\"' FROM campaigns WHERE tag_id = $1
          ORDER BY 1",
     )
     .bind(id)

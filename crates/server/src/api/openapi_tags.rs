@@ -140,8 +140,9 @@ fn update_tag() {}
 #[utoipa::path(delete, path = "/api/v1/tags/{id}", tag = "servers",
     summary = "Remove a tag",
     description = "Removes the tag: it comes off every server, with its rules, checks and \
-thresholds. Refused while something follows the tag (an automation rule); the answer names them, \
-to change or remove first. Script runs made already keep their servers.\n\n\
+thresholds. Refused while something follows the tag or plans from it (an automation rule, a \
+campaign); the answer names them, to change or remove first. Script runs and campaign runs made \
+already keep their servers.\n\n\
 **Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
     params(("id" = uuid::Uuid, Path, description = "The tag")),
     responses(

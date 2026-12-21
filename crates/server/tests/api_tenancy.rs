@@ -1361,6 +1361,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             for target in [
                 json!({ "server_ids": [b.server] }),
                 json!({ "site_id": b.site }),
+                json!({ "tag_id": b.tag }),
             ] {
                 let mut body = json!({ "customer_id": a.customer, "name": "x" });
                 body.as_object_mut()
@@ -1411,6 +1412,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             for target in [
                 json!({ "server_ids": [b.server] }),
                 json!({ "site_id": b.site }),
+                json!({ "tag_id": b.tag }),
             ] {
                 let mut body = json!({ "customer_id": a.customer, "name": "x" });
                 body.as_object_mut()
