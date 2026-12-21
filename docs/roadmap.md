@@ -265,3 +265,7 @@ What a first user meets in the first hour: what to watch on a server is proposed
 - [ ] Using a mirror keeps third-party repositories (Proxmox, Docker, PostgreSQL…): only the distribution's own entries are set aside (ADR-0228, amends ADR-0032).
 - [ ] Any package repository from the web interface, direct or through a mirror, with its signing key and optional credentials, ready-made for Proxmox, Ceph, Docker, PostgreSQL, EPEL, Grafana and Zabbix (ADR-0238).
 - [ ] Check suggestions by the AI, on demand and off by default: each one accepted, changed or refused by a person, and audited (ADR-0239).
+
+## Phase 21: Running a fleet day to day
+
+- [ ] Backup jobs (ADR-0242): for each job of Veeam Backup & Replication and Veeam Agent, Windows Server Backup, Proxmox Backup Server, restic and borg, its last result, its last success, how long it ran and what it wrote, read from the tool itself with a read-only account, one row per job, and alerts when the last run failed, when the last success is older than a delay set per job, or when a job stops reporting. The importer maps the Veeam sensors of PRTG and Zabbix. One pull request per tool, each with its guide.
