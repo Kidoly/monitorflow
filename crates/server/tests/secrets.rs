@@ -158,6 +158,7 @@ db_tests! {
                 Column::PsaConnections,
                 Column::WebPushKeys,
                 Column::CloudCredentials,
+                Column::PackageRepositories,
             ]
         );
         let channels = "SELECT secret FROM notification_channels ORDER BY settings->>'url'";
@@ -185,6 +186,7 @@ db_tests! {
                 "integration_endpoints.secret",
                 "network_scans.snmp_secret",
                 "notification_channels.secret",
+                "package_repositories.secret",
                 "psa_connections.client_secret",
                 "sensor_configs.secret",
                 "server_settings.ai_api_key",

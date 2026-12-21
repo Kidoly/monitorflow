@@ -94,6 +94,8 @@ pub enum Column {
     WebPushKeys,
     /// The secret of a cloud account (ADR-0183).
     CloudCredentials,
+    /// A package repository's login and password (ADR-0238).
+    PackageRepositories,
 }
 
 impl Column {
@@ -114,6 +116,7 @@ impl Column {
             Self::PsaConnections => "psa_connections.client_secret",
             Self::WebPushKeys => "web_push_keys.private_key",
             Self::CloudCredentials => "cloud_credentials.secret",
+            Self::PackageRepositories => "package_repositories.secret",
         }
     }
 
