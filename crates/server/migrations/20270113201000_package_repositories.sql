@@ -23,7 +23,7 @@ CREATE TABLE package_repositories (
     -- The template it was filled from.
     template        text,
     -- The mirror copying it.
-    mirror_id       uuid        UNIQUE REFERENCES mirrors (id),
+    mirror_id       uuid        UNIQUE REFERENCES mirrors (id) ON DELETE CASCADE,
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now(),
     CHECK ((delivery = 'direct') = (customer_id IS NOT NULL)),
