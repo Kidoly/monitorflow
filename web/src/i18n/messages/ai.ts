@@ -111,6 +111,10 @@ export const en = {
   "group.off": "Off:",
   "group.unknown": "Not known yet, they say once updated, which happens by itself:",
   "group.unsupported": "Their agent is too old for AI commands, it updates by itself:",
+  "checkSuggestions.title": "Check suggestions",
+  "checkSuggestions.note":
+    "On a person's ask, from the Sensors tab of a server, the AI suggests the checks it lacks from what its agent found running. Each ask is one paid request to the provider, never made on a schedule. Off by default.",
+  "checkSuggestions.failed": "Could not save: {error}",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -224,4 +228,8 @@ export const fr: Translation<typeof en> = {
   "group.off": "Désactivées :",
   "group.unknown": "Pas encore connu, ils le diront une fois à jour, ce qui se fait tout seul :",
   "group.unsupported": "Leur agent est trop ancien pour les commandes IA, il se met à jour tout seul :",
+  "checkSuggestions.title": "Suggestions de contrôles",
+  "checkSuggestions.note":
+    "À la demande d’une personne, depuis l’onglet Capteurs d’un serveur, l’IA suggère les contrôles qui lui manquent d’après ce que son agent a trouvé en fonctionnement. Chaque demande est une requête payante auprès du fournisseur, jamais faite de façon planifiée. Désactivé par défaut.",
+  "checkSuggestions.failed": "Enregistrement impossible : {error}",
 };
