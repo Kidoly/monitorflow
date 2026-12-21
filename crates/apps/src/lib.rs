@@ -44,6 +44,7 @@ pub mod templates;
 #[cfg(unix)]
 mod unix_http;
 pub mod veeam;
+pub mod veeam_agent;
 pub mod windows_backup;
 
 use std::collections::BTreeMap;
