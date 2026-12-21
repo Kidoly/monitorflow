@@ -3008,6 +3008,8 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
         }
         ("GET", "/api/tags/{id}/sensor_configs")
         | ("GET", "/api/tags/{id}/thresholds")
+        | ("GET", "/api/tags/{id}/sensors")
+        | ("GET", "/api/tags/{id}/thresholds/effective")
         | ("POST", "/api/tags/{id}/sensor_configs")
         | ("POST", "/api/tags/{id}/thresholds") => {
             let body = match (method, path.ends_with("sensor_configs")) {
@@ -3431,6 +3433,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 json!({ "kind": "list", "ids": [a.server, b.server] }),
                 json!({ "kind": "site", "id": b.site }),
                 json!({ "kind": "customer", "id": b.customer }),
+                json!({ "kind": "tag", "id": b.tag }),
             ] {
                 for sharing in [
                     json!({ "kind": "personal" }),
@@ -3504,6 +3507,10 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 (
                     json!({ "kind": "all" }),
                     json!({ "kind": "customer", "id": b.customer }),
+                ),
+                (
+                    json!({ "kind": "all" }),
+                    json!({ "kind": "tag", "id": b.tag }),
                 ),
                 (
                     json!({ "kind": "customer", "id": b.customer }),

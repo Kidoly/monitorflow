@@ -16,6 +16,7 @@ Retyping hundreds of devices, sensors and limits is the hardest part of switchin
 | --- | --- | --- |
 | Device, with its address | Server waiting for its agent, in the site you choose. A device whose sensors all look at it from the network (ping, SNMP, ports, pages) becomes a device instead: no agent, its checks run from a relay of the site or the central server | Exact. The device's groups are kept as its groups |
 | Probe and group | Groups of the servers below them | Exact |
+| Tags of a device, its group and its probe | Tags, put by hand on the server, its own and those it inherits | Exact |
 | Ping sensor | Ping check of the device, from a relay of the site or the central server | Exact |
 | DNS and NTP sensors | Check that the DNS or NTP server answers, from a relay or the central server | Exact for NTP; approximated for DNS: MonitorFlow does not compare the record |
 | SNMP uptime, UPS, printer and temperature sensors | SNMP check of that group of the common MIBs on the device | Exact. A maker's system health sensor (fans, power supplies) cannot be moved |

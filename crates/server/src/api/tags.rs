@@ -147,7 +147,7 @@ fn shape(request: &TagRequest) -> Result<Valid, String> {
 }
 
 /// Whether `user` manages the tags of `customer`, or the global ones.
-fn manages(user: &CurrentUser, customer: Option<Uuid>) -> bool {
+pub(super) fn manages(user: &CurrentUser, customer: Option<Uuid>) -> bool {
     let administered = user.administered_customers();
     match customer {
         None => administered == Scope::All,
