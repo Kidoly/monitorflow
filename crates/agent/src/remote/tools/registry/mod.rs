@@ -1,7 +1,10 @@
 //! The Registry tab's keys (ADR-0241), read as the agent's account with
-//! Windows' registry functions ([`windows`]). Other systems have no
+//! Windows' registry functions ([`windows`]), and changed as LocalSystem
+//! by the update service ([`change_windows`]). Other systems have no
 //! registry and answer `unsupported`.
 
+#[cfg(windows)]
+pub mod change_windows;
 #[cfg(test)]
 mod tests;
 #[cfg(windows)]
