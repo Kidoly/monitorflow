@@ -7,7 +7,9 @@
 use std::fmt;
 use std::str::FromStr;
 
+use monitorflow_common::mirror::repo::fetch::Login;
 use monitorflow_common::openpgp::{self, PublicKey};
+use monitorflow_common::redact::Secret;
 use serde::{Deserialize, Serialize};
 
 pub use crate::mirror::model::Invalid;
@@ -131,6 +133,16 @@ fn validate_flat(suite: &str) -> Result<(), Invalid> {
     } else {
         Err(invalid(format!("invalid suite `{}`", suite.escape_debug())))
     }
+}
+
+/// A login travels over https only: over http anyone on the way reads it.
+pub fn validate_login_url(url: &str, login: bool) -> Result<(), Invalid> {
+    if login && !url.starts_with("https://") {
+        return Err(invalid(
+            "a repository with a login needs an https URL, or the login would travel in clear",
+        ));
+    }
+    Ok(())
 }
 
 /// An http or https URL with a host and without userinfo, query, fragment
@@ -321,6 +333,15 @@ impl fmt::Debug for Credentials {
 }
 
 impl Credentials {
+    /// The login the central server sends a mirrored repository's
+    /// upstream (ADR-0238).
+    pub fn into_login(self) -> Login {
+        Login {
+            username: Secret::new(self.username),
+            password: Secret::new(self.password),
+        }
+    }
+
     /// Both fit apt's `auth.conf` lines and dnf's repository files, which
     /// split on spaces and end at a line break.
     pub fn validate(&self) -> Result<(), Invalid> {
@@ -488,6 +509,15 @@ mod tests {
         .check()
         .unwrap_err();
         assert!(error.0.starts_with("the key does not match"), "{error}");
+    }
+
+    #[test]
+    fn a_login_needs_https() {
+        let url = "https://enterprise.proxmox.com/debian/pve";
+        assert!(validate_login_url(url, true).is_ok());
+        assert!(validate_login_url("http://download.proxmox.com/debian/pve", false).is_ok());
+        let error = validate_login_url("http://download.proxmox.com/debian/pve", true).unwrap_err();
+        assert!(error.0.contains("https"), "{error}");
     }
 
     #[test]

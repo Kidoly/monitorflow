@@ -99,7 +99,7 @@ export const en = {
   "title.service": "Service {name}",
   "title.script": "Script {name}",
   "rec.failed": "It was not changed. {error}",
-  "rec.windows": "Windows agents do not report what runs on their server yet.",
+  "rec.windows": "This Windows agent has not reported what runs on its server yet. Older agents do not, and update by themselves.",
   "rec.notYet": "The agent has not reported what runs on this server yet.",
   "rec.source": "From what the agent saw, {when}. It looks again {every}.",
   "rec.scan": "Scan now",
@@ -396,6 +396,8 @@ export const en = {
   "entry.proxmox.description": "A Proxmox VE node or cluster through its API: quorum, nodes online, each node's processor and memory, each storage's use, high availability errors, and VMs and containers that should run, with their alerts.",
   "event.online.text": "is offline",
   "event.online.brief": "when it goes offline",
+  "rec.addForm": { one: "Add check…", other: "Add {count} checks…" },
+  "rec.addLabelForm": { one: "Add the check for {title}…", other: "Add {count} checks for {title}…" },
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -496,7 +498,7 @@ export const fr: Translation<typeof en> = {
   "title.service": "Service {name}",
   "title.script": "Script {name}",
   "rec.failed": "Rien n’a été modifié. {error}",
-  "rec.windows": "Les agents Windows n’indiquent pas encore ce qui tourne sur leur serveur.",
+  "rec.windows": "Cet agent Windows n’a pas encore indiqué ce qui tourne sur son serveur. Les agents plus anciens ne le font pas et se mettent à jour tout seuls.",
   "rec.notYet": "L’agent n’a pas encore indiqué ce qui tourne sur ce serveur.",
   "rec.source": "D’après ce que l’agent a vu, {when}. Il regarde de nouveau {every}.",
   "rec.scan": "Analyser maintenant",
@@ -793,4 +795,6 @@ export const fr: Translation<typeof en> = {
   "entry.proxmox.description": "Un nœud ou un cluster Proxmox VE via son API : quorum, nœuds en ligne, processeur et mémoire de chaque nœud, occupation de chaque stockage, erreurs de haute disponibilité, et VM et conteneurs censés tourner, avec leurs alertes.",
   "event.online.text": "est hors ligne",
   "event.online.brief": "quand il passe hors ligne",
+  "rec.addForm": { one: "Ajouter le contrôle…", other: "Ajouter {count} contrôles…" },
+  "rec.addLabelForm": { one: "Ajouter le contrôle pour {title}…", other: "Ajouter {count} contrôles pour {title}…" },
 };

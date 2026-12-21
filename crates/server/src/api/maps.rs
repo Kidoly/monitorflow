@@ -47,6 +47,9 @@ pub const MAX_BACKGROUND: usize = 1 << 20;
 pub const MAX_DEVICES: usize = 50;
 /// Devices asked at once.
 const PARALLEL: usize = 8;
+/// Seconds before a device's neighbours are read again: each read sends
+/// its credentials to a probe and walks six tables.
+const NEIGHBOR_COOLDOWN_SECONDS: i64 = 30;
 
 /// Where a map belongs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -270,7 +273,7 @@ pub struct NeighborFailure {
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct NeighborRead {
     /// Devices asked: the SNMP devices of the map's place the caller may
-    /// change, at most 50.
+    /// change, at most 50, but those read in the last 30 seconds.
     pub devices: usize,
     /// Neighbours they reported.
     pub neighbors: usize,
@@ -1460,11 +1463,29 @@ async fn note_read(
     Ok(())
 }
 
+/// The devices of `rows` not read in the cooldown; 409 when every one was,
+/// so a repeated request does not send the credentials again.
+fn not_read_lately(rows: Vec<(Uuid, String, bool)>) -> Result<Vec<(Uuid, String)>, ApiError> {
+    let all = rows.len();
+    let devices: Vec<(Uuid, String)> = rows
+        .into_iter()
+        .filter(|(_, _, recent)| !recent)
+        .map(|(id, name, _)| (id, name))
+        .collect();
+    if all > 0 && devices.is_empty() {
+        return Err(ApiError::Conflict(format!(
+            "The neighbours were read less than {NEIGHBOR_COOLDOWN_SECONDS} seconds ago: try again shortly."
+        )));
+    }
+    Ok(devices)
+}
+
 /// `POST /api/maps/{id}/neighbors`: reads the LLDP and CDP neighbours of
 /// the SNMP devices of the map's place that the caller may change, from
 /// each device's probe, and keeps them for every map. Operators, as it
 /// sends the devices' credentials to their probes; not audited, as it
-/// changes no setting.
+/// changes no setting. A device read in the last 30 seconds is left out;
+/// 409 when all of them were.
 pub async fn read_neighbors(
     State(state): State<ApiState>,
     user: CurrentUser,
@@ -1477,10 +1498,13 @@ pub async fn read_neighbors(
     }
     let (site, customer) = columns(row.place());
     let (all, modifiable) = user.modifiable_sites().bind();
-    let devices: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT s.id, s.hostname FROM servers s
+    let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
+        "SELECT s.id, s.hostname,
+                COALESCE(r.read_at > now() - make_interval(secs => $6), false)
+         FROM servers s
          JOIN sites si ON si.id = s.site_id
          JOIN snmp_credentials c ON c.server_id = s.id
+         LEFT JOIN network_neighbor_reads r ON r.server_id = s.id
          WHERE s.kind = 'device' AND s.revoked_at IS NULL AND s.address IS NOT NULL
            AND ($1::uuid IS NULL OR s.site_id = $1) AND ($2::uuid IS NULL OR si.customer_id = $2)
            AND ($3 OR s.site_id = ANY($4))
@@ -1491,8 +1515,10 @@ pub async fn read_neighbors(
     .bind(all)
     .bind(&modifiable)
     .bind(MAX_DEVICES as i64)
+    .bind(NEIGHBOR_COOLDOWN_SECONDS as f64)
     .fetch_all(&state.pool)
     .await?;
+    let devices = not_read_lately(rows)?;
     let semaphore = Arc::new(tokio::sync::Semaphore::new(PARALLEL));
     let mut tasks = tokio::task::JoinSet::new();
     for (device, name) in devices.clone() {
@@ -1537,6 +1563,16 @@ pub(super) fn spec_shows_map(spec: &super::dashboards::Spec, map: Uuid) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn devices_read_lately_are_not_asked_again() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        assert!(not_read_lately(vec![]).unwrap().is_empty());
+        let asked = not_read_lately(vec![(a, "a".into(), true), (b, "b".into(), false)]).unwrap();
+        assert_eq!(asked, [(b, "b".to_owned())]);
+        let error = not_read_lately(vec![(a, "a".into(), true)]).unwrap_err();
+        assert!(matches!(error, ApiError::Conflict(_)));
+    }
 
     #[test]
     fn backgrounds_are_pictures_by_their_first_bytes() {

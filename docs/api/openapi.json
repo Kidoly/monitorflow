@@ -387,6 +387,111 @@
         }
       }
     },
+    "/api/v1/audit-log/chain": {
+      "get": {
+        "tags": [
+          "audit-log"
+        ],
+        "summary": "Verify the audit log's hash chain",
+        "description": "Recomputes every hash of the audit log and says whether the chain is\nintact, or gives the first break: `anchor` (an entry from before the\nchain began was changed, removed or added), `gap` (entries removed\nbefore `broken_at`), `prev_hash` (`broken_at` does not follow the entry\nbefore it), `hash` (`broken_at` was changed) or `unchained`\n(`broken_at` was written with the chain switched off). Removing the\nnewest entries leaves a shorter chain that verifies: compare\n`head_hash` with one kept from an earlier answer.\n\nA check reads every entry, so each central server checks at most once\na minute and gives the same answer meanwhile; `checked_at` says when it\nread the log. Changes nothing, and is not audited.",
+        "operationId": "audit_chain",
+        "responses": {
+          "200": {
+            "description": "Whether the chain holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditChain"
+                },
+                "example": {
+                  "anchored": 412,
+                  "anchored_at": "2027-01-13T17:00:00Z",
+                  "broken_at": {
+                    "action": "user.grant",
+                    "id": 2257,
+                    "occurred_at": "2027-01-20T09:14:03.120Z",
+                    "seq": 1841
+                  },
+                  "checked_at": "2027-01-21T08:00:00Z",
+                  "entries": 1840,
+                  "head_hash": "5f1d0c3be2a94c7781f6e0d2b8a31c4e9d07f6a2b5c8e1d4f7a0b3c6d9e2f5a8",
+                  "reason": "hash",
+                  "valid": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auto-update": {
       "get": {
         "tags": [
@@ -13531,1275 +13636,6 @@
         ]
       }
     },
-    "/api/v1/identity-providers": {
-      "get": {
-        "tags": [
-          "sign-in"
-        ],
-        "summary": "List sign-in providers",
-        "description": "Every provider, oldest first (the order directories are tried in),\nwith its groups and how many accounts sign in through it, the redirect\nURI to enter in an OpenID Connect provider, and how many local\nadministrators keep a password.",
-        "operationId": "list",
-        "responses": {
-          "200": {
-            "description": "The providers",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderList"
-                },
-                "example": {
-                  "local_administrators": 1,
-                  "providers": [
-                    {
-                      "accounts": 12,
-                      "created_at": "2026-11-17T08:00:00Z",
-                      "enabled": true,
-                      "has_secret": true,
-                      "id": "0c4b7f0e-8a51-4f3e-9d0a-2b1c3d4e5f60",
-                      "kind": "oidc",
-                      "mappings": [
-                        {
-                          "customer_id": null,
-                          "group": "monitorflow-admins",
-                          "role": "administrator",
-                          "site_id": null
-                        },
-                        {
-                          "customer_id": null,
-                          "group": "helpdesk",
-                          "role": "viewer",
-                          "site_id": null
-                        }
-                      ],
-                      "name": "Keycloak",
-                      "settings": {
-                        "ca_pem": null,
-                        "client_id": "monitorflow",
-                        "groups_claim": "groups",
-                        "issuer": "https://id.example.com/realms/acme",
-                        "kind": "oidc",
-                        "scopes": "openid profile email groups"
-                      },
-                      "updated_at": "2026-11-17T08:05:00Z"
-                    }
-                  ],
-                  "redirect_uri": "https://monitor.example.com/api/auth/oidc/callback"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or outside the key's reach: `not_found`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Seconds until the key's window ends."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Something failed on the central server: `internal`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "sign-in"
-        ],
-        "summary": "Add a sign-in provider",
-        "description": "`settings.kind` is `oidc` or `ldap`. An `ldap://` address needs\n`starttls`; plain LDAP is refused. The secret is the client secret,\nabsent for a public client, or the service account's password; it is\nstored encrypted and never returned. `enabled: true` tests the\nprovider first, as `POST /api/v1/identity-providers/test` does.\nAudited as `identity_provider.create`, never with the secret.\n\nErrors: 400 `invalid` for settings that do not hold or a test that\nfailed, with the reason; 409 `conflict` for a name another provider\nhas.",
-        "operationId": "create",
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255,
-              "minLength": 1
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255,
-              "minLength": 1
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IdentityProviderRequest"
-              },
-              "example": {
-                "enabled": false,
-                "name": "Keycloak",
-                "secret": "client-secret",
-                "settings": {
-                  "ca_pem": null,
-                  "client_id": "monitorflow",
-                  "groups_claim": "groups",
-                  "issuer": "https://id.example.com/realms/acme",
-                  "kind": "oidc",
-                  "scopes": "openid profile email groups"
-                }
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "The provider",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderView"
-                },
-                "example": {
-                  "accounts": 12,
-                  "created_at": "2026-11-17T08:00:00Z",
-                  "enabled": true,
-                  "has_secret": true,
-                  "id": "0c4b7f0e-8a51-4f3e-9d0a-2b1c3d4e5f60",
-                  "kind": "oidc",
-                  "mappings": [
-                    {
-                      "customer_id": null,
-                      "group": "monitorflow-admins",
-                      "role": "administrator",
-                      "site_id": null
-                    },
-                    {
-                      "customer_id": null,
-                      "group": "helpdesk",
-                      "role": "viewer",
-                      "site_id": null
-                    }
-                  ],
-                  "name": "Keycloak",
-                  "settings": {
-                    "ca_pem": null,
-                    "client_id": "monitorflow",
-                    "groups_claim": "groups",
-                    "issuer": "https://id.example.com/realms/acme",
-                    "kind": "oidc",
-                    "scopes": "openid profile email groups"
-                  },
-                  "updated_at": "2026-11-17T08:05:00Z"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or outside the key's reach: `not_found`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Name taken: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Seconds until the key's window ends."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Something failed on the central server: `internal`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/identity-providers/test": {
-      "post": {
-        "tags": [
-          "sign-in"
-        ],
-        "summary": "Test a sign-in provider",
-        "description": "Checks settings without saving them. OpenID Connect: the discovery\ndocument, the signing keys, and the client ID and secret, by trading\na code that does not exist. LDAP: the TLS connection, the service\naccount and the bases; with `username` and `password`, the whole\nsign-in, the groups found and, with `id`, the roles they give. With\n`id` and no secret, the stored secret is used, only for the address it\nwas entered for. A failed test is a 200 with `ok: false` and the\nreason.",
-        "operationId": "test",
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255,
-              "minLength": 1
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255,
-              "minLength": 1
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IdentityProviderTestRequest"
-              },
-              "example": {
-                "id": "0c4b7f0e-8a51-4f3e-9d0a-2b1c3d4e5f60",
-                "password": "her password",
-                "settings": {
-                  "bind_dn": "cn=monitorflow,ou=services,dc=example,dc=com",
-                  "ca_pem": null,
-                  "group_base_dn": "ou=groups,dc=example,dc=com",
-                  "group_filter": "(|(member={dn})(uniqueMember={dn})(memberUid={username}))",
-                  "group_name_attribute": "cn",
-                  "kind": "ldap",
-                  "nested_groups": true,
-                  "starttls": false,
-                  "url": "ldaps://ldap.example.com",
-                  "user_base_dn": "ou=people,dc=example,dc=com",
-                  "user_filter": "(|(uid={username})(sAMAccountName={username}))"
-                },
-                "username": "alice"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "What the test found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IdentityProviderTestResult"
-                },
-                "example": {
-                  "error": null,
-                  "ldap": {
-                    "active_directory": false,
-                    "dn": "uid=alice,ou=people,dc=example,dc=com",
-                    "groups": [
-                      "monitorflow-admins",
-                      "staff"
-                    ]
-                  },
-                  "oidc": null,
-                  "ok": true,
-                  "roles": [
-                    {
-                      "customer_id": null,
-                      "role": "administrator",
-                      "site_id": null
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or outside the key's reach: `not_found`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Seconds until the key's window ends."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Something failed on the central server: `internal`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/identity-providers/{id}": {
-      "get": {
-        "tags": [
-          "sign-in"
-        ],
-        "summary": "Read a sign-in provider",
-        "description": "One provider, as in the list: its settings without the secret, its\ngroups and how many accounts sign in through it.",
-        "operationId": "detail",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The provider's ID",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The provider",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderView"
-                },
-                "example": {
-                  "accounts": 12,
-                  "created_at": "2026-11-17T08:00:00Z",
-                  "enabled": true,
-                  "has_secret": true,
-                  "id": "0c4b7f0e-8a51-4f3e-9d0a-2b1c3d4e5f60",
-                  "kind": "oidc",
-                  "mappings": [
-                    {
-                      "customer_id": null,
-                      "group": "monitorflow-admins",
-                      "role": "administrator",
-                      "site_id": null
-                    },
-                    {
-                      "customer_id": null,
-                      "group": "helpdesk",
-                      "role": "viewer",
-                      "site_id": null
-                    }
-                  ],
-                  "name": "Keycloak",
-                  "settings": {
-                    "ca_pem": null,
-                    "client_id": "monitorflow",
-                    "groups_claim": "groups",
-                    "issuer": "https://id.example.com/realms/acme",
-                    "kind": "oidc",
-                    "scopes": "openid profile email groups"
-                  },
-                  "updated_at": "2026-11-17T08:05:00Z"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or outside the key's reach: `not_found`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Seconds until the key's window ends."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Something failed on the central server: `internal`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "sign-in"
-        ],
-        "summary": "Change a sign-in provider",
-        "description": "Replaces its name, settings and whether it is on; its kind stays. An\nempty secret keeps the stored one while the issuer or directory\naddress stays the same, and is required again otherwise. Turning it\non, or changing it while on, tests it first. Turning it off ends the\nsessions of its accounts. Audited as `identity_provider.update` with\nthe old and new settings and `secret_changed`.\n\nErrors: 400 `invalid` as for adding, or for another kind; 409\n`conflict` for a name taken.",
-        "operationId": "update",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The provider's ID",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255,
-              "minLength": 1
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255,
-              "minLength": 1
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IdentityProviderRequest"
-              },
-              "example": {
-                "enabled": true,
-                "name": "Directory",
-                "settings": {
-                  "bind_dn": "cn=monitorflow,ou=services,dc=example,dc=com",
-                  "ca_pem": null,
-                  "group_base_dn": "ou=groups,dc=example,dc=com",
-                  "group_filter": "(|(member={dn})(uniqueMember={dn})(memberUid={username}))",
-                  "group_name_attribute": "cn",
-                  "kind": "ldap",
-                  "nested_groups": true,
-                  "starttls": false,
-                  "url": "ldaps://ldap.example.com",
-                  "user_base_dn": "ou=people,dc=example,dc=com",
-                  "user_filter": "(|(uid={username})(sAMAccountName={username}))"
-                }
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The provider as it now stands",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderView"
-                },
-                "example": {
-                  "accounts": 12,
-                  "created_at": "2026-11-17T08:00:00Z",
-                  "enabled": true,
-                  "has_secret": true,
-                  "id": "0c4b7f0e-8a51-4f3e-9d0a-2b1c3d4e5f60",
-                  "kind": "oidc",
-                  "mappings": [
-                    {
-                      "customer_id": null,
-                      "group": "monitorflow-admins",
-                      "role": "administrator",
-                      "site_id": null
-                    },
-                    {
-                      "customer_id": null,
-                      "group": "helpdesk",
-                      "role": "viewer",
-                      "site_id": null
-                    }
-                  ],
-                  "name": "Keycloak",
-                  "settings": {
-                    "ca_pem": null,
-                    "client_id": "monitorflow",
-                    "groups_claim": "groups",
-                    "issuer": "https://id.example.com/realms/acme",
-                    "kind": "oidc",
-                    "scopes": "openid profile email groups"
-                  },
-                  "updated_at": "2026-11-17T08:05:00Z"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or outside the key's reach: `not_found`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Name taken: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Seconds until the key's window ends."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Something failed on the central server: `internal`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "sign-in"
-        ],
-        "summary": "Remove a sign-in provider",
-        "description": "Its accounts stay, with their history, but lose their roles, their\nsessions and any way to sign in; remove them or give them a password\nlink under Users. Audited as `identity_provider.delete`.",
-        "operationId": "remove",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The provider's ID",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255,
-              "minLength": 1
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255,
-              "minLength": 1
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Removed"
-          },
-          "400": {
-            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or outside the key's reach: `not_found`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Seconds until the key's window ends."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Something failed on the central server: `internal`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/identity-providers/{id}/groups": {
-      "get": {
-        "tags": [
-          "sign-in"
-        ],
-        "summary": "Read the groups of a sign-in provider",
-        "description": "Which role each group gives, and where: everything (both IDs null), a\ncustomer with its sites, or a site.",
-        "operationId": "groups",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The provider's ID",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The groups and their roles",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IdentityProviderGroups"
-                },
-                "example": {
-                  "mappings": [
-                    {
-                      "customer_id": null,
-                      "group": "monitorflow-admins",
-                      "role": "administrator",
-                      "site_id": null
-                    },
-                    {
-                      "customer_id": null,
-                      "group": "paris-ops",
-                      "role": "operator",
-                      "site_id": "e7f8a9b0-c1d2-4e3f-9a4b-5c6d7e8f9a0b"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or outside the key's reach: `not_found`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Seconds until the key's window ends."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Something failed on the central server: `internal`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "sign-in"
-        ],
-        "summary": "Replace the groups of a sign-in provider",
-        "description": "The whole list at once, at most 500. Group names are compared without\nregard to case. The roles of every account of the provider are\nreplaced at once from the groups it had at its last sign-in; an\naccount left without any loses its sessions and cannot sign in.\nAudited as `identity_provider.groups`.\n\nErrors: 400 `invalid` for an empty group, both a customer and a site,\nor one that does not exist.",
-        "operationId": "set_groups",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The provider's ID",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255,
-              "minLength": 1
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 255,
-              "minLength": 1
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IdentityProviderGroups"
-              },
-              "example": {
-                "mappings": [
-                  {
-                    "customer_id": null,
-                    "group": "monitorflow-admins",
-                    "role": "administrator",
-                    "site_id": null
-                  },
-                  {
-                    "customer_id": null,
-                    "group": "paris-ops",
-                    "role": "operator",
-                    "site_id": "e7f8a9b0-c1d2-4e3f-9a4b-5c6d7e8f9a0b"
-                  }
-                ]
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The groups as they now stand",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IdentityProviderGroups"
-                },
-                "example": {
-                  "mappings": [
-                    {
-                      "customer_id": null,
-                      "group": "monitorflow-admins",
-                      "role": "administrator",
-                      "site_id": null
-                    },
-                    {
-                      "customer_id": null,
-                      "group": "paris-ops",
-                      "role": "operator",
-                      "site_id": "e7f8a9b0-c1d2-4e3f-9a4b-5c6d7e8f9a0b"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found, or outside the key's reach: `not_found`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
-            "headers": {
-              "Retry-After": {
-                "schema": {
-                  "type": "integer"
-                },
-                "description": "Seconds until the key's window ends."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Something failed on the central server: `internal`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/imports": {
       "get": {
         "tags": [
@@ -23513,7 +22349,7 @@
           "mirrors"
         ],
         "summary": "Switch a mirror between full and on demand",
-        "description": "Sets what the mirror's next sync downloads (ADR-0142): `full`, every\npackage, or `on_demand`, only the indexes, each package being fetched\nfrom the upstream the first time a server asks for it. Snapshots made\nbefore keep their mode and stay served; once a mirror is on demand,\nits full snapshots that nothing uses go at the next retention pass.\nNothing is downloaded until the next sync. Audited as `mirror.mode`.\n\nGlobal administrators only, as for the list.",
+        "description": "Sets what the mirror's next sync downloads (ADR-0142): `full`, every\npackage, or `on_demand`, only the indexes, each package being fetched\nfrom the upstream the first time a server asks for it. Snapshots made\nbefore keep their mode and stay served; once a mirror is on demand,\nits full snapshots that nothing uses go at the next retention pass.\nNothing is downloaded until the next sync. A mirror copying a\nrepository with a login stays on demand (ADR-0238). Audited as\n`mirror.mode`.\n\nGlobal administrators only, as for the list.",
         "operationId": "update_mirror",
         "parameters": [
           {
@@ -23595,7 +22431,7 @@
             }
           },
           "400": {
-            "description": "Not a mode: `invalid`",
+            "description": "Not a mode, or `full` for a mirror whose repository has a login: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -41605,7 +40441,7 @@
           "repositories"
         ],
         "summary": "Add a repository",
-        "description": "`delivery` `direct` (the default): a repository one customer's servers\ndownload from themselves, managed by that customer's administrators.\n`delivery` `mirror`: a mirror of this install copies it, named after\nits short name and trusting its key alone, and it is shared by every\ncustomer, managed by global administrators; `mode` is `on_demand` (the\ndefault) or `full`. A mirror copies one tree: no dnf variables in the\nURL, no flat apt repository, and no login yet. `key`\nis the key as `POST /api/v1/repositories/key` answered it, with the\nfingerprint the person checked against the vendor's: the repository is\nrefused when the key has another one. With `template`, the key must\nalso be the one the template's vendor documents, and a login is needed\nwhen the template says so. The short name, made from the name when\nabsent, names its files on servers and never changes.\nAudited as `repository.create`, with the key's fingerprint and never\nthe login.\n\nAdministrators of the customer, or global ones; global administrators\nfor a mirror's. Through an API key: access \"Administer\" and the\n\"updates\" area.",
+        "description": "`delivery` `direct` (the default): a repository one customer's servers\ndownload from themselves, managed by that customer's administrators.\n`delivery` `mirror`: a mirror of this install copies it, named after\nits short name and trusting its key alone, and it is shared by every\ncustomer, managed by global administrators; `mode` is `on_demand` (the\ndefault) or `full`. A mirror copies one tree: no dnf variables in the\nURL and no flat apt repository. A login needs an https URL; through a\nmirror, only the central server sends it, on demand only (`full` would\nleave it in aptly's and reposync's files). `key`\nis the key as `POST /api/v1/repositories/key` answered it, with the\nfingerprint the person checked against the vendor's: the repository is\nrefused when the key has another one. With `template`, the key must\nalso be the one the template's vendor documents, and a login is needed\nwhen the template says so. The short name, made from the name when\nabsent, names its files on servers and never changes.\nAudited as `repository.create`, with the key's fingerprint and never\nthe login.\n\nAdministrators of the customer, or global ones; global administrators\nfor a mirror's. Through an API key: access \"Administer\" and the\n\"updates\" area.",
         "operationId": "create_repository",
         "parameters": [
           {
@@ -42289,7 +41125,7 @@
           "repositories"
         ],
         "summary": "Change a repository",
-        "description": "Only the fields given change. A new key needs the fingerprint the\nperson confirmed, as when adding. `credentials` set to `null` removes\nthe login; absent, it stays. The customer, the short name, the family\nand the delivery never change, nor the source, key and login of a\nrepository a mirror copies (add another one). Audited as `repository.update`, with\nthe names of the fields that changed.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
+        "description": "Only the fields given change. A new key needs the fingerprint the\nperson confirmed, as when adding. `credentials` set to `null` removes\nthe login; absent, it stays. The customer, the short name, the family\nand the delivery never change, nor the source and key of a repository\na mirror copies (add another one); its login may change, as when a\nsubscription is renewed, and the next download uses it. Audited as\n`repository.update`, with the names of the fields that changed.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
         "operationId": "update_repository",
         "parameters": [
           {
@@ -42462,7 +41298,7 @@
           "sensors"
         ],
         "summary": "Replace a sensor row",
-        "description": "Replaces every field of a site's or a server's row; fields left out take their defaults. The row stays on its site or server. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Replaces every field of a site's or a server's row; fields left out take their defaults. The row stays on its site or server. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "update_sensor_config",
         "parameters": [
           {
@@ -48118,7 +46954,7 @@
           "sensors"
         ],
         "summary": "List the checks recommended for a server",
-        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies.\n\nAdding one is accepting it (`POST /api/v1/servers/{id}/recommendations/accept`), which adds its checks and their alerts: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
+        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies. `note`, in English and French, is a step a person takes by hand, from the rule: making the token of a proposed `proxmox` check, whose `params` leave it out.\n\nAdding one is accepting it (`POST /api/v1/servers/{id}/recommendations/accept`), which adds its checks and their alerts: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
         "operationId": "recommendations",
         "parameters": [
           {
@@ -48298,7 +47134,7 @@
           "sensors"
         ],
         "summary": "Accept recommendations of a server",
-        "description": "Adds the checks of the recommendations named by `key`, with their alerts, in one transaction: all of them or none. The server works out again what it recommends now and adds only that: a request names recommendations and changes their checks, it never proposes a check. A key not recommended now (its checks were added meanwhile, or the agent no longer sees it) is 409, and so is a change naming a check or an alert the recommendation no longer proposes. A dismissed recommendation may be accepted.\n\nEach check runs on the server's agent, every `interval_ms` as proposed (the site's interval of built-in checks when null) unless changed, and is named after what it watches (`service_postgresql_16_main`, `port_5432`, `port_2049_nas_example_com` for a port of another host, the kind for other kinds). A name the server or its site has already is 409. Its alerts are the server's own, on `monitorflow_<name>_<metric>`, as proposed unless changed; both levels `null` adds no alert. An alert the server had on that metric is replaced.\n\nA change names its check as listed (`kind` and `params`, in any order; the check may be sent whole, its other fields are ignored) and replaces its `params`, checked as `POST /api/v1/servers/{id}/sensor_configs` checks them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. Audited as `check_recommendation.accept`, one row per recommendation with the checks and alerts added.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+        "description": "Adds the checks of the recommendations named by `key`, with their alerts, in one transaction: all of them or none. The server works out again what it recommends now and adds only that: a request names recommendations and changes their checks, it never proposes a check. A key not recommended now (its checks were added meanwhile, or the agent no longer sees it) is 409, and so is a change naming a check or an alert the recommendation no longer proposes. A dismissed recommendation may be accepted.\n\nEach check runs on the server's agent, every `interval_ms` as proposed (the site's interval of built-in checks when null) unless changed, and is named after what it watches (`service_postgresql_16_main`, `port_5432`, `port_2049_nas_example_com` for a port of another host, the kind for other kinds). A name the server or its site has already is 409. Its alerts are the server's own, on `monitorflow_<name>_<metric>`, as proposed unless changed; both levels `null` adds no alert. An alert the server had on that metric is replaced.\n\nA change names its check as listed (`kind` and `params`, in any order; the check may be sent whole, its other fields are ignored) and replaces its `params`, checked as `POST /api/v1/servers/{id}/sensor_configs` checks them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. A proposed `proxmox` check needs such a change, its `params` with `token`: a check is never created without it (400). Audited as `check_recommendation.accept`, one row per recommendation with the checks and alerts added.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
         "operationId": "accept_recommendations",
         "parameters": [
           {
@@ -49720,7 +48556,7 @@
           "sensors"
         ],
         "summary": "Add a sensor row to a server",
-        "description": "Adds a sensor to one server, or replaces for it the sensor of the same name and instance that its site or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Adds a sensor to one server, or replaces for it the sensor of the same name and instance that its site or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "create_server_sensor_config",
         "parameters": [
           {
@@ -52727,6 +51563,7 @@
                 },
                 "example": {
                   "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
                   "effective_language": "fr",
                   "enabled": true,
                   "from_config": false,
@@ -52873,6 +51710,7 @@
                 },
                 "example": {
                   "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
                   "effective_language": "fr",
                   "enabled": true,
                   "from_config": false,
@@ -53133,6 +51971,172 @@
         }
       }
     },
+    "/api/v1/settings/ai/check-suggestions": {
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Let people ask the AI for check suggestions",
+        "description": "Whether people may ask the AI for the checks a server lacks\n(ADR-0239), with `POST /api/v1/servers/{id}/ai-suggestions`. Off by\ndefault, also while AI is on: each ask is one paid request to the\nprovider, made only when a person asks. Allowed when the\nconfiguration sets AI too. Audited as `settings.ai_check_suggestions`.\nSafe to repeat.",
+        "operationId": "set_ai_check_suggestions",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiCheckSuggestionsRequest"
+              },
+              "example": {
+                "enabled": true
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The AI settings as they now stand",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiView"
+                },
+                "example": {
+                  "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
+                  "effective_language": "fr",
+                  "enabled": true,
+                  "from_config": false,
+                  "has_key": false,
+                  "language": null,
+                  "model": "local-model",
+                  "models": [
+                    {
+                      "fit": "recommended",
+                      "id": "model-large",
+                      "name": "Model Large",
+                      "note": "Recommended: the best diagnoses"
+                    }
+                  ],
+                  "provider": "openai_compatible"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings/ai/language": {
       "put": {
         "tags": [
@@ -53188,6 +52192,7 @@
                 },
                 "example": {
                   "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
                   "effective_language": "fr",
                   "enabled": true,
                   "from_config": false,
@@ -56782,7 +55787,7 @@
           "sensors"
         ],
         "summary": "Add a sensor row to a site",
-        "description": "Adds a sensor to every server of the site, or replaces the built-in sensor of the same name and instance; with `enabled: false`, removes it. A server's own row still wins over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Adds a sensor to every server of the site, or replaces the built-in sensor of the same name and instance; with `enabled: false`, removes it. A server's own row still wins over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, required on a create; `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "create_site_sensor_config",
         "parameters": [
           {
@@ -59914,7 +58919,7 @@
             }
           },
           "400": {
-            "description": "`invalid`: an empty file, or one that is not a Windows Installer package",
+            "description": "`invalid`: an empty file, one that is not a Windows Installer package, or an upload that stalled for a minute",
             "content": {
               "application/json": {
                 "schema": {
@@ -59954,7 +58959,7 @@
             }
           },
           "409": {
-            "description": "`conflict`: the central server keeps 20 GiB of MSI files already; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "`conflict`: the central server keeps 20 GiB of MSI files already, or the file would pass that total. Checked from `Content-Length` and while the body is read; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -59977,7 +58982,7 @@
             }
           },
           "429": {
-            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "description": "Over the key's rate limit, or two uploads are running already: `rate_limited`; try again in a few minutes",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -62508,6 +61513,19 @@
           "count"
         ]
       },
+      "AiCheckSuggestionsRequest": {
+        "type": "object",
+        "description": "Body of `PUT /api/settings/ai/check-suggestions`.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "AiCommandsChange": {
         "type": "object",
         "description": "The last `ai_commands` command of a server, in `GET /api/servers/{id}`.",
@@ -62819,7 +61837,8 @@
           "has_key",
           "model",
           "models",
-          "effective_language"
+          "effective_language",
+          "check_suggestions"
         ],
         "properties": {
           "base_url": {
@@ -62828,6 +61847,10 @@
               "null"
             ],
             "description": "The address of an `openai_compatible` server, often inside the\noperator's network: null for all but global administrators."
+          },
+          "check_suggestions": {
+            "type": "boolean",
+            "description": "Whether people may ask the AI for the checks a server lacks\n(ADR-0239): off by default, also while AI is on, as each ask is a\npaid request."
           },
           "effective_language": {
             "$ref": "#/components/schemas/Language",
@@ -62949,6 +61972,114 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "AuditChain": {
+        "type": "object",
+        "description": "What a check of the audit log's hash chain found. Field names are part of\nthe API contract.",
+        "required": [
+          "valid",
+          "entries",
+          "anchored",
+          "anchored_at",
+          "head_hash",
+          "checked_at"
+        ],
+        "properties": {
+          "anchored": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Entries from before the chain, which its anchor covers.",
+            "minimum": 0
+          },
+          "anchored_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the chain began."
+          },
+          "broken_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditChainEntry",
+                "description": "The first entry that does not check out; `null` when valid, and for\n`anchor`, which no single entry shows."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When this check read the log."
+          },
+          "entries": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Chained entries checked.",
+            "minimum": 0
+          },
+          "head_hash": {
+            "type": "string",
+            "description": "Hash of the newest entry that checks out (the anchor before there is\none), hex. Kept somewhere else, it shows later whether entries went\nmissing."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditChainBreak",
+                "description": "`null` when valid."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "valid": {
+            "type": "boolean",
+            "description": "`false` when an entry was changed, removed or added behind the\ndatabase's protections."
+          }
+        }
+      },
+      "AuditChainBreak": {
+        "type": "string",
+        "description": "Why the chain does not check out.",
+        "enum": [
+          "anchor",
+          "gap",
+          "prev_hash",
+          "hash",
+          "unchained"
+        ]
+      },
+      "AuditChainEntry": {
+        "type": "object",
+        "description": "The entry where the chain breaks.",
+        "required": [
+          "id",
+          "occurred_at",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The entry's ID."
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its place in the chain; `null` for an entry without one."
           }
         }
       },
@@ -66599,7 +65730,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the agent last reported what runs; null before its first\nreport, or for an agent that does not report (Windows, older)."
+            "description": "When the agent last reported what runs; null before its first\nreport, or for an agent too old to report it."
           }
         }
       },
@@ -67310,7 +66441,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/RepositoryCredentials",
-                "description": "A login, for a repository that needs one."
+                "description": "A login, for a repository that needs one: https only, and for a\nmirror on demand only."
               },
               {
                 "type": "null"
@@ -69832,34 +68963,6 @@
           }
         }
       },
-      "Found": {
-        "type": "object",
-        "description": "What a passed connection test found.",
-        "required": [
-          "active_directory",
-          "groups"
-        ],
-        "properties": {
-          "active_directory": {
-            "type": "boolean",
-            "description": "Whether the root DSE says Active Directory."
-          },
-          "dn": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The entry of the person tried, when a username was given."
-          },
-          "groups": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Their groups."
-          }
-        }
-      },
       "GroupView": {
         "type": "object",
         "description": "A notification that told this incident with others (ADR-0080).",
@@ -69992,186 +69095,6 @@
           "check": {
             "type": "string",
             "description": "The check's name, so also its metrics' prefix: `hyperv`."
-          }
-        }
-      },
-      "IdentityProviderGroups": {
-        "type": "object",
-        "description": "Body of `GET` and `PUT /api/identity-providers/{id}/groups`.",
-        "required": [
-          "mappings"
-        ],
-        "properties": {
-          "mappings": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MappingView"
-            }
-          }
-        },
-        "additionalProperties": false
-      },
-      "IdentityProviderRequest": {
-        "type": "object",
-        "description": "Body of `POST /api/identity-providers` and of `PUT` on one.",
-        "required": [
-          "name",
-          "settings"
-        ],
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "description": "Turning it on tests it first; 400 with the reason when the test\nfails."
-          },
-          "name": {
-            "type": "string"
-          },
-          "secret": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The client secret (OpenID Connect, absent for a public client) or\nthe service account's password (LDAP). Absent, `null` or empty\nkeeps the stored one while the issuer or the directory's address\nstays the same."
-          },
-          "settings": {
-            "$ref": "#/components/schemas/IdentityProviderSettings"
-          }
-        },
-        "additionalProperties": false
-      },
-      "IdentityProviderSettings": {
-        "oneOf": [
-          {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/OidcSettings"
-              },
-              {
-                "type": "object",
-                "required": [
-                  "kind"
-                ],
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "oidc"
-                    ]
-                  }
-                }
-              }
-            ]
-          },
-          {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/LdapSettings"
-              },
-              {
-                "type": "object",
-                "required": [
-                  "kind"
-                ],
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "ldap"
-                    ]
-                  }
-                }
-              }
-            ]
-          }
-        ],
-        "description": "The settings of a provider, by kind."
-      },
-      "IdentityProviderTestRequest": {
-        "type": "object",
-        "description": "Body of `POST /api/identity-providers/test`: what the form holds.",
-        "required": [
-          "settings"
-        ],
-        "properties": {
-          "id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "A stored provider whose secret to use when `secret` is empty, and\nwhose groups to read the roles from."
-          },
-          "password": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "secret": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "settings": {
-            "$ref": "#/components/schemas/IdentityProviderSettings"
-          },
-          "username": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "LDAP only: a person to sign in as, to see their groups and roles."
-          }
-        },
-        "additionalProperties": false
-      },
-      "IdentityProviderTestResult": {
-        "type": "object",
-        "description": "Body of the test's answer.",
-        "required": [
-          "ok",
-          "roles"
-        ],
-        "properties": {
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why it failed, in plain words; `null` when `ok`."
-          },
-          "ldap": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Found",
-                "description": "What an LDAP test found."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "oidc": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Found",
-                "description": "What an OpenID Connect test found."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "ok": {
-            "type": "boolean"
-          },
-          "roles": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RoleGrant"
-            },
-            "description": "The roles the person tried would get, from the stored groups of\n`id`."
           }
         }
       },
@@ -72423,64 +71346,6 @@
           "server"
         ]
       },
-      "LdapSettings": {
-        "type": "object",
-        "description": "An LDAP directory, over LDAPS or StartTLS only. The service account's\npassword is apart.",
-        "required": [
-          "url",
-          "bind_dn",
-          "user_base_dn"
-        ],
-        "properties": {
-          "bind_dn": {
-            "type": "string",
-            "description": "The service account that searches people."
-          },
-          "ca_pem": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "A certificate authority in PEM to trust besides the public ones."
-          },
-          "group_base_dn": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Where groups are searched; absent or empty is `user_base_dn`."
-          },
-          "group_filter": {
-            "type": "string",
-            "description": "Finds the person's groups; `{dn}` is their entry, `{username}`\nwhat they typed, both escaped."
-          },
-          "group_name_attribute": {
-            "type": "string",
-            "description": "The attribute that names a group in \"Groups and roles\"."
-          },
-          "nested_groups": {
-            "type": "boolean",
-            "description": "Count the groups of the person's groups too."
-          },
-          "starttls": {
-            "type": "boolean",
-            "description": "Upgrade an `ldap://` connection with StartTLS before anything is\nsent; required for `ldap://`."
-          },
-          "url": {
-            "type": "string",
-            "description": "`ldaps://host[:port]`, or `ldap://host[:port]` with `starttls`."
-          },
-          "user_base_dn": {
-            "type": "string",
-            "description": "Where people are searched."
-          },
-          "user_filter": {
-            "type": "string",
-            "description": "Finds one person; `{username}` is what they typed, escaped."
-          }
-        },
-        "additionalProperties": false
-      },
       "LicenseRequest": {
         "type": "object",
         "description": "Body of `PUT /api/license`.",
@@ -74188,40 +73053,6 @@
         },
         "additionalProperties": false
       },
-      "MappingView": {
-        "type": "object",
-        "description": "One line of \"Groups and roles\".",
-        "required": [
-          "group",
-          "role"
-        ],
-        "properties": {
-          "customer_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "The customer, with all its sites; absent or `null` with `site_id`\nfor everything."
-          },
-          "group": {
-            "type": "string",
-            "description": "The group's name as the provider sends it, compared without regard\nto case."
-          },
-          "role": {
-            "$ref": "#/components/schemas/Role"
-          },
-          "site_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "One site; never with `customer_id`."
-          }
-        },
-        "additionalProperties": false
-      },
       "MetricCatalog": {
         "type": "object",
         "description": "Body of `GET /api/dashboard-metrics`.",
@@ -74932,7 +73763,7 @@
         "properties": {
           "devices": {
             "type": "integer",
-            "description": "Devices asked: the SNMP devices of the map's place the caller may\nchange, at most 50.",
+            "description": "Devices asked: the SNMP devices of the map's place the caller may\nchange, at most 50, but those read in the last 30 seconds.",
             "minimum": 0
           },
           "failed": {
@@ -76058,40 +74889,6 @@
           "enabled": {
             "type": "boolean",
             "description": "`false` turns offline incidents off."
-          }
-        },
-        "additionalProperties": false
-      },
-      "OidcSettings": {
-        "type": "object",
-        "description": "An OpenID Connect provider. The client secret is apart.",
-        "required": [
-          "issuer",
-          "client_id"
-        ],
-        "properties": {
-          "ca_pem": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "A certificate authority in PEM to trust besides the public ones, for\na provider with a private certificate."
-          },
-          "client_id": {
-            "type": "string",
-            "description": "The client ID the provider gave MonitorFlow."
-          },
-          "groups_claim": {
-            "type": "string",
-            "description": "The claim of the ID token, or of userinfo, that lists the groups."
-          },
-          "issuer": {
-            "type": "string",
-            "description": "The provider's issuer, `https`: its discovery document is at\n`<issuer>/.well-known/openid-configuration`."
-          },
-          "scopes": {
-            "type": "string",
-            "description": "Scopes asked for, separated by spaces; `openid` is required. A\nscope the discovery document does not list is left out at sign-in."
           }
         },
         "additionalProperties": false
@@ -78222,92 +77019,6 @@
           }
         }
       },
-      "ProviderList": {
-        "type": "object",
-        "description": "Body of `GET /api/identity-providers`.",
-        "required": [
-          "providers",
-          "redirect_uri",
-          "local_administrators"
-        ],
-        "properties": {
-          "local_administrators": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Enabled administrators of everything who sign in with a password\nkept by MonitorFlow. There is always one (ADR-0145)."
-          },
-          "providers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProviderView"
-            }
-          },
-          "redirect_uri": {
-            "type": "string",
-            "description": "The address to enter as the redirect URI in an OpenID Connect\nprovider."
-          }
-        }
-      },
-      "ProviderView": {
-        "type": "object",
-        "description": "A sign-in provider, without its secret.",
-        "required": [
-          "id",
-          "kind",
-          "name",
-          "enabled",
-          "has_secret",
-          "settings",
-          "mappings",
-          "accounts",
-          "created_at",
-          "updated_at"
-        ],
-        "properties": {
-          "accounts": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Accounts that sign in through it."
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "enabled": {
-            "type": "boolean",
-            "description": "Whether people sign in through it."
-          },
-          "has_secret": {
-            "type": "boolean",
-            "description": "Whether a client secret or service account password is stored. It\nis never returned."
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/Kind"
-          },
-          "mappings": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MappingView"
-            },
-            "description": "Which role each group gives."
-          },
-          "name": {
-            "type": "string",
-            "description": "What the login page's button says: \"Sign in with <name>\"."
-          },
-          "settings": {
-            "$ref": "#/components/schemas/IdentityProviderSettings"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
       "ProxmoxGuest": {
         "type": "object",
         "description": "A guest of a cluster, as the last discovery pass saw it.",
@@ -79737,6 +78448,17 @@
             "type": "string",
             "description": "Stable for what it is about, for dismissals: `postgresql`,\n`share:/mnt/backup`."
           },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecommendationNote",
+                "description": "A step a person takes by hand, from the rule: making the token a\nProxmox VE check needs. Null when there is none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "type": "string",
             "description": "\"PostgreSQL is running\"."
@@ -79756,6 +78478,22 @@
           }
         },
         "additionalProperties": false
+      },
+      "RecommendationNote": {
+        "type": "object",
+        "description": "A rule's note in each language of the interface.",
+        "required": [
+          "en",
+          "fr"
+        ],
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "fr": {
+            "type": "string"
+          }
+        }
       },
       "RecommendedAlert": {
         "type": "object",
@@ -89012,6 +87750,10 @@
       "description": "The certificate authority that signs the certificates of the central server, relays and agents for mTLS. These operations show when it expires and change it, planned or after a suspected compromise; they never hand out a key or a certificate. A global administrator's; with a key, access \"Administer\", reach \"Everything\" and the \"administration\" area."
     },
     {
+      "name": "audit-log",
+      "description": "The audit log is hash-chained (ADR-0236): each entry carries the hash of the one before it and its own, so an entry changed, added or removed from the middle by someone who can switch the database's protections off breaks the chain. This says whether it holds. The log spans every customer, so it is a global administrator's; with a key, access \"Administer\", reach \"Everything\" and the \"administration\" area."
+    },
+    {
       "name": "settings",
       "description": "Settings of the whole central server: where install commands download the agent, the address hosts reach the server at, AI, session lifetimes, the package mirror's address, how long metrics and logs are kept, and automatic agent updates. Values the server's configuration file sets win: they are shown as locked and a request to change them is refused with 409. Every change is in the audit log with the old and new values. Changes are a global administrator's; with a key, access \"Administer\" and reach \"Everything\", in the \"administration\" area, except automatic updates, in the \"updates\" area."
     },
@@ -89022,10 +87764,6 @@
     {
       "name": "license",
       "description": "The subscription's license key: its tier (Basic, Standard, Premium or Enterprise), the managed and central servers it covers and its dates, checked offline. Without one the install is on the free Community tier, with every feature. A valid key moves the central server to the tested update channel; an Enterprise key allows additional central servers on one database. A global administrator's; with a key, access \"Administer\", reach \"Everything\" and the \"administration\" area."
-    },
-    {
-      "name": "sign-in",
-      "description": "Sign-in providers: OpenID Connect providers (Entra ID, Google, Okta, Keycloak, authentik and any other that follows the standard) and LDAP directories over LDAPS or StartTLS only. People sign in through them with the provider's own password and second factor; their account is made at their first sign-in, and its roles are those its groups give under \"Groups and roles\", replaced at each sign-in and as soon as the groups change. Someone in no mapped group cannot sign in. One administrator of everything with a password kept by MonitorFlow always remains, so a provider that is down never locks everyone out. A provider is turned on only once its connection test passes. Secrets are stored encrypted and never returned. Only a global administrator manages these; with a key, access \"Administer\", reach \"Everything\" and the \"administration\" area. Every change is in the audit log. Signing in itself is done in a browser and is not part of this API."
     },
     {
       "name": "dashboards",

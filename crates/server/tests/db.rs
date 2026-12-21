@@ -130,6 +130,7 @@ db_tests! {
             [
                 "acknowledge_links",
                 "agent_auto_updates",
+                "ai_check_suggestions",
                 "alert_states",
                 "api_idempotency",
                 "api_keys",

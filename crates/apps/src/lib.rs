@@ -20,6 +20,7 @@
 //! given only to whoever runs the check; it is never in a sample, a label
 //! or a log line.
 
+mod central;
 pub mod docker;
 pub mod jmx;
 pub mod kubernetes;
@@ -38,7 +39,7 @@ pub mod templates;
 mod unix_http;
 
 use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -217,6 +218,9 @@ pub struct Target {
     pub user: Option<String>,
     pub password: Option<String>,
     pub tls: Tls,
+    /// Built for the central server: a name is resolved at every
+    /// connection and may not lead to a link-local address.
+    central: bool,
 }
 
 impl std::fmt::Debug for Target {
@@ -275,6 +279,22 @@ impl Target {
             ));
         }
         let tls = Tls::parse(p, default_tls)?;
+        // Over `prefer` the password stays protected (PostgreSQL's SCRAM,
+        // MySQL's `caching_sha2_password`, TDS never in clear: ADR-0183);
+        // without TLS, outside this machine, it would cross the network
+        // readable or barely obfuscated. Redis speaks no TLS here, so its
+        // `AUTH` is what it is, and Jolokia has its own rule.
+        if password.is_some()
+            && tls == Tls::Off
+            && !matches!(p.kind(), REDIS | JMX)
+            && !matches!(&host, Host::Name(name) if loopback(name))
+            && !matches!(&host, Host::Ip(ip) if ip.is_loopback())
+        {
+            return Err(p.bad(
+                SECRET_PARAM,
+                "is sent encrypted only (`tls` `prefer` or `verify`), or to this machine's loopback",
+            ));
+        }
         check_place(p, place, &host, port)?;
         let host = match host {
             Host::Ip(ip) => ip.to_string(),
@@ -286,7 +306,32 @@ impl Target {
             user,
             password: password.map(str::to_owned),
             tls,
+            central: matches!(place, Place::Central),
         })
+    }
+
+    /// For the central server, a name must not resolve to a link-local
+    /// address. Called before a client that resolves the name itself
+    /// connects: the client's own lookup is a second one, which a hostile
+    /// DNS could answer differently; [`Self::connect_tcp`] and the HTTP
+    /// clients connect to the checked addresses instead.
+    async fn guard(&self) -> Result<(), Failure> {
+        if self.central && self.host.parse::<IpAddr>().is_err() {
+            central::lookup(&self.host, self.port).await?;
+        }
+        Ok(())
+    }
+
+    /// A TCP connection to the target; from the central server, to the
+    /// addresses checked as not link-local.
+    async fn connect_tcp(&self) -> Result<tokio::net::TcpStream, Failure> {
+        let connected = if self.central && self.host.parse::<IpAddr>().is_err() {
+            let found = central::lookup(&self.host, self.port).await?;
+            tokio::net::TcpStream::connect(found.as_slice()).await
+        } else {
+            tokio::net::TcpStream::connect((self.host.as_str(), self.port)).await
+        };
+        connected.map_err(|e| Failure::new(Reason::Connect, e.to_string()))
     }
 
     /// `text` without the password, should an error ever quote it.
@@ -330,14 +375,23 @@ fn check_place(p: &Params<'_>, place: Place<'_>, host: &Host, port: u16) -> Resu
     }
 }
 
+/// Link-local addresses (169.254.0.0/16, fe80::/10, also inside IPv6) and
+/// the IPv6 instance metadata address of AWS, `fd00:ec2::254`: what
+/// website checks refuse as well (`monitorflow-webcheck`'s `is_link_local`).
 fn link_local(ip: IpAddr) -> bool {
-    match ip {
+    match ip.to_canonical() {
         IpAddr::V4(ip) => ip.is_link_local(),
         IpAddr::V6(ip) => {
-            ip.to_ipv4_mapped().is_some_and(|v4| v4.is_link_local())
-                || (ip.segments()[0] & 0xffc0) == 0xfe80
+            (ip.segments()[0] & 0xffc0) == 0xfe80
+                || ip == Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254)
         }
     }
+}
+
+/// Whether `host` is this machine's loopback.
+fn loopback(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Why a collection did not reach the application, as `up`'s `reason`.

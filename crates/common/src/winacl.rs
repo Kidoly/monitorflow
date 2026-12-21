@@ -60,6 +60,14 @@ pub fn set_dacl(path: &Path, sddl: &str) -> io::Result<()> {
         ) == 0
         {
             Err(io::Error::last_os_error())
+        } else if present == 0 || dacl.is_null() {
+            // A null DACL grants everyone full control: never set one for
+            // a file meant to be private, as a string without a `D:`
+            // part would make.
+            Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the security descriptor holds no DACL",
+            ))
         } else {
             let status = SetNamedSecurityInfoW(
                 path.as_ptr(),
@@ -193,5 +201,16 @@ mod tests {
         assert!(set_dacl(&missing, PRIVATE_FILE).is_err());
         assert!(dacl(&missing).is_err());
         assert!(set_dacl(dir.path(), "not sddl").is_err());
+    }
+
+    #[test]
+    fn a_descriptor_without_a_dacl_is_refused() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let before = dacl(file.path()).unwrap();
+        // Valid SDDL, but with no DACL part: it would set a null DACL,
+        // open to everyone.
+        let error = set_dacl(file.path(), "O:SY").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(dacl(file.path()).unwrap(), before);
     }
 }

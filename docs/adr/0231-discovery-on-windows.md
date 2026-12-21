@@ -11,13 +11,13 @@ The Windows agent runs as the virtual account `NT SERVICE\MonitorFlowAgent`. It 
 
 ## Decision
 
-**What a Windows agent reports.** Every 5 minutes, as on Linux, the agent runs one script built into it with Windows PowerShell 5.1, the way the inventory runs its own: the system's `powershell.exe`, an encoded command, the system's variables only, in a job object killed after 60 s. The script reads, read-only, what the virtual account may read:
+**What a Windows agent reports.** Every 5 minutes, or as its site sets and when "Scan now" asks, as on Linux (ADR-0232), the agent runs one script built into it with Windows PowerShell 5.1, the way the inventory runs its own: the system's `powershell.exe`, an encoded command, the system's variables only, in a job object killed after 60 s. The script reads, read-only, what the virtual account may read:
 
 - running services from the Service Control Manager (`Get-Service`), with their key name and display name. The copies Windows starts for each signed-in user (`SERVICE_USERSERVICE_INSTANCE`, like `CDPUserSvc_4d6c8`) are left out: they come and go with sessions, and no check watches them;
 - listening TCP sockets from the system's TCP tables (`GetActiveTcpListeners` of .NET), merged per port as on Linux into "loopback only" and "a check on 127.0.0.1 reaches it";
 - fixed and network drives (`Win32_LogicalDisk`), as mounts at their root (`C:\`) with the file system in lower case (`ntfs`, `refs`), as the disk check names them (ADR-0048). A network drive names its file server and is `smb`, or `nfs` when Windows says so. Volumes mounted only in a folder are left out, as the disk check leaves them out.
 
-The script prints one JSON document. The agent reads it with code that runs and is tested on every platform: names the `windows_service` check would refuse are left out, display names are cut to 256 bytes without control characters, and the caps of ADR-0134 hold. A run that fails, times out or lists no running service, which a working Windows host always has, publishes nothing: a passing failure does not read as every service stopped, and the last report stands until the next good look.
+The script prints one JSON document. The agent reads it with code that runs and is tested on every platform: names the `windows_service` check would refuse are left out, display names are cut to 256 bytes without control characters, and the caps of ADR-0134 hold. A run that fails, times out or lists no running service, which a working Windows host always has, publishes nothing: a passing failure does not read as every service stopped, and the last report stands until the next good look. A "Scan now" that such a run was for counts as answered, so a script that keeps failing runs again at the interval, not 10 seconds later.
 
 **Protocol.** Windows services go in a new field of `DiscoveryReport`, `windows_services = 6`, a message with `name` and `display_name`. `services` stays for systemd units, so a rule never takes one kind of name for the other. Ports and drives use the existing `ports` and `mounts`. A server older than this change stores the ports and drives and ignores the services; a relay older than ADR-0134 drops the report, as before.
 
@@ -37,6 +37,6 @@ A network drive (`smb`) recommends a check of port 445 on its file server, as a 
 ## Consequences
 
 - A Windows server's page says when its agent last looked, as a Linux server's does, and recommends checks for IIS, SQL Server, Hyper-V, Active Directory and DNS. An older Windows agent still reports nothing; the page says so, and the agent updates by itself.
-- A Windows agent starts Windows PowerShell every 5 minutes, which costs more than the Linux agent's one `systemctl`. Native calls (`EnumServicesStatusExW`, `GetExtendedTcpTable`) would cost less and can replace the script later without changing the report.
+- A Windows agent starts Windows PowerShell at each look, every 5 minutes by default, which costs more than the Linux agent's one `systemctl`. Native calls (`EnumServicesStatusExW`, `GetExtendedTcpTable`) would cost less and can replace the script later without changing the report.
 - The agent's account sees only the drives mapped in its own session, so most hosts report no network drive.
 - More Windows software is one rule file away, proposing checks of existing kinds only: `windows_service`, `port`, `mssql`, `hyperv`, `http`.

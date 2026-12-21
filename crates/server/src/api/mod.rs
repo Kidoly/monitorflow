@@ -160,6 +160,7 @@
 //! | PUT | `/api/settings/ai` | global administrator | body [`ai::SetRequest`]; 200 [`ai::AiView`]; 400 with the reason in plain words when the key or model fails its test; 409 while `[ai] enabled = true` in the configuration; audited, without the key |
 //! | DELETE | `/api/settings/ai` | global administrator | forgets the key and turns AI off; 200 [`ai::AiView`]; 409 as above; audited |
 //! | PUT | `/api/settings/ai/language` | global administrator | body [`ai::LanguageRequest`], `{"language": "fr"}` or `null` to follow the users' languages; 200 [`ai::AiView`]; allowed while the configuration sets AI; audited as `settings.ai_language` (ADR-0181) |
+//! | PUT | `/api/settings/ai/check-suggestions` | global administrator | body [`ai::CheckSuggestionsRequest`], `{"enabled": true}`; 200 [`ai::AiView`]; whether people may ask the AI for the checks a server lacks, off by default; allowed while the configuration sets AI; audited as `settings.ai_check_suggestions` (ADR-0239) |
 //! | POST | `/api/settings/ai/test` | global administrator | body [`ai::TestRequest`]; 200 [`notifications::TestResult`]; saves nothing |
 //! | POST | `/api/settings/ai/models` | global administrator | body [`ai::TestRequest`] without `model`; 200 [`ai::ModelList`], the models the provider's server offers, or why it could not say |
 //! | GET | `/api/settings/ai/subscription` | global administrator | 200 [`ai::SubscriptionView`]: whether Claude Code is installed and signed in on this central server, for a Claude plan (ADR-0222), and the command that does it |
@@ -292,6 +293,7 @@
 //! | GET | `/api/server-update/history` | global administrator | `limit`; [`server_update::History`]: the server's updates, newest first (ADR-0172) |
 //! | POST | `/api/server-update` | global administrator | body `{"version"}`; 202 `{"id"}`; 400 unless newer, 409 without a running updater or while busy; audited |
 //! | GET | `/api/backups` | global administrator | [`backups::BackupsView`]: last backup, next one and the files kept (ADR-0058) |
+//! | GET | `/api/audit-log/chain` | global administrator | [`crate::audit_chain::ChainReport`]: whether the audit log's hash chain is intact, or its first break; checked at most once a minute per central server (ADR-0236) |
 //! | POST | `/api/backups` | global administrator | "Back up now"; 202 `{"id"}`; 409 without a running updater or while one runs; audited |
 //! | GET | `/api/backups/{name}` | global administrator | the backup file as an attachment; audited |
 //! | GET | `/api/license` | global administrator | [`license::LicenseView`]: the Enterprise license key and where it stands (ADR-0100) |
@@ -829,9 +831,11 @@ pub mod access;
 pub mod agent_files;
 pub mod ai;
 pub mod ai_commands;
+pub mod ai_suggestions;
 pub mod api_keys;
 pub mod approvals;
 pub(crate) mod audit;
+pub mod audit_log;
 pub mod auth;
 pub mod auto_update;
 pub mod auto_update_versions;
@@ -905,7 +909,6 @@ mod openapi_scripts;
 mod openapi_settings;
 mod openapi_snmp;
 mod openapi_software;
-mod openapi_sso;
 mod openapi_system;
 mod openapi_users;
 mod openapi_virtualization;
@@ -967,8 +970,11 @@ pub mod website_checks;
 use std::future::Future;
 use std::sync::Arc;
 
-use axum::extract::DefaultBodyLimit;
-use axum::middleware;
+use axum::extract::{DefaultBodyLimit, Request};
+use axum::http::header::{CACHE_CONTROL, X_CONTENT_TYPE_OPTIONS};
+use axum::http::HeaderValue;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{delete, get, post, put};
 use axum::Router;
 use monitorflow_common::config::ServerConfig;
@@ -1125,6 +1131,8 @@ pub struct ApiState {
     pub ca_rotation: Option<crate::ca_rotation::Rotator>,
     /// Recent dashboard query answers (ADR-0095).
     pub dashboard_cache: Arc<dashboard_data::Cache>,
+    /// The last check of the audit log's hash chain (ADR-0236).
+    pub audit_chain: Arc<audit_log::ChainCache>,
     /// Rate limits of screens showing display links (ADR-0099).
     pub display_limits: Arc<display::Limits>,
     /// Rate limits of API keys (ADR-0101).
@@ -1162,6 +1170,7 @@ impl ApiState {
             release_import: release_import::ImportLock::default(),
             ca_rotation: None,
             dashboard_cache: Arc::default(),
+            audit_chain: Arc::default(),
             display_limits: Arc::default(),
             api_key_limits: Arc::default(),
             login_limits: Arc::default(),
@@ -1852,6 +1861,7 @@ pub fn router(state: ApiState) -> Router {
             post(release_import::from_url),
         )
         .route("/api/backups", get(backups::get).post(backups::start))
+        .route("/api/audit-log/chain", get(audit_log::chain))
         .route(
             "/api/certificate-authority",
             get(certificate_authority::get),
@@ -1951,6 +1961,10 @@ pub fn router(state: ApiState) -> Router {
             get(ai::get).put(ai::set).delete(ai::remove_key),
         )
         .route("/api/settings/ai/language", put(ai::set_language))
+        .route(
+            "/api/settings/ai/check-suggestions",
+            put(ai::set_check_suggestions),
+        )
         .route("/api/settings/ai/test", post(ai::test))
         .route("/api/settings/ai/models", post(ai::models))
         .route("/api/settings/ai/subscription", get(ai::subscription))
@@ -2089,7 +2103,23 @@ pub fn router(state: ApiState) -> Router {
         .fallback(not_found)
         .layer(middleware::from_fn(auth::csrf_guard))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        // Outermost, so that the answers of the layers above carry them too.
+        .layer(middleware::from_fn(response_headers))
         .with_state(state)
+}
+
+/// `X-Content-Type-Options: nosniff` on every answer, and `Cache-Control:
+/// no-store` on those whose handler set no cache policy of its own: what
+/// the API answers is for the person or the key that asked, and no cache
+/// between keeps it for another.
+async fn response_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if !headers.contains_key(CACHE_CONTROL) {
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
 }
 
 /// Serves [`router`] on `listener` until `shutdown` resolves, then lets
@@ -2116,6 +2146,57 @@ pub async fn serve(
 
 async fn not_found() -> ApiError {
     ApiError::NotFound
+}
+
+#[cfg(test)]
+mod header_tests {
+    use axum::body::Body;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    /// One fallback that answers by path: `routes()` of the OpenAPI tests
+    /// reads this file for route registrations, so none is written here.
+    async fn answer(path: &str) -> Response {
+        let app = Router::new()
+            .fallback(|request: Request| async move {
+                if request.uri().path() == "/cached" {
+                    ([(CACHE_CONTROL, "private, max-age=60")], "cached").into_response()
+                } else {
+                    "plain".into_response()
+                }
+            })
+            .layer(middleware::from_fn(response_headers));
+        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        app.oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn answers_are_not_sniffed_or_cached_by_default() {
+        let response = answer("/plain").await;
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+    }
+
+    #[tokio::test]
+    async fn a_handler_keeps_its_own_cache_policy() {
+        let response = answer("/cached").await;
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(response.headers()[CACHE_CONTROL], "private, max-age=60");
+    }
+
+    #[tokio::test]
+    async fn the_error_of_a_missing_route_has_them_too() {
+        let app = Router::new()
+            .fallback(|| async { StatusCode::NOT_FOUND })
+            .layer(middleware::from_fn(response_headers));
+        let request = Request::builder().uri("/x").body(Body::empty()).unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+    }
 }
 
 #[cfg(test)]

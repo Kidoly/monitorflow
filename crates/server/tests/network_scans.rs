@@ -195,6 +195,13 @@ db_tests! {
         assert_eq!(asked[0].1["ports"], "22,80,3389");
         assert_eq!(asked[0].1["targets"].split(',').count(), 14);
 
+        // The listing carries each scan's latest run, read in one query.
+        let (status, list) = send(&pool, "GET", "/api/network-scans", &viewer, None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(list["scans"][0]["id"], id.as_str(), "{list}");
+        assert_eq!(list["scans"][0]["last_run"]["state"], "done", "{list}");
+        assert_eq!(list["scans"][0]["snmp"]["version"], "v2c", "{list}");
+
         let (status, results) = send(&pool, "GET", &format!("/api/network-scans/{id}/results"), &viewer, None).await;
         assert_eq!(status, StatusCode::OK, "{results}");
         assert_eq!(results["run"]["state"], "done");

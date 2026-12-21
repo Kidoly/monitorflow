@@ -1707,7 +1707,8 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let body = json!({ "role": "agent", "peer_id": "intruder", "site_id": b.site });
             assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
             // An ID removed from B's site cannot enroll in A's, and the
-            // refusal does not name B's site (ADR-0062).
+            // refusal says neither where it was nor that it was removed:
+            // it is just taken (ADR-0062).
             sqlx::query(
                 "INSERT INTO servers (peer_id, site_id, hostname, os_family, revoked_at)
                  VALUES ('gone-from-b', $1, 'gone', 'debian', now())",
@@ -1726,7 +1727,9 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 .unwrap();
             let text = body["error"].as_str().unwrap();
             assert!(
-                text.contains("removed from another site") && !text.contains(&b_site),
+                text.contains("already taken")
+                    && !text.contains("removed")
+                    && !text.contains(&b_site),
                 "{text}"
             );
             sqlx::query("DELETE FROM servers WHERE peer_id = 'gone-from-b'")
@@ -1944,6 +1947,11 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let uri = path.replace("{name}", "monitorflow-backup-20261029T030000Z-daily.tar.gz");
             assert_eq!(ctx.status(method, &uri, None).await, StatusCode::FORBIDDEN);
         }
+        // The audit log spans every customer: global administrators only
+        // (ADR-0236).
+        ("GET", "/api/audit-log/chain") => {
+            assert_eq!(ctx.status(method, path, None).await, StatusCode::FORBIDDEN);
+        }
         // The license covers the central server itself: global
         // administrators only (ADR-0100).
         ("GET", "/api/license")
@@ -2020,6 +2028,11 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 "POST" => Some(json!({})),
                 _ => None,
             };
+            assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
+        }
+        // Check suggestions by the AI (ADR-0239): global administrators.
+        ("PUT", "/api/settings/ai/check-suggestions") => {
+            let body = Some(json!({ "enabled": true }));
             assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
         }
         // The language of AI diagnoses (ADR-0181): global administrators.

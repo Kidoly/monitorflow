@@ -1659,6 +1659,8 @@ export interface CheckRecommendation {
   title: string;
   evidence: string[];
   checks: ProposedCheck[];
+  /** A step a person takes by hand, from the rule (making a token), in each language; null when there is none. */
+  note: { en: string; fr: string } | null;
   dismissed_by: string | null;
   dismissed_at: string | null;
 }
@@ -3144,6 +3146,24 @@ export interface ChainReport {
   broken_at: number | null;
   reason: "gap" | "prev_hash" | "hash" | "head" | null;
   head_hash: string | null;
+}
+
+/** Why the audit log's hash chain breaks (ADR-0236). */
+export type AuditChainBreak = "anchor" | "gap" | "prev_hash" | "hash" | "unchained";
+
+/** `GET /api/audit-log/chain`: whether the audit log's hash chain holds (ADR-0236). */
+export interface AuditChain {
+  valid: boolean;
+  /** Chained entries checked. */
+  entries: number;
+  /** Entries from before the chain, covered by its anchor. */
+  anchored: number;
+  anchored_at: string;
+  reason: AuditChainBreak | null;
+  /** The first entry that does not check out; null when valid and for `anchor`. */
+  broken_at: { id: number; seq: number | null; occurred_at: string; action: string } | null;
+  head_hash: string;
+  checked_at: string;
 }
 
 /** `GET /api/remediation/incidents/{id}`. */
@@ -6845,6 +6865,9 @@ export const api = {
 
   backups: (signal?: AbortSignal) =>
     request<BackupsView>("/api/backups", { signal }),
+  /** Whether the audit log's hash chain holds; global administrators only, checked at most once a minute (ADR-0236). */
+  auditChain: (signal?: AbortSignal) =>
+    request<AuditChain>("/api/audit-log/chain", { signal }),
   startBackup: () =>
     request<{ id: string }>("/api/backups", { method: "POST" }),
   checkServerUpdate: () =>

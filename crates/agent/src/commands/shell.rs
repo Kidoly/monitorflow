@@ -26,7 +26,9 @@ use super::{Handler, Output, MAX_OUTPUT};
 
 /// Timeout when the command does not set one.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
-/// Longest timeout accepted; longer ones are cut to it.
+/// Longest timeout accepted; longer ones are cut to it. The dispatcher
+/// bounds a whole command at the same length: whichever fires first, the
+/// command's process group ends with it.
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 /// Why a command is refused while `commands.shell` is off, with the way
