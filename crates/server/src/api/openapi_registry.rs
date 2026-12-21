@@ -11,7 +11,7 @@ use super::remote_registry;
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(read),
+    paths(read, set_value, delete_value, create_key, delete_key),
     components(schemas(ErrorBody)),
     modifiers(&Common),
 )]
@@ -74,3 +74,122 @@ the key is `HKLM\\SAM` or `HKLM\\SECURITY` (`protected`)", body = ErrorBody),
         (status = 503, description = "`agent_busy`", body = ErrorBody),
     ))]
 fn read() {}
+
+/// Who, what is checked, and the audit of every change of the registry.
+macro_rules! change_doc {
+    ($text:literal, $audit:literal) => {
+        registry_doc!(concat!($text, " The change runs in the update service as LocalSystem, from a \
+command the central server signs for the server's agent, and the update service checks it again before \
+acting. Refused with `protected` under Defender's keys (and their `Policies` counterparts), the \
+firewall's, `HKLM\\SAM`, `HKLM\\SECURITY` and the key of the agent, its update service, Defender and \
+the firewall, whatever the spelling (`ControlSet001`, `Wow6432Node`, case)."), concat!($audit, " The \
+data is cut at 1 KiB and redacted as AI context is; a value whose name says it holds a secret \
+(`password`, `secret`, `token`, `credential`, `passphrase`, or `key` as a word) is written \
+`[redacted]`. The outcome is `done`, the error's code, or `unknown` when the session ended before an \
+answer."))
+    };
+}
+
+#[utoipa::path(put, path = "/api/v1/servers/{id}/registry/values", tag = "servers",
+    summary = "Set a registry value of a Windows server",
+    description = change_doc!("Creates or replaces the value `name` (`\"\"` for the default value) of \
+`key`, which exists, with `type` one of `REG_SZ`, `REG_EXPAND_SZ`, `REG_MULTI_SZ`, `REG_DWORD`, \
+`REG_QWORD` or `REG_BINARY`, and `data` written as the key's list shows it: strings as they are, one \
+line per string of a `REG_MULTI_SZ`, numbers in decimal or `0x` hex, bytes as hex pairs. At most 64 KiB \
+once stored. The answer says what was there before.", "Audited as `remote_registry.set_value` with the \
+key, the value's name, the type and data asked for, and once done what was there before and after."),
+    params(("id" = uuid::Uuid, Path, description = "The server")),
+    request_body(content = remote_registry::SetValue,
+        example = json!({"key": "HKLM\\SOFTWARE\\Example", "name": "Level", "type": "REG_DWORD", "data": "3"})),
+    responses(
+        (status = 200, description = "Done", body = remote_registry::RegistryChanged,
+            example = json!({"message": "Set Level in HKLM\\SOFTWARE\\Example",
+                "before": {"type": "REG_DWORD", "data": "2"}, "after": {"type": "REG_DWORD", "data": "3"},
+                "deleted": 0})),
+        (status = 400, description = "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does \
+not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            body = ErrorBody),
+        (status = 403, description = "`forbidden`, or Windows refused (`permission_denied`)", body = ErrorBody),
+        (status = 404, description = "No such server, key or value: `not_found`", body = ErrorBody),
+        (status = 409, description = "`registry_off`, `changes_off`, `unsupported` (an agent or \
+update service older than the tab), `agent_offline` or `protected`",
+            body = ErrorBody),
+        (status = 502, description = "`tool_session_closed` or `tool_failed`", body = ErrorBody),
+        (status = 503, description = "`agent_busy`, or the update service is busy with updates (`busy`)",
+            body = ErrorBody),
+    ))]
+fn set_value() {}
+
+#[utoipa::path(delete, path = "/api/v1/servers/{id}/registry/values", tag = "servers",
+    summary = "Delete a registry value of a Windows server",
+    description = change_doc!("Deletes the value `name` (`\"\"` or left out for the default value) \
+of `key`. The answer says what it was.", "Audited as `remote_registry.delete_value` with the key, the \
+value's name and, once done, what it was."),
+    params(("id" = uuid::Uuid, Path, description = "The server"), remote_registry::ValueParams),
+    responses(
+        (status = 200, description = "Done", body = remote_registry::RegistryChanged,
+            example = json!({"message": "Deleted the value Level in HKLM\\SOFTWARE\\Example",
+                "before": {"type": "REG_DWORD", "data": "3"}, "after": null, "deleted": 0})),
+        (status = 400, description = "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does \
+not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            body = ErrorBody),
+        (status = 403, description = "`forbidden`, or Windows refused (`permission_denied`)", body = ErrorBody),
+        (status = 404, description = "No such server, key or value: `not_found`", body = ErrorBody),
+        (status = 409, description = "`registry_off`, `changes_off`, `unsupported` (an agent or \
+update service older than the tab), `agent_offline` or `protected`",
+            body = ErrorBody),
+        (status = 502, description = "`tool_session_closed` or `tool_failed`", body = ErrorBody),
+        (status = 503, description = "`agent_busy`, or the update service is busy with updates (`busy`)",
+            body = ErrorBody),
+    ))]
+fn delete_value() {}
+
+#[utoipa::path(post, path = "/api/v1/servers/{id}/registry/keys", tag = "servers",
+    summary = "Create a registry key of a Windows server",
+    description = change_doc!("Creates `key`, whose parent exists; `invalid` when it exists already.",
+        "Audited as `remote_registry.create_key` with the key."),
+    params(("id" = uuid::Uuid, Path, description = "The server")),
+    request_body(content = remote_registry::CreateKey,
+        example = json!({"key": "HKLM\\SOFTWARE\\Example\\Settings"})),
+    responses(
+        (status = 200, description = "Done", body = remote_registry::RegistryChanged,
+            example = json!({"message": "Created HKLM\\SOFTWARE\\Example\\Settings",
+                "before": null, "after": null, "deleted": 0})),
+        (status = 400, description = "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does \
+not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            body = ErrorBody),
+        (status = 403, description = "`forbidden`, or Windows refused (`permission_denied`)", body = ErrorBody),
+        (status = 404, description = "No such server, key or value: `not_found`", body = ErrorBody),
+        (status = 409, description = "`registry_off`, `changes_off`, `unsupported` (an agent or \
+update service older than the tab), `agent_offline` or `protected`",
+            body = ErrorBody),
+        (status = 502, description = "`tool_session_closed` or `tool_failed`", body = ErrorBody),
+        (status = 503, description = "`agent_busy`, or the update service is busy with updates (`busy`)",
+            body = ErrorBody),
+    ))]
+fn create_key() {}
+
+#[utoipa::path(delete, path = "/api/v1/servers/{id}/registry/keys", tag = "servers",
+    summary = "Delete a registry key of a Windows server",
+    description = change_doc!("Deletes `key`; with `recursive`, also every subkey and value it holds, \
+whose number the answer gives, and without, a key that holds anything is refused with `invalid`. A key \
+that holds a protected one and a first-level key (`HKLM\\SOFTWARE`) are never deleted.", "Audited as \
+`remote_registry.delete_key` with the key, `recursive` and, once done, how many subkeys and values went."),
+    params(("id" = uuid::Uuid, Path, description = "The server"), remote_registry::KeyDeleteParams),
+    responses(
+        (status = 200, description = "Done", body = remote_registry::RegistryChanged,
+            example = json!({"message": "Deleted HKLM\\SOFTWARE\\Example and the 1 subkeys and 3 values it held",
+                "before": null, "after": null, "deleted": 4})),
+        (status = 400, description = "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does \
+not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            body = ErrorBody),
+        (status = 403, description = "`forbidden`, or Windows refused (`permission_denied`)", body = ErrorBody),
+        (status = 404, description = "No such server, key or value: `not_found`", body = ErrorBody),
+        (status = 409, description = "`registry_off`, `changes_off`, `unsupported` (an agent or \
+update service older than the tab), `agent_offline` or `protected`",
+            body = ErrorBody),
+        (status = 502, description = "`tool_session_closed` or `tool_failed`", body = ErrorBody),
+        (status = 503, description = "`agent_busy`, or the update service is busy with updates (`busy`)",
+            body = ErrorBody),
+    ))]
+fn delete_key() {}
