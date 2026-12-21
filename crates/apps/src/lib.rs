@@ -2,10 +2,11 @@
 //! MariaDB, SQL Server, Redis, Java virtual machines through Jolokia,
 //! Docker and Kubernetes, as kinds of check with their metrics and default
 //! alerts ([`templates`]) instead of scripts; and backup jobs (ADR-0242),
-//! restic, borg and Proxmox Backup Server first, which share one job
-//! model ([`backup`]).
+//! restic, borg, Proxmox Backup Server, Windows Server Backup, Veeam
+//! Backup & Replication and Veeam Agent for Linux first, which share one
+//! job model ([`backup`]).
 //!
-//! `postgresql`, `mysql`, `mssql`, `redis` and `jmx` connect over the network, so the
+//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `veeam` connect over the network, so the
 //! server's agent runs them against `127.0.0.1` (within its
 //! `sensors.port_targets`, ADR-0111) and a probe, the central server or a
 //! relay (ADR-0148), against the server's or device's address. `docker`
@@ -13,7 +14,9 @@
 //! `kubernetes` reads a cluster's API with a service account's token:
 //! probes only. `restic` and `borg` run the program installed on the
 //! server: agents only, on Linux. `pbs` reads a Proxmox Backup Server's
-//! API with a read-only token: probes only.
+//! API with a read-only token: probes only. `windows_backup` runs a
+//! script built into the agent: agents only, on Windows. `veeam_agent`
+//! runs `veeamconfig`: agents only, on Linux.
 //!
 //! Every kind reports `up`: 1 when the application answered and the login
 //! worked, 0 with labels `reason` (`connect`, `timeout`, `tls`, `login`,
@@ -42,6 +45,9 @@ pub mod templates;
 // Docker's socket exists on Unix only; Windows reports the check unsupported.
 #[cfg(unix)]
 mod unix_http;
+pub mod veeam;
+pub mod veeam_agent;
+pub mod windows_backup;
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -74,15 +80,34 @@ pub const RESTIC: &str = "restic";
 pub const BORG: &str = "borg";
 /// The backup jobs of a Proxmox Backup Server, through its API (ADR-0242).
 pub const PBS: &str = "pbs";
+/// The backup of Windows Server Backup, as a backup job (ADR-0242).
+pub const WINDOWS_BACKUP: &str = "windows_backup";
+/// The jobs of a Veeam Backup & Replication server, through its API
+/// (ADR-0242).
+pub const VEEAM: &str = "veeam";
+/// The jobs of Veeam Agent for Linux, standalone (ADR-0242).
+pub const VEEAM_AGENT: &str = "veeam_agent";
 /// Every kind of this crate.
-pub const KINDS: [&str; 10] = [
-    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES, RESTIC, BORG, PBS,
+pub const KINDS: [&str; 13] = [
+    POSTGRESQL,
+    MYSQL,
+    MSSQL,
+    REDIS,
+    JMX,
+    DOCKER,
+    KUBERNETES,
+    RESTIC,
+    BORG,
+    PBS,
+    WINDOWS_BACKUP,
+    VEEAM,
+    VEEAM_AGENT,
 ];
 /// The kinds a probe runs as well as an agent: those over the network.
-pub const NETWORK_KINDS: [&str; 5] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX];
+pub const NETWORK_KINDS: [&str; 6] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, VEEAM];
 /// The kinds a probe runs: those over the network, and Kubernetes and
 /// Proxmox Backup Server, which only a probe runs.
-pub const PROBE_KINDS: [&str; 7] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, KUBERNETES, PBS];
+pub const PROBE_KINDS: [&str; 8] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, VEEAM, KUBERNETES, PBS];
 /// The parameter holding the password: sealed by the server, never stored
 /// with the check's other parameters nor returned.
 pub const SECRET_PARAM: &str = "password";
@@ -200,6 +225,9 @@ pub fn build(
         RESTIC => Arc::new(restic::Restic::from_params(&mut p, place)?),
         BORG => Arc::new(borg::Borg::from_params(&mut p, place)?),
         PBS => Arc::new(pbs::Pbs::from_params(&mut p, place)?),
+        WINDOWS_BACKUP => Arc::new(windows_backup::WindowsBackup::from_params(&mut p, place)?),
+        VEEAM => Arc::new(veeam::Veeam::from_params(&mut p, place)?),
+        VEEAM_AGENT => Arc::new(veeam_agent::VeeamAgent::from_params(&mut p, place)?),
         _ => Arc::new(docker::Docker::from_params(&mut p, place)?),
     };
     p.finish()?;
