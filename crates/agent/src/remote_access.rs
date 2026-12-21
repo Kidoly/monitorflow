@@ -6,6 +6,11 @@
 //! MSI's `REMOTE_DESKTOP` runs, and `remote-access files on|off` for the
 //! Files tab (ADR-0198), `[remote] files`, which the installer's
 //! `MF_REMOTE_FILES` and the MSI's `REMOTE_FILES` run.
+//! `remote-access processes|services|registry off|read|change` sets the
+//! consent of each tool of ADR-0241, `[remote] processes`, `services` and
+//! `registry`, which the installer's `MF_REMOTE_PROCESSES` and
+//! `MF_REMOTE_SERVICES` and the MSI's `REMOTE_PROCESSES`,
+//! `REMOTE_SERVICES` and `REMOTE_REGISTRY` run.
 //!
 //! The file belongs to root (Linux) or to administrators (Windows), so
 //! only they can run it: the agent's user cannot, and neither can the
@@ -16,7 +21,8 @@
 
 use std::path::Path;
 
-use monitorflow_common::config::AgentConfig;
+use monitorflow_common::config::{AgentConfig, ToolAccess};
+use monitorflow_common::remote_tools::Tool;
 
 use crate::ai_commands::{edit_key, write_key};
 pub use crate::ai_commands::{AiCommandsError as RemoteAccessError, Outcome};
@@ -39,6 +45,21 @@ pub fn set_desktop(path: &Path, on: bool) -> Result<(Outcome, AgentConfig), Remo
 /// Sets `remote.files` to `on` in the configuration file at `path`.
 pub fn set_files(path: &Path, on: bool) -> Result<(Outcome, AgentConfig), RemoteAccessError> {
     write_key(path, "remote", "files", Some(toml_edit::value(on)))
+}
+
+/// Sets the key of `tool` (`remote.processes`, `remote.services` or
+/// `remote.registry`) to `access` in the configuration file at `path`.
+pub fn set_tool(
+    path: &Path,
+    tool: Tool,
+    access: ToolAccess,
+) -> Result<(Outcome, AgentConfig), RemoteAccessError> {
+    write_key(
+        path,
+        "remote",
+        tool.name(),
+        Some(toml_edit::value(access.as_str())),
+    )
 }
 
 /// Sets `remote.terminal_user` to `user` in the configuration file at
@@ -78,6 +99,37 @@ mod tests {
         assert_eq!(set_files(&path, true).unwrap().0, Outcome::Unchanged);
         let (_, config) = set_files(&path, false).unwrap();
         assert!(!config.remote.files);
+    }
+
+    #[test]
+    fn sets_each_tool_apart_and_keeps_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent.toml");
+        std::fs::write(&path, WRITTEN).unwrap();
+        let (outcome, config) = set_tool(&path, Tool::Processes, ToolAccess::Read).unwrap();
+        assert_eq!(outcome, Outcome::Changed);
+        assert_eq!(config.remote.processes, ToolAccess::Read);
+        assert_eq!(config.remote.services, ToolAccess::Off);
+        let (_, config) = set_tool(&path, Tool::Services, ToolAccess::Change).unwrap();
+        assert_eq!(config.remote.processes, ToolAccess::Read);
+        assert_eq!(config.remote.services, ToolAccess::Change);
+        assert!(!config.remote.files && !config.remote.terminal);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with(WRITTEN), "{text}");
+        assert!(
+            text.contains("[remote]\nprocesses = \"read\"\nservices = \"change\""),
+            "{text}"
+        );
+        assert_eq!(
+            set_tool(&path, Tool::Services, ToolAccess::Change)
+                .unwrap()
+                .0,
+            Outcome::Unchanged
+        );
+        let (_, config) = set_tool(&path, Tool::Processes, ToolAccess::Off).unwrap();
+        assert_eq!(config.remote.processes, ToolAccess::Off);
+        let (_, config) = set_tool(&path, Tool::Registry, ToolAccess::Change).unwrap();
+        assert_eq!(config.remote.registry, ToolAccess::Change);
     }
 
     #[test]
