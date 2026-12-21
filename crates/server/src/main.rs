@@ -200,6 +200,11 @@ struct AddMirror {
     /// when first asked for (ADR-0142); `full` downloads every package.
     #[arg(long, default_value = "on-demand", value_parser = ["full", "on-demand"])]
     mode: String,
+    /// OpenPGP public key, armored or binary, the upstream signs with;
+    /// repeat for several. The mirror then trusts these keys only, instead
+    /// of upstream-keyring.gpg (ADR-0238).
+    #[arg(long = "key-file", value_name = "FILE")]
+    key_files: Vec<std::path::PathBuf>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1214,7 +1219,23 @@ async fn mirror_command(
                 auto_snapshot: !args.no_auto_snapshot,
                 mode: args.mode.parse().map_err(anyhow::Error::msg)?,
             };
-            let created = mirror::store::create(&pool, &spec, ("system", "cli")).await?;
+            let mut keys = Vec::with_capacity(args.key_files.len());
+            for file in &args.key_files {
+                let data = std::fs::read(file)
+                    .with_context(|| format!("cannot read {}", file.display()))?;
+                let key = monitorflow_common::openpgp::parse(&data)
+                    .with_context(|| format!("{} is not a usable key", file.display()))?;
+                println!(
+                    "upstream key {} {}",
+                    key.fingerprint,
+                    key.user_ids.join(", ")
+                );
+                keys.push(key);
+            }
+            let mut tx = pool.begin().await?;
+            let created =
+                mirror::store::create_in(&mut tx, &spec, &keys, ("system", "cli")).await?;
+            tx.commit().await?;
             println!("created mirror {} ({})", created.name, created.id);
             return Ok(());
         }
@@ -1623,6 +1644,10 @@ mod tests {
             "amd64",
             "--interval",
             "manual",
+            "--key-file",
+            "/tmp/a.asc",
+            "--key-file",
+            "/tmp/b.gpg",
         ])
         .unwrap();
         let Some(Command::Mirror(MirrorCommand::Add(add))) = cli.command else {
@@ -1630,6 +1655,13 @@ mod tests {
         };
         assert_eq!(add.components, ["main", "contrib"]);
         assert_eq!(add.interval, Interval(None));
+        assert_eq!(
+            add.key_files,
+            [
+                std::path::PathBuf::from("/tmp/a.asc"),
+                std::path::PathBuf::from("/tmp/b.gpg")
+            ]
+        );
         assert!(!add.no_auto_snapshot);
         let cli = Cli::try_parse_from(["monitorflow-server", "mirror", "snapshot", "--name", "d"])
             .unwrap();

@@ -23261,6 +23261,7 @@
                     }
                   ],
                   "sync_interval_s": 86400,
+                  "upstream_keys": [],
                   "upstream_url": "https://deb.debian.org/debian",
                   "used_by": {
                     "campaigns": [],
@@ -72542,7 +72543,8 @@
               "snapshots",
               "keep_snapshots",
               "runs",
-              "used_by"
+              "used_by",
+              "upstream_keys"
             ],
             "properties": {
               "keep_snapshots": {
@@ -72564,6 +72566,13 @@
                   "$ref": "#/components/schemas/SnapshotView"
                 },
                 "description": "Its 100 newest snapshots, pruned ones included."
+              },
+              "upstream_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Fingerprints of the keys it alone checks its upstream with\n(ADR-0238); empty when it uses the shared `upstream-keyring.gpg`."
               },
               "used_by": {
                 "$ref": "#/components/schemas/MirrorUsers",

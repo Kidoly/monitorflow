@@ -18,6 +18,7 @@ use super::{ApiError, ApiState};
 use crate::mirror::cache;
 use crate::mirror::catalog::{self, Disk, CATALOG};
 use crate::mirror::jobs::{self, JobError, JobKind};
+use crate::mirror::keyring;
 use crate::mirror::removal::{self, RemovalError, Users};
 use crate::mirror::retention::{self, Kept, KEEP_SNAPSHOTS};
 use crate::mirror::{
@@ -96,6 +97,9 @@ pub struct MirrorDetail {
     pub runs: Vec<Run>,
     /// What keeps it from being deleted.
     pub used_by: Users,
+    /// Fingerprints of the keys it alone checks its upstream with
+    /// (ADR-0238); empty when it uses the shared `upstream-keyring.gpg`.
+    pub upstream_keys: Vec<String>,
 }
 
 /// A snapshot and why it stays; `null` when the next pass of retention
@@ -466,6 +470,11 @@ pub async fn detail(
         })
         .collect();
     let runs = store::runs(&state.pool, mirror.id, DETAIL_RUNS).await?;
+    let upstream_keys = keyring::keys(&state.pool, mirror.id)
+        .await?
+        .into_iter()
+        .map(|key| key.fingerprint)
+        .collect();
     let mut conn = state.pool.acquire().await?;
     // Deleting checks again and refuses in doubt.
     let used_by = removal::users(&mut conn, &mirror)
@@ -481,6 +490,7 @@ pub async fn detail(
         keep_snapshots: KEEP_SNAPSHOTS,
         runs,
         used_by,
+        upstream_keys,
     }))
 }
 
