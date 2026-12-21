@@ -45,6 +45,8 @@ Guides are also available [in French](fr/README.md).
 - [How to monitor Borg backups](monitor-borg.md): Know whether the last Borg backup finished, when it last succeeded, how long it took and what it added, and get alerted when a backup stops halfway or is too old, with MonitorFlow's ready-made borg check.
 - [How to monitor Proxmox Backup Server](monitor-proxmox-backup-server.md): Know for each VM, container and host backed up to Proxmox Backup Server whether its last backup succeeded, when it last succeeded, how long it took and its size, and follow its sync and verify jobs, with MonitorFlow's ready-made pbs check.
 - [How to monitor Windows Server Backup](monitor-windows-server-backup.md): Know whether the last Windows Server Backup run succeeded, when the server was last backed up and how long it took, and get alerted when a backup fails or is too old, with MonitorFlow's ready-made windows_backup check.
+- [How to monitor Veeam Backup & Replication](monitor-veeam-backup-replication.md): Know for each Veeam job whether its last run succeeded, when it last succeeded, how long it took and how much it wrote, and get alerted when a job fails or is too old, with MonitorFlow's ready-made veeam check.
+- [How to monitor Veeam Agent for Linux](monitor-veeam-agent-for-linux.md): Know for each Veeam Agent for Linux job whether its last backup succeeded, when it last succeeded, how long it took and how much it transferred, and get alerted when a backup fails or is too old, with MonitorFlow's ready-made veeam_agent check.
 
 ## Web and virtualisation
 
