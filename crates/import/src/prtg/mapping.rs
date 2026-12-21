@@ -11,9 +11,9 @@ use monitorflow_common::time::Timestamp;
 
 use crate::args;
 use crate::model::{
-    Channel, Check, Dependency, DependencyEnd, Fidelity, Host, Inventory, Measure, Origin, Os,
-    Repeat, Rule, Silence, SilenceScope, Target, Threshold, Unmovable, Watch, Window, EVERY_MONTH,
-    MAX_WINDOW_MINUTES,
+    Channel, Check, Dependency, DependencyEnd, Fidelity, Host, HostTag, Inventory, Measure, Origin,
+    Os, Repeat, Rule, Silence, SilenceScope, Target, Threshold, Unmovable, Watch, Window,
+    EVERY_MONTH, MAX_WINDOW_MINUTES,
 };
 use crate::notes::Note;
 
@@ -111,6 +111,21 @@ fn groups(tree: &Indexed, id: i64, probes: usize) -> Vec<String> {
     names
 }
 
+/// The tags of `id` and those it inherits from the groups and the probe
+/// above it, as PRTG gives them to it (ADR-0240), each once.
+fn tags(tree: &Indexed, id: i64) -> Vec<HostTag> {
+    let mut out = Vec::new();
+    let mut current = tree.get(id);
+    for _ in 0..=tree.objects.len() {
+        let Some(object) = current else { break };
+        for tag in &object.tags {
+            HostTag::add(&mut out, HostTag::new(tag, Origin::new("tag", tag)));
+        }
+        current = object.parent.and_then(|p| tree.get(p));
+    }
+    out
+}
+
 /// Builds the inventory of `tree` at `now`.
 pub fn inventory(tree: &Tree, now: Timestamp) -> Inventory {
     let tree = &Indexed::new(tree);
@@ -131,6 +146,7 @@ pub fn inventory(tree: &Tree, now: Timestamp) -> Inventory {
             addresses: device.host.iter().cloned().collect(),
             os: os(tree, device),
             groups: groups(tree, device.id, probes),
+            tags: tags(tree, device.id),
             origin: origin(device),
             agentless,
         });
@@ -947,6 +963,30 @@ mod tests {
             local_times: false,
             schedules: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_device_inherits_the_tags_above_it_once() {
+        let mut tree = tree();
+        let tag = |tree: &mut Tree, id: i64, tags: &[&str]| {
+            let object = tree.objects.iter_mut().find(|o| o.id == id).unwrap();
+            object.tags = tags.iter().map(|t| (*t).to_owned()).collect();
+        };
+        tag(&mut tree, 0, &["everywhere"]);
+        tag(&mut tree, 1, &["paris"]);
+        tag(&mut tree, 10, &["web", "Prod"]);
+        tag(&mut tree, 20, &["prod", "nginx"]);
+        let inv = inventory(&tree, now());
+        let names = |key: &str| -> Vec<String> {
+            let host = inv.host(key).unwrap();
+            assert!(host.tags.iter().all(|t| t.origin.kind == "tag"));
+            host.tags.iter().map(|t| t.name.clone()).collect()
+        };
+        assert_eq!(
+            names("device:20"),
+            ["prod", "nginx", "web", "paris", "everywhere"]
+        );
+        assert_eq!(names("device:22"), ["everywhere"]);
     }
 
     #[test]

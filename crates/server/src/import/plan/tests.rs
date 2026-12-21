@@ -20,6 +20,7 @@ fn host(key: &str, name: &str, os: Os) -> Host {
         addresses: vec!["10.0.0.5".into()],
         os,
         groups: vec!["Linux servers".into()],
+        tags: vec![],
         origin: Origin::new("host", name),
         agentless: false,
     }
