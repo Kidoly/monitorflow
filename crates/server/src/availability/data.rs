@@ -135,6 +135,10 @@ pub struct Reach {
     /// The customers whose services are included; `None` for all, empty
     /// for none.
     pub services_of: Option<Vec<Uuid>>,
+    /// Only the servers with this tag now, and no business service, as a
+    /// service is a customer's, not a tag's (ADR-0240). Today's tags, as
+    /// reports use today's dependencies.
+    pub tag: Option<Uuid>,
 }
 
 /// An incident event: `(kind, severity, occurred_at)`.
@@ -211,12 +215,14 @@ pub async fn load(
          FROM servers s JOIN sites si ON si.id = s.site_id
          WHERE ($1 OR s.site_id = ANY($2)) AND s.created_at < $4
            AND (s.revoked_at IS NULL OR s.revoked_at > $3)
+           AND ($5::uuid IS NULL OR s.id IN (SELECT server_id FROM server_tags WHERE tag_id = $5))
          ORDER BY si.name, s.hostname, s.id",
     )
     .bind(all_sites)
     .bind(&sites)
     .bind(from)
     .bind(end)
+    .bind(reach.tag)
     .fetch_all(&mut *db)
     .await?;
     let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
@@ -299,7 +305,10 @@ pub async fn load(
             tagged: r.9.map(|tag| tagged.get(&tag).cloned().unwrap_or_default()),
         })
         .collect();
-    let services = services(db, reach).await?;
+    let services = match reach.tag {
+        Some(_) => Vec::new(),
+        None => services(db, reach).await?,
+    };
     let mut names: Vec<String> = sqlx::query_scalar("SELECT DISTINCT name FROM sensor_configs")
         .fetch_all(&mut *db)
         .await?;

@@ -377,6 +377,11 @@ pub fn render(
         let line = format!("{} {customer}", doc.t("For", "Pour"));
         doc.text(MARGIN, doc.y, 11.0, false, INK, &line);
     }
+    if let Some(tag) = &report.tag_name {
+        doc.y -= 16.0;
+        let line = format!("{} {tag}", doc.t("Servers tagged", "Serveurs étiquetés"));
+        doc.text(MARGIN, doc.y, 11.0, false, INK, &line);
+    }
     doc.y -= 14.0;
     let zone_line = format!("{} {}", doc.t("Times are in", "Heures en"), zone_name(zone));
     doc.text(MARGIN, doc.y, 8.5, false, MUTED, &zone_line);

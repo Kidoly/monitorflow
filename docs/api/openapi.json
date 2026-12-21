@@ -1087,7 +1087,7 @@
           "alerts"
         ],
         "summary": "Availability over a period",
-        "description": "How available the business services, servers, devices and checks the key reads were over a period, from one hour to 13 months: this month so far when `from` and `to` are absent.\n\n**What counts as down**: any time a critical incident was open: a check failing at its critical threshold, a server offline, or a server unreachable because what it is reached through was down (an offline relay). Warnings never count. **Planned maintenance**, time under a silence or a maintenance window, is given apart (`maintenance_seconds`) and left out of `counted_seconds`; a silence counts from when it started or was made, whichever is later. `availability` is the share of `counted_seconds` that was up, in percent, or `null` when nothing was counted. An outage is one unbroken stretch of down time, with its causes.\n\nServices give their SLA `target`, whether it was `met`, and `budget_seconds`: the down time the target allowed minus the down time there was, negative once exceeded. `checks` lists only checks that had outages. Computed from the incident history on each request, so a past period gives the same numbers later, unless something was removed since.\n\n**Who**: any role. With `customer_id`, only that customer's sites the key reads; business services only of customers the key is granted as a whole. **Area**: `alerts`.",
+        "description": "How available the business services, servers, devices and checks the key reads were over a period, from one hour to 13 months: this month so far when `from` and `to` are absent.\n\n**What counts as down**: any time a critical incident was open: a check failing at its critical threshold, a server offline, or a server unreachable because what it is reached through was down (an offline relay). Warnings never count. **Planned maintenance**, time under a silence or a maintenance window, is given apart (`maintenance_seconds`) and left out of `counted_seconds`; a silence counts from when it started or was made, whichever is later. `availability` is the share of `counted_seconds` that was up, in percent, or `null` when nothing was counted. An outage is one unbroken stretch of down time, with its causes.\n\nServices give their SLA `target`, whether it was `met`, and `budget_seconds`: the down time the target allowed minus the down time there was, negative once exceeded. `checks` lists only checks that had outages. Computed from the incident history on each request, so a past period gives the same numbers later, unless something was removed since.\n\n**Who**: any role. With `customer_id`, only that customer's sites the key reads; business services only of customers the key is granted as a whole. With `tag_id`, a global tag or one of that customer, only the servers and devices with the tag now and their checks, without business services (ADR-0240). **Area**: `alerts`.",
         "operationId": "availability_report",
         "parameters": [
           {
@@ -1114,6 +1114,16 @@
             "name": "customer_id",
             "in": "query",
             "description": "Only this customer's sites and services.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "description": "Only the servers with this tag now, without business services\n(ADR-0240): a global tag, or one of `customer_id`.",
             "required": false,
             "schema": {
               "type": "string",
@@ -1270,13 +1280,15 @@
                     "services_met": 1,
                     "services_missed": 0
                   },
+                  "tag_id": null,
+                  "tag_name": null,
                   "to": "2026-11-01T00:00:00Z"
                 }
               }
             }
           },
           "400": {
-            "description": "A period shorter than an hour, longer than 13 months, starting in the future or before 2000, or an unknown parameter: `invalid`",
+            "description": "A period shorter than an hour, longer than 13 months, starting in the future or before 2000, another customer's tag, or an unknown parameter: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1306,7 +1318,7 @@
             }
           },
           "404": {
-            "description": "The customer does not exist or is outside the key's reach: `not_found`",
+            "description": "The customer or the tag does not exist or is outside the key's reach: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1376,6 +1388,16 @@
           {
             "name": "customer_id",
             "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "description": "Only the servers with this tag now, without business services\n(ADR-0240): a global tag, or one of `customer_id`.",
             "required": false,
             "schema": {
               "type": "string",
@@ -1462,7 +1484,7 @@
             }
           },
           "404": {
-            "description": "The customer does not exist or is outside the key's reach: `not_found`",
+            "description": "The customer or the tag does not exist or is outside the key's reach: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1508,13 +1530,23 @@
           "alerts"
         ],
         "summary": "Uptime over 24 hours, 7, 30 and 90 days, with daily bars",
-        "description": "For each business service, server and device the key reads, and each check that had an outage in the 90 days, its availability over the last 24 hours, 7, 30 and 90 days (`windows`, in percent), its number of outages over the 90 days, and one entry per day for 90 days (`days`, the oldest first, today so far last) with its availability, down time and planned maintenance. Days are cut at midnight in `time_zone`. Down time and planned maintenance follow the same rule as the availability report, so the numbers match it. `null` means nothing was counted: before the thing was added, or all of it under planned maintenance.\n\n`at` moves the end of the windows to a past instant, to see the uptime as it was then.\n\n**Who**: any role. With `customer_id`, only that customer's sites the key reads; business services only of customers the key is granted as a whole. **Area**: `alerts`.",
+        "description": "For each business service, server and device the key reads, and each check that had an outage in the 90 days, its availability over the last 24 hours, 7, 30 and 90 days (`windows`, in percent), its number of outages over the 90 days, and one entry per day for 90 days (`days`, the oldest first, today so far last) with its availability, down time and planned maintenance. Days are cut at midnight in `time_zone`. Down time and planned maintenance follow the same rule as the availability report, so the numbers match it. `null` means nothing was counted: before the thing was added, or all of it under planned maintenance.\n\n`at` moves the end of the windows to a past instant, to see the uptime as it was then.\n\n**Who**: any role. With `customer_id`, only that customer's sites the key reads; business services only of customers the key is granted as a whole. With `tag_id`, a global tag or one of that customer, only the servers and devices with the tag now and their checks, without business services (ADR-0240). **Area**: `alerts`.",
         "operationId": "availability_uptime",
         "parameters": [
           {
             "name": "customer_id",
             "in": "query",
             "description": "Only this customer's sites and services.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "description": "Only the servers with this tag now, without business services\n(ADR-0240): a global tag, or one of `customer_id`.",
             "required": false,
             "schema": {
               "type": "string",
@@ -1617,7 +1649,7 @@
             }
           },
           "404": {
-            "description": "The customer does not exist or is outside the key's reach: `not_found`",
+            "description": "The customer or the tag does not exist or is outside the key's reach: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -40791,6 +40823,8 @@
                       "recipients": [
                         "it@example.com"
                       ],
+                      "tag_id": null,
+                      "tag_name": null,
                       "time_zone": "Europe/Paris"
                     }
                   ]
@@ -40873,7 +40907,7 @@
           "alerts"
         ],
         "summary": "Create a report schedule",
-        "description": "Sends the availability report (see `GET /api/v1/availability`) by email: `monthly` on the first day of each month for the month before, or `weekly` on Monday for the week before, at 06:00 in `time_zone`, in `language`, with the PDF, the CSV or both attached. One customer's report with `customer_id`, built from that customer's sites and services only; everything without it. A report due while the server was down is sent when it is back, once: only the latest period is ever sent. A new schedule starts with the next period; use `send` for the one that ended.\n\nIt goes through `channel_id`, an email channel of the notifications covering that customer as a whole, or everything, to the channel's own recipients unless `recipients` names up to 20 others.\n\n**Who**: administrator of the whole customer; global administrator for everything. **Area**: `alerts`. Audited as `report_schedule.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
+        "description": "Sends the availability report (see `GET /api/v1/availability`) by email: `monthly` on the first day of each month for the month before, or `weekly` on Monday for the week before, at 06:00 in `time_zone`, in `language`, with the PDF, the CSV or both attached. One customer's report with `customer_id`, built from that customer's sites and services only; everything without it. With `tag_id`, a global tag or one of that customer, only the servers and devices with the tag at each sending, without business services (ADR-0240); the tag cannot be removed while a schedule names it. A report due while the server was down is sent when it is back, once: only the latest period is ever sent. A new schedule starts with the next period; use `send` for the one that ended.\n\nIt goes through `channel_id`, an email channel of the notifications covering that customer as a whole, or everything, to the channel's own recipients unless `recipients` names up to 20 others.\n\n**Who**: administrator of the whole customer; global administrator for everything. **Area**: `alerts`. Audited as `report_schedule.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
         "operationId": "create_schedule",
         "parameters": [
           {
@@ -40943,13 +40977,15 @@
                   "recipients": [
                     "it@example.com"
                   ],
+                  "tag_id": null,
+                  "tag_name": null,
                   "time_zone": "Europe/Paris"
                 }
               }
             }
           },
           "400": {
-            "description": "An unknown frequency, time zone or language, no file attached, a recipient that is not an address or over 20, or a channel that is not email, not managed by the key or not covering the customer: `invalid`",
+            "description": "An unknown frequency, time zone or language, no file attached, a recipient that is not an address or over 20, a channel that is not email, not managed by the key or not covering the customer, or another customer's tag: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -40979,7 +41015,7 @@
             }
           },
           "404": {
-            "description": "The customer does not exist or is outside the key's reach: `not_found`",
+            "description": "The customer or the tag does not exist or is outside the key's reach: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -41125,6 +41161,8 @@
                   "recipients": [
                     "it@example.com"
                   ],
+                  "tag_id": null,
+                  "tag_name": null,
                   "time_zone": "Europe/Paris"
                 }
               }
@@ -64107,6 +64145,20 @@
           "summary": {
             "$ref": "#/components/schemas/AvailabilitySummary"
           },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers with this tag now, without business services\n(ADR-0240); `null` for all."
+          },
+          "tag_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "to": {
             "type": "string",
             "format": "date-time"
@@ -81346,6 +81398,21 @@
               "type": "string"
             }
           },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers with this tag (ADR-0240); `null` for all."
+          },
+          "tag_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of `tag_id`; `null` with it."
+          },
           "time_zone": {
             "type": "string"
           }
@@ -81413,6 +81480,14 @@
               "type": "string"
             },
             "description": "Who gets it, at most 20 addresses; empty or absent for the channel's\nown recipients."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers with this tag at each send, without business\nservices (ADR-0240): a global tag, or one of the customer."
           },
           "time_zone": {
             "type": "string",

@@ -2881,20 +2881,36 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             assert!(Ctx::mentions(&body, a.server), "{body}");
             assert!(!Ctx::mentions(&body, b.server), "{body}");
             assert!(!Ctx::mentions(&body, b.business_service), "{body}");
-            let uri = format!("{path}?customer_id={}", b.customer);
-            assert_eq!(ctx.status(method, &uri, None).await, not_found);
+            for query in [
+                format!("customer_id={}", b.customer),
+                format!("tag_id={}", b.tag),
+                format!("customer_id={}&tag_id={}", a.customer, b.tag),
+            ] {
+                let uri = format!("{path}?{query}");
+                assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            }
         }
         ("GET", "/api/availability/report") => {
-            let uri = format!("{path}?format=csv&customer_id={}", b.customer);
-            assert_eq!(ctx.status(method, &uri, None).await, not_found);
+            for query in [
+                format!("customer_id={}", b.customer),
+                format!("tag_id={}", b.tag),
+            ] {
+                let uri = format!("{path}?format=csv&{query}");
+                assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            }
         }
         ("GET", "/api/availability/uptime") => {
             let body = ctx.call(method, path, None).await.1;
             assert!(Ctx::mentions(&body, a.server), "{body}");
             assert!(!Ctx::mentions(&body, b.server), "{body}");
             assert!(!Ctx::mentions(&body, b.business_service), "{body}");
-            let uri = format!("{path}?customer_id={}", b.customer);
-            assert_eq!(ctx.status(method, &uri, None).await, not_found);
+            for query in [
+                format!("customer_id={}", b.customer),
+                format!("tag_id={}", b.tag),
+            ] {
+                let uri = format!("{path}?{query}");
+                assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            }
         }
         // Report schedules (ADR-0155): B's are not listed and do not exist
         // for A, and A cannot send its report through B's channel nor make
@@ -2913,6 +2929,10 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 ctx.status(method, path, body).await,
                 StatusCode::BAD_REQUEST
             );
+            // B's tag does not exist for A.
+            let mut body = schedule(a.customer, a.report_channel);
+            body["tag_id"] = json!(b.tag);
+            assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
         }
         ("PUT", "/api/report-schedules/{id}") => {
             let body = json!({"customer_id": a.customer, "time_zone": "UTC",
