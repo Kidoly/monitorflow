@@ -25,6 +25,41 @@ pub struct Alert {
     pub critical: Option<f64>,
     /// How long it must hold, in minutes; 0 alerts at once.
     pub minutes: i32,
+    /// `value`, on what the metric says, or `nodata`, when it says
+    /// nothing for `warning` seconds (ADR-0242).
+    pub kind: &'static str,
+}
+
+impl Alert {
+    /// An alert on the metric's value.
+    pub const fn value(
+        suffix: &'static str,
+        comparison: &'static str,
+        warning: Option<f64>,
+        critical: Option<f64>,
+        minutes: i32,
+    ) -> Self {
+        Self {
+            suffix,
+            comparison,
+            warning,
+            critical,
+            minutes,
+            kind: "value",
+        }
+    }
+
+    /// A warning when the metric has said nothing for `after_s` seconds.
+    pub const fn nodata(suffix: &'static str, after_s: f64) -> Self {
+        Self {
+            suffix,
+            comparison: ">",
+            warning: Some(after_s),
+            critical: None,
+            minutes: 0,
+            kind: "nodata",
+        }
+    }
 }
 
 /// A parameter of a kind's checks.
@@ -51,6 +86,10 @@ pub struct Template {
     /// sensor list (ADR-0235): its value and last hour on the check's row,
     /// or, for a metric `per` container, node or database, one row each.
     pub primary: &'static str,
+    /// Seconds between two runs and before one gives up, when the kind
+    /// needs others than a check's defaults; backups change seldom and
+    /// some tools answer slowly (ADR-0242).
+    pub schedule: Option<(u32, u32)>,
 }
 
 impl Template {
@@ -81,13 +120,7 @@ const fn a(
     critical: Option<f64>,
     minutes: i32,
 ) -> Alert {
-    Alert {
-        suffix,
-        comparison,
-        warning,
-        critical,
-        minutes,
-    }
+    Alert::value(suffix, comparison, warning, critical, minutes)
 }
 
 const fn p(name: &'static str, default: Option<&'static str>, description: &'static str) -> Param {
@@ -267,6 +300,7 @@ pub const POSTGRESQL_TEMPLATE: Template = Template {
         ),
     ],
     primary: "connections_ratio",
+    schedule: None,
 };
 
 pub const MYSQL_TEMPLATE: Template = Template {
@@ -364,6 +398,7 @@ pub const MYSQL_TEMPLATE: Template = Template {
         ),
     ],
     primary: "connections_ratio",
+    schedule: None,
 };
 
 pub const MSSQL_TEMPLATE: Template = Template {
@@ -538,6 +573,7 @@ pub const MSSQL_TEMPLATE: Template = Template {
         ),
     ],
     primary: "connections_ratio",
+    schedule: None,
 };
 
 pub const REDIS_TEMPLATE: Template = Template {
@@ -641,6 +677,7 @@ pub const REDIS_TEMPLATE: Template = Template {
         a("primary_link_up", "<", None, Some(1.0), 2),
     ],
     primary: "memory_used_bytes",
+    schedule: None,
 };
 
 pub const JMX_TEMPLATE: Template = Template {
@@ -892,6 +929,7 @@ pub const JMX_TEMPLATE: Template = Template {
         a("kafka_handler_idle_ratio", "<", Some(0.2), None, 10),
     ],
     primary: "heap_usage_ratio",
+    schedule: None,
 };
 
 pub const DOCKER_TEMPLATE: Template = Template {
@@ -1005,6 +1043,7 @@ pub const DOCKER_TEMPLATE: Template = Template {
         a("container_image_outdated", ">", Some(0.0), None, 60),
     ],
     primary: "container_running",
+    schedule: None,
 };
 
 pub const KUBERNETES_TEMPLATE: Template = Template {
@@ -1273,6 +1312,7 @@ pub const KUBERNETES_TEMPLATE: Template = Template {
         a("node_memory_usage_ratio", ">", Some(0.9), None, 10),
     ],
     primary: "node_ready",
+    schedule: None,
 };
 
 /// Every template, in the order they are offered.
@@ -1313,6 +1353,15 @@ mod tests {
                 );
                 assert!(alert.warning.is_some() || alert.critical.is_some());
                 assert!(matches!(alert.comparison, ">" | ">=" | "<" | "<="));
+                match alert.kind {
+                    "value" => {}
+                    // As the thresholds table takes it: a delay, nothing else.
+                    "nodata" => assert_eq!(
+                        (alert.comparison, alert.critical, alert.minutes),
+                        (">", None, 0)
+                    ),
+                    other => panic!("{} {other}", t.kind),
+                }
             }
             // An imported check's name of up to 32 bytes, `_` and the
             // suffix fit the 64 of a sensor's name.
@@ -1347,6 +1396,7 @@ mod tests {
             None
         );
         assert!(of("redis").is_some() && of("cpu").is_none());
+        assert_eq!(of("postgresql").unwrap().schedule, None);
         assert_eq!(of("mssql").map(|t| t.default_port), Some(Some(1433)));
     }
 }

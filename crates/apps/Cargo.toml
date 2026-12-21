@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Ready-made application checks: PostgreSQL, MySQL and MariaDB, SQL Server, Redis, JMX, Docker, Kubernetes (ADR-0183)"
+description = "Ready-made application checks: PostgreSQL, MySQL and MariaDB, SQL Server, Redis, JMX, Docker, Kubernetes (ADR-0183), backup jobs (ADR-0242)"
 
 # Sensors of `monitorflow-sensors` kept apart, as they speak the
 # applications' own protocols: database clients and HTTP over the Docker

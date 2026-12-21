@@ -1,7 +1,8 @@
 //! Ready-made application checks (ADR-0183): PostgreSQL, MySQL and
 //! MariaDB, SQL Server, Redis, Java virtual machines through Jolokia,
 //! Docker and Kubernetes, as kinds of check with their metrics and default
-//! alerts ([`templates`]) instead of scripts.
+//! alerts ([`templates`]) instead of scripts; and backup jobs (ADR-0242),
+//! which share one job model ([`backup`]).
 //!
 //! `postgresql`, `mysql`, `mssql`, `redis` and `jmx` connect over the network, so the
 //! server's agent runs them against `127.0.0.1` (within its
@@ -19,6 +20,7 @@
 //! given only to whoever runs the check; it is never in a sample, a label
 //! or a log line.
 
+pub mod backup;
 pub mod docker;
 pub mod jmx;
 pub mod kubernetes;
