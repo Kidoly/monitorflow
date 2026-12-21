@@ -29,7 +29,7 @@ Memory and disk space are checked on every server without setup: a disk warning 
 
 ## Set it up
 
-On a Linux server, the agent may have seen MongoDB already: **"Recommended checks"**, at the top of the server's **Sensors** tab, then says "MongoDB is running", and **"Add 2 checks"** adds the two checks of the steps below in one click, each with its alert. Otherwise:
+On a Linux server, the agent may have seen MongoDB already: **"Recommended checks"**, at the top of the server's **Sensors** tab, then says "MongoDB is running", and **"Add 2 checks"** adds the two checks of the steps below in one click, each with its alert. **"Edit"** shows them first in the fields of **"Add a check"**, to change the service, the address, how often or the alert. Otherwise:
 
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
 2. Click **"Add a check"** and type `MongoDB` in **"Find a check"**.

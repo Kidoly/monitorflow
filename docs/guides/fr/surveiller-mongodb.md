@@ -29,7 +29,7 @@ La mémoire et l’espace disque sont vérifiés sur chaque serveur sans configu
 
 ## Mise en place
 
-Sur un serveur Linux, l’agent a peut-être déjà vu MongoDB : en haut de l’onglet « Capteurs » du serveur, « Contrôles recommandés » indique alors « MongoDB is running », et « Ajouter 2 contrôles » ajoute en un clic les deux contrôles des étapes ci-dessous, chacun avec son alerte. Sinon :
+Sur un serveur Linux, l’agent a peut-être déjà vu MongoDB : en haut de l’onglet « Capteurs » du serveur, « Contrôles recommandés » indique alors « MongoDB is running », et « Ajouter 2 contrôles » ajoute en un clic les deux contrôles des étapes ci-dessous, chacun avec son alerte. « Modifier » les montre d’abord dans les champs de « Ajouter un contrôle », pour changer le service, l’adresse, la fréquence ou l’alerte. Sinon :
 
 1. Ouvrez « Parc », cliquez sur le serveur et restez sur l’onglet « Capteurs ».
 2. Cliquez sur « Ajouter un contrôle » et tapez `MongoDB` dans « Trouver un contrôle ».

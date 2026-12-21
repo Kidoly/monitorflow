@@ -1652,6 +1652,22 @@ export interface RecommendationList {
   recommendations: CheckRecommendation[];
 }
 
+/** What a person changed in one proposed check before accepting it (ADR-0230). */
+export interface RecommendedCheckChange {
+  /** The proposed check as listed: which one this changes. */
+  check: ProposedCheck;
+  params?: Record<string, string>;
+  interval_ms?: number;
+  /** Both null: no alert. Absent: a critical alert when it fails. */
+  alert?: { warning: number | null; critical: number | null };
+}
+
+/** A recommendation to accept, by its key (`POST /api/servers/{id}/recommendations/accept`). */
+export interface AcceptedRecommendation {
+  key: string;
+  changes?: RecommendedCheckChange[];
+}
+
 export type ConfigOwner = { kind: "sites" | "servers"; id: string };
 
 /** Body of a sensor row create or update (ADR-0016); an update replaces every field. */
@@ -6468,6 +6484,10 @@ export const api = {
 
   restoreRecommendation: (serverId: string, key: string) =>
     request<void>(`/api/servers/${encodeURIComponent(serverId)}/recommendations/restore`, { method: "POST", body: { key } }),
+
+  /** Adds the checks of `accept` with their alerts, in one transaction (ADR-0230). */
+  acceptRecommendations: (serverId: string, accept: AcceptedRecommendation[]) =>
+    request<unknown>(`/api/servers/${encodeURIComponent(serverId)}/recommendations/accept`, { method: "POST", body: { accept } }),
 
   deleteSensor: (id: string) =>
     request<void>(`/api/sensor_configs/${encodeURIComponent(id)}`, {

@@ -835,9 +835,7 @@ describe("ServerPage", () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
       const fetchMock = open(operator, {
         [`GET /api/servers/${ID}/recommendations`]: [ok(recommended), ok({ ...recommended, recommendations: [] })],
-        [`POST /api/servers/${ID}/sensor_configs`]: { status: 201, body: {} },
-        [`GET /api/servers/${ID}/thresholds`]: ok({ entries: [] }),
-        [`POST /api/servers/${ID}/thresholds`]: { status: 201, body: {} },
+        [`POST /api/servers/${ID}/recommendations/accept`]: { status: 201, body: { added: [] } },
       });
       const box = await screen.findByRole("region", { name: "Recommended checks" });
       const table = await screen.findByRole("table", { name: "Sensors" });
@@ -848,10 +846,7 @@ describe("ServerPage", () => {
 
       await user.click(within(box).getByRole("button", { name: "Add 2 checks for PostgreSQL is running" }));
       await vi.waitFor(() =>
-        expect(sent(fetchMock, "POST", `/api/servers/${ID}/sensor_configs`)).toMatchObject({
-          kind: "systemd",
-          params: { units: "postgresql@16-main.service" },
-        }),
+        expect(sent(fetchMock, "POST", `/api/servers/${ID}/recommendations/accept`)).toEqual({ accept: [{ key: "postgresql" }] }),
       );
       // The tab reads its sensors again, so the new checks show as rows.
       await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
