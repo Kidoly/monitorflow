@@ -1,0 +1,40 @@
+{
+ "data": [
+  {
+   "backup-type": "host",
+   "backup-id": "web-1",
+   "backup-time": 1797824550,
+   "verification": {
+    "upid": "UPID:bb9e519a9b3a:00000029:00538101:0000000C:6B28A060:verify:store1:root@pam:",
+    "state": "ok"
+   },
+   "size": 1409574,
+   "owner": "backup@pbs",
+   "protected": false
+  },
+  {
+   "backup-type": "host",
+   "backup-id": "web-1",
+   "backup-time": 1797824552,
+   "verification": {
+    "upid": "UPID:bb9e519a9b3a:00000029:00538101:0000000C:6B28A060:verify:store1:root@pam:",
+    "state": "ok"
+   },
+   "size": 1409571,
+   "owner": "backup@pbs",
+   "protected": false
+  },
+  {
+   "backup-type": "host",
+   "backup-id": "db-2",
+   "backup-time": 1797824553,
+   "verification": {
+    "upid": "UPID:bb9e519a9b3a:00000029:00538101:0000000C:6B28A060:verify:store1:root@pam:",
+    "state": "ok"
+   },
+   "size": 29276285,
+   "owner": "backup@pbs",
+   "protected": false
+  }
+ ]
+}

@@ -1,0 +1,42 @@
+{
+    "archives": [
+        {
+            "archive": "web-1-2026-12-20",
+            "barchive": "web-1-2026-12-20",
+            "end": "2026-12-21T03:05:36.000000",
+            "hostname": "e2b318778e2c",
+            "id": "fd68891862b274ed44c17d905b98a327bbce435617c53543d0674f16a5596863",
+            "name": "web-1-2026-12-20",
+            "start": "2026-12-21T03:05:36.000000",
+            "time": "2026-12-21T03:05:36.000000"
+        },
+        {
+            "archive": "web-1-2026-12-21",
+            "barchive": "web-1-2026-12-21",
+            "end": "2026-12-21T03:05:39.000000",
+            "hostname": "e2b318778e2c",
+            "id": "9d9429657e04b482973c0bd5bc8daaa6d1b0816339c563031f08a618e55536d0",
+            "name": "web-1-2026-12-21",
+            "start": "2026-12-21T03:05:39.000000",
+            "time": "2026-12-21T03:05:39.000000"
+        },
+        {
+            "archive": "web-1-2026-12-22.checkpoint",
+            "barchive": "web-1-2026-12-22.checkpoint",
+            "end": "2026-12-21T03:05:40.000000",
+            "hostname": "e2b318778e2c",
+            "id": "ba9c50accd27667c6386332070a085a3b24a6739d0793d22e8e02daa76afcc6c",
+            "name": "web-1-2026-12-22.checkpoint",
+            "start": "2026-12-21T03:05:40.000000",
+            "time": "2026-12-21T03:05:40.000000"
+        }
+    ],
+    "encryption": {
+        "mode": "repokey"
+    },
+    "repository": {
+        "id": "f01f951289d5df7b2e0608895233f1856acaaa200ca54ab0533aaf1c5dbea4d1",
+        "last_modified": "2026-12-21T03:05:40.000000",
+        "location": "/repo"
+    }
+}
