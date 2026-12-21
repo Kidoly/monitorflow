@@ -165,10 +165,32 @@ db_tests! {
         let (_, list) = call(&pool, &settings, "GET", &uri, &viewer, None).await;
         assert_eq!(names(&list), ["redis"]);
 
+        // Refused, it leaves the list, and the AI sees it refused.
+        let redis = list["suggestions"][0]["id"].as_str().unwrap().to_owned();
+        let refuse = format!("{uri}/{redis}/refuse");
+        let (status, _) = call(&pool, &settings, "POST", &refuse, &viewer, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = call(&pool, &settings, "POST", &refuse, &operator, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = call(&pool, &settings, "POST", &refuse, &operator, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (_, list) = call(&pool, &settings, "GET", &uri, &viewer, None).await;
+        assert!(names(&list).is_empty());
+        let refused = audited(&pool, "ai_check_suggestion.refuse").await;
+        assert_eq!(refused, [json!({
+            "id": redis, "kind": "redis", "name": "redis", "metric": "monitorflow_redis_up",
+            "source": "mock",
+        })]);
+        ai.push_suggestions(Ok(Suggestions::default()));
+        let (status, _) = call(&pool, &settings, "POST", &uri, &operator, None).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(requests_mention(&ai, "\"refused\""));
+
         let asks = audited(&pool, "ai_check_suggestion.ask").await;
         assert_eq!(asks, [
             json!({ "source": "mock", "suggested": ["service_nginx"], "left_out": 4, "replaced": 0 }),
             json!({ "source": "mock", "suggested": ["redis"], "left_out": 0, "replaced": 1 }),
+            json!({ "source": "mock", "suggested": [], "left_out": 0, "replaced": 0 }),
         ]);
     }
 }
