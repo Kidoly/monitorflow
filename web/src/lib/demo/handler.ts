@@ -261,9 +261,9 @@ const ROUTES: [RegExp, Handler][] = [
           key: "port:5432", title: "PostgreSQL listens on port 5432", evidence: ["postgres listens on 0.0.0.0:5432"],
           checks: [{
             kind: "port", params: { port: "5432" }, interval_ms: null,
-            alerts: [{ metric: "up", comparison: "<", warning: null, critical: 1, duration_s: 60 }],
+            alerts: [{ metric: "up", comparison: "<", warning: null, critical: 1, duration_s: 60 }], asks: [],
           }],
-          dismissed_by: null, dismissed_at: null,
+          note: null, dismissed_by: null, dismissed_at: null,
         }]
       : [],
   })],

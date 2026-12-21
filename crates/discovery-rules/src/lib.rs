@@ -31,6 +31,18 @@ pub struct Words {
     pub fr: String,
 }
 
+/// A step a person takes by hand, in each language of the interface.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Note {
+    pub en: String,
+    pub fr: String,
+    /// Sockets of `detect.sockets`: the note shows only when one of them
+    /// exists and the agent may not use it. Always shown when empty.
+    #[serde(default)]
+    pub if_unusable: Vec<String>,
+}
+
 /// One piece of software, from its file.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,7 +67,7 @@ pub struct Rule {
     pub checks: Vec<Check>,
     /// A step a person takes by hand, shown with the recommendation.
     #[serde(default)]
-    pub note: Option<Words>,
+    pub note: Option<Note>,
     #[serde(default, rename = "example")]
     pub examples: Vec<Example>,
 }
@@ -200,6 +212,9 @@ pub struct Example {
     /// The checks proposed, as `kind name=value …`; empty when the rule
     /// finds nothing.
     pub proposes: Vec<String>,
+    /// Whether the rule's note shows; not looked at when absent.
+    #[serde(default)]
+    pub note: Option<bool>,
 }
 
 /// A parameter value: a string, or a number or boolean written as one.
@@ -298,6 +313,8 @@ pub struct Finding<'r> {
     /// Its paths and sockets that exist.
     pub files: Vec<String>,
     pub sockets: Vec<String>,
+    /// Those of its sockets the agent may not use.
+    pub unusable_sockets: Vec<String>,
     /// Its commands that succeeded.
     pub commands: Vec<String>,
 }
@@ -336,6 +353,17 @@ impl Finding<'_> {
     /// A file, socket or command was found.
     pub fn installed(&self) -> bool {
         !self.files.is_empty() || !self.sockets.is_empty() || !self.commands.is_empty()
+    }
+
+    /// The rule's note, unless it is for sockets the agent may use.
+    pub fn note(&self) -> Option<&Note> {
+        self.rule.note.as_ref().filter(|note| {
+            note.if_unusable.is_empty()
+                || note
+                    .if_unusable
+                    .iter()
+                    .any(|path| self.unusable_sockets.contains(path))
+        })
     }
 
     /// A check per service and port found, then the rule's own checks.
@@ -458,6 +486,10 @@ impl Rule {
                 .collect(),
             files: present(&self.detect.files, facts.files),
             sockets: present(&self.detect.sockets, facts.sockets),
+            unusable_sockets: present(&self.detect.sockets, facts.sockets)
+                .into_iter()
+                .filter(|path| !facts.usable_sockets.contains(path))
+                .collect(),
             commands: self
                 .detect
                 .commands
@@ -571,12 +603,14 @@ fn valid_windows_service(name: &str) -> bool {
 }
 
 fn valid_words(words: &Words, max: usize) -> bool {
-    [&words.en, &words.fr].iter().all(|text| {
-        !text.trim().is_empty()
-            && text.trim() == text.as_str()
-            && text.chars().count() <= max
-            && !text.chars().any(char::is_control)
-    })
+    valid_text(&words.en, max) && valid_text(&words.fr, max)
+}
+
+fn valid_text(text: &str, max: usize) -> bool {
+    !text.trim().is_empty()
+        && text.trim() == text
+        && text.chars().count() <= max
+        && !text.chars().any(char::is_control)
 }
 
 impl Rule {
@@ -597,9 +631,17 @@ impl Rule {
             )
         });
         if let Some(note) = &self.note {
-            problem(valid_words(note, MAX_NOTE), &|| {
-                format!("note: en and fr must each be 1 to {MAX_NOTE} characters, without spaces around")
-            });
+            problem(
+                valid_text(&note.en, MAX_NOTE) && valid_text(&note.fr, MAX_NOTE),
+                &|| {
+                    format!("note: en and fr must each be 1 to {MAX_NOTE} characters, without spaces around")
+                },
+            );
+            for path in &note.if_unusable {
+                problem(self.detect.sockets.contains(path), &|| {
+                    format!("note.if_unusable: `{path}` must be one of detect.sockets")
+                });
+            }
         }
         problem(!self.systems.is_empty(), &|| {
             "systems: name at least one, \"linux\" or \"windows\"".into()

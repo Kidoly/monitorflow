@@ -1642,6 +1642,8 @@ export interface ProposedCheck {
   /** How often it runs; null for the site's interval. */
   interval_ms: number | null;
   alerts: RecommendedAlert[];
+  /** Parameters a person gives before it works, like `password`. */
+  asks: string[];
 }
 
 /** An alert a proposed check comes with, on one of its metrics by suffix (`active`, `up`). */
@@ -1654,11 +1656,19 @@ export interface RecommendedAlert {
 }
 
 /** What the agent saw that nothing checks yet (`GET /api/servers/{id}/recommendations`). */
+/** A step a person takes by hand, in each language of the interface. */
+export interface RecommendationNote {
+  en: string;
+  fr: string;
+}
+
 export interface CheckRecommendation {
   key: string;
   title: string;
   evidence: string[];
   checks: ProposedCheck[];
+  /** A step a person takes by hand, like giving the agent access; null when there is none. */
+  note: RecommendationNote | null;
   dismissed_by: string | null;
   dismissed_at: string | null;
 }
