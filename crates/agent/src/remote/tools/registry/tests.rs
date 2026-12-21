@@ -165,3 +165,176 @@ mod windows {
         );
     }
 }
+
+#[cfg(windows)]
+mod change_windows {
+    use monitorflow_common::proto::v1::{ListKey, RegistryChange, RegistryKey, ToolChanged};
+    use monitorflow_common::remote_tools::registry::{kind, op};
+
+    use super::super::change_windows::change;
+    use super::*;
+
+    /// A key of its own under `HKLM\SOFTWARE`, deleted at the end.
+    struct Scratch(String);
+
+    impl Scratch {
+        fn new(test: &str) -> Self {
+            let key = format!(
+                r"HKLM\SOFTWARE\MonitorFlow Test {test} {}",
+                std::process::id()
+            );
+            let made = change(&ask(op::CREATE_KEY, &key));
+            assert!(changed(made).message.starts_with("Created"));
+            Self(key)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = change(&RegistryChange {
+                recursive: true,
+                ..ask(op::DELETE_KEY, &self.0)
+            });
+        }
+    }
+
+    fn ask(op: &str, key: &str) -> RegistryChange {
+        RegistryChange {
+            op: op.into(),
+            key: key.into(),
+            ..RegistryChange::default()
+        }
+    }
+
+    fn set(key: &str, name: &str, kind: &str, data: &str) -> RegistryChange {
+        RegistryChange {
+            name: name.into(),
+            kind: kind.into(),
+            data: data.into(),
+            ..ask(op::SET_VALUE, key)
+        }
+    }
+
+    fn changed(answer: ToolAnswer) -> ToolChanged {
+        match answer.body {
+            Some(tool_answer::Body::Changed(changed)) => *changed,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn read(key: &str) -> RegistryKey {
+        match list(&ListKey { key: key.into() }).body {
+            Some(tool_answer::Body::Key(key)) => key,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn values_are_set_read_back_and_deleted_with_before_and_after() {
+        let scratch = Scratch::new("values");
+        let key = scratch.0.as_str();
+        for (name, kind, data) in [
+            ("Path", kind::EXPAND_SZ, r"%ProgramFiles%\Example"),
+            ("Names", kind::MULTI_SZ, "one\ntwo"),
+            ("Level", kind::DWORD, "3"),
+            ("Big", kind::QWORD, "18446744073709551615"),
+            ("Blob", kind::BINARY, "01 0a ff"),
+            ("", kind::SZ, "the default value"),
+        ] {
+            let done = changed(change(&set(key, name, kind, data)));
+            assert_eq!(
+                (done.before_kind.as_str(), done.before.as_str()),
+                ("", ""),
+                "{name}"
+            );
+            assert_eq!(
+                (done.after_kind.as_str(), done.after.as_str()),
+                (kind, data),
+                "{name}"
+            );
+        }
+        let listed = read(key);
+        let shown: Vec<(&str, &str, &str)> = listed
+            .values
+            .iter()
+            .map(|v| (v.name.as_str(), v.kind.as_str(), v.data.as_str()))
+            .collect();
+        assert_eq!(shown[0], ("", kind::SZ, "the default value"));
+        assert!(shown.contains(&("Level", kind::DWORD, "3")), "{shown:?}");
+        assert!(
+            shown.contains(&("Names", kind::MULTI_SZ, "one\ntwo")),
+            "{shown:?}"
+        );
+        // Replacing says what was there.
+        let replaced = changed(change(&set(key, "Level", kind::SZ, "high")));
+        assert_eq!(
+            (replaced.before_kind.as_str(), replaced.before.as_str()),
+            (kind::DWORD, "3")
+        );
+        let deleted = changed(change(&RegistryChange {
+            name: "Level".into(),
+            ..ask(op::DELETE_VALUE, key)
+        }));
+        assert_eq!(
+            (deleted.before_kind.as_str(), deleted.after_kind.as_str()),
+            (kind::SZ, "")
+        );
+        let again = change(&RegistryChange {
+            name: "Level".into(),
+            ..ask(op::DELETE_VALUE, key)
+        });
+        assert_eq!(code_of(&again), code::NOT_FOUND);
+    }
+
+    #[test]
+    fn a_key_holding_anything_is_deleted_only_when_asked() {
+        let scratch = Scratch::new("keys");
+        let child = format!(r"{}\Child", scratch.0);
+        changed(change(&ask(op::CREATE_KEY, &child)));
+        assert_eq!(
+            code_of(&change(&ask(op::CREATE_KEY, &child))),
+            code::INVALID
+        );
+        changed(change(&set(&child, "Value", kind::SZ, "x")));
+        // Its parent must exist.
+        let orphan = format!(r"{}\Missing\Grandchild", scratch.0);
+        assert_eq!(
+            code_of(&change(&ask(op::CREATE_KEY, &orphan))),
+            code::NOT_FOUND
+        );
+        let refused = change(&ask(op::DELETE_KEY, &scratch.0));
+        assert_eq!(code_of(&refused), code::INVALID);
+        let gone = changed(change(&RegistryChange {
+            recursive: true,
+            ..ask(op::DELETE_KEY, &scratch.0)
+        }));
+        assert_eq!(gone.count, 2);
+        assert_eq!(gone.before, "1 subkeys, 1 values");
+        assert_eq!(
+            code_of(&list(&ListKey {
+                key: scratch.0.clone()
+            })),
+            code::NOT_FOUND
+        );
+    }
+
+    #[test]
+    fn protected_keys_are_refused_before_windows_is_asked() {
+        let defender = set(
+            r"HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths",
+            r"C:\",
+            kind::DWORD,
+            "0",
+        );
+        assert_eq!(code_of(&change(&defender)), code::PROTECTED);
+        let agent = ask(
+            op::DELETE_KEY,
+            r"HKLM\SYSTEM\ControlSet001\Services\MonitorFlowAgent",
+        );
+        assert_eq!(code_of(&change(&agent)), code::PROTECTED);
+        assert_eq!(
+            code_of(&change(&ask(op::DELETE_KEY, r"HKLM\SOFTWARE"))),
+            code::PROTECTED
+        );
+    }
+}
