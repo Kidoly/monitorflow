@@ -204,15 +204,17 @@ fn check_usage() {}
     summary = "List the ready-made application checks",
     description = "The templates of the ready-made application checks (ADR-0183): PostgreSQL \
 (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines \
-through Jolokia (`jmx`) and Docker containers (`docker`). Each says who \
+through Jolokia (`jmx`), Docker containers (`docker`), Kubernetes clusters (`kubernetes`) and Proxmox VE \
+nodes and clusters (`proxmox`, ADR-0233). Each says who \
 runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against \
-the server's or device's address; `agent`: the server's agent only), its parameters with their defaults, the \
+the server's or device's address; `agent`: the server's agent only; `probe`: the central server or a relay \
+only), its parameters with their defaults, the \
 metrics it writes, the alerts that come with it, and its `primary`: the metric that stands for it in a \
 server's sensor list, one row per container or node when that metric is `per` one (ADR-0235). Metrics are named \
 after the check: \
 `monitorflow_<check name>_<suffix>`, shown here for a check of the default name, its kind.\n\n\
 A check is added with `POST /api/v1/servers/{id}/sensor_configs` (or a site's), with its `kind`, its \
-`params` (the `password` is kept sealed and never returned) and `\"default_alerts\": true` to add the \
+`params` (the `password`, or a cluster's `token`, is kept sealed and never returned) and `\"default_alerts\": true` to add the \
 template's alerts as ordinary thresholds where the server or site has none on that metric yet. The account \
 should be read-only: the guides list the least privileges per application.\n\n\
 **Who**: any role. **Area**: `alerts`.",

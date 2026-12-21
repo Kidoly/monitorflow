@@ -1,9 +1,9 @@
 //! Ready-made application checks (ADR-0183): PostgreSQL, MySQL and
 //! MariaDB, SQL Server, Redis, Java virtual machines through Jolokia,
-//! Docker and Kubernetes, as kinds of check with their metrics and default
-//! alerts ([`templates`]) instead of scripts.
+//! Docker, Kubernetes and Proxmox VE (ADR-0233), as kinds of check with
+//! their metrics and default alerts ([`templates`]) instead of scripts.
 //!
-//! `postgresql`, `mysql`, `mssql`, `redis` and `jmx` connect over the network, so the
+//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` connect over the network, so the
 //! server's agent runs them against `127.0.0.1` (within its
 //! `sensors.port_targets`, ADR-0111) and a probe, the central server or a
 //! relay (ADR-0148), against the server's or device's address. `docker`
@@ -14,8 +14,9 @@
 //! Every kind reports `up`: 1 when the application answered and the login
 //! worked, 0 with labels `reason` (`connect`, `timeout`, `tls`, `login`,
 //! `permission`, `protocol`) and `error`, so a stopped database alerts
-//! like a failed check. The password ([`SECRET_PARAM`]), or a cluster's
-//! token and CA ([`secret_params`]), is kept sealed by the server and
+//! like a failed check. The password ([`SECRET_PARAM`]), a Kubernetes
+//! cluster's token and CA, or a Proxmox token's secret
+//! ([`secret_params`]), is kept sealed by the server and
 //! given only to whoever runs the check; it is never in a sample, a label
 //! or a log line.
 
@@ -26,6 +27,7 @@ pub mod mssql;
 pub mod mysql;
 mod params;
 pub mod postgresql;
+pub mod proxmox;
 mod rates;
 pub mod redis;
 mod resp;
@@ -59,13 +61,17 @@ pub const JMX: &str = "jmx";
 pub const DOCKER: &str = "docker";
 /// A Kubernetes cluster, through its API.
 pub const KUBERNETES: &str = "kubernetes";
+/// A Proxmox VE node or cluster, through its API (ADR-0233).
+pub const PROXMOX: &str = "proxmox";
 /// Every kind of this crate.
-pub const KINDS: [&str; 7] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES];
+pub const KINDS: [&str; 8] = [
+    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES, PROXMOX,
+];
 /// The kinds a probe runs as well as an agent: those over the network.
-pub const NETWORK_KINDS: [&str; 5] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX];
+pub const NETWORK_KINDS: [&str; 6] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, PROXMOX];
 /// The kinds a probe runs: those over the network, and Kubernetes, which
 /// only a probe runs.
-pub const PROBE_KINDS: [&str; 6] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, KUBERNETES];
+pub const PROBE_KINDS: [&str; 7] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, KUBERNETES, PROXMOX];
 /// The parameter holding the password: sealed by the server, never stored
 /// with the check's other parameters nor returned.
 pub const SECRET_PARAM: &str = "password";
@@ -87,6 +93,7 @@ pub fn is_kind(kind: &str) -> bool {
 pub fn secret_params(kind: &str) -> &'static [&'static str] {
     match kind {
         KUBERNETES => &[kubernetes::TOKEN_PARAM, kubernetes::CA_PARAM],
+        PROXMOX => &[proxmox::TOKEN_PARAM],
         k if NETWORK_KINDS.contains(&k) => &[SECRET_PARAM],
         _ => &[],
     }
@@ -98,8 +105,8 @@ pub fn takes_secret(kind: &str) -> bool {
 }
 
 /// The one text the server seals from the secret parameters `given` of
-/// `kind`: the password itself, or a cluster's token and CA as a JSON
-/// object.
+/// `kind`: the password or a Proxmox token's secret itself, or a
+/// Kubernetes cluster's token and CA as a JSON object.
 pub fn seal_form(kind: &str, given: &BTreeMap<String, String>) -> String {
     if kind == KUBERNETES {
         let field = |name: &str| given.get(name).cloned().unwrap_or_default();
@@ -109,13 +116,18 @@ pub fn seal_form(kind: &str, given: &BTreeMap<String, String>) -> String {
         })
         .to_string();
     }
-    given.get(SECRET_PARAM).cloned().unwrap_or_default()
+    given.get(main_secret(kind)).cloned().unwrap_or_default()
+}
+
+/// The one secret parameter of a kind other than Kubernetes.
+fn main_secret(kind: &str) -> &'static str {
+    secret_params(kind).first().copied().unwrap_or(SECRET_PARAM)
 }
 
 /// Puts what [`seal_form`] made back as the parameters the check reads.
 pub fn open_into(kind: &str, sealed: &str, params: &mut BTreeMap<String, String>) {
     if kind != KUBERNETES {
-        params.insert(SECRET_PARAM.into(), sealed.to_owned());
+        params.insert(main_secret(kind).into(), sealed.to_owned());
         return;
     }
     let value: serde_json::Value = serde_json::from_str(sealed).unwrap_or_default();
@@ -157,6 +169,7 @@ pub fn build(
         REDIS => Arc::new(redis::Redis::from_params(&mut p, place)?),
         JMX => Arc::new(jmx::Jmx::from_params(&mut p, place)?),
         KUBERNETES => Arc::new(kubernetes::Kubernetes::from_params(&mut p, place)?),
+        PROXMOX => Arc::new(proxmox::Proxmox::from_params(&mut p, place)?),
         _ => Arc::new(docker::Docker::from_params(&mut p, place)?),
     };
     p.finish()?;
