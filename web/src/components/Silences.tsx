@@ -10,6 +10,7 @@ import { useScope } from "@/lib/scope";
 import { checkName } from "@/lib/maintenance";
 import { MAX_DAYS, defaultReason, fromLocalInput, inOneHour, silenceTitle, tomorrowMorning } from "@/lib/silences";
 import { usePolledData } from "@/lib/usePolledData";
+import { tagsFor, useTags } from "@/lib/useTags";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Page } from "@/components/ui/Page";
@@ -20,6 +21,7 @@ import { formatDay } from "@/components/ui/time";
 import { MaintenanceWindowsSection, useWindowNotices } from "./MaintenanceWindows";
 import admin from "./AdminPages.module.css";
 import styles from "./Silences.module.css";
+import { TagSelect } from "./TagSelect";
 
 /** What a server, relay or site page can silence. */
 export interface SilenceTarget {
@@ -321,6 +323,8 @@ function NewSilence({ onCreated, onCancel }: { onCreated: () => void; onCancel: 
   const everything = administersEverything(me);
   const { data } = usePolledData(loadChoices);
   const [value, setValue] = useState("");
+  const [tagId, setTagId] = useState("");
+  const allTags = useTags();
   const choices: Choice[] = [
     ...(everything ? [{ value: "all", label: t("silences.choice.everything"), scope: "all" as const }] : []),
     // For a single company, Everything says it all; a customer's user gets "All sites" (ADR-0104).
@@ -341,13 +345,16 @@ function NewSilence({ onCreated, onCancel }: { onCreated: () => void; onCancel: 
   ];
   // Nothing chosen at first: a wide silence is never a default.
   const chosen = choices.find((c) => c.value === value);
+  // A customer or everything can be narrowed to the servers with a tag (ADR-0240).
+  const tags = chosen?.scope === "customer" ? tagsFor(allTags, chosen.id ?? null) : chosen?.scope === "all" ? tagsFor(allTags, null) : [];
   return (
     <SilenceForm
       submitLabel={t("silences.submit")}
       onCancel={onCancel}
       onSubmit={async (period) => {
         if (!chosen) return;
-        await api.createSilence({ scope: chosen.scope, target_id: chosen.id, ...period });
+        const tag = tags.some((g) => g.id === tagId) ? tagId : "";
+        await api.createSilence({ scope: chosen.scope, target_id: chosen.id, ...period, ...(tag && { tag_id: tag }) });
         onCreated();
       }}
     >
@@ -364,6 +371,12 @@ function NewSilence({ onCreated, onCancel }: { onCreated: () => void; onCancel: 
           ))}
         </select>
       </label>
+      {tags.length > 0 && (
+        <label className={admin.field}>
+          {t("tags.select.label")}
+          <TagSelect tags={tags} value={tags.some((g) => g.id === tagId) ? tagId : ""} onChange={setTagId} />
+        </label>
+      )}
     </SilenceForm>
   );
 }

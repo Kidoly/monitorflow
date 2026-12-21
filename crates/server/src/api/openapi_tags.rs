@@ -15,13 +15,14 @@ use super::{sensors, server_tags, tag_rules, tags, thresholds};
     paths(
         list_tags, create_tag, get_tag, update_tag, remove_tag, preview_tags, set_server_tags,
         tag_sensor_configs, create_tag_sensor_config, tag_thresholds, create_tag_threshold,
+        tag_sensors_effective, tag_thresholds_effective,
     ),
     components(schemas(ErrorBody)),
     modifiers(&Common),
 )]
 pub struct Doc;
 
-const TAG: &str = "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b";
+pub(super) const TAG: &str = "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b";
 
 fn rules() -> Value {
     json!([
@@ -139,7 +140,10 @@ fn update_tag() {}
 
 #[utoipa::path(delete, path = "/api/v1/tags/{id}", tag = "servers",
     summary = "Remove a tag",
-    description = "Removes the tag: it comes off every server, with its rules.\n\n\
+    description = "Removes the tag: it comes off every server, with its rules, checks and \
+thresholds. Refused while something follows the tag or plans from it (an automation rule, a \
+campaign, a silence not ended); the answer names them, to change, end or remove first. Script runs and campaign runs made \
+already keep their servers.\n\n\
 **Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
     params(("id" = uuid::Uuid, Path, description = "The tag")),
     responses(
@@ -147,6 +151,8 @@ fn update_tag() {}
         (status = 403, description = "The key sees the tag but does not manage it: `forbidden`; or \
 outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 404, description = "No such tag, or one the key does not see: `not_found`",
+            body = ErrorBody),
+        (status = 409, description = "Something follows the tag, and `error` names it: `conflict`",
             body = ErrorBody),
     ))]
 fn remove_tag() {}
@@ -303,3 +309,59 @@ outside the key's areas: `api_key_scope`", body = ErrorBody),
 `conflict`", body = ErrorBody),
     ))]
 fn create_tag_threshold() {}
+
+/// The built-in checks and the tag's PostgreSQL check.
+fn tag_effective_sensors() -> Value {
+    let builtin = |kind: &str| {
+        json!({"origin": "default", "entry_id": null, "kind": kind, "name": kind,
+               "instance": "", "interval_ms": 60000, "timeout_ms": null, "params": {}})
+    };
+    json!([
+        builtin("cpu"), builtin("disk"), builtin("memory"),
+        {"origin": "tag", "entry_id": ex::SENSOR_CONFIG, "tag": {"id": TAG, "name": "databases"},
+         "kind": "systemd", "name": "services", "instance": "", "interval_ms": 30000,
+         "timeout_ms": null, "params": {"units": "postgresql.service"}}
+    ])
+}
+
+/// The built-in thresholds, the site's row of the example made the tag's.
+fn tag_effective_thresholds() -> Value {
+    let mut rows = ex::effective_thresholds();
+    for row in rows.as_array_mut().into_iter().flatten() {
+        if row["origin"] == "site" {
+            row["origin"] = json!("tag");
+            row["tag"] = json!({"id": TAG, "name": "databases"});
+        }
+    }
+    rows
+}
+
+#[utoipa::path(get, path = "/api/v1/tags/{id}/sensors", tag = "sensors",
+    summary = "Get a tag's effective sensors",
+    description = "What the tag brings (ADR-0240): the built-in checks overlaid with the tag's rows, as a \
+server with only this tag, on a site without rows, runs them. The tag's own have `origin` `tag`; a check \
+the tag turns off is absent. A server's own rows and its site's still apply as usual.\n\n\
+**Who**: any role that sees the tag. **Area**: `alerts`.",
+    params(("id" = uuid::Uuid, Path, description = "The tag")),
+    responses(
+        (status = 200, description = "The tag's effective sensors", body = sensors::TagEffective,
+            example = json!({"tag_id": TAG, "check_interval_ms": 60000, "sensors": tag_effective_sensors()})),
+        (status = 404, description = "No such tag, or one the key does not see: `not_found`",
+            body = ErrorBody),
+    ))]
+fn tag_sensors_effective() {}
+
+#[utoipa::path(get, path = "/api/v1/tags/{id}/thresholds/effective", tag = "thresholds",
+    summary = "Get a tag's effective thresholds",
+    description = "What the tag brings (ADR-0240): the built-in thresholds overlaid with the tag's rows, \
+muted ones included, as a server with only this tag, on a site without rows, gets them. The tag's own have \
+`origin` `tag`.\n\n\
+**Who**: any role that sees the tag. **Area**: `alerts`.",
+    params(("id" = uuid::Uuid, Path, description = "The tag")),
+    responses(
+        (status = 200, description = "The tag's effective thresholds", body = thresholds::TagEffective,
+            example = json!({"tag_id": TAG, "thresholds": tag_effective_thresholds()})),
+        (status = 404, description = "No such tag, or one the key does not see: `not_found`",
+            body = ErrorBody),
+    ))]
+fn tag_thresholds_effective() {}

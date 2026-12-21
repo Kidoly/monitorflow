@@ -147,7 +147,7 @@ fn shape(request: &TagRequest) -> Result<Valid, String> {
 }
 
 /// Whether `user` manages the tags of `customer`, or the global ones.
-fn manages(user: &CurrentUser, customer: Option<Uuid>) -> bool {
+pub(super) fn manages(user: &CurrentUser, customer: Option<Uuid>) -> bool {
     let administered = user.administered_customers();
     match customer {
         None => administered == Scope::All,
@@ -494,6 +494,18 @@ pub async fn remove(
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
     let (id, customer) = visible(&mut tx, &user, &id, true).await?;
+    // Locked first, so no rule can name it meanwhile.
+    sqlx::query("SELECT 1 FROM tags WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let followers = crate::tags::followers(&mut *tx, id).await?;
+    if !followers.is_empty() {
+        return Err(ApiError::Conflict(format!(
+            "The tag is in use by {}: change or remove them first.",
+            followers.join(", ")
+        )));
+    }
     let name: String = sqlx::query_scalar("DELETE FROM tags WHERE id = $1 RETURNING name")
         .bind(id)
         .fetch_one(&mut *tx)
