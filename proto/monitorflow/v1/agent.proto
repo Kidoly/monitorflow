@@ -896,6 +896,12 @@ message ToolChanged {
   // `active (running), enabled` or `running, automatic`, for the audit log.
   string before = 5;
   string after = 6;
+  // Registry: the value's type before (empty when there was none) and
+  // after (empty when deleted), its data in `before` and `after`. A key
+  // deleted says what it held in `before`, and `count` how many subkeys
+  // and values went.
+  string before_kind = 7;
+  string after_kind = 8;
 }
 
 // The payload of a signed `process_change` command: end this process and
@@ -914,6 +920,26 @@ message ServiceChange {
   // `common::remote_tools::service::action`: `start`, `stop`, `restart`,
   // `enable` (start at boot) or `disable` (not at boot).
   string action = 2;
+}
+
+// The payload of a signed `registry_change` command.
+message RegistryChange {
+  // `common::remote_tools::registry::op`: `set_value`, `delete_value`,
+  // `create_key` or `delete_key`.
+  string op = 1;
+  // The key, as `registry::KeyPath` reads it; for `create_key` the new
+  // key, whose parent exists.
+  string key = 2;
+  // `set_value` and `delete_value`: the value's name, empty for the
+  // key's default value.
+  string name = 3;
+  // `set_value`: one of `registry::kind::WRITABLE`, and the data as
+  // `registry::data_text` shows it.
+  string kind = 4;
+  string data = 5;
+  // `delete_key`: with what it holds; without, a key that holds
+  // anything is refused.
+  bool recursive = 6;
 }
 
 message ToolError {
