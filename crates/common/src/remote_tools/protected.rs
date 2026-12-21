@@ -60,6 +60,18 @@ pub fn windows_critical(name: &str) -> bool {
         .any(|s| s.eq_ignore_ascii_case(name))
 }
 
+/// Whether `action` on the service `name` is refused: stopping,
+/// restarting or keeping from starting at boot a protected service.
+/// Starting it and setting it to start at boot stay possible.
+pub fn service_action(name: &str, action: &str, windows: bool) -> bool {
+    super::service::action::stops(action)
+        && if windows {
+            windows_service(name)
+        } else {
+            linux_service(name)
+        }
+}
+
 /// Process IDs never ended: on Linux the idle task, `init` and
 /// `kthreadd`; on Windows the idle process and `System`.
 pub fn process_id(pid: u32, windows: bool) -> bool {
@@ -88,5 +100,27 @@ mod tests {
         assert!(!windows_critical("notepad.exe"));
         assert!(process_id(1, false) && process_id(2, false) && !process_id(4, false));
         assert!(process_id(4, true) && process_id(0, true) && !process_id(1, true));
+    }
+
+    #[test]
+    fn protected_services_can_start_but_not_stop() {
+        for action in ["stop", "restart", "disable"] {
+            assert!(
+                service_action("monitorflow-agent.service", action, false),
+                "{action}"
+            );
+            assert!(service_action("MpsSvc", action, true), "{action}");
+        }
+        for action in ["start", "enable"] {
+            assert!(
+                !service_action("monitorflow-agent.service", action, false),
+                "{action}"
+            );
+            assert!(!service_action("WinDefend", action, true), "{action}");
+        }
+        assert!(!service_action("nginx.service", "stop", false));
+        // Each system's own list.
+        assert!(!service_action("MpsSvc", "stop", false));
+        assert!(!service_action("ufw.service", "stop", true));
     }
 }
