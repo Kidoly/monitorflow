@@ -37,6 +37,7 @@ pub mod release_check;
 pub mod remediation;
 pub mod remote;
 pub mod renew;
+pub mod repositories;
 pub mod scripts;
 pub mod secrets;
 pub mod sensor_config;
