@@ -968,6 +968,7 @@ mod tool_sessions {
             Some(tool_answer::Body::Changed(_)) => "changed",
             Some(tool_answer::Body::Processes(_)) => "processes",
             Some(tool_answer::Body::Services(_)) => "services",
+            Some(tool_answer::Body::Key(_)) => "key",
             None => "none",
         }
     }
