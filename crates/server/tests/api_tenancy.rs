@@ -1988,6 +1988,11 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             };
             assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
         }
+        // Check suggestions by the AI (ADR-0239): global administrators.
+        ("PUT", "/api/settings/ai/check-suggestions") => {
+            let body = Some(json!({ "enabled": true }));
+            assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
+        }
         // The language of AI diagnoses (ADR-0181): global administrators.
         ("PUT", "/api/settings/ai/language") => {
             let body = Some(json!({ "language": "fr" }));
