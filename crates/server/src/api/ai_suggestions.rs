@@ -44,8 +44,13 @@ struct Asking(Uuid);
 
 impl Asking {
     fn start(server: Uuid) -> Option<Self> {
-        let mut asking = ASKING.lock().unwrap_or_else(|e| e.into_inner());
-        asking.insert(server).then_some(Self(server))
+        // The lock is let go before a guard exists: a guard dropped while
+        // it is held would wait for it forever.
+        let inserted = ASKING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(server);
+        inserted.then(|| Self(server))
     }
 
     fn running(server: Uuid) -> bool {
