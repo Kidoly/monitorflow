@@ -116,7 +116,7 @@ impl Store {
     /// Opens or creates the store in `dir`, truncating each segment after
     /// its last valid record.
     pub fn open(dir: &Path, limits: Limits) -> io::Result<Self> {
-        fs::create_dir_all(dir)?;
+        create_private_dir(dir)?;
         let mut store = Self {
             dir: dir.to_owned(),
             limits,
@@ -222,7 +222,7 @@ impl Store {
             return Ok(());
         }
         let tmp = dir.join(format!("{HELLO_FILE}.tmp"));
-        let mut file = File::create(&tmp)?;
+        let mut file = private_options().write(true).truncate(true).open(&tmp)?;
         file.write_all(hello)?;
         file.sync_all()?;
         fs::rename(&tmp, dir.join(HELLO_FILE))?;
@@ -241,7 +241,11 @@ impl Store {
             return Ok(());
         }
         let dir = self.agent_dir(agent)?;
-        File::create(dir.join(CONFIRMED_FILE))?.sync_all()?;
+        private_options()
+            .write(true)
+            .truncate(true)
+            .open(dir.join(CONFIRMED_FILE))?
+            .sync_all()?;
         self.agents.entry(agent.to_owned()).or_default().confirmed = true;
         Ok(())
     }
@@ -280,7 +284,7 @@ impl Store {
             }
             let id = self.next_id;
             self.next_id += 1;
-            let file = OpenOptions::new()
+            let file = private_options()
                 .append(true)
                 .create_new(true)
                 .open(segment_path(&dir, id))?;
@@ -545,10 +549,35 @@ impl Store {
     fn agent_dir(&self, agent: &str) -> io::Result<PathBuf> {
         let dir = self.dir.join(dir_name(agent)?);
         if !self.agents.contains_key(agent) {
-            fs::create_dir_all(&dir)?;
+            create_private_dir(&dir)?;
         }
         Ok(dir)
     }
+}
+
+/// Creates `dir` and its missing parents readable by the relay's user
+/// only: buffered records carry monitoring data.
+fn create_private_dir(dir: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)
+}
+
+/// Options that create a file readable by the relay's user only.
+fn private_options() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options.create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
 }
 
 /// The directory of the lane `key`: a path key as it is, an agent ID
