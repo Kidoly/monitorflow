@@ -11,6 +11,22 @@
         "Local Probe",
         "Servers"
       ],
+      "tags": [
+        {
+          "name": "prod",
+          "origin": {
+            "kind": "tag",
+            "name": "prod"
+          }
+        },
+        {
+          "name": "paris",
+          "origin": {
+            "kind": "tag",
+            "name": "paris"
+          }
+        }
+      ],
       "origin": {
         "kind": "device",
         "name": "dc01"
@@ -28,6 +44,36 @@
         "Servers",
         "Web"
       ],
+      "tags": [
+        {
+          "name": "web",
+          "origin": {
+            "kind": "tag",
+            "name": "web"
+          }
+        },
+        {
+          "name": "nginx",
+          "origin": {
+            "kind": "tag",
+            "name": "nginx"
+          }
+        },
+        {
+          "name": "prod",
+          "origin": {
+            "kind": "tag",
+            "name": "prod"
+          }
+        },
+        {
+          "name": "paris",
+          "origin": {
+            "kind": "tag",
+            "name": "paris"
+          }
+        }
+      ],
       "origin": {
         "kind": "device",
         "name": "web01"
@@ -43,6 +89,15 @@
       "groups": [
         "Local Probe",
         "Network"
+      ],
+      "tags": [
+        {
+          "name": "paris",
+          "origin": {
+            "kind": "tag",
+            "name": "paris"
+          }
+        }
       ],
       "origin": {
         "kind": "device",
