@@ -103,15 +103,15 @@ async fn a_real_remote_desktop_shows_its_screen_through_the_agents_tunnel() {
     let unused = remote::desktop::connector(SocketAddr::from(([127, 0, 0, 1], 9)));
     let (handle, mut end) = remote::link(
         Allowed {
-            terminal: false,
             desktop: true,
-            files: false,
+            ..Allowed::default()
         },
         Box::new(proof()),
         Spawners {
             terminal: unused.clone(),
             desktop,
-            files: unused,
+            files: unused.clone(),
+            tools: unused,
         },
         Arc::new(|message| eprintln!("told the host: {message}")),
     );

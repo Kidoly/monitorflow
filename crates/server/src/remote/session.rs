@@ -13,6 +13,7 @@ use monitorflow_common::remote::{
     self as sealing, Channel, ServerHandshake, DESKTOP, DESKTOP_WINDOW, MAX_CHUNK, TERMINAL,
 };
 use monitorflow_common::remote_files::FILES;
+use monitorflow_common::remote_tools::Tool;
 use monitorflow_common::tls::PeerRole;
 use prost::Message;
 use serde_json::json;
@@ -79,7 +80,8 @@ pub enum AttachError {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Attached {
     pub id: Uuid,
-    /// `terminal` or `desktop`.
+    /// `terminal`, `desktop`, `files` (ADR-0198), or a tool's,
+    /// `processes`, `services` or `registry` (ADR-0241).
     pub kind: String,
     pub server_id: Uuid,
     pub peer_id: String,
@@ -338,7 +340,7 @@ impl RemoteHub {
                 kind: match attached.kind.as_str() {
                     TERMINAL => REMOTE_SESSION,
                     FILES => REMOTE_FILES,
-                    _ => REMOTE_DESKTOP,
+                    other => Tool::named(other).map_or(REMOTE_DESKTOP, Tool::session_kind),
                 }
                 .to_owned(),
                 payload,

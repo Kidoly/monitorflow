@@ -165,6 +165,7 @@ What the rules allow:
 | `monitorflow-agent packages software` | `software`: installs or removes software of the catalogue, only where the server allowed it ([below](#software-from-the-catalogue)) |
 | `monitorflow-agent remote-shell` | Remote terminals as the account `terminal_user` names ([below](#remote-terminals)) |
 | `monitorflow-agent remote-files` | The Files tab as that account ([below](#files)) |
+| `monitorflow-agent remote-change` | `process_change`, `service_change`: the changes of the Processes and Services tabs, where the server allows them ([below](#processes-services-and-registry)) |
 
 There are no wildcards. The agent never runs `apt-get` or `dnf` through sudo: the `packages update` helper reads the kind of update and the package names on stdin, refuses names that are not package names (options, paths, shell characters), and runs `apt-get update` and the upgrade, or `dnf upgrade`, itself[^0036]. Security-only updates use `dnf upgrade --security` on dnf, and on apt the packages whose candidate comes from a `-security` suite. Flatpak and Snap apps go through the same helper, which runs `flatpak update --system` or `snap refresh` with the app IDs it checked and found installed[^0140]; the agent reads their inventory as its own user, so they need no sudo line of their own.
 
