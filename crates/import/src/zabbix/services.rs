@@ -244,6 +244,7 @@ mod tests {
                 addresses: vec![],
                 os: Os::Debian,
                 groups: vec![],
+                tags: vec![],
                 origin: Origin::new("host", key),
                 agentless: false,
             });
