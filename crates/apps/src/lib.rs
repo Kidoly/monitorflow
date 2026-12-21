@@ -2,7 +2,8 @@
 //! MariaDB, SQL Server, Redis, Java virtual machines through Jolokia,
 //! Docker and Kubernetes, as kinds of check with their metrics and default
 //! alerts ([`templates`]) instead of scripts; and backup jobs (ADR-0242),
-//! restic and borg first, which share one job model ([`backup`]).
+//! restic, borg and Proxmox Backup Server first, which share one job
+//! model ([`backup`]).
 //!
 //! `postgresql`, `mysql`, `mssql`, `redis` and `jmx` connect over the network, so the
 //! server's agent runs them against `127.0.0.1` (within its
@@ -11,7 +12,8 @@
 //! reads the Docker Engine API on the local socket: agents only, on Linux.
 //! `kubernetes` reads a cluster's API with a service account's token:
 //! probes only. `restic` and `borg` run the program installed on the
-//! server: agents only, on Linux.
+//! server: agents only, on Linux. `pbs` reads a Proxmox Backup Server's
+//! API with a read-only token: probes only.
 //!
 //! Every kind reports `up`: 1 when the application answered and the login
 //! worked, 0 with labels `reason` (`connect`, `timeout`, `tls`, `login`,
@@ -70,15 +72,17 @@ pub const RESTIC: &str = "restic";
 /// A Borg repository, or one series of its archives, as a backup job
 /// (ADR-0242).
 pub const BORG: &str = "borg";
+/// The backup jobs of a Proxmox Backup Server, through its API (ADR-0242).
+pub const PBS: &str = "pbs";
 /// Every kind of this crate.
-pub const KINDS: [&str; 9] = [
-    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES, RESTIC, BORG,
+pub const KINDS: [&str; 10] = [
+    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES, RESTIC, BORG, PBS,
 ];
 /// The kinds a probe runs as well as an agent: those over the network.
 pub const NETWORK_KINDS: [&str; 5] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX];
-/// The kinds a probe runs: those over the network, and Kubernetes, which
-/// only a probe runs.
-pub const PROBE_KINDS: [&str; 6] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, KUBERNETES];
+/// The kinds a probe runs: those over the network, and Kubernetes and
+/// Proxmox Backup Server, which only a probe runs.
+pub const PROBE_KINDS: [&str; 7] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, KUBERNETES, PBS];
 /// The parameter holding the password: sealed by the server, never stored
 /// with the check's other parameters nor returned.
 pub const SECRET_PARAM: &str = "password";
@@ -102,6 +106,7 @@ pub fn secret_params(kind: &str) -> &'static [&'static str] {
         KUBERNETES => &[kubernetes::TOKEN_PARAM, kubernetes::CA_PARAM],
         RESTIC => &[SECRET_PARAM, restic::STORAGE_KEY_PARAM],
         BORG => &[SECRET_PARAM],
+        PBS => &[pbs::TOKEN_PARAM],
         k if NETWORK_KINDS.contains(&k) => &[SECRET_PARAM],
         _ => &[],
     }
@@ -113,7 +118,7 @@ pub fn takes_secret(kind: &str) -> bool {
 }
 
 /// The one text the server seals from the secret parameters `given` of
-/// `kind`: the password itself, or, for a kind with several (a cluster's
+/// `kind`: the password or token itself, or, for a kind with several (a cluster's
 /// token and CA, a repository's password and storage key), a JSON object
 /// of them.
 pub fn seal_form(kind: &str, given: &BTreeMap<String, String>) -> String {
@@ -130,14 +135,16 @@ pub fn seal_form(kind: &str, given: &BTreeMap<String, String>) -> String {
             .collect();
         return serde_json::Value::Object(fields).to_string();
     }
-    given.get(SECRET_PARAM).cloned().unwrap_or_default()
+    let main = names.first().copied().unwrap_or(SECRET_PARAM);
+    given.get(main).cloned().unwrap_or_default()
 }
 
 /// Puts what [`seal_form`] made back as the parameters the check reads.
 pub fn open_into(kind: &str, sealed: &str, params: &mut BTreeMap<String, String>) {
     let names = secret_params(kind);
     if names.len() <= 1 {
-        params.insert(SECRET_PARAM.into(), sealed.to_owned());
+        let main = names.first().copied().unwrap_or(SECRET_PARAM);
+        params.insert(main.into(), sealed.to_owned());
         return;
     }
     let value: serde_json::Value = serde_json::from_str(sealed).unwrap_or_default();
@@ -192,6 +199,7 @@ pub fn build(
         KUBERNETES => Arc::new(kubernetes::Kubernetes::from_params(&mut p, place)?),
         RESTIC => Arc::new(restic::Restic::from_params(&mut p, place)?),
         BORG => Arc::new(borg::Borg::from_params(&mut p, place)?),
+        PBS => Arc::new(pbs::Pbs::from_params(&mut p, place)?),
         _ => Arc::new(docker::Docker::from_params(&mut p, place)?),
     };
     p.finish()?;

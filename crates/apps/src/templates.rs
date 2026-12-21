@@ -3,7 +3,8 @@
 //! default alerts, and lists in its API.
 
 use crate::{
-    backup, borg, restic, BORG, DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, POSTGRESQL, REDIS, RESTIC,
+    backup, borg, pbs, restic, BORG, DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, PBS, POSTGRESQL, REDIS,
+    RESTIC,
 };
 
 /// One metric of a kind, by its suffix: the check's name, `_`, then this.
@@ -1383,8 +1384,42 @@ pub const BORG_TEMPLATE: Template = Template {
     schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
 };
 
+pub const PBS_TEMPLATE: Template = Template {
+    kind: PBS,
+    title: "Proxmox Backup Server",
+    runs: "probe",
+    default_port: Some(pbs::DEFAULT_PORT),
+    params: &[
+        p(
+            "host",
+            None,
+            "The server's address; the device's own when empty",
+        ),
+        p("port", Some("8007"), "Its API's port"),
+        p(
+            pbs::TOKEN_ID_PARAM,
+            Some(pbs::DEFAULT_TOKEN_ID),
+            "The API token's full ID, with the Audit role on `/` and RemoteAudit on `/remote`",
+        ),
+        p(
+            pbs::TOKEN_PARAM,
+            None,
+            "The token's secret; kept sealed by the server, never returned",
+        ),
+        p(
+            pbs::FINGERPRINT_PARAM,
+            None,
+            "The SHA-256 fingerprint of its certificate, when the machine's roots do not trust it (the default self-signed one)",
+        ),
+    ],
+    metrics: &backup::METRICS,
+    alerts: &backup::ALERTS,
+    primary: backup::PRIMARY,
+    schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
+};
+
 /// Every template, in the order they are offered.
-pub const TEMPLATES: [Template; 9] = [
+pub const TEMPLATES: [Template; 10] = [
     POSTGRESQL_TEMPLATE,
     MYSQL_TEMPLATE,
     MSSQL_TEMPLATE,
@@ -1394,6 +1429,7 @@ pub const TEMPLATES: [Template; 9] = [
     KUBERNETES_TEMPLATE,
     RESTIC_TEMPLATE,
     BORG_TEMPLATE,
+    PBS_TEMPLATE,
 ];
 
 /// The template of `kind`.
@@ -1470,6 +1506,10 @@ mod tests {
         assert_eq!(restic.primary_metric().map(|m| m.per), Some(Some("job")));
         assert_eq!(restic.schedule, Some((600, 120)));
         assert_eq!(of("borg").unwrap().schedule, Some((600, 120)));
+        assert_eq!(
+            of("pbs").map(|t| (t.runs, t.default_port)),
+            Some(("probe", Some(8007)))
+        );
         assert_eq!(of("postgresql").unwrap().schedule, None);
         assert_eq!(of("mssql").map(|t| t.default_port), Some(Some(1433)));
     }

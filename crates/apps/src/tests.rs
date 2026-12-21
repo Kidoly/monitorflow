@@ -28,6 +28,7 @@ fn kinds_build_with_their_defaults() {
         let given = match kind {
             RESTIC => params(&[("repository", "/srv/restic"), ("password", "secret")]),
             BORG => params(&[("repository", "/srv/borg")]),
+            PBS => params(&[("token", "secret")]),
             _ => BTreeMap::new(),
         };
         assert!(build(kind, &given, Place::Check).is_ok(), "{kind}");

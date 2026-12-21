@@ -302,7 +302,11 @@ Linux agent, never from a probe: `repository` (a local path, `sftp:`, `rest:`, `
 series of archives `glob` selects, as one backup job with the `borg` program of the server's Linux agent: \
 `repository` (a local path, `ssh://user@host:port/path` or `user@host:path`) and `password` (the \
 passphrase, empty for an unencrypted repository; sealed, never returned, kept by an update without it while \
-`repository` stays the same). Backup checks run every 10 minutes \
+`repository` stays the same). `pbs` (ADR-0242) reads the backup groups, sync jobs and verify jobs of a \
+Proxmox Backup Server from a probe only: `host` (the device's address by default), `port` (8007), \
+`token_id` (`monitorflow@pbs!monitorflow`), `token` (its secret, sealed, never returned, kept by an update \
+without it while `host` and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the \
+probe's roots do not trust). Backup checks run every 10 minutes \
 (`interval_ms` and `timeout_ms` of their template). On a create, `\"default_alerts\": true` also adds the \
 template's alerts, named after the check, where none exists on that metric and kind.\n\n\
 Audited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the \
