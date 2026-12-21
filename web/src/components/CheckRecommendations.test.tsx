@@ -73,11 +73,18 @@ describe("CheckRecommendations", () => {
     });
     render(<CheckRecommendations {...props} canEdit onAdded={onAdded} />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit before adding: PostgreSQL is running" }));
+    const edit = await screen.findByRole("button", { name: "Edit before adding: PostgreSQL is running" });
+    expect(edit).toHaveTextContent("Edit…");
+    await user.click(edit);
     const form = screen.getByRole("form", { name: "Checks to add for PostgreSQL is running" });
+    expect(within(form).getByRole("heading", { name: "Checks to add for PostgreSQL is running" })).toBeInTheDocument();
+    // The form's buttons take the place of the recommendation's: one Add on screen.
+    expect(screen.queryByRole("button", { name: "Add 2 checks for PostgreSQL is running" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dismiss PostgreSQL is running" })).not.toBeInTheDocument();
     const service = within(form).getByRole("group", { name: "Service postgresql@16-main.service" });
     const port = within(form).getByRole("group", { name: "Port 5432" });
     expect(within(service).getByRole("textbox", { name: "Service" })).toHaveValue("postgresql@16-main.service");
+    expect(within(service).getByRole("textbox", { name: "Service" })).toHaveFocus();
     expect(within(port).getByRole("textbox", { name: "Address" })).toHaveValue("127.0.0.1");
 
     const portField = within(port).getByRole("textbox", { name: "Port" });
@@ -137,7 +144,14 @@ describe("CheckRecommendations", () => {
     await user.click(await screen.findByRole("button", { name: "Edit before adding: Redis is running" }));
     const form = screen.getByRole("form", { name: "Checks to add for Redis is running" });
     expect(within(form).queryByRole("switch")).not.toBeInTheDocument();
-    await user.click(within(form).getByRole("button", { name: "Add check" }));
+    // Cancel closes it and gives the focus back to Edit.
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit before adding: Redis is running" })).toHaveFocus();
+    expect(sentBodies(fetchMock, ACCEPT)).toEqual([]);
+
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Add check" }));
     const port = { port: "6379", host: "127.0.0.1" };
     await vi.waitFor(() =>
       expect(sentBodies(fetchMock, ACCEPT)).toEqual([
@@ -154,7 +168,7 @@ describe("CheckRecommendations", () => {
     expect(screen.getByText("PostgreSQL is running")).toBeInTheDocument();
     expect(screen.getByText("Ajoute : Service postgresql@16-main.service, Port 5432, chacun avec son alerte.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ajouter 2 contrôles pour PostgreSQL is running" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Modifier avant d’ajouter : PostgreSQL is running" })).toHaveTextContent("Modifier");
+    expect(screen.getByRole("button", { name: "Modifier avant d’ajouter : PostgreSQL is running" })).toHaveTextContent("Modifier…");
     expect(screen.getByRole("button", { name: "Afficher les écartés (1)" })).toBeInTheDocument();
   });
 

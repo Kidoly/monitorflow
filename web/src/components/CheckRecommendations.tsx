@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useCallback, useId, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { type CheckRecommendation, type ProposedCheck, type RecommendedCheckChange, api, describeError } from "@/lib/api";
 import { rich, t } from "@/i18n";
@@ -50,6 +50,14 @@ export function CheckRecommendations({
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ key: string; text: string } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  // Cancel gives the focus back to the Edit button it came from.
+  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (refocus.current === null) return;
+    editButtons.current.get(refocus.current)?.focus();
+    refocus.current = null;
+  });
 
   if (!data.data) return null;
   const { reported_at, recommendations } = data.data;
@@ -114,7 +122,7 @@ export function CheckRecommendations({
                   </span>
                 )}
               </div>
-              {canEdit && (
+              {canEdit && editing !== r.key && (
                 <span className={styles.actions}>
                   {isDismissed ? (
                     <Button
@@ -129,7 +137,7 @@ export function CheckRecommendations({
                       <Button
                         variant="k"
                         size="small"
-                        disabled={busy !== null || editing === r.key}
+                        disabled={busy !== null}
                         aria-label={t("checks.rec.addLabel", { count, title: r.title })}
                         onClick={() => void act(r.key, () => api.acceptRecommendations(serverId, [{ key: r.key }]).then(() => undefined), onAdded)}
                       >
@@ -137,7 +145,11 @@ export function CheckRecommendations({
                       </Button>
                       <Button
                         size="small"
-                        disabled={busy !== null || editing === r.key}
+                        disabled={busy !== null}
+                        ref={(el) => {
+                          if (el) editButtons.current.set(r.key, el);
+                          else editButtons.current.delete(r.key);
+                        }}
                         aria-label={t("checks.rec.editLabel", { title: r.title })}
                         onClick={() => setEditing(r.key)}
                       >
@@ -165,7 +177,10 @@ export function CheckRecommendations({
                     onAdded();
                     data.refresh();
                   }}
-                  onCancel={() => setEditing(null)}
+                  onCancel={() => {
+                    refocus.current = r.key;
+                    setEditing(null);
+                  }}
                 />
               )}
             </li>
@@ -236,6 +251,10 @@ function EditRecommendation({
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const count = drafts.length;
+  const titleId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  // Opened from the keyboard, the person carries on in its first field.
+  useEffect(() => formRef.current?.querySelector<HTMLElement>("input, select")?.focus(), []);
 
   const change = (index: number, next: Partial<Draft>) => setDrafts((all) => all.map((d, i) => (i === index ? { ...d, ...next } : d)));
 
@@ -257,15 +276,13 @@ function EditRecommendation({
   }
 
   return (
-    <form
-      className={cx(form.form, styles.edit)}
-      onSubmit={(e) => void submit(e)}
-      noValidate
-      aria-label={t("checks.rec.editForm", { title: recommendation.title })}
-    >
+    <form ref={formRef} className={cx(form.form, styles.edit)} onSubmit={(e) => void submit(e)} noValidate aria-labelledby={titleId}>
+      <h4 id={titleId} className={form.formTitle}>
+        {t("checks.rec.editForm", { title: recommendation.title })}
+      </h4>
       {drafts.map((draft, index) => (
         <fieldset key={index} className={styles.check}>
-          <legend className={form.formTitle}>{proposedTitle(draft.check)}</legend>
+          <legend className={styles.legend}>{proposedTitle(draft.check)}</legend>
           {draft.type && (
             <div className={form.fields}>
               {draft.type.fields
@@ -307,7 +324,7 @@ function EditRecommendation({
         <Button variant="k" type="submit" disabled={busy}>
           {busy ? t("checks.rec.adding") : t("checks.rec.add", { count })}
         </Button>
-        <Button onClick={onCancel} disabled={busy}>
+        <Button variant="ghost" onClick={onCancel} disabled={busy}>
           {t("monitoring.cancel")}
         </Button>
         {failure && (

@@ -92,6 +92,12 @@
   min-width: 0;
 }
 
+.legend {
+  padding: 0;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
 .check + .check {
   padding-top: 12px;
   border-top: 1px solid var(--border);
