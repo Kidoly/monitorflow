@@ -3,6 +3,8 @@
 //! Windows ([`windows`]).
 
 #[cfg(target_os = "linux")]
+pub mod change_linux;
+#[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(test)]
 mod tests;

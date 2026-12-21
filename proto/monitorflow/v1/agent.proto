@@ -853,9 +853,13 @@ message ToolChanged {
   // Processes: how many ended, the one asked for and what it started.
   uint32 count = 2;
   // Processes: the name and user of the one asked for, as the
-  // privileged side found them, for the audit log.
+  // privileged side found them, for the audit log. Services: the service.
   string name = 3;
   string user = 4;
+  // Services: what it was before the change and is after,
+  // `active (running), enabled` or `running, automatic`, for the audit log.
+  string before = 5;
+  string after = 6;
 }
 
 // The payload of a signed `process_change` command: end this process and
@@ -865,6 +869,15 @@ message ProcessEnd {
   // When it started, as the list said: refused with `changed` when the ID
   // now names a process started at another time.
   int64 started_at_ms = 2;
+}
+
+// The payload of a signed `service_change` command.
+message ServiceChange {
+  // The unit or the Windows service's name, as the list gave it.
+  string name = 1;
+  // `common::remote_tools::service::action`: `start`, `stop`, `restart`,
+  // `enable` (start at boot) or `disable` (not at boot).
+  string action = 2;
 }
 
 message ToolError {

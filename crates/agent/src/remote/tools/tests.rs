@@ -14,10 +14,10 @@ impl Privileged for Done {
     async fn change(&self, command: &Command) -> ToolAnswer {
         self.0.lock().unwrap().push(command.clone());
         ToolAnswer {
-            body: Some(tool_answer::Body::Changed(ToolChanged {
+            body: Some(tool_answer::Body::Changed(Box::new(ToolChanged {
                 message: "done".into(),
                 ..ToolChanged::default()
-            })),
+            }))),
         }
     }
 }
@@ -193,10 +193,10 @@ impl UpdateService for FakeService {
 #[tokio::test]
 async fn the_update_service_gets_each_tools_own_step() {
     let done = ToolAnswer {
-        body: Some(tool_answer::Body::Changed(ToolChanged {
+        body: Some(tool_answer::Body::Changed(Box::new(ToolChanged {
             message: "done".into(),
             ..ToolChanged::default()
-        })),
+        }))),
     };
     let cases = [
         (reply(&done), "changed"),
@@ -318,10 +318,10 @@ mod sudo {
         };
         // The helper's answer comes back as it printed it.
         let done = ToolAnswer {
-            body: Some(tool_answer::Body::Changed(ToolChanged {
+            body: Some(tool_answer::Body::Changed(Box::new(ToolChanged {
                 message: "ended 3 processes".into(),
                 ..ToolChanged::default()
-            })),
+            }))),
         };
         std::fs::write(fakes.path("answer.bin"), done.encode_to_vec()).unwrap();
         assert_eq!(fakes.sudo().change(&command).await, done);

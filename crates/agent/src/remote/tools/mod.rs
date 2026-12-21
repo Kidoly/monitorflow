@@ -168,6 +168,11 @@ pub fn apply(tool: Tool, payload: &[u8]) -> ToolAnswer {
             Ok(request) => processes::end_windows::end(&request),
             Err(_) => error(code::INVALID, "the request does not decode"),
         },
+        #[cfg(target_os = "linux")]
+        Tool::Services => match monitorflow_common::proto::v1::ServiceChange::decode(payload) {
+            Ok(request) => services::change_linux::change(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
         _ => {
             let _ = payload;
             error(
