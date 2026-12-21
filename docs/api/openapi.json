@@ -26043,7 +26043,9 @@
                         "username": "alerts@example.com"
                       },
                       "site_id": null,
-                      "site_name": null
+                      "site_name": null,
+                      "tag_id": null,
+                      "tag_name": null
                     },
                     {
                       "created_at": "2026-11-05T14:30:00Z",
@@ -26060,7 +26062,9 @@
                         "origin": "https://hooks.example.com"
                       },
                       "site_id": "9b2e6a41-3c7d-4e8f-a1b2-c3d4e5f60718",
-                      "site_name": "paris"
+                      "site_name": "paris",
+                      "tag_id": "3d5f7a9b-1c2e-4f6a-8b0d-2e4f6a8c0e1f",
+                      "tag_name": "databases"
                     }
                   ]
                 }
@@ -26142,7 +26146,7 @@
           "notifications"
         ],
         "summary": "Add a notification channel",
-        "description": "Administrators of what it notifies about: everything, the customer of\n`customer_id` or the site of `site_id`. The channel starts hearing of\nwhat it covers at once; send a test to check it. Audited as\n`notification.channel_create`, without the secret and with only the\nhost of a webhook. Not safe to repeat: send `Idempotency-Key` to retry.",
+        "description": "Administrators of what it notifies about: everything, the customer of\n`customer_id` or the site of `site_id`. The channel starts hearing of\nwhat it covers at once; send a test to check it. With `tag_id`, a\nglobal tag or one of the customer it covers, it hears only of servers\nwith the tag, as tags change; never of a relay or of what concerns no\nserver. The tag cannot be removed while a channel names it. Audited as\n`notification.channel_create`, without the secret and with only the\nhost of a webhook. Not safe to repeat: send `Idempotency-Key` to retry.",
         "operationId": "create_notification_channel",
         "parameters": [
           {
@@ -26177,7 +26181,8 @@
                   ],
                   "username": "alerts@example.com"
                 },
-                "site_id": null
+                "site_id": null,
+                "tag_id": null
               }
             }
           },
@@ -26212,13 +26217,15 @@
                     "username": "alerts@example.com"
                   },
                   "site_id": null,
-                  "site_name": null
+                  "site_name": null,
+                  "tag_id": null,
+                  "tag_name": null
                 }
               }
             }
           },
           "400": {
-            "description": "`invalid`: unknown kind, settings that do not fit it (no recipient, a URL with a password, a chat URL of another service…), a secret over 1024 bytes, a customer and a site together, an unknown customer or site, a plugin not turned on there",
+            "description": "`invalid`: unknown kind, settings that do not fit it (no recipient, a URL with a password, a chat URL of another service…), a secret over 1024 bytes, a customer and a site together, an unknown customer or site, a plugin not turned on there, another customer's tag",
             "content": {
               "application/json": {
                 "schema": {
@@ -26248,7 +26255,7 @@
             }
           },
           "404": {
-            "description": "Not found, or outside the key's reach: `not_found`",
+            "description": "`not_found`: the tag does not exist or is outside the key's reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -26314,7 +26321,7 @@
           "notifications"
         ],
         "summary": "Change a notification channel",
-        "description": "Replaces its kind, settings, what it notifies about and\n`follow_up_only`; the secret\nonly when one is given. Administrators of what it notifies about now\nand of what it will. A stored secret stays only with the place it was\ntyped for: changing the mail server, its port or username, or a\nwebhook's URL, or giving a new chat URL, needs the secret again, or\nthe answer is 400. A webhook `url` left empty keeps the stored one,\nwhich the API never shows. Audited as `notification.channel_update`.\nSafe to repeat.",
+        "description": "Replaces its kind, settings, what it notifies about,\n`follow_up_only` and `tag_id`; the secret\nonly when one is given. Administrators of what it notifies about now\nand of what it will. A stored secret stays only with the place it was\ntyped for: changing the mail server, its port or username, or a\nwebhook's URL, or giving a new chat URL, needs the secret again, or\nthe answer is 400. A webhook `url` left empty keeps the stored one,\nwhich the API never shows. Audited as `notification.channel_update`.\nSafe to repeat.",
         "operationId": "update_notification_channel",
         "parameters": [
           {
@@ -26352,7 +26359,8 @@
                 "settings": {
                   "url": ""
                 },
-                "site_id": "9b2e6a41-3c7d-4e8f-a1b2-c3d4e5f60718"
+                "site_id": "9b2e6a41-3c7d-4e8f-a1b2-c3d4e5f60718",
+                "tag_id": "3d5f7a9b-1c2e-4f6a-8b0d-2e4f6a8c0e1f"
               }
             }
           },
@@ -26381,7 +26389,9 @@
                     "origin": "https://hooks.example.com"
                   },
                   "site_id": "9b2e6a41-3c7d-4e8f-a1b2-c3d4e5f60718",
-                  "site_name": "paris"
+                  "site_name": "paris",
+                  "tag_id": "3d5f7a9b-1c2e-4f6a-8b0d-2e4f6a8c0e1f",
+                  "tag_name": "databases"
                 }
               }
             }
@@ -26417,7 +26427,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: no such channel, or not one the key's maker administers",
+            "description": "`not_found`: no such channel, or not one the key's maker administers, or a tag outside the key's reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -75691,6 +75701,21 @@
               "null"
             ],
             "description": "Name of `site_id`; `null` with it."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Hears only of servers with this tag (ADR-0240); `null` for all it\ncovers."
+          },
+          "tag_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of `tag_id`; `null` with it."
           }
         }
       },
@@ -75752,6 +75777,14 @@
             ],
             "format": "uuid",
             "description": "The site to cover. Not together with `customer_id`."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only events about servers with this tag, now and as tags change\n(ADR-0240): a global tag, or one of the customer it covers."
           }
         },
         "additionalProperties": false

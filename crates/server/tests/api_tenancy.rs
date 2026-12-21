@@ -1982,6 +1982,11 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     StatusCode::FORBIDDEN
                 );
             }
+            // B's tag does not exist for A, even on A's own channel.
+            let mut ask = hook.clone();
+            ask["customer_id"] = json!(a.customer);
+            ask["tag_id"] = json!(b.tag);
+            assert_eq!(ctx.status(method, path, Some(ask)).await, not_found);
         }
         // Integration endpoints (ADR-0102): channels' rules, and B's events
         // cannot be replayed to A's endpoint.
@@ -2121,12 +2126,19 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 let uri = path.replace("{id}", &id);
                 let mut to_b = hook.clone();
                 to_b["customer_id"] = json!(b.customer);
+                let mut their_tag = hook.clone();
+                their_tag["customer_id"] = json!(a.customer);
+                their_tag["tag_id"] = json!(b.tag);
                 for body in [hook, to_b] {
                     assert_eq!(
                         ctx.status(method, &uri, Some(body)).await,
                         StatusCode::FORBIDDEN
                     );
                 }
+                assert_eq!(
+                    ctx.status(method, &uri, Some(their_tag)).await,
+                    StatusCode::NOT_FOUND
+                );
             }
         }
         // Creation: a customer admin cannot create customers, nor sites of B.
