@@ -180,8 +180,9 @@ fn parameters_are_checked() {
     };
     let ipv6 = build(&with(("host", "fd00::5")), Place::Check).unwrap();
     assert_eq!(ipv6.base, "https://[fd00::5]:9419");
-    assert!(error(&[("password", "s3cret")]).contains("user"));
-    assert!(error(&[("user", "monitor")]).contains("password"));
+    // Without its account, as an imported check: it says so when run.
+    assert!(build(&[], Place::Check).is_ok());
+    assert!(error(&[("user", "a\nb")]).contains("user"));
     assert!(error(&with(("port", "0"))).contains("port"));
     assert!(error(&with(("fingerprint", "ab:cd"))).contains("fingerprint"));
     assert!(error(&with(("jobs", "nightly"))).contains("jobs"));
@@ -203,4 +204,23 @@ fn errors_quote_veeam() {
         "Invalid credentials."
     );
     assert_eq!(said(b"Service Unavailable\r\nmore"), "Service Unavailable");
+}
+
+#[tokio::test]
+async fn a_check_without_its_account_asks_for_it_without_connecting() {
+    // A closed port: connecting would say `connect`.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    drop(listener);
+    for pairs in [
+        vec![("port", port.as_str())],
+        vec![("port", port.as_str()), ("user", "monitor")],
+    ] {
+        let check = build(&pairs, Place::Relay).unwrap();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        let samples = Sensor::collect(&check, deadline).await.unwrap();
+        assert_eq!(samples.len(), 1, "{samples:?}");
+        assert_eq!(samples[0].labels["reason"], "login");
+        assert!(samples[0].labels["error"].contains("no account given"));
+    }
 }
