@@ -395,6 +395,15 @@ export const en = {
   "field.groupByPaths": "Folders",
   "field.groupByAll": "Server, folders and tags",
   "entry.restic.description": "Each backup job of a restic repository: when it last succeeded, how long it took and what it added, with alerts when a job's last success is too old or a job stops reporting.",
+  "type.borg": "Borg backups",
+  "title.borg": "Borg backups to {repository}",
+  "title.borgSeries": "Borg backups {glob} to {repository}",
+  "field.borgRepositoryHint": "As borg takes it: a path on this server, ssh://user@host:port/path or user@host:path.",
+  "field.passphrase": "Passphrase",
+  "field.passphraseHint": "The repository's passphrase; empty for an unencrypted repository. Kept sealed and never shown again.",
+  "field.archives": "Archives",
+  "field.archivesHint": "Only the archives whose names match, as borg list --glob-archives takes them, for one job of a shared repository. Every archive when empty.",
+  "entry.borg.description": "The backup job of a Borg repository, or of one series of its archives: whether its last run finished, when it last succeeded, how long it took and what it added, with alerts when it fails or its last success is too old.",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -791,4 +800,13 @@ export const fr: Translation<typeof en> = {
   "field.groupByPaths": "Dossiers",
   "field.groupByAll": "Serveur, dossiers et étiquettes",
   "entry.restic.description": "Chaque travail de sauvegarde d’un dépôt restic : son dernier succès, sa durée et ce qu’il a ajouté, avec des alertes quand le dernier succès d’un travail est trop ancien ou qu’un travail ne remonte plus.",
+  "type.borg": "Sauvegardes Borg",
+  "title.borg": "Sauvegardes Borg vers {repository}",
+  "title.borgSeries": "Sauvegardes Borg {glob} vers {repository}",
+  "field.borgRepositoryHint": "Comme borg le prend : un chemin sur ce serveur, ssh://utilisateur@hôte:port/chemin ou utilisateur@hôte:chemin.",
+  "field.passphrase": "Phrase secrète",
+  "field.passphraseHint": "La phrase secrète du dépôt ; vide pour un dépôt non chiffré. Gardée scellée et jamais réaffichée.",
+  "field.archives": "Archives",
+  "field.archivesHint": "Seulement les archives dont le nom correspond, comme borg list --glob-archives le prend, pour un travail d’un dépôt partagé. Toutes les archives si vide.",
+  "entry.borg.description": "Le travail de sauvegarde d’un dépôt Borg, ou d’une série de ses archives : si sa dernière exécution s’est terminée, son dernier succès, sa durée et ce qu’il a ajouté, avec des alertes quand il échoue ou que son dernier succès est trop ancien.",
 };

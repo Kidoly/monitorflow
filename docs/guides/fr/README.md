@@ -42,6 +42,7 @@ Les guides existent aussi [en anglais](../README.md).
 ## Sauvegardes
 
 - [Comment surveiller les sauvegardes restic](surveiller-restic.md) : Sachez pour chaque travail de sauvegarde restic quand date son dernier succès, combien de temps il a pris et ce qu’il a ajouté, et soyez alerté quand une sauvegarde est trop ancienne ou s’arrête, avec le contrôle restic prêt à l’emploi de MonitorFlow.
+- [Comment surveiller les sauvegardes Borg](surveiller-borg.md) : Sachez si la dernière sauvegarde Borg s’est terminée, quand date son dernier succès, combien de temps elle a pris et ce qu’elle a ajouté, et soyez alerté quand une sauvegarde s’arrête en route ou est trop ancienne, avec le contrôle borg prêt à l’emploi de MonitorFlow.
 
 ## Web et virtualisation
 

@@ -177,6 +177,7 @@ export const CATALOGUE: CatalogueEntry[] = [
   plainKind({ id: "docker", purposes: ["containers", "availability", "performance"], systems: LINUX, keywords: ["container", "containers", "restarts", "health", "podman", "compose"] }, "application", "docker"),
   // Backup jobs, read from the backup tool itself (ADR-0242).
   plainKind({ id: "restic", purposes: ["backups"], systems: LINUX, keywords: ["backup", "backups", "snapshot", "snapshots", "repository", "sauvegarde", "s3", "sftp", "rest-server", "backblaze", "b2", "autorestic", "resticprofile"] }, "application", "restic"),
+  plainKind({ id: "borg", purposes: ["backups"], systems: LINUX, keywords: ["backup", "backups", "borgbackup", "archive", "archives", "repository", "sauvegarde", "ssh", "borgmatic", "vorta", "borgbase", "hetzner storage box"] }, "application", "borg"),
 
   // Linux services.
   service({ id: "ssh-service", purposes: ["services", "availability"], systems: LINUX, keywords: ["sshd", "openssh", "remote access"] }, "ssh", true),
