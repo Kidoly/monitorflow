@@ -31,6 +31,37 @@ pub const MAX_SERVICES: usize = 5_000;
 
 /// The Services tab's words, the same on Linux and Windows (ADR-0241).
 pub mod service {
+    /// `ServiceChange.action`.
+    pub mod action {
+        pub const START: &str = "start";
+        pub const STOP: &str = "stop";
+        pub const RESTART: &str = "restart";
+        /// Start at boot.
+        pub const ENABLE: &str = "enable";
+        /// Not at boot.
+        pub const DISABLE: &str = "disable";
+        pub const ALL: [&str; 5] = [START, STOP, RESTART, ENABLE, DISABLE];
+
+        /// Whether `action` stops a service or keeps it from starting at
+        /// boot: refused on the protected ones.
+        pub fn stops(action: &str) -> bool {
+            matches!(action, STOP | RESTART | DISABLE)
+        }
+
+        /// What `action` did, after the service's name: "nginx.service
+        /// restarted".
+        pub fn done(action: &str) -> &'static str {
+            match action {
+                START => "started",
+                STOP => "stopped",
+                RESTART => "restarted",
+                ENABLE => "set to start at boot",
+                DISABLE => "set not to start at boot",
+                _ => "changed",
+            }
+        }
+    }
+
     /// `ServiceInfo.state`.
     pub mod state {
         pub const RUNNING: &str = "running";
