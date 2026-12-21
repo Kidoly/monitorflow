@@ -158,7 +158,7 @@ describe("adding a check", () => {
     expect(threshold).toBeNull();
     expect(more).toEqual([]);
     expect(CHECK_TYPES.find((t) => t.kind === "docker")).toMatchObject({ os: "linux", anyRunner: false, probe: false });
-    expect(DEVICE_CHECK_TYPES.filter((t) => t.template).map((t) => t.kind)).toEqual(["postgresql", "mysql", "mssql", "redis", "jmx", "kubernetes"]);
+    expect(DEVICE_CHECK_TYPES.filter((t) => t.template).map((t) => t.kind)).toEqual(["postgresql", "mysql", "mssql", "redis", "jmx", "veeam", "kubernetes", "pbs"]);
     const mssql = CHECK_TYPES.find((t) => t.kind === "mssql")!;
     const mssqlValues = Object.fromEntries(mssql.fields.map((f) => [f.key, f.initial ?? ""]));
     expect(checkRequests(mssql, { ...mssqlValues, password: "pw" }, 60_000).sensor).toMatchObject({
@@ -203,6 +203,121 @@ describe("adding a check", () => {
     expect(checkRequests(CHECK_TYPES.find((t) => t.kind === "redis")!, {}, 60_000).sensor).not.toHaveProperty("timeout_ms");
     expect(checkTitle(sensor("restic", "restic", { repository: "/srv/restic" }))).toBe("restic backups to /srv/restic");
     expect(checkTitle(sensor("restic", "restic", {}))).toBe("restic backups");
+  });
+
+  it("reads Windows Server Backup with nothing to fill in (ADR-0242)", () => {
+    const type = CHECK_TYPES.find((t) => t.kind === "windows_backup")!;
+    expect(type).toMatchObject({ template: true, probe: false, anyRunner: false, os: "windows" });
+    expect(type.fields).toEqual([]);
+    expect(DEVICE_CHECK_TYPES.some((t) => t.kind === "windows_backup")).toBe(false);
+    expect(checkErrors(type, {})).toEqual({});
+    const { sensor: request, threshold } = checkRequests(type, {}, 60_000);
+    expect(request).toEqual({
+      kind: "windows_backup",
+      name: "windows_backup",
+      interval_ms: 600_000,
+      timeout_ms: 120_000,
+      default_alerts: true,
+      params: {},
+    });
+    expect(threshold).toBeNull();
+    expect(checkTitle(sensor("windows_backup", "windows_backup", {}))).toBe("Windows Server Backup");
+  });
+
+  it("reads Veeam Agent for Linux on its own server with nothing to fill in (ADR-0242)", () => {
+    const type = CHECK_TYPES.find((t) => t.kind === "veeam_agent")!;
+    expect(type).toMatchObject({ template: true, probe: false, anyRunner: false, os: "linux" });
+    expect(type.fields).toEqual([]);
+    expect(DEVICE_CHECK_TYPES.some((t) => t.kind === "veeam_agent")).toBe(false);
+    expect(checkErrors(type, {})).toEqual({});
+    const { sensor: request, threshold } = checkRequests(type, {}, 60_000);
+    expect(request).toEqual({
+      kind: "veeam_agent",
+      name: "veeam_agent",
+      interval_ms: 600_000,
+      timeout_ms: 120_000,
+      default_alerts: true,
+      params: {},
+    });
+    expect(threshold).toBeNull();
+    expect(checkTitle(sensor("veeam_agent", "veeam_agent", {}))).toBe("Veeam Agent for Linux");
+  });
+
+  it("reads a Proxmox Backup Server from a probe, on its device or its server's row (ADR-0242)", () => {
+    const onDevice = DEVICE_CHECK_TYPES.find((t) => t.kind === "pbs")!;
+    const onServer = CHECK_TYPES.find((t) => t.kind === "pbs")!;
+    expect(onDevice).toMatchObject({ template: true, probe: true, anyRunner: false, os: null });
+    expect(onServer).toMatchObject({ template: true, probe: true, anyRunner: false, os: "linux" });
+    const values = Object.fromEntries(onDevice.fields.map((f) => [f.key, f.initial ?? ""]));
+    expect(Object.keys(checkErrors(onDevice, values))).toEqual(["token"]);
+    const { sensor: request, threshold } = checkRequests(onDevice, { ...values, token: "s3cret" }, 60_000);
+    expect(request).toEqual({
+      kind: "pbs",
+      name: "pbs",
+      interval_ms: 600_000,
+      timeout_ms: 120_000,
+      default_alerts: true,
+      params: { port: "8007", token: "s3cret", token_id: "monitorflow@pbs!monitorflow" },
+    });
+    expect(threshold).toBeNull();
+    expect(onDevice.fields.filter((f) => f.input === "password").map((f) => f.key)).toEqual(["token"]);
+    expect(checkTitle(sensor("pbs", "pbs", { host: "pbs.example.com" }))).toBe("Proxmox Backup Server on pbs.example.com");
+    const serverValues = Object.fromEntries(onServer.fields.map((f) => [f.key, f.initial ?? ""]));
+    expect(Object.keys(checkErrors(onServer, serverValues))).toEqual(["host", "token"]);
+    expect(checkErrors(onDevice, { ...values, token: "s3cret", fingerprint: "nope" })).toHaveProperty("fingerprint");
+  });
+
+  it("reads Veeam Backup & Replication from its agent or a probe, with a Backup Viewer account (ADR-0242)", () => {
+    const onServer = CHECK_TYPES.find((t) => t.kind === "veeam")!;
+    const onDevice = DEVICE_CHECK_TYPES.find((t) => t.kind === "veeam")!;
+    expect(onServer).toMatchObject({ template: true, probe: false, anyRunner: true, os: "windows" });
+    expect(onDevice).toMatchObject({ template: true, probe: true, anyRunner: false, os: null });
+    const values = Object.fromEntries(onServer.fields.map((f) => [f.key, f.initial ?? ""]));
+    expect(Object.keys(checkErrors(onServer, values))).toEqual(["user", "password"]);
+    const { sensor: request, threshold } = checkRequests(onServer, { ...values, user: "VBR01\\monitorflow", password: "s3cret" }, 60_000);
+    expect(request).toEqual({
+      kind: "veeam",
+      name: "veeam",
+      interval_ms: 600_000,
+      timeout_ms: 120_000,
+      default_alerts: true,
+      params: { host: "127.0.0.1", port: "9419", user: "VBR01\\monitorflow", password: "s3cret" },
+    });
+    expect(threshold).toBeNull();
+    expect(onServer.fields.filter((f) => f.input === "password").map((f) => f.key)).toEqual(["password"]);
+    expect(checkErrors(onServer, { ...values, user: "u", password: "p", fingerprint: "nope" })).toHaveProperty("fingerprint");
+    expect(checkErrors(onServer, { ...values, user: "u", password: "p", fingerprint: "ab".repeat(32) })).toEqual({});
+    // A device's check runs from a probe, which needs its address.
+    expect(onDevice.fields.map((f) => f.key)).toEqual(["host", "port", "user", "password", "fingerprint"]);
+    expect(checkTitle(sensor("veeam", "veeam", { host: "vbr.example.com" }))).toBe("Veeam Backup & Replication on vbr.example.com");
+    expect(checkTitle(sensor("veeam", "veeam", { host: "127.0.0.1" }))).toBe("Veeam Backup & Replication");
+  });
+
+  it("reads a Borg repository or one series of its archives, each a check of its own (ADR-0242)", () => {
+    const borg = CHECK_TYPES.find((t) => t.kind === "borg")!;
+    expect(borg).toMatchObject({ template: true, os: "linux", anyRunner: false, probe: false });
+    expect(DEVICE_CHECK_TYPES.some((t) => t.kind === "borg")).toBe(false);
+    const values = Object.fromEntries(borg.fields.map((f) => [f.key, f.initial ?? ""]));
+    // An unencrypted repository has no passphrase.
+    expect(Object.keys(checkErrors(borg, values))).toEqual(["repository"]);
+    const repository = "ssh://backup@nas.example.com/./web-1";
+    const { sensor: request, threshold } = checkRequests(borg, { ...values, repository, password: "pw", glob: "db-*" }, 60_000);
+    expect(request).toEqual({
+      kind: "borg",
+      name: "borg_db",
+      interval_ms: 600_000,
+      timeout_ms: 120_000,
+      default_alerts: true,
+      params: { repository, password: "pw", glob: "db-*" },
+    });
+    expect(threshold).toBeNull();
+    // Named after the series, or else the repository.
+    expect(checkName(borg, { repository })).toBe("borg_web_1");
+    expect(checkName(borg, { repository: "/srv/" + "very-long-name-".repeat(5) })).toHaveLength(32);
+    expect(borg.fields.filter((f) => f.input === "password").map((f) => f.key)).toEqual(["password"]);
+    expect(borg.fields.filter((f) => f.advanced).map((f) => f.key)).toEqual(["glob"]);
+    expect(checkTitle(sensor("borg", "borg", { repository: "/srv/borg" }))).toBe("Borg backups to /srv/borg");
+    expect(checkTitle(sensor("borg", "borg_db", { repository: "/srv/borg", glob: "db-*" }))).toBe("Borg backups db-* to /srv/borg");
   });
 
   it("reads a JVM through Jolokia, with its template's alerts", () => {

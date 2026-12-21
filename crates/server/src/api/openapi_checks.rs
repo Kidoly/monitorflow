@@ -205,7 +205,9 @@ fn check_usage() {}
     description = "The templates of the ready-made application checks (ADR-0183): PostgreSQL \
 (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines \
 through Jolokia (`jmx`), Docker containers (`docker`), Kubernetes clusters (`kubernetes`) and the backup \
-jobs of a restic repository (`restic`) or a Borg repository (`borg`, ADR-0242). Each says who \
+jobs of a restic repository (`restic`), a Borg repository (`borg`), a Proxmox Backup Server (`pbs`), \
+Windows Server Backup (`windows_backup`), a Veeam Backup & Replication server (`veeam`) or Veeam Agent for \
+Linux (`veeam_agent`, ADR-0242). Each says who \
 runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against \
 the server's or device's address; `agent`: the server's agent only; `probe`: the central server or a relay \
 only), its parameters with their defaults, the \
