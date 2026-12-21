@@ -1,0 +1,27 @@
+{
+ "data": [
+  {
+   "id": "s-pull",
+   "last-run-endtime": 1797824600,
+   "last-run-state": "OK",
+   "last-run-upid": "UPID:bb9e519a9b3a:00000029:00538101:00000008:6B28A058:syncjob:self\\x3astore1\\x3astore2\\x3a\\x3as\\x2dpull:root@pam:",
+   "next-run": 1797825600,
+   "remote": "self",
+   "remote-store": "store1",
+   "schedule": "hourly",
+   "store": "store2"
+  },
+  {
+   "id": "s-broken",
+   "last-run-endtime": 1797824633,
+   "last-run-state": "Querying namespaces failed - HTTP error 400 Bad Request - no such datastore 'nope'",
+   "last-run-upid": "UPID:bb9e519a9b3a:00000029:00538101:0000000D:6B28A079:syncjob:self\\x3anope\\x3astore1\\x3a\\x3as\\x2dbroken:root@pam:",
+   "next-run": 1797825600,
+   "remote": "self",
+   "remote-store": "nope",
+   "schedule": "hourly",
+   "store": "store1"
+  }
+ ],
+ "digest": "de519e3090ffb8ec1e85a2ddc400cd3d4080d3311181ff4feb67141c01254ca2"
+}
