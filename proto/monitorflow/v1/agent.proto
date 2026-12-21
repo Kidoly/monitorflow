@@ -579,6 +579,12 @@ message RemoteData {
     FileRequest file_request = 6;
     // Agent to server, files sessions only: its answer, or a part of it.
     FileResponse file_response = 7;
+    // Server to agent, tool sessions only (ADR-0241): a part of an
+    // encoded `ToolCall`.
+    ToolPart tool_request = 8;
+    // Agent to server, tool sessions only: a part of an encoded
+    // `ToolAnswer`.
+    ToolPart tool_response = 9;
   }
 }
 
@@ -729,6 +735,49 @@ message FileDone {
 
 message FileError {
   // `common::remote_files` codes: `not_found`, `exists`, ...
+  string code = 1;
+  string message = 2;
+}
+
+// A part of a tool session's call or answer (ADR-0241). Lists of
+// thousands of processes cross in parts, so that each sealed frame fits
+// in a PostgreSQL notification between central server instances.
+message ToolPart {
+  // Chosen by the server, unique among the session's open calls; the
+  // parts of the answer carry it too.
+  uint32 id = 1;
+  // At most `common::remote::MAX_CHUNK` bytes.
+  bytes part = 2;
+  // The message is whole with this part.
+  bool last = 3;
+}
+
+// What the Processes, Services or Registry tab asks of the agent. Each
+// session answers only the calls of its own tool.
+message ToolCall {
+  oneof op {
+    // A change the central server signed: a `process_change`,
+    // `service_change` or `registry_change` command whose payload says
+    // what to do. The privileged side checks it again (ADR-0108).
+    Command change = 1;
+  }
+}
+
+message ToolAnswer {
+  oneof body {
+    ToolChanged changed = 1;
+    ToolError error = 2;
+  }
+}
+
+// A change done.
+message ToolChanged {
+  // What was done, in a sentence.
+  string message = 1;
+}
+
+message ToolError {
+  // `common::remote_tools::code`: `invalid`, `protected`, `busy`, ...
   string code = 1;
   string message = 2;
 }
