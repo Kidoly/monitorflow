@@ -113,7 +113,8 @@ pub struct EntryRequest {
     /// probe only, takes `host` (the device's address by default), `port`
     /// (8007), `token_id` (`monitorflow@pbs!monitorflow`), `token` (its
     /// secret, sealed like a password) and `fingerprint`.
-    /// `GET /api/check-templates` lists what each measures.
+    /// `windows_backup`, run by the server's Windows agent only, takes
+    /// none. `GET /api/check-templates` lists what each measures.
     #[serde(default)]
     #[schema(value_type = Object)]
     pub params: Map<String, Value>,

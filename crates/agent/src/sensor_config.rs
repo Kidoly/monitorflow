@@ -569,9 +569,10 @@ mod tests {
         }
         // Application checks run here, within the port targets.
         // Kubernetes and Proxmox Backup Server are a probe's alone; restic and borg need their
-        // repository.
+        // repository; Windows Server Backup is on Windows only.
         let here = |k: &&&str| {
             (cfg!(unix) || **k != monitorflow_apps::DOCKER)
+                && (cfg!(windows) || **k != monitorflow_apps::WINDOWS_BACKUP)
                 && **k != monitorflow_apps::KUBERNETES
                 && **k != monitorflow_apps::RESTIC
                 && **k != monitorflow_apps::BORG

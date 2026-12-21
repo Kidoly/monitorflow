@@ -4,7 +4,7 @@
 
 use crate::{
     backup, borg, pbs, restic, BORG, DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, PBS, POSTGRESQL, REDIS,
-    RESTIC,
+    RESTIC, WINDOWS_BACKUP,
 };
 
 /// One metric of a kind, by its suffix: the check's name, `_`, then this.
@@ -1418,8 +1418,20 @@ pub const PBS_TEMPLATE: Template = Template {
     schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
 };
 
+pub const WINDOWS_BACKUP_TEMPLATE: Template = Template {
+    kind: WINDOWS_BACKUP,
+    title: "Windows Server Backup",
+    runs: "agent",
+    default_port: None,
+    params: &[],
+    metrics: &backup::METRICS,
+    alerts: &backup::ALERTS,
+    primary: backup::PRIMARY,
+    schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
+};
+
 /// Every template, in the order they are offered.
-pub const TEMPLATES: [Template; 10] = [
+pub const TEMPLATES: [Template; 11] = [
     POSTGRESQL_TEMPLATE,
     MYSQL_TEMPLATE,
     MSSQL_TEMPLATE,
@@ -1430,6 +1442,7 @@ pub const TEMPLATES: [Template; 10] = [
     RESTIC_TEMPLATE,
     BORG_TEMPLATE,
     PBS_TEMPLATE,
+    WINDOWS_BACKUP_TEMPLATE,
 ];
 
 /// The template of `kind`.
@@ -1510,6 +1523,9 @@ mod tests {
             of("pbs").map(|t| (t.runs, t.default_port)),
             Some(("probe", Some(8007)))
         );
+        let windows = of("windows_backup").unwrap();
+        assert_eq!((windows.runs, windows.params.len()), ("agent", 0));
+        assert_eq!(windows.schedule, Some((600, 120)));
         assert_eq!(of("postgresql").unwrap().schedule, None);
         assert_eq!(of("mssql").map(|t| t.default_port), Some(Some(1433)));
     }

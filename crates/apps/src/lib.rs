@@ -2,8 +2,8 @@
 //! MariaDB, SQL Server, Redis, Java virtual machines through Jolokia,
 //! Docker and Kubernetes, as kinds of check with their metrics and default
 //! alerts ([`templates`]) instead of scripts; and backup jobs (ADR-0242),
-//! restic, borg and Proxmox Backup Server first, which share one job
-//! model ([`backup`]).
+//! restic, borg, Proxmox Backup Server and Windows Server Backup first,
+//! which share one job model ([`backup`]).
 //!
 //! `postgresql`, `mysql`, `mssql`, `redis` and `jmx` connect over the network, so the
 //! server's agent runs them against `127.0.0.1` (within its
@@ -13,7 +13,8 @@
 //! `kubernetes` reads a cluster's API with a service account's token:
 //! probes only. `restic` and `borg` run the program installed on the
 //! server: agents only, on Linux. `pbs` reads a Proxmox Backup Server's
-//! API with a read-only token: probes only.
+//! API with a read-only token: probes only. `windows_backup` runs a
+//! script built into the agent: agents only, on Windows.
 //!
 //! Every kind reports `up`: 1 when the application answered and the login
 //! worked, 0 with labels `reason` (`connect`, `timeout`, `tls`, `login`,
@@ -75,9 +76,21 @@ pub const RESTIC: &str = "restic";
 pub const BORG: &str = "borg";
 /// The backup jobs of a Proxmox Backup Server, through its API (ADR-0242).
 pub const PBS: &str = "pbs";
+/// The backup of Windows Server Backup, as a backup job (ADR-0242).
+pub const WINDOWS_BACKUP: &str = "windows_backup";
 /// Every kind of this crate.
-pub const KINDS: [&str; 10] = [
-    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES, RESTIC, BORG, PBS,
+pub const KINDS: [&str; 11] = [
+    POSTGRESQL,
+    MYSQL,
+    MSSQL,
+    REDIS,
+    JMX,
+    DOCKER,
+    KUBERNETES,
+    RESTIC,
+    BORG,
+    PBS,
+    WINDOWS_BACKUP,
 ];
 /// The kinds a probe runs as well as an agent: those over the network.
 pub const NETWORK_KINDS: [&str; 5] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX];
@@ -201,6 +214,7 @@ pub fn build(
         RESTIC => Arc::new(restic::Restic::from_params(&mut p, place)?),
         BORG => Arc::new(borg::Borg::from_params(&mut p, place)?),
         PBS => Arc::new(pbs::Pbs::from_params(&mut p, place)?),
+        WINDOWS_BACKUP => Arc::new(windows_backup::WindowsBackup::from_params(&mut p, place)?),
         _ => Arc::new(docker::Docker::from_params(&mut p, place)?),
     };
     p.finish()?;
