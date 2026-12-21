@@ -1185,10 +1185,10 @@ mod tools {
             }
             self.changes.lock().unwrap().push(command.clone());
             ToolAnswer {
-                body: Some(tool_answer::Body::Changed(ToolChanged {
+                body: Some(tool_answer::Body::Changed(Box::new(ToolChanged {
                     message: "done".into(),
                     ..ToolChanged::default()
-                })),
+                }))),
             }
         }
     }
@@ -1268,6 +1268,218 @@ mod tools {
             .unwrap();
             assert_eq!(audited, 0);
             assert_eq!(s.changes.lock().unwrap().len(), 1);
+        }
+    }
+}
+
+mod processes {
+    //! The Processes tab's routes over HTTP, through a real agent's
+    //! session (ADR-0241).
+
+    use monitorflow_common::config::ToolAccess;
+    use monitorflow_common::proto::v1::ProcessEnd;
+    use monitorflow_common::redact::Secret;
+    use monitorflow_server::api::auth::CSRF_HEADER;
+    use monitorflow_server::api::users::{self, GrantScope};
+    use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
+    use prost::Message;
+
+    use super::*;
+
+    db_tests! {
+        #[sqlx::test(migrations = "../server/migrations")]
+        async fn the_api_lists_processes_and_ends_one_signed_and_audited(pool: PgPool) {
+            let allowed = Allowed { processes: ToolAccess::Change, ..Allowed::default() };
+            let unused = remote::desktop::connector("127.0.0.1:9".parse().unwrap());
+            let s = Setup::start_with(&pool, allowed, unused).await;
+            let deadline = tokio::time::Instant::now() + TIMEOUT;
+            while s.registry.live(monitorflow_common::tls::PeerRole::Agent, "web-01").is_none() {
+                assert!(tokio::time::Instant::now() < deadline, "the agent never connected");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            // What the agent's Hello would report.
+            sqlx::query(
+                "UPDATE servers SET kind = 'agent', command_kinds =
+                     '{\"remote_processes\": \"accepted\", \"process_change\": \"accepted\"}'
+                 WHERE id = $1",
+            )
+            .bind(s.server_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+            users::create_user_with(&pool, "root", &Secret::new("correct horse battery"), Role::Administrator, GrantScope::Global, "test")
+                .await
+                .unwrap();
+            let state = ApiState::new(pool.clone(), s.registry.clone(), ApiSettings::default())
+                .with_remote(s.hub.clone());
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, api::router(state)).await });
+            let http = reqwest::Client::new();
+            let login = http
+                .post(format!("{base}/api/auth/login"))
+                .header(CSRF_HEADER, "1")
+                .json(&json!({"username": "root", "password": "correct horse battery"}))
+                .send()
+                .await
+                .unwrap();
+            assert!(login.status().is_success(), "{}", login.status());
+            let cookie = login.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+            let processes = format!("{base}/api/servers/{}/processes", s.server_id);
+
+            // This test's own process is in the list, read through the agent.
+            let listed = http.get(&processes).header("cookie", &cookie).send().await.unwrap();
+            assert_eq!(listed.status(), reqwest::StatusCode::OK);
+            let listed: Value = listed.json().await.unwrap();
+            assert_eq!(listed["can_end"], true);
+            assert!(listed["processors"].as_u64().unwrap() > 0);
+            let me = listed["processes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["pid"] == std::process::id())
+                .cloned()
+                .expect("this process");
+            assert!(me["command_line"].is_string(), "{me}");
+
+            // Ending it reaches the privileged side as a signed command.
+            let end = |pid: Value| {
+                http.post(format!("{processes}/end"))
+                    .header("cookie", &cookie)
+                    .header(CSRF_HEADER, "1")
+                    .json(&json!({"pid": pid, "started_at_ms": me["started_at_ms"]}))
+                    .send()
+            };
+            let ended = end(me["pid"].clone()).await.unwrap();
+            assert_eq!(ended.status(), reqwest::StatusCode::OK, "{:?}", ended.text().await);
+            let change = s.changes.lock().unwrap()[0].clone();
+            assert_eq!(change.kind, "process_change");
+            let payload = ProcessEnd::decode(change.payload.as_slice()).unwrap();
+            assert_eq!(payload.pid, std::process::id());
+            assert_eq!(Some(payload.started_at_ms), me["started_at_ms"].as_i64());
+            let (details,): (Value,) = sqlx::query_as(
+                "SELECT details FROM audit_log WHERE action = 'remote_processes.end'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(details["outcome"], "done");
+            assert_eq!(details["pid"], std::process::id());
+            assert!(details.get("command_line").is_none());
+
+            // Process 1 is refused before anything is sent.
+            let init = end(json!(1)).await.unwrap();
+            assert_eq!(init.status(), reqwest::StatusCode::CONFLICT);
+            assert_eq!(init.json::<Value>().await.unwrap()["code"], "protected");
+            assert_eq!(s.changes.lock().unwrap().len(), 1);
+        }
+    }
+}
+
+mod services {
+    //! The Services tab's routes over HTTP, through a real agent's
+    //! session (ADR-0241).
+
+    use monitorflow_common::config::ToolAccess;
+    use monitorflow_common::proto::v1::ServiceChange;
+    use monitorflow_common::redact::Secret;
+    use monitorflow_server::api::auth::CSRF_HEADER;
+    use monitorflow_server::api::users::{self, GrantScope};
+    use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
+    use prost::Message;
+
+    use super::*;
+
+    db_tests! {
+        #[sqlx::test(migrations = "../server/migrations")]
+        async fn the_api_lists_services_and_restarts_one_signed_and_audited(pool: PgPool) {
+            let allowed = Allowed { services: ToolAccess::Change, ..Allowed::default() };
+            let unused = remote::desktop::connector("127.0.0.1:9".parse().unwrap());
+            let s = Setup::start_with(&pool, allowed, unused).await;
+            let deadline = tokio::time::Instant::now() + TIMEOUT;
+            while s.registry.live(monitorflow_common::tls::PeerRole::Agent, "web-01").is_none() {
+                assert!(tokio::time::Instant::now() < deadline, "the agent never connected");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            // What the agent's Hello would report, on Linux.
+            sqlx::query(
+                "UPDATE servers SET kind = 'agent', os_family = 'debian', command_kinds =
+                     '{\"remote_services\": \"accepted\", \"service_change\": \"accepted\"}'
+                 WHERE id = $1",
+            )
+            .bind(s.server_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+            users::create_user_with(&pool, "root", &Secret::new("correct horse battery"), Role::Administrator, GrantScope::Global, "test")
+                .await
+                .unwrap();
+            let state = ApiState::new(pool.clone(), s.registry.clone(), ApiSettings::default())
+                .with_remote(s.hub.clone());
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, api::router(state)).await });
+            let http = reqwest::Client::new();
+            let login = http
+                .post(format!("{base}/api/auth/login"))
+                .header(CSRF_HEADER, "1")
+                .json(&json!({"username": "root", "password": "correct horse battery"}))
+                .send()
+                .await
+                .unwrap();
+            assert!(login.status().is_success(), "{}", login.status());
+            let cookie = login.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+            let services = format!("{base}/api/servers/{}/services", s.server_id);
+
+            // The machine's own services, read through the agent where it
+            // runs systemd.
+            let listed = http.get(&services).header("cookie", &cookie).send().await.unwrap();
+            if std::path::Path::new("/run/systemd/system").exists() {
+                assert_eq!(listed.status(), reqwest::StatusCode::OK);
+                let listed: Value = listed.json().await.unwrap();
+                assert_eq!(listed["can_change"], true);
+                let all = listed["services"].as_array().unwrap();
+                assert!(!all.is_empty());
+                assert!(all.iter().all(|s| s["name"].as_str().unwrap().ends_with(".service")));
+            } else {
+                assert_eq!(listed.status(), reqwest::StatusCode::CONFLICT);
+                assert_eq!(listed.json::<Value>().await.unwrap()["code"], "unsupported");
+            }
+
+            // A restart reaches the privileged side as a signed command.
+            let act = |name: &str, action: &str| {
+                http.post(format!("{services}/actions"))
+                    .header("cookie", &cookie)
+                    .header(CSRF_HEADER, "1")
+                    .json(&json!({"name": name, "action": action}))
+                    .send()
+            };
+            let done = act("nginx.service", "restart").await.unwrap();
+            assert_eq!(done.status(), reqwest::StatusCode::OK, "{:?}", done.text().await);
+            let change = s.changes.lock().unwrap()[0].clone();
+            assert_eq!(change.kind, "service_change");
+            let payload = ServiceChange::decode(change.payload.as_slice()).unwrap();
+            assert_eq!((payload.name.as_str(), payload.action.as_str()), ("nginx.service", "restart"));
+            let (details,): (Value,) = sqlx::query_as(
+                "SELECT details FROM audit_log WHERE action = 'remote_services.restart'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(details["outcome"], "done");
+            assert_eq!(details["name"], "nginx.service");
+
+            // The agent's own unit keeps running: refused before anything
+            // is sent; starting it is not refused.
+            let stop = act("monitorflow-agent.service", "stop").await.unwrap();
+            assert_eq!(stop.status(), reqwest::StatusCode::CONFLICT);
+            assert_eq!(stop.json::<Value>().await.unwrap()["code"], "protected");
+            assert_eq!(s.changes.lock().unwrap().len(), 1);
+            let start = act("monitorflow-agent.service", "start").await.unwrap();
+            assert_eq!(start.status(), reqwest::StatusCode::OK);
+            assert_eq!(s.changes.lock().unwrap().len(), 2);
         }
     }
 }
