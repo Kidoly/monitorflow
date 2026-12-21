@@ -380,6 +380,16 @@ export const en = {
   "entry.redis.description": "Clients, memory against maxmemory, evictions, hit ratio, snapshots and replication, with their alerts.",
   "entry.jmx.description": "A Java application through Jolokia: heap and non-heap memory, garbage collection, threads and deadlocks, then Tomcat's connectors and sessions and a Kafka broker's partitions, with their alerts.",
   "entry.docker.description": "Each container that should run: whether it runs, its restarts, its health check, whether its image is out of date, its processor and memory.",
+  "type.proxmox": "Proxmox VE",
+  "field.proxmoxTokenId": "Token ID",
+  "field.proxmoxTokenIdHint": "The full-tokenid that pveum user token add shows: user@realm!tokenid.",
+  "field.proxmoxToken": "Token secret",
+  "field.proxmoxTokenHint": "The value pveum shows once, for a token with the PVEAuditor role only: the guide shows how. Kept sealed and never shown again.",
+  "field.proxmoxFingerprintHint": "The SHA-256 of the node's certificate, which Proxmox signs itself: under System › Certificates on the node, or in the check's first error. Empty for a certificate from a public authority, checked by its name.",
+  "error.proxmoxTokenId": "Write the token's full ID: user@realm!tokenid.",
+  "entry.proxmox.description": "A Proxmox VE node or cluster through its API: quorum, nodes online, each node's processor and memory, each storage's use, high availability errors, and VMs and containers that should run, with their alerts.",
+  "event.online.text": "is offline",
+  "event.online.brief": "when it goes offline",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -761,4 +771,14 @@ export const fr: Translation<typeof en> = {
   "entry.redis.description": "Clients, mémoire par rapport à maxmemory, évictions, taux de succès, sauvegardes et réplication, avec leurs alertes.",
   "entry.jmx.description": "Une application Java via Jolokia : mémoire heap et hors heap, ramasse-miettes, threads et interblocages, puis connecteurs et sessions de Tomcat et partitions d’un broker Kafka, avec leurs alertes.",
   "entry.docker.description": "Chaque conteneur censé tourner : s’il tourne, ses redémarrages, son contrôle de santé, si son image n’est pas à jour, son processeur et sa mémoire.",
+  "type.proxmox": "Proxmox VE",
+  "field.proxmoxTokenId": "ID du jeton",
+  "field.proxmoxTokenIdHint": "Le full-tokenid qu’affiche pveum user token add : user@realm!tokenid.",
+  "field.proxmoxToken": "Secret du jeton",
+  "field.proxmoxTokenHint": "La valeur que pveum n’affiche qu’une fois, pour un jeton qui n’a que le rôle PVEAuditor : le guide montre comment. Gardé scellé et jamais réaffiché.",
+  "field.proxmoxFingerprintHint": "Le SHA-256 du certificat du nœud, que Proxmox signe lui-même : dans Système › Certificats sur le nœud, ou dans la première erreur du contrôle. Vide pour un certificat d’une autorité publique, vérifié par son nom.",
+  "error.proxmoxTokenId": "Écrivez l’ID complet du jeton : user@realm!tokenid.",
+  "entry.proxmox.description": "Un nœud ou un cluster Proxmox VE via son API : quorum, nœuds en ligne, processeur et mémoire de chaque nœud, occupation de chaque stockage, erreurs de haute disponibilité, et VM et conteneurs censés tourner, avec leurs alertes.",
+  "event.online.text": "est hors ligne",
+  "event.online.brief": "quand il passe hors ligne",
 };
