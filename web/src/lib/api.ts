@@ -321,7 +321,7 @@ export interface RemoteSession {
   id: string;
   server_id: string;
   hostname: string;
-  kind: "terminal" | "desktop" | "files";
+  kind: "terminal" | "desktop" | "files" | "processes" | "services" | "registry";
   /** The username of who opened it. */
   requested_by: string;
   created_at: string;

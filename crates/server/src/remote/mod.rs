@@ -10,6 +10,10 @@
 //! PostgreSQL notifications on [`CHANNEL`]: sealed frames only, so a
 //! notification carries nothing a relay could not already see.
 //!
+//! Files sessions (ADR-0198, [`files`]) and the sessions of the
+//! Processes, Services and Registry tabs (ADR-0241, [`tools`]) have no
+//! browser: the instance a request reaches runs them for the API.
+//!
 //! The instance running a session moves `remote_sessions.seen_at` on
 //! while it lives; any instance closes a session whose instance stopped,
 //! and one whose browser never came ([`RemoteHub::tidy`]).
@@ -18,6 +22,7 @@ pub mod desktop;
 pub mod files;
 pub mod rdp;
 mod session;
+pub mod tools;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -26,6 +31,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::RemoteFrame;
+use monitorflow_common::remote_tools::Tool;
 use monitorflow_common::tls::PeerRole;
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -100,6 +106,9 @@ struct Inner {
     known: Mutex<HashMap<Uuid, (String, Instant)>>,
     /// Files sessions of this instance, by server and person (ADR-0198).
     files: tokio::sync::Mutex<HashMap<(Uuid, Uuid), Arc<files::FilesSession>>>,
+    /// Tool sessions of this instance, by server, person and tool
+    /// (ADR-0241).
+    tools: tokio::sync::Mutex<HashMap<(Uuid, Uuid, Tool), Arc<tools::ToolSession>>>,
 }
 
 /// The remote sessions of this instance; clones share them.
@@ -125,6 +134,7 @@ impl RemoteHub {
                 local: Mutex::new(HashMap::new()),
                 known: Mutex::new(HashMap::new()),
                 files: tokio::sync::Mutex::new(HashMap::new()),
+                tools: tokio::sync::Mutex::new(HashMap::new()),
             }),
         }
     }
