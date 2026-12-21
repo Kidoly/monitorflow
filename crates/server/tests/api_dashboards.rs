@@ -437,6 +437,64 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn a_panel_of_a_tag_follows_it_and_says_when_it_is_gone(pool: PgPool) {
+        let w = world(&pool).await;
+        let admin = login(&w.app, "admin").await;
+        let global = login(&w.app, "global").await;
+        let tag = |customer: Option<Uuid>, name: &'static str| {
+            sqlx::query_scalar::<_, Uuid>(
+                "INSERT INTO tags (customer_id, name) VALUES ($1, $2) RETURNING id",
+            )
+            .bind(customer)
+            .bind(name)
+            .fetch_one(&w.pool)
+        };
+        let databases = tag(Some(w.customer_a), "databases").await.unwrap();
+        let b: Uuid = sqlx::query_scalar("SELECT id FROM customers WHERE name = 'b'")
+            .fetch_one(&w.pool)
+            .await
+            .unwrap();
+        let theirs = tag(Some(b), "theirs").await.unwrap();
+        let put = |server: Uuid| {
+            sqlx::query("INSERT INTO server_tags (server_id, tag_id, by_hand) VALUES ($1, $2, true)")
+                .bind(server)
+                .bind(databases)
+                .execute(&w.pool)
+        };
+        put(w.a2).await.unwrap();
+        let sharing = json!({ "kind": "customer", "id": w.customer_a });
+        let panels = |tag: Uuid| json!([chart("tagged", json!({ "kind": "tag", "id": tag }))]);
+        let (status, body) = send(&w.app, &admin, "POST", "/api/dashboards",
+            Some(dashboard("Databases", sharing.clone(), panels(databases)))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        // Another customer's tag: unknown to its administrator, outside
+        // the sharing for a global one.
+        for cookie in [&admin, &global] {
+            let (status, _) = send(&w.app, cookie, "POST", "/api/dashboards",
+                Some(dashboard("Theirs", sharing.clone(), panels(theirs)))).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+
+        let request = json!({ "range": "1h", "within": sharing, "panels": panels(databases) });
+        let data = || send(&w.app, &admin, "POST", "/api/dashboard-data", Some(request.clone()));
+        let (status, body) = data().await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["panels"][0]["servers"], 1);
+        let query = w.vm.seen().pop().unwrap();
+        assert!(query.contains(r#"peer=~"agent-a2""#), "{query}");
+        // It follows the tag.
+        put(w.a1).await.unwrap();
+        assert_eq!(data().await.1["panels"][0]["servers"], 2);
+        // A removed tag: no server, and the panel says why.
+        let (status, _) = send(&w.app, &admin, "DELETE", &format!("/api/tags/{databases}"), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, body) = data().await;
+        assert_eq!(body["panels"][0]["servers"], 0);
+        assert_eq!(body["panels"][0]["kind"], "error");
+        assert!(body["panels"][0]["error"].as_str().unwrap().contains("tag was removed"), "{body}");
+    }
+
+    #[sqlx::test]
     async fn removed_servers_leave_panels_and_queries(pool: PgPool) {
         let w = world(&pool).await;
         let global = login(&w.app, "global").await;

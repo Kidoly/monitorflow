@@ -30,19 +30,22 @@ pub(super) const COLUMNS: &str =
      command_ttl_s, failure_threshold, failure_threshold_unit, state, current_wave, error,
      created_by, created_at, started_at, finished_at, sources_mode, agent_version, include_os,
      third_party, requested_server_ids, requested_waves, major_upgrade, classifications, hold,
-     software, recurring, retry_offline";
+     software, recurring, retry_offline, tag_id";
 
 /// Who acts, as `(actor_kind, actor_id)` of the audit log.
 pub type Actor<'a> = (&'a str, &'a str);
 
 /// A campaign to create. Targets are `server_ids` and the unrevoked
-/// servers of `site_id`, all of `customer_id`, without those that cannot
-/// take package updates unless it updates agents (ADR-0063).
+/// servers of `site_id` and with `tag_id`, all of `customer_id`, without
+/// those that cannot take package updates unless it updates agents
+/// (ADR-0063).
 #[derive(Debug, Clone)]
 pub struct NewCampaign {
     pub customer_id: Uuid,
     pub name: String,
     pub site_id: Option<Uuid>,
+    /// A global tag or one of the customer (ADR-0240).
+    pub tag_id: Option<Uuid>,
     pub server_ids: Vec<Uuid>,
     pub waves: Vec<WaveSpec>,
     pub spec: UpdateSpec,
@@ -128,6 +131,8 @@ pub struct CampaignRow {
     pub recurring: bool,
     /// Set aside the servers it never reached (ADR-0200).
     pub retry_offline: bool,
+    /// The tag whose servers it plans from (ADR-0240).
+    pub tag_id: Option<Uuid>,
 }
 
 impl CampaignRow {
@@ -235,9 +240,9 @@ impl CampaignStore {
                      allow_reboot, command_ttl_s, failure_threshold, failure_threshold_unit,
                      sources_mode, agent_version, include_os, third_party, requested_server_ids,
                      requested_waves, major_upgrade, classifications, hold, software, recurring,
-                     retry_offline, created_by)
+                     retry_offline, tag_id, created_by)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17, $18, $19, $20, $21, $22)
+                         $17, $18, $19, $20, $21, $22, $23)
                  RETURNING {COLUMNS}"
             ))),
             new,
@@ -362,6 +367,7 @@ impl CampaignStore {
                 ));
             }
             next.site_id = None;
+            next.tag_id = None;
             next.server_ids = failed;
             next.waves = Vec::new();
         }
@@ -662,7 +668,7 @@ async fn plan(
 type RowQuery<'q> =
     sqlx::query::QueryAs<'q, sqlx::Postgres, CampaignRow, sqlx::postgres::PgArguments>;
 
-/// Binds `$1` to `$21` of an insert or update of `campaigns` from `new`.
+/// Binds `$1` to `$22` of an insert or update of `campaigns` from `new`.
 fn bind_fields<'q>(query: RowQuery<'q>, new: &'q NewCampaign) -> RowQuery<'q> {
     query
         .bind(new.customer_id)
@@ -686,6 +692,7 @@ fn bind_fields<'q>(query: RowQuery<'q>, new: &'q NewCampaign) -> RowQuery<'q> {
         .bind(new.software.as_ref().map(sqlx::types::Json))
         .bind(new.recurring)
         .bind(new.retry_offline)
+        .bind(new.tag_id)
 }
 
 /// Stores the pins, waves, targets and windows of the campaign `id`.
@@ -749,6 +756,7 @@ fn details(row: &CampaignRow, new: &NewCampaign, plan: &Plan) -> serde_json::Val
         "name": row.name,
         "customer_id": row.customer_id,
         "site_id": row.site_id,
+        "tag_id": row.tag_id,
         "servers": plan.waves.iter().map(Vec::len).sum::<usize>(),
         "waves": plan.waves.iter().map(Vec::len).collect::<Vec<_>>(),
         "spec": new.spec,
@@ -771,6 +779,9 @@ fn details(row: &CampaignRow, new: &NewCampaign, plan: &Plan) -> serde_json::Val
 pub struct RunSettings {
     pub name: String,
     pub site_id: Option<Uuid>,
+    /// The tag it planned from (ADR-0240).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_id: Option<Uuid>,
     pub server_ids: Vec<Uuid>,
     pub wave_specs: Vec<WaveSpec>,
     pub spec: UpdateSpec,
@@ -799,6 +810,7 @@ impl From<&NewCampaign> for RunSettings {
         Self {
             name: new.name.clone(),
             site_id: new.site_id,
+            tag_id: new.tag_id,
             server_ids: new.server_ids.clone(),
             wave_specs: new.waves.clone(),
             spec: new.spec.clone(),
@@ -910,6 +922,7 @@ async fn request_of(
         customer_id: row.customer_id,
         name: row.name.clone(),
         site_id: row.site_id,
+        tag_id: row.tag_id,
         server_ids,
         waves,
         spec: row.spec(),
@@ -941,6 +954,7 @@ fn locked_changes(current: &NewCampaign, new: &NewCampaign, targets: bool) -> Ve
     }
     if targets
         && (new.site_id != current.site_id
+            || new.tag_id != current.tag_id
             || new.server_ids != current.server_ids
             || new.waves != current.waves)
     {
@@ -1095,8 +1109,8 @@ async fn replace(
                  agent_version = $11, include_os = $12, third_party = $13,
                  requested_server_ids = $14, requested_waves = $15, major_upgrade = $16,
                  classifications = $17, hold = $18, software = $19, recurring = $20,
-                 retry_offline = $21
-             WHERE id = $22
+                 retry_offline = $21, tag_id = $22
+             WHERE id = $23
              RETURNING {COLUMNS}"
         ))),
         new,
@@ -1419,7 +1433,8 @@ async fn check_timezones(conn: &mut PgConnection, windows: &[Window]) -> Result<
 }
 
 /// The targets of `new`, by hostname: its servers, which must be the
-/// customer's and unrevoked, and the unrevoked servers of its site. A
+/// customer's and unrevoked, and the unrevoked servers of its site and
+/// with its tag, as they are now. A
 /// package campaign leaves out the servers without a package manager,
 /// and one without OS updates those of a platform none of its managers
 /// is for (ADR-0138).
@@ -1433,6 +1448,18 @@ async fn targets(conn: &mut PgConnection, new: &NewCampaign) -> Result<Vec<Uuid>
                 .await?;
         if found.is_none() {
             return Err(CampaignError::Invalid(format!("unknown site {site}")));
+        }
+    }
+    if let Some(tag) = new.tag_id {
+        let found: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM tags WHERE id = $1 AND (customer_id IS NULL OR customer_id = $2)",
+        )
+        .bind(tag)
+        .bind(new.customer_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if found.is_none() {
+            return Err(CampaignError::Invalid(format!("unknown tag {tag}")));
         }
     }
     let named: Vec<(Uuid, bool)> = sqlx::query_as(
@@ -1489,7 +1516,8 @@ async fn targets(conn: &mut PgConnection, new: &NewCampaign) -> Result<Vec<Uuid>
     let targets: Vec<Uuid> = sqlx::query_scalar(
         "SELECT s.id FROM servers s JOIN sites t ON t.id = s.site_id
          WHERE t.customer_id = $1 AND s.revoked_at IS NULL
-           AND (s.id = ANY($2) OR s.site_id = $3)
+           AND (s.id = ANY($2) OR s.site_id = $3
+                OR s.id IN (SELECT server_id FROM server_tags WHERE tag_id = $9))
            AND (s.package_updates OR $4 OR NOT $5)
            AND ($5 OR (s.os_family = 'windows') = ANY($6))
            AND ($7::text IS NULL OR s.os_version = $7 OR s.os_version LIKE $7 || '.%')
@@ -1510,6 +1538,7 @@ async fn targets(conn: &mut PgConnection, new: &NewCampaign) -> Result<Vec<Uuid>
     // Software reaches the systems of its managers: winget Windows, apt
     // the Debian family, dnf the RHEL family (ADR-0188).
     .bind(new.software.as_ref().map(software_families))
+    .bind(new.tag_id)
     .fetch_all(&mut *conn)
     .await?;
     if targets.is_empty() {
@@ -1624,6 +1653,7 @@ mod tests {
             customer_id: Uuid::nil(),
             name: "october".into(),
             site_id: Some(Uuid::nil()),
+            tag_id: None,
             server_ids: Vec::new(),
             waves: vec![WaveSpec::Size(1)],
             spec: UpdateSpec::default(),

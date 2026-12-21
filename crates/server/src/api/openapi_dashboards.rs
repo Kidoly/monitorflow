@@ -19,6 +19,10 @@ anyone who can read makes their own. With a key, the \"dashboards\" area; a key 
 deletes its maker's \"Only me\" dashboards whatever its reach, but the data of any panel is only \
 ever read within the key's reach. A panel never shows more than the person asking may read: its \
 servers are resolved again on every read, and servers they cannot see are counted, not named.\n\n\
+A panel's `servers` are `all` of the dashboard, a `site`, a `customer`, a `list` of servers, or a \
+`tag`: the servers with the tag at each read (ADR-0240), a global tag or one of the customer the \
+dashboard is shared within. A panel whose tag was removed shows no server and answers `kind: error` \
+saying so.\n\n\
 A panel's `kind` says how it is drawn: `chart` (lines), `area` (areas, stacked when there is one \
 per server), `columns` (a column per step, stacked likewise), `figure` (one number), `gauge` (one \
 number on a dial), `top` (a list of the highest or lowest servers), `bars` (the same as \
@@ -181,8 +185,8 @@ fn delete() {}
 /// `within`. Pass a dashboard's `spec.panels` and `spec.range`, and its
 /// sharing as `within`, to show it as its page does; panels need not be
 /// saved. Points are aligned to the step and answers are cached 15
-/// seconds. A panel whose query fails answers `kind: error` while the
-/// others still show. Changes nothing.
+/// seconds. A panel whose query fails, or whose tag was removed, answers
+/// `kind: error` while the others still show. Changes nothing.
 ///
 /// Errors: 400 `invalid` for a bad panel; 502 `metrics_unavailable` or 504
 /// `metrics_timeout` when the metrics store fails as a whole.
