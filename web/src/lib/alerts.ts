@@ -438,6 +438,13 @@ export const CHECK_TYPES: CheckType[] = [
   ...appTypes(false),
 ];
 
+/** A SHA-256 fingerprint, with or without colons. */
+const fingerprint = (v: string) => (/^[0-9a-f]{64}$/i.test(v.replace(/[:\s-]/g, "")) ? null : t("checks.error.fingerprint"));
+
+/** A Proxmox API token's full ID, `user@realm!tokenid` (ADR-0233). */
+const proxmoxTokenId = (v: string) =>
+  /^[^@!=\s]+@[A-Za-z][\w.-]*![A-Za-z][\w.-]*$/.test(v) ? null : t("checks.error.proxmoxTokenId");
+
 const hostField = (): CheckField => ({
   key: "host",
   label: t("devices.check.host"),
@@ -618,8 +625,34 @@ function appTypes(device: boolean): CheckType[] {
             hint: t("checks.field.fingerprintHint"),
             optional: true,
             advanced: true,
-            check: (v: string) => (/^[0-9a-f]{64}$/i.test(v.replace(/[:\s-]/g, "")) ? null : t("checks.error.fingerprint")),
+            check: fingerprint,
           },
+        ];
+      },
+    },
+    {
+      ...common,
+      kind: "proxmox",
+      get label() {
+        return t("checks.type.proxmox");
+      },
+      // A node or cluster through its API (ADR-0233), over HTTPS only: the
+      // node's own certificate is trusted by its fingerprint.
+      get fields(): CheckField[] {
+        const [host] = connectionFields(8006, null, device);
+        return [
+          host!,
+          { key: "token_id", label: t("checks.field.proxmoxTokenId"), placeholder: "monitorflow@pve!monitorflow", initial: "monitorflow@pve!monitorflow", hint: t("checks.field.proxmoxTokenIdHint"), check: proxmoxTokenId },
+          { key: "token", label: t("checks.field.proxmoxToken"), placeholder: "", hint: t("checks.field.proxmoxTokenHint"), input: "password" },
+          {
+            key: "fingerprint",
+            label: t("checks.field.fingerprint"),
+            placeholder: "AB:CD:…",
+            hint: t("checks.field.proxmoxFingerprintHint"),
+            optional: true,
+            check: fingerprint,
+          },
+          { key: "port", label: t("checks.field.port"), placeholder: "8006", initial: "8006", check: portNumber, advanced: true },
         ];
       },
     },
@@ -676,12 +709,13 @@ function appTypes(device: boolean): CheckType[] {
 }
 
 /** The names of the application checks that connect to an address. */
-const APP_TITLES: Record<"postgresql" | "mysql" | "mssql" | "redis" | "jmx", PlainKey> = {
+const APP_TITLES: Record<"postgresql" | "mysql" | "mssql" | "redis" | "jmx" | "proxmox", PlainKey> = {
   postgresql: "checks.type.postgresql",
   mysql: "checks.type.mysql",
   mssql: "checks.type.mssql",
   redis: "checks.type.redis",
   jmx: "checks.type.jmx",
+  proxmox: "checks.type.proxmox",
 };
 
 /** What a device can be checked with, from the central server or a relay (ADR-0148). */
@@ -1019,7 +1053,8 @@ function ownTitle(sensor: EffectiveSensor): string {
     case "mysql":
     case "mssql":
     case "redis":
-    case "jmx": {
+    case "jmx":
+    case "proxmox": {
       const app = t(APP_TITLES[sensor.kind]);
       const host = remoteHost(params);
       return host ? t("checks.title.appOn", { app, host }) : app;

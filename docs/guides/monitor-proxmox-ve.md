@@ -1,6 +1,6 @@
 ---
 title: "How to monitor Proxmox VE"
-description: "Watch your Proxmox VE hosts: the web interface on port 8006, the cluster service, and the disk space, CPU and memory every VM depends on."
+description: "Watch a Proxmox VE node or cluster through its API: quorum, nodes online, each node's processor and memory, each storage's use, high availability errors and VMs that should run, with a read-only token."
 slug: monitor-proxmox-ve
 lang: en
 translation: surveiller-proxmox-ve
@@ -8,68 +8,144 @@ translation: surveiller-proxmox-ve
 
 # How to monitor Proxmox VE
 
-A Proxmox VE host carries many virtual machines and containers: when it runs short of disk or memory, or loses its cluster service, all of them suffer. MonitorFlow runs on the host like on any Linux server, and watches the Proxmox services next to disk, CPU and memory.
+A Proxmox VE node carries many virtual machines and containers: when the cluster loses quorum, a node drops out, a storage fills up or a VM fails to start, all of them suffer. MonitorFlow reads the cluster through the Proxmox API with a read-only token, and watches the node itself like any Linux server.
 
 ## Why it matters
 
-Proxmox problems start small. Storage fills with snapshots and backups until VMs freeze on write. Memory is overcommitted and the kernel kills processes. `pve-cluster` stops after a network split or a full root disk, and the cluster configuration turns read-only: nobody can start, stop or migrate a VM. `pveproxy` stops and the web interface goes with it, found out when you need it most.
+Proxmox problems start small. A storage fills with snapshots and backups until VMs freeze on write. A node's memory is overcommitted and the kernel kills a VM. A corosync link fails, the cluster loses quorum and its configuration turns read-only: nobody can start, stop or migrate a VM. A node reboots after an update and the VM marked to start at boot stays off. A highly available VM fails to start twice and Proxmox leaves it in `error`, waiting for a person.
 
 ## What MonitorFlow checks
 
-Proxmox VE is Debian underneath, so the Linux agent installs on the host and it appears in the fleet like any server. Search for "proxmox" in the check catalogue:
+The **"Proxmox VE"** check reads the cluster's API on port 8006, once a minute by default. One check covers the whole cluster, nodes and storages included, so add it on **one** node, or from a relay (below), not on every node.
 
-| Catalogue entry | What it does | Alert by default |
-| --- | --- | --- |
-| **"Proxmox web interface running"** | The systemd service `pveproxy`, the web interface and API, is active. Metric `service_pveproxy_active` | Critical when it stops, for 1 minute |
-| **"Proxmox web interface answers"** | Port 8006 accepts TCP connections. Metric `port_8006_up` | Critical when it fails, for 1 minute |
-| **"Proxmox cluster service running"** | `pve-cluster`, which holds the cluster's configuration, is active. Metric `service_pve_cluster_active` | Critical when it stops, for 1 minute |
+| What | Instance | Metric (`proxmox_...`) | Alert by default |
+| --- | --- | --- | --- |
+| Quorum | | `quorate`: 1 while the cluster has quorum. A node alone has none to lose, so it has no `quorate` | Critical when lost, for 2 minutes |
+| Nodes online | | `nodes`, `nodes_online` | |
+| Each node | `pve-01` | `node_online` | Critical when offline, for 5 minutes |
+| | | `node_cpu_usage_ratio`, `node_memory_used_bytes`, `node_memory_total_bytes`, `node_memory_usage_ratio` | Memory: warning over 90%, critical over 95%, for 10 minutes |
+| Each storage | `pve-01/local-zfs`, or the storage's name alone when shared (NFS, Ceph) | `storage_active`, `storage_used_bytes`, `storage_total_bytes`, `storage_usage_ratio` | Warning over 85% full, critical over 95%, for 5 minutes |
+| High availability | | `ha_resources`, `ha_resources_error`: resources in the `error` state, named in label `resources` | Critical at once |
+| VMs and containers | | `guests`, `guests_running` (templates left out), `guests_onboot_stopped`: those set to start at boot (`onboot`) that are stopped, named in label `guests` | Warning, for 10 minutes |
+| The API | | `up`: 1 when it answered and took the token; `response_seconds` | Critical when it does not answer, for 2 minutes |
 
-Built in, with nothing to add:
+A shared storage is one instance, as every node sees the same space: one full NFS share is one alert, not one per node. When a node cannot reach it, `storage_active` is 0 and its label `unreachable_from` names that node. Storages and VMs of an offline node are left to that node's alert.
 
-- **Disk space** of each mounted file system: warning over 85% full, critical over 95%, for 5 minutes. Storage that is not a mounted file system, like an LVM-thin pool, is not measured. See [disk space](monitor-disk-space.md).
-- **Disk activity**: a warning when a disk takes over 200 ms on average to answer, for 10 minutes.
-- **Memory**: warning under 10% available, critical under 5%, for 5 minutes. **CPU**: warning over 90% for 10 minutes. See [CPU and memory](monitor-cpu-memory.md).
-- **Offline**: critical when the host has not reported for 5 minutes. See [server down alerts](server-down-alerts.md).
+The agent on the node also gives, with nothing to add:
 
-Other services, like `pvedaemon` or `pvestatd`, can be watched with the plain **"A service is running"** check.
+- **Disk space** of each mounted file system: warning over 85% full, critical over 95%, for 5 minutes. See [disk space](monitor-disk-space.md).
+- **Memory** and **CPU** of the node itself, and an **offline** alert when it has not reported for 5 minutes. See [CPU and memory](monitor-cpu-memory.md) and [server down alerts](server-down-alerts.md).
+
+The catalogue also has **"Proxmox web interface running"** (`pveproxy`), **"Proxmox web interface answers"** (port 8006) and **"Proxmox cluster service running"** (`pve-cluster`), each critical when it fails for 1 minute, for the services the API check depends on.
+
+## Give MonitorFlow a read-only token
+
+The check needs an API token with the built-in **PVEAuditor** role: it reads the configuration and state of nodes, storages and VMs, and can start, stop or change nothing. As root on any node of the cluster, create a user for MonitorFlow, without a password, so nobody signs in with it:
+
+```sh
+pveum user add monitorflow@pve --comment "MonitorFlow, read only"
+pveum acl modify / --users monitorflow@pve --roles PVEAuditor
+```
+
+Then its token, with privilege separation (the default), and the same role for the token itself:
+
+```sh
+pveum user token add monitorflow@pve monitorflow --privsep 1 --comment "MonitorFlow check"
+pveum acl modify / --tokens 'monitorflow@pve!monitorflow' --roles PVEAuditor
+```
+
+`pveum user token add` prints `full-tokenid` (`monitorflow@pve!monitorflow`) and `value`, the secret. **Copy `value` now**: Proxmox shows it only this once. With privilege separation, the token can never do more than both its user and its own permissions allow.
+
+Use this token for the check only. The token of [snapshots](#snapshots-before-changes) can roll VMs back; it does not belong in a monitoring check.
+
+## Trust the node's certificate
+
+The API is HTTPS only, and Proxmox signs each node's certificate with the cluster's own authority, which no other machine trusts. MonitorFlow checks the certificate before it sends the token, so you confirm the certificate once, by its SHA-256 fingerprint. Read it on the node, either way:
+
+- In the Proxmox web interface, select the node, then **System › Certificates**: the **Fingerprint** of `pveproxy-ssl.pem` when there is one, else of `pve-ssl.pem`.
+- In the node's shell: `openssl s_client -connect 127.0.0.1:8006 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256`, and copy what follows `Fingerprint=`.
+
+If you add the check without it, its first run fails and its error shows the fingerprint it met: compare it with the node's before you trust it.
+
+A node whose certificate comes from a public authority (ACME, set under **System › Certificates**) needs no fingerprint: check it by the name in its certificate instead of `127.0.0.1`. A pinned fingerprint would fail at every renewal, every two to three months. Proxmox's own certificate lasts two years.
 
 ## Set it up
 
-1. Install the agent on each host: open **Settings › Add servers** and paste the command in the host's shell. Proxmox has no `sudo` by default: as root, remove the word `sudo` from the command.
-2. Open **Fleet** and click the host.
-3. On its **"Sensors"** tab, choose **"Add a check"**.
-4. In **"Find a check"**, type `proxmox` and pick **"Proxmox cluster service running"**. **"Service"** holds `pve-cluster`.
-5. Keep **"Raise a critical alert when it fails"** ticked.
-6. Under **"Add to"**, choose **"Every server of"** and the name of the site that holds your hosts, or **"This server only"**.
-7. Click **"Add check"**.
+1. Install the agent on the node: open **Settings › Add servers** and paste the command in the node's shell. Proxmox has no `sudo` by default: as root, remove the word `sudo` from the command.
+2. Open **Fleet**, click the node, open its **"Sensors"** tab and choose **"Add a check"**.
+3. In **"Find a check"**, type `proxmox` and pick **"Proxmox VE"**.
+4. Keep **"Address"** at `127.0.0.1` and **"Token ID"** at `monitorflow@pve!monitorflow`, the token made above.
+5. Paste the secret in **"Token secret"**, and the fingerprint in **"Certificate fingerprint"**.
+6. **"Checked from"**: keep **"This server's agent"**. If its administrator set port targets (`sensors.port_targets` in `agent.toml`), `127.0.0.1:8006` must be among them.
+7. Under **"Add to"**, keep **"This server only"**: one node reads the cluster.
+8. Leave **"Add the recommended alerts"** on and click **"Add check"**.
 
-Add the two web interface checks the same way. For all hosts at once, open **Settings › Sites**, click **"Alerts and checks"** under the site, and use **"Add a check"** there.
+The secret is kept sealed on the central server, never shown again, never written in the audit log, and given only to the agent or relay that runs the check, over its encrypted link.
+
+**From outside the cluster.** When the node that runs the check is down, nothing reads the cluster until it is back (its own offline alert still fires). To keep watching, run the check from a relay of the site instead: in **"Checked from"**, choose the relay, and in **"Address"** a node's address, or its name when it has a public certificate. A cluster without the agent can also be a device (**Fleet › Add › Add a device**, with a node's address), whose **"Proxmox VE"** check runs from the central server or a relay.
+
+### Through the API
+
+The public API adds the same check: `POST /api/v1/servers/{id}/sensor_configs`, with `default_alerts` to add the recommended alerts, and `probe` set to `central` or a relay's ID to run it from outside. `GET /api/v1/check-templates` lists every metric and alert.
+
+```json
+{
+  "kind": "proxmox",
+  "interval_ms": 60000,
+  "params": {
+    "host": "127.0.0.1",
+    "token_id": "monitorflow@pve!monitorflow",
+    "token": "3f2a7c1e-5b4d-4e8a-9c6f-0123456789ab",
+    "fingerprint": "AB:CD:...:EF"
+  },
+  "default_alerts": true
+}
+```
+
+The answer says `"secret_set": true` and never returns the token. An update without `token` keeps it, as long as `host` and `port` stay the same: a kept token never follows the check to another address. An update with a new `fingerprint` keeps it too, which is how to trust a renewed certificate without typing the token again.
 
 ## Snapshots before changes
 
-MonitorFlow can also take a Proxmox snapshot of a server's VM or container before an AI remediation command or an update campaign changes it, so the change can be rolled back. This uses the Proxmox API, not the agent, and is off by default: turn it on in the `[proxmox]` section of the central server's `server.toml`, with one `[[proxmox.clusters]]` entry per cluster (any node's API address and an API token). Give the token `VM.Snapshot`, `VM.Snapshot.Rollback` and `VM.Audit` on the VMs and containers, and `Datastore.Audit`; its secret goes in a file that only the central server reads. [`server.example.toml`](https://github.com/Kidoly/monitorflow/blob/main/deploy/config/server.example.toml) lists every setting. Each server is matched to its VM or container by itself; the **"Rollback"** line of the server's **"Details"** shows the match and corrects it.
+MonitorFlow can also take a Proxmox snapshot of a server's VM or container before an AI remediation command or an update campaign changes it, so the change can be rolled back. This uses the Proxmox API from the central server, and is off by default: turn it on in the `[proxmox]` section of the central server's `server.toml`, with one `[[proxmox.clusters]]` entry per cluster (any node's API address and an API token). Give that token `VM.Snapshot`, `VM.Snapshot.Rollback` and `VM.Audit` on the VMs and containers, and `Datastore.Audit`; its secret goes in a file that only the central server reads. It is a different token from the check's: it can change VMs, so it stays out of the database. [`server.example.toml`](https://github.com/Kidoly/monitorflow/blob/main/deploy/config/server.example.toml) lists every setting. Each server is matched to its VM or container by itself; the **"Rollback"** line of the server's **"Details"** shows the match and corrects it.
 
 ## Change the alert
 
-On the **"Sensors"** tab, open the row's menu and choose **"Edit"**. For a service, **"Alert"** chooses critical or warning; for disk or memory, set **"Warning at"** and **"Critical at"** in percent. **"For at least"** sets how many minutes the problem must last, and **"Apply to"** this server only or every server of the site, so a host whose storage runs full by design can get its own disk levels. For a site, use **"When to alert"** on its **"Alerts and checks"** page.
+The recommended alerts are ordinary alerts. On the node's **"Sensors"** tab, open a row's menu (**⋯**) and choose **"Edit"**. **"Warning at"** and **"Critical at"** set the levels in percent, **"For at least"** how many minutes the problem must last, and **"Apply to"** this server only or every server of the site, so a storage that runs full by design can get its own levels. To change how often the cluster is read, click the check. For a site, use **"When to alert"** on its **"Alerts and checks"** page.
 
 ## Where the alert goes
 
-Every alert shows in **Monitoring › Incidents** and on the server's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site; **"Send test"** checks it. The same check failing on several hosts is sent in one message. A critical alert nobody acknowledges within 15 minutes also goes to the nearest administrators who set how they are reached on the **On call** page.
+Every alert shows in **Monitoring › Incidents** and on the node's page. To be told, add a channel under **Settings › Notifications**: email, webhook, Slack, Teams or Discord, for everything, one customer or one site; **"Send test"** checks it. A critical alert nobody acknowledges within 15 minutes also goes to the nearest administrators who set how they are reached on the **On call** page.
 
 ## When the alert fires
 
 ```
-Critical: service_pve_cluster_active pve-cluster.service is 0 on pve1 (paris)
-Warning: disk_used_ratio / is 0.87 on pve1 (paris)
+Critical: proxmox_quorate is 0 on pve-01 (paris)
+Critical: proxmox_node_online pve-03 is 0 on pve-01 (paris)
+Warning: proxmox_storage_usage_ratio pve-01/local-zfs is 0.87 on pve-01 (paris)
+Warning: proxmox_guests_onboot_stopped is 1 on pve-01 (paris)
 ```
 
-Disk and memory values are fractions: `0.87` is 87%. By email, the subject is this line after `[MonitorFlow]`, and the body links to the alert. Click **"Acknowledge"**, then check:
+Ratios are fractions: `0.87` is 87%. By email, the subject is this line after `[MonitorFlow]`, and the body links to the alert. When `proxmox_up` is 0, its `reason` label says why, and its `error` label gives the details:
 
-1. **The service:** `systemctl status pve-cluster` and `journalctl -u pve-cluster -n 50`, or the host's **"Logs"** tab.
-2. **The cluster:** `pvecm status` shows whether the node has quorum.
-3. **The root disk:** a full `/` stops `pve-cluster`; `df -h /` and `du -xsh /var/log /var/lib/vz` find what grew.
-4. **The web interface:** `systemctl restart pveproxy` once the cause is fixed.
+| `reason` | What to check |
+| --- | --- |
+| `connect` | Nothing answers on the address and port: `systemctl status pveproxy`, a firewall, or the agent's port targets |
+| `tls` | The certificate is not trusted, or it changed since its fingerprint was confirmed: the error gives the fingerprint it met. Compare it with the node's, then give the check the new one |
+| `login` | No token, or Proxmox refused it (401): check the token ID and secret, and that the token was not removed and did not expire |
+| `permission` | The token may not read the cluster (403): give both the user and the token the PVEAuditor role on `/`, as above |
+| `timeout` | The API did not answer in time |
+| `protocol` | The API answered with an error |
+
+When `up` is 1 but has an `unread` label, the check read the cluster without the high availability state or some VMs' settings, and says why: usually a token without PVEAuditor on `/`.
+
+Click **"Acknowledge"**, then check:
+
+1. **Quorum lost:** `pvecm status` shows the votes; `journalctl -u corosync -n 50` on each node shows which link failed.
+2. **A node offline:** whether it answers at all, then `pvecm nodes` from a node that has quorum.
+3. **A storage full:** `pvesm status` lists use per storage; old backups and snapshots are the usual cause. On ZFS, `zfs list -o space` shows what holds the space.
+4. **A high availability resource in error:** `ha-manager status` names it. Fix the cause in its task log, then `ha-manager set vm:100 --state disabled` and `--state started`: Proxmox leaves `error` only through `disabled`.
+5. **A VM that should run:** the incident's `guests` label names it (`101 (db-01)`). `qm start 101`, or `pct start 105` for a container, and the task log of its last start say what stopped it.
+6. **A node's memory:** `free -h`; on ZFS, the ARC counts as used memory and gives it back under pressure.
 
 ## Not using MonitorFlow yet?
 
