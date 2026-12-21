@@ -6,7 +6,7 @@ import { BackButton } from "@/components/fleetSettings/ui/Form";
 import fleet from "@/components/fleetSettings/Fleet.module.css";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
-import { type Column, DataTable } from "@/components/ui/DataTable";
+import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { Field, FieldGroup, FormActions, FormCard } from "@/components/ui/Form";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { EmptyState, ErrorState, LoadingBlock, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
@@ -15,12 +15,13 @@ import { RowMenu } from "@/components/ui/RowMenu";
 import { t } from "@/i18n";
 import { type Customer, type Me, type Site, type Tag, type TagColor, type TagRequest, TAG_COLORS, api, describeError } from "@/lib/api";
 import { administersCustomer, administersEverything, multiCustomer } from "@/lib/me";
+import { tagHref } from "@/lib/routes";
 import { useScope } from "@/lib/scope";
 import { usePolledData } from "@/lib/usePolledData";
 
 import admin from "./AdminPages.module.css";
 import { AdminLayout } from "./AdminLayout";
-import { TagBadge, TagDot, colorName } from "./TagBadge";
+import { TagDot, colorName } from "./TagBadge";
 import { type RuleDraft, TagRulesEditor, draftOfRule, rulesOf } from "./TagRules";
 import styles from "./Tags.module.css";
 
@@ -235,10 +236,16 @@ function Tags({ me }: { me: Me }) {
       key: "tag",
       header: t("tags.column.tag"),
       cell: (g) => (
-        <div className={styles.name}>
-          <TagBadge name={g.name} color={g.color} />
-          {g.description && <span className={styles.description}>{g.description}</span>}
-        </div>
+        <PrimaryCell
+          title={
+            <span className={styles.pageTitle}>
+              <TagDot color={g.color} />
+              {g.name}
+            </span>
+          }
+          href={tagHref(g.id)}
+          sub={g.description || undefined}
+        />
       ),
       sortValue: (g) => g.name,
     },

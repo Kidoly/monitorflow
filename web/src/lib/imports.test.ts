@@ -120,4 +120,20 @@ describe("imports", () => {
     expect(grouped(scans, "exact").map((g) => g.kind)).toEqual(["window", "network_scan", "channel"]);
     expect(countsText({})).toBe("nothing");
   });
+
+  it("lists tags after the rest, and counts those made and those put on servers", () => {
+    const tag = item("tag:web", [], {
+      kind: "tag",
+      origin: { kind: "group", name: "Web" },
+      hosts: ["web-01", "web-02"],
+      create: { object: "tag", name: "Web", servers: ["web-01", "web-02"] },
+    });
+    expect(itemTitle(tag, [])).toBe("Web");
+    expect(grouped([tag, item("s", [], { kind: "service" })], "exact").map((g) => g.kind)).toEqual(["service", "tag"]);
+    expect(countsText({ tagged: 5, tag: 1, server: 2 })).toBe("2 servers, 1 tag, 5 tags on servers");
+    expect(originKind("label")).toBe("Label");
+    setActiveLocale("fr");
+    expect(countsText({ tag: 2, tagged: 1 })).toBe("2 étiquettes, 1 étiquette sur un serveur");
+    expect(originKind("tag")).toBe("Étiquette");
+  });
 });

@@ -18,6 +18,7 @@ import { rich, t } from "@/i18n";
 import { administersEverything, isAdministrator, multiCustomer, useMe } from "@/lib/me";
 import { channelScopes, scopeName, scopeValue } from "@/lib/notifications";
 import { usePolledData } from "@/lib/usePolledData";
+import { tagsFor, useTags } from "@/lib/useTags";
 import { Switch } from "@/components/ui/Switch";
 import { Card, RowList } from "@/components/fleetSettings/ui/Card";
 import { ChoiceTiles } from "@/components/fleetSettings/ui/ChoiceTiles";
@@ -36,6 +37,7 @@ import { Label } from "./ui/StatusLabel";
 import type { Tone } from "./ui/tone";
 import { loadPlaces, showsScope, urlHost } from "./adminParts";
 import { apiMessage } from "./apiMessage";
+import { TagSelect } from "./TagSelect";
 import { LoadState, isForbidden } from "./LoadState";
 
 /** `/settings/notifications/`: administrators, each of what they administer, like the API (ADR-0078). */
@@ -340,6 +342,7 @@ function Channels({
             <div className={styles.channelTitle}>
               <strong>{destination(c)}</strong>
               {c.follow_up_only && <Tag>{t("notifications.followUpOnlyLabel")}</Tag>}
+              {c.tag_id && <Tag>{t("notifications.tagged", { tag: c.tag_name ?? t("tags.select.gone") })}</Tag>}
             </div>
             <div className={styles.channelLine}>
               {showScope && (
@@ -420,6 +423,8 @@ function ChannelForm({
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [secret, setSecret] = useState("");
   const [followUpOnly, setFollowUpOnly] = useState(channel?.follow_up_only ?? false);
+  const [tagId, setTagId] = useState(channel?.tag_id ?? "");
+  const allTags = useTags();
   const [chosen, setChosen] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -432,6 +437,13 @@ function ChannelForm({
   const wanted = chosen ?? (channel ? scopeValue(channel) : scopes[0]?.value);
   const scope = scopes.find((s) => s.value === wanted);
   const service = isChat(kind) ? CHAT[kind] : null;
+  // A global tag, or one of the customer it covers (ADR-0240).
+  const covered = scope?.customer_id ?? sites.find((s) => s.id === scope?.site_id)?.customer_id ?? null;
+  const tags = tagsFor(allTags, covered);
+  const choose = (value: string) => {
+    setChosen(value);
+    setTagId("");
+  };
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -443,6 +455,8 @@ function ChannelForm({
       customer_id: scope.customer_id,
       site_id: scope.site_id,
       follow_up_only: followUpOnly,
+      // Absent is none: a change without it takes the tag off.
+      ...(tagId && { tag_id: tagId }),
     };
     const typed = Object.entries(secrets).filter(([, v]) => v !== "");
     const body: NotificationChannelRequest =
@@ -724,13 +738,13 @@ function ChannelForm({
                 labelledBy={`${id}-for`}
                 options={scopes.map((s) => ({ value: s.value, label: s.label }))}
                 value={wanted ?? ""}
-                onChange={setChosen}
+                onChange={choose}
               />
             ) : (
               <select
                 className={cx(fieldClass, styles.scope)}
                 value={wanted}
-                onChange={(e) => setChosen(e.target.value)}
+                onChange={(e) => choose(e.target.value)}
                 aria-labelledby={`${id}-for`}
                 aria-describedby={`${id}-scope`}
               >
@@ -747,6 +761,14 @@ function ChannelForm({
           <p id={`${id}-scope`} className={styles.small}>
             {scope.note}
           </p>
+        )}
+        {(tags.length > 0 || tagId) && (
+          <div className={styles.line}>
+            <span id={`${id}-tag`} className={fleet.settingLabel}>
+              {t("tags.select.label")}
+            </span>
+            <TagSelect tags={tags} value={tagId} onChange={setTagId} aria-labelledby={`${id}-tag`} className={cx(fieldClass, styles.scope)} />
+          </div>
         )}
         <div className={styles.line}>
           <div className={fleet.settingText}>

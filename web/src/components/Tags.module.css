@@ -1,14 +1,17 @@
 /* A tag's badge with its description under it. */
-.name {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+/* A tag's name after its colour dot: in the list and as the title of its page. */
+.pageTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.description {
-  font-size: 13px;
-  color: var(--muted);
+/* The rules of a tag page, one per line, inside the section's padding. */
+.ruleList {
+  margin: 0;
+  padding: 0 20px 16px 40px;
+  display: grid;
+  gap: 6px;
 }
 
 .priority {
