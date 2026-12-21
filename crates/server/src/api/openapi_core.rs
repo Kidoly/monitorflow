@@ -122,7 +122,10 @@ pub mod ex {
             builtin("cpu"), builtin("disk"), builtin("diskio"), builtin("memory"),
             {"origin": "site", "entry_id": SENSOR_CONFIG, "kind": "systemd", "name": "services",
              "instance": "", "interval_ms": 30000, "timeout_ms": null,
-             "params": {"units": "nginx.service,postgresql.service"}}
+             "params": {"units": "nginx.service,postgresql.service"}},
+            {"origin": "site", "entry_id": SENSOR_CONFIG, "kind": "docker", "name": "docker",
+             "instance": "", "interval_ms": 60000, "timeout_ms": null, "params": {"engine": "docker"},
+             "primary": {"suffix": "container_running", "per": "container"}}
         ])
     }
 
@@ -300,8 +303,10 @@ parameters but never their values. Connected agents get the change within second
 #[utoipa::path(get, path = "/api/v1/servers/{id}/sensors", tag = "sensors",
     summary = "Get a server's effective sensors",
     description = "What the server's agent runs: the built-in checks overlaid with its site's rows, then its \
-own, each with where it comes from (`origin`, and the row's `entry_id`). `revision` is the configuration's; \
-`in_sync` says whether the agent has applied it.\n\n\
+own, each with where it comes from (`origin`, and the row's `entry_id`). A ready-made application check also \
+has `primary`, the metric that stands for it in the server's sensor list, with `per` when there is one row per \
+container or node (ADR-0235). `revision` is the configuration's; `in_sync` says whether the agent has applied \
+it.\n\n\
 **Who**: any role on the server's site. **Area**: `alerts`.",
     params(("id" = uuid::Uuid, Path, description = "The server")),
     responses(
