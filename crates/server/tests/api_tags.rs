@@ -1,5 +1,6 @@
 //! Tags (ADR-0240): who manages global and customer tags, what each user
-//! sees, and the audit log. Ignored without `DATABASE_URL`.
+//! sees, tags put by hand, the fleet's filter, and the audit log. Ignored
+//! without `DATABASE_URL`.
 
 use axum::http::StatusCode;
 use monitorflow_server::api::users::GrantScope;
@@ -43,6 +44,18 @@ async fn server(pool: &PgPool, site: Uuid, name: &str, family: &str) -> Uuid {
     .bind(site)
     .bind(family)
     .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// The names of the tags on `server`, with how each came.
+async fn tags_of(pool: &PgPool, server: Uuid) -> Vec<(String, bool, bool)> {
+    sqlx::query_as(
+        "SELECT t.name, st.by_hand, st.by_rule FROM server_tags st JOIN tags t ON t.id = st.tag_id
+         WHERE st.server_id = $1 ORDER BY t.name",
+    )
+    .bind(server)
+    .fetch_all(pool)
     .await
     .unwrap()
 }
@@ -161,5 +174,67 @@ db_tests! {
         assert_eq!(audit[1]["priority"], 70);
         assert_eq!(audited(&pool, "tag.update").await[0]["name"], "dbs");
         assert_eq!(audited(&pool, "tag.delete").await[0]["name"], "dbs");
+    }
+
+    #[sqlx::test]
+    async fn tags_by_hand_stay_within_their_customer(pool: PgPool) {
+        let other = customer(&pool, "other").await;
+        let paris = site(&pool, DEFAULT_CUSTOMER, "paris").await;
+        let lyon = site(&pool, other, "lyon").await;
+        let mine = server(&pool, paris, "web-1", "debian").await;
+        let theirs = server(&pool, lyon, "web-2", "debian").await;
+        let root = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(paris)).await;
+        let viewer = login(&pool, "viewer", Role::Viewer, GrantScope::Site(paris)).await;
+        let make = |customer: Option<Uuid>, name: &str| json!({"customer_id": customer, "name": name});
+        let (_, prod) = send(&pool, "POST", TAGS, &root, Some(make(Some(DEFAULT_CUSTOMER), "prod"))).await;
+        let (_, critical) = send(&pool, "POST", TAGS, &root, Some(make(None, "critical"))).await;
+        let (_, other_tag) = send(&pool, "POST", TAGS, &root, Some(make(Some(other), "prod"))).await;
+
+        let uri = format!("/api/servers/{mine}/tags");
+        let set = |ids: Vec<&Value>| Some(json!({"tag_ids": ids}));
+        let (status, body) = send(&pool, "PUT", &uri, &operator,
+                                  set(vec![&prod["id"], &critical["id"]])).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(names(&body), ["critical", "prod"]);
+        // Another customer's tag never goes on it, through the API or SQL.
+        let (status, _) = send(&pool, "PUT", &uri, &operator, set(vec![&other_tag["id"]])).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let refused = sqlx::query("INSERT INTO server_tags (server_id, tag_id, by_hand) VALUES ($1, $2, true)")
+            .bind(theirs)
+            .bind(Uuid::parse_str(prod["id"].as_str().unwrap()).unwrap())
+            .execute(&pool)
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains("cannot go on a server of another"), "{refused}");
+        // A viewer reads but does not tag.
+        let (status, _) = send(&pool, "PUT", &uri, &viewer, set(vec![])).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        // The fleet shows them and filters by them.
+        let (_, list) = send(&pool, "GET", &format!("/api/servers?tag_id={}", prod["id"].as_str().unwrap()), &viewer, None).await;
+        assert_eq!(list["servers"].as_array().unwrap().len(), 1, "{list}");
+        assert_eq!(list["servers"][0]["tags"][1]["name"], "prod");
+        assert_eq!(list["servers"][0]["tags"][1]["by_hand"], true);
+        let (_, detail) = send(&pool, "GET", &format!("/api/servers/{mine}"), &viewer, None).await;
+        assert_eq!(detail["tags"][0]["name"], "critical");
+        let (_, summary) = send(&pool, "GET", &format!("/api/servers/summary?tag_id={}", critical["id"].as_str().unwrap()), &root, None).await;
+        assert_eq!(summary["total"], 1, "{summary}");
+
+        // Taking one off by hand; removing a tag takes it off every server.
+        let (status, body) = send(&pool, "PUT", &uri, &operator, set(vec![&critical["id"]])).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names(&body), ["critical"]);
+        let audit = audited(&pool, "server.tags").await;
+        assert_eq!(audit.last().unwrap()["names"], json!(["critical"]));
+        let critical_uri = format!("{TAGS}/{}", critical["id"].as_str().unwrap());
+        let (status, _) = send(&pool, "DELETE", &critical_uri, &operator, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = send(&pool, "DELETE", &critical_uri, &root, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(tags_of(&pool, mine).await.is_empty());
+        assert_eq!(audited(&pool, "tag.delete").await[0]["name"], "critical");
+        let (status, _) = send(&pool, "GET", &critical_uri, &root, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 }

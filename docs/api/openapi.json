@@ -33744,16 +33744,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "site_id",
-            "in": "query",
-            "description": "Only the servers of this site; none outside the user's sites.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
           }
         ],
         "responses": {
@@ -42421,6 +42411,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "description": "Only the servers carrying this tag (ADR-0240).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -42563,6 +42563,16 @@
             "name": "customer_id",
             "in": "query",
             "description": "Only the servers of this customer's sites.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "description": "Only the servers carrying this tag (ADR-0240).",
             "required": false,
             "schema": {
               "type": "string",
@@ -49438,6 +49448,165 @@
           },
           "409": {
             "description": "The server cannot use a mirror now, and `error` says why: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/tags": {
+      "put": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Set the tags put on a server by hand",
+        "description": "Replaces the tags put on the server or device by hand with `tag_ids`: global tags or its customer's. Tags its rules put stay, whatever the list says; a tag both put by hand and by a rule stays by its rule when left out. The answer lists every tag of the server, by name, with how each came.\n\n**Who**: operator or above on the server's site. **Area**: `servers`. Audited as `server.tags`. Safe to repeat.",
+        "operationId": "set_server_tags",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server or device",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerTagsRequest"
+              },
+              "example": {
+                "tag_ids": [
+                  "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Its tags now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerTagList"
+                },
+                "example": {
+                  "tags": [
+                    {
+                      "by_hand": true,
+                      "by_rule": false,
+                      "color": "blue",
+                      "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                      "name": "databases"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A tag that does not exist, or one of another customer: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key reads the server but may not change it: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, a removed one, or one the key does not read: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
             "content": {
               "application/json": {
                 "schema": {
@@ -58683,7 +58852,7 @@
           "servers"
         ],
         "summary": "Create a tag",
-        "description": "A tag groups servers and devices across sites: the database servers, production, Windows Server 2022. It has a name, a colour (`gray`, `blue`, `teal`, `green`, `yellow`, `orange`, `red` or `purple`), a description and a priority from 0 to 100 (50 by default): when two tags of a server set the same check or threshold, the higher priority wins, then the first name.\n\nA tag belongs to a customer (`customer_id`), or is global without one. A customer's tag goes only on that customer's servers. A tag gives no right on a server.\n\n**Who**: a global administrator for a global tag; an administrator of the whole customer for its own. **Area**: `servers`. Audited as `tag.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
+        "description": "A tag groups servers and devices across sites: the database servers, production, Windows Server 2022. It has a name, a colour (`gray`, `blue`, `teal`, `green`, `yellow`, `orange`, `red` or `purple`), a description and a priority from 0 to 100 (50 by default): when two tags of a server set the same check or threshold, the higher priority wins, then the first name.\n\nA tag belongs to a customer (`customer_id`), or is global without one. People put it on servers by hand (`PUT /api/v1/servers/{id}/tags`). A customer's tag goes only on that customer's servers. A tag gives no right on a server.\n\n**Who**: a global administrator for a global tag; an administrator of the whole customer for its own. **Area**: `servers`. Audited as `tag.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
         "operationId": "create_tag",
         "parameters": [
           {
@@ -82104,6 +82273,71 @@
           }
         }
       },
+      "ServerTag": {
+        "type": "object",
+        "description": "A tag on a server, as servers list them.",
+        "required": [
+          "id",
+          "name",
+          "color",
+          "by_hand",
+          "by_rule"
+        ],
+        "properties": {
+          "by_hand": {
+            "type": "boolean",
+            "description": "Put on it by a person."
+          },
+          "by_rule": {
+            "type": "boolean",
+            "description": "Put on it by one of the tag's rules."
+          },
+          "color": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ServerTagList": {
+        "type": "object",
+        "description": "Body of the answer of `PUT /api/servers/{id}/tags`.",
+        "required": [
+          "tags"
+        ],
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerTag"
+            },
+            "description": "By name."
+          }
+        }
+      },
+      "ServerTagsRequest": {
+        "type": "object",
+        "description": "Body of `PUT /api/servers/{id}/tags`.",
+        "required": [
+          "tag_ids"
+        ],
+        "properties": {
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Every tag put on it by hand; the others put by hand come off. Tags\nits rules put stay."
+          }
+        },
+        "additionalProperties": false
+      },
       "ServerUpdateHistory": {
         "type": "object",
         "description": "Body of `GET /api/server-update/history`.",
@@ -82338,7 +82572,8 @@
           "offline_alerts",
           "site_offline_alerts",
           "awaiting_agent",
-          "ping_failing"
+          "ping_failing",
+          "tags"
         ],
         "properties": {
           "acknowledgement": {
@@ -82517,6 +82752,13 @@
           },
           "status": {
             "$ref": "#/components/schemas/ServerStatus"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerTag"
+            },
+            "description": "The tags it carries, by name, and how each came (ADR-0240)."
           },
           "unreachable": {
             "oneOf": [

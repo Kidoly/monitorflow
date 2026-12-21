@@ -1025,6 +1025,17 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 .await;
             assert_eq!(status, StatusCode::OK);
             assert_eq!(body["servers"], json!([]), "{body}");
+            // So does B's tag; A's server shows its own tag.
+            let (status, body) = ctx
+                .call(method, &format!("{path}?tag_id={}", b.tag), None)
+                .await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(body["servers"], json!([]), "{body}");
+            let body = ctx.call(method, path, None).await.1;
+            assert!(
+                Ctx::mentions(&body, a.tag) && !Ctx::mentions(&body, b.tag),
+                "{body}"
+            );
             // As they were: the test compares everything before and after.
             sqlx::query("UPDATE servers SET os_version = NULL WHERE id = ANY($1)")
                 .bind(vec![a.server, b.server])
@@ -2903,6 +2914,19 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             moved["customer_id"] = json!(b.customer);
             assert_eq!(
                 ctx.status(method, &uri, Some(moved)).await,
+                StatusCode::BAD_REQUEST
+            );
+        }
+        ("PUT", "/api/servers/{id}/tags") => {
+            let uri = path.replace("{id}", &b.server.to_string());
+            let body = json!({"tag_ids": [b.tag]});
+            assert_eq!(
+                ctx.status(method, &uri, Some(body.clone())).await,
+                not_found
+            );
+            let uri = path.replace("{id}", &a.server.to_string());
+            assert_eq!(
+                ctx.status(method, &uri, Some(body)).await,
                 StatusCode::BAD_REQUEST
             );
         }

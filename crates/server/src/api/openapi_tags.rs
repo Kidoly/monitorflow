@@ -8,11 +8,11 @@ use utoipa::OpenApi;
 
 use super::openapi::{Common, ErrorBody};
 use super::openapi_core::ex;
-use super::tags;
+use super::{server_tags, tags};
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(list_tags, create_tag, get_tag, update_tag, remove_tag),
+    paths(list_tags, create_tag, get_tag, update_tag, remove_tag, set_server_tags),
     components(schemas(ErrorBody)),
     modifiers(&Common),
 )]
@@ -58,8 +58,9 @@ fn list_tags() {}
 Windows Server 2022. It has a name, a colour (`gray`, `blue`, `teal`, `green`, `yellow`, `orange`, `red` or \
 `purple`), a description and a priority from 0 to 100 (50 by default): when two tags of a server set the same \
 check or threshold, the higher priority wins, then the first name.\n\n\
-A tag belongs to a customer (`customer_id`), or is global without one. A customer's tag goes only on \
-that customer's servers. A tag gives no right on a server.\n\n\
+A tag belongs to a customer (`customer_id`), or is global without one. People put it on servers by hand \
+(`PUT /api/v1/servers/{id}/tags`). A customer's tag goes only on that customer's servers. A tag gives no \
+right on a server.\n\n\
 **Who**: a global administrator for a global tag; an administrator of the whole customer for its own. \
 **Area**: `servers`. Audited as `tag.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
     request_body(content = tags::TagRequest, example = json!(request())),
@@ -123,3 +124,26 @@ outside the key's areas: `api_key_scope`", body = ErrorBody),
             body = ErrorBody),
     ))]
 fn remove_tag() {}
+
+#[utoipa::path(put, path = "/api/v1/servers/{id}/tags", tag = "servers",
+    summary = "Set the tags put on a server by hand",
+    description = "Replaces the tags put on the server or device by hand with `tag_ids`: global tags \
+or its customer's. Tags its rules put stay, whatever the list says; a tag both put by hand and by a rule \
+stays by its rule when left out. The answer lists every tag of the server, by name, with how each came.\n\n\
+**Who**: operator or above on the server's site. **Area**: `servers`. Audited as `server.tags`. Safe to \
+repeat.",
+    params(("id" = uuid::Uuid, Path, description = "The server or device")),
+    request_body(content = server_tags::ServerTagsRequest, example = json!({"tag_ids": [TAG]})),
+    responses(
+        (status = 200, description = "Its tags now", body = server_tags::ServerTagList,
+            example = json!({"tags": [
+                {"id": TAG, "name": "databases", "color": "blue", "by_hand": true, "by_rule": false}
+            ]})),
+        (status = 400, description = "A tag that does not exist, or one of another customer: \
+`invalid`", body = ErrorBody),
+        (status = 403, description = "The key reads the server but may not change it: `forbidden`; or \
+outside the key's areas: `api_key_scope`", body = ErrorBody),
+        (status = 404, description = "No such server, a removed one, or one the key does not read: \
+`not_found`", body = ErrorBody),
+    ))]
+fn set_server_tags() {}

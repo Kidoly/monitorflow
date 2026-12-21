@@ -39,6 +39,8 @@ pub struct ListParams {
     pub cursor: Option<String>,
     /// Only the servers of this site; none outside the user's sites.
     pub site_id: Option<Uuid>,
+    /// Only the servers carrying this tag (ADR-0240).
+    pub tag_id: Option<Uuid>,
 }
 
 /// Body of `GET /api/servers`.
@@ -205,6 +207,8 @@ pub struct ServerView {
     /// (ADR-0197). Always `false` for an agent, whose `status` tells, and
     /// for a device without a ping check.
     pub ping_failing: bool,
+    /// The tags it carries, by name, and how each came (ADR-0240).
+    pub tags: Vec<super::server_tags::ServerTag>,
 }
 
 /// Body of `GET /api/servers/{id}`: the listing row plus the agent's
@@ -365,6 +369,8 @@ pub struct SummaryParams {
     pub site_id: Option<Uuid>,
     /// Only the servers of this customer's sites.
     pub customer_id: Option<Uuid>,
+    /// Only the servers carrying this tag (ADR-0240).
+    pub tag_id: Option<Uuid>,
 }
 
 /// Body of `GET /api/servers/summary`: how many servers are in each
@@ -437,12 +443,15 @@ pub async fn summary(
         "
          WHERE ($1 OR s.site_id = ANY($2)) AND s.revoked_at IS NULL
            AND ($3::uuid IS NULL OR s.site_id = $3)
-           AND ($4::uuid IS NULL OR si.customer_id = $4)",
+           AND ($4::uuid IS NULL OR si.customer_id = $4)
+           AND ($5::uuid IS NULL OR EXISTS (
+               SELECT 1 FROM server_tags st WHERE st.server_id = s.id AND st.tag_id = $5))",
     ))
     .bind(all_sites)
     .bind(&sites)
     .bind(params.site_id)
     .bind(params.customer_id)
+    .bind(params.tag_id)
     .fetch_all(&state.pool)
     .await?;
     let holds = {
@@ -552,7 +561,7 @@ struct Row {
 
 /// The statement of [`list`]: `$1` all sites or `$2` the readable ones,
 /// the cursor's site name, hostname and peer ID in `$3` to `$5`, the
-/// limit in `$6`, a site in `$7`. The page's servers are picked first,
+/// limit in `$6`, a site in `$7`, a tag in `$8`. The page's servers are picked first,
 /// then their incidents, silences and certificates are read: read for
 /// the whole site and sorted after, they cost every page as much as the
 /// site's every server, so listing a site of 2,240 servers took six times
@@ -566,6 +575,8 @@ pub fn list_query() -> String {
              WHERE ($1 OR p.site_id = ANY($2)) AND p.revoked_at IS NULL
                AND ($3::text IS NULL OR (ps.name, p.hostname, p.peer_id) > ($3, $4, $5))
                AND ($7::uuid IS NULL OR p.site_id = $7)
+               AND ($8::uuid IS NULL OR EXISTS (
+                   SELECT 1 FROM server_tags st WHERE st.server_id = p.id AND st.tag_id = $8))
              ORDER BY ps.name, p.hostname, p.peer_id
              LIMIT $6))
          ORDER BY si.name, s.hostname, s.peer_id"
@@ -601,6 +612,7 @@ pub async fn list(
         .bind(after_peer)
         .bind(i64::from(limit) + 1)
         .bind(params.site_id)
+        .bind(params.tag_id)
         .fetch_all(&state.pool)
         .await?;
     let next_cursor = if rows.len() > limit as usize {
@@ -616,6 +628,7 @@ pub async fn list(
         .map(|row| ServerView::new(&state, row))
         .collect();
     super::dependencies::mark_unreachable(&state, &user, &mut servers).await?;
+    super::server_tags::fill(&state, &mut servers).await?;
     Ok(Json(ServerList {
         servers,
         next_cursor,
@@ -646,6 +659,7 @@ pub async fn detail(
     let remote_terminal = super::remote_sessions::access(&state, &user, row.site_id).await?;
     let mut server = [ServerView::new(&state, row)];
     super::dependencies::mark_unreachable(&state, &user, &mut server).await?;
+    super::server_tags::fill(&state, &mut server).await?;
     let [server] = server;
     Ok(Json(ServerDetail {
         server,
@@ -792,6 +806,7 @@ impl ServerView {
             cert_not_after: row.cert_not_after,
             unreachable: None,
             ping_failing: row.ping_failing,
+            tags: Vec::new(),
         }
     }
 }
