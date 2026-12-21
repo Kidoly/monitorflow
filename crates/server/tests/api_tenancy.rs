@@ -2275,6 +2275,8 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     json!({ "kind": "site", "site_id": b.site }),
                     json!({ "kind": "servers", "server_ids": [b.server] }),
                     json!({ "kind": "business_service", "business_service_id": b.business_service }),
+                    json!({ "kind": "tag", "tag_id": b.tag }),
+                    json!({ "kind": "tag", "tag_id": a.tag, "customer_id": b.customer }),
                 ] {
                     let body = json!({ "target": target });
                     assert_eq!(
@@ -2311,6 +2313,10 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 (json!({ "customer_id": b.customer }), b.script),
                 (json!({ "site_id": b.site }), a.script),
                 (json!({ "customer_id": a.customer }), b.script),
+                (
+                    json!({ "customer_id": a.customer, "tag_id": b.tag }),
+                    a.script,
+                ),
             ] {
                 let mut body =
                     json!({ "name": "x", "event": "server_joined", "script_id": script });

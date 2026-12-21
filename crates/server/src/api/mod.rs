@@ -139,7 +139,7 @@
 //! | POST | `/api/tags` | global administrator for a global tag, administrator of the whole customer for its own | body [`tags::TagRequest`]; 201 [`tags::TagView`], put on the servers its rules match; 409 for a name in use; audited |
 //! | GET | `/api/tags/{id}` | read | [`tags::TagView`]; its rules only for those who manage it |
 //! | PUT | `/api/tags/{id}` | manage the tag | the same body, its customer kept; [`tags::TagView`]; audited |
-//! | DELETE | `/api/tags/{id}` | manage the tag | 204; it comes off every server; audited |
+//! | DELETE | `/api/tags/{id}` | manage the tag | 204; it comes off every server with its rules, checks and thresholds; 409 naming what follows it; audited |
 //! | POST | `/api/tags/preview` | as for making the tag | body [`tag_rules::PreviewRequest`]; [`tag_rules::Preview`]: the readable servers the rules match now; nothing saved |
 //! | GET | `/api/tags/{id}/sensor_configs` | read the tag | [`sensors::EntryList`] of the tag's rows, which its servers get over their site's |
 //! | POST | `/api/tags/{id}/sensor_configs` | manage the tag | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`]; checks of agents only |

@@ -35695,7 +35695,7 @@
           "scripts"
         ],
         "summary": "List automation rules",
-        "description": "Rules whose place (everything, a customer or a site) the caller reads, by name. A rule runs its script on a server when an incident opens there (`incident_opened`, of any metric but `offline`, or of `metric`), when its check `metric` fails (`check_failed`), or when it joins (`server_joined`, a first enrollment). Each run is classified as an AI command: read-only runs at once, low impact when the site lets AI changes run on their own, the rest waits for approval. At most one run per server per `cooldown_minutes`, and 50 per rule per hour.\n\n**Who**: any role. **Area**: `remediation`.",
+        "description": "Rules whose place (everything, a customer or a site) the caller reads, by name. A rule runs its script on a server when an incident opens there (`incident_opened`, of any metric but `offline`, or of `metric`), when its check `metric` fails (`check_failed`), or when it joins (`server_joined`, a first enrollment). With `tag_id`, only servers of its place that have the tag at the time of the event (ADR-0240); a server joining gets its tags from rules within a minute, and the event waits for them up to an hour. Each run is classified as an AI command: read-only runs at once, low impact when the site lets AI changes run on their own, the rest waits for approval. At most one run per server per `cooldown_minutes`, and 50 per rule per hour.\n\n**Who**: any role. **Area**: `remediation`.",
         "operationId": "list_rules",
         "parameters": [
           {
@@ -35745,6 +35745,7 @@
                       "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
                       "script_name": "clear-app-cache",
                       "site_id": null,
+                      "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                       "updated_at": "2026-12-04T09:00:00Z"
                     }
                   ]
@@ -35827,7 +35828,7 @@
           "scripts"
         ],
         "summary": "Add an automation rule",
-        "description": "Adds a rule. It takes only events after it was made. Its script must be one of every customer, or the customer's own for a rule of that customer or one of its sites; the values given must suit its parameters.\n\n**Who**: administrator of the place: of everything, of the customer as a whole, or of the site. **Area**: `remediation`. Audited as `automation_rule.create`.",
+        "description": "Adds a rule. It takes only events after it was made. Its script must be one of every customer, or the customer's own for a rule of that customer or one of its sites; the values given must suit its parameters. Its tag, if any, is a global tag or one of the customer it covers.\n\n**Who**: administrator of the place: of everything, of the customer as a whole, or of the site. **Area**: `remediation`. Audited as `automation_rule.create`.",
         "operationId": "create_rule",
         "parameters": [
           {
@@ -35858,7 +35859,8 @@
                 "parameters": {
                   "days": "3"
                 },
-                "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b"
+                "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+                "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b"
               }
             }
           },
@@ -35890,6 +35892,7 @@
                     "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
                     "script_name": "clear-app-cache",
                     "site_id": null,
+                    "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                     "updated_at": "2026-12-04T09:00:00Z"
                   }
                 }
@@ -35897,7 +35900,7 @@
             }
           },
           "400": {
-            "description": "No name, both a customer and a site, a missing or stray metric, a cooldown out of range, another customer's script or bad parameters: `invalid`",
+            "description": "No name, both a customer and a site, a missing or stray metric, a cooldown out of range, another customer's script or tag, or bad parameters: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -35927,7 +35930,7 @@
             }
           },
           "404": {
-            "description": "A place or script the key does not see: `not_found`",
+            "description": "A place, script or tag the key does not see: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -36042,6 +36045,7 @@
                     "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
                     "script_name": "clear-app-cache",
                     "site_id": null,
+                    "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                     "updated_at": "2026-12-04T09:00:00Z"
                   }
                 }
@@ -36164,7 +36168,8 @@
                 "parameters": {
                   "days": "3"
                 },
-                "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b"
+                "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+                "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b"
               }
             }
           },
@@ -36205,6 +36210,7 @@
                     "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
                     "script_name": "clear-app-cache",
                     "site_id": null,
+                    "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                     "updated_at": "2026-12-04T09:00:00Z"
                   }
                 }
@@ -39900,7 +39906,7 @@
           "scripts"
         ],
         "summary": "Run a script",
-        "description": "Runs the script on one server or a group of servers (`servers`), every server of a site (`site`) or of a business service (`business_service`), all of one customer, now or at `scheduled_at`. The risk rules classify it for each server's site: forbidden is 400; otherwise it is `scheduled` when the caller may approve its tier on every site (approver for `read_only` and `low_impact`, administrator for `high_impact`), else `awaiting_approval` until an approver decides, for 24 hours at most. When its time comes, each server gets a signed `run_script` command; a server that removed, runs another system, has scripts turned off, or that a rule now forbids is `skipped` with the reason. A command waits an hour for an offline server.\n\n**Who**: the script's `run_role` on every server's site. **Area**: `remediation`. Audited as `script.run`.",
+        "description": "Runs the script on one server or a group of servers (`servers`), every server of a site (`site`), of a business service (`business_service`) or of one customer with a tag (`tag`, ADR-0240; `customer_id` is needed for a global tag), all of one customer, now or at `scheduled_at`. The servers of a site, a service or a tag are those of the moment the run is made: the run keeps them, approved or not, whatever the tag does later. A tag gives no right: only the servers the caller reads are taken. The risk rules classify it for each server's site: forbidden is 400; otherwise it is `scheduled` when the caller may approve its tier on every site (approver for `read_only` and `low_impact`, administrator for `high_impact`), else `awaiting_approval` until an approver decides, for 24 hours at most. When its time comes, each server gets a signed `run_script` command; a server that removed, runs another system, has scripts turned off, or that a rule now forbids is `skipped` with the reason. A command waits an hour for an offline server.\n\n**Who**: the script's `run_role` on every server's site. **Area**: `remediation`. Audited as `script.run`.",
         "operationId": "run_script",
         "parameters": [
           {
@@ -39957,6 +39963,19 @@
                     "target": {
                       "kind": "site",
                       "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f"
+                    }
+                  }
+                },
+                "tag": {
+                  "summary": "The customer's servers with a global tag",
+                  "value": {
+                    "parameters": {
+                      "days": "14"
+                    },
+                    "target": {
+                      "customer_id": "9c1e5f3a-7b2d-4c8e-8f6a-0d4b3e2a1c5f",
+                      "kind": "tag",
+                      "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b"
                     }
                   }
                 }
@@ -40052,7 +40071,7 @@
             }
           },
           "400": {
-            "description": "No server, servers of several customers, another customer's script, a missing or bad parameter, an unknown version, a time over a year ahead, or forbidden by the risk rules: `invalid`",
+            "description": "No server, servers of several customers, another customer's script, a global tag without `customer_id` or a customer's tag with another, a missing or bad parameter, an unknown version, a time over a year ahead, or forbidden by the risk rules: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -40082,7 +40101,7 @@
             }
           },
           "404": {
-            "description": "No such script, or a server, site or business service the key does not see: `not_found`",
+            "description": "No such script, or a server, site, business service, tag or customer the key does not see: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -59537,7 +59556,7 @@
           "servers"
         ],
         "summary": "Remove a tag",
-        "description": "Removes the tag: it comes off every server, with its rules.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
+        "description": "Removes the tag: it comes off every server, with its rules, checks and thresholds. Refused while something follows the tag (an automation rule); the answer names them, to change or remove first. Script runs made already keep their servers.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
         "operationId": "remove_tag",
         "parameters": [
           {
@@ -59607,7 +59626,7 @@
             }
           },
           "409": {
-            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "description": "Something follows the tag, and `error` names it: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -63624,6 +63643,14 @@
             ],
             "format": "uuid",
             "description": "The one site it covers."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers of its place with this tag (ADR-0240), as they are\nat each event: a global tag, or one of the customer it covers."
           }
         },
         "additionalProperties": false
@@ -63705,6 +63732,14 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only servers with this tag; `null` for all of its place."
           },
           "updated_at": {
             "type": "string",
@@ -82356,6 +82391,33 @@
                 "enum": [
                   "business_service"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The servers of one customer with a tag (ADR-0240), as they are when\nthe run is made. A global tag needs `customer_id`; a customer's tag\nhas its own, which the run records.",
+            "required": [
+              "tag_id",
+              "kind"
+            ],
+            "properties": {
+              "customer_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tag"
+                ]
+              },
+              "tag_id": {
+                "type": "string",
+                "format": "uuid"
               }
             }
           }

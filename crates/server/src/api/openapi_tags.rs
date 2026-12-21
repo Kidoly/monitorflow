@@ -21,7 +21,7 @@ use super::{sensors, server_tags, tag_rules, tags, thresholds};
 )]
 pub struct Doc;
 
-const TAG: &str = "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b";
+pub(super) const TAG: &str = "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b";
 
 fn rules() -> Value {
     json!([
@@ -139,7 +139,9 @@ fn update_tag() {}
 
 #[utoipa::path(delete, path = "/api/v1/tags/{id}", tag = "servers",
     summary = "Remove a tag",
-    description = "Removes the tag: it comes off every server, with its rules.\n\n\
+    description = "Removes the tag: it comes off every server, with its rules, checks and \
+thresholds. Refused while something follows the tag (an automation rule); the answer names them, \
+to change or remove first. Script runs made already keep their servers.\n\n\
 **Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
     params(("id" = uuid::Uuid, Path, description = "The tag")),
     responses(
@@ -147,6 +149,8 @@ fn update_tag() {}
         (status = 403, description = "The key sees the tag but does not manage it: `forbidden`; or \
 outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 404, description = "No such tag, or one the key does not see: `not_found`",
+            body = ErrorBody),
+        (status = 409, description = "Something follows the tag, and `error` names it: `conflict`",
             body = ErrorBody),
     ))]
 fn remove_tag() {}
