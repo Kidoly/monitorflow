@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use monitorflow_common::command::{PROCESS_CHANGE, REMOTE_PROCESSES, SERVICE_CHANGE};
-use monitorflow_common::proto::v1::{tool_answer, ListProcesses, ToolChanged};
+use monitorflow_common::proto::v1::{tool_answer, ListProcesses, ListServices, ToolChanged};
 
 use super::*;
 
@@ -38,6 +38,7 @@ fn code_of(answer: &ToolAnswer) -> &str {
         Some(tool_answer::Body::Error(error)) => &error.code,
         Some(tool_answer::Body::Changed(_)) => "changed",
         Some(tool_answer::Body::Processes(_)) => "processes",
+        Some(tool_answer::Body::Services(_)) => "services",
         None => "none",
     }
 }
@@ -425,4 +426,32 @@ async fn only_a_processes_session_lists_processes() {
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     assert_eq!(code_of(&processes), code::FAILED);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_services_session_lists_services() {
+    let runtime = tokio::runtime::Handle::current();
+    let (services, registry) = tokio::task::spawn_blocking(move || {
+        let list = ToolCall {
+            op: Some(tool_call::Op::ListServices(ListServices {})),
+        };
+        let ask = |tool| {
+            let session = Session::new(tool, false, Arc::new(Done::default()), runtime.clone());
+            answer(&session, list.clone())
+        };
+        (ask(Tool::Services), ask(Tool::Registry))
+    })
+    .await
+    .unwrap();
+    assert_eq!(code_of(&registry), code::INVALID);
+    if cfg!(target_os = "linux") && std::path::Path::new("/run/systemd/system").exists() {
+        let Some(tool_answer::Body::Services(list)) = &services.body else {
+            panic!("{services:?}")
+        };
+        assert!(!list.services.is_empty());
+        assert!(!list.account.is_empty());
+    } else {
+        // No systemd, or a system whose list comes later.
+        assert_eq!(code_of(&services), code::UNSUPPORTED);
+    }
 }
