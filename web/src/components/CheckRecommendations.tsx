@@ -3,7 +3,7 @@
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { type CheckRecommendation, type ProposedCheck, type RecommendedCheckChange, api, describeError } from "@/lib/api";
-import { rich, t } from "@/i18n";
+import { activeLocale, rich, t } from "@/i18n";
 import { CHECK_TYPES, type CheckType, checkErrors, checkTitle } from "@/lib/alerts";
 import { usePolledData } from "@/lib/usePolledData";
 import { Button } from "@/components/ui/Button";
@@ -22,6 +22,18 @@ import form from "./MonitoringSettings.module.css";
 function proposedTitle(check: ProposedCheck): string {
   return checkTitle({ origin: "server", entry_id: null, kind: check.kind, name: check.kind, instance: "", interval_ms: 0, timeout_ms: null, params: check.params });
 }
+
+/** A rule's note, its `commands` in code: "run `sudo usermod …`". */
+function Note({ text }: { text: string }) {
+  return (
+    <span className={styles.note}>
+      {text.split("`").map((part, i) => (i % 2 === 1 ? <code key={i}>{part}</code> : part))}
+    </span>
+  );
+}
+
+/** Whether a check of `recommendation` needs something only a person knows, like a password. */
+const asks = (recommendation: CheckRecommendation) => recommendation.checks.some((c) => c.asks.length > 0);
 
 /**
  * What the agent saw running that nothing checks yet (ADR-0134), with
@@ -104,6 +116,12 @@ export function CheckRecommendations({
         {(showDismissed ? recommendations : open).map((r) => {
           const isDismissed = r.dismissed_at !== null;
           const count = r.checks.length;
+          // A password or token to give first: Add opens the form.
+          const opensForm = asks(r);
+          const keepEditButton = (el: HTMLButtonElement | null) => {
+            if (el) editButtons.current.set(r.key, el);
+            else editButtons.current.delete(r.key);
+          };
           return (
             <li key={r.key} className={styles.item}>
               <div className={styles.text}>
@@ -116,6 +134,7 @@ export function CheckRecommendations({
                       : t("checks.rec.dismissed")
                     : t("checks.rec.adds", { count, checks: r.checks.map(proposedTitle).join(", ") })}
                 </span>
+                {r.note && <Note text={activeLocale() === "fr" ? r.note.fr : r.note.en} />}
                 {failure?.key === r.key && (
                   <span role="alert" className={admin.hintError}>
                     {failure.text}
@@ -134,27 +153,39 @@ export function CheckRecommendations({
                     </Button>
                   ) : (
                     <>
-                      <Button
-                        variant="k"
-                        size="small"
-                        disabled={busy !== null}
-                        aria-label={t("checks.rec.addLabel", { count, title: r.title })}
-                        onClick={() => void act(r.key, () => api.acceptRecommendations(serverId, [{ key: r.key }]).then(() => undefined), onAdded)}
-                      >
-                        {busy === r.key ? t("checks.rec.adding") : t("checks.rec.add", { count })}
-                      </Button>
-                      <Button
-                        size="small"
-                        disabled={busy !== null}
-                        ref={(el) => {
-                          if (el) editButtons.current.set(r.key, el);
-                          else editButtons.current.delete(r.key);
-                        }}
-                        aria-label={t("checks.rec.editLabel", { title: r.title })}
-                        onClick={() => setEditing(r.key)}
-                      >
-                        {t("checks.rec.edit")}
-                      </Button>
+                      {opensForm ? (
+                        <Button
+                          variant="k"
+                          size="small"
+                          disabled={busy !== null}
+                          ref={keepEditButton}
+                          aria-label={t("checks.rec.addLabel", { count, title: r.title })}
+                          onClick={() => setEditing(r.key)}
+                        >
+                          {t("checks.rec.addForm", { count })}
+                        </Button>
+                      ) : (
+                        <>
+                          <Button
+                            variant="k"
+                            size="small"
+                            disabled={busy !== null}
+                            aria-label={t("checks.rec.addLabel", { count, title: r.title })}
+                            onClick={() => void act(r.key, () => api.acceptRecommendations(serverId, [{ key: r.key }]).then(() => undefined), onAdded)}
+                          >
+                            {busy === r.key ? t("checks.rec.adding") : t("checks.rec.add", { count })}
+                          </Button>
+                          <Button
+                            size="small"
+                            disabled={busy !== null}
+                            ref={keepEditButton}
+                            aria-label={t("checks.rec.editLabel", { title: r.title })}
+                            onClick={() => setEditing(r.key)}
+                          >
+                            {t("checks.rec.edit")}
+                          </Button>
+                        </>
+                      )}
                       <Button
                         size="small"
                         disabled={busy !== null}
@@ -212,6 +243,12 @@ const draftOf = (check: ProposedCheck, siteIntervalMs: number): Draft => {
   return { check, type, values, intervalMs: check.interval_ms ?? siteIntervalMs, alert: true };
 };
 
+/** The fields a check asks for that are still empty, even those Add a check leaves optional. */
+function askedErrors({ check, type, values }: Draft): Record<string, string> {
+  const fields = (type?.fields ?? []).filter((f) => check.asks.includes(f.key) && (values[f.key] ?? "").trim() === "");
+  return Object.fromEntries(fields.map((f) => [f.key, t("checks.error.field", { field: f.label.toLowerCase() })]));
+}
+
 /**
  * What the server is sent for `draft`: the check as proposed, and the
  * person's values. With its alert switched on, its alerts go as proposed;
@@ -260,7 +297,7 @@ function EditRecommendation({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const found = drafts.map((d) => (d.type ? checkErrors(d.type, d.values) : {}));
+    const found = drafts.map((d) => (d.type ? { ...checkErrors(d.type, d.values), ...askedErrors(d) } : {}));
     setErrors(found);
     if (found.some((e) => Object.keys(e).length > 0)) return;
     setBusy(true);
@@ -286,7 +323,7 @@ function EditRecommendation({
           {draft.type && (
             <div className={form.fields}>
               {draft.type.fields
-                .filter((field) => !field.advanced)
+                .filter((field) => !field.advanced || draft.check.asks.includes(field.key))
                 .map((field) => (
                   <FormField
                     key={field.key}

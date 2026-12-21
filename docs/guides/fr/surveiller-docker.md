@@ -96,7 +96,7 @@ Le même avertissement s’applique : l’accès au socket Podman équivaut à 
 
 ## Mise en place
 
-Sur un serveur Linux, l’agent a peut-être déjà vu Docker : en haut de l’onglet « Capteurs » du serveur, « Contrôles recommandés » indique alors « Docker is running » (ou « Docker is installed », pour un socket que rien n’a encore utilisé) et propose le contrôle du service et celui-ci, chacun avec ses alertes ; pour le socket de Podman, « Podman is installed » et ce contrôle avec « Podman ». Quand l’agent ne peut pas utiliser le socket, la recommandation indique « /var/run/docker.sock exists but the agent may not use it » : rien n’est accordé tant que vous n’avez pas lancé la commande ci-dessus. Sinon :
+Sur un serveur Linux, l’agent a peut-être déjà vu Docker : en haut de l’onglet « Capteurs » du serveur, « Contrôles recommandés » indique alors « Docker is running » (ou « Docker is installed », pour un socket que rien n’a encore utilisé) et propose le contrôle du service et celui-ci, chacun avec ses alertes ; pour le socket de Podman, « Podman is installed » et ce contrôle avec « Podman ». Quand l’agent ne peut pas utiliser le socket, la recommandation indique « /var/run/docker.sock exists but the agent may not use it » et donne la commande ci-dessus, avec ce qu’elle implique : rien n’est accordé tant que vous ne l’avez pas lancée. Sinon :
 
 1. Ouvrez « Parc » et cliquez sur le serveur.
 2. Dans l’onglet « Capteurs », choisissez « Ajouter un contrôle ».
