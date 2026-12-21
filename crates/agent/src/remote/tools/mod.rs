@@ -16,6 +16,7 @@
 #[cfg(unix)]
 pub mod helper;
 pub mod processes;
+pub mod services;
 #[cfg(test)]
 mod tests;
 
@@ -137,6 +138,12 @@ pub fn answer(session: &Session, call: ToolCall) -> ToolAnswer {
                 },
                 Err(e) => error(code::FAILED, format!("cannot list the processes: {e}")),
             }
+        }
+        Some(tool_call::Op::ListServices(_)) => {
+            if tool != Tool::Services {
+                return not_this_tool(tool);
+            }
+            services::list(&session.runtime)
         }
         None => error(
             code::UNSUPPORTED,

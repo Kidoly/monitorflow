@@ -26,6 +26,38 @@ pub const CHANGE_LIFETIME_MS: i64 = 2 * 60 * 1000;
 pub const MAX_PROCESSES: usize = 5_000;
 /// Bytes of a process's command line in a list.
 pub const MAX_COMMAND_LINE: usize = 4 * 1024;
+/// Services in one list; the last by name are left out.
+pub const MAX_SERVICES: usize = 5_000;
+
+/// The Services tab's words, the same on Linux and Windows (ADR-0241).
+pub mod service {
+    /// `ServiceInfo.state`.
+    pub mod state {
+        pub const RUNNING: &str = "running";
+        pub const STOPPED: &str = "stopped";
+        pub const FAILED: &str = "failed";
+        pub const STARTING: &str = "starting";
+        pub const STOPPING: &str = "stopping";
+        pub const PAUSED: &str = "paused";
+        pub const OTHER: &str = "other";
+    }
+
+    /// `ServiceInfo.start`: whether it starts at boot.
+    pub mod start {
+        /// systemd `enabled`, Windows automatic.
+        pub const AUTOMATIC: &str = "automatic";
+        /// Windows automatic, delayed.
+        pub const DELAYED: &str = "delayed";
+        /// systemd `disabled`, Windows manual: started by hand or by
+        /// another service.
+        pub const MANUAL: &str = "manual";
+        /// systemd `masked`, Windows disabled: never starts.
+        pub const DISABLED: &str = "disabled";
+        /// systemd `static`, `indirect`, `generated`...: started by
+        /// another unit, which `enable` and `disable` do not change.
+        pub const STATIC: &str = "static";
+    }
+}
 
 /// `ToolError.code`, also the API's `code` for the same failures.
 pub mod code {

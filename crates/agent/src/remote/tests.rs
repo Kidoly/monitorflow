@@ -967,6 +967,7 @@ mod tool_sessions {
             Some(tool_answer::Body::Error(error)) => &error.code,
             Some(tool_answer::Body::Changed(_)) => "changed",
             Some(tool_answer::Body::Processes(_)) => "processes",
+            Some(tool_answer::Body::Services(_)) => "services",
             None => "none",
         }
     }

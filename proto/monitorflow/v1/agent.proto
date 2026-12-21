@@ -762,16 +762,21 @@ message ToolCall {
     Command change = 1;
     // The Processes tab's list, read as the agent's account.
     ListProcesses list_processes = 2;
+    // The Services tab's list, read as the agent's account.
+    ListServices list_services = 3;
   }
 }
 
 message ListProcesses {}
+
+message ListServices {}
 
 message ToolAnswer {
   oneof body {
     ToolChanged changed = 1;
     ToolError error = 2;
     ProcessList processes = 3;
+    ServiceList services = 4;
   }
 }
 
@@ -808,6 +813,37 @@ message ProcessInfo {
   string command_line = 7;
   // With `pid`, names the process: an ID is used again once it ends.
   int64 started_at_ms = 8;
+}
+
+// Every service of the machine, by name: systemd's on Linux, the Win32
+// services of the Service Control Manager on Windows (not drivers).
+message ServiceList {
+  // At most `common::remote_tools::MAX_SERVICES`.
+  repeated ServiceInfo services = 1;
+  // There were more: the last by name are left out.
+  bool truncated = 2;
+  // The account the list was read as.
+  string account = 3;
+}
+
+message ServiceInfo {
+  // The unit (`nginx.service`) or the Windows service's name (`Spooler`).
+  string name = 1;
+  // The unit's description, the Windows service's display name.
+  string description = 2;
+  // `common::remote_tools::service::state`: `running`, `stopped`,
+  // `failed`, `starting`, `stopping`, `paused` or `other`.
+  string state = 3;
+  // systemd's own words, `active (exited)`; empty on Windows.
+  string detail = 4;
+  // `common::remote_tools::service::start`: `automatic`, `delayed`,
+  // `manual`, `disabled` or `static` (systemd units `enable` cannot change).
+  string start = 5;
+  // The unit file's state, `enabled`, `indirect`; empty on Windows.
+  string start_detail = 6;
+  // Windows: the account it runs as, and its process ID while it runs.
+  string account = 7;
+  uint32 pid = 8;
 }
 
 // A change done.
