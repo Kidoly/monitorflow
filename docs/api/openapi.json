@@ -71077,6 +71077,33 @@
                 "description": "The SLA target in percent."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "A tag put by hand on servers (ADR-0240): the site's customer's tag\nof that name, else a global one, else a new one of the customer.",
+            "required": [
+              "name",
+              "servers",
+              "object"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "object": {
+                "type": "string",
+                "enum": [
+                  "tag"
+                ]
+              },
+              "servers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The servers' IDs."
+              }
+            }
           }
         ],
         "description": "What an item creates."
@@ -71179,7 +71206,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`server`, `check`, `threshold`, `silence`, `window`,\n`network_scan`, `channel`, or what the source item was when\nnothing is created (`builtin` for what every server measures\nalready, `other`)."
+            "description": "`server`, `check`, `threshold`, `silence`, `window`,\n`network_scan`, `channel`, `service`, `dependency`, `tag`, or what\nthe source item was when nothing is created (`builtin` for what\nevery server measures already, `other`)."
           },
           "list": {
             "$ref": "#/components/schemas/ImportList"
@@ -71288,7 +71315,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "What it is there: `host`, `item`, `trigger`, `template`,\n`web_scenario`, `maintenance`, `media_type`, `user_media`,\n`scrape_target`, `alerting_rule`, `receiver`, `silence`, `sensor`,\n`notification`, `device`, `group`, `probe`, `time_interval`,\n`schedule`, `discovery_rule` or `action`."
+            "description": "What it is there: `host`, `item`, `trigger`, `template`,\n`web_scenario`, `maintenance`, `media_type`, `user_media`,\n`scrape_target`, `alerting_rule`, `receiver`, `silence`, `sensor`,\n`notification`, `device`, `group`, `probe`, `time_interval`,\n`schedule`, `discovery_rule`, `action`, `service`, `sla`, `tag` or\n`label`."
           },
           "name": {
             "type": "string",
@@ -71351,7 +71378,7 @@
         "properties": {
           "created": {
             "type": "object",
-            "description": "Created, by object: `server`, `check`, `threshold`, `silence`,\n`window`, `network_scan`, `channel`.",
+            "description": "Created, by object: `server`, `check`, `threshold`, `silence`,\n`window`, `network_scan`, `channel`, `service`, `dependency`, `tag`;\nand `tagged`, the tags put on servers.",
             "additionalProperties": {
               "type": "integer",
               "format": "int32",
