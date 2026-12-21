@@ -294,6 +294,15 @@ db_tests! {
                 "mode": "MODE_REPLACE",
                 "repositories": [{"mirror": "debian-12", "snapshot": "s1"}],
                 "key_fingerprints": ["FPR1"],
+                "replaces": [
+                    "cdrom:",
+                    "https://*.debian.org/debian",
+                    "https://*.debian.org/debian-security",
+                    "https://deb.debian.org/debian",
+                    "https://deb.debian.org/debian-security",
+                    "https://http.debian.net/debian",
+                    "https://security.debian.org",
+                ],
             })
         );
         let spec = ConfigureSources::decode(h.payload(&created["id"]).await.as_slice()).unwrap();

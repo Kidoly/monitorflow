@@ -3651,7 +3651,7 @@ export interface CampaignSoftware {
 
 /** Published mirror snapshots a campaign installs from (ADR-0038). */
 export interface SourcesPin {
-  /** `replace` sets the host's other sources aside, `add` keeps them. */
+  /** `replace` switches off the host's sources of the distribution, keeping third-party ones; `add` keeps them all. */
   mode: "replace" | "add";
   mirrors: { name: string; snapshot: string }[];
 }

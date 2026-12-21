@@ -205,9 +205,9 @@ export const en = {
   "sources.usesOwn": "Uses its own sources",
   "sources.atSnapshot": "{name} at snapshot {snapshot}",
   "sources.useConsequence":
-    "Its other package sources are set aside and its packages come from the mirror, through its relay when the relay has a copy. If the mirror doesn't answer, the change undoes itself. You can go back at any time.",
+    "The repositories of its distribution are switched off and their packages come from the mirror, through its relay when the relay has a copy. Other repositories, like Docker's or Proxmox's, stay as they are. If the mirror doesn't answer, the change undoes itself. You can go back at any time.",
   "sources.useSiteConsequence":
-    "Their other package sources are set aside and their packages come from the mirror, through the relay when it has a copy. On a server the mirror doesn't answer, the change undoes itself. You can go back at any time.",
+    "The repositories of their distribution are switched off and those packages come from the mirror, through the relay when it has a copy. Other repositories, like Docker's or Proxmox's, stay as they are. On a server the mirror doesn't answer, the change undoes itself. You can go back at any time.",
   "sources.backConsequence": "Its original package sources are put back exactly as they were.",
   "sources.backSiteConsequence": "Their original package sources are put back exactly as they were.",
   "sources.what": "the package sources",
@@ -466,9 +466,9 @@ export const fr: Translation<typeof en> = {
   "sources.usesOwn": "Utilise ses propres sources",
   "sources.atSnapshot": "{name} à l’instantané {snapshot}",
   "sources.useConsequence":
-    "Ses autres sources de paquets sont mises de côté et ses paquets viennent du miroir, par son relais quand celui-ci en a une copie. Si le miroir ne répond pas, le changement s’annule de lui-même. Vous pouvez revenir en arrière à tout moment.",
+    "Les dépôts de sa distribution sont désactivés et leurs paquets viennent du miroir, par son relais quand celui-ci en a une copie. Les autres dépôts, comme ceux de Docker ou de Proxmox, restent tels quels. Si le miroir ne répond pas, le changement s’annule de lui-même. Vous pouvez revenir en arrière à tout moment.",
   "sources.useSiteConsequence":
-    "Leurs autres sources de paquets sont mises de côté et leurs paquets viennent du miroir, par le relais quand il en a une copie. Sur un serveur auquel le miroir ne répond pas, le changement s’annule de lui-même. Vous pouvez revenir en arrière à tout moment.",
+    "Les dépôts de leur distribution sont désactivés et ces paquets viennent du miroir, par le relais quand il en a une copie. Les autres dépôts, comme ceux de Docker ou de Proxmox, restent tels quels. Sur un serveur auquel le miroir ne répond pas, le changement s’annule de lui-même. Vous pouvez revenir en arrière à tout moment.",
   "sources.backConsequence": "Ses sources de paquets d’origine sont remises exactement comme elles étaient.",
   "sources.backSiteConsequence": "Leurs sources de paquets d’origine sont remises exactement comme elles étaient.",
   "sources.what": "les sources de paquets",
