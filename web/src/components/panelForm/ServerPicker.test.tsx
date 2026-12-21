@@ -75,6 +75,19 @@ describe("ServerPicker", () => {
     expect(onChange).toHaveBeenLastCalledWith({ kind: "site", id: "site-1" });
   });
 
+  it("offers a tag its servers carry, and follows the tag rather than the servers", async () => {
+    const onChange = vi.fn();
+    const tag = { id: "g1", name: "production", color: "green" as const, by_hand: true, by_rule: false };
+    const tagged = [{ ...server("s1", "web-01"), tags: [tag] }, server("s2", "web-02")];
+    render(<Picker servers={tagged} initial={{ kind: "all" }} onChange={onChange} />);
+    const kinds = screen.getByRole("radiogroup", { name: "Servers" });
+    expect(within(kinds).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Every server", "With a tag", "Chosen servers"]);
+    await userEvent.click(within(kinds).getByRole("radio", { name: "With a tag" }));
+    expect(onChange).toHaveBeenLastCalledWith({ kind: "tag", id: "g1" });
+    expect(screen.getByLabelText(/^Tag/)).toHaveDisplayValue("production");
+    expect(screen.getByText("The servers with the tag at each view, those tagged later included.")).toBeInTheDocument();
+  });
+
   it("chooses every result of the search at once", async () => {
     const onChange = vi.fn();
     render(<Picker onChange={onChange} />);
