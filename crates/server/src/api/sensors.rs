@@ -109,8 +109,16 @@ pub struct EntryRequest {
     /// `ssh://user@host:port/path` or `user@host:path`), `password` (the
     /// passphrase, empty for an unencrypted repository; kept by an update
     /// without it while `repository` stays the same) and `glob` (the
-    /// archives that make the job, `--glob-archives`).
-    /// `GET /api/check-templates` lists what each measures.
+    /// archives that make the job, `--glob-archives`). `pbs`, run from a
+    /// probe only, takes `host` (the device's address by default), `port`
+    /// (8007), `token_id` (`monitorflow@pbs!monitorflow`), `token` (its
+    /// secret, sealed like a password) and `fingerprint`.
+    /// `windows_backup`, run by the server's Windows agent only, takes
+    /// none. `veeam`, run by the backup server's agent or a probe, takes
+    /// `host`, `port` (9419), `user` (an account with the Backup Viewer
+    /// role), `password` and `fingerprint`. `veeam_agent`, run by the
+    /// server's Linux agent only, takes none. `GET /api/check-templates`
+    /// lists what each measures.
     #[serde(default)]
     #[schema(value_type = Object)]
     pub params: Map<String, Value>,
@@ -952,6 +960,7 @@ pub fn check_run_by(valid: &mut ValidEntry, by: &RunBy) -> Result<(), ApiError> 
         || valid.kind == monitorflow_snmp::CUSTOM_KIND
         || valid.kind == monitorflow_vmware::KIND
         || valid.kind == monitorflow_apps::KUBERNETES
+        || valid.kind == monitorflow_apps::PBS
         || crate::cloud::is_kind(&valid.kind)
         || udp;
     if by.probe.is_none() {
@@ -1038,7 +1047,7 @@ pub fn probe_kind(kind: &str) -> bool {
 }
 
 const PROBE_KINDS_TEXT: &str =
-    "`ping`, `port`, `snmp`, `snmp_custom`, `vmware`, `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `kubernetes`, `aws`, `azure` and `gcp`";
+    "`ping`, `port`, `snmp`, `snmp_custom`, `vmware`, `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `veeam`, `kubernetes`, `pbs`, `aws`, `azure` and `gcp`";
 
 async fn create(
     state: &ApiState,
