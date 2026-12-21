@@ -19,6 +19,8 @@ pub mod apt;
 pub mod configure;
 #[cfg(unix)]
 pub mod dnf;
+#[cfg(unix)]
+pub mod exclude;
 pub mod exec;
 #[cfg(unix)]
 pub mod flatpak;
