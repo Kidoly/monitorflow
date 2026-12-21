@@ -88,6 +88,7 @@ pub async fn create_in(
             e.into()
         }
     })?;
+    keyring::insert(&mut *tx, mirror.id, keys).await?;
     let mut details = json!({
         "name": mirror.name,
         "family": mirror.family,
@@ -109,7 +110,6 @@ pub async fn create_in(
         },
     )
     .await?;
-    keyring::insert(&mut *tx, mirror.id, keys).await?;
     Ok(mirror)
 }
 

@@ -180,6 +180,7 @@ db_tests! {
                 "maintenance_windows",
                 "mirror_runs",
                 "mirror_snapshots",
+                "mirror_upstream_keys",
                 "mirrors",
                 "network_map_backgrounds",
                 "network_maps",
