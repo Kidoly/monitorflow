@@ -198,6 +198,7 @@ db_tests! {
                 "on_call_members",
                 "on_call_overrides",
                 "on_call_schedules",
+                "package_exclusions",
                 "package_repositories",
                 "password_links",
                 "peer_streams",
