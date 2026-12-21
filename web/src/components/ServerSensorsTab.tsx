@@ -493,7 +493,8 @@ async function turnOffRow(
 const TONES: Record<SensorRow["status"], Tone> = { critical: "bad", warning: "warn", unknown: "neutral", ok: "ok" };
 
 function LastValue({ row }: { row: SensorRow }) {
-  if (row.waiting || row.error || row.group?.count === 0) return <span className={styles.muted}>–</span>;
+  if (row.waiting || row.error) return <span className={styles.muted}>–</span>;
+  // A check says how many containers or nodes it has, none included (the engine stopped).
   if (row.group) return <span className={styles.value}>{row.group.label}</span>;
   return <span className={styles.value}>{formatSensorValue(row.metric, row.value)}</span>;
 }
