@@ -360,6 +360,7 @@ mod tests {
                 })
                 .collect(),
             mounts: Vec::new(),
+            windows_services: Vec::new(),
         }
     }
 

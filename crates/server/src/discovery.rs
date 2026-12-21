@@ -1,13 +1,15 @@
 //! What each server's agent last saw running on its machine (ADR-0134):
-//! running services, listening ports and data file systems, for check
+//! running services (systemd units, or Windows services, ADR-0231),
+//! listening ports and data file systems or drives, for check
 //! recommendations. The report comes from the agent and is untrusted:
 //! [`bound`] keeps only well-formed entries, within fixed caps, and counts
 //! what it dropped. One row per server, replaced by each report.
 
 use std::collections::BTreeSet;
 
-use monitorflow_common::proto::v1::DiscoveryReport;
+use monitorflow_common::proto::v1::{DiscoveredWindowsService, DiscoveryReport};
 use monitorflow_common::time::Timestamp;
+use monitorflow_sensors::windows_service::service_name;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -20,6 +22,7 @@ const MAX_UNIT_LEN: usize = 255;
 const MAX_PATH_LEN: usize = 256;
 const MAX_FS_TYPE_LEN: usize = 32;
 const MAX_HOST_LEN: usize = 253;
+const MAX_DISPLAY_NAME_LEN: usize = 256;
 
 /// A report once bounded, as stored.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +30,18 @@ pub struct Discovered {
     pub services: Vec<String>,
     pub ports: Vec<Port>,
     pub mounts: Vec<Mount>,
+    /// Running Windows services, from a Windows agent; absent from the
+    /// rows of Linux agents.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub windows_services: Vec<WindowsService>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowsService {
+    /// The key name, as the `windows_service` check takes it: `W3SVC`.
+    pub name: String,
+    /// "World Wide Web Publishing Service"; text from the agent.
+    pub display_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,8 +82,23 @@ pub fn valid_host(host: &str) -> bool {
         && !host.starts_with(['-', '.'])
 }
 
+/// An absolute path: `/mnt/backup`, or a Windows drive, `D:\`.
 fn valid_path(path: &str) -> bool {
-    path.starts_with('/') && path.len() <= MAX_PATH_LEN && !path.chars().any(char::is_control)
+    let drive = path
+        .as_bytes()
+        .get(..3)
+        .is_some_and(|p| p[0].is_ascii_alphabetic() && &p[1..] == b":\\");
+    (path.starts_with('/') || drive)
+        && path.len() <= MAX_PATH_LEN
+        && !path.chars().any(char::is_control)
+}
+
+/// A key name the `windows_service` check takes, with a display name of
+/// plain text.
+fn valid_windows_service(service: &DiscoveredWindowsService) -> bool {
+    service_name(&service.name).is_ok()
+        && service.display_name.len() <= MAX_DISPLAY_NAME_LEN
+        && !service.display_name.chars().any(char::is_control)
 }
 
 fn valid_fs_type(fs_type: &str) -> bool {
@@ -122,10 +152,24 @@ pub fn bound(report: &DiscoveryReport) -> (Discovered, usize) {
             source_host: m.source_host.clone(),
         })
         .collect();
+    // Once each without case, as Windows compares names.
+    let mut names = BTreeSet::new();
+    let mut windows_services: Vec<WindowsService> = report
+        .windows_services
+        .iter()
+        .filter(|s| keep(valid_windows_service(s) && names.insert(s.name.to_ascii_lowercase())))
+        .map(|s| WindowsService {
+            name: s.name.clone(),
+            display_name: s.display_name.clone(),
+        })
+        .collect();
     let over = |n: usize, cap: usize| n.saturating_sub(cap);
     dropped += over(services.len(), MAX_SERVICES)
         + over(ports.len(), MAX_PORTS)
-        + over(mounts.len(), MAX_MOUNTS);
+        + over(mounts.len(), MAX_MOUNTS)
+        + over(windows_services.len(), MAX_SERVICES);
+    windows_services.sort_by_key(|s| s.name.to_ascii_lowercase());
+    windows_services.truncate(MAX_SERVICES);
     let mut ports = ports;
     ports.sort_by_key(|p| p.port);
     ports.truncate(MAX_PORTS);
@@ -139,6 +183,7 @@ pub fn bound(report: &DiscoveryReport) -> (Discovered, usize) {
             .collect(),
         ports,
         mounts,
+        windows_services,
     };
     (discovered, dropped)
 }
@@ -228,6 +273,7 @@ mod tests {
                 mount("/y", "cifs", "files.lan/../etc"),
                 mount("/", "xfs", ""),
             ],
+            windows_services: Vec::new(),
         };
         let (found, dropped) = bound(&report);
         assert_eq!(
@@ -244,6 +290,69 @@ mod tests {
         assert_eq!(dropped, 5 + 3 + 5);
     }
 
+    fn windows_service(name: &str, display_name: &str) -> DiscoveredWindowsService {
+        DiscoveredWindowsService {
+            name: name.into(),
+            display_name: display_name.into(),
+        }
+    }
+
+    #[test]
+    fn keeps_windows_services_and_drives() {
+        let report = DiscoveryReport {
+            windows_services: vec![
+                windows_service("W3SVC", "World Wide Web Publishing Service"),
+                windows_service("MSSQL$SQLEXPRESS", "SQL Server (SQLEXPRESS)"),
+                windows_service("w3svc", "Again, in other case"),
+                windows_service("bad\\name", "Slash"),
+                windows_service("", "Nameless"),
+                windows_service("DNS", "Line\nbreak"),
+                windows_service("NTDS", &"x".repeat(257)),
+            ],
+            mounts: vec![
+                mount("C:\\", "ntfs", ""),
+                mount("Z:\\", "smb", "nas.example.com"),
+                mount("C:", "ntfs", ""),
+                mount("\\\\?\\Volume", "ntfs", ""),
+            ],
+            ..DiscoveryReport::default()
+        };
+        let (found, dropped) = bound(&report);
+        let names: Vec<_> = found
+            .windows_services
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect();
+        assert_eq!(names, ["MSSQL$SQLEXPRESS", "W3SVC"]);
+        assert_eq!(
+            found.windows_services[1].display_name,
+            "World Wide Web Publishing Service"
+        );
+        let paths: Vec<_> = found.mounts.iter().map(|m| m.path.as_str()).collect();
+        assert_eq!(paths, ["C:\\", "Z:\\"]);
+        assert_eq!(dropped, 5 + 2);
+        // Stored as Linux reports are, with the services alongside.
+        let stored = serde_json::to_value(&found).unwrap();
+        assert_eq!(stored["windows_services"][0]["name"], "MSSQL$SQLEXPRESS");
+        assert_eq!(stored["services"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn rows_of_linux_agents_are_unchanged() {
+        let (found, _) = bound(&DiscoveryReport {
+            services: vec!["ssh.service".into()],
+            ..DiscoveryReport::default()
+        });
+        let stored = serde_json::to_value(&found).unwrap();
+        assert_eq!(
+            stored,
+            serde_json::json!({ "services": ["ssh.service"], "ports": [], "mounts": [] })
+        );
+        // And rows written before Windows services were reported read back.
+        let read: Discovered = serde_json::from_value(stored).unwrap();
+        assert!(read.windows_services.is_empty());
+    }
+
     #[test]
     fn caps_each_list() {
         let report = DiscoveryReport {
@@ -252,6 +361,9 @@ mod tests {
             mounts: (0..100)
                 .map(|i| mount(&format!("/m{i}"), "ext4", ""))
                 .collect(),
+            windows_services: (0..300)
+                .map(|i| windows_service(&format!("svc{i:03}"), ""))
+                .collect(),
             ..DiscoveryReport::default()
         };
         let (found, dropped) = bound(&report);
@@ -259,6 +371,7 @@ mod tests {
             (found.services.len(), found.ports.len(), found.mounts.len()),
             (MAX_SERVICES, MAX_PORTS, MAX_MOUNTS)
         );
-        assert_eq!(dropped, 44 + 72 + 36);
+        assert_eq!(found.windows_services.len(), MAX_SERVICES);
+        assert_eq!(dropped, 44 + 72 + 36 + 44);
     }
 }
