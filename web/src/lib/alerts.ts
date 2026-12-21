@@ -459,6 +459,10 @@ function connectionFields(port: number, user: string | null, device: boolean): C
   ];
 }
 
+/** A certificate's SHA-256, as hex with or without separators. */
+const fingerprint = (v: string): string | null =>
+  /^[0-9a-f]{64}$/i.test(v.replace(/[:\s-]/g, "")) ? null : t("checks.error.fingerprint");
+
 const tlsField = (): CheckField => ({
   key: "tls",
   label: t("checks.field.tls"),
@@ -612,7 +616,36 @@ function appTypes(device: boolean): CheckType[] {
             hint: t("checks.field.fingerprintHint"),
             optional: true,
             advanced: true,
-            check: (v: string) => (/^[0-9a-f]{64}$/i.test(v.replace(/[:\s-]/g, "")) ? null : t("checks.error.fingerprint")),
+            check: fingerprint,
+          },
+        ];
+      },
+    },
+    // The backup jobs of a Veeam Backup & Replication server, read through
+    // its REST API with a Backup Viewer account (ADR-0242).
+    {
+      ...common,
+      kind: "veeam",
+      // Its backup server runs on Windows; a Linux appliance is a device.
+      os: device ? null : "windows",
+      schedule: { intervalMs: 600_000, timeoutMs: 120_000 },
+      get label() {
+        return t("checks.type.veeam");
+      },
+      get fields(): CheckField[] {
+        const [host, port] = connectionFields(9419, null, device);
+        return [
+          host!,
+          port!,
+          { key: "user", label: t("checks.field.username"), placeholder: "VBR01\\monitorflow", hint: t("checks.field.veeamUserHint") },
+          { key: "password", label: t("checks.field.password"), placeholder: "", hint: t("checks.field.appPasswordHint"), input: "password" },
+          {
+            key: "fingerprint",
+            label: t("checks.field.fingerprint"),
+            placeholder: "AB:CD:…",
+            hint: t("checks.field.veeamFingerprintHint"),
+            optional: true,
+            check: fingerprint,
           },
         ];
       },
@@ -659,7 +692,7 @@ function appTypes(device: boolean): CheckType[] {
           placeholder: "8A:80:54:E6:…",
           hint: t("checks.field.pbsFingerprintHint"),
           optional: true,
-          check: (v: string) => (/^[0-9a-f]{64}$/i.test(v.replace(/[:\s-]/g, "")) ? null : t("checks.error.fingerprint")),
+          check: fingerprint,
         },
         { key: "token_id", label: t("checks.field.pbsTokenId"), placeholder: "", initial: "monitorflow@pbs!monitorflow", hint: t("checks.field.pbsTokenIdHint"), optional: true, advanced: true },
       ];
@@ -777,12 +810,13 @@ function appTypes(device: boolean): CheckType[] {
 }
 
 /** The names of the application checks that connect to an address. */
-const APP_TITLES: Record<"postgresql" | "mysql" | "mssql" | "redis" | "jmx", PlainKey> = {
+const APP_TITLES: Record<"postgresql" | "mysql" | "mssql" | "redis" | "jmx" | "veeam", PlainKey> = {
   postgresql: "checks.type.postgresql",
   mysql: "checks.type.mysql",
   mssql: "checks.type.mssql",
   redis: "checks.type.redis",
   jmx: "checks.type.jmx",
+  veeam: "checks.type.veeam",
 };
 
 /** What a device can be checked with, from the central server or a relay (ADR-0148). */
@@ -1129,7 +1163,8 @@ function ownTitle(sensor: EffectiveSensor): string {
     case "mysql":
     case "mssql":
     case "redis":
-    case "jmx": {
+    case "jmx":
+    case "veeam": {
       const app = t(APP_TITLES[sensor.kind]);
       const host = remoteHost(params);
       return host ? t("checks.title.appOn", { app, host }) : app;

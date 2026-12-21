@@ -158,7 +158,7 @@ describe("adding a check", () => {
     expect(threshold).toBeNull();
     expect(more).toEqual([]);
     expect(CHECK_TYPES.find((t) => t.kind === "docker")).toMatchObject({ os: "linux", anyRunner: false, probe: false });
-    expect(DEVICE_CHECK_TYPES.filter((t) => t.template).map((t) => t.kind)).toEqual(["postgresql", "mysql", "mssql", "redis", "jmx", "kubernetes", "pbs"]);
+    expect(DEVICE_CHECK_TYPES.filter((t) => t.template).map((t) => t.kind)).toEqual(["postgresql", "mysql", "mssql", "redis", "jmx", "veeam", "kubernetes", "pbs"]);
     const mssql = CHECK_TYPES.find((t) => t.kind === "mssql")!;
     const mssqlValues = Object.fromEntries(mssql.fields.map((f) => [f.key, f.initial ?? ""]));
     expect(checkRequests(mssql, { ...mssqlValues, password: "pw" }, 60_000).sensor).toMatchObject({
@@ -246,6 +246,32 @@ describe("adding a check", () => {
     const serverValues = Object.fromEntries(onServer.fields.map((f) => [f.key, f.initial ?? ""]));
     expect(Object.keys(checkErrors(onServer, serverValues))).toEqual(["host", "token"]);
     expect(checkErrors(onDevice, { ...values, token: "s3cret", fingerprint: "nope" })).toHaveProperty("fingerprint");
+  });
+
+  it("reads Veeam Backup & Replication from its agent or a probe, with a Backup Viewer account (ADR-0242)", () => {
+    const onServer = CHECK_TYPES.find((t) => t.kind === "veeam")!;
+    const onDevice = DEVICE_CHECK_TYPES.find((t) => t.kind === "veeam")!;
+    expect(onServer).toMatchObject({ template: true, probe: false, anyRunner: true, os: "windows" });
+    expect(onDevice).toMatchObject({ template: true, probe: true, anyRunner: false, os: null });
+    const values = Object.fromEntries(onServer.fields.map((f) => [f.key, f.initial ?? ""]));
+    expect(Object.keys(checkErrors(onServer, values))).toEqual(["user", "password"]);
+    const { sensor: request, threshold } = checkRequests(onServer, { ...values, user: "VBR01\\monitorflow", password: "s3cret" }, 60_000);
+    expect(request).toEqual({
+      kind: "veeam",
+      name: "veeam",
+      interval_ms: 600_000,
+      timeout_ms: 120_000,
+      default_alerts: true,
+      params: { host: "127.0.0.1", port: "9419", user: "VBR01\\monitorflow", password: "s3cret" },
+    });
+    expect(threshold).toBeNull();
+    expect(onServer.fields.filter((f) => f.input === "password").map((f) => f.key)).toEqual(["password"]);
+    expect(checkErrors(onServer, { ...values, user: "u", password: "p", fingerprint: "nope" })).toHaveProperty("fingerprint");
+    expect(checkErrors(onServer, { ...values, user: "u", password: "p", fingerprint: "ab".repeat(32) })).toEqual({});
+    // A device's check runs from a probe, which needs its address.
+    expect(onDevice.fields.map((f) => f.key)).toEqual(["host", "port", "user", "password", "fingerprint"]);
+    expect(checkTitle(sensor("veeam", "veeam", { host: "vbr.example.com" }))).toBe("Veeam Backup & Replication on vbr.example.com");
+    expect(checkTitle(sensor("veeam", "veeam", { host: "127.0.0.1" }))).toBe("Veeam Backup & Replication");
   });
 
   it("reads a Borg repository or one series of its archives, each a check of its own (ADR-0242)", () => {

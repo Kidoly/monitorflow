@@ -45,6 +45,7 @@ Les guides existent aussi [en anglais](../README.md).
 - [Comment surveiller les sauvegardes Borg](surveiller-borg.md) : Sachez si la dernière sauvegarde Borg s’est terminée, quand date son dernier succès, combien de temps elle a pris et ce qu’elle a ajouté, et soyez alerté quand une sauvegarde s’arrête en route ou est trop ancienne, avec le contrôle borg prêt à l’emploi de MonitorFlow.
 - [Comment surveiller Proxmox Backup Server](surveiller-proxmox-backup-server.md) : Sachez pour chaque VM, conteneur et hôte sauvegardé sur Proxmox Backup Server si sa dernière sauvegarde a réussi, quand date son dernier succès, combien de temps elle a pris et sa taille, et suivez ses travaux de synchronisation et de vérification, avec le contrôle pbs prêt à l’emploi de MonitorFlow.
 - [Comment surveiller Windows Server Backup](surveiller-windows-server-backup.md) : Sachez si la dernière sauvegarde Windows Server Backup a réussi, quand le serveur a été sauvegardé pour la dernière fois et combien de temps cela a pris, et soyez alerté quand une sauvegarde échoue ou est trop ancienne, avec le contrôle windows_backup prêt à l’emploi de MonitorFlow.
+- [Comment surveiller Veeam Backup & Replication](surveiller-veeam-backup-replication.md) : Sachez pour chaque travail Veeam si sa dernière exécution a réussi, quand date son dernier succès, combien de temps il a pris et ce qu’il a écrit, et soyez alerté quand un travail échoue ou est trop ancien, avec le contrôle veeam prêt à l’emploi de MonitorFlow.
 
 ## Web et virtualisation
 
