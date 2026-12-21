@@ -113,7 +113,12 @@ pub struct EntryRequest {
     /// probe only, takes `host` (the device's address by default), `port`
     /// (8007), `token_id` (`monitorflow@pbs!monitorflow`), `token` (its
     /// secret, sealed like a password) and `fingerprint`.
-    /// `GET /api/check-templates` lists what each measures.
+    /// `windows_backup`, run by the server's Windows agent only, takes
+    /// none. `veeam`, run by the backup server's agent or a probe, takes
+    /// `host`, `port` (9419), `user` (an account with the Backup Viewer
+    /// role), `password` and `fingerprint`. `veeam_agent`, run by the
+    /// server's Linux agent only, takes none. `GET /api/check-templates`
+    /// lists what each measures.
     #[serde(default)]
     #[schema(value_type = Object)]
     pub params: Map<String, Value>,
@@ -1042,7 +1047,7 @@ pub fn probe_kind(kind: &str) -> bool {
 }
 
 const PROBE_KINDS_TEXT: &str =
-    "`ping`, `port`, `snmp`, `snmp_custom`, `vmware`, `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `kubernetes`, `pbs`, `aws`, `azure` and `gcp`";
+    "`ping`, `port`, `snmp`, `snmp_custom`, `vmware`, `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `veeam`, `kubernetes`, `pbs`, `aws`, `azure` and `gcp`";
 
 async fn create(
     state: &ApiState,

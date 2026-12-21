@@ -1,5 +1,6 @@
+use std::collections::BTreeMap;
+
 use super::*;
-use crate::backup;
 
 /// 21 December 2026, 21:00 UTC, in milliseconds.
 const NINE_PM: f64 = 1_797_886_800_000.0;
@@ -226,4 +227,51 @@ fn the_script_prints_what_is_read() {
     ] {
         assert!(SCRIPT.contains(key), "{key}");
     }
+}
+
+fn build(
+    place: Place<'_>,
+    pairs: &[(&str, &str)],
+) -> Result<std::sync::Arc<dyn Sensor>, BuildError> {
+    let params: BTreeMap<String, String> = pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    crate::build(crate::WINDOWS_BACKUP, &params, place)
+}
+
+#[test]
+fn it_takes_no_parameter_and_runs_on_its_agent() {
+    assert!(build(Place::Check, &[]).is_ok());
+    assert!(build(Place::Check, &[("host", "10.0.0.1")]).is_err());
+    for place in [Place::Relay, Place::Central] {
+        let error = build(place, &[]).err().unwrap().to_string();
+        assert!(error.contains("not a probe"), "{error}");
+    }
+    let agent = build(Place::Agent(None), &[]);
+    if cfg!(windows) {
+        assert!(agent.is_ok());
+    } else {
+        assert!(matches!(
+            agent,
+            Err(BuildError::Unsupported {
+                kind: crate::WINDOWS_BACKUP
+            })
+        ));
+    }
+}
+
+#[cfg(not(windows))]
+#[tokio::test]
+async fn elsewhere_it_says_so() {
+    let sensor = build(Place::Check, &[]).unwrap();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    let samples = sensor.collect(deadline).await.unwrap();
+    assert_eq!(samples.len(), 1);
+    assert_eq!(samples[0].sensor, "up");
+    assert_eq!(samples[0].value, 0.0);
+    assert_eq!(
+        samples[0].labels.get("reason").map(String::as_str),
+        Some("not_installed")
+    );
 }

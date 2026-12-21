@@ -91,6 +91,11 @@ pub fn family(sensor_type: &str) -> Family {
     if has("kubernetes") || has("k8s") {
         return Family::App(AppKind::Kubernetes);
     }
+    // "Veeam Backup Job Status" and "Veeam Backup Job Status Advanced",
+    // which read Veeam Backup Enterprise Manager (ADR-0242).
+    if has("veeam") {
+        return Family::App(AppKind::Veeam);
+    }
     // `restcustom`, `paessler.rest.custom`, `httpdataadvanced`,
     // `httpxmlrestvalue`, and the names PRTG shows: "REST Custom", "HTTP
     // Data Advanced", "HTTP XML/REST Value".
@@ -188,6 +193,8 @@ pub fn wanted(sensor_type: &str) -> (&'static [&'static str], bool) {
         Family::App(AppKind::Docker) => (DOCKER_SETTINGS, true),
         Family::App(AppKind::Jmx) | Family::HttpData => (JOLOKIA_SETTINGS, true),
         Family::App(AppKind::Kubernetes) => (REST_SETTINGS, false),
+        // Its port is Enterprise Manager's, not the backup server's.
+        Family::App(AppKind::Veeam) => (&[], false),
         Family::App(_) => (&["port", "database"], true),
         Family::Ping | Family::Traffic | Family::Flow | Family::OtherDatabase | Family::Other => {
             (&[], false)
@@ -370,6 +377,7 @@ pub fn map(sensor: &Object, host: Option<&str>) -> Mapped {
             }
             kubernetes(sensor, app)
         }
+        Family::App(AppKind::Veeam) => veeam(sensor, host),
         Family::App(kind) => app(sensor, kind, host),
         Family::OtherDatabase => Mapped::Not(Note::plain("app_other_database")),
         // Flows are not a check: the device's Flows tab turns their
@@ -486,6 +494,22 @@ fn kubernetes(sensor: &Object, app: App) -> Mapped {
         watch: Watch::app(app),
         alert: None,
         fidelity: approximated("app_kubernetes", args! {}),
+        limits: Vec::new(),
+        lost: lost(sensor, &[]),
+    }
+}
+
+/// A Veeam sensor, which reads one job, or the runs of every job,
+/// through Veeam Backup Enterprise Manager: the `veeam` check of the
+/// device, which reads every job of the backup server through its own
+/// API, on its own port (ADR-0242). One check for all of a device's.
+fn veeam(sensor: &Object, host: Option<&str>) -> Mapped {
+    let mut app = App::new(AppKind::Veeam);
+    app.address = host.map(str::to_owned);
+    Mapped::Watch {
+        watch: Watch::app(app),
+        alert: None,
+        fidelity: approximated("app_veeam_manager", args! {}),
         limits: Vec::new(),
         lost: lost(sensor, &[]),
     }
@@ -1376,6 +1400,33 @@ mod tests {
             map(&sensor, None),
             Mapped::Not(Note::plain("prtg_no_setting"))
         );
+    }
+
+    /// Veeam sensors read Enterprise Manager: the device's `veeam` check,
+    /// at its address and the backup server's own port (ADR-0242).
+    #[test]
+    fn veeam_sensors() {
+        for t in [
+            "Veeam Backup Job Status",
+            "Veeam Backup Job Status Advanced",
+            "veeambackupjobstatusadvanced",
+        ] {
+            assert_eq!(family(t), Family::App(AppKind::Veeam), "{t}");
+            assert_eq!(wanted(t), (&[][..], false), "{t}");
+        }
+        let mut sensor = Object::new(1, Kind::Sensor, "Nightly VMs", Some(0));
+        sensor.sensor_type = Some("Veeam Backup Job Status Advanced".into());
+        sensor.settings.insert("port".into(), "9398".into());
+        let Mapped::Watch {
+            watch, fidelity, ..
+        } = map(&sensor, Some("192.0.2.80"))
+        else {
+            panic!()
+        };
+        let mut expected = App::new(AppKind::Veeam);
+        expected.address = Some("192.0.2.80".into());
+        assert_eq!(watch, Watch::app(expected));
+        assert_eq!(fidelity, approximated("app_veeam_manager", args! {}));
     }
 
     /// Database, Redis and Docker sensors become ready-made application
