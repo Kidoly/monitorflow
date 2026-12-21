@@ -8,6 +8,8 @@
 
 #[cfg(target_os = "linux")]
 pub mod end_linux;
+#[cfg(windows)]
+pub mod end_windows;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(test)]
