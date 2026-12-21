@@ -286,6 +286,7 @@ fn spec(kind: UpdateKind, packages: &[&str]) -> UpdateSpec {
         skip_os: false,
         third_party: Vec::new(),
         approvals: false,
+        exclude: Vec::new(),
     }
 }
 

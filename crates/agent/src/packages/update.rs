@@ -5,13 +5,16 @@
 //! itself. Sudoers then names one fixed command line, whatever packages
 //! the update names.
 
-use monitorflow_common::proto::v1::{ApplyUpdates, PackageManager, ThirdPartySelection};
+use monitorflow_common::exclusion::{self, RuleError};
+use monitorflow_common::proto::v1::{
+    ApplyUpdates, PackageExclusion, PackageManager, ThirdPartySelection,
+};
 use monitorflow_common::third_party::{self, SelectionError};
 use serde::{Deserialize, Serialize};
 
-use super::app_update;
 use super::apt::{Apt, Candidate};
 use super::exec::{Run, Tools};
+use super::{app_update, exclude};
 use super::{valid_name, PackageError};
 use crate::os::OsFamily;
 
@@ -29,7 +32,7 @@ pub const APT_UPGRADE_OPTIONS: [&str; 6] = [
     "-o",
     "Dpkg::Options::=--force-confold",
 ];
-const NONINTERACTIVE: [(&str, &str); 1] = [("DEBIAN_FRONTEND", "noninteractive")];
+pub(super) const NONINTERACTIVE: [(&str, &str); 1] = [("DEBIAN_FRONTEND", "noninteractive")];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -73,6 +76,10 @@ pub struct UpdateSpec {
     /// ignored, so nothing held is installed. Never on the helper's stdin.
     #[serde(skip)]
     pub approvals: bool,
+    /// Packages and apps left alone (ADR-0237), from the signed command.
+    /// Never on the helper's stdin either.
+    #[serde(skip)]
+    pub exclude: Vec<PackageExclusion>,
 }
 
 /// One third-party manager of an [`UpdateSpec`]: its IDs, or every
@@ -105,6 +112,8 @@ pub enum SpecError {
     ThirdParty(SelectionError),
     #[error("approved classifications and held updates are not supported on Linux yet")]
     Approvals,
+    #[error("refused exclusion: {0}")]
+    Exclusion(RuleError),
 }
 
 impl UpdateSpec {
@@ -136,6 +145,7 @@ impl UpdateSpec {
             skip_os: request.skip_os,
             third_party,
             approvals: monitorflow_common::software::has_approvals(request),
+            exclude: request.exclude.clone(),
         }
     }
 
@@ -182,6 +192,17 @@ impl UpdateSpec {
             return Err(SpecError::Approvals);
         }
         third_party::check(&self.to_request(), Some("linux")).map_err(SpecError::ThirdParty)?;
+        // Apt's or dnf's rules, not both; `run` checks they are the host's.
+        let os = if self
+            .exclude
+            .iter()
+            .any(|e| e.manager() == PackageManager::Dnf)
+        {
+            PackageManager::Dnf
+        } else {
+            PackageManager::Apt
+        };
+        exclusion::check_exclude(&self.exclude, os).map_err(SpecError::Exclusion)?;
         if self.skip_os {
             return Ok(());
         }
@@ -236,9 +257,18 @@ pub fn apt_security(candidates: &[Candidate], only: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// `dnf` arguments for `spec`.
+/// `dnf` arguments for `spec`. With exclusions, without `-q`: dnf then
+/// says what it left out and why (ADR-0237).
 pub fn dnf_upgrade(spec: &UpdateSpec) -> Vec<String> {
-    let mut args = vec!["-q".to_owned(), "-y".into(), "upgrade".into()];
+    let options = exclude::dnf_options(&spec.exclude);
+    let mut args = if options.is_empty() {
+        vec!["-q".to_owned()]
+    } else {
+        Vec::new()
+    };
+    args.push("-y".into());
+    args.extend(options);
+    args.push("upgrade".into());
     if spec.kind == UpdateKind::Security {
         args.push("--security".into());
     }
@@ -309,6 +339,13 @@ pub(crate) fn exit_code(error: Option<&PackageError>) -> i32 {
 /// failure.
 pub async fn run(spec: &UpdateSpec, family: OsFamily, tools: &Tools) -> Outcome {
     let mut outcome = Outcome::default();
+    if !spec.exclude.is_empty() {
+        if let Err(error) = exclude::check(&spec.exclude, family) {
+            outcome.error = Some(error);
+            return outcome;
+        }
+        outcome.note(exclude::describe(&spec.exclude));
+    }
     if !spec.skip_os {
         run_os(spec, family, tools, &mut outcome).await;
     }
@@ -318,14 +355,45 @@ pub async fn run(spec: &UpdateSpec, family: OsFamily, tools: &Tools) -> Outcome 
         }
         // `validate` refused any other manager.
         if let Some(manager) = third_party::parse(&selection.manager) {
-            app_update::run(manager, &selection.packages, tools, &mut outcome).await;
+            app_update::run(
+                manager,
+                &selection.packages,
+                &spec.exclude,
+                tools,
+                &mut outcome,
+            )
+            .await;
         }
     }
     outcome
 }
 
 async fn run_os(spec: &UpdateSpec, family: OsFamily, tools: &Tools, outcome: &mut Outcome) {
+    let Some(os) = exclude::os_manager(family) else {
+        outcome.error = Some(PackageError::Unavailable);
+        return;
+    };
+    let excludes = spec.exclude.iter().any(|e| e.manager() == os);
+    let left;
+    let spec = if excludes {
+        match exclude::leave_out_named(spec, os, outcome) {
+            Some(spec) => {
+                left = spec;
+                &left
+            }
+            None => return,
+        }
+    } else {
+        spec
+    };
     match family {
+        // Refused until the helper applies them, so nothing excluded is
+        // upgraded; the agent does not announce exclusions before.
+        OsFamily::Debian if excludes => {
+            outcome.error = Some(PackageError::Helper(
+                "this agent cannot exclude apt packages yet".into(),
+            ));
+        }
         OsFamily::Debian => {
             if !outcome.step(tools.direct(&[], &tools.apt_get, &apt_refresh()).await) {
                 return;
@@ -352,7 +420,7 @@ async fn run_os(spec: &UpdateSpec, family: OsFamily, tools: &Tools, outcome: &mu
             outcome.upgraded = true;
             outcome.step(tools.direct(&[], &tools.dnf, &dnf_upgrade(spec)).await);
         }
-        OsFamily::Linux => outcome.error = Some(PackageError::Unavailable),
+        _ => outcome.error = Some(PackageError::Unavailable),
     }
 }
 
@@ -367,6 +435,7 @@ mod tests {
             skip_os: false,
             third_party: Vec::new(),
             approvals: false,
+            exclude: Vec::new(),
         }
     }
 
@@ -463,6 +532,7 @@ mod tests {
             skip_os: false,
             third_party: Vec::new(),
             approvals: false,
+            exclude: Vec::new(),
         };
         assert_eq!(too_many.validate(), Err(SpecError::TooManyPackages));
     }
