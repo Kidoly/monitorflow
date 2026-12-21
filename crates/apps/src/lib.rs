@@ -2,10 +2,10 @@
 //! MariaDB, SQL Server, Redis, Java virtual machines through Jolokia,
 //! Docker and Kubernetes, as kinds of check with their metrics and default
 //! alerts ([`templates`]) instead of scripts; and backup jobs (ADR-0242),
-//! restic, borg, Proxmox Backup Server and Windows Server Backup first,
-//! which share one job model ([`backup`]).
+//! restic, borg, Proxmox Backup Server, Windows Server Backup and Veeam
+//! Backup & Replication first, which share one job model ([`backup`]).
 //!
-//! `postgresql`, `mysql`, `mssql`, `redis` and `jmx` connect over the network, so the
+//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `veeam` connect over the network, so the
 //! server's agent runs them against `127.0.0.1` (within its
 //! `sensors.port_targets`, ADR-0111) and a probe, the central server or a
 //! relay (ADR-0148), against the server's or device's address. `docker`
@@ -79,8 +79,11 @@ pub const BORG: &str = "borg";
 pub const PBS: &str = "pbs";
 /// The backup of Windows Server Backup, as a backup job (ADR-0242).
 pub const WINDOWS_BACKUP: &str = "windows_backup";
+/// The jobs of a Veeam Backup & Replication server, through its API
+/// (ADR-0242).
+pub const VEEAM: &str = "veeam";
 /// Every kind of this crate.
-pub const KINDS: [&str; 11] = [
+pub const KINDS: [&str; 12] = [
     POSTGRESQL,
     MYSQL,
     MSSQL,
@@ -92,12 +95,13 @@ pub const KINDS: [&str; 11] = [
     BORG,
     PBS,
     WINDOWS_BACKUP,
+    VEEAM,
 ];
 /// The kinds a probe runs as well as an agent: those over the network.
-pub const NETWORK_KINDS: [&str; 5] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX];
+pub const NETWORK_KINDS: [&str; 6] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, VEEAM];
 /// The kinds a probe runs: those over the network, and Kubernetes and
 /// Proxmox Backup Server, which only a probe runs.
-pub const PROBE_KINDS: [&str; 7] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, KUBERNETES, PBS];
+pub const PROBE_KINDS: [&str; 8] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, VEEAM, KUBERNETES, PBS];
 /// The parameter holding the password: sealed by the server, never stored
 /// with the check's other parameters nor returned.
 pub const SECRET_PARAM: &str = "password";
@@ -216,6 +220,7 @@ pub fn build(
         BORG => Arc::new(borg::Borg::from_params(&mut p, place)?),
         PBS => Arc::new(pbs::Pbs::from_params(&mut p, place)?),
         WINDOWS_BACKUP => Arc::new(windows_backup::WindowsBackup::from_params(&mut p, place)?),
+        VEEAM => Arc::new(veeam::Veeam::from_params(&mut p, place)?),
         _ => Arc::new(docker::Docker::from_params(&mut p, place)?),
     };
     p.finish()?;

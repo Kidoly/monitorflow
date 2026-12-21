@@ -3,7 +3,7 @@
 //!
 //! The checks themselves are ordinary rows of `sensor_configs` of kinds
 //! `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `docker`,
-//! `kubernetes`, `restic`, `borg`, `pbs` and `windows_backup` (ADR-0242), made with the routes of
+//! `kubernetes`, `restic`, `borg`, `pbs`, `windows_backup` and `veeam` (ADR-0242), made with the routes of
 //! [`super::sensors`]; a template only says what such a check measures and
 //! which thresholds come with it.
 
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn views_name_full_metrics() {
         let views: Vec<_> = templates::TEMPLATES.iter().map(view).collect();
-        assert_eq!(views.len(), 11);
+        assert_eq!(views.len(), 12);
         assert_eq!(views[4].kind, "jmx");
         let k8s = views.iter().find(|v| v.kind == "kubernetes").unwrap();
         assert_eq!((k8s.runs, k8s.default_port), ("probe", Some(6443)));
@@ -257,6 +257,11 @@ mod tests {
         assert_eq!(
             windows.primary,
             "monitorflow_windows_backup_job_success_age_seconds"
+        );
+        let veeam = views.iter().find(|v| v.kind == "veeam").unwrap();
+        assert_eq!(
+            (veeam.runs, veeam.default_port),
+            ("agent_or_probe", Some(9419))
         );
     }
 }
