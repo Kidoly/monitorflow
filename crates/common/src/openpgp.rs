@@ -315,8 +315,9 @@ mod tests {
         let binary = include_bytes!("openpgp/gpg-ed25519.gpg");
         let fingerprint = "B83E4A90D7E15769D955A46A7414A7809EA73D78";
         let key = verify(armored.as_bytes(), fingerprint).unwrap();
-        // gpg's armor is already canonical.
-        assert_eq!(key.armored, armored);
+        // gpg's armor is already canonical, but Windows checks the file
+        // out with CRLF line ends.
+        assert_eq!(key.armored, armored.replace("\r\n", "\n"));
         assert_eq!(key.binary, binary);
         assert_eq!(parse(binary).unwrap(), key);
     }
