@@ -1656,6 +1656,20 @@ export interface SiteThresholds {
   recommended?: RecommendedThreshold[];
 }
 
+/** `GET /api/tags/{id}/sensors`: the built-in checks overlaid with the tag's rows (ADR-0240). */
+export interface TagSensors {
+  tag_id: string;
+  /** The built-in checks' interval where a site sets none; a tag does not change it. */
+  check_interval_ms: number;
+  sensors: EffectiveSensor[];
+}
+
+/** `GET /api/tags/{id}/thresholds/effective`: the built-in thresholds overlaid with the tag's rows. */
+export interface TagThresholds {
+  tag_id: string;
+  thresholds: EffectiveThreshold[];
+}
+
 /** Where a sensor or threshold row applies: every server of a site, or one server. */
 /** A check a recommendation proposes (ADR-0134): a kind and its parameters. */
 export interface ProposedCheck {
@@ -1679,7 +1693,7 @@ export interface RecommendationList {
   recommendations: CheckRecommendation[];
 }
 
-export type ConfigOwner = { kind: "sites" | "servers"; id: string };
+export type ConfigOwner = { kind: "sites" | "servers" | "tags"; id: string };
 
 /** Body of a sensor row create or update (ADR-0016); an update replaces every field. */
 export interface SensorConfigRequest {
@@ -5898,7 +5912,15 @@ export const api = {
   tags: (signal?: AbortSignal, customerId?: string) =>
     request<{ tags: Tag[] }>(withQuery("/api/tags", { customer_id: customerId }), { signal }),
 
+  tag: (id: string, signal?: AbortSignal) => request<Tag>(`/api/tags/${encodeURIComponent(id)}`, { signal }),
+
   createTag: (body: TagRequest) => request<Tag>("/api/tags", { method: "POST", body }),
+
+  /** What a tag brings (ADR-0240), as a server with only this tag gets it. */
+  tagSensors: (id: string, signal?: AbortSignal) => request<TagSensors>(`/api/tags/${encodeURIComponent(id)}/sensors`, { signal }),
+
+  tagThresholds: (id: string, signal?: AbortSignal) =>
+    request<TagThresholds>(`/api/tags/${encodeURIComponent(id)}/thresholds/effective`, { signal }),
 
   /** What `rules` would match for a tag of `customer_id` (`null`: global), without saving. */
   previewTag: (body: { customer_id: string | null; rules: TagRule[] }) =>

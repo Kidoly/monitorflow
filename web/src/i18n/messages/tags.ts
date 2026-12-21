@@ -90,6 +90,17 @@ export const en = {
   "server.intro": "Choose the tags put on it by hand. A tag brings its checks and thresholds, and the server joins what the tag chooses.",
   "server.none": "No tag can go on this server yet: an administrator makes them in Settings › Tags.",
   "server.ruledNote": "A dimmed tag comes from one of its rules and stays while the rule matches the server.",
+  "page.what": "the tag",
+  "page.loading": "Loading the tag",
+  "page.notFound": "No such tag",
+  "page.back": "Back to tags",
+  "page.servers": { one: "Show its server", other: "Show its {count} servers" },
+  "page.priority": "Priority {priority}",
+  "page.rules": "Put by rules",
+  "page.rulesNote": "On every server that matches one of these rules, now and as servers arrive, as well as those it is put on by hand.",
+  "page.noRules": "No rule: it is only on the servers it is put on by hand.",
+  "page.part": "{label}: {value}",
+  "page.siteGone": "a removed site",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -185,4 +196,15 @@ export const fr: Translation<typeof en> = {
     "Choisissez les étiquettes posées à la main. Une étiquette apporte ses contrôles et seuils, et le serveur rejoint ce qu’elle choisit.",
   "server.none": "Aucune étiquette ne peut encore aller sur ce serveur : un administrateur les crée dans Paramètres › Étiquettes.",
   "server.ruledNote": "Une étiquette grisée vient d’une de ses règles et reste tant que la règle correspond au serveur.",
+  "page.what": "l’étiquette",
+  "page.loading": "Chargement de l’étiquette",
+  "page.notFound": "Étiquette introuvable",
+  "page.back": "Retour aux étiquettes",
+  "page.servers": { one: "Voir son serveur", other: "Voir ses {count} serveurs" },
+  "page.priority": "Priorité {priority}",
+  "page.rules": "Posée par des règles",
+  "page.rulesNote": "Sur chaque serveur qui répond à l’une de ces règles, maintenant et à mesure que des serveurs arrivent, en plus de ceux où elle est posée à la main.",
+  "page.noRules": "Aucune règle\u00a0: elle n’est que sur les serveurs où elle est posée à la main.",
+  "page.part": "{label}\u00a0: {value}",
+  "page.siteGone": "un site retiré",
 };
