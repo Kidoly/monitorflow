@@ -338,6 +338,9 @@ pub enum Reason {
     Login,
     Permission,
     Protocol,
+    /// The program or module that reads the application is not on the
+    /// host (ADR-0242).
+    NotInstalled,
 }
 
 impl Reason {
@@ -349,6 +352,7 @@ impl Reason {
             Self::Login => "login",
             Self::Permission => "permission",
             Self::Protocol => "protocol",
+            Self::NotInstalled => "not_installed",
         }
     }
 }

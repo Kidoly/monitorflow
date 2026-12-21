@@ -10,6 +10,8 @@
 //! read, those that never ran included. A run still going changes nothing:
 //! the samples describe the last finished one.
 
+#[cfg(unix)]
+pub mod program;
 #[cfg(test)]
 mod tests;
 
