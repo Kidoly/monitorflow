@@ -1134,7 +1134,8 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let uri = path.replace("{id}", &b.server.to_string());
             assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
         }
-        ("POST", "/api/servers/{id}/ai-suggestions/{suggestion}/refuse") => {
+        ("POST", "/api/servers/{id}/ai-suggestions/{suggestion}/accept")
+        | ("POST", "/api/servers/{id}/ai-suggestions/{suggestion}/refuse") => {
             let uri = path
                 .replace("{id}", &b.server.to_string())
                 .replace("{suggestion}", &Uuid::new_v4().to_string());

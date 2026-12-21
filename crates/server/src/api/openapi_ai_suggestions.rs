@@ -12,7 +12,7 @@ use super::openapi::{Common, ErrorBody};
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(list_ai_suggestions, ask_ai_suggestions, refuse_ai_suggestion),
+    paths(list_ai_suggestions, ask_ai_suggestions, accept_ai_suggestion, refuse_ai_suggestion),
     components(schemas(ai_suggestions::SuggestionView)),
     modifiers(&Common),
 )]
@@ -80,6 +80,53 @@ the key's areas: `api_key_scope`", body = ErrorBody),
 server runs: `conflict`", body = ErrorBody),
     ))]
 fn ask_ai_suggestions() {}
+
+#[utoipa::path(post, path = "/api/v1/servers/{id}/ai-suggestions/{suggestion}/accept", tag = "sensors",
+    summary = "Add a check the AI suggested",
+    description = "Adds a suggestion waiting for a person to the server, with its alert, as the AI wrote it \
+(an empty body `{}`) or with what a person changed: its `params`, which replace all of them and may hold a \
+password or a token, its `interval_ms`, or the `levels` of its alert. The kind, the metric, the comparison \
+and the duration stay. The check is checked again as if added by hand (`POST \
+/api/v1/servers/{id}/sensor_configs`), runs on the server's agent and is named after what it watches; a \
+name the server or its site has already is 409. Its alert is the server's own, on \
+`monitorflow_<name>_<metric>`; an alert the server had on that metric is replaced. Audited as \
+`ai_check_suggestion.accept`, with whether a person changed it and what was added. Repeating it is 404: \
+it no longer waits.\n\n\
+**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+    params(
+        ("id" = uuid::Uuid, Path, description = "The server"),
+        ("suggestion" = uuid::Uuid, Path, description = "The suggestion"),
+    ),
+    request_body(content = ai_suggestions::accept::AcceptRequest, example = json!({
+        "interval_ms": 300_000, "levels": {"warning": null, "critical": 1}
+    })),
+    responses(
+        (status = 201, description = "The check and alert added", body = ai_suggestions::accept::Accepted,
+            example = json!({
+                "check": {"id": "0b8f3c52-6a1e-4d9b-9a40-3f0d2c7e5b11", "site_id": null,
+                    "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01", "kind": "systemd",
+                    "name": "service_nginx", "instance": "", "interval_ms": 300_000,
+                    "timeout_ms": null, "params": {"units": "nginx.service"}, "enabled": true,
+                    "probe": null, "probe_relay_id": null, "secret_set": false,
+                    "created_at": "2027-01-13T09:31:00Z", "updated_at": "2027-01-13T09:31:00Z"},
+                "alerts": [{"id": "5d2e8a10-7c4b-4f3e-8d21-9b6a0c1e2f34", "site_id": null,
+                    "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                    "metric": "monitorflow_service_nginx_active", "instance": null,
+                    "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 120, "hysteresis": 0.0,
+                    "enabled": true, "kind": "value", "function": null, "window_s": null, "offset_s": null,
+                    "target": null, "conditions": [],
+                    "created_at": "2027-01-13T09:31:00Z", "updated_at": "2027-01-13T09:31:00Z"}]
+            })),
+        (status = 400, description = "Not the expected JSON, or the check or its alert refused, with the \
+reason: `invalid`", body = ErrorBody),
+        (status = 403, description = "The key may only read the server's site: `forbidden`; or outside \
+the key's areas: `api_key_scope`", body = ErrorBody),
+        (status = 404, description = "No such server, outside the key's reach, or no suggestion waiting \
+with this ID: `not_found`", body = ErrorBody),
+        (status = 409, description = "A check of that name exists already on the server or its site: \
+`conflict`", body = ErrorBody),
+    ))]
+fn accept_ai_suggestion() {}
 
 #[utoipa::path(post, path = "/api/v1/servers/{id}/ai-suggestions/{suggestion}/refuse", tag = "sensors",
     summary = "Refuse a check the AI suggested",
