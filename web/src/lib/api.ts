@@ -5055,6 +5055,54 @@ export interface BusinessService {
   can_change: boolean;
 }
 
+/** The colours a tag may have (ADR-0240). */
+export const TAG_COLORS = ["gray", "blue", "teal", "green", "yellow", "orange", "red", "purple"] as const;
+export type TagColor = (typeof TAG_COLORS)[number];
+
+/** One rule of a tag: a server matches when it meets every field given. */
+export interface TagRule {
+  /** `linux`, `debian`, `rhel`, `windows` or `device`. */
+  system?: string | null;
+  /** A pattern on the system and version, like `Ubuntu 24.04*`. */
+  version?: string | null;
+  site_id?: string | null;
+  /** A pattern on the server's name, like `web-*`. */
+  hostname?: string | null;
+  /** A pattern on a package or program, like `postgresql*`. */
+  software?: string | null;
+  /** A pattern on a service, like `nginx`. */
+  service?: string | null;
+}
+
+export interface Tag {
+  id: string;
+  /** `null` for a global tag. */
+  customer_id: string | null;
+  customer_name: string | null;
+  name: string;
+  color: TagColor;
+  description: string;
+  /** 0 to 100: when two tags of a server set the same value, the higher wins, then the first name. */
+  priority: number;
+  /** For those who manage it; `null` for others. */
+  rules: TagRule[] | null;
+  /** Servers and devices carrying it, among those the user reads. */
+  server_count: number;
+  can_change: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Body of a new tag or a change; a change keeps the customer and replaces the rest. */
+export interface TagRequest {
+  customer_id?: string | null;
+  name: string;
+  color: TagColor;
+  description: string;
+  priority: number;
+  rules: TagRule[];
+}
+
 export interface BusinessServiceRequest {
   customer_id?: string | null;
   name: string;
@@ -5773,6 +5821,18 @@ export const api = {
 
   removeBusinessService: (id: string) =>
     request<void>(`/api/business-services/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  /** Tags the user sees: the global ones, then those of its customers; with `customerId`, those its servers may carry. */
+  tags: (signal?: AbortSignal, customerId?: string) =>
+    request<{ tags: Tag[] }>(withQuery("/api/tags", { customer_id: customerId }), { signal }),
+
+  createTag: (body: TagRequest) => request<Tag>("/api/tags", { method: "POST", body }),
+
+  updateTag: (id: string, body: TagRequest) =>
+    request<Tag>(`/api/tags/${encodeURIComponent(id)}`, { method: "PUT", body }),
+
+  /** Refused (409) while a rule, campaign, silence, channel or report follows it. */
+  removeTag: (id: string) => request<void>(`/api/tags/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   /** Report schedules the user manages: administrators only. */
   reportSchedules: (signal?: AbortSignal) => request<{ schedules: ReportSchedule[] }>("/api/report-schedules", { signal }),

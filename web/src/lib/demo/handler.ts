@@ -352,6 +352,7 @@ const ROUTES: [RegExp, Handler][] = [
     };
   }],
   [/^\/api\/business-services$/, () => ({ services: [] })],
+  [/^\/api\/tags$/, () => ({ tags: [] })],
   [/^\/api\/silences$/, (_, q) => {
     const target = q.get("server_id") ?? q.get("relay_id") ?? q.get("site_id");
     return { silences: SILENCES.filter((s) => !target || s.target_id === target || s.site_id === target) };
