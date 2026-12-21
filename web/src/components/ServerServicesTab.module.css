@@ -1,0 +1,43 @@
+/* The Services tab (ADR-0241). Nothing scrolls inside: the page does. */
+
+.intro {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* The filter, the state choice and Refresh on one line, wrapping when narrow. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bar > :first-child {
+  flex: 1 1 240px;
+}
+
+/* A cell's main line and the short lines under it. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.description {
+  font-size: 12px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  font-size: 12px;
+  color: var(--muted);
+}
