@@ -412,7 +412,7 @@ async fn only_a_processes_session_lists_processes() {
     .await
     .unwrap();
     assert_eq!(code_of(&services), code::INVALID);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     {
         let Some(tool_answer::Body::Processes(list)) = &processes.body else {
             panic!("{processes:?}")
@@ -420,6 +420,6 @@ async fn only_a_processes_session_lists_processes() {
         let me = list.processes.iter().find(|p| p.pid == std::process::id());
         assert!(me.is_some_and(|me| !me.command_line.is_empty()), "{me:?}");
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     assert_eq!(code_of(&processes), code::FAILED);
 }
