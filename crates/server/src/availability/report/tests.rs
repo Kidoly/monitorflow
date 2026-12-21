@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use monitorflow_common::time::Timestamp;
 
@@ -56,6 +57,7 @@ fn silence(server: Option<Uuid>, checks: Option<Vec<CheckRef>>, a: i64, b: i64) 
         span: (t(a), t(b)),
         reason: "Patches".into(),
         window: true,
+        tagged: None,
     }
 }
 
@@ -160,6 +162,25 @@ fn a_relay_outage_makes_what_is_behind_it_unreachable() {
         .outage_list
         .iter()
         .all(|o| o.start != t(300)));
+}
+
+#[test]
+fn a_silence_of_a_tag_plans_only_the_servers_with_it() {
+    let mut data = data();
+    data.silences = vec![Silence {
+        customer_id: Some(CUSTOMER),
+        tagged: Some(Arc::new(HashSet::from([WEB2]))),
+        ..silence(None, None, 0, 1440)
+    }];
+    let report = build(&data, day(), t(2000));
+    // Web-2 has the tag: its whole day is planned. Web-1 has not.
+    assert_eq!(report.machines[1].numbers.down_seconds, 0.0);
+    assert_eq!(
+        report.machines[1].numbers.maintenance_seconds,
+        1440.0 * 60.0
+    );
+    assert_eq!(report.machines[0].numbers.maintenance_seconds, 0.0);
+    assert!(report.machines[0].numbers.down_seconds > 0.0);
 }
 
 #[test]

@@ -15,7 +15,7 @@ use monitorflow_common::redact::Secret;
 use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::PgExecutor;
+use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
 use super::access::Scope;
@@ -68,6 +68,11 @@ pub struct ChannelView {
     /// Hears only follow-up steps that name it, and their resolution
     /// (ADR-0082).
     pub follow_up_only: bool,
+    /// Hears only of servers with this tag (ADR-0240); `null` for all it
+    /// covers.
+    pub tag_id: Option<Uuid>,
+    /// Name of `tag_id`; `null` with it.
+    pub tag_name: Option<String>,
 }
 
 /// Body of `GET /api/notifications/channels`.
@@ -110,6 +115,10 @@ pub struct ChannelRequest {
     /// (ADR-0082).
     #[serde(default)]
     pub follow_up_only: bool,
+    /// Only events about servers with this tag, now and as tags change
+    /// (ADR-0240): a global tag, or one of the customer it covers.
+    #[serde(default)]
+    pub tag_id: Option<Uuid>,
 }
 
 /// Body of `POST /api/notifications/channels/{id}/test`.
@@ -131,10 +140,11 @@ const VIEW: &str = "SELECT n.id, n.kind,
         n.secret IS NOT NULL AS has_secret,
         coalesce(n.customer_id, s.customer_id) AS customer_id, c.name AS customer_name,
         n.site_id, s.name AS site_name, n.created_at, n.last_sent_at,
-        n.last_error, n.last_error_at, n.follow_up_only
+        n.last_error, n.last_error_at, n.follow_up_only, n.tag_id, t.name AS tag_name
     FROM notification_channels n
     LEFT JOIN sites s ON s.id = n.site_id
-    LEFT JOIN customers c ON c.id = coalesce(n.customer_id, s.customer_id)";
+    LEFT JOIN customers c ON c.id = coalesce(n.customer_id, s.customer_id)
+    LEFT JOIN tags t ON t.id = n.tag_id";
 
 pub(crate) fn is_global_admin(user: &CurrentUser) -> bool {
     user.administered_customers() == Scope::All
@@ -253,6 +263,33 @@ async fn validate(
         secret: secret.map(Secret::new),
         coverage,
     })
+}
+
+/// Refuses the tag `tag` of a channel covering `coverage`: 404 when the
+/// user cannot see it, 400 when it is another customer's.
+async fn check_tag(
+    db: &mut PgConnection,
+    user: &CurrentUser,
+    coverage: Coverage,
+    tag: Uuid,
+) -> Result<(), ApiError> {
+    let owner = super::tags::reach(&mut *db, user, tag, false).await?;
+    let customer = match coverage {
+        Coverage::Everything => None,
+        Coverage::Customer(id) => Some(id),
+        Coverage::Site(id) => {
+            sqlx::query_scalar("SELECT customer_id FROM sites WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&mut *db)
+                .await?
+        }
+    };
+    if owner.is_some() && owner != customer {
+        return Err(ApiError::Invalid(
+            "A channel's tag is a global tag or one of the customer it covers.".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// The destination of `kind` and `settings`, trimmed and checked, with
@@ -432,7 +469,7 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<ChannelView>), ApiError> {
     require_administrator(&user)?;
     let request = body(request)?;
-    let follow_up_only = request.follow_up_only;
+    let (follow_up_only, tag) = (request.follow_up_only, request.tag_id);
     let valid = validate(&state.pool, &user, request, None).await?;
     check_plugin(
         &state.pool,
@@ -442,6 +479,9 @@ pub async fn create(
     )
     .await?;
     let mut tx = state.pool.begin().await?;
+    if let Some(tag) = tag {
+        check_tag(&mut tx, &user, valid.coverage, tag).await?;
+    }
     let id = notify::insert(
         &mut *tx,
         &valid.destination,
@@ -451,8 +491,10 @@ pub async fn create(
     )
     .await?;
     notify::set_follow_up_only(&mut *tx, id, follow_up_only).await?;
+    notify::set_tag(&mut *tx, id, tag).await?;
     let mut details = audited(&valid.destination, valid.coverage);
     details["follow_up_only"] = follow_up_only.into();
+    details["tag_id"] = json!(tag);
     record(
         &mut *tx,
         &user,
@@ -485,13 +527,16 @@ pub async fn update(
     require_administrator(&user)?;
     let id = parse_id(&id)?;
     let request = body(request)?;
-    let follow_up_only = request.follow_up_only;
+    let (follow_up_only, tag) = (request.follow_up_only, request.tag_id);
     let mut tx = state.pool.begin().await?;
     let current = notify::lock(&mut *tx, id)
         .await?
         .filter(|c| manages(&user, c.coverage))
         .ok_or(ApiError::NotFound)?;
     let valid = validate(&mut *tx, &user, request, Some(&current)).await?;
+    if let Some(tag) = tag {
+        check_tag(&mut tx, &user, valid.coverage, tag).await?;
+    }
     // A new chat URL is a new target, though the host may stay the same.
     let new_chat_url = valid.destination.chat().is_some() && valid.secret.is_some();
     let same_target = current.destination.same_target(&valid.destination) && !new_chat_url;
@@ -521,8 +566,10 @@ pub async fn update(
         return Err(ApiError::NotFound);
     }
     notify::set_follow_up_only(&mut *tx, id, follow_up_only).await?;
+    notify::set_tag(&mut *tx, id, tag).await?;
     let mut details = audited(&valid.destination, valid.coverage);
     details["follow_up_only"] = follow_up_only.into();
+    details["tag_id"] = json!(tag);
     record(
         &mut *tx,
         &user,

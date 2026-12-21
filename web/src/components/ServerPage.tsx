@@ -51,6 +51,7 @@ import { formatAgo, formatClock, formatDate, formatDay, formatShortDate } from "
 import { AllowCommandsLine } from "./AllowCommands";
 import { DependenciesTab, UnreachableBanner } from "./Dependencies";
 import { DeviceFacts, EditDevice } from "./DeviceDetails";
+import { EditServerTags, ServerTagBadges } from "./ServerTags";
 import { VirtualizationSection } from "./Virtualization";
 import { serverSiblings } from "./breadcrumbSiblings";
 import { WholeSiteOff, useOfflineAlerts } from "./OfflineAlerts";
@@ -372,6 +373,9 @@ function ServerHeader({
   const device = server.kind === "device";
   const canEditDevice = device && live && modifiesSite(me, server.customer_id, server.site_id);
   const [editing, setEditing] = useState(false);
+  // Operators and above of its site put tags on it by hand (ADR-0240).
+  const canTag = live && modifiesSite(me, server.customer_id, server.site_id);
+  const [tagging, setTagging] = useState(false);
   const facts = device
     ? [server.address, t("server.line.site", { site: server.site_name })]
     : [
@@ -403,10 +407,11 @@ function ServerHeader({
             {details ? t("server.details.hide") : t("ui.details")}
           </Button>
           {live && silences.menu}
-          {(canRemove || canEditDevice) && (
+          {(canRemove || canEditDevice || canTag) && (
             <RowMenu
               label={t("server.more", { name: server.hostname })}
               items={[
+                ...(canTag ? [{ label: t("tags.server.edit"), onSelect: () => setTagging(true) }] : []),
                 ...(canEditDevice ? [{ label: t("devices.edit.trigger"), onSelect: () => setEditing(true) }] : []),
                 ...(canRemove
                   ? [{ label: t("server.remove.trigger", { name: server.hostname }), onSelect: () => setRemoving(true), danger: true }]
@@ -418,10 +423,21 @@ function ServerHeader({
         <div className={styles.infoLine}>
           <span>{facts.join(" · ")}</span>
           {live && !server.awaiting_agent && !device && <ServerBadges server={server} now={now} />}
+          <ServerTagBadges tags={server.tags ?? []} />
         </div>
       </div>
       {removing && canRemove && (
         <RemovePeer kind="servers" id={server.id} name={server.hostname} device={device} onRemoved={onChanged} onClose={() => setRemoving(false)} />
+      )}
+      {tagging && canTag && (
+        <EditServerTags
+          server={server}
+          onClose={() => setTagging(false)}
+          onSaved={() => {
+            setTagging(false);
+            onChanged();
+          }}
+        />
       )}
       {editing && canEditDevice && (
         <EditDevice

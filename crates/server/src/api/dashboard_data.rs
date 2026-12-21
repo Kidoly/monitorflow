@@ -12,7 +12,7 @@
 //! at a time, and keeps answers [`CACHE_TTL`] in [`Cache`], keyed by the
 //! exact query, filters included.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -334,6 +334,8 @@ pub struct Visible {
     pub site_name: String,
     pub customer_id: Uuid,
     pub removed: bool,
+    /// Its tags now (ADR-0240).
+    pub tags: Vec<Uuid>,
 }
 
 /// The servers of `target` among `visible`, removed ones left out, and
@@ -345,6 +347,7 @@ pub fn resolve<'a>(visible: &'a [Visible], target: &Servers) -> (Vec<&'a Visible
         Servers::Site { id } => live.filter(|s| s.site_id == *id).collect(),
         Servers::Customer { id } => live.filter(|s| s.customer_id == *id).collect(),
         Servers::List { ids } => live.filter(|s| ids.contains(&s.id)).collect(),
+        Servers::Tag { id } => live.filter(|s| s.tags.contains(id)).collect(),
     };
     let missing = match target {
         Servers::List { ids } => ids.iter().collect::<BTreeSet<_>>().len() - found.len(),
@@ -631,7 +634,8 @@ async fn visible_servers(
     let (site, customer) = within.bind();
     Ok(sqlx::query_as(
         "SELECT s.id, s.peer_id, s.hostname, s.site_id, si.name AS site_name, si.customer_id,
-                s.revoked_at IS NOT NULL AS removed
+                s.revoked_at IS NOT NULL AS removed,
+                ARRAY(SELECT g.tag_id FROM server_tags g WHERE g.server_id = s.id) AS tags
          FROM servers s JOIN sites si ON si.id = s.site_id
          WHERE ($1 OR s.site_id = ANY($2))
            AND ($3::uuid IS NULL OR s.site_id = $3)
@@ -983,6 +987,26 @@ pub(super) async fn compute(
     let at = now / NOW_STEP * NOW_STEP;
 
     let visible = visible_servers(state, user, request.within).await?;
+    // A panel whose tag was removed shows no server, and says so (ADR-0240).
+    let tags: Vec<Uuid> = request
+        .panels
+        .iter()
+        .filter_map(|p| match p.servers {
+            Servers::Tag { id } => Some(id),
+            _ => None,
+        })
+        .collect();
+    let gone: HashSet<Uuid> = if tags.is_empty() {
+        HashSet::new()
+    } else {
+        let found: HashSet<Uuid> = sqlx::query_scalar("SELECT id FROM tags WHERE id = ANY($1)")
+            .bind(&tags)
+            .fetch_all(&state.pool)
+            .await?
+            .into_iter()
+            .collect();
+        tags.into_iter().filter(|t| !found.contains(t)).collect()
+    };
     let resolved: Vec<(Vec<&Visible>, usize)> = request
         .panels
         .iter()
@@ -1089,7 +1113,7 @@ pub(super) async fn compute(
         let selection = Selection::new(
             servers,
             &visible,
-            matches!(panel.servers, Servers::List { .. }),
+            matches!(panel.servers, Servers::List { .. } | Servers::Tag { .. }),
         );
         let calls: Vec<Call> = match &panel.columns {
             Some(columns) if panel.kind == PanelKind::Table => {
@@ -1247,6 +1271,11 @@ pub(super) async fn compute(
         .zip(results)
         .map(|((panel, (servers, unavailable)), result)| {
             let result = match (panel.kind, result) {
+                _ if matches!(panel.servers, Servers::Tag { id } if gone.contains(&id)) => {
+                    PanelResult::Error {
+                        error: "This panel's tag was removed: choose its servers again.".into(),
+                    }
+                }
                 (PanelKind::Alerts, _) => {
                     let ids: BTreeSet<Uuid> = servers.iter().map(|s| s.id).collect();
                     PanelResult::Alerts {
@@ -1454,6 +1483,7 @@ mod tests {
             site_name: site.to_owned(),
             customer_id: Uuid::from_u128(customer),
             removed,
+            tags: vec![Uuid::from_u128(40 + n)],
         }
     }
 
@@ -1500,6 +1530,18 @@ mod tests {
             id: Uuid::from_u128(7),
         };
         assert!(resolve(&visible, &other).0.is_empty());
+        // A tag: its servers now, never a removed one.
+        let tag = |n: u128| Servers::Tag {
+            id: Uuid::from_u128(40 + n),
+        };
+        let (tagged, missing) = resolve(&visible, &tag(3));
+        assert_eq!((tagged.len(), tagged[0].id, missing), (1, visible[2].id, 0));
+        assert!(resolve(&visible, &tag(2)).0.is_empty());
+        let selection = Selection::new(&tagged, &visible, true);
+        assert_eq!(
+            selection.selector("monitorflow_disk_used_ratio", None),
+            r#"monitorflow_disk_used_ratio{site=~"lyon\\.x",peer=~"agent-3"}"#
+        );
     }
 
     #[test]
