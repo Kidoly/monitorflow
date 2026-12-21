@@ -123,15 +123,16 @@ pub async fn list(_user: CurrentUser) -> Result<Json<CheckTemplates>, ApiError> 
 }
 
 /// Adds the alerts of `kind`'s template for the check named `check` to a
-/// site or a server (exactly one of them), where it has no threshold on
-/// that metric for every instance yet. Returns the metrics added.
+/// site, a server or a tag (exactly one of `owner`), where it has no
+/// threshold on that metric for every instance yet. Returns the metrics
+/// added.
 pub async fn add_alerts(
     db: &mut PgConnection,
-    site: Option<Uuid>,
-    server: Option<Uuid>,
+    owner: (Option<Uuid>, Option<Uuid>, Option<Uuid>),
     kind: &str,
     check: &str,
 ) -> Result<Vec<String>, sqlx::Error> {
+    let (site, server, tag) = owner;
     let Some(template) = templates::of(kind) else {
         return Ok(Vec::new());
     };
@@ -139,11 +140,13 @@ pub async fn add_alerts(
     for alert in template.alerts {
         let metric = templates::metric_name(check, alert.suffix);
         let inserted = sqlx::query(
-            "INSERT INTO thresholds (site_id, server_id, metric, comparison, warning, critical, duration_s)
-             SELECT $1, $2, $3, $4, $5, $6, $7
+            "INSERT INTO thresholds
+                 (site_id, server_id, tag_id, metric, comparison, warning, critical, duration_s)
+             SELECT $1, $2, $8, $3, $4, $5, $6, $7
              WHERE NOT EXISTS (SELECT 1 FROM thresholds
                                WHERE site_id IS NOT DISTINCT FROM $1
                                  AND server_id IS NOT DISTINCT FROM $2
+                                 AND tag_id IS NOT DISTINCT FROM $8
                                  AND metric = $3 AND instance IS NULL)",
         )
         .bind(site)
@@ -153,6 +156,7 @@ pub async fn add_alerts(
         .bind(alert.warning)
         .bind(alert.critical)
         .bind(alert.minutes * 60)
+        .bind(tag)
         .execute(&mut *db)
         .await?
         .rows_affected();
