@@ -158,7 +158,7 @@ describe("adding a check", () => {
     expect(threshold).toBeNull();
     expect(more).toEqual([]);
     expect(CHECK_TYPES.find((t) => t.kind === "docker")).toMatchObject({ os: "linux", anyRunner: false, probe: false });
-    expect(DEVICE_CHECK_TYPES.filter((t) => t.template).map((t) => t.kind)).toEqual(["postgresql", "mysql", "mssql", "redis", "jmx", "kubernetes"]);
+    expect(DEVICE_CHECK_TYPES.filter((t) => t.template).map((t) => t.kind)).toEqual(["postgresql", "mysql", "mssql", "redis", "jmx", "kubernetes", "pbs"]);
     const mssql = CHECK_TYPES.find((t) => t.kind === "mssql")!;
     const mssqlValues = Object.fromEntries(mssql.fields.map((f) => [f.key, f.initial ?? ""]));
     expect(checkRequests(mssql, { ...mssqlValues, password: "pw" }, 60_000).sensor).toMatchObject({
@@ -203,6 +203,30 @@ describe("adding a check", () => {
     expect(checkRequests(CHECK_TYPES.find((t) => t.kind === "redis")!, {}, 60_000).sensor).not.toHaveProperty("timeout_ms");
     expect(checkTitle(sensor("restic", "restic", { repository: "/srv/restic" }))).toBe("restic backups to /srv/restic");
     expect(checkTitle(sensor("restic", "restic", {}))).toBe("restic backups");
+  });
+
+  it("reads a Proxmox Backup Server from a probe, on its device or its server's row (ADR-0242)", () => {
+    const onDevice = DEVICE_CHECK_TYPES.find((t) => t.kind === "pbs")!;
+    const onServer = CHECK_TYPES.find((t) => t.kind === "pbs")!;
+    expect(onDevice).toMatchObject({ template: true, probe: true, anyRunner: false, os: null });
+    expect(onServer).toMatchObject({ template: true, probe: true, anyRunner: false, os: "linux" });
+    const values = Object.fromEntries(onDevice.fields.map((f) => [f.key, f.initial ?? ""]));
+    expect(Object.keys(checkErrors(onDevice, values))).toEqual(["token"]);
+    const { sensor: request, threshold } = checkRequests(onDevice, { ...values, token: "s3cret" }, 60_000);
+    expect(request).toEqual({
+      kind: "pbs",
+      name: "pbs",
+      interval_ms: 600_000,
+      timeout_ms: 120_000,
+      default_alerts: true,
+      params: { port: "8007", token: "s3cret", token_id: "monitorflow@pbs!monitorflow" },
+    });
+    expect(threshold).toBeNull();
+    expect(onDevice.fields.filter((f) => f.input === "password").map((f) => f.key)).toEqual(["token"]);
+    expect(checkTitle(sensor("pbs", "pbs", { host: "pbs.example.com" }))).toBe("Proxmox Backup Server on pbs.example.com");
+    const serverValues = Object.fromEntries(onServer.fields.map((f) => [f.key, f.initial ?? ""]));
+    expect(Object.keys(checkErrors(onServer, serverValues))).toEqual(["host", "token"]);
+    expect(checkErrors(onDevice, { ...values, token: "s3cret", fingerprint: "nope" })).toHaveProperty("fingerprint");
   });
 
   it("reads a Borg repository or one series of its archives, each a check of its own (ADR-0242)", () => {
