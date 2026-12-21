@@ -17,6 +17,8 @@ export const en = {
   "period.invalid": "Choose a first day in the past and a last day after it.",
   "period.range": "{from} to {to}",
   forCustomer: "For {name}",
+  forTag: "Servers tagged {name}",
+  tag: "Servers",
   downloadPdf: "Download PDF",
   "uptime.title": "Uptime",
   "uptime.load": "the uptime",
@@ -163,6 +165,10 @@ export const en = {
   "schedule.failed": "Not sent: {error}",
   "schedule.removeTitle": "Remove this scheduled report?",
   "schedule.removeConsequence": "No more reports from it. What it sent stays in the audit log.",
+  "schedule.tag": "Servers",
+  "schedule.tagNote": "With a tag, the report covers the servers that carry it on the day it is sent, without business services.",
+  "schedule.tagged": "Tagged {name}",
+  "schedule.allServers": "All",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -205,6 +211,8 @@ export const fr: Translation<typeof en> = {
   "period.invalid": "Choisissez un premier jour passé et un dernier jour après celui-ci.",
   "period.range": "Du {from} au {to}",
   forCustomer: "Pour {name}",
+  forTag: "Serveurs étiquetés {name}",
+  tag: "Serveurs",
   downloadPdf: "Télécharger le PDF",
   downloadCsv: "Télécharger le CSV",
   notMeasured: "Non mesurée",
@@ -327,4 +335,8 @@ export const fr: Translation<typeof en> = {
   "schedule.failed": "Non envoyé\u00a0: {error}",
   "schedule.removeTitle": "Retirer ce rapport programmé\u202f?",
   "schedule.removeConsequence": "Il n’envoie plus de rapport. Ce qu’il a envoyé reste dans le journal d’audit.",
+  "schedule.tag": "Serveurs",
+  "schedule.tagNote": "Avec une étiquette, le rapport couvre les serveurs qui la portent le jour de l’envoi, sans les services métier.",
+  "schedule.tagged": "Étiquetés {name}",
+  "schedule.allServers": "Tous",
 };
