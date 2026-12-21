@@ -104,7 +104,12 @@ pub struct EntryRequest {
     /// storage's read-only credentials, for `rest:`, `s3:`, `b2:` and
     /// `azure:`), sealed together like a cluster's (an update without
     /// `password` keeps both while `repository` stays the same), and
-    /// `group_by` (`host,paths`).
+    /// `group_by` (`host,paths`). `borg` (ADR-0242), run by the server's
+    /// Linux agent only, takes `repository` (a local path,
+    /// `ssh://user@host:port/path` or `user@host:path`), `password` (the
+    /// passphrase, empty for an unencrypted repository; kept by an update
+    /// without it while `repository` stays the same) and `glob` (the
+    /// archives that make the job, `--glob-archives`).
     /// `GET /api/check-templates` lists what each measures.
     #[serde(default)]
     #[schema(value_type = Object)]

@@ -765,7 +765,7 @@ db_tests! {
         assert_eq!(status, StatusCode::OK);
         let kinds: Vec<&str> = body["templates"].as_array().unwrap().iter()
             .map(|t| t["kind"].as_str().unwrap()).collect();
-        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes", "restic"]);
+        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes", "restic", "borg"]);
 
         // Bad parameters are refused as the agent would.
         let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
@@ -1002,6 +1002,57 @@ db_tests! {
         for (_, _, details) in audit(&pool).await {
             let text = details.to_string();
             assert!(!text.contains("rest1c-pw") && !text.contains("s3-s3cret"), "{text}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn borg_checks_seal_the_passphrase_for_their_repository(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let f = fleet(&pool).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
+        let repository = "ssh://backup@nas.lan/./web-1";
+        let row = |params: Value| json!({"kind": "borg", "interval_ms": 600_000, "params": params});
+
+        let mut probed = row(json!({"repository": repository, "password": "b0rg-pass"}));
+        probed["probe"] = json!("central");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(probed)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        let mut created = row(json!({"repository": repository, "password": "b0rg-pass", "glob": "web-1-*"}));
+        created["default_alerts"] = json!(true);
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(created)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["secret_set"], true);
+        assert!(!body.to_string().contains("b0rg-pass"), "{body}");
+        let id = body["id"].as_str().unwrap().to_owned();
+        let store = SensorConfigStore::new(pool.clone());
+        let config = store.load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "borg").unwrap();
+        assert_eq!(check.params["password"], "b0rg-pass");
+
+        // Kept for the same repository, given again for another one.
+        let put = format!("/api/sensor_configs/{id}");
+        let same = row(json!({"repository": repository, "glob": "web-2-*"}));
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(same)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let config = store.load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "borg").unwrap();
+        assert_eq!(check.params["password"], "b0rg-pass");
+        let moved = row(json!({"repository": "ssh://backup@other.lan/./web-1"}));
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(moved)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        // An unencrypted repository has no passphrase. A second check on
+        // the server has a name of its own.
+        let mut plain = row(json!({"repository": "/srv/borg"}));
+        plain["name"] = json!("borg_local");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(plain)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["secret_set"], false);
+
+        for (_, _, details) in audit(&pool).await {
+            assert!(!details.to_string().contains("b0rg-pass"), "{details}");
         }
     }
 }

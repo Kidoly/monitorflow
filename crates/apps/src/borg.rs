@@ -22,13 +22,26 @@
 mod tests;
 
 use monitorflow_sensors::port::{parse_host, Host};
+use monitorflow_sensors::{BuildError, Sample, Sensor, SensorError};
 use serde::Deserialize;
 
+#[cfg(unix)]
+use crate::backup;
 use crate::backup::{Job, Outcome, Run};
-use crate::{Failure, Reason};
+use crate::{check_place, down, within, Failure, Params, Place, Reason, SECRET_PARAM};
+
+pub const REPOSITORY_PARAM: &str = "repository";
+/// `--glob-archives`: the series of archives that make the job.
+pub const GLOB_PARAM: &str = "glob";
 
 /// Longest repository or passphrase.
 const MAX_TEXT: usize = 1024;
+/// Longest glob.
+const MAX_GLOB: usize = 256;
+/// Archives listed, newest last: the last complete one is among them, as
+/// a run keeps one checkpoint at a time.
+#[cfg(unix)]
+const LISTED: &str = "50";
 /// How old a checkpoint newer than the last complete archive must be to
 /// mean a run that stopped: a run still going replaces its checkpoint
 /// every 30 minutes by default (`--checkpoint-interval`).
@@ -93,6 +106,179 @@ fn scp_authority(text: &str) -> Option<&str> {
         None => rest.find(':')?,
     };
     Some(&text[..user_end + colon])
+}
+
+// Read on Unix only, where the agent runs borg.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub struct Borg {
+    repository: String,
+    password: String,
+    glob: Option<String>,
+    /// The program, for tests; `borg` from the fixed folders otherwise.
+    #[cfg(test)]
+    program: Option<std::path::PathBuf>,
+}
+
+impl std::fmt::Debug for Borg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Borg")
+            .field("repository", &self.repository)
+            .field("password", &(!self.password.is_empty()).then_some("set"))
+            .field("glob", &self.glob)
+            .finish()
+    }
+}
+
+impl Borg {
+    pub(crate) fn from_params(p: &mut Params<'_>, place: Place<'_>) -> Result<Self, BuildError> {
+        let repository = p
+            .get(REPOSITORY_PARAM)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| p.bad(REPOSITORY_PARAM, "is required"))?
+            .to_owned();
+        let address = parse_repository(&repository).map_err(|why| p.bad(REPOSITORY_PARAM, why))?;
+        // Empty for an unencrypted repository.
+        let password = p.get_raw(SECRET_PARAM).unwrap_or_default().to_owned();
+        if password.len() > MAX_TEXT || password.contains('\0') {
+            return Err(p.bad(SECRET_PARAM, "must be at most 1024 bytes"));
+        }
+        let glob =
+            match p.get(GLOB_PARAM).filter(|s| !s.is_empty()) {
+                None => None,
+                Some(glob)
+                    if glob.len() <= MAX_GLOB
+                        && !glob.starts_with('-')
+                        && !glob.chars().any(char::is_control) =>
+                {
+                    Some(glob.to_owned())
+                }
+                Some(_) => return Err(p.bad(
+                    GLOB_PARAM,
+                    "must be at most 256 bytes, without control characters, not starting with `-`",
+                )),
+            };
+        match place {
+            Place::Agent(_) | Place::Check => {}
+            Place::Relay | Place::Central => {
+                return Err(p.refused("borg is read by the server's own agent, not a probe"))
+            }
+        }
+        if let Some((host, port)) = address {
+            check_place(p, place, &host, port)?;
+        }
+        if !cfg!(unix) && !matches!(place, Place::Check) {
+            return Err(BuildError::Unsupported { kind: crate::BORG });
+        }
+        Ok(Self {
+            repository,
+            password,
+            glob,
+            #[cfg(test)]
+            program: None,
+        })
+    }
+
+    /// The job's name: the series, or the whole repository.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fn job_name(&self) -> String {
+        self.glob.clone().unwrap_or_else(|| self.repository.clone())
+    }
+
+    /// `text` without the passphrase, should borg ever quote it.
+    fn scrub(&self, text: &str) -> String {
+        if self.password.len() >= 3 {
+            text.replace(&self.password, "***")
+        } else {
+            text.to_owned()
+        }
+    }
+
+    #[cfg(unix)]
+    async fn read(&self, cutoff: tokio::time::Instant) -> Result<Vec<Sample>, Failure> {
+        #[cfg(test)]
+        let program = match &self.program {
+            Some(path) => path.clone(),
+            None => backup::program::find("borg", &backup::program::owners())?,
+        };
+        #[cfg(not(test))]
+        let program = backup::program::find("borg", &backup::program::owners())?;
+        let env = [
+            ("BORG_REPO", self.repository.as_str()),
+            // Given even when empty, or borg would ask for it.
+            ("BORG_PASSPHRASE", self.password.as_str()),
+            // borg writes its times without their offset.
+            ("TZ", "UTC"),
+            // No question on a terminal there is none of.
+            ("BORG_RSH", "ssh -o BatchMode=yes"),
+            ("BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK", "yes"),
+            ("BORG_RELOCATED_REPO_ACCESS_IS_OK", "no"),
+        ];
+        let started = std::time::Instant::now();
+        let mut args = vec![
+            "--log-json",
+            "list",
+            "--json",
+            "--bypass-lock",
+            "--consider-checkpoints",
+            "--last",
+            LISTED,
+            "--format",
+            "{name}{start}{end}{hostname}",
+        ];
+        if let Some(glob) = &self.glob {
+            args.extend(["--glob-archives", glob]);
+        }
+        let out = backup::program::run(&program, &args, &env, cutoff).await?;
+        check_exit(&out)?;
+        let listed = parse_list(&out.stdout)?;
+        let info = match last_complete(&listed) {
+            None => None,
+            Some(archive) => {
+                // `::` makes it an archive of BORG_REPO, never an option.
+                let name = format!("::{}", archive.name);
+                let args = ["--log-json", "info", "--json", "--bypass-lock", &name];
+                let out = backup::program::run(&program, &args, &env, cutoff).await?;
+                check_exit(&out)?;
+                Some(parse_info(&out.stdout)?)
+            }
+        };
+        let response = started.elapsed().as_secs_f64();
+        let now = unix_now();
+        let mut job = job(self.job_name(), &listed, info, now)?;
+        if self.glob.is_some() {
+            job.labels.push(("repository", self.repository.clone()));
+        }
+        let mut samples = vec![
+            Sample::metric("up", 1.0),
+            Sample::metric("response_seconds", response),
+        ];
+        samples.extend(backup::samples(&[job], now));
+        Ok(samples)
+    }
+
+    #[cfg(not(unix))]
+    async fn read(&self, _cutoff: tokio::time::Instant) -> Result<Vec<Sample>, Failure> {
+        Err(Failure::new(
+            Reason::NotInstalled,
+            "borg is read on Linux servers only",
+        ))
+    }
+}
+
+#[cfg(unix)]
+fn unix_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// borg's exit codes: 0 done, 1 done with warnings, 2 and more an error.
+#[cfg(unix)]
+fn check_exit(out: &backup::program::Output) -> Result<(), Failure> {
+    match out.code {
+        Some(0 | 1) => Ok(()),
+        code => Err(failure(code, &out.stderr)),
+    }
 }
 
 /// Whether `name` is a checkpoint: what borg leaves of a run that did not
@@ -306,4 +492,20 @@ pub fn job(name: String, listed: &[Archive], info: Option<Info>, now: f64) -> Re
         last: stopped.or_else(|| success.clone()),
         last_success: success,
     })
+}
+
+#[async_trait::async_trait]
+impl Sensor for Borg {
+    async fn collect(&self, deadline: tokio::time::Instant) -> Result<Vec<Sample>, SensorError> {
+        let cutoff = deadline
+            .checked_sub(crate::MARGIN)
+            .unwrap_or_else(tokio::time::Instant::now);
+        match within(deadline, self.read(cutoff)).await {
+            Ok(samples) => Ok(samples),
+            Err(failure) => {
+                let failure = Failure::new(failure.reason, self.scrub(&failure.error));
+                Ok(vec![down(None, &failure)])
+            }
+        }
+    }
 }

@@ -3,7 +3,7 @@
 //!
 //! The checks themselves are ordinary rows of `sensor_configs` of kinds
 //! `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `docker`,
-//! `kubernetes` and `restic` (ADR-0242), made with the routes of
+//! `kubernetes`, `restic` and `borg` (ADR-0242), made with the routes of
 //! [`super::sensors`]; a template only says what such a check measures and
 //! which thresholds come with it.
 
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn views_name_full_metrics() {
         let views: Vec<_> = templates::TEMPLATES.iter().map(view).collect();
-        assert_eq!(views.len(), 8);
+        assert_eq!(views.len(), 9);
         assert_eq!(views[4].kind, "jmx");
         let k8s = views.iter().find(|v| v.kind == "kubernetes").unwrap();
         assert_eq!((k8s.runs, k8s.default_port), ("probe", Some(6443)));
@@ -245,5 +245,9 @@ mod tests {
             .map(|a| a.kind)
             .collect();
         assert_eq!(kinds, ["value", "nodata"]);
+        let borg = views.iter().find(|v| v.kind == "borg").unwrap();
+        assert_eq!(borg.runs, "agent");
+        assert_eq!(borg.primary, "monitorflow_borg_job_success_age_seconds");
+        assert_eq!(borg.interval_ms, Some(600_000));
     }
 }

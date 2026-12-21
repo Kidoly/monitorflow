@@ -23,10 +23,11 @@ fn error(kind: &str, pairs: &[(&str, &str)], place: Place<'_>) -> String {
 #[test]
 fn kinds_build_with_their_defaults() {
     for kind in KINDS {
-        // A restic repository has no default: where it is and its
-        // password are always given.
+        // A backup repository has no default: where it is, and restic's
+        // password, are always given.
         let given = match kind {
             RESTIC => params(&[("repository", "/srv/restic"), ("password", "secret")]),
+            BORG => params(&[("repository", "/srv/borg")]),
             _ => BTreeMap::new(),
         };
         assert!(build(kind, &given, Place::Check).is_ok(), "{kind}");

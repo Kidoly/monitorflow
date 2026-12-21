@@ -2,7 +2,7 @@
 //! MariaDB, SQL Server, Redis, Java virtual machines through Jolokia,
 //! Docker and Kubernetes, as kinds of check with their metrics and default
 //! alerts ([`templates`]) instead of scripts; and backup jobs (ADR-0242),
-//! restic first, which share one job model ([`backup`]).
+//! restic and borg first, which share one job model ([`backup`]).
 //!
 //! `postgresql`, `mysql`, `mssql`, `redis` and `jmx` connect over the network, so the
 //! server's agent runs them against `127.0.0.1` (within its
@@ -10,7 +10,7 @@
 //! relay (ADR-0148), against the server's or device's address. `docker`
 //! reads the Docker Engine API on the local socket: agents only, on Linux.
 //! `kubernetes` reads a cluster's API with a service account's token:
-//! probes only. `restic` runs the `restic` program installed on the
+//! probes only. `restic` and `borg` run the program installed on the
 //! server: agents only, on Linux.
 //!
 //! Every kind reports `up`: 1 when the application answered and the login
@@ -66,9 +66,12 @@ pub const DOCKER: &str = "docker";
 pub const KUBERNETES: &str = "kubernetes";
 /// The backup jobs of a restic repository (ADR-0242).
 pub const RESTIC: &str = "restic";
+/// A Borg repository, or one series of its archives, as a backup job
+/// (ADR-0242).
+pub const BORG: &str = "borg";
 /// Every kind of this crate.
-pub const KINDS: [&str; 8] = [
-    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES, RESTIC,
+pub const KINDS: [&str; 9] = [
+    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES, RESTIC, BORG,
 ];
 /// The kinds a probe runs as well as an agent: those over the network.
 pub const NETWORK_KINDS: [&str; 5] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX];
@@ -97,6 +100,7 @@ pub fn secret_params(kind: &str) -> &'static [&'static str] {
     match kind {
         KUBERNETES => &[kubernetes::TOKEN_PARAM, kubernetes::CA_PARAM],
         RESTIC => &[SECRET_PARAM, restic::STORAGE_KEY_PARAM],
+        BORG => &[SECRET_PARAM],
         k if NETWORK_KINDS.contains(&k) => &[SECRET_PARAM],
         _ => &[],
     }
@@ -149,6 +153,7 @@ pub fn open_into(kind: &str, sealed: &str, params: &mut BTreeMap<String, String>
 pub fn destination_params(kind: &str) -> &'static [&'static str] {
     match kind {
         RESTIC => &[restic::REPOSITORY_PARAM],
+        BORG => &[borg::REPOSITORY_PARAM],
         _ => &["host", "port"],
     }
 }
@@ -185,6 +190,7 @@ pub fn build(
         JMX => Arc::new(jmx::Jmx::from_params(&mut p, place)?),
         KUBERNETES => Arc::new(kubernetes::Kubernetes::from_params(&mut p, place)?),
         RESTIC => Arc::new(restic::Restic::from_params(&mut p, place)?),
+        BORG => Arc::new(borg::Borg::from_params(&mut p, place)?),
         _ => Arc::new(docker::Docker::from_params(&mut p, place)?),
     };
     p.finish()?;

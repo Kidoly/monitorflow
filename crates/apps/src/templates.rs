@@ -2,7 +2,9 @@
 //! the template the server applies when a check is added with its
 //! default alerts, and lists in its API.
 
-use crate::{backup, restic, DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, POSTGRESQL, REDIS, RESTIC};
+use crate::{
+    backup, borg, restic, BORG, DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, POSTGRESQL, REDIS, RESTIC,
+};
 
 /// One metric of a kind, by its suffix: the check's name, `_`, then this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1315,7 +1317,6 @@ pub const KUBERNETES_TEMPLATE: Template = Template {
     schedule: None,
 };
 
-/// Every template, in the order they are offered.
 pub const RESTIC_TEMPLATE: Template = Template {
     kind: RESTIC,
     title: "restic",
@@ -1354,7 +1355,36 @@ pub const RESTIC_TEMPLATE: Template = Template {
     schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
 };
 
-pub const TEMPLATES: [Template; 8] = [
+pub const BORG_TEMPLATE: Template = Template {
+    kind: BORG,
+    title: "borg",
+    runs: "agent",
+    default_port: None,
+    params: &[
+        p(
+            borg::REPOSITORY_PARAM,
+            None,
+            "Where the repository is: a local path, `ssh://user@host:port/path` or `user@host:path`",
+        ),
+        p(
+            "password",
+            None,
+            "The repository's passphrase, empty for an unencrypted one; kept sealed by the server, never returned",
+        ),
+        p(
+            borg::GLOB_PARAM,
+            None,
+            "The archives that make the job, as `borg list --glob-archives` takes them (`web-1-*`); every archive when empty",
+        ),
+    ],
+    metrics: &backup::METRICS,
+    alerts: &backup::ALERTS,
+    primary: backup::PRIMARY,
+    schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
+};
+
+/// Every template, in the order they are offered.
+pub const TEMPLATES: [Template; 9] = [
     POSTGRESQL_TEMPLATE,
     MYSQL_TEMPLATE,
     MSSQL_TEMPLATE,
@@ -1363,6 +1393,7 @@ pub const TEMPLATES: [Template; 8] = [
     DOCKER_TEMPLATE,
     KUBERNETES_TEMPLATE,
     RESTIC_TEMPLATE,
+    BORG_TEMPLATE,
 ];
 
 /// The template of `kind`.
@@ -1438,6 +1469,7 @@ mod tests {
         let restic = of("restic").unwrap();
         assert_eq!(restic.primary_metric().map(|m| m.per), Some(Some("job")));
         assert_eq!(restic.schedule, Some((600, 120)));
+        assert_eq!(of("borg").unwrap().schedule, Some((600, 120)));
         assert_eq!(of("postgresql").unwrap().schedule, None);
         assert_eq!(of("mssql").map(|t| t.default_port), Some(Some(1433)));
     }
