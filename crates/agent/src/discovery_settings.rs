@@ -113,8 +113,9 @@ pub fn next(asked: &Asked, answered: Option<&str>, looked: Instant) -> (Instant,
 
 /// Looks with `look` at once, then as `asked` says, until `shutdown`, and
 /// publishes through `discovery`: when it changed, or as the answer to
-/// the server's scan.
-#[cfg(unix)]
+/// the server's scan. A look that finds nothing to say (`None`, a Windows
+/// script that failed) publishes nothing, so it never reads as everything
+/// stopped (ADR-0231).
 pub async fn run<F, Fut>(
     discovery: &crate::discovery::Discovery,
     mut asked: watch::Receiver<Asked>,
@@ -122,7 +123,7 @@ pub async fn run<F, Fut>(
     mut look: F,
 ) where
     F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = monitorflow_common::proto::v1::DiscoveryReport>,
+    Fut: std::future::Future<Output = Option<monitorflow_common::proto::v1::DiscoveryReport>>,
 {
     let mut last = None;
     let mut answered: Option<String> = None;
@@ -130,15 +131,23 @@ pub async fn run<F, Fut>(
     loop {
         let found = look().await;
         let looked = Instant::now();
-        match scan_id.take() {
-            Some(id) => {
+        match (found, scan_id.take()) {
+            (Some(found), Some(id)) => {
                 discovery.answer(found, id.clone(), looked, &mut last);
                 tracing::debug!("discovery report published as the server asked");
                 answered = Some(id);
             }
-            None => {
+            (Some(found), None) => {
                 if discovery.offer(found, looked, &mut last) {
                     tracing::debug!("discovery report published");
+                }
+            }
+            // The scan asked counts as answered, so a look that keeps
+            // failing waits for the interval, not the spacing.
+            (None, id) => {
+                tracing::debug!("discovery look found nothing to publish");
+                if id.is_some() {
+                    answered = id;
                 }
             }
         }
@@ -224,7 +233,6 @@ mod tests {
 
     /// Looks at once, at the server's interval, and once per scan asked,
     /// with a full report even when nothing changed.
-    #[cfg(unix)]
     #[tokio::test(start_paused = true)]
     async fn looks_as_the_server_says() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -244,10 +252,10 @@ mod tests {
             run(&discovery, asked, shutdown, move || {
                 counted.fetch_add(1, Ordering::SeqCst);
                 async {
-                    DiscoveryReport {
+                    Some(DiscoveryReport {
                         services: vec!["ssh.service".into()],
                         ..DiscoveryReport::default()
-                    }
+                    })
                 }
             })
             .await;
@@ -283,6 +291,43 @@ mod tests {
         schedule.apply(&settings(60, "s1"));
         tokio::time::sleep(Duration::from_secs(30)).await;
         assert_eq!(looked(), 4);
+
+        drop(stop);
+        task.await.unwrap();
+    }
+
+    /// A look that fails publishes nothing, and a scan it was for is not
+    /// tried again before the interval.
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_look_publishes_nothing() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        use crate::discovery::Discovery;
+
+        let (discovery, reports) = Discovery::new();
+        let schedule = discovery.schedule();
+        let (stop, shutdown) = crate::shutdown::channel();
+        let looks = Arc::new(AtomicUsize::new(0));
+        let counted = looks.clone();
+        let asked = schedule.subscribe();
+        let task = tokio::spawn(async move {
+            run(&discovery, asked, shutdown, move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                async { None }
+            })
+            .await;
+        });
+        let looked = || looks.load(Ordering::SeqCst);
+
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(looked(), 1);
+        schedule.apply(&settings(600, "s1"));
+        tokio::time::sleep(ASKED_SPACING).await;
+        assert_eq!(looked(), 2);
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(looked(), 2);
+        assert!(reports.borrow().is_none());
 
         drop(stop);
         task.await.unwrap();

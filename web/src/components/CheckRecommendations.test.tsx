@@ -102,7 +102,7 @@ describe("CheckRecommendations", () => {
   it("says why there is nothing, and shows no buttons to viewers", async () => {
     stubFetch({ [ROUTE]: { status: 200, body: { reported_at: null, recommendations: [] } } });
     const { unmount } = render(<CheckRecommendations {...props} osFamily="windows" canEdit />);
-    expect(await screen.findByText("Windows agents do not report what runs on their server yet.")).toBeInTheDocument();
+    expect(await screen.findByText("This Windows agent has not reported what runs on its server yet. Older agents do not, and update by themselves.")).toBeInTheDocument();
     unmount();
 
     stubFetch({ [ROUTE]: { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [postgres] } } });

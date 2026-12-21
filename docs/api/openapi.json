@@ -66073,7 +66073,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the agent last reported what runs; null before its first\nreport, or for an agent that does not report (Windows, older)."
+            "description": "When the agent last reported what runs; null before its first\nreport, or for an agent too old to report it."
           }
         }
       },
