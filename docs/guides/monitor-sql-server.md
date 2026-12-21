@@ -99,6 +99,8 @@ A Windows sign-in runs only on the agent of a Windows server: the central server
 
 ## Set it up
 
+On Windows, the agent may have seen SQL Server already: **"Recommended checks"**, at the top of the server's **Sensors** tab, then says "SQL Server is running" for the default instance, and adds in one click the check of its service, a port check of 1433 when it listens, and the SQL Server check signed in as the agent's account (**"A Windows account"**, no user name), each with its alerts. Create that account's login first, as [Or sign in with a Windows account](#or-sign-in-with-a-windows-account) shows; the recommendation says so too. A named instance shows as "A named SQL Server instance is running", with the check of its service only: add its SQL Server check as below, with its name in **"Named instance"**. Otherwise:
+
 1. Open **Fleet**, click the SQL Server machine, and stay on its **Sensors** tab.
 2. Click **"Add a check"** and type `SQL Server` in **"Find a check"**.
 3. Pick **"SQL Server"**, the **"Application check"**.

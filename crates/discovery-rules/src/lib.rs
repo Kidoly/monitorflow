@@ -64,7 +64,8 @@ pub struct Detect {
     /// `postgresql` matches `postgresql@16-main.service`.
     #[serde(default)]
     pub units: Vec<String>,
-    /// Windows service names, matched regardless of case.
+    /// Windows service names, matched regardless of case; one ending in
+    /// `$` matches every instance: `MSSQL$` matches `MSSQL$SQLEXPRESS`.
     #[serde(default)]
     pub windows_services: Vec<String>,
     /// TCP ports it listens on.
@@ -265,6 +266,20 @@ impl Proposal {
     }
 }
 
+/// `name` is the service `pattern` regardless of case, or, for a pattern
+/// ending in `$`, one of its instances: `MSSQL$` matches
+/// `MSSQL$SQLEXPRESS`, not `MSSQL$` alone.
+fn windows_service_matches(name: &str, pattern: &str) -> bool {
+    if pattern.ends_with('$') {
+        name.len() > pattern.len()
+            && name
+                .get(..pattern.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(pattern))
+    } else {
+        name.eq_ignore_ascii_case(pattern)
+    }
+}
+
 fn unit_matches(unit: &str, stems: &[String]) -> bool {
     let stem = unit.strip_suffix(".service").unwrap_or(unit);
     stems.iter().any(|s| {
@@ -296,7 +311,7 @@ impl Rule {
                     self.detect
                         .windows_services
                         .iter()
-                        .any(|w| w.eq_ignore_ascii_case(s))
+                        .any(|w| windows_service_matches(s, w))
                 })
                 .cloned()
                 .collect(),

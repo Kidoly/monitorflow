@@ -32,7 +32,7 @@ The "A log file gets a line" check cannot follow IIS's own logs yet, as they are
 
 ## Set it up
 
-From a Windows server with the agent installed:
+The agent may have seen IIS already: **"Recommended checks"**, at the top of the server's **Sensors** tab, then says "IIS is running", and adds in one click the check of the IIS service, a port check of 80 and 443 when they listen, and a website check of `http://127.0.0.1/`, each with its alert. The website check passes on any answer below 500: a site bound to a host name, which answers 404 at that address, does not alert, while a 503, IIS's answer when an application pool stopped, does. Otherwise, from a Windows server with the agent installed:
 
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
 2. Click **"Add a check"**.
