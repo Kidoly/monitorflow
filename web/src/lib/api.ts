@@ -5104,6 +5104,12 @@ export interface Tag {
   updated_at: string;
 }
 
+/** The servers rules match now, among those the user reads: how many, and the first 100. */
+export interface TagPreview {
+  total: number;
+  servers: { id: string; hostname: string; site_id: string; site_name: string }[];
+}
+
 /** Body of a new tag or a change; a change keeps the customer and replaces the rest. */
 export interface TagRequest {
   customer_id?: string | null;
@@ -5838,6 +5844,10 @@ export const api = {
     request<{ tags: Tag[] }>(withQuery("/api/tags", { customer_id: customerId }), { signal }),
 
   createTag: (body: TagRequest) => request<Tag>("/api/tags", { method: "POST", body }),
+
+  /** What `rules` would match for a tag of `customer_id` (`null`: global), without saving. */
+  previewTag: (body: { customer_id: string | null; rules: TagRule[] }) =>
+    request<TagPreview>("/api/tags/preview", { method: "POST", body }),
 
   updateTag: (id: string, body: TagRequest) =>
     request<Tag>(`/api/tags/${encodeURIComponent(id)}`, { method: "PUT", body }),
