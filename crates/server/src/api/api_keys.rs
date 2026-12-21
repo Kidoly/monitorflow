@@ -135,7 +135,7 @@ impl Area {
             ) => Self::Alerts,
             (
                 "commands" | "campaigns" | "auto-update" | "agent-releases" | "server-update"
-                | "mirrors" | "major-upgrades" | "software",
+                | "mirrors" | "major-upgrades" | "software" | "repositories",
                 _,
             ) => Self::Updates,
             ("settings", _) if segments.get(1) == Some(&"auto-update") => Self::Updates,
