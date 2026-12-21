@@ -28,6 +28,8 @@ pub mod major_upgrade;
 pub mod os;
 pub mod packages;
 pub mod plugins;
+#[cfg(unix)]
+pub(crate) mod process_group;
 pub mod remote;
 pub mod remote_access;
 pub mod renew;

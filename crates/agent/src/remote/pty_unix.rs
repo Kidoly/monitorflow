@@ -16,12 +16,13 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use rustix::process::{Pid, Signal};
+use rustix::process::Signal;
 use rustix::pty::{grantpt, openpt, ptsname, unlockpt, OpenptFlags};
 use rustix::termios::{tcsetwinsize, Winsize};
 use tokio::sync::mpsc;
 
-use super::{Control, Spec, Terminal};
+use super::{Control, Spec, Terminal, INPUT_QUEUE};
+use crate::process_group::signal_group;
 use monitorflow_common::remote::MAX_CHUNK;
 
 /// Shells tried in order.
@@ -141,7 +142,7 @@ pub fn spawn_command(
                 }
             }
         })?;
-    let (input, input_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let (input, input_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(INPUT_QUEUE);
     let mut writer = master.try_clone()?;
     std::thread::Builder::new()
         .name("remote-pty-write".into())
@@ -184,33 +185,86 @@ impl Control for Pty {
     }
 
     fn kill(&mut self) {
-        let Some(mut child) = self.child.take() else {
+        let Some(child) = self.child.take() else {
             return;
         };
         // The shell leads its own session and process group: a hangup
         // reaches it and its jobs in the foreground, as when a terminal
         // closes.
-        if let Some(pid) = Pid::from_raw(child.id() as i32) {
-            let _ = rustix::process::kill_process_group(pid, Signal::HUP);
-        }
+        let pid = child.id();
+        signal_group(pid, Signal::HUP);
         let _ = std::thread::Builder::new()
             .name("remote-pty-reap".into())
-            .spawn(move || {
-                let deadline = std::time::Instant::now() + HANGUP_GRACE;
-                while std::time::Instant::now() < deadline {
-                    if let Ok(Some(_)) = child.try_wait() {
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                let _ = child.kill();
-                let _ = child.wait();
-            });
+            .spawn(move || reap(child, HANGUP_GRACE));
     }
+}
+
+/// Waits `grace` for the shell, which got a hangup, to be gone, then kills
+/// its whole group: a job that ignores the hangup must not outlive the
+/// session. The group is only signalled while the shell is not reaped, so
+/// its pid is not another process's.
+fn reap(mut child: Child, grace: Duration) {
+    let deadline = std::time::Instant::now() + grace;
+    while std::time::Instant::now() < deadline {
+        if let Ok(Some(_)) = child.try_wait() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    signal_group(child.id(), Signal::KILL);
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 impl Drop for Pty {
     fn drop(&mut self) {
         self.kill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alive(pid: i32) -> bool {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z"))
+    }
+
+    /// A shell that ignores the hangup, with a job that does too, is killed
+    /// with its group once the grace is over.
+    #[test]
+    fn a_shell_that_ignores_the_hangup_is_killed_with_its_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(format!(
+                "trap '' HUP; sleep 60 & echo $! > {}; wait",
+                file.display()
+            ))
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let shell = child.id();
+        let job = loop {
+            if let Some(pid) = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|t| t.trim().parse::<i32>().ok())
+            {
+                break pid;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        signal_group(shell, Signal::HUP);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(alive(shell as i32) && alive(job), "the hangup was ignored");
+        reap(child, Duration::from_millis(300));
+        for _ in 0..100 {
+            if !alive(job) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("the job survived its session");
     }
 }
