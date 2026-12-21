@@ -65,6 +65,10 @@ describe("the check catalogue", () => {
   it("filters by what is monitored, the system and how it works", () => {
     const updates = filterEntries(CATALOGUE, { ...NO_FILTERS, purpose: "updates" });
     expect(ids(updates)).toEqual(["wuauserv-service", "apt-updates"]);
+    // Backup jobs, read from the tool itself (ADR-0242), on Linux.
+    expect(ids(filterEntries(CATALOGUE, { ...NO_FILTERS, purpose: "backups" }))).toEqual(["restic"]);
+    expect(ids(filterEntries(CATALOGUE, { ...NO_FILTERS, query: "backup" }))).toEqual(["restic"]);
+    expect(ids(entriesFor(CATALOGUE, "windows"))).not.toContain("restic");
     const proxmoxPorts = filterEntries(CATALOGUE, { ...NO_FILTERS, system: "proxmox", technology: "port" });
     expect(ids(proxmoxPorts)).toContain("proxmox-port");
     expect(ids(proxmoxPorts)).not.toContain("rdp-port");

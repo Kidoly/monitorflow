@@ -10,7 +10,7 @@ import { type CheckUsage, type UsablePlugin } from "./api";
  * check form with its values filled in; nothing here is a new kind of check.
  */
 
-export type Purpose = "availability" | "performance" | "disk" | "services" | "logs" | "network" | "updates" | "databases" | "web" | "containers";
+export type Purpose = "availability" | "performance" | "disk" | "services" | "logs" | "network" | "updates" | "databases" | "web" | "containers" | "backups";
 export type System = "linux" | "windows" | "proxmox";
 export type Technology = "agent" | "script" | "port" | "website" | "application" | "plugin";
 
@@ -30,6 +30,7 @@ export const PURPOSES: { value: Purpose; label: string }[] = [
   option("databases", "checks.purpose.databases"),
   option("web", "checks.purpose.web"),
   option("containers", "checks.purpose.containers"),
+  option("backups", "checks.purpose.backups"),
   option("logs", "checks.purpose.logs"),
   option("network", "checks.purpose.network"),
   option("updates", "checks.purpose.updates"),
@@ -174,6 +175,8 @@ export const CATALOGUE: CatalogueEntry[] = [
   plainKind({ id: "redis", purposes: ["databases", "performance", "availability"], systems: ANY, keywords: ["cache", "key value", "memory", "evictions", "valkey", "keydb"] }, "application", "redis"),
   plainKind({ id: "jmx", purposes: ["performance", "availability"], systems: ANY, keywords: ["java", "jvm", "jmx", "jolokia", "heap", "garbage collection", "gc", "threads", "tomcat", "kafka", "spring boot"] }, "application", "jmx"),
   plainKind({ id: "docker", purposes: ["containers", "availability", "performance"], systems: LINUX, keywords: ["container", "containers", "restarts", "health", "podman", "compose"] }, "application", "docker"),
+  // Backup jobs, read from the backup tool itself (ADR-0242).
+  plainKind({ id: "restic", purposes: ["backups"], systems: LINUX, keywords: ["backup", "backups", "snapshot", "snapshots", "repository", "sauvegarde", "s3", "sftp", "rest-server", "backblaze", "b2", "autorestic", "resticprofile"] }, "application", "restic"),
 
   // Linux services.
   service({ id: "ssh-service", purposes: ["services", "availability"], systems: LINUX, keywords: ["sshd", "openssh", "remote access"] }, "ssh", true),
