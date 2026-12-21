@@ -211,10 +211,16 @@ fn docker_containers_become_samples() {
     let inspected = json!({
         "RestartCount": 2,
         "State": {"Status": "running", "Running": true, "Health": {"Status": "unhealthy"}},
-        "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}}
+        "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}},
+        "Config": {"Image": "nginx:1"},
+        "Image": "sha256:0ld"
     });
     let state = docker::Container::read(&inspected).unwrap();
     assert!(state.watched());
+    assert_eq!(state.outdated(Some("sha256:0ld")), Some(false));
+    assert_eq!(state.outdated(Some("0ld")), Some(false));
+    assert_eq!(state.outdated(Some("sha256:new")), Some(true));
+    assert_eq!(state.outdated(None), None);
     let stats = |cpu: f64, system: f64| {
         json!({
             "memory_stats": {"usage": 600.0, "limit": 1000.0, "stats": {"inactive_file": 100.0}},
@@ -225,9 +231,9 @@ fn docker_containers_become_samples() {
     let mut round = rates.round();
     let first = docker::container_samples(
         "web",
-        "nginx:1",
         "abc",
         &state,
+        Some(true),
         Some(&stats(10.0, 100.0)),
         &mut round,
     );
@@ -244,6 +250,7 @@ fn docker_containers_become_samples() {
         .unwrap();
     assert_eq!(running.instance, "web");
     assert_eq!(running.labels["image"], "nginx:1");
+    assert_eq!(value(&first, "container_image_outdated"), Some(1.0));
 
     let again = docker::Container {
         restarts: 3.0,
@@ -252,26 +259,46 @@ fn docker_containers_become_samples() {
     let mut round = rates.round();
     let second = docker::container_samples(
         "web",
-        "nginx:1",
         "abc",
         &again,
+        None,
         Some(&stats(30.0, 200.0)),
         &mut round,
     );
     assert_eq!(value(&second, "container_restarts"), Some(1.0));
     assert_eq!(value(&second, "container_cpu_ratio"), Some(0.2));
+    assert_eq!(value(&second, "container_image_outdated"), None);
 
-    // A one-off container that exited is not watched; one meant to run is.
-    let exited = |policy: &str| {
+    // Stopped, a container is watched by its restart policy (ADR-0234).
+    let exited = |policy: &str, code: i64| {
         docker::Container::read(&json!({
-            "State": {"Status": "exited", "Running": false},
+            "State": {"Status": "exited", "Running": false, "ExitCode": code},
             "HostConfig": {"RestartPolicy": {"Name": policy}}
         }))
         .unwrap()
     };
-    assert!(!exited("no").watched());
-    assert!(!exited("on-failure").watched());
-    assert!(exited("always").watched());
+    assert!(!exited("no", 0).watched());
+    assert!(!exited("no", 1).watched());
+    assert!(!exited("", 1).watched());
+    assert!(!exited("on-failure", 0).watched());
+    assert!(exited("on-failure", 1).watched());
+    assert!(exited("always", 0).watched());
+    assert!(exited("unless-stopped", 137).watched());
+
+    // Restarting or paused, it does not run, whatever `Running` says.
+    for state in [
+        json!({"Status": "restarting", "Running": true, "Restarting": true}),
+        json!({"Status": "running", "Running": true, "Restarting": true}),
+        json!({"Status": "paused", "Running": true, "Paused": true}),
+    ] {
+        let container = docker::Container::read(&json!({
+            "State": state,
+            "HostConfig": {"RestartPolicy": {"Name": "no"}}
+        }))
+        .unwrap();
+        assert!(!container.running, "{state}");
+        assert!(container.watched(), "{state}");
+    }
 }
 
 #[test]

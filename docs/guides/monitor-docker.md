@@ -1,6 +1,6 @@
 ---
 title: "How to monitor Docker"
-description: "Watch each Docker or Podman container: whether it runs, its restarts, its health check, its processor and memory, and get alerted when the engine or a container stops."
+description: "Watch each Docker or Podman container: whether it runs, its restarts, its health check, whether its image is out of date, its processor and memory, and get alerted when the engine or a container stops."
 slug: monitor-docker
 lang: en
 translation: surveiller-docker
@@ -14,20 +14,33 @@ When the Docker engine stops, every container on the server stops with it, and a
 
 The engine stops more often than people expect: an update that restarts it with a configuration it rejects, a `daemon.json` edit, a full `/var/lib/docker`, the kernel killing it for lack of memory. Containers set to restart come back only if the engine does. A container can also exit, restart every few seconds, fail its health check or reach its memory limit on its own. Meanwhile the server answers ping and looks healthy, so the application's users find the outage.
 
+Updates have a trap of their own: `docker pull` or `docker build` changes what a tag names, not the containers made from it. They keep running the old image until they are made again, so the fix you pulled is not running.
+
 ## What MonitorFlow checks
 
 ### The Docker containers check
 
 The **"Docker containers"** entry of the catalogue (an **"Application check"**) reads the local engine's API every minute, on Linux servers with the agent. For each watched container, it reads:
 
-- whether it runs, with its image and state;
+- whether it runs, with its image and state; a container that is restarting counts as not running, although Docker reports it running between two attempts;
 - its restarts, in total and since the last check;
 - its health check, when it has one: 0 healthy, 1 starting, 2 unhealthy;
+- whether its image is out of date (below);
 - its share of the machine's processor time, and its memory against its limit.
 
-It also counts the watched containers that run and those that do not, and reports whether the engine answers.
+It also counts the watched containers that run, those that do not, and those whose image is out of date, and reports whether the engine answers.
 
-**Which containers are watched:** those that run, and those stopped whose restart policy is `always` or `unless-stopped`, as they are meant to keep running. One-off containers that exited are left out. **"Containers"** narrows the list with a regular expression on their names.
+**Which containers are watched** depends on their restart policy. A container that runs, restarts or is paused always is. Once stopped:
+
+| Restart policy | Stopped container |
+| --- | --- |
+| `always`, `unless-stopped` | Watched, and counted as not running: it is meant to keep running |
+| `on-failure` | Watched when it exited with an error: Docker gave up restarting it. Left out when it exited with 0, its work done |
+| `no` (Docker's default) | Left out: a container run by hand or once |
+
+A container meant to run that you stop on purpose raises the alert like any other, as Docker does not say who stopped it. To stop watching it, remove it (`docker rm <name>`) or set its policy to `no` (`docker update --restart no <name>`), then click **"Resolve"** on its incident: a container no longer reported keeps its incident open. **"Containers"** narrows the list with a regular expression on their names.
+
+**Image out of date:** the check asks the engine which image each container's tag (`nginx:1`) names now, and reports 1 when it is not the image the container runs, after a `docker pull` or a `docker build` that the container was not made again for. Only the images on the machine are compared: the registry is never asked, so no registry address or password is needed, and an image updated on the registry but not pulled yet is not seen. A container made from a digest (`nginx@sha256:<digest>`) is never out of date. When the tag names no image any more (removed since), the check cannot tell and reports nothing for that container.
 
 Metrics are named after the check: `monitorflow_docker_up`, `monitorflow_docker_container_running`, and so on (with another check name, that name replaces `docker`). Each container's metrics carry its name.
 
@@ -40,6 +53,9 @@ With **"Add the recommended alerts"** on, these alerts come with it:
 | `monitorflow_docker_container_restarts` (per container, since the last check) | Over 0 | None | At once |
 | `monitorflow_docker_container_health` (per container) | None | 2 or more (unhealthy) | 2 minutes |
 | `monitorflow_docker_container_memory_ratio` (per container) | Over 0.9 (90%) | None | 5 minutes |
+| `monitorflow_docker_container_image_outdated` (per container) | Over 0 | None | 60 minutes |
+
+The hour on the image alert leaves an update that pulls, then makes the containers again (`docker compose pull`, then `docker compose up -d`), time to finish without an incident. A Docker check added before this alert existed reports the metric without the alert: add it through the API with `POST /api/v1/servers/{id}/thresholds` and `{"metric": "monitorflow_docker_container_image_outdated", "comparison": ">", "warning": 0, "duration_s": 3600}`, or remove the check and add it again with the recommended alerts.
 
 ### Service and port checks
 
@@ -76,7 +92,7 @@ SocketGroup=monitorflow
 SocketMode=0660
 ```
 
-The same warning applies: access to the Podman socket equals root.
+The same warning applies: access to the Podman socket equals root. Rootless Podman, whose socket belongs to each user, is not read, nor is Docker on Windows.
 
 ## Set it up
 
@@ -120,6 +136,7 @@ Every alert shows in **Monitoring › Incidents** and on the server's page. To b
 Critical: docker_up is 0 on app-1 (paris)
 Critical: docker_container_running web-1 is 0 on app-1 (paris)
 Warning: docker_container_restarts web-1 is 1 on app-1 (paris)
+Warning: docker_container_image_outdated web-1 is 1 on app-1 (paris)
 Critical: service_docker_active docker.service is 0 on app-1 (paris)
 Critical: port_8080_up is 0 on app-1 (paris)
 ```
@@ -141,6 +158,7 @@ Click **"Acknowledge"**, then check:
 2. **The disk:** `df -h /var/lib/docker`, then `docker system df` for images, volumes and build cache.
 3. **A container that stopped or restarts:** `docker ps -a` shows its state, `docker logs <name>` why, and `docker inspect <name>` its exit code and whether it was killed for memory (`OOMKilled`).
 4. **An unhealthy container:** `docker inspect --format '{{json .State.Health}}' <name>` shows the last health check results.
+5. **An image out of date:** `docker inspect --format '{{.Config.Image}} {{.Image}}' <name>` gives the container's tag and the image it runs, and `docker image inspect --format '{{.Id}}' <tag>` the image the tag names now. Make the container again to run it: `docker compose up -d` in its project, or `docker rm -f <name>` then the same `docker run`.
 
 ## Not using MonitorFlow yet?
 

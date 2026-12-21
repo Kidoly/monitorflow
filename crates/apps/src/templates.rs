@@ -923,13 +923,19 @@ pub const DOCKER_TEMPLATE: Template = Template {
             "containers_stopped",
             "count",
             None,
-            "Watched containers that do not run",
+            "Watched containers that do not run, restarting ones included",
+        ),
+        m(
+            "containers_image_outdated",
+            "count",
+            None,
+            "Watched containers whose image is out of date",
         ),
         m(
             "container_running",
             "",
             Some("container"),
-            "1 when it runs; labels `image` and `state`",
+            "1 when it runs; 0 when stopped, restarting or paused; labels `image` and `state`",
         ),
         m(
             "container_restart_count",
@@ -948,6 +954,12 @@ pub const DOCKER_TEMPLATE: Template = Template {
             "",
             Some("container"),
             "Its health check: 0 healthy, 1 starting, 2 unhealthy",
+        ),
+        m(
+            "container_image_outdated",
+            "",
+            Some("container"),
+            "1 when its image tag names another image on this machine now (pulled or built since it was created): made again, it would run that one; label `image`. The registry is not asked",
         ),
         m(
             "container_cpu_ratio",
@@ -974,6 +986,7 @@ pub const DOCKER_TEMPLATE: Template = Template {
         a("container_restarts", ">", Some(0.0), None, 0),
         a("container_health", ">=", None, Some(2.0), 2),
         a("container_memory_ratio", ">", Some(0.9), None, 5),
+        a("container_image_outdated", ">", Some(0.0), None, 60),
     ],
 };
 

@@ -377,7 +377,7 @@ export const en = {
   "field.tlsStrict": "Strict (TDS 8.0), certificate verified",
   "entry.redis.description": "Clients, memory against maxmemory, evictions, hit ratio, snapshots and replication, with their alerts.",
   "entry.jmx.description": "A Java application through Jolokia: heap and non-heap memory, garbage collection, threads and deadlocks, then Tomcat's connectors and sessions and a Kafka broker's partitions, with their alerts.",
-  "entry.docker.description": "Each container that should run: whether it runs, its restarts, its health check, its processor and memory.",
+  "entry.docker.description": "Each container that should run: whether it runs, its restarts, its health check, whether its image is out of date, its processor and memory.",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -756,5 +756,5 @@ export const fr: Translation<typeof en> = {
   "field.tlsStrict": "Strict (TDS 8.0), certificat vérifié",
   "entry.redis.description": "Clients, mémoire par rapport à maxmemory, évictions, taux de succès, sauvegardes et réplication, avec leurs alertes.",
   "entry.jmx.description": "Une application Java via Jolokia : mémoire heap et hors heap, ramasse-miettes, threads et interblocages, puis connecteurs et sessions de Tomcat et partitions d’un broker Kafka, avec leurs alertes.",
-  "entry.docker.description": "Chaque conteneur censé tourner : s’il tourne, ses redémarrages, son contrôle de santé, son processeur et sa mémoire.",
+  "entry.docker.description": "Chaque conteneur censé tourner : s’il tourne, ses redémarrages, son contrôle de santé, si son image n’est pas à jour, son processeur et sa mémoire.",
 };

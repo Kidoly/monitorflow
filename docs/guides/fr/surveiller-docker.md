@@ -1,6 +1,6 @@
 ---
 title: "Comment surveiller Docker"
-description: "Suivez chaque conteneur Docker ou Podman : s’il tourne, ses redémarrages, son contrôle de santé, son processeur et sa mémoire, et soyez alerté quand le moteur ou un conteneur s’arrête."
+description: "Suivez chaque conteneur Docker ou Podman : s’il tourne, ses redémarrages, son contrôle de santé, si son image n’est pas à jour, son processeur et sa mémoire, et soyez alerté quand le moteur ou un conteneur s’arrête."
 slug: surveiller-docker
 lang: fr
 translation: monitor-docker
@@ -14,20 +14,33 @@ Quand le moteur Docker s’arrête, tous les conteneurs du serveur s’arrêtent
 
 Le moteur s’arrête plus souvent qu’on ne le croit : une mise à jour qui le redémarre avec une configuration refusée, une modification de `daemon.json`, un `/var/lib/docker` plein, le noyau qui le tue faute de mémoire. Les conteneurs configurés pour redémarrer ne reviennent que si le moteur revient. Un conteneur peut aussi, de son côté, s’arrêter, redémarrer à quelques secondes d’intervalle, échouer à son contrôle de santé ou atteindre sa limite de mémoire. Pendant ce temps, le serveur répond au ping et semble sain : ce sont les utilisateurs de l’application qui découvrent la panne.
 
+Les mises à jour ont aussi leur piège : `docker pull` ou `docker build` change l’image que désigne un tag, pas les conteneurs créés à partir de lui. Ils continuent de tourner sur l’ancienne image tant qu’on ne les recrée pas : le correctif téléchargé ne tourne pas.
+
 ## Ce que MonitorFlow vérifie
 
 ### Le contrôle des conteneurs Docker
 
 Le contrôle « Conteneurs Docker » du catalogue (un « Contrôle d’application ») lit l’API du moteur local toutes les minutes, sur les serveurs Linux qui ont l’agent. Pour chaque conteneur surveillé, il relève :
 
-- s’il tourne, avec son image et son état ;
+- s’il tourne, avec son image et son état ; un conteneur en cours de redémarrage compte comme arrêté, bien que Docker le dise en marche entre deux tentatives ;
 - ses redémarrages, au total et depuis le contrôle précédent ;
 - son contrôle de santé, s’il en a un : 0 sain, 1 en démarrage, 2 en échec ;
+- si son image n’est pas à jour (voir plus bas) ;
 - sa part du temps processeur de la machine, et sa mémoire par rapport à sa limite.
 
-Il compte aussi les conteneurs surveillés qui tournent et ceux qui ne tournent pas, et indique si le moteur répond.
+Il compte aussi les conteneurs surveillés qui tournent, ceux qui ne tournent pas et ceux dont l’image n’est pas à jour, et indique si le moteur répond.
 
-**Quels conteneurs sont surveillés :** ceux qui tournent, et ceux arrêtés dont la politique de redémarrage est `always` ou `unless-stopped`, car ils sont censés tourner. Les conteneurs ponctuels qui se sont terminés sont laissés de côté. « Conteneurs » restreint la liste avec une expression régulière sur leurs noms.
+**Quels conteneurs sont surveillés** dépend de leur politique de redémarrage. Un conteneur qui tourne, redémarre ou est en pause l’est toujours. Une fois arrêté :
+
+| Politique de redémarrage | Conteneur arrêté |
+| --- | --- |
+| `always`, `unless-stopped` | Surveillé, et compté comme arrêté : il est censé tourner |
+| `on-failure` | Surveillé s’il s’est terminé sur une erreur : Docker a renoncé à le redémarrer. Laissé de côté s’il s’est terminé avec 0, son travail fait |
+| `no` (par défaut dans Docker) | Laissé de côté : un conteneur lancé à la main ou une seule fois |
+
+Un conteneur censé tourner que vous arrêtez exprès déclenche l’alerte comme les autres, car Docker ne dit pas qui l’a arrêté. Pour ne plus le surveiller, supprimez-le (`docker rm <nom>`) ou passez sa politique à `no` (`docker update --restart no <nom>`), puis cliquez sur « Résoudre » dans son incident : un conteneur qui n’est plus remonté garde son incident ouvert. « Conteneurs » restreint la liste avec une expression régulière sur leurs noms.
+
+**Image pas à jour :** le contrôle demande au moteur quelle image désigne maintenant le tag de chaque conteneur (`nginx:1`), et remonte 1 quand ce n’est pas l’image sur laquelle le conteneur tourne, après un `docker pull` ou un `docker build` sans recréation du conteneur. Seules les images présentes sur la machine sont comparées : le registre n’est jamais interrogé, donc ni adresse ni mot de passe de registre ne sont nécessaires, et une image mise à jour sur le registre mais pas encore téléchargée n’est pas vue. Un conteneur créé depuis un condensé (`nginx@sha256:<condensé>`) est toujours à jour. Quand le tag ne désigne plus aucune image (supprimée depuis), le contrôle ne peut pas trancher et ne remonte rien pour ce conteneur.
 
 Les métriques portent le nom du contrôle : `monitorflow_docker_up`, `monitorflow_docker_container_running`, etc. (avec un autre nom de contrôle, ce nom remplace `docker`). Les métriques de chaque conteneur portent son nom.
 
@@ -40,6 +53,9 @@ Avec « Ajouter les alertes recommandées » activé, ces alertes l’accompag
 | `monitorflow_docker_container_restarts` (par conteneur, depuis le contrôle précédent) | Au-delà de 0 | Aucun | Tout de suite |
 | `monitorflow_docker_container_health` (par conteneur) | Aucun | 2 ou plus (en échec) | 2 minutes |
 | `monitorflow_docker_container_memory_ratio` (par conteneur) | Au-delà de 0,9 (90 %) | Aucun | 5 minutes |
+| `monitorflow_docker_container_image_outdated` (par conteneur) | Au-delà de 0 | Aucun | 60 minutes |
+
+L’heure d’attente sur l’alerte d’image laisse à une mise à jour qui télécharge puis recrée les conteneurs (`docker compose pull`, puis `docker compose up -d`) le temps de finir sans incident. Un contrôle Docker ajouté avant cette alerte remonte la métrique sans l’alerte : ajoutez-la par l’API avec `POST /api/v1/servers/{id}/thresholds` et `{"metric": "monitorflow_docker_container_image_outdated", "comparison": ">", "warning": 0, "duration_s": 3600}`, ou supprimez le contrôle et ajoutez-le de nouveau avec les alertes recommandées.
 
 ### Contrôles de service et de port
 
@@ -76,7 +92,7 @@ SocketGroup=monitorflow
 SocketMode=0660
 ```
 
-Le même avertissement s’applique : l’accès au socket Podman équivaut à être root.
+Le même avertissement s’applique : l’accès au socket Podman équivaut à être root. Podman sans root, dont le socket appartient à chaque utilisateur, n’est pas lu, pas plus que Docker sous Windows.
 
 ## Mise en place
 
@@ -120,6 +136,7 @@ Chaque alerte s’affiche dans « Supervision › Incidents » et sur la page 
 Critical: docker_up is 0 on app-1 (paris)
 Critical: docker_container_running web-1 is 0 on app-1 (paris)
 Warning: docker_container_restarts web-1 is 1 on app-1 (paris)
+Warning: docker_container_image_outdated web-1 is 1 on app-1 (paris)
 Critical: service_docker_active docker.service is 0 on app-1 (paris)
 Critical: port_8080_up is 0 on app-1 (paris)
 ```
@@ -141,6 +158,7 @@ Cliquez sur « Prendre en charge », puis vérifiez :
 2. **Le disque :** `df -h /var/lib/docker`, puis `docker system df` pour les images, volumes et cache de construction.
 3. **Un conteneur arrêté ou qui redémarre :** `docker ps -a` montre son état, `docker logs <nom>` pourquoi, et `docker inspect <nom>` son code de sortie et s’il a été tué faute de mémoire (`OOMKilled`).
 4. **Un conteneur dont le contrôle de santé échoue :** `docker inspect --format '{{json .State.Health}}' <nom>` montre les derniers résultats de son contrôle de santé.
+5. **Une image pas à jour :** `docker inspect --format '{{.Config.Image}} {{.Image}}' <nom>` donne le tag du conteneur et l’image sur laquelle il tourne, et `docker image inspect --format '{{.Id}}' <tag>` l’image que le tag désigne maintenant. Recréez le conteneur pour qu’il la prenne : `docker compose up -d` dans son projet, ou `docker rm -f <nom>` puis le même `docker run`.
 
 ## Pas encore de MonitorFlow ?
 

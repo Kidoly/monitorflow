@@ -1,7 +1,7 @@
 # ADR-0183: Ready-made application checks
 
 Date: 2026-11-24
-Status: accepted; extends ADR-0148 (checks from a probe), ADR-0150 (sealed check passwords) and ADR-0146 (what the importer moves). Completed on 2026-11-25 with SQL Server, and with cloud accounts (AWS and Azure), which reuse the inventory of ADR-0156, on 2026-11-26 with Kubernetes clusters, and on 2026-11-27 with their inventory, with Google Cloud projects, and with SQL Server's Windows sign-in, strict encryption and named instances
+Status: accepted; extends ADR-0148 (checks from a probe), ADR-0150 (sealed check passwords) and ADR-0146 (what the importer moves). Completed on 2026-11-25 with SQL Server, and with cloud accounts (AWS and Azure), which reuse the inventory of ADR-0156, on 2026-11-26 with Kubernetes clusters, and on 2026-11-27 with their inventory, with Google Cloud projects, and with SQL Server's Windows sign-in, strict encryption and named instances; Docker's watched containers, restarting ones and images out of date amended by ADR-0234
 
 ## Context
 

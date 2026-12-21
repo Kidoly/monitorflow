@@ -4,7 +4,8 @@
 # read-only accounts the guides describe, and Tomcat and a Kafka broker
 # with the Jolokia JVM agent behind a password, runs
 # crates/apps/tests/real.rs against them and against the local Docker
-# engine, then removes the containers. A second SQL Server, 2025, has a
+# engine (with a container whose image is out of date and one restarting
+# in a loop), then removes the containers. A second SQL Server, 2025, has a
 # certificate from a CA made here, for TDS 8.0's strict encryption (2022
 # on Linux refuses strict sessions); the test trusts that CA through
 # SSL_CERT_FILE. The named instance test plays SQL Server Browser on UDP
@@ -16,13 +17,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 password=mf-apps-test-pw
-names=(mf-apps-pg mf-apps-mysql mf-apps-mariadb mf-apps-mssql mf-apps-mssql-strict mf-apps-redis mf-apps-tomcat mf-apps-kafka)
+names=(mf-apps-pg mf-apps-mysql mf-apps-mariadb mf-apps-mssql mf-apps-mssql-strict mf-apps-redis mf-apps-tomcat mf-apps-kafka
+    mf-apps-outdated mf-apps-restarting)
 jolokia_version=2.6.3
 jolokia_sha256=b51f95db08cc44c112a3724e9c782ea7f9cf60de5fb70cced119832bda17dadf
 work=$(mktemp -d)
 
 cleanup() {
     docker rm -f "${names[@]}" >/dev/null 2>&1 || true
+    docker rmi mf-apps-outdated:1 >/dev/null 2>&1 || true
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -43,6 +46,12 @@ docker run -d --name mf-apps-mysql -e MYSQL_ROOT_PASSWORD=admin-pw \
 docker run -d --name mf-apps-mariadb -e MARIADB_ROOT_PASSWORD=admin-pw \
     -p 127.0.0.1:30307:3306 mariadb:11.4 >/dev/null
 docker run -d --name mf-apps-redis -p 127.0.0.1:30379:6379 redis:7.4 >/dev/null
+# For the Docker check: a container whose tag names another image since it
+# was made, as after a `docker pull`, and one restarting in a loop.
+docker tag redis:7.4 mf-apps-outdated:1
+docker run -d --name mf-apps-outdated mf-apps-outdated:1 >/dev/null
+docker tag postgres:19 mf-apps-outdated:1
+docker run -d --name mf-apps-restarting --restart always --entrypoint sh redis:7.4 -c 'exit 1' >/dev/null
 # Always On turned on, for an availability group of one replica.
 docker run -d --name mf-apps-mssql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Admin-pw-1433!' \
     -e MSSQL_ENABLE_HADR=1 -p 127.0.0.1:31433:1433 \
@@ -144,4 +153,5 @@ MF_APPS_TEST_PASSWORD=$password \
     MF_APPS_TEST_TOMCAT=127.0.0.1:30778 \
     MF_APPS_TEST_KAFKA=127.0.0.1:30779 \
     MF_APPS_TEST_DOCKER=1 \
+    MF_APPS_TEST_DOCKER_FIXTURES=1 \
     cargo test -p monitorflow-apps --test real -- --nocapture
