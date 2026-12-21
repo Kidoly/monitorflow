@@ -26,12 +26,22 @@ use super::auth::CurrentUser;
 use super::commands::{MAX_HEALTH_TIMEOUT_S, MIN_HEALTH_TIMEOUT_S};
 use super::sensors::{body, parse_id};
 use super::servers::{
-    decode_cursor, encode_cursor, latest_certificate, page_limit, CertificateView, ListParams,
-    Status, DEFAULT_LIMIT, MAX_LIMIT,
+    decode_cursor, encode_cursor, latest_certificate, page_limit, CertificateView, Status,
+    DEFAULT_LIMIT, MAX_LIMIT,
 };
 use super::{ApiError, ApiState};
 use crate::enroll::relay_names::{self, NameError};
 use crate::relay_commands::{self, RelayCommand};
+
+/// Query string of `GET /api/relays`.
+#[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListParams {
+    /// 1 to [`MAX_LIMIT`], default [`DEFAULT_LIMIT`].
+    pub limit: Option<u32>,
+    /// `next_cursor` of the previous page.
+    pub cursor: Option<String>,
+}
 
 /// Body of `GET /api/relays`, sorted by site name and peer ID.
 #[derive(Debug, Serialize, utoipa::ToSchema)]

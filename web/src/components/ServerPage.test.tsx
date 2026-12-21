@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
-import { type Command, type EffectiveSensors, type ServerDetail, setUnauthorizedHandler } from "@/lib/api";
+import { type Command, type EffectiveSensors, type ServerDetail, type ServerTag, setUnauthorizedHandler } from "@/lib/api";
 import { As, customerAdmin, oneSite, me, single } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 import { incident } from "@/test/incidents";
@@ -1037,6 +1037,37 @@ describe("ServerPage", () => {
       "curl -fsSL https://github.com/x/releases/latest/download/install.sh",
     );
     expect(within(panel).getByRole("link", { name: "Add servers" })).toHaveAttribute("href", expect.stringContaining("/settings/add-servers"));
+  });
+
+  it("shows its tags and lets operators put tags on it by hand", async () => {
+    const databases = { id: "t1", name: "databases", color: "teal" as const, by_hand: false, by_rule: true };
+    const production = { id: "t2", name: "production", color: "red" as const, by_hand: true, by_rule: false };
+    const tag = (g: ServerTag) => ({ ...g, customer_id: null, customer_name: null, description: "", priority: 50, rules: null, server_count: 1, can_change: false, created_at: "", updated_at: "" });
+    const fetchMock = stubFetch(
+      routes({
+        [`GET /api/servers/${ID}`]: [ok({ ...web1, tags: [databases] }), ok({ ...web1, tags: [databases, production] })],
+        "GET /api/tags?customer_id=c1": ok({ tags: [tag(databases), tag(production)] }),
+        [`PUT /api/servers/${ID}/tags`]: ok({ tags: [databases, production] }),
+      }),
+    );
+    render(
+      <As user={me({ role: "operator", customer_id: null, site_id: "site-1" })}>
+        <ServerPage id={ID} />
+      </As>,
+    );
+    await screen.findByRole("heading", { level: 1, name: "web-1" });
+    const tags = await within(header()).findByRole("list", { name: "Tags" });
+    expect(within(tags).getByRole("listitem")).toHaveAttribute("title", "Put by a rule");
+    await userEvent.click(screen.getByRole("button", { name: "More actions for web-1" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit tags…" }));
+    const form = await screen.findByRole("form", { name: "Tags of web-1" });
+    expect(await within(form).findByRole("button", { name: "databases" })).toBeDisabled();
+    await userEvent.click(within(form).getByRole("button", { name: "production" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ tag_ids: ["t2"] });
+    expect(await within(header()).findByText("production")).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Tags of web-1" })).not.toBeInTheDocument();
   });
 
   it("shows readers of a removed server no uninstall command", async () => {

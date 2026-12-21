@@ -29,6 +29,11 @@ export function incidentLogsHref(id: string, openedAt: string, resolvedAt: strin
   return `/servers/view/?${params}`;
 }
 
+/** Link to the page of the tag `id`: its rules, servers, checks and alerts (ADR-0240). */
+export function tagHref(id: string): string {
+  return `/settings/tags/view/?id=${encodeURIComponent(id)}`;
+}
+
 /** Link to the page of the site `id`: its alerts and checks. */
 export function siteHref(id: string): string {
   return `/sites/view/?id=${encodeURIComponent(id)}`;
@@ -120,6 +125,8 @@ export const GENERAL_SETTINGS_PATH = "/settings/general/";
 /** Settings pages (ADR-0029). */
 export const RELAYS_PATH = "/settings/relays/";
 export const SITES_PATH = "/settings/sites/";
+/** Tags on servers, by hand or by rules, and the policies they carry (ADR-0240). */
+export const TAGS_PATH = "/settings/tags/";
 /** Install commands and single-use tokens. */
 export const TOKENS_PATH = "/settings/add-servers/";
 /** Adding a device watched without the agent (ADR-0148). */

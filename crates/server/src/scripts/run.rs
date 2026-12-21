@@ -57,6 +57,14 @@ pub enum Target {
     Site { site_id: Uuid },
     /// The servers of a business service (ADR-0155).
     BusinessService { business_service_id: Uuid },
+    /// The servers of one customer with a tag (ADR-0240), as they are when
+    /// the run is made. A global tag needs `customer_id`; a customer's tag
+    /// has its own, which the run records.
+    Tag {
+        tag_id: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        customer_id: Option<Uuid>,
+    },
 }
 
 /// A server of a run.
@@ -72,8 +80,8 @@ const SERVERS: &str = "SELECT s.id, s.site_id, t.customer_id, s.os_family
     FROM servers s JOIN sites t ON t.id = s.site_id";
 
 /// The servers `target` names that exist and are not removed, by
-/// hostname. Servers of a site or business service are taken as they are
-/// now.
+/// hostname. Servers of a site, a business service or a tag are taken as
+/// they are now.
 pub async fn servers_of(
     db: impl PgExecutor<'_>,
     target: &Target,
@@ -87,6 +95,15 @@ pub async fn servers_of(
             "s.id IN (SELECT server_id FROM business_service_members
                       WHERE service_id = ANY($1))",
             vec![*business_service_id],
+        ),
+        // A tag without its customer names no server.
+        Target::Tag {
+            tag_id,
+            customer_id,
+        } => (
+            "s.id IN (SELECT server_id FROM server_tags WHERE tag_id = ($1)[1])
+             AND t.customer_id = ($1)[2]",
+            vec![*tag_id, customer_id.unwrap_or_default()],
         ),
     };
     // SQL-safe: interpolates only constant SQL chosen above.

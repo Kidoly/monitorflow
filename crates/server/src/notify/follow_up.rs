@@ -145,16 +145,17 @@ impl Told {
     }
 }
 
-/// Who `step` tells at `at` about an incident at `customer` and `site`.
-/// Only those who can be told and see the place: a schedule or channel
-/// that does not cover it, or a person who cannot be told, is skipped. A
-/// schedule in a gap tells who covers its gaps (ADR-0081).
+/// Who `step` tells at `at` about an incident at `customer` and `site`, of
+/// `server`. Only those who can be told and see the place: a schedule or
+/// channel that does not cover it, a channel whose tag the server does not
+/// have (ADR-0240), or a person who cannot be told, is skipped. A schedule
+/// in a gap tells who covers its gaps (ADR-0081).
 pub fn recipients(
     step: &Step,
     schedules: &[Schedule],
     directory: &Directory,
     channels: &[Channel],
-    (customer, site): (Option<Uuid>, Option<Uuid>),
+    (customer, site, server): (Option<Uuid>, Option<Uuid>, Option<Uuid>),
     at: Timestamp,
 ) -> Told {
     let place = place(customer, site);
@@ -180,7 +181,7 @@ pub fn recipients(
     let channels = channels
         .iter()
         .filter(|c| !c.person && step.channels.contains(&c.id))
-        .filter(|c| c.coverage.includes(customer, site))
+        .filter(|c| c.hears(customer, site, server))
         .map(|c| c.id)
         .collect();
     Told { users, channels }
