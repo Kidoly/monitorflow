@@ -18,6 +18,8 @@ const KTHREADD: u32 = 2;
 /// What `/proc/<pid>/stat` says, the parts the tab needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stat {
+    /// `R`, `S`, `Z` (ended, not yet reaped)...
+    pub state: char,
     pub parent_pid: u32,
     /// User and system time, in clock ticks.
     pub cpu_ticks: u64,
@@ -39,6 +41,7 @@ pub fn parse_stat(text: &str) -> Option<(String, Stat)> {
     Some((
         name,
         Stat {
+            state: fields.first()?.chars().next()?,
             parent_pid: u32::try_from(field(4)?).ok()?,
             cpu_ticks: field(14)?.saturating_add(field(15)?),
             start_ticks: field(22)?,

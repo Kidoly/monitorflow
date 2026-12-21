@@ -14,6 +14,9 @@ use crate::config::{AgentRemoteConfig, ToolAccess};
 use crate::proto::v1::{tool_answer, ToolAnswer, ToolError, ToolPart};
 use crate::remote::MAX_CHUNK;
 
+pub mod protected;
+pub mod registry;
+
 /// The largest call or answer either side takes, whole.
 pub const MAX_MESSAGE: usize = 8 * 1024 * 1024;
 /// Calls one session runs at once.
@@ -24,6 +27,69 @@ pub const CHANGE_LIFETIME_MS: i64 = 2 * 60 * 1000;
 pub const MAX_PROCESSES: usize = 5_000;
 /// Bytes of a process's command line in a list.
 pub const MAX_COMMAND_LINE: usize = 4 * 1024;
+/// Services in one list; the last by name are left out.
+pub const MAX_SERVICES: usize = 5_000;
+
+/// The Services tab's words, the same on Linux and Windows (ADR-0241).
+pub mod service {
+    /// `ServiceChange.action`.
+    pub mod action {
+        pub const START: &str = "start";
+        pub const STOP: &str = "stop";
+        pub const RESTART: &str = "restart";
+        /// Start at boot.
+        pub const ENABLE: &str = "enable";
+        /// Not at boot.
+        pub const DISABLE: &str = "disable";
+        pub const ALL: [&str; 5] = [START, STOP, RESTART, ENABLE, DISABLE];
+
+        /// Whether `action` stops a service or keeps it from starting at
+        /// boot: refused on the protected ones.
+        pub fn stops(action: &str) -> bool {
+            matches!(action, STOP | RESTART | DISABLE)
+        }
+
+        /// What `action` did, after the service's name: "nginx.service
+        /// restarted".
+        pub fn done(action: &str) -> &'static str {
+            match action {
+                START => "started",
+                STOP => "stopped",
+                RESTART => "restarted",
+                ENABLE => "set to start at boot",
+                DISABLE => "set not to start at boot",
+                _ => "changed",
+            }
+        }
+    }
+
+    /// `ServiceInfo.state`.
+    pub mod state {
+        pub const RUNNING: &str = "running";
+        pub const STOPPED: &str = "stopped";
+        pub const FAILED: &str = "failed";
+        pub const STARTING: &str = "starting";
+        pub const STOPPING: &str = "stopping";
+        pub const PAUSED: &str = "paused";
+        pub const OTHER: &str = "other";
+    }
+
+    /// `ServiceInfo.start`: whether it starts at boot.
+    pub mod start {
+        /// systemd `enabled`, Windows automatic.
+        pub const AUTOMATIC: &str = "automatic";
+        /// Windows automatic, delayed.
+        pub const DELAYED: &str = "delayed";
+        /// systemd `disabled`, Windows manual: started by hand or by
+        /// another service.
+        pub const MANUAL: &str = "manual";
+        /// systemd `masked`, Windows disabled: never starts.
+        pub const DISABLED: &str = "disabled";
+        /// systemd `static`, `indirect`, `generated`...: started by
+        /// another unit, which `enable` and `disable` do not change.
+        pub const STATIC: &str = "static";
+    }
+}
 
 /// `ToolError.code`, also the API's `code` for the same failures.
 pub mod code {

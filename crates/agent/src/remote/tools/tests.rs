@@ -1,7 +1,9 @@
 use std::sync::Mutex;
 
 use monitorflow_common::command::{PROCESS_CHANGE, REMOTE_PROCESSES, SERVICE_CHANGE};
-use monitorflow_common::proto::v1::{tool_answer, ListProcesses, ToolChanged};
+use monitorflow_common::proto::v1::{
+    tool_answer, ListKey, ListProcesses, ListServices, ToolChanged,
+};
 
 use super::*;
 
@@ -14,9 +16,10 @@ impl Privileged for Done {
     async fn change(&self, command: &Command) -> ToolAnswer {
         self.0.lock().unwrap().push(command.clone());
         ToolAnswer {
-            body: Some(tool_answer::Body::Changed(ToolChanged {
+            body: Some(tool_answer::Body::Changed(Box::new(ToolChanged {
                 message: "done".into(),
-            })),
+                ..ToolChanged::default()
+            }))),
         }
     }
 }
@@ -37,6 +40,8 @@ fn code_of(answer: &ToolAnswer) -> &str {
         Some(tool_answer::Body::Error(error)) => &error.code,
         Some(tool_answer::Body::Changed(_)) => "changed",
         Some(tool_answer::Body::Processes(_)) => "processes",
+        Some(tool_answer::Body::Services(_)) => "services",
+        Some(tool_answer::Body::Key(_)) => "key",
         None => "none",
     }
 }
@@ -191,9 +196,10 @@ impl UpdateService for FakeService {
 #[tokio::test]
 async fn the_update_service_gets_each_tools_own_step() {
     let done = ToolAnswer {
-        body: Some(tool_answer::Body::Changed(ToolChanged {
+        body: Some(tool_answer::Body::Changed(Box::new(ToolChanged {
             message: "done".into(),
-        })),
+            ..ToolChanged::default()
+        }))),
     };
     let cases = [
         (reply(&done), "changed"),
@@ -315,9 +321,10 @@ mod sudo {
         };
         // The helper's answer comes back as it printed it.
         let done = ToolAnswer {
-            body: Some(tool_answer::Body::Changed(ToolChanged {
+            body: Some(tool_answer::Body::Changed(Box::new(ToolChanged {
                 message: "ended 3 processes".into(),
-            })),
+                ..ToolChanged::default()
+            }))),
         };
         std::fs::write(fakes.path("answer.bin"), done.encode_to_vec()).unwrap();
         assert_eq!(fakes.sudo().change(&command).await, done);
@@ -412,7 +419,7 @@ async fn only_a_processes_session_lists_processes() {
     .await
     .unwrap();
     assert_eq!(code_of(&services), code::INVALID);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     {
         let Some(tool_answer::Body::Processes(list)) = &processes.body else {
             panic!("{processes:?}")
@@ -420,6 +427,66 @@ async fn only_a_processes_session_lists_processes() {
         let me = list.processes.iter().find(|p| p.pid == std::process::id());
         assert!(me.is_some_and(|me| !me.command_line.is_empty()), "{me:?}");
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     assert_eq!(code_of(&processes), code::FAILED);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_services_session_lists_services() {
+    let runtime = tokio::runtime::Handle::current();
+    let (services, registry) = tokio::task::spawn_blocking(move || {
+        let list = ToolCall {
+            op: Some(tool_call::Op::ListServices(ListServices {})),
+        };
+        let ask = |tool| {
+            let session = Session::new(tool, false, Arc::new(Done::default()), runtime.clone());
+            answer(&session, list.clone())
+        };
+        (ask(Tool::Services), ask(Tool::Registry))
+    })
+    .await
+    .unwrap();
+    assert_eq!(code_of(&registry), code::INVALID);
+    if cfg!(windows) || std::path::Path::new("/run/systemd/system").exists() {
+        let Some(tool_answer::Body::Services(list)) = &services.body else {
+            panic!("{services:?}")
+        };
+        assert!(!list.services.is_empty());
+        assert!(!list.account.is_empty());
+    } else {
+        // Linux without systemd.
+        assert_eq!(code_of(&services), code::UNSUPPORTED);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_registry_session_reads_keys_and_only_on_windows() {
+    let runtime = tokio::runtime::Handle::current();
+    let (registry, services) = tokio::task::spawn_blocking(move || {
+        let read = ToolCall {
+            op: Some(tool_call::Op::ListKey(ListKey {
+                key: r"HKLM\SOFTWARE".into(),
+            })),
+        };
+        let ask = |tool| {
+            let session = Session::new(tool, false, Arc::new(Done::default()), runtime.clone());
+            answer(&session, read.clone())
+        };
+        (ask(Tool::Registry), ask(Tool::Services))
+    })
+    .await
+    .unwrap();
+    assert_eq!(code_of(&services), code::INVALID);
+    if cfg!(windows) {
+        let Some(tool_answer::Body::Key(key)) = &registry.body else {
+            panic!("{registry:?}")
+        };
+        assert_eq!(key.path, r"HKLM\SOFTWARE");
+        assert!(key
+            .subkeys
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case("Microsoft")));
+    } else {
+        assert_eq!(code_of(&registry), code::UNSUPPORTED);
+    }
 }
