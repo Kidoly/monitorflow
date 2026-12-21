@@ -975,6 +975,11 @@ export interface EffectiveSensor {
   /** Who runs it (ADR-0148): null or absent for the agent, `central` or `relay`. */
   probe?: Probe["probe"] | null;
   probe_relay_id?: string | null;
+  /**
+   * An application check's metric for the sensor list (ADR-0235), from its
+   * template; `per` names its instances when there is a row for each.
+   */
+  primary?: { suffix: string; per: string | null };
 }
 
 /** Where a site's network checks can run from (ADR-0148). */

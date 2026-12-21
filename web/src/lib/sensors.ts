@@ -52,7 +52,65 @@ export function channelKey(name: string): string {
   return /^[a-z][a-z0-9_]*$/.test(key) ? key : "channel1";
 }
 
+/** What an application check measures several of (ADR-0235), in words. */
+export interface PerWords {
+  /** "container", for "every container on web-01". */
+  noun: string;
+  /** "a container", for "Critical when a container is not running". */
+  any: string;
+  /** "Container web": a row's title. */
+  title: (instance: string) => string;
+  /** "container web", in a sentence. */
+  named: (instance: string) => string;
+  /** "3 containers". */
+  count: (count: number) => string;
+}
+
+/** The nouns the interface knows, by a template's `per`. */
+const PER: Record<string, () => PerWords> = {
+  container: () => ({
+    noun: t("sensors.noun.container"),
+    any: t("sensors.noun.aContainer"),
+    title: (instance) => t("sensors.title.container", { instance }),
+    named: (instance) => t("sensors.noun.containerNamed", { instance }),
+    count: (count) => t("sensors.count.container", { count }),
+  }),
+  node: () => ({
+    noun: t("sensors.noun.node"),
+    any: t("sensors.noun.aNode"),
+    title: (instance) => t("sensors.title.node", { instance }),
+    named: (instance) => t("sensors.noun.nodeNamed", { instance }),
+    count: (count) => t("sensors.count.node", { count }),
+  }),
+};
+
+/** The words for a template's `per`; another one as the template writes it. */
+export function perWords(per: string): PerWords {
+  const known = Object.prototype.hasOwnProperty.call(PER, per) ? PER[per] : undefined;
+  if (known) return known();
+  const capital = per.charAt(0).toUpperCase() + per.slice(1);
+  return {
+    noun: per,
+    any: per,
+    title: (instance) => `${capital} ${instance}`,
+    named: (instance) => `${per} ${instance}`,
+    count: (count) => t("sensors.count.other", { noun: per, count }),
+  };
+}
+
+/** A container's or node's state, 1 or 0 (ADR-0235), unlike a count such as `containers_running`. */
+export function stateOf(shortMetric: string): "running" | "ready" | null {
+  if (/[^s]_running$/.test(shortMetric)) return "running";
+  if (/[^s]_ready$/.test(shortMetric)) return "ready";
+  return null;
+}
+
 export function primaryMetric(sensor: EffectiveSensor): { metric: string; instance?: string } {
+  // An application check stands for its template's metric; containers and nodes name their own instances.
+  if (sensor.primary) {
+    const metric = `${METRIC_PREFIX}${sensor.name}_${sensor.primary.suffix}`;
+    return sensor.primary.per || !sensor.instance ? { metric } : { metric, instance: sensor.instance };
+  }
   // A custom SNMP check stands for its first channel, its state for a text or a lookup.
   if (sensor.kind === "snmp_custom") {
     const p = sensor.params;
@@ -92,6 +150,10 @@ export function seriesTitle(sensor: EffectiveSensor | undefined, metric: string,
   if (sensor && primary && sensor.kind === "snmp" && SNMP_PRIMARY[sensor.params.what ?? ""]?.own) {
     return `${metricTitle(metric)} ${shown}`.trim();
   }
+  // One container or node of an application check (ADR-0235), else the check.
+  const per = sensor?.primary?.per;
+  if (sensor && primary && per && shown) return perWords(per).title(shown);
+  if (sensor && primary && sensor.primary) return checkTitle(sensor);
   if (sensor && primary && sensor.probe) return checkTitle(sensor);
   if (sensor && primary) {
     switch (sensor.kind) {
@@ -132,6 +194,10 @@ export function formatSensorValue(metric: string, value: number | null | undefin
   if (short.endsWith("_up")) return value === 1 ? t("sensors.value.open") : t("sensors.value.closed");
   if (short.endsWith("_loaded")) return value === 1 ? t("sensors.value.loaded") : t("sensors.value.notLoaded");
   if (short.endsWith("_installed")) return value === 1 ? t("sensors.value.installed") : t("sensors.value.notInstalled");
+  // One container's or node's state (ADR-0235).
+  const state = value === 0 || value === 1 ? stateOf(short) : null;
+  if (state === "running") return value === 1 ? t("sensors.value.running") : t("sensors.value.stopped");
+  if (state === "ready") return value === 1 ? t("sensors.value.ready") : t("sensors.value.notReady");
   return formatValue(value, unitOf(metric));
 }
 
@@ -157,6 +223,10 @@ export interface SensorRow {
   /** The worst open incident on the sensor's metrics for this instance. */
   incident: Incident | undefined;
   status: SensorStatus;
+  /** The row of an application check with a row per container or node (ADR-0235): how many, in words. */
+  group?: { count: number; label: string };
+  /** A container's or node's row, under its check's. */
+  nested?: boolean;
 }
 
 /** The recent values of a sensor's primary metric, or why they could not be read. */
@@ -182,30 +252,39 @@ function worse(a: Incident | undefined, b: Incident): Incident {
   return Date.parse(a.opened_at) <= Date.parse(b.opened_at) ? a : b;
 }
 
+const order = (a: SensorRow, b: SensorRow) => RANK[a.status] - RANK[b.status] || byTitle.compare(a.title, b.title);
+
 /**
  * The sensor list: one row per sensor and instance of its primary metric
  * (one per mount for a disk sensor), with the worst open incident of the
  * sensor's metrics on that instance. Sorted by status, then title.
+ *
+ * An application check with a row per container or node (ADR-0235) comes
+ * first as a row of its own: how many, the worst status of its rows and
+ * of its incidents on none of them (the engine not answering). Its rows
+ * follow it, sorted the same way, and it sorts as its own row does.
  */
 export function sensorRows(
   sensors: EffectiveSensor[],
   values: Map<EffectiveSensor, SensorValues>,
   openIncidents: Incident[],
 ): SensorRow[] {
-  const rows: SensorRow[] = [];
+  const blocks: SensorRow[][] = [];
   for (const sensor of sensors) {
     const { metric, instance: queried } = primaryMetric(sensor);
     const result = values.get(sensor);
     const series = result && "series" in result ? result.series : [];
     const incidents = openIncidents.filter((i) => sensorOf(sensors, i.metric) === sensor);
-    const instances = series.length > 0 ? series.map((s) => s.instance) : [queried ?? ""];
+    const per = sensor.primary?.per;
+    const error = result && "error" in result ? result.error : null;
+    const instances = series.length > 0 ? series.map((s) => s.instance) : per ? [] : [queried ?? ""];
+    const rows: SensorRow[] = [];
     for (const instance of instances) {
       const shown = series.find((s) => s.instance === instance);
       const value = shown?.last_value ?? null;
       // A sensor with one row owns all its incidents (load average under CPU usage).
-      const own = instances.length === 1 ? incidents : incidents.filter((i) => i.instance === instance);
+      const own = instances.length === 1 && !per ? incidents : incidents.filter((i) => i.instance === instance);
       const incident = own.reduce<Incident | undefined>(worse, undefined);
-      const error = result && "error" in result ? result.error : null;
       const late = shown ? shown.reason : result && "reason" in result ? result.reason : null;
       rows.push({
         key: `${sensor.name}/${sensor.instance}/${instance}`,
@@ -221,8 +300,36 @@ export function sensorRows(
         waiting: !incident && !error && value === null && !shown,
         incident,
         status: incident ? incident.severity : error || late || value === null ? "unknown" : "ok",
+        ...(per && { nested: true }),
       });
     }
+    if (!per) {
+      blocks.push(...rows.map((row) => [row]));
+      continue;
+    }
+    rows.sort(order);
+    const own = incidents.filter((i) => !instances.includes(i.instance));
+    const incident = own.reduce<Incident | undefined>(worse, undefined);
+    const reason = result && "reason" in result ? result.reason : null;
+    const worst = rows[0]?.status;
+    const head: SensorRow = {
+      key: `${sensor.name}/${sensor.instance}`,
+      sensor,
+      metric: incident?.metric ?? metric,
+      instance: incident?.instance ?? "",
+      title: checkTitle(sensor),
+      value: incident ? incident.last_value : null,
+      points: [],
+      reason: incident ? (incident.reason ?? null) : rows.length === 0 ? reason : null,
+      error: incident || rows.length > 0 ? null : error,
+      waiting: !incident && !error && rows.length === 0,
+      incident,
+      status: [incident?.severity, worst, rows.length === 0 ? "unknown" : "ok"]
+        .filter((s): s is SensorStatus => s !== undefined)
+        .reduce((a, b) => (RANK[a] <= RANK[b] ? a : b)),
+      group: { count: rows.length, label: perWords(per).count(rows.length) },
+    };
+    blocks.push([head, ...rows]);
   }
-  return rows.sort((a, b) => RANK[a.status] - RANK[b.status] || byTitle.compare(a.title, b.title));
+  return blocks.sort((a, b) => order(a[0]!, b[0]!)).flat();
 }

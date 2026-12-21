@@ -178,7 +178,7 @@ The answer to the `POST` above says `"secret_set": true` and never returns the t
 
 ## Change the alert
 
-The recommended alerts are ordinary alerts. On the device's **"Sensors"** tab, the Kubernetes check is one row: open its menu (**⋯**) and choose **"Edit"** to change one of its alerts on its page. To change another, open it from its incident: **"View sensor"** leads to that alert's page, where **"Edit"** opens the same form. **"Warning at"** and **"Critical at"** set the levels, **"For at least"** how many minutes the problem must last, and **"Apply to"** whether the change holds for this device only or for the whole site. The restart alert fires at once on purpose: a container that restarts by itself has crashed. In a cluster where some jobs restart by design, raise it to a few restarts, or narrow **"Namespaces"**.
+The recommended alerts are ordinary alerts. On the device's **"Sensors"** tab, the Kubernetes check has a row of its own, with how many nodes it sees and the worst state among them, and under it one row per node, **ready** or **not ready**. Click a node to open its page, then **"Edit"**: **"Alert"** sets whether a node that is not ready is critical or a warning, **"For at least"** how many minutes it must last, and **"Apply to"** this node only, every node of the cluster, or the whole site. To change another alert, open it from its incident: **"View sensor"** leads to that alert's page, where **"Edit"** opens the same form, with **"Warning at"** and **"Critical at"** for the levels. The restart alert fires at once on purpose: a container that restarts by itself has crashed. In a cluster where some jobs restart by design, raise it to a few restarts, or narrow **"Namespaces"**.
 
 ## Where the alert goes
 

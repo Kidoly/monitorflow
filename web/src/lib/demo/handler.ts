@@ -246,7 +246,7 @@ const ROUTES: [RegExp, Handler][] = [
       instance: i.instance || null,
       enabled: true,
     }));
-    return { server_id: s.id, site_id: s.site_id, revision: 4, thresholds: [...own, ...THRESHOLDS] };
+    return { server_id: s.id, site_id: s.site_id, revision: 4, thresholds: [...own, ...THRESHOLDS, ...(s.containers.length ? [DOCKER_RUNNING] : [])] };
   }],
   [/^\/api\/sites\/([^/]+)\/thresholds\/effective$/, ([id]) => ({ site_id: site(id!).id, thresholds: THRESHOLDS })],
   [/^\/api\/sites\/([^/]+)\/sensors$/, ([id]) => ({
@@ -614,6 +614,12 @@ const THRESHOLDS: EffectiveThreshold[] = [
   { origin: "default", threshold_id: null, metric: "monitorflow_disk_used_ratio", instance: null, enabled: true, comparison: ">", warning: 0.85, critical: 0.95, duration_s: 300, hysteresis: 0.02 },
   { origin: "site", threshold_id: "00000000-0000-4000-8019-000000000001", metric: "monitorflow_services_active", instance: null, enabled: true, comparison: "<", warning: null, critical: 1, duration_s: 120, hysteresis: 0 },
 ];
+
+/** The alert added with a server's Docker check (ADR-0183). */
+const DOCKER_RUNNING: EffectiveThreshold = {
+  origin: "server", threshold_id: "00000000-0000-4000-8030-000000000002", metric: "monitorflow_docker_container_running", instance: null,
+  enabled: true, comparison: "<", warning: null, critical: 1, duration_s: 120, hysteresis: 0,
+};
 
 /** The servers a panel covers. */
 function panelServers(panel: Panel): DemoServer[] {

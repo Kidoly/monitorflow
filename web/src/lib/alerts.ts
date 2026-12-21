@@ -14,7 +14,7 @@ import {
 } from "./api";
 import { formatNumber, formatPercent, formatSeconds } from "./format";
 import { METRIC_PREFIX, metricTitle, shortMetric } from "./metrics";
-import { sensorOf } from "./sensors";
+import { perWords, sensorOf, stateOf } from "./sensors";
 import { websiteHost, websiteLabel } from "./website";
 import { SEVERITY_LABELS, type Severity } from "./thresholds";
 
@@ -27,7 +27,7 @@ export type Shape =
   | { type: "percent" | "number"; noun: string; suffix: string; unit?: string }
   | { type: "event"; noun: string; text: string; brief: string; comparison: Comparison; value: number };
 
-type EventWords = "port" | "ping" | "snmp" | "service" | "log" | "eventlog" | "script" | "website" | "certificate";
+type EventWords = "port" | "ping" | "snmp" | "service" | "log" | "eventlog" | "script" | "website" | "certificate" | "ready";
 
 /**
  * The fixed trigger of an event, by sensor kind and metric suffix; its
@@ -107,6 +107,14 @@ export function shapeOf(sensors: EffectiveSensor[], metric: string, instance: st
     if (short === `${sensor.name}_response_seconds`) {
       return { type: "number", noun: t("checks.noun.responseTime", { host: websiteLabel(sensor.params.url) || sensor.name }), suffix: "", unit: t("format.unit.second") };
     }
+  }
+  // A container's or node's state (ADR-0235) reads as a service's: critical when it stops.
+  const per = sensor?.primary?.per;
+  const state = sensor && per && short === `${sensor.name}_${sensor.primary!.suffix}` ? stateOf(short) : null;
+  if (per && state) {
+    const words = state === "ready" ? "ready" : "service";
+    const noun = instance ? perWords(per).named(instance) : perWords(per).any;
+    return { type: "event", noun, text: t(`checks.event.${words}.text`), brief: t(`checks.event.${words}.brief`), comparison: "<", value: 1 };
   }
   if (sensor && event) {
     const { words, comparison, value } = event;

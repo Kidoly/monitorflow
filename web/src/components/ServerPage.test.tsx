@@ -383,6 +383,67 @@ describe("ServerPage", () => {
     expect(within(table).getByRole("row", { name: /CPU usage/ })).toHaveTextContent(/The metrics backend is unavailable.*Unknown/);
   });
 
+  it("shows a Docker check's row, then one per container with its own page (ADR-0235)", async () => {
+    const docker = {
+      origin: "server", entry_id: "e2", kind: "docker", name: "docker", instance: "", interval_ms: 60_000, timeout_ms: null,
+      params: {}, primary: { suffix: "container_running", per: "container" },
+    } as const;
+    stubFetch(routes({
+      [`GET /api/servers/${ID}/sensors`]: ok(config({ sensors: [...config().sensors, docker] })),
+      [`GET /api/servers/${ID}/sensor-values`]: ok({
+        start: T - 3600,
+        end: T,
+        step: 120,
+        sensors: [
+          { name: "docker", instance: "", metric: "monitorflow_docker_container_running", reason: null,
+            series: [series("web", 1), series("worker", 0, "No data for 15 minutes")] },
+        ],
+      }),
+      [`GET /api/incidents?state=open&server_id=${ID}&limit=500`]: ok({ incidents: [], next_cursor: null }),
+    }));
+    render(<ServerPage id={ID} />);
+    const table = await screen.findByRole("table", { name: "Sensors" });
+    const titles = within(table).getAllByRole("row").slice(1).map((r) => within(r).queryAllByRole("link")[0]?.textContent);
+    // Unknown first, by title; the containers under their check, worst first.
+    expect(titles).toEqual(["CPU usage", "Disk used", "Docker containers", "Container worker", "Container web"]);
+    const check = within(table).getByRole("row", { name: /Docker containers/ });
+    expect(check).toHaveTextContent(/Unknown.*2 containers/);
+    expect(within(check).getByRole("link", { name: "Docker containers" })).toHaveAttribute(
+      "href",
+      `/servers/sensor?id=${ID}&sensor=docker_container_running`,
+    );
+    const web = within(table).getByRole("row", { name: /Container web/ });
+    expect(web).toHaveTextContent(/OK.*running/);
+    expect(within(web).getByRole("link", { name: "Container web" })).toHaveAttribute(
+      "href",
+      `/servers/sensor?id=${ID}&sensor=docker_container_running&instance=web`,
+    );
+    expect(within(table).getByRole("row", { name: /Container worker/ })).toHaveTextContent(/No data for 15 minutes\s*Unknown/);
+  });
+
+  it("says a Docker check has no containers left when its engine stops", async () => {
+    const docker = {
+      origin: "server", entry_id: "e2", kind: "docker", name: "docker", instance: "", interval_ms: 60_000, timeout_ms: null,
+      params: {}, primary: { suffix: "container_running", per: "container" },
+    } as const;
+    stubFetch(routes({
+      [`GET /api/servers/${ID}/sensors`]: ok(config({ sensors: [...config().sensors, docker] })),
+      [`GET /api/servers/${ID}/sensor-values`]: ok({
+        start: T - 3600,
+        end: T,
+        step: 120,
+        sensors: [{ name: "docker", instance: "", metric: "monitorflow_docker_container_running", reason: null, series: [] }],
+      }),
+      [`GET /api/incidents?state=open&server_id=${ID}&limit=500`]: ok({
+        incidents: [incident({ server_id: ID, metric: "monitorflow_docker_up", instance: "", last_value: 0 })],
+        next_cursor: null,
+      }),
+    }));
+    render(<ServerPage id={ID} />);
+    const table = await screen.findByRole("table", { name: "Sensors" });
+    expect(within(table).getByRole("row", { name: /Docker containers/ })).toHaveTextContent(/Critical.*0 containers/);
+  });
+
   it("lists the commands in their tab, with the output under the row", async () => {
     setUrl(`/servers/view/?id=${ID}&tab=commands`);
     stubFetch(

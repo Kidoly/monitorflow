@@ -11,7 +11,7 @@ import {
 import { type Shape, saveThreshold } from "./alerts";
 import { formatNumber, formatPercent, formatSeconds } from "./format";
 import { every } from "./intervals";
-import { primaryMetric, sensorOf } from "./sensors";
+import { perWords, primaryMetric, sensorOf } from "./sensors";
 
 /**
  * One sensor's rule (ADR-0016, ADR-0017): how often it runs, its timeout
@@ -41,11 +41,13 @@ export const LEVEL_LABELS: Record<RuleLevel, string> = {
 
 /**
  * Whether `instance` is one of several the sensor measures, like one disk
- * of a disk sensor, so a rule can single it out. The one instance a sensor
- * shows (CPU usage's `total`) is not.
+ * of a disk sensor or one container of a Docker check, so a rule can single
+ * it out. The one instance a sensor shows (CPU usage's `total`) is not.
+ * Containers and nodes are, even for a check run from a probe, whose own
+ * instance is the probe (ADR-0235).
  */
 export function perInstance(sensor: EffectiveSensor, instance: string): boolean {
-  return instance !== "" && sensor.instance === "" && primaryMetric(sensor).instance !== instance;
+  return instance !== "" && (sensor.instance === "" || Boolean(sensor.primary?.per)) && primaryMetric(sensor).instance !== instance;
 }
 
 /**
@@ -159,7 +161,7 @@ export function instanceNoun(sensor: EffectiveSensor): string {
     case "windows_service":
       return t("sensors.noun.service");
     default:
-      return sensor.name;
+      return sensor.primary?.per ? perWords(sensor.primary.per).noun : sensor.name;
   }
 }
 

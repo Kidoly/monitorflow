@@ -92,6 +92,11 @@
   font-weight: 600;
 }
 
+/* A container or node, under its check's row. */
+.nested {
+  padding-inline-start: 20px;
+}
+
 /* "Add a check", under the list. */
 .addLine {
   display: flex;
