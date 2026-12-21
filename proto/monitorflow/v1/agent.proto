@@ -814,6 +814,21 @@ message ProcessInfo {
 message ToolChanged {
   // What was done, in a sentence.
   string message = 1;
+  // Processes: how many ended, the one asked for and what it started.
+  uint32 count = 2;
+  // Processes: the name and user of the one asked for, as the
+  // privileged side found them, for the audit log.
+  string name = 3;
+  string user = 4;
+}
+
+// The payload of a signed `process_change` command: end this process and
+// what it started.
+message ProcessEnd {
+  uint32 pid = 1;
+  // When it started, as the list said: refused with `changed` when the ID
+  // now names a process started at another time.
+  int64 started_at_ms = 2;
 }
 
 message ToolError {

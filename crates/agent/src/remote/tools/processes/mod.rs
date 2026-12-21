@@ -7,6 +7,8 @@
 //! counts it; the first list of a session measures over one second.
 
 #[cfg(target_os = "linux")]
+pub mod end_linux;
+#[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(test)]
 mod tests;
@@ -17,8 +19,10 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use monitorflow_common::proto::v1::{ProcessInfo, ProcessList};
-use monitorflow_common::remote_tools::{MAX_COMMAND_LINE, MAX_PROCESSES};
+use monitorflow_common::proto::v1::{
+    tool_answer, ProcessInfo, ProcessList, ToolAnswer, ToolChanged,
+};
+use monitorflow_common::remote_tools::{code, error, MAX_COMMAND_LINE, MAX_PROCESSES};
 
 /// How long the first list of a session measures.
 const FIRST_MEASURE: Duration = Duration::from_secs(1);
@@ -148,6 +152,70 @@ pub fn measure(previous: &Previous, now: &Snapshot, at: Instant) -> ProcessList 
         memory_total_bytes: now.memory_total_bytes,
         hidden: now.hidden,
         account: now.account.clone(),
+    }
+}
+
+/// The process `pid` started at `started_at_ms` and every process it
+/// started, from `processes`, the root first: each process whose parent
+/// is in the tree and that started after that parent (an older one had
+/// another parent with the same ID).
+pub fn tree(processes: &[Raw], pid: u32, started_at_ms: i64) -> Result<Vec<&Raw>, ToolAnswer> {
+    let root = processes.iter().find(|p| p.pid == pid).ok_or_else(|| {
+        error(
+            code::NOT_FOUND,
+            format!("process {pid} is not running any more"),
+        )
+    })?;
+    if root.started_at_ms != started_at_ms {
+        return Err(error(
+            code::CHANGED,
+            format!(
+                "process {pid} is now {}, not the process listed; read the list again",
+                root.name
+            ),
+        ));
+    }
+    let mut tree = vec![root];
+    let mut next = 0;
+    while let Some(parent) = tree.get(next).copied() {
+        next += 1;
+        let children: Vec<&Raw> = processes
+            .iter()
+            .filter(|p| {
+                p.parent_pid == parent.pid
+                    && p.pid != parent.pid
+                    && p.started_at_ms >= parent.started_at_ms
+                    && !tree.iter().any(|t| t.pid == p.pid)
+            })
+            .collect();
+        tree.extend(children);
+    }
+    Ok(tree)
+}
+
+/// The answer once every process of `tree` ended.
+pub fn ended(tree: &[&Raw]) -> ToolAnswer {
+    let first = tree[0];
+    let message = match tree.len() {
+        1 => format!("Ended {} ({})", first.name, first.pid),
+        2 => format!(
+            "Ended {} ({}) and 1 process it started",
+            first.name, first.pid
+        ),
+        n => format!(
+            "Ended {} ({}) and {} processes it started",
+            first.name,
+            first.pid,
+            n - 1
+        ),
+    };
+    ToolAnswer {
+        body: Some(tool_answer::Body::Changed(ToolChanged {
+            message,
+            count: tree.len() as u32,
+            name: first.name.clone(),
+            user: first.user.clone(),
+        })),
     }
 }
 
