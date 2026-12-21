@@ -145,6 +145,8 @@
 //! | POST | `/api/tags/{id}/sensor_configs` | manage the tag | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`]; checks of agents only |
 //! | GET | `/api/tags/{id}/thresholds` | read the tag | [`thresholds::EntryList`] of the tag's rows |
 //! | POST | `/api/tags/{id}/thresholds` | manage the tag | body [`thresholds::EntryRequest`]; 201 [`thresholds::Entry`] |
+//! | GET | `/api/tags/{id}/sensors` | read the tag | [`sensors::TagEffective`]: built-in checks overlaid with the tag's rows |
+//! | GET | `/api/tags/{id}/thresholds/effective` | read the tag | [`thresholds::TagEffective`]: built-in thresholds overlaid with the tag's rows |
 //! | PUT | `/api/servers/{id}/tags` | modify | body [`server_tags::ServerTagsRequest`]; [`server_tags::ServerTagList`]: the tags put on it by hand, those of rules kept; audited as `server.tags` |
 //! | GET | `/api/availability` | any role | `from`, `to`, `customer_id`, `tag_id` (ADR-0240); [`crate::availability::report::Report`] of what the user reads (ADR-0155) |
 //! | GET, POST | `/api/report-schedules` | administrator of the whole customer, global for everything | body [`report_schedules::ScheduleRequest`]; [`report_schedules::ScheduleList`], 201 [`report_schedules::ScheduleView`]; audited (ADR-0155) |
@@ -1390,6 +1392,11 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/tags/{id}/thresholds",
             get(thresholds::list_tag).post(thresholds::create_tag),
+        )
+        .route("/api/tags/{id}/sensors", get(sensors::effective_tag))
+        .route(
+            "/api/tags/{id}/thresholds/effective",
+            get(thresholds::effective_tag),
         )
         .route(
             "/api/dependencies",
