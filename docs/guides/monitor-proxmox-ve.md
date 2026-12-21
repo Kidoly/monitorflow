@@ -80,6 +80,8 @@ A node whose certificate comes from a public authority (ACME, set under **System
 7. Under **"Add to"**, keep **"This server only"**: one node reads the cluster.
 8. Leave **"Add the recommended alerts"** on and click **"Add check"**.
 
+Once the agent runs, the node's **"Sensors"** tab may already say "Proxmox VE is running" under **"Recommended checks"**, with how to make the token. **"Add 3 checks…"** opens the three checks it proposes, filled in: the `pveproxy` service, port 8006 and this check, each with its alerts. Under **"Proxmox VE"**, paste the secret and the fingerprint as in step 5, then click **"Add 3 checks"**. Nothing is added until the secret is there.
+
 The secret is kept sealed on the central server, never shown again, never written in the audit log, and given only to the agent or relay that runs the check, over its encrypted link.
 
 **From outside the cluster.** When the node that runs the check is down, nothing reads the cluster until it is back (its own offline alert still fires). To keep watching, run the check from a relay of the site instead: in **"Checked from"**, choose the relay, and in **"Address"** a node's address, or its name when it has a public certificate. A cluster without the agent can also be a device (**Fleet › Add › Add a device**, with a node's address), whose **"Proxmox VE"** check runs from the central server or a relay.
@@ -103,6 +105,8 @@ The public API adds the same check: `POST /api/v1/servers/{id}/sensor_configs`, 
 ```
 
 The answer says `"secret_set": true` and never returns the token. An update without `token` keeps it, as long as `host` and `port` stay the same: a kept token never follows the check to another address. An update with a new `fingerprint` keeps it too, which is how to trust a renewed certificate without typing the token again.
+
+A check without `token` is refused (400). To accept the recommendation instead (`POST /api/v1/servers/{id}/recommendations/accept`), give the Proxmox check's change its `params` with `token`.
 
 ## Snapshots before changes
 

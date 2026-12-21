@@ -263,7 +263,7 @@ const ROUTES: [RegExp, Handler][] = [
             kind: "port", params: { port: "5432" }, interval_ms: null,
             alerts: [{ metric: "up", comparison: "<", warning: null, critical: 1, duration_s: 60 }],
           }],
-          dismissed_by: null, dismissed_at: null,
+          note: null, dismissed_by: null, dismissed_at: null,
         }]
       : [],
   })],

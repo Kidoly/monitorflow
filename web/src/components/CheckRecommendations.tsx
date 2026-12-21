@@ -3,7 +3,7 @@
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { type CheckRecommendation, type ProposedCheck, type RecommendedCheckChange, api, describeError } from "@/lib/api";
-import { rich, t } from "@/i18n";
+import { activeLocale, rich, t } from "@/i18n";
 import { CHECK_TYPES, type CheckType, checkErrors, checkTitle } from "@/lib/alerts";
 import { usePolledData } from "@/lib/usePolledData";
 import { Button } from "@/components/ui/Button";
@@ -21,6 +21,12 @@ import form from "./MonitoringSettings.module.css";
 /** "Service postgresql@16-main.service", "Port 5432": what Add creates. */
 function proposedTitle(check: ProposedCheck): string {
   return checkTitle({ origin: "server", entry_id: null, kind: check.kind, name: check.kind, instance: "", interval_ms: 0, timeout_ms: null, params: check.params });
+}
+
+/** Whether `check` lacks a value only a person has, like a Proxmox VE token (ADR-0233): Add then opens Edit. */
+function needsInput(check: ProposedCheck): boolean {
+  const type = CHECK_TYPES.find((k) => k.kind === check.kind);
+  return type !== undefined && Object.keys(checkErrors(type, check.params)).length > 0;
 }
 
 /**
@@ -104,11 +110,14 @@ export function CheckRecommendations({
         {(showDismissed ? recommendations : open).map((r) => {
           const isDismissed = r.dismissed_at !== null;
           const count = r.checks.length;
+          // Add then opens the Edit form for that value: its label says so (DESIGN.md).
+          const opensForm = r.checks.some(needsInput);
           return (
             <li key={r.key} className={styles.item}>
               <div className={styles.text}>
                 <span className={styles.name}>{r.title}</span>
                 <span className={admin.dim}>{r.evidence.join(", ")}.</span>
+                {r.note && !isDismissed && <span className={admin.dim}>{r.note[activeLocale()]}</span>}
                 <span className={styles.adds}>
                   {isDismissed
                     ? r.dismissed_by
@@ -138,10 +147,14 @@ export function CheckRecommendations({
                         variant="k"
                         size="small"
                         disabled={busy !== null}
-                        aria-label={t("checks.rec.addLabel", { count, title: r.title })}
-                        onClick={() => void act(r.key, () => api.acceptRecommendations(serverId, [{ key: r.key }]).then(() => undefined), onAdded)}
+                        aria-label={t(opensForm ? "checks.rec.addLabelForm" : "checks.rec.addLabel", { count, title: r.title })}
+                        onClick={() =>
+                          opensForm
+                            ? setEditing(r.key)
+                            : void act(r.key, () => api.acceptRecommendations(serverId, [{ key: r.key }]).then(() => undefined), onAdded)
+                        }
                       >
-                        {busy === r.key ? t("checks.rec.adding") : t("checks.rec.add", { count })}
+                        {busy === r.key ? t("checks.rec.adding") : t(opensForm ? "checks.rec.addForm" : "checks.rec.add", { count })}
                       </Button>
                       <Button
                         size="small"
