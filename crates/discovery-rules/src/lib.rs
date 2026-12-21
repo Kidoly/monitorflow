@@ -45,6 +45,10 @@ pub struct Rule {
     /// left: a web server none of them recognised.
     #[serde(default)]
     pub fallback: bool,
+    /// Whether each port found gets a port check; `false` when a check of
+    /// the rule's own connects to it already, like a database's.
+    #[serde(default = "yes")]
+    pub port_checks: bool,
     pub detect: Detect,
     /// Checks proposed besides the services and ports found.
     #[serde(default, rename = "check")]
@@ -141,6 +145,13 @@ pub struct Check {
     /// there are none.
     #[serde(default, rename = "alert")]
     pub alerts: Vec<Alert>,
+    /// Parameters a person gives before it works, like `password`.
+    #[serde(default)]
+    pub asks: Vec<String>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// An alert on one metric of a check.
@@ -300,6 +311,8 @@ pub struct Proposal {
     pub interval_s: Option<u32>,
     /// Empty for the kind's recommended alerts.
     pub alerts: Vec<Alert>,
+    /// Parameters a person gives before it works.
+    pub asks: Vec<String>,
 }
 
 /// The alert of a found service or port: critical once it is down for a
@@ -335,6 +348,7 @@ impl Finding<'_> {
                 .collect(),
             interval_s: None,
             alerts: vec![down_alert(metric)],
+            asks: Vec::new(),
         };
         let mut out: Vec<Proposal> = Vec::new();
         for unit in &self.units {
@@ -347,7 +361,7 @@ impl Finding<'_> {
                 "active",
             ));
         }
-        for port in &self.ports {
+        for port in self.ports.iter().filter(|_| self.rule.port_checks) {
             let port = port.to_string();
             out.push(presence(
                 "port",
@@ -360,6 +374,7 @@ impl Finding<'_> {
             params: c.params.clone(),
             interval_s: c.interval_s,
             alerts: c.alerts.clone(),
+            asks: c.asks.clone(),
         }));
         out
     }
@@ -662,6 +677,14 @@ impl Rule {
                         && !value.chars().any(char::is_control),
                     &|| {
                         format!("{at}: param `{key}` must be a lowercase name with a value of at most {MAX_VALUE} bytes")
+                    },
+                );
+            }
+            for asked in &check.asks {
+                problem(
+                    identifier(asked) && !check.params.contains_key(asked),
+                    &|| {
+                        format!("{at}: asks `{asked}` must be a parameter name that params does not give")
                     },
                 );
             }

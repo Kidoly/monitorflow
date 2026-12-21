@@ -21,7 +21,7 @@ use crate::recommend;
 #[openapi(
     paths(sensor_values, website_checks, recommendations, dismiss_recommendation, restore_recommendation,
         accept_recommendations, check_usage, list_check_templates, test_jmx),
-    components(schemas(recommend::Recommendation, recommend::Proposed, recommend::ProposedAlert,
+    components(schemas(recommend::Recommendation, recommend::Proposed, recommend::ProposedAlert, recommend::Note,
         recommendation_accept::Accepted, recommendation_accept::CheckChange,
         recommendation_accept::ProposedRef, recommendation_accept::AlertChange,
         recommendation_accept::AddedView,
@@ -39,10 +39,13 @@ fn recommendation() -> serde_json::Value {
         "evidence": ["postgresql@16-main.service is running", "port 5432 is listening"],
         "checks": [
             {"kind": "systemd", "params": {"units": "postgresql@16-main.service"}, "interval_ms": null,
-             "alerts": [{"metric": "active", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}]},
+             "alerts": [{"metric": "active", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}],
+             "asks": []},
             {"kind": "port", "params": {"host": "127.0.0.1", "port": "5432"}, "interval_ms": null,
-             "alerts": [{"metric": "up", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}]}
+             "alerts": [{"metric": "up", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}],
+             "asks": []}
         ],
+        "note": null,
         "dismissed_by": null,
         "dismissed_at": null
     })
@@ -125,7 +128,9 @@ fn website_checks() {}
 none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would \
 cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs \
 (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its \
-metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is \
+metrics by suffix, and the parameters a person gives before it works (`asks`, like `password`). `note` is a step \
+a person takes by hand, in English and French, or null. MonitorFlow's discovery rules decide what is recognised \
+(ADR-0229). `reported_at` is \
 when the agent last reported; it is null before its first report and for agents that do not report (Windows, \
 older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and \
 `dismissed_at` until it is restored or no longer applies.\n\n\
@@ -141,7 +146,7 @@ and their alerts: MonitorFlow adds nothing by itself.\n\n\
                     "evidence": ["/mnt/backup is mounted from nas.lan (nfs4)"],
                     "checks": [{"kind": "port", "params": {"host": "nas.lan", "port": "2049"}, "interval_ms": null,
                         "alerts": [{"metric": "up", "comparison": "<", "warning": null, "critical": 1.0,
-                                    "duration_s": 60}]}]}),
+                                    "duration_s": 60}], "asks": []}], "note": null}),
                     json!({"dismissed_by": "alice", "dismissed_at": "2026-11-12T10:20:00Z"}))
             ]})),
         (status = 403, description = "Outside the key's areas: `api_key_scope`", body = ErrorBody),

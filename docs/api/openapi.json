@@ -47865,7 +47865,7 @@
           "sensors"
         ],
         "summary": "List the checks recommended for a server",
-        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies.\n\nAdding one is accepting it (`POST /api/v1/servers/{id}/recommendations/accept`), which adds its checks and their alerts: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
+        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its metrics by suffix, and the parameters a person gives before it works (`asks`, like `password`). `note` is a step a person takes by hand, in English and French, or null. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies.\n\nAdding one is accepting it (`POST /api/v1/servers/{id}/recommendations/accept`), which adds its checks and their alerts: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
         "operationId": "recommendations",
         "parameters": [
           {
@@ -47901,6 +47901,7 @@
                               "warning": null
                             }
                           ],
+                          "asks": [],
                           "interval_ms": null,
                           "kind": "systemd",
                           "params": {
@@ -47917,6 +47918,7 @@
                               "warning": null
                             }
                           ],
+                          "asks": [],
                           "interval_ms": null,
                           "kind": "port",
                           "params": {
@@ -47932,6 +47934,7 @@
                         "port 5432 is listening"
                       ],
                       "key": "postgresql",
+                      "note": null,
                       "title": "PostgreSQL is running"
                     },
                     {
@@ -47946,6 +47949,7 @@
                               "warning": null
                             }
                           ],
+                          "asks": [],
                           "interval_ms": null,
                           "kind": "port",
                           "params": {
@@ -47960,6 +47964,7 @@
                         "/mnt/backup is mounted from nas.lan (nfs4)"
                       ],
                       "key": "share:/mnt/backup",
+                      "note": null,
                       "title": "/mnt/backup is a share on nas.lan"
                     }
                   ],
@@ -79150,6 +79155,17 @@
             "type": "string",
             "description": "Stable for what it is about, for dismissals: `postgresql`,\n`share:/mnt/backup`."
           },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecommendationNote",
+                "description": "A step a person takes by hand, like creating the account a check\nsigns in with; null when there is none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "type": "string",
             "description": "\"PostgreSQL is running\"."
@@ -79169,6 +79185,22 @@
           }
         },
         "additionalProperties": false
+      },
+      "RecommendationNote": {
+        "type": "object",
+        "description": "A text in English and in French, for the interface's language.",
+        "required": [
+          "en",
+          "fr"
+        ],
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "fr": {
+            "type": "string"
+          }
+        }
       },
       "RecommendedAlert": {
         "type": "object",
@@ -79243,7 +79275,8 @@
         "required": [
           "kind",
           "params",
-          "alerts"
+          "alerts",
+          "asks"
         ],
         "properties": {
           "alerts": {
@@ -79252,6 +79285,13 @@
               "$ref": "#/components/schemas/RecommendedAlert"
             },
             "description": "The alerts that come with it."
+          },
+          "asks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Parameters a person gives before it works, like `password`; empty\nwhen it works as proposed."
           },
           "interval_ms": {
             "type": [

@@ -439,14 +439,17 @@ db_tests! {
                         "params": { "units": "postgresql@16-main.service" },
                         "interval_ms": null,
                         "alerts": [{ "metric": "active", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60 }],
+                        "asks": [],
                     },
                     {
                         "kind": "port",
                         "params": { "port": "5432", "host": "127.0.0.1" },
                         "interval_ms": null,
                         "alerts": [{ "metric": "up", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60 }],
+                        "asks": [],
                     },
                 ],
+                "note": null,
                 "dismissed_by": null,
                 "dismissed_at": null,
             }])

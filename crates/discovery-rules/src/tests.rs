@@ -106,6 +106,30 @@ fn checks_are_parsed_with_their_alerts_and_checked() {
         problem(&with_check.replace("kind = \"redis\"", "kind = \"Redis\""))
             .contains("kind `Redis`")
     );
+    let asking = with_check.replace("interval_s = 60", "interval_s = 60\nasks = [\"password\"]");
+    assert_eq!(
+        parse("thing.toml", &asking).unwrap().checks[0].asks,
+        ["password"]
+    );
+    assert!(problem(&asking.replace("[\"password\"]", "[\"port\"]")).contains("asks `port`"));
+}
+
+#[test]
+fn ports_can_be_evidence_only() {
+    let text = MINIMAL
+        .replace("units = [\"thing\"]", "units = [\"thing\"]\nports = [7000]")
+        .replace(
+            "systems = [\"linux\"]",
+            "systems = [\"linux\"]\nport_checks = false",
+        );
+    let rule = parse("thing.toml", &text).unwrap();
+    let units = strings(&["thing.service"]);
+    let found = rule
+        .detect_in(&facts(&units, &[7000]), &BTreeSet::new())
+        .unwrap();
+    assert_eq!(found.ports, [7000]);
+    let proposed: Vec<String> = found.proposals().iter().map(Proposal::render).collect();
+    assert_eq!(proposed, ["systemd units=thing.service"]);
 }
 
 fn facts<'a>(units: &'a [String], ports: &'a [u16]) -> Facts<'a> {

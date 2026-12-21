@@ -484,6 +484,7 @@ mod tests {
                 .collect::<BTreeMap<_, _>>(),
             interval_ms: None,
             alerts: vec![down(metric)],
+            asks: Vec::new(),
         }
     }
 
@@ -500,6 +501,7 @@ mod tests {
                 ),
                 proposed("port", &[("host", "127.0.0.1"), ("port", "5432")], "up"),
             ],
+            note: None,
         }
     }
 

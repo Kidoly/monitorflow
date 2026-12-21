@@ -27,6 +27,9 @@ pub struct Proposed {
     pub interval_ms: Option<u64>,
     /// The alerts that come with it.
     pub alerts: Vec<ProposedAlert>,
+    /// Parameters a person gives before it works, like `password`; empty
+    /// when it works as proposed.
+    pub asks: Vec<String>,
 }
 
 /// An alert a proposed check comes with: a threshold on one of its
@@ -55,6 +58,17 @@ pub struct Recommendation {
     /// What the agent saw: "postgresql@16-main.service is running".
     pub evidence: Vec<String>,
     pub checks: Vec<Proposed>,
+    /// A step a person takes by hand, like creating the account a check
+    /// signs in with; null when there is none.
+    pub note: Option<Note>,
+}
+
+/// A text in English and in French, for the interface's language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[schema(as = RecommendationNote)]
+pub struct Note {
+    pub en: String,
+    pub fr: String,
 }
 
 /// What the server checks already, from its effective configuration.
@@ -66,9 +80,50 @@ pub struct Covered {
     pub ports: BTreeSet<(String, u16)>,
     /// Windows service names, in lowercase, as Windows compares them.
     pub windows_services: BTreeSet<String>,
+    /// Checks of other kinds, by kind and what they watch ([`identity`]).
+    pub others: BTreeSet<(String, Vec<String>)>,
 }
 
 const LOCAL_HOSTS: &[&str] = &["127.0.0.1", "localhost", "::1", "[::1]"];
+
+/// `host`, with every name of this machine as `127.0.0.1`.
+fn local(host: String) -> String {
+    if host.is_empty() || LOCAL_HOSTS.contains(&host.as_str()) {
+        "127.0.0.1".into()
+    } else {
+        host
+    }
+}
+
+/// The parameters that say what a check of another kind watches.
+const IDENTITY: &[&str] = &["host", "port", "instance", "engine", "url"];
+
+/// What a check of `kind` watches: its [`IDENTITY`] parameters, with the
+/// defaults of the kind's template (ADR-0183) when absent, so a
+/// `postgresql` check on `localhost` covers one proposed on `127.0.0.1`
+/// and port 5432.
+fn identity(kind: &str, param: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let template = monitorflow_apps::templates::of(kind);
+    IDENTITY
+        .iter()
+        .map(|key| {
+            let given = param(key)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty());
+            let value = given
+                .or_else(|| {
+                    let param = template?.params.iter().find(|p| p.name == *key)?;
+                    param.default.map(str::to_owned)
+                })
+                .unwrap_or_default();
+            if *key == "host" {
+                local(value)
+            } else {
+                value
+            }
+        })
+        .collect()
+}
 
 impl Covered {
     /// Adds an enabled check of `kind` with `params` (string values).
@@ -89,12 +144,7 @@ impl Covered {
                 }
             }
             "port" => {
-                let host = param("host").unwrap_or_else(|| "127.0.0.1".into());
-                let host = if LOCAL_HOSTS.contains(&host.as_str()) {
-                    "127.0.0.1".into()
-                } else {
-                    host
-                };
+                let host = local(param("host").unwrap_or_default());
                 if let Some(port) = param("port").and_then(|p| p.parse().ok()) {
                     self.ports.insert((host, port));
                 }
@@ -107,7 +157,10 @@ impl Covered {
                     }
                 }
             }
-            _ => {}
+            _ => {
+                self.others
+                    .insert((kind.to_owned(), identity(kind, &param)));
+            }
         }
     }
 
@@ -121,7 +174,9 @@ impl Covered {
             },
             "windows_service" => param("services")
                 .is_some_and(|name| self.windows_services.contains(&name.to_ascii_lowercase())),
-            _ => false,
+            kind => self
+                .others
+                .contains(&(kind.to_owned(), identity(kind, |key| param(key).cloned()))),
         }
     }
 }
@@ -160,6 +215,7 @@ fn proposed(proposal: Proposal) -> Proposed {
         params: proposal.params,
         interval_ms: proposal.interval_s.map(|s| u64::from(s) * 1000),
         alerts,
+        asks: proposal.asks,
     }
 }
 
@@ -173,6 +229,7 @@ fn port(port: u16, host: &str) -> Proposed {
         ]),
         interval_s: None,
         alerts: vec![rules::down_alert("up")],
+        asks: Vec::new(),
     })
 }
 
@@ -247,6 +304,10 @@ pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<R
             title: format!("{} is {state}", finding.rule.name.en),
             evidence,
             checks,
+            note: finding.rule.note.as_ref().map(|note| Note {
+                en: note.en.clone(),
+                fr: note.fr.clone(),
+            }),
         });
     }
     for mount in &found.mounts {
@@ -271,6 +332,7 @@ pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<R
                 mount.path, mount.source_host, mount.fs_type
             )],
             checks: vec![check],
+            note: None,
         });
     }
     out
@@ -312,6 +374,7 @@ mod tests {
             params: BTreeMap::from([("units".to_owned(), unit.to_owned())]),
             interval_s: None,
             alerts: vec![rules::down_alert("active")],
+            asks: Vec::new(),
         })
     }
 
@@ -409,6 +472,42 @@ mod tests {
     }
 
     #[test]
+    fn checks_of_other_kinds_cover_what_they_watch() {
+        let proposal = |kind: &str, params: &[(&str, &str)]| {
+            proposed(Proposal {
+                kind: kind.into(),
+                params: params
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
+                interval_s: None,
+                alerts: Vec::new(),
+                asks: Vec::new(),
+            })
+        };
+        let mut covered = Covered::default();
+        // A PostgreSQL check on localhost and the default port, a Docker
+        // check with the default engine, a Windows service.
+        covered.add("postgresql", |k| (k == "host").then(|| "localhost".into()));
+        covered.add("docker", |_| None);
+        covered.add("windows_service", |k| {
+            (k == "services").then(|| "W3SVC, MSSQL$SQLEXPRESS".into())
+        });
+        let postgresql = proposal("postgresql", &[("host", "127.0.0.1"), ("port", "5432")]);
+        assert!(covered.has(&postgresql));
+        assert!(!covered.has(&proposal("postgresql", &[("port", "5433")])));
+        assert!(!covered.has(&proposal("mysql", &[("host", "127.0.0.1")])));
+        assert!(covered.has(&proposal("docker", &[])));
+        assert!(!covered.has(&proposal("docker", &[("engine", "podman")])));
+        assert!(covered.has(&proposal("windows_service", &[("services", "w3svc")])));
+        assert!(covered.has(&proposal(
+            "windows_service",
+            &[("services", "MSSQL$SQLEXPRESS")]
+        )));
+        assert!(!covered.has(&proposal("windows_service", &[("services", "Spooler")])));
+    }
+
+    #[test]
     fn network_shares_recommend_their_file_server() {
         let mut discovered = found(&[], &[]);
         discovered.mounts = vec![
@@ -467,6 +566,7 @@ mod tests {
             params: BTreeMap::from([("services".to_owned(), name.to_owned())]),
             interval_s: None,
             alerts: vec![rules::down_alert("active")],
+            asks: Vec::new(),
         })
     }
 
@@ -524,7 +624,9 @@ mod tests {
             params: BTreeMap::new(),
             interval_s: Some(60),
             alerts: Vec::new(),
+            asks: vec!["password".into()],
         });
+        assert_eq!(p.asks, ["password"]);
         assert_eq!(p.interval_ms, Some(60_000));
         let template = monitorflow_apps::templates::of("redis").unwrap();
         assert_eq!(p.alerts.len(), template.alerts.len());
