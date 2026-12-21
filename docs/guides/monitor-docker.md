@@ -96,6 +96,8 @@ The same warning applies: access to the Podman socket equals root. Rootless Podm
 
 ## Set it up
 
+On a Linux server, the agent may have seen Docker already: **"Recommended checks"**, at the top of the server's **Sensors** tab, then says "Docker is running" (or "Docker is installed", for a socket nothing has used yet) and proposes the service check and this one, each with its alerts; for Podman's socket, "Podman is installed" and this check with **"Podman"**. When the agent may not use the socket, the recommendation says "/var/run/docker.sock exists but the agent may not use it": nothing is granted until you run the command above. Otherwise:
+
 1. Open **Fleet** and click the server.
 2. On its **"Sensors"** tab, choose **"Add a check"**.
 3. In **"Find a check"**, type `docker` and pick **"Docker containers"**, the **"Application check"**.

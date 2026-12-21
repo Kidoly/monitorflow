@@ -129,7 +129,8 @@ none of its enabled checks covers yet, one recommendation per thing seen, each w
 cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs \
 (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its \
 metrics by suffix, and the parameters a person gives before it works (`asks`, like `password`). `note` is a step \
-a person takes by hand, in English and French, or null. MonitorFlow's discovery rules decide what is recognised \
+a person takes by hand, in English and French, or null: letting the agent use Docker's socket, for example, \
+which MonitorFlow never does by itself. MonitorFlow's discovery rules decide what is recognised \
 (ADR-0229). `reported_at` is \
 when the agent last reported; it is null before its first report and for agents that do not report (Windows, \
 older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and \
