@@ -1772,6 +1772,15 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             });
             assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
         }
+        // Reading a key touches no customer's data.
+        ("POST", "/api/repositories/key") => {
+            let (armored, fingerprint) = monitorflow_common::openpgp::testing::key(1);
+            let (status, body) = ctx
+                .call(method, path, Some(json!({ "armored": armored })))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["fingerprint"], fingerprint);
+        }
         ("GET", "/api/repositories/{id}")
         | ("PATCH", "/api/repositories/{id}")
         | ("DELETE", "/api/repositories/{id}") => {
