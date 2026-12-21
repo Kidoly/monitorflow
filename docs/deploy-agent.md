@@ -320,6 +320,8 @@ DELETE /api/servers/{id}/sources
 
 The first request points the server at the mirrors of its distribution, as the button does. The second names the mirrors, `current` snapshot by default. The third restores the sources the server had before. Follow the result with `GET /api/commands/{id}`. A failed post-check (`apt-get update` or `dnf makecache`) reverts the server on its own and reports the error. The server must be able to reach `mirror_public_url`, unless its agent connects through a relay that serves the mirrors.
 
+**Third-party repositories stay.** The mirrors replace only the server's entries of its distribution, recognised by their address: `deb.debian.org` and Debian's country mirrors, `security.debian.org`, the Ubuntu archive and its country mirrors, `security.ubuntu.com`, the Rocky Linux and AlmaLinux mirror lists, an installation disc, and the upstream of each mirror. Each is switched off where it is, with a comment: a one-line apt entry commented out, a deb822 stanza set to `Enabled: no`, a dnf repository set to `enabled=0`. Every other repository, like Proxmox VE's, Docker's or PostgreSQL's, stays on and keeps its updates; the command's `parameters.replaces` lists the addresses. On a site without Internet, switch off the third-party repositories the server cannot reach, or copy them to a mirror: dnf fails on a repository it cannot reach, and apt warns. An agent older than its central server may still set every other source aside: it keeps third-party repositories once updated. A server pointed at the mirrors before keeps its repositories set aside until its sources next change: choose "Go back to its own sources", then "Use the … mirror" again[^0228].
+
 Behind a relay with mirroring enabled (`[mirror] enabled = true`), the servers of its site reach the relay's `mirror_listen_addr` at its first server name on that port, or at `mirror.public_url` in the relay's configuration when set, for example `http://relay.example.net:7480` ([Installing a relay](deploy-relay.md#mirrors)). The relay reports that URL to the server with the snapshots it holds, and `GET /api/relays/{id}` shows it as `mirror_url`. Sources then point at the relay when it holds every snapshot requested (for `current`, any snapshot of the mirror), and at `mirror_public_url` otherwise[^0037]. The choice is made when the command is queued: if the relay later drops the snapshot or stops mirroring, send the sources again.
 
 ## Script checks
@@ -543,6 +545,7 @@ It sets `[commands] software = true` in `agent.toml`; `software off` takes it ba
 [^0035]: [ADR-0035: Source configuration commands](adr/0035-source-configuration-commands.md)
 [^0036]: [ADR-0036: Package update helper](adr/0036-package-update-helper.md)
 [^0037]: [ADR-0037: Relay mirror URLs](adr/0037-relay-mirror-urls.md)
+[^0228]: [ADR-0228: The mirrors replace the distribution's entries only](adr/0228-mirrors-replace-the-distribution-only.md)
 [^0047]: [ADR-0047: Windows agent](adr/0047-windows-agent.md)
 [^0048]: [ADR-0048: Windows sensors](adr/0048-windows-sensors.md)
 [^0085]: [ADR-0085: The log file sensor on Windows, and positions kept across restarts](adr/0085-log-file-sensor-on-windows.md)

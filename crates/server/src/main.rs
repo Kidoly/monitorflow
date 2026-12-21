@@ -115,6 +115,16 @@ enum Command {
     /// Sign Claude Code out, to sign in to another account with
     /// `claude-login`.
     ClaudeLogout,
+    /// The audit log (ADR-0236).
+    #[command(subcommand)]
+    Audit(AuditCommand),
+}
+
+#[derive(Subcommand, Debug)]
+enum AuditCommand {
+    /// Recompute the audit log's hash chain and say whether it is intact,
+    /// or where it breaks; exit 1 when broken. Changes nothing.
+    Verify,
 }
 
 #[derive(Subcommand, Debug)]
@@ -200,6 +210,11 @@ struct AddMirror {
     /// when first asked for (ADR-0142); `full` downloads every package.
     #[arg(long, default_value = "on-demand", value_parser = ["full", "on-demand"])]
     mode: String,
+    /// OpenPGP public key, armored or binary, the upstream signs with;
+    /// repeat for several. The mirror then trusts these keys only, instead
+    /// of upstream-keyring.gpg (ADR-0238).
+    #[arg(long = "key-file", value_name = "FILE")]
+    key_files: Vec<std::path::PathBuf>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -396,7 +411,8 @@ async fn main() -> anyhow::Result<()> {
             | Command::Customer(_)
             | Command::Mirror(_)
             | Command::SetupLink
-            | Command::License(_),
+            | Command::License(_)
+            | Command::Audit(_),
         ) => {}
         None => {
             logging::init(&config.log);
@@ -414,6 +430,7 @@ async fn main() -> anyhow::Result<()> {
         Some(Command::Mirror(command)) => return mirror_command(&config, pool, command).await,
         Some(Command::SetupLink) => return setup_link_command(&config, &pool).await,
         Some(Command::License(LicenseCommand::CheckAdd)) => return check_add_command(&pool).await,
+        Some(Command::Audit(AuditCommand::Verify)) => return audit_verify_command(&pool).await,
         Some(
             Command::Token(_)
             | Command::AgentRelease(_)
@@ -515,6 +532,9 @@ async fn main() -> anyhow::Result<()> {
         registry.clone(),
         WatcherSettings::default(),
     );
+    // How often agents look at what runs, and "Scan now" (ADR-0232).
+    let discovery_settings =
+        monitorflow_server::discovery_settings::Push::spawn(pool.clone(), registry.clone());
     let commands = Commands::spawn(
         CommandStore::new(pool.clone()),
         registry.clone(),
@@ -583,6 +603,7 @@ async fn main() -> anyhow::Result<()> {
     )
     .with_inventory(Arc::new(DbInventory::new(pool.clone())))
     .with_sensor_configs(sensor_configs)
+    .with_discovery_settings(discovery_settings.clone())
     .with_commands(commands.clone())
     .with_relay_commands(relay_commands.clone())
     .with_alerts(alerts.clone())
@@ -1133,6 +1154,17 @@ async fn check_add_command(pool: &sqlx::PgPool) -> anyhow::Result<()> {
     }
 }
 
+async fn audit_verify_command(pool: &sqlx::PgPool) -> anyhow::Result<()> {
+    let report = monitorflow_server::audit_chain::verify(pool)
+        .await
+        .context("verifying the audit log")?;
+    println!("{}", report.summary());
+    if !report.valid {
+        std::process::exit(1)
+    }
+    Ok(())
+}
+
 async fn setup_link_command(config: &ServerConfig, pool: &sqlx::PgPool) -> anyhow::Result<()> {
     match setup::issue(pool).await? {
         Some(token) => {
@@ -1214,7 +1246,23 @@ async fn mirror_command(
                 auto_snapshot: !args.no_auto_snapshot,
                 mode: args.mode.parse().map_err(anyhow::Error::msg)?,
             };
-            let created = mirror::store::create(&pool, &spec, ("system", "cli")).await?;
+            let mut keys = Vec::with_capacity(args.key_files.len());
+            for file in &args.key_files {
+                let data = std::fs::read(file)
+                    .with_context(|| format!("cannot read {}", file.display()))?;
+                let key = monitorflow_common::openpgp::parse(&data)
+                    .with_context(|| format!("{} is not a usable key", file.display()))?;
+                println!(
+                    "upstream key {} {}",
+                    key.fingerprint,
+                    key.user_ids.join(", ")
+                );
+                keys.push(key);
+            }
+            let mut tx = pool.begin().await?;
+            let created =
+                mirror::store::create_in(&mut tx, &spec, &keys, ("system", "cli")).await?;
+            tx.commit().await?;
             println!("created mirror {} ({})", created.name, created.id);
             return Ok(());
         }
@@ -1623,6 +1671,10 @@ mod tests {
             "amd64",
             "--interval",
             "manual",
+            "--key-file",
+            "/tmp/a.asc",
+            "--key-file",
+            "/tmp/b.gpg",
         ])
         .unwrap();
         let Some(Command::Mirror(MirrorCommand::Add(add))) = cli.command else {
@@ -1630,6 +1682,13 @@ mod tests {
         };
         assert_eq!(add.components, ["main", "contrib"]);
         assert_eq!(add.interval, Interval(None));
+        assert_eq!(
+            add.key_files,
+            [
+                std::path::PathBuf::from("/tmp/a.asc"),
+                std::path::PathBuf::from("/tmp/b.gpg")
+            ]
+        );
         assert!(!add.no_auto_snapshot);
         let cli = Cli::try_parse_from(["monitorflow-server", "mirror", "snapshot", "--name", "d"])
             .unwrap();

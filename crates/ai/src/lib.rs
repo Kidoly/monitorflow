@@ -10,6 +10,10 @@
 //! and the server classifies every command by its own rules
 //! (architecture §8).
 //!
+//! The same providers also suggest the checks a server lacks
+//! ([`AiProvider::suggest_checks`], ADR-0239): a list a person reads, each
+//! suggestion added, changed or refused by them, never by the AI.
+//!
 //! [`claude::ClaudeProvider`] calls the Anthropic Messages API,
 //! [`openai::OpenAiProvider`] the Chat Completions API of OpenAI or of any
 //! server speaking it, local models included (ADR-0096), and
@@ -17,6 +21,7 @@
 //! Claude plan (ADR-0222). The `testing` feature adds a scripted
 //! [`testing::MockProvider`].
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,16 +36,73 @@ pub mod claude;
 mod http;
 pub mod openai;
 pub mod subscription;
+mod suggest;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
-/// Asks an AI for the next step of an incident, one command at a time.
+pub use suggest::SUGGEST_TOOL;
+
+/// Asks an AI for the next step of an incident, one command at a time,
+/// and for the checks a server lacks.
 #[async_trait]
 pub trait AiProvider: Send + Sync + std::fmt::Debug {
     /// Short name for logs and the audit trail, like `claude`.
     fn name(&self) -> &str;
 
     async fn next_step(&self, request: &StepRequest) -> Result<Step, AiError>;
+
+    /// The checks the server described in `request` lacks, each with its
+    /// alert (ADR-0239). One request, asked for by a person; the answer
+    /// is untrusted text the server checks like a check added by hand.
+    async fn suggest_checks(&self, request: &SuggestRequest) -> Result<Suggestions, AiError>;
+}
+
+/// Everything a provider sees to suggest checks. `context` comes from the
+/// server and its monitored host, and must already be redacted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuggestRequest {
+    /// Instructions from the server, the catalogue of kinds included: the
+    /// only trusted text sent.
+    pub system_prompt: String,
+    pub context: Vec<DataBlock>,
+}
+
+/// Suggestions kept at most in one answer.
+pub const MAX_SUGGESTIONS: usize = 10;
+
+/// The comparisons an alert may use, the side of the values that alarms.
+pub const COMPARISONS: [&str; 4] = [">", ">=", "<", "<="];
+
+/// What a provider suggested, each suggestion checked for its shape.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Suggestions {
+    pub checks: Vec<CheckSuggestion>,
+    /// Suggestions that failed their checks, or came after
+    /// [`MAX_SUGGESTIONS`].
+    pub left_out: usize,
+}
+
+/// One check the AI suggests, with the alert that comes with it. Its
+/// shape is checked; whether it is a valid check is the server's to say.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CheckSuggestion {
+    /// Lowercase letters, digits and `_`, like `systemd`.
+    pub kind: String,
+    /// Names and values as given, on one line each.
+    pub params: BTreeMap<String, String>,
+    /// 10 to 86400.
+    pub interval_seconds: u32,
+    /// The suffix of the metric the alert watches, like `active`.
+    pub metric: String,
+    /// One of [`COMPARISONS`].
+    pub comparison: &'static str,
+    /// At least one of the two is given.
+    pub warning: Option<f64>,
+    pub critical: Option<f64>,
+    /// How long the value must stay past it, 0 to 1440.
+    pub duration_minutes: u32,
+    /// Why, in one line of at most 300 characters. Untrusted text.
+    pub justification: String,
 }
 
 /// Everything a provider sees for one step. `context` and the outcomes in

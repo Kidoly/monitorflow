@@ -18,12 +18,14 @@ use super::{ApiError, ApiState};
 use crate::mirror::cache;
 use crate::mirror::catalog::{self, Disk, CATALOG};
 use crate::mirror::jobs::{self, JobError, JobKind};
+use crate::mirror::keyring;
 use crate::mirror::removal::{self, RemovalError, Users};
 use crate::mirror::retention::{self, Kept, KEEP_SNAPSHOTS};
 use crate::mirror::{
     signing, store, tools, Family, Mirror, Mirrors, Mode, Run, RunKind, RunState, Snapshot,
     StoreError, Trigger,
 };
+use crate::repositories::store as repositories;
 
 /// Snapshots and runs shown in a mirror's detail.
 const DETAIL_SNAPSHOTS: i64 = 100;
@@ -96,6 +98,9 @@ pub struct MirrorDetail {
     pub runs: Vec<Run>,
     /// What keeps it from being deleted.
     pub used_by: Users,
+    /// Fingerprints of the keys it alone checks its upstream with
+    /// (ADR-0238); empty when it uses the shared `upstream-keyring.gpg`.
+    pub upstream_keys: Vec<String>,
 }
 
 /// A snapshot and why it stays; `null` when the next pass of retention
@@ -358,6 +363,30 @@ pub async fn catalog(
     }))
 }
 
+/// The mirrors, once their tools answer.
+pub(super) async fn ready(state: &ApiState) -> Result<&Mirrors, ApiError> {
+    let mirrors = state.mirrors.as_ref();
+    let status = tools_status(mirrors).await;
+    if let Some(problem) = status.problem {
+        return Err(ApiError::Conflict(problem));
+    }
+    Ok(mirrors.expect("the tools answered"))
+}
+
+/// Makes the directories and, on first use, the signing key a new mirror
+/// needs.
+pub(super) async fn prepare(mirrors: &Mirrors) -> Result<(), ApiError> {
+    let layout = mirrors.layout().clone();
+    tokio::task::spawn_blocking(move || layout.prepare())
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    signing::ensure(mirrors.runner(), mirrors.layout())
+        .await
+        .map_err(|e| ApiError::Conflict(e.to_string()))?;
+    Ok(())
+}
+
 /// `POST /api/mirrors`: 201 with the mirrors created, which the scheduler
 /// starts syncing within a minute. Creates the signing key on first use.
 pub async fn add(
@@ -370,12 +399,7 @@ pub async fn add(
     let (id, mode) = (request.distribution, request.mode.unwrap_or(Mode::OnDemand));
     let distribution = catalog::find(&id)
         .ok_or_else(|| ApiError::Invalid(format!("unknown distribution `{id}`")))?;
-    let mirrors = state.mirrors.as_ref();
-    let status = tools_status(mirrors).await;
-    if let Some(problem) = status.problem {
-        return Err(ApiError::Conflict(problem));
-    }
-    let mirrors = mirrors.expect("the tools answered");
+    let mirrors = ready(&state).await?;
     let existing = store::list(&state.pool).await?;
     let missing: Vec<_> = distribution
         .specs_in(mode)
@@ -392,14 +416,7 @@ pub async fn add(
     if let Some(problem) = room.and_then(|d| distribution.too_big_in(mode, d.free_bytes)) {
         return Err(ApiError::Conflict(problem));
     }
-    let layout = mirrors.layout().clone();
-    tokio::task::spawn_blocking(move || layout.prepare())
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
-    signing::ensure(mirrors.runner(), mirrors.layout())
-        .await
-        .map_err(|e| ApiError::Conflict(e.to_string()))?;
+    prepare(mirrors).await?;
     let actor = user.id.to_string();
     let mut created = Vec::with_capacity(missing.len());
     for spec in &missing {
@@ -437,6 +454,11 @@ pub async fn update(
     if mirror.deleting_at.is_some() {
         return Err(ApiError::Conflict("this mirror is being removed".into()));
     }
+    if mode == Mode::Full && repositories::mirror_has_login(&state.pool, mirror.id).await? {
+        return Err(ApiError::Invalid(
+            super::repositories::FULL_WITH_LOGIN.into(),
+        ));
+    }
     let mirror =
         store::set_mode(&state.pool, &mirror, mode, ("user", &user.id.to_string())).await?;
     Ok(Json(view(&state, mirror).await?))
@@ -466,6 +488,11 @@ pub async fn detail(
         })
         .collect();
     let runs = store::runs(&state.pool, mirror.id, DETAIL_RUNS).await?;
+    let upstream_keys = keyring::keys(&state.pool, mirror.id)
+        .await?
+        .into_iter()
+        .map(|key| key.fingerprint)
+        .collect();
     let mut conn = state.pool.acquire().await?;
     // Deleting checks again and refuses in doubt.
     let used_by = removal::users(&mut conn, &mirror)
@@ -481,6 +508,7 @@ pub async fn detail(
         keep_snapshots: KEEP_SNAPSHOTS,
         runs,
         used_by,
+        upstream_keys,
     }))
 }
 

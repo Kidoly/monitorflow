@@ -99,6 +99,8 @@ La connexion Windows ne tourne que sur l’agent d’un serveur Windows : le se
 
 ## Mise en place
 
+Sous Windows, l’agent a peut-être déjà vu SQL Server : en haut de l’onglet « Capteurs » du serveur, « Contrôles recommandés » indique alors « SQL Server is running » pour l’instance par défaut, et ajoute en un clic le contrôle de son service, un contrôle du port 1433 quand il écoute, et le contrôle SQL Server connecté avec le compte de l’agent (« Un compte Windows », sans nom d’utilisateur), chacun avec ses alertes. Créez d’abord la connexion de ce compte, comme le montre [Ou se connecter avec un compte Windows](#ou-se-connecter-avec-un-compte-windows) ; la recommandation le rappelle aussi. Une instance nommée apparaît comme « A named SQL Server instance is running », avec le seul contrôle de son service : ajoutez son contrôle SQL Server comme ci-dessous, avec son nom dans « Instance nommée ». Sinon :
+
 1. Ouvrez « Parc », cliquez sur la machine SQL Server et restez sur l’onglet « Capteurs ».
 2. Cliquez sur « Ajouter un contrôle » et tapez `SQL Server` dans « Trouver un contrôle ».
 3. Choisissez « SQL Server », le « Contrôle d’application ».

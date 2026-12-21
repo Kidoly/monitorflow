@@ -3,8 +3,10 @@
 //! file goes through `.<name>.part` and gets its final name only once it
 //! matches what the metadata says.
 
+use std::fmt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
@@ -12,6 +14,7 @@ use reqwest::StatusCode;
 use tokio::io::AsyncWriteExt;
 
 use super::meta::{size, Algorithm, Checksum, Digests, Entry};
+use crate::redact::Secret;
 
 /// Characters kept as they are in a URL path segment.
 const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
@@ -70,11 +73,27 @@ pub enum Expect<'a> {
     AtMost(u64),
 }
 
+/// The login an upstream asks for, sent as HTTP basic authentication
+/// (ADR-0238). Both parts stay out of `Debug`: a subscription key is
+/// often the username.
+#[derive(Clone)]
+pub struct Login {
+    pub username: Secret,
+    pub password: Secret,
+}
+
+impl fmt::Debug for Login {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Login").finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Fetcher {
     client: reqwest::Client,
     base: String,
     timeout: Duration,
+    login: Option<Arc<Login>>,
 }
 
 impl Fetcher {
@@ -115,16 +134,26 @@ impl Fetcher {
             client,
             base: base.trim_end_matches('/').to_owned(),
             timeout,
+            login: None,
         })
     }
 
-    /// The same client and timeout, at another base URL.
+    /// The same client and timeout, at another base URL, without the
+    /// login: it belongs to one upstream.
     pub fn at(&self, base: &str) -> Self {
         Self {
             client: self.client.clone(),
             base: base.trim_end_matches('/').to_owned(),
             timeout: self.timeout,
+            login: None,
         }
+    }
+
+    /// Sends `login` with every request. A redirect to another host or
+    /// port drops it (reqwest removes `Authorization` there).
+    pub fn with_login(mut self, login: Login) -> Self {
+        self.login = Some(Arc::new(login));
+        self
     }
 
     /// URL of `path` (`/`-separated), each segment percent-encoded.
@@ -147,7 +176,11 @@ impl Fetcher {
         limit: u64,
     ) -> Result<Option<(String, reqwest::Response)>, FetchError> {
         let url = self.url(path);
-        let sent = tokio::time::timeout(self.timeout, self.client.get(&url).send()).await;
+        let mut request = self.client.get(&url);
+        if let Some(login) = &self.login {
+            request = request.basic_auth(login.username.expose(), Some(login.password.expose()));
+        }
+        let sent = tokio::time::timeout(self.timeout, request.send()).await;
         let response = match sent {
             Err(_) => {
                 return Err(FetchError::Timeout {
@@ -353,6 +386,49 @@ mod tests {
             }
         });
         base
+    }
+
+    /// Answers 200 with an empty body and sends each request's head.
+    async fn recorder() -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let _ = tx.send(String::from_utf8_lossy(&buf[..n]).into_owned());
+                let _ = socket
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                    .await;
+            }
+        });
+        (base, rx)
+    }
+
+    #[tokio::test]
+    async fn a_login_goes_to_its_upstream_only_and_never_shows() {
+        let (base, mut heads) = recorder().await;
+        let login = Login {
+            username: Secret::new("pve1c-0123"),
+            password: Secret::new("s3cr3t"),
+        };
+        let fetcher = Fetcher::with_agent(&base, Duration::from_secs(5), "test")
+            .unwrap()
+            .with_login(login);
+        assert!(!format!("{fetcher:?}").contains("s3cr3t"));
+        assert!(!format!("{fetcher:?}").contains("pve1c"));
+        fetcher.bytes("Release", 10).await.unwrap();
+        let head = heads.recv().await.unwrap().to_lowercase();
+        // base64("pve1c-0123:s3cr3t")
+        assert!(
+            head.contains("authorization: basic chzlmwmtmdeymzpzm2nym3q="),
+            "{head}"
+        );
+        fetcher.at(&base).bytes("Release", 10).await.unwrap();
+        let head = heads.recv().await.unwrap().to_lowercase();
+        assert!(!head.contains("authorization"), "{head}");
     }
 
     #[tokio::test]

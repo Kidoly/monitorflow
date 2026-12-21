@@ -72,6 +72,10 @@ pub(super) struct Entry {
 struct Manifest {
     family: Family,
     mode: Mode,
+    /// The addresses of `replace` (ADR-0228); none when every other
+    /// source was set aside, as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    replaces: Vec<String>,
     created_at: u64,
     #[serde(default, rename = "entry")]
     entries: Vec<Entry>,
@@ -112,7 +116,7 @@ pub(super) struct Backup {
 }
 
 impl Backup {
-    pub fn new(root: &Path, family: Family, mode: Mode) -> Self {
+    pub fn new(root: &Path, family: Family, mode: Mode, replaces: &[String]) -> Self {
         let created_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
@@ -122,6 +126,7 @@ impl Backup {
             manifest: Manifest {
                 family,
                 mode,
+                replaces: replaces.to_vec(),
                 created_at,
                 entries: Vec::new(),
             },
@@ -166,8 +171,10 @@ impl Backup {
         }))
     }
 
-    pub fn is_for(&self, family: Family, mode: Mode) -> bool {
-        self.manifest.family == family && self.manifest.mode == mode
+    pub fn is_for(&self, family: Family, mode: Mode, replaces: &[String]) -> bool {
+        self.manifest.family == family
+            && self.manifest.mode == mode
+            && self.manifest.replaces == replaces
     }
 
     /// Absolute on disk, once saved.
@@ -516,7 +523,7 @@ mod tests {
         let r = root.path();
         write(r, "/etc/apt/sources.list", "original\n", 0o640);
         let _lock = lock(r).unwrap();
-        let mut backup = Backup::new(r, Family::Apt, Mode::Replace);
+        let mut backup = Backup::new(r, Family::Apt, Mode::Replace, &[]);
         backup
             .record_original(Path::new("/etc/apt/sources.list"), Action::Moved)
             .unwrap();
@@ -528,7 +535,8 @@ mod tests {
         write(r, "/etc/apt/keyrings/k.asc", "key", 0o644);
 
         let active = Backup::active(r).unwrap().unwrap();
-        assert!(active.is_for(Family::Apt, Mode::Replace));
+        assert!(active.is_for(Family::Apt, Mode::Replace, &[]));
+        assert!(!active.is_for(Family::Apt, Mode::Replace, &["cdrom:".to_owned()]));
         assert_eq!(active.own_files().count(), 1);
         let changed = active.restore().unwrap();
         assert_eq!(changed.len(), 3);
@@ -549,7 +557,7 @@ mod tests {
         let r = root.path();
         write(r, "/etc/yum.repos.d/a.repo", "[a]\n", 0o644);
         let _lock = lock(r).unwrap();
-        let mut backup = Backup::new(r, Family::Dnf, Mode::Replace);
+        let mut backup = Backup::new(r, Family::Dnf, Mode::Replace, &[]);
         backup
             .record_original(Path::new("/etc/yum.repos.d/a.repo"), Action::Disabled)
             .unwrap();
@@ -569,7 +577,7 @@ mod tests {
         let r = root.path();
         write(r, "/etc/apt/sources.list", "original\n", 0o644);
         let _lock = lock(r).unwrap();
-        let mut backup = Backup::new(r, Family::Apt, Mode::Replace);
+        let mut backup = Backup::new(r, Family::Apt, Mode::Replace, &[]);
         backup
             .record_original(Path::new("/etc/apt/sources.list"), Action::Moved)
             .unwrap();

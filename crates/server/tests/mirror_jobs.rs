@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use monitorflow_common::config::MirrorConfig;
+use monitorflow_common::openpgp;
 use monitorflow_sensors::testing::write_executable;
 use monitorflow_server::mirror::{
-    store, CommandRunner, Family, JobError, JobKind, Layout, Mirror, MirrorSpec, Mirrors, RunState,
-    SnapshotState, Trigger,
+    keyring, store, CommandRunner, Family, JobError, JobKind, Layout, Mirror, MirrorSpec, Mirrors,
+    RunState, SnapshotState, Trigger,
 };
 use sqlx::PgPool;
 
@@ -309,5 +310,64 @@ db_tests! {
         assert_eq!(link(&fx.path("dnf/rocky/current")), "s2");
         let latest = store::latest_published(&pool, mirror.id).await.unwrap().unwrap();
         assert_eq!(latest.name, "s2");
+    }
+
+    #[sqlx::test]
+    async fn a_mirror_with_its_own_keys_checks_its_upstream_with_them_only(pool: PgPool) {
+        let fx = Fixture::new(&pool);
+        let (armored, fingerprint) = openpgp::testing::key(7);
+        let key = openpgp::parse(armored.as_bytes()).unwrap();
+        let spec = MirrorSpec {
+            name: "docker-ce".into(),
+            family: Family::Apt,
+            upstream_url: "https://download.docker.com/linux/debian".into(),
+            distribution: "bookworm".into(),
+            components: vec!["stable".into()],
+            architectures: vec![],
+            sync_interval_s: None,
+            auto_snapshot: false,
+            mode: Default::default(),
+        };
+        let mut tx = pool.begin().await.unwrap();
+        let mirror = store::create_in(&mut tx, &spec, std::slice::from_ref(&key), ("system", "test"))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let stored = keyring::keys(&pool, mirror.id).await.unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].fingerprint, fingerprint);
+        let details: serde_json::Value = sqlx::query_scalar(
+            "SELECT details FROM audit_log WHERE action = 'mirror.create' AND target_id = $1",
+        )
+        .bind(mirror.id.to_string())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(details["upstream_keys"], serde_json::json!([fingerprint]));
+
+        let run = fx.mirrors.begin(&mirror, JobKind::Sync, Trigger::Manual, None).await.unwrap().execute().await;
+        assert_eq!(run.state, RunState::Succeeded, "{}", run.output);
+        let own = fx.path("keyrings/docker-ce.gpg");
+        assert_eq!(std::fs::read(&own).unwrap(), key.binary);
+        let config = format!("-config={}", fx.path("aptly.conf").display());
+        let log = fx.take_log();
+        assert!(log.contains(&format!(
+            "aptly mirror update {config} -keyring={} mf:docker-ce:stable",
+            own.display()
+        )), "{log:?}");
+        assert!(!log.iter().any(|line| line.contains("upstream-keyring.gpg")), "{log:?}");
+
+        // The file follows the database at every sync.
+        std::fs::write(&own, b"stale").unwrap();
+        fx.mirrors.begin(&mirror, JobKind::Sync, Trigger::Manual, None).await.unwrap().execute().await;
+        assert_eq!(std::fs::read(&own).unwrap(), key.binary);
+
+        // A mirror without keys keeps the shared keyring.
+        let shared = create(&pool, Family::Apt, false).await;
+        fx.take_log();
+        fx.mirrors.begin(&shared, JobKind::Sync, Trigger::Manual, None).await.unwrap().execute().await;
+        let keyring = format!("-keyring={}", fx.path("upstream-keyring.gpg").display());
+        assert!(fx.take_log().contains(&format!("aptly mirror update {config} {keyring} mf:debian:main")));
+        assert!(!fx.path("keyrings/debian.gpg").exists());
     }
 }

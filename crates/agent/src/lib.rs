@@ -12,6 +12,7 @@ pub mod commands;
 pub mod data_folder;
 #[cfg(unix)]
 pub mod discovery;
+pub mod discovery_settings;
 pub mod enroll;
 #[cfg(windows)]
 pub mod eventlog;

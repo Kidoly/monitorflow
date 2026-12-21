@@ -399,7 +399,7 @@ fn choice(value: Value) -> Result<Choice, &'static str> {
 /// space, line breaks included, made one space. `None` for null or blank
 /// text; an error for anything else, another control character or a
 /// longer text.
-fn line(value: Value, max: usize) -> Result<Option<String>, &'static str> {
+pub(crate) fn line(value: Value, max: usize) -> Result<Option<String>, &'static str> {
     let text = match value {
         Value::Null => return Ok(None),
         Value::String(text) => text,

@@ -1,5 +1,10 @@
 //! Writes to the append-only `audit_log`. Only INSERT, never UPDATE or
 //! DELETE. Details must not contain secrets.
+//!
+//! A database trigger chains every row to the one before it (ADR-0236)
+//! under a lock held until the writer's transaction ends: within a
+//! transaction, write the audit row after the other changes, just before
+//! committing, so writers wait little and never deadlock on it.
 
 use serde_json::Value;
 use sqlx::PgExecutor;

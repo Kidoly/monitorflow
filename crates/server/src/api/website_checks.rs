@@ -268,6 +268,7 @@ mod tests {
                 .collect(),
             probe: None,
             probe_relay_id: None,
+            primary: None,
         }
     }
 

@@ -1,0 +1,35 @@
+# The default instance of SQL Server on Windows. The SQL Server check signs
+# in as the agent's own account (`auth = "windows"`, no password), which
+# needs a login on the instance: the note says how. Named instances are
+# `mssql-instances`.
+key = "mssql-windows"
+name = { en = "SQL Server", fr = "SQL Server" }
+systems = ["windows"]
+
+[detect]
+windows_services = ["MSSQLSERVER"]
+ports = [1433]
+
+[[check]]
+kind = "mssql"
+params = { host = "127.0.0.1", auth = "windows", user = "" }
+
+[note]
+en = "The SQL Server check signs in as the agent's account. Before adding it, create that login with VIEW SERVER STATE, as an administrator of SQL Server: CREATE LOGIN [NT SERVICE\\MonitorFlowAgent] FROM WINDOWS; GRANT VIEW SERVER STATE TO [NT SERVICE\\MonitorFlowAgent];"
+fr = "Le contrôle SQL Server se connecte avec le compte de l’agent. Avant de l’ajouter, créez cette connexion avec VIEW SERVER STATE, en administrateur de SQL Server\u00A0: CREATE LOGIN [NT SERVICE\\MonitorFlowAgent] FROM WINDOWS; GRANT VIEW SERVER STATE TO [NT SERVICE\\MonitorFlowAgent];"
+
+[[example]]
+system = "windows"
+windows_services = ["MSSQLSERVER"]
+ports = [1433]
+proposes = [
+    "windows_service services=MSSQLSERVER",
+    "port host=127.0.0.1 port=1433",
+    "mssql auth=windows host=127.0.0.1 user=",
+]
+
+# A named instance alone is not the default one.
+[[example]]
+system = "windows"
+windows_services = ["MSSQL$SQLEXPRESS"]
+proposes = []

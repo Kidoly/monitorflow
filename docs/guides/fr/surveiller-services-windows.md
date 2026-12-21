@@ -36,7 +36,7 @@ Le contrôle porte le nom du service : pour `Spooler`, `service_spooler`, dont 
 
 ## Mise en place
 
-Depuis un serveur où l’agent est installé :
+L’agent regarde toutes les 5 minutes les services qui tournent sur son serveur. Pour IIS, SQL Server, Hyper-V, Active Directory et le serveur DNS, « Contrôles recommandés », en haut de l’onglet « Capteurs » du serveur, propose le contrôle de leur service, avec les autres contrôles dont chacun a besoin, en un clic ; le guide de chacun dit lesquels. Les autres services ne sont pas recommandés. Depuis un serveur où l’agent est installé :
 
 1. Ouvrez « Parc », cliquez sur le serveur et restez sur son onglet « Capteurs ».
 2. Cliquez sur « Ajouter un contrôle ».
