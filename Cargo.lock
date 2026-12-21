@@ -2662,6 +2662,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "monitorflow-discovery-rules"
+version = "0.17.0"
+dependencies = [
+ "serde",
+ "thiserror",
+ "toml",
+ "tracing",
+]
+
+[[package]]
 name = "monitorflow-e2e"
 version = "0.17.0"
 dependencies = [

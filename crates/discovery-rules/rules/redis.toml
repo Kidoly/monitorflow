@@ -1,0 +1,17 @@
+key = "redis"
+name = { en = "Redis", fr = "Redis" }
+systems = ["linux"]
+
+[detect]
+units = ["redis", "redis-server"]
+ports = [6379]
+port_alone = true
+
+[[example]]
+units = ["redis-server.service"]
+ports = [6379]
+proposes = ["systemd units=redis-server.service", "port host=127.0.0.1 port=6379"]
+
+[[example]]
+ports = [6379]
+proposes = ["port host=127.0.0.1 port=6379"]

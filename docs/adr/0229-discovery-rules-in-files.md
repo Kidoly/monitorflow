@@ -1,0 +1,37 @@
+# ADR-0229: Discovery rules in files, compiled in
+
+Date: 2026-12-21
+Status: accepted; amends ADR-0134 (check recommendations)
+
+## Context
+
+ADR-0134 recommends checks from what an agent sees: running systemd services, listening ports and network shares. Its rules were a table in `crates/server/src/recommend.rs`, 19 entries of the same five fields, and it refused rules in files that administrators edit.
+
+The next steps add many rules at once: Windows services, Docker and Podman, Proxmox, Kubernetes, web servers, the application checks of ADR-0183 with their alerts, and later whatever the community runs. Each is data (a name, services, ports, the checks it calls for), and several threads of work add theirs at the same time. A Rust table makes each addition a code change in one shared file, with its test in another; it is also out of reach of a contributor who knows a piece of software but not Rust.
+
+What ADR-0134 refused still holds: a rule decides what a recommendation proposes, so it must be reviewed, tested and shipped like code, and an administrator must not be able to make one propose something the release did not.
+
+## Decision
+
+**One TOML file per software, compiled in.** The rules live in `crates/discovery-rules/rules/`, one file per software named after its key (`postgresql.toml`), with a README that describes the format. The crate `monitorflow-discovery-rules` holds them, their format and how they match: its `build.rs` lists the files and includes each with `include_str!`, so adding a rule is adding a file, and nothing is read from the disk at run time. The server depends on the crate; the agent will, for the probes of a later step. The files sit in a crate rather than at the repository's root so that they build with the code that reads them, in every build context that copies `crates/`.
+
+**The format.** A rule has a `key` (the file's name, which recommendations and their dismissals are known by), a `name` in English and French, the `systems` it applies to (`linux`, `windows`), and `detect`: systemd units (matched exactly or as a template, as before), Windows service names (regardless of case), TCP ports, and `port_alone` when a port is enough without a service. For each service and port found it proposes a service check or a port check on 127.0.0.1, each with a critical alert once down for a minute, as adding them by hand does; then its own `[[check]]` entries, each a kind and its parameters as the API takes them, an optional interval and optional alerts (warning, critical, duration). A check without alerts of its own comes with its kind's recommended alerts (ADR-0183). An optional `note` in both languages holds a step a person takes by hand. Unknown fields are errors.
+
+**Order.** Rules are looked at in the order of their keys, those marked `fallback` last (`web`, a web server nothing else recognised). A port goes to the first rule that finds it, as before. With Apache and nginx both running, ports 80 and 443 now go to Apache rather than nginx, and recommendations are listed by key; nothing else changes for the 19 rules moved from the table.
+
+**Every rule is tested.** `build.rs` makes one test per file: it parses, it is valid (each error names the file, the line when TOML points at one, and what is wrong), and each of its `[[example]]` facts proposes exactly the checks it lists, written `kind name=value …`. A rule needs one example that proposes something. A server test runs every check that the examples propose through the API's validation of a new check, so a rule cannot propose a kind or parameter the API would refuse.
+
+**The API.** A recommended check now carries what a rule can say: `params` is an object of strings (the shape it already had in JSON), and `interval_ms` (null for the site's interval) and `alerts` (metric by suffix, comparison, warning, critical, `duration_s`) are added. The server knows which system a server runs from its `os_family`, and applies only the rules for it.
+
+## Consequences
+
+- A new piece of software is a file and its examples, reviewed in a pull request; no Rust, no table to keep in order.
+- Rules change only with a release, as before: an administrator cannot add or edit one.
+- Fields the format does not have yet (files and sockets present, read-only commands) come with the agent's probes, in the same crate.
+- The web interface still builds the alerts of an added check itself; the alerts in the API let a client add a recommendation in one step with the same values.
+
+## Alternatives considered
+
+- **Files at the repository's root (`rules/discovery/`).** Visible, but outside the crate that reads them, so every build context and package would have to copy one more directory.
+- **Loading the files from the disk.** It would let administrators change what is proposed without a release, which ADR-0134 refused and the owner confirmed: rules are compiled in for the first version.
+- **A priority field for the order.** One more thing to get right in every file, for a single case (two web servers on one machine) where neither answer is wrong.

@@ -1,0 +1,11 @@
+key = "haproxy"
+name = { en = "HAProxy", fr = "HAProxy" }
+systems = ["linux"]
+
+[detect]
+units = ["haproxy"]
+
+[[example]]
+units = ["haproxy.service"]
+ports = [80]
+proposes = ["systemd units=haproxy.service"]

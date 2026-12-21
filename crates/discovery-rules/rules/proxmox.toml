@@ -1,0 +1,18 @@
+# A Proxmox VE node, by its web interface's service or its port.
+key = "proxmox"
+name = { en = "Proxmox VE", fr = "Proxmox VE" }
+systems = ["linux"]
+
+[detect]
+units = ["pveproxy"]
+ports = [8006]
+port_alone = true
+
+[[example]]
+units = ["pveproxy.service"]
+ports = [8006]
+proposes = ["systemd units=pveproxy.service", "port host=127.0.0.1 port=8006"]
+
+[[example]]
+ports = [8006]
+proposes = ["port host=127.0.0.1 port=8006"]

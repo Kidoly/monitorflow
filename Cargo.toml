@@ -9,6 +9,7 @@ members = [
     "crates/vmware",
     "crates/webcheck",
     "crates/apps",
+    "crates/discovery-rules",
     "crates/cloud",
     "crates/import",
     "crates/ai",
@@ -47,6 +48,7 @@ monitorflow-import = { path = "crates/import" }
 monitorflow-webcheck = { path = "crates/webcheck" }
 monitorflow-apps = { path = "crates/apps" }
 monitorflow-cloud = { path = "crates/cloud" }
+monitorflow-discovery-rules = { path = "crates/discovery-rules" }
 
 tokio = { version = "1", features = ["full"] }
 # Clients only (dialing out over our own TLS); the crates that serve gRPC,

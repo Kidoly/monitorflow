@@ -1,0 +1,10 @@
+key = "containerd"
+name = { en = "containerd", fr = "containerd" }
+systems = ["linux"]
+
+[detect]
+units = ["containerd"]
+
+[[example]]
+units = ["containerd.service"]
+proposes = ["systemd units=containerd.service"]

@@ -1,0 +1,17 @@
+key = "mongodb"
+name = { en = "MongoDB", fr = "MongoDB" }
+systems = ["linux"]
+
+[detect]
+units = ["mongod"]
+ports = [27017]
+port_alone = true
+
+[[example]]
+units = ["mongod.service"]
+ports = [27017]
+proposes = ["systemd units=mongod.service", "port host=127.0.0.1 port=27017"]
+
+[[example]]
+ports = [27017]
+proposes = ["port host=127.0.0.1 port=27017"]

@@ -1,0 +1,17 @@
+key = "mysql"
+name = { en = "MySQL or MariaDB", fr = "MySQL ou MariaDB" }
+systems = ["linux"]
+
+[detect]
+units = ["mysql", "mysqld", "mariadb"]
+ports = [3306]
+port_alone = true
+
+[[example]]
+units = ["mariadb.service"]
+ports = [3306]
+proposes = ["systemd units=mariadb.service", "port host=127.0.0.1 port=3306"]
+
+[[example]]
+ports = [3306]
+proposes = ["port host=127.0.0.1 port=3306"]

@@ -1,0 +1,22 @@
+# The port alone too, for a host where systemd starts sshd per connection.
+key = "ssh"
+name = { en = "SSH", fr = "SSH" }
+systems = ["linux"]
+
+[detect]
+units = ["ssh", "sshd"]
+ports = [22]
+port_alone = true
+
+[[example]]
+units = ["ssh.service"]
+ports = [22]
+proposes = ["systemd units=ssh.service", "port host=127.0.0.1 port=22"]
+
+[[example]]
+ports = [22]
+proposes = ["port host=127.0.0.1 port=22"]
+
+[[example]]
+units = ["sshguard.service"]
+proposes = []

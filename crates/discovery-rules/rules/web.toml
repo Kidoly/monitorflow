@@ -1,0 +1,14 @@
+# A web server no other rule recognised, like one in a container: looked
+# at last, it gets ports 80 and 443 when no other rule took them.
+key = "web"
+name = { en = "A web server", fr = "Un serveur web" }
+systems = ["linux"]
+fallback = true
+
+[detect]
+ports = [80, 443]
+port_alone = true
+
+[[example]]
+ports = [443]
+proposes = ["port host=127.0.0.1 port=443"]
