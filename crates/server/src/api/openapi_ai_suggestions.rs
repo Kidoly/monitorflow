@@ -12,7 +12,7 @@ use super::openapi::{Common, ErrorBody};
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(list_ai_suggestions, ask_ai_suggestions),
+    paths(list_ai_suggestions, ask_ai_suggestions, refuse_ai_suggestion),
     components(schemas(ai_suggestions::SuggestionView)),
     modifiers(&Common),
 )]
@@ -80,3 +80,22 @@ the key's areas: `api_key_scope`", body = ErrorBody),
 server runs: `conflict`", body = ErrorBody),
     ))]
 fn ask_ai_suggestions() {}
+
+#[utoipa::path(post, path = "/api/v1/servers/{id}/ai-suggestions/{suggestion}/refuse", tag = "sensors",
+    summary = "Refuse a check the AI suggested",
+    description = "Refuses a suggestion waiting for a person: it leaves the list, and the AI sees it as \
+refused at the next ask, so it does not suggest it again. Nothing is added to the server. Audited as \
+`ai_check_suggestion.refuse`. Repeating it is 404: it no longer waits.\n\n\
+**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+    params(
+        ("id" = uuid::Uuid, Path, description = "The server"),
+        ("suggestion" = uuid::Uuid, Path, description = "The suggestion"),
+    ),
+    responses(
+        (status = 204, description = "Refused"),
+        (status = 403, description = "The key may only read the server's site: `forbidden`; or outside \
+the key's areas: `api_key_scope`", body = ErrorBody),
+        (status = 404, description = "No such server, outside the key's reach, or no suggestion waiting \
+with this ID: `not_found`", body = ErrorBody),
+    ))]
+fn refuse_ai_suggestion() {}
