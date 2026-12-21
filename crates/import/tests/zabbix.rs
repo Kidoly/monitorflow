@@ -824,6 +824,29 @@ async fn application_templates_become_their_checks() {
         Some("app_kubernetes_template")
     );
 
+    // Veeam's backup server template: the check where its URL says, on
+    // the host itself here, with its account but never its password.
+    let mut vbr = App::new(AppKind::Veeam);
+    vbr.user = Some("VBR01\\zabbix".into());
+    let find = |host: &str, app: App| {
+        inventory
+            .checks
+            .iter()
+            .find(|c| c.host == host && c.watch == Watch::app(app.clone()))
+            .unwrap_or_else(|| panic!("{host}: {:#?}", inventory.checks))
+    };
+    assert_eq!(note(&find("vbr-01", vbr).fidelity), Some("app_template"));
+    // Enterprise Manager's: the same check at its address, without its
+    // port or account, which are Enterprise Manager's own.
+    let mut em = App::new(AppKind::Veeam);
+    em.address = Some("vbr-02.example.com".into());
+    let manager = find("em-01", em);
+    assert_eq!(note(&manager.fidelity), Some("app_veeam_manager_template"));
+    assert_eq!(
+        manager.origin.name,
+        "Veeam Backup Enterprise Manager by HTTP"
+    );
+
     // Neither the templates, their items and triggers, nor a host's own
     // item of the same plugin are listed as not movable.
     let listed: Vec<(&str, &str)> = inventory

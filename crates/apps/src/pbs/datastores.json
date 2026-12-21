@@ -1,0 +1,14 @@
+{
+ "data": [
+  {
+   "comment": null,
+   "mount-status": "nonremovable",
+   "store": "store1"
+  },
+  {
+   "comment": null,
+   "mount-status": "nonremovable",
+   "store": "store2"
+  }
+ ]
+}
