@@ -2750,6 +2750,7 @@
                       "spec": {
                         "allow_reboot": false,
                         "classifications": [],
+                        "exclude": [],
                         "hold": [],
                         "include_os": true,
                         "packages": [],
@@ -2953,6 +2954,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -3049,7 +3051,7 @@
             }
           },
           "400": {
-            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id` nor `server_ids`, `unknown site <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
+            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id` nor `server_ids`, `unknown site <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, a bad exclusion or one that matches a package the campaign names, `exclude` with `agent_version`, `major_upgrade` or `software`, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
             "content": {
               "application/json": {
                 "schema": {
@@ -3361,6 +3363,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -3637,6 +3640,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -4027,6 +4031,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -4306,6 +4311,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -4572,6 +4578,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -4816,6 +4823,7 @@
                         "spec": {
                           "allow_reboot": false,
                           "classifications": [],
+                          "exclude": [],
                           "hold": [],
                           "include_os": true,
                           "packages": [],
@@ -5064,6 +5072,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -5330,6 +5339,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -44123,7 +44133,7 @@
           "updates"
         ],
         "summary": "Queue a command",
-        "description": "Queues a command for the server's agent. It is sent as soon as the agent is connected and has no other command running, and the agent may start it until `ttl_s` seconds have passed (60 to 604800, one hour by default); after that it is `expired`. Poll `GET /api/v1/commands/{id}` for its end.\n\n- `apply_updates` installs package updates: `packages` (up to 1000 names; empty or absent for every update), `security_only` and `allow_reboot`. Package names are letters, digits and `.+_:-`, not starting with `-`; on Windows servers, KB numbers (`KB5034441`) or update IDs. On Windows servers, `classifications` approves Windows Update classifications by English name (`Security Updates`, `Critical Updates`, `Definition Updates`, `Update Rollups`, `Updates`, `Feature Packs`, `Service Packs`, `Tools`, `Upgrades`; empty: every one but `Upgrades`), `hold` lists updates never installed, and each `third_party` entry may `hold` apps. An agent too old for them gets a 400 rather than an update that ignores them.\n- `software` installs or removes software from the catalogue (`/software`) on a Windows server whose administrator allowed it (`monitorflow-agent.exe software on`): `software` is `{\"action\": \"install\" | \"remove\", \"catalog_ids\": [id]}`, with `allow_reboot`.\n- `self_update` installs another agent version: `version` (like `0.9.3`, required), `allow_downgrade`, and `health_timeout_s` (30 to 3600, 300 by default), how long the new agent has to connect before the old one comes back.\n\nFields of the other kind are 400. The agent refuses kinds it does not accept (`command_kinds` of the server); the command then ends `failed`.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.\n\nAudited as `command.create`. **Not safe to repeat**: each request queues a command; send `Idempotency-Key` to retry.",
+        "description": "Queues a command for the server's agent. It is sent as soon as the agent is connected and has no other command running, and the agent may start it until `ttl_s` seconds have passed (60 to 604800, one hour by default); after that it is `expired`. Poll `GET /api/v1/commands/{id}` for its end.\n\n- `apply_updates` installs package updates: `packages` (up to 1000 names; empty or absent for every update), `security_only` and `allow_reboot`. Package names are letters, digits and `.+_:-`, not starting with `-`; on Windows servers, KB numbers (`KB5034441`) or update IDs. On Windows servers, `classifications` approves Windows Update classifications by English name (`Security Updates`, `Critical Updates`, `Definition Updates`, `Update Rollups`, `Updates`, `Feature Packs`, `Service Packs`, `Tools`, `Upgrades`; empty: every one but `Upgrades`), `hold` lists updates never installed, and each `third_party` entry may `hold` apps. An agent too old for them gets a 400 rather than an update that ignores them. The exclusions of the server and its site (`/servers/{id}/update-exclusions`, ADR-0237) go with the command: what they match is never updated, and a package or app named that they match is left out (400 when that leaves nothing). A Linux server whose agent does not apply exclusions yet gets a 400 while one concerns the update.\n- `software` installs or removes software from the catalogue (`/software`) on a Windows server whose administrator allowed it (`monitorflow-agent.exe software on`): `software` is `{\"action\": \"install\" | \"remove\", \"catalog_ids\": [id]}`, with `allow_reboot`.\n- `self_update` installs another agent version: `version` (like `0.9.3`, required), `allow_downgrade`, and `health_timeout_s` (30 to 3600, 300 by default), how long the new agent has to connect before the old one comes back.\n\nFields of the other kind are 400. The agent refuses kinds it does not accept (`command_kinds` of the server); the command then ends `failed`.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.\n\nAudited as `command.create`. **Not safe to repeat**: each request queues a command; send `Idempotency-Key` to retry.",
         "operationId": "create_command",
         "parameters": [
           {
@@ -44243,7 +44253,7 @@
             }
           },
           "400": {
-            "description": "An unknown kind, a bad package name or version, a field of the other kind, or `ttl_s` or `health_timeout_s` out of range: `invalid`",
+            "description": "An unknown kind, a bad package name or version, a field of the other kind, `ttl_s` or `health_timeout_s` out of range, an agent too old for the holds or exclusions of the update, or every package named excluded: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -65550,6 +65560,13 @@
             "type": "string",
             "format": "uuid"
           },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageExclusion"
+            },
+            "description": "Packages, Windows updates and apps this campaign never updates,\nbesides the exclusions of each server and its site (ADR-0237):\n`[{\"manager\": \"os\" | \"winget\" | \"flatpak\" | \"snap\", \"pattern\"}]`,\nat most 200, none matching a package or app the campaign names. Not\nfor agent updates, major upgrades or software."
+          },
           "failure_threshold": {
             "$ref": "#/components/schemas/CampaignFailureThreshold"
           },
@@ -65987,6 +66004,13 @@
               "type": "string"
             },
             "description": "Windows Update classifications approved, by English name (`Security\nUpdates`, `Critical Updates`, `Definition Updates`, `Update\nRollups`, `Updates`, `Feature Packs`, `Service Packs`, `Tools`,\n`Upgrades`); empty approves every one but `Upgrades` (ADR-0188).\nWindows servers only; Linux servers of the campaign ignore it."
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageExclusion"
+            },
+            "description": "Packages, Windows updates and apps the campaign never updates, on\ntop of the exclusions of each server and its site (ADR-0237): at\nmost 200, none that matches a package or app the campaign names."
           },
           "hold": {
             "type": "array",
@@ -67320,7 +67344,7 @@
             "description": "`apply_updates`, `self_update`, `configure_sources`,\n`revert_sources`, `shell` (AI remediation), `ai_commands`, or\n`take_snapshot` and `delete_snapshot` (local snapshots before AI\nchanges), or `major_upgrade` (from a major upgrade campaign)."
           },
           "parameters": {
-            "description": "What it asks, as JSON, by kind: `{\"packages\", \"security_only\",\n\"allow_reboot\", \"include_os\", \"third_party\", \"classifications\",\n\"hold\"}` for `apply_updates`, `{\"action\", \"manager\", \"packages\":\n[{\"id\", \"source\"}], \"allow_reboot\"}` for `software`, `{\"version\", \"base_urls\",\n\"allow_downgrade\", \"health_timeout_seconds\"}` for `self_update`,\n`{\"mirror_base_url\", \"family\", \"mode\", \"repositories\",\n\"key_fingerprints\", \"replaces\"}` for `configure_sources` (`replaces`:\nin `replace` mode, the addresses whose entries the server switches\noff, ADR-0228), `{}` for\n`revert_sources`, `{\"command\", \"timeout_seconds\"}` for `shell`,\n`{\"on\"}` for `ai_commands`, `{\"action\", \"command\"}` for\n`root_action` (ADR-0181), `{\"from\", \"to\", \"impact\"}` for\n`major_upgrade` (ADR-0182); `null` for a kind this version does not\nknow."
+            "description": "What it asks, as JSON, by kind: `{\"packages\", \"security_only\",\n\"allow_reboot\", \"include_os\", \"third_party\", \"classifications\",\n\"hold\", \"exclude\": [{\"manager\", \"pattern\"}]}` for `apply_updates`\n(`exclude` is what the agent leaves alone: `apt`, `dnf`, `flatpak`\nor `snap`, ADR-0237), `{\"action\", \"manager\", \"packages\":\n[{\"id\", \"source\"}], \"allow_reboot\"}` for `software`, `{\"version\", \"base_urls\",\n\"allow_downgrade\", \"health_timeout_seconds\"}` for `self_update`,\n`{\"mirror_base_url\", \"family\", \"mode\", \"repositories\",\n\"key_fingerprints\", \"replaces\"}` for `configure_sources` (`replaces`:\nin `replace` mode, the addresses whose entries the server switches\noff, ADR-0228), `{}` for\n`revert_sources`, `{\"command\", \"timeout_seconds\"}` for `shell`,\n`{\"on\"}` for `ai_commands`, `{\"action\", \"command\"}` for\n`root_action` (ADR-0181), `{\"from\", \"to\", \"impact\"}` for\n`major_upgrade` (ADR-0182); `null` for a kind this version does not\nknow."
           },
           "requested_by": {
             "type": [
@@ -89208,7 +89232,7 @@
     },
     {
       "name": "campaigns",
-      "description": "Package or agent updates sent to many servers of one customer, in batches (`waves`), inside maintenance windows, stopping when a batch fails more than its failure threshold. Targets are frozen when the campaign is made; nothing is sent before it is started. A campaign is edited at any time: fully before its first batch, only its name, windows and failure threshold while a run is under way, and fully once finished, for its next run. A finished campaign runs again, all its servers or only those that failed, and keeps each past run under `/campaigns/{id}/runs`. It is deleted as a draft or once finished. Every server gets a signed command of its own, `apply_updates` (or `self_update` for an agent update campaign, or `software` for a software campaign), queued behind any other command of that server and checked by its agent, which runs package updates only when its administrator allowed them. On Windows servers an update approves Windows Update classifications (`classifications`) and holds updates (`hold`) and apps (`third_party[].hold`). A software campaign (`software`) installs or removes software of the catalogue (`/software`): each server gets the packages of its own manager (winget on Windows, apt on Debian and Ubuntu, dnf on RHEL and its derivatives), where its administrator allowed it (`monitorflow-agent software on`); the others are skipped with why. Packages that install from a mirror of the central server get it added to the servers' sources first and removed after (`sources` in `add` mode, pinned to the mirror's newest published snapshot when the campaign is saved). A `recurring` campaign runs again by itself at the first window that opens after each completed run, as \"run again\" does; a failed or stopped run ends the recurrence. With `retry_offline`, servers its commands never reached (offline for the whole window) are set aside, status `set_aside`, rather than counted as failed, tried again at each window that opens until one more window did not reach them either, and given up then as `expired` without failing the campaign (ADR-0200). Campaign commands are made by an administrator, not the AI: the risk rules and the approval queue do not apply to them. Reading needs a role on the customer as a whole (everything or the customer); creating and acting need an administrator role on it. Needs the key area \"updates\".\n\nA major upgrade campaign (`major_upgrade`, ADR-0182) moves servers to the next release of their distribution, one release at a time (Debian 12 to 13, Ubuntu LTS to the next LTS, RHEL and AlmaLinux 8 to 9 and 9 to 10, Rocky Linux 8 to 9): each server gets a Proxmox or local snapshot first (or none, only with `accept_limited_rollback`), then a signed `major_upgrade` command, which its agent runs only where the server allowed major upgrades from the web interface. A server is `upgrading` until it rebooted, its agent reports the new release and its checks are back to what they were. `/major-upgrades` shows the checks of each server beforehand."
+      "description": "Package or agent updates sent to many servers of one customer, in batches (`waves`), inside maintenance windows, stopping when a batch fails more than its failure threshold. Targets are frozen when the campaign is made; nothing is sent before it is started. A campaign is edited at any time: fully before its first batch, only its name, windows and failure threshold while a run is under way, and fully once finished, for its next run. A finished campaign runs again, all its servers or only those that failed, and keeps each past run under `/campaigns/{id}/runs`. It is deleted as a draft or once finished. Every server gets a signed command of its own, `apply_updates` (or `self_update` for an agent update campaign, or `software` for a software campaign), queued behind any other command of that server and checked by its agent, which runs package updates only when its administrator allowed them. On Windows servers an update approves Windows Update classifications (`classifications`) and holds updates (`hold`) and apps (`third_party[].hold`). Packages, Windows updates and apps are left alone by the exclusions of each server and its site (`/sites/{id}/update-exclusions`, `/servers/{id}/update-exclusions`) and by the campaign's own (`exclude`, the same rules), read when the server's batch is queued (ADR-0237); a server whose agent does not apply them gets no update while one concerns it, with why. A software campaign (`software`) installs or removes software of the catalogue (`/software`): each server gets the packages of its own manager (winget on Windows, apt on Debian and Ubuntu, dnf on RHEL and its derivatives), where its administrator allowed it (`monitorflow-agent software on`); the others are skipped with why. Packages that install from a mirror of the central server get it added to the servers' sources first and removed after (`sources` in `add` mode, pinned to the mirror's newest published snapshot when the campaign is saved). A `recurring` campaign runs again by itself at the first window that opens after each completed run, as \"run again\" does; a failed or stopped run ends the recurrence. With `retry_offline`, servers its commands never reached (offline for the whole window) are set aside, status `set_aside`, rather than counted as failed, tried again at each window that opens until one more window did not reach them either, and given up then as `expired` without failing the campaign (ADR-0200). Campaign commands are made by an administrator, not the AI: the risk rules and the approval queue do not apply to them. Reading needs a role on the customer as a whole (everything or the customer); creating and acting need an administrator role on it. Needs the key area \"updates\".\n\nA major upgrade campaign (`major_upgrade`, ADR-0182) moves servers to the next release of their distribution, one release at a time (Debian 12 to 13, Ubuntu LTS to the next LTS, RHEL and AlmaLinux 8 to 9 and 9 to 10, Rocky Linux 8 to 9): each server gets a Proxmox or local snapshot first (or none, only with `accept_limited_rollback`), then a signed `major_upgrade` command, which its agent runs only where the server allowed major upgrades from the web interface. A server is `upgrading` until it rebooted, its agent reports the new release and its checks are back to what they were. `/major-upgrades` shows the checks of each server beforehand."
     },
     {
       "name": "software",

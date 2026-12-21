@@ -35,6 +35,7 @@ use crate::campaign::{
     SourcesMode, SourcesPin, ThirdPartySpec, UpdateSpec, WaveSpec, Window, MAX_WINDOWS,
 };
 use crate::commands::sources::{self, KeyLookupError};
+use crate::exclusions::Rule;
 
 /// Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`. Only
 /// `customer_id`, `name` and a target (`site_id` and/or `server_ids`) are
@@ -104,6 +105,13 @@ pub struct CreateRequest {
     /// `hold`.
     #[serde(default)]
     pub hold: Vec<String>,
+    /// Packages, Windows updates and apps this campaign never updates,
+    /// besides the exclusions of each server and its site (ADR-0237):
+    /// `[{"manager": "os" | "winget" | "flatpak" | "snap", "pattern"}]`,
+    /// at most 200, none matching a package or app the campaign names. Not
+    /// for agent updates, major upgrades or software.
+    #[serde(default)]
+    pub exclude: Vec<Rule>,
     /// Install or remove software from the catalogue instead of updating
     /// (ADR-0188): each server gets the packages of its manager (winget,
     /// apt or dnf), where its administrator allowed it, with
@@ -571,6 +579,7 @@ async fn new_campaign(
             third_party: request.third_party,
             classifications: request.classifications,
             hold: request.hold,
+            exclude: request.exclude,
         },
         command_ttl: Duration::from_secs(ttl),
         failure_threshold: request.failure_threshold,
