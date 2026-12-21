@@ -2,8 +2,9 @@
 //! MariaDB, SQL Server, Redis, Java virtual machines through Jolokia,
 //! Docker and Kubernetes, as kinds of check with their metrics and default
 //! alerts ([`templates`]) instead of scripts; and backup jobs (ADR-0242),
-//! restic, borg, Proxmox Backup Server, Windows Server Backup and Veeam
-//! Backup & Replication first, which share one job model ([`backup`]).
+//! restic, borg, Proxmox Backup Server, Windows Server Backup, Veeam
+//! Backup & Replication and Veeam Agent for Linux first, which share one
+//! job model ([`backup`]).
 //!
 //! `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `veeam` connect over the network, so the
 //! server's agent runs them against `127.0.0.1` (within its
@@ -14,7 +15,8 @@
 //! probes only. `restic` and `borg` run the program installed on the
 //! server: agents only, on Linux. `pbs` reads a Proxmox Backup Server's
 //! API with a read-only token: probes only. `windows_backup` runs a
-//! script built into the agent: agents only, on Windows.
+//! script built into the agent: agents only, on Windows. `veeam_agent`
+//! runs `veeamconfig`: agents only, on Linux.
 //!
 //! Every kind reports `up`: 1 when the application answered and the login
 //! worked, 0 with labels `reason` (`connect`, `timeout`, `tls`, `login`,
@@ -83,8 +85,10 @@ pub const WINDOWS_BACKUP: &str = "windows_backup";
 /// The jobs of a Veeam Backup & Replication server, through its API
 /// (ADR-0242).
 pub const VEEAM: &str = "veeam";
+/// The jobs of Veeam Agent for Linux, standalone (ADR-0242).
+pub const VEEAM_AGENT: &str = "veeam_agent";
 /// Every kind of this crate.
-pub const KINDS: [&str; 12] = [
+pub const KINDS: [&str; 13] = [
     POSTGRESQL,
     MYSQL,
     MSSQL,
@@ -97,6 +101,7 @@ pub const KINDS: [&str; 12] = [
     PBS,
     WINDOWS_BACKUP,
     VEEAM,
+    VEEAM_AGENT,
 ];
 /// The kinds a probe runs as well as an agent: those over the network.
 pub const NETWORK_KINDS: [&str; 6] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, VEEAM];
@@ -222,6 +227,7 @@ pub fn build(
         PBS => Arc::new(pbs::Pbs::from_params(&mut p, place)?),
         WINDOWS_BACKUP => Arc::new(windows_backup::WindowsBackup::from_params(&mut p, place)?),
         VEEAM => Arc::new(veeam::Veeam::from_params(&mut p, place)?),
+        VEEAM_AGENT => Arc::new(veeam_agent::VeeamAgent::from_params(&mut p, place)?),
         _ => Arc::new(docker::Docker::from_params(&mut p, place)?),
     };
     p.finish()?;

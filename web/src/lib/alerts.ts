@@ -778,6 +778,22 @@ function appTypes(device: boolean): CheckType[] {
         return [];
       },
     },
+    // The jobs of a standalone Veeam Agent for Linux, read by the agent
+    // with `veeamconfig` (ADR-0242): nothing to fill in.
+    {
+      ...common,
+      kind: "veeam_agent",
+      os: "linux",
+      probe: false,
+      anyRunner: false,
+      schedule: { intervalMs: 600_000, timeoutMs: 120_000 },
+      get label() {
+        return t("checks.type.veeamAgent");
+      },
+      get fields(): CheckField[] {
+        return [];
+      },
+    },
     {
       ...common,
       kind: "docker",
@@ -1179,6 +1195,8 @@ function ownTitle(sensor: EffectiveSensor): string {
     }
     case "windows_backup":
       return t("checks.type.windowsBackup");
+    case "veeam_agent":
+      return t("checks.type.veeamAgent");
     case "borg":
       if (!params.repository) return t("checks.type.borg");
       return params.glob

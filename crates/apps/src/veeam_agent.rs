@@ -11,14 +11,31 @@
 //! differ from what was read is refused (`protocol`) rather than read
 //! wrong. The session log, which says why a run failed, is never read:
 //! the error names the command that shows it.
+//!
+//! `veeamconfig` is a link to `veeamworker`, which only root and the
+//! `veeam` group may run, and which acts by the name it was started as.
+//! Until a person adds the agent's user to that group, `up` is 0 with
+//! reason `permission` and the command that adds it.
 
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
 
+use monitorflow_sensors::{BuildError, Sample, Sensor, SensorError};
+
 use crate::backup::{Job, Outcome, Run};
-use crate::{Failure, Reason};
+use crate::{down, within, Failure, Params, Place, Reason};
+
+/// The program, as the package installs it.
+#[cfg_attr(not(unix), allow(dead_code))]
+const PROGRAM: &str = "veeamconfig";
+/// Sessions read in detail at most: each job's last run and last
+/// success.
+#[cfg_attr(not(unix), allow(dead_code))]
+const MAX_DETAILS: usize = 40;
+/// What a person does when the agent may not run `veeamconfig`.
+pub const DENIED: &str = "add the agent's user to the veeam group with `sudo usermod -aG veeam monitorflow`, then restart the agent";
 
 /// The columns of `veeamconfig job list`.
 const JOB_COLUMNS: [&str; 4] = ["Name", "ID", "Type", "Repository"];
@@ -353,4 +370,155 @@ pub fn wanted(rows: &[JobRow], sessions: &[SessionRow], max: usize) -> Vec<Strin
     }
     ids.truncate(max);
     ids
+}
+
+/// The `veeam_agent` check. It takes no parameter.
+// Read on Unix only, where the agent runs veeamconfig.
+#[cfg_attr(not(unix), allow(dead_code))]
+#[derive(Debug)]
+pub struct VeeamAgent {
+    /// The program, for tests; `veeamconfig` from the fixed folders
+    /// otherwise.
+    #[cfg(test)]
+    program: Option<std::path::PathBuf>,
+}
+
+impl VeeamAgent {
+    pub(crate) fn from_params(p: &mut Params<'_>, place: Place<'_>) -> Result<Self, BuildError> {
+        match place {
+            Place::Agent(_) | Place::Check => {}
+            Place::Relay | Place::Central => {
+                return Err(p.refused(
+                    "Veeam Agent for Linux is read by the server's own agent, not a probe",
+                ))
+            }
+        }
+        if !cfg!(unix) && !matches!(place, Place::Check) {
+            return Err(BuildError::Unsupported {
+                kind: crate::VEEAM_AGENT,
+            });
+        }
+        Ok(Self {
+            #[cfg(test)]
+            program: None,
+        })
+    }
+
+    #[cfg(unix)]
+    async fn read(&self, cutoff: tokio::time::Instant) -> Result<Vec<Sample>, Failure> {
+        #[cfg(test)]
+        let found = match &self.program {
+            Some(path) => Ok(path.clone()),
+            None => crate::backup::program::find(PROGRAM, &crate::backup::program::owners()),
+        };
+        #[cfg(not(test))]
+        let found = crate::backup::program::find(PROGRAM, &crate::backup::program::owners());
+        let program = found.map_err(denied)?;
+        let started = std::time::Instant::now();
+        let rows = parse_jobs(&veeamconfig(&program, &["job", "list"], cutoff).await?)?;
+        let sessions = if rows.is_empty() {
+            Vec::new()
+        } else {
+            parse_sessions(&veeamconfig(&program, &["session", "list"], cutoff).await?)?
+        };
+        let mut details = BTreeMap::new();
+        for id in wanted(&rows, &sessions, MAX_DETAILS) {
+            let args = ["session", "info", "--id", id.as_str()];
+            match veeamconfig(&program, &args, cutoff).await {
+                Ok(out) => {
+                    details.insert(id, parse_detail(&out));
+                }
+                // The list's minutes stand in for a session it could not
+                // read, removed in between for one.
+                Err(failure) if failure.reason != Reason::Timeout => {}
+                Err(failure) => return Err(failure),
+            }
+        }
+        let response = started.elapsed().as_secs_f64();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64());
+        let mut samples = vec![
+            Sample::metric("up", 1.0),
+            Sample::metric("response_seconds", response),
+        ];
+        samples.extend(crate::backup::samples(
+            &jobs(&rows, &sessions, &details),
+            now,
+        ));
+        Ok(samples)
+    }
+
+    #[cfg(not(unix))]
+    async fn read(&self, _cutoff: tokio::time::Instant) -> Result<Vec<Sample>, Failure> {
+        Err(Failure::new(
+            Reason::NotInstalled,
+            "Veeam Agent for Linux is read on Linux servers only",
+        ))
+    }
+}
+
+/// A `permission` failure, with what a person does about it.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn denied(failure: Failure) -> Failure {
+    match failure.reason {
+        Reason::Permission => {
+            Failure::new(Reason::Permission, format!("{}: {DENIED}", failure.error))
+        }
+        _ => failure,
+    }
+}
+
+/// What `veeamconfig args` printed, in UTC, as the name it acts by.
+#[cfg(unix)]
+async fn veeamconfig(
+    program: &std::path::Path,
+    args: &[&str],
+    cutoff: tokio::time::Instant,
+) -> Result<String, Failure> {
+    let out =
+        crate::backup::program::run_named(program, Some(PROGRAM), args, &[("TZ", "UTC")], cutoff)
+            .await
+            .map_err(denied)?;
+    if out.code != Some(0) {
+        return Err(refused(&args.join(" "), out.code, &out.stderr));
+    }
+    String::from_utf8(out.stdout).map_err(|_| {
+        Failure::new(
+            Reason::Protocol,
+            format!(
+                "veeamconfig {} printed text that is not UTF-8",
+                args.join(" ")
+            ),
+        )
+    })
+}
+
+/// Why `veeamconfig command` failed: the first line it wrote on its
+/// error output, which it ends with exit code 255.
+pub fn refused(command: &str, code: Option<i32>, stderr: &str) -> Failure {
+    let said = stderr.lines().map(str::trim).find(|l| !l.is_empty());
+    let how = code.map_or("a signal".to_owned(), |c| format!("code {c}"));
+    let error = match said {
+        Some(line) => format!("veeamconfig {command} failed ({how}): {line}"),
+        None => format!("veeamconfig {command} failed ({how})"),
+    };
+    let reason = match said {
+        Some(line) if line.contains("Permission denied") => Reason::Permission,
+        _ => Reason::Protocol,
+    };
+    denied(Failure::new(reason, error))
+}
+
+#[async_trait::async_trait]
+impl Sensor for VeeamAgent {
+    async fn collect(&self, deadline: tokio::time::Instant) -> Result<Vec<Sample>, SensorError> {
+        let cutoff = deadline
+            .checked_sub(crate::MARGIN)
+            .unwrap_or_else(tokio::time::Instant::now);
+        match within(deadline, self.read(cutoff)).await {
+            Ok(samples) => Ok(samples),
+            Err(failure) => Ok(vec![down(None, &failure)]),
+        }
+    }
 }
