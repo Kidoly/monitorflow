@@ -58,10 +58,14 @@ import admin from "./AdminPages.module.css";
 import styles from "./MonitoringSettings.module.css";
 import { LoadState } from "./LoadState";
 
-/** Whose settings the panel shows: one server of a site, or a whole site. */
+/**
+ * Whose settings the panel shows: one server of a site, a whole site, or
+ * a tag, which every server carrying it gets over its site (ADR-0240).
+ */
 export type Target =
   | { kind: "server"; id: string; siteId: string; siteName: string; osFamily: string }
-  | { kind: "site"; id: string; siteName: string };
+  | { kind: "site"; id: string; siteName: string }
+  | { kind: "tag"; id: string; name: string };
 
 interface Data {
   thresholds: EffectiveThreshold[];
@@ -76,10 +80,31 @@ interface Data {
   siteSensors: EffectiveSensor[] | null;
 }
 
-const ownerOf = (target: Target): ConfigOwner => ({ kind: target.kind === "server" ? "servers" : "sites", id: target.id });
-const siteOwner = (target: Target): ConfigOwner => ({ kind: "sites", id: target.kind === "server" ? target.siteId : target.id });
+const ownerOf = (target: Target): ConfigOwner => ({ kind: `${target.kind}s`, id: target.id });
+/** The site a server's or a site's value may go to; a tag's stays the tag's. */
+const siteOwner = (target: Target): ConfigOwner =>
+  target.kind === "server" ? { kind: "sites", id: target.siteId } : ownerOf(target);
+/** The layer of the target's own rows, as `origin` names it. */
+const layerOf = (target: Target) => target.kind;
+
+async function loadTag(id: string, signal: AbortSignal): Promise<Data> {
+  const [{ thresholds }, effective, rows] = await Promise.all([
+    api.tagThresholds(id, signal),
+    api.tagSensors(id, signal),
+    api.sensorRows({ kind: "tags", id }, signal).then((r) => r.entries),
+  ]);
+  return {
+    thresholds,
+    recommended: [],
+    sensors: effective.sensors,
+    rows,
+    interval: { check_interval_ms: effective.check_interval_ms, check_interval_origin: "default" },
+    siteSensors: null,
+  };
+}
 
 async function load(target: Target, signal: AbortSignal): Promise<Data> {
+  if (target.kind === "tag") return loadTag(target.id, signal);
   const server = target.kind === "server";
   const [{ thresholds, recommended }, effective, rows, site] = await Promise.all([
     server ? api.serverThresholds(target.id, signal) : api.siteThresholds(target.id, signal),
@@ -113,7 +138,7 @@ export function MonitoringSettings({ target, canEdit }: { target: Target; canEdi
   return (
     <div className={styles.panel}>
       {stale && <StaleBanner error={describeError(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
-      {!canEdit && <Banner tone="info">{t("monitoring.readOnly")}</Banner>}
+      {!canEdit && <Banner tone="info">{target.kind === "tag" ? t("monitoring.readOnlyTag") : t("monitoring.readOnly")}</Banner>}
       <Alerts target={target} data={data} canEdit={canEdit} onChanged={refresh} />
       <Checks target={target} data={data} canEdit={canEdit} onChanged={refresh} />
     </div>
@@ -130,6 +155,7 @@ function Origin({ target, source }: { target: Target; source: Pick<EffectiveThre
   const { origin } = source;
   if (origin === "default") return null;
   if (target.kind === "site") return <Label tone="info">{t("monitoring.origin.site")}</Label>;
+  if (target.kind === "tag") return <Label tone="info">{t("monitoring.origin.thisTag")}</Label>;
   if (origin === "tag") return <TagOrigin tag={source.tag} alsoSetBy={source.also_set_by ?? []} />;
   return origin === "site" ? (
     <Label tone="neutral">{t("monitoring.origin.siteDefault")}</Label>
@@ -168,16 +194,20 @@ function Alerts({ target, data, canEdit, onChanged }: { target: Target; data: Da
         <span className={admin.dim}>
           {target.kind === "server"
             ? t("monitoring.serverReplaces", { site: target.siteName })
-            : t("monitoring.siteDefaults", { site: target.siteName })}
+            : target.kind === "site"
+              ? t("monitoring.siteDefaults", { site: target.siteName })
+              : t("monitoring.tagDefaults", { tag: target.name })}
         </span>
       </div>
-      <Recommendations
-        recommended={data.recommended}
-        site={siteOwner(target)}
-        siteName={target.siteName}
-        canEdit={canEdit}
-        onChanged={onChanged}
-      />
+      {target.kind !== "tag" && (
+        <Recommendations
+          recommended={data.recommended}
+          site={siteOwner(target)}
+          siteName={target.siteName}
+          canEdit={canEdit}
+          onChanged={onChanged}
+        />
+      )}
       {data.thresholds.length === 0 ? (
         <p className={admin.sectionNote}>{t("monitoring.noAlerts")}</p>
       ) : (
@@ -270,7 +300,7 @@ function AlertActions({
   onChanged: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
-  const own = rule.threshold_id !== null && rule.origin === (target.kind === "server" ? "server" : "site");
+  const own = rule.threshold_id !== null && rule.origin === layerOf(target);
   async function reset() {
     setError(null);
     try {
@@ -280,7 +310,8 @@ function AlertActions({
       setError(t("monitoring.notChanged", { error: describeError(e) }));
     }
   }
-  const inherited = target.kind === "server" ? t("monitoring.useSiteDefault") : t("monitoring.useBuiltin");
+  const inherited =
+    target.kind === "server" ? t("monitoring.useSiteDefault") : target.kind === "tag" ? t("monitoring.removeFromTag") : t("monitoring.useBuiltin");
   return (
     <span className={styles.actions}>
       {rule.enabled ? (
@@ -377,7 +408,13 @@ function ThresholdEditor({
   const field = (key: "warning" | "critical" | "minutes") => (value: string) => set(key, value);
   const unit = shape.type === "percent" ? "%" : shape.type === "number" ? shape.unit : undefined;
   const simple = form.kind === "value" || form.kind === "window";
-  const preview = target.kind === "server" ? ({ kind: "server", id: target.id } as const) : ({ kind: "site", id: target.id } as const);
+  // A tag has no measures of its own to replay a rule on.
+  const preview =
+    target.kind === "server"
+      ? ({ kind: "server", id: target.id } as const)
+      : target.kind === "site"
+        ? ({ kind: "site", id: target.id } as const)
+        : null;
   return (
     <form className={styles.editor} onSubmit={submit} noValidate aria-label={t("monitoring.editAlert")}>
       <div className={styles.fields}>
@@ -470,7 +507,7 @@ function ThresholdEditor({
           )}
         </fieldset>
       )}
-      <RulePreview target={preview} request={"request" in result ? result.request : null} metric={rule.metric} />
+      {preview && <RulePreview target={preview} request={"request" in result ? result.request : null} metric={rule.metric} />}
       <div className={styles.buttons}>
         <Button variant="k" type="submit" disabled={busy}>
           {busy ? t("monitoring.saving") : t("monitoring.save")}
@@ -563,9 +600,10 @@ function Checks({ target, data, canEdit, onChanged }: { target: Target; data: Da
   const [adding, setAdding] = useState(false);
   // The Java check whose certificate is looked at again (ADR-0183).
   const [looking, setLooking] = useState<string | null>(null);
-  const layer = target.kind === "server" ? "server" : "site";
+  const layer = layerOf(target);
   const off = data.rows.filter((r) => !r.enabled);
-  const here = target.kind === "server" ? t("monitoring.thisServer") : t("monitoring.thisSite");
+  const here =
+    target.kind === "server" ? t("monitoring.thisServer") : target.kind === "site" ? t("monitoring.thisSite") : t("monitoring.thisTag", { tag: target.name });
 
   async function remove(sensor: EffectiveSensor) {
     await stopChecking(target, sensor, sensor.origin === layer && sensor.entry_id !== null);
@@ -578,7 +616,8 @@ function Checks({ target, data, canEdit, onChanged }: { target: Target; data: Da
         <h2 id={titleId} className={admin.sectionTitle}>
           {t("monitoring.whatIsChecked")}
         </h2>
-        <BuiltinInterval target={target} interval={data.interval} canEdit={canEdit} onChanged={onChanged} />
+        {/* A tag does not change how often its servers' built-in checks run: their sites do. */}
+        {target.kind !== "tag" && <BuiltinInterval target={target} interval={data.interval} canEdit={canEdit} onChanged={onChanged} />}
         {canEdit && !adding && (
           <Button variant="k" size="small" className={styles.push} onClick={() => setAdding(true)}>
             {t("monitoring.addCheck")}
@@ -822,8 +861,12 @@ export function AddCheck({
   const customerId = sites.data?.sites.find((s) => s.id === siteId)?.customer_id ?? null;
   const osFamily = target.kind === "server" ? target.osFamily : null;
   const entries = useMemo(
-    () => entriesFor([...CATALOGUE, ...pluginEntries(usable.data?.plugins ?? [], siteId, customerId)], osFamily),
-    [usable.data, siteId, customerId, osFamily],
+    () =>
+      target.kind === "tag"
+        ? // A tag's checks run on agents, never from a probe; plugins are chosen per site.
+          entriesFor(CATALOGUE, null).filter((e) => !e.type?.probe)
+        : entriesFor([...CATALOGUE, ...pluginEntries(usable.data?.plugins ?? [], siteId, customerId)], osFamily),
+    [target.kind, usable.data, siteId, customerId, osFamily],
   );
   const top = useMemo(() => mostUsed(entries, usage.data?.checks ?? []), [entries, usage.data]);
   const systems = [...new Set(entries.flatMap((e) => e.systems))];
