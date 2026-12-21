@@ -1,0 +1,71 @@
+# Docker Engine (Docker CE). Repositories and keys:
+# https://docs.docker.com/engine/install/debian/,
+# https://docs.docker.com/engine/install/ubuntu/,
+# https://docs.docker.com/engine/install/rhel/ and the CentOS, Rocky Linux
+# and AlmaLinux pages next to it.
+#
+# The rpm key's fingerprint is on every rpm page ("060A 61C5 1B55 8A7F 742B
+# 77AA C52F EB6B 621E 9F35"). The deb key's is no longer on the pages; it is
+# the one they gave until 2020 (docker/docs commit 3b57ab426c, "9DC8 5822
+# 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88"), and the InRelease files of
+# trixie, bookworm, noble and jammy verify with it.
+vendor = "Docker"
+docs = "https://docs.docker.com/engine/install/"
+
+[[template]]
+key = "docker-ce-debian"
+name = { en = "Docker CE for Debian", fr = "Docker CE pour Debian" }
+docs = "https://docs.docker.com/engine/install/debian/"
+family = "apt"
+url = "https://download.docker.com/linux/debian"
+suites = ["trixie", "bookworm"]
+components = ["stable"]
+key_url = "https://download.docker.com/linux/debian/gpg"
+fingerprint = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+
+[[template]]
+key = "docker-ce-ubuntu"
+name = { en = "Docker CE for Ubuntu", fr = "Docker CE pour Ubuntu" }
+docs = "https://docs.docker.com/engine/install/ubuntu/"
+family = "apt"
+url = "https://download.docker.com/linux/ubuntu"
+suites = ["noble", "jammy"]
+components = ["stable"]
+key_url = "https://download.docker.com/linux/ubuntu/gpg"
+fingerprint = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+
+[[template]]
+key = "docker-ce-rhel"
+name = { en = "Docker CE for RHEL", fr = "Docker CE pour RHEL" }
+docs = "https://docs.docker.com/engine/install/rhel/"
+family = "dnf"
+url = "https://download.docker.com/linux/rhel/$releasever/$basearch/stable"
+key_url = "https://download.docker.com/linux/rhel/gpg"
+fingerprint = "060A61C51B558A7F742B77AAC52FEB6B621E9F35"
+
+[[template]]
+key = "docker-ce-centos"
+name = { en = "Docker CE for CentOS Stream", fr = "Docker CE pour CentOS Stream" }
+docs = "https://docs.docker.com/engine/install/centos/"
+family = "dnf"
+url = "https://download.docker.com/linux/centos/$releasever/$basearch/stable"
+key_url = "https://download.docker.com/linux/centos/gpg"
+fingerprint = "060A61C51B558A7F742B77AAC52FEB6B621E9F35"
+
+[[template]]
+key = "docker-ce-rocky"
+name = { en = "Docker CE for Rocky Linux", fr = "Docker CE pour Rocky Linux" }
+docs = "https://docs.docker.com/engine/install/rockylinux/"
+family = "dnf"
+url = "https://download.docker.com/linux/rocky/$releasever/$basearch/stable"
+key_url = "https://download.docker.com/linux/rocky/gpg"
+fingerprint = "060A61C51B558A7F742B77AAC52FEB6B621E9F35"
+
+[[template]]
+key = "docker-ce-alma"
+name = { en = "Docker CE for AlmaLinux", fr = "Docker CE pour AlmaLinux" }
+docs = "https://docs.docker.com/engine/install/almalinux/"
+family = "dnf"
+url = "https://download.docker.com/linux/alma/$releasever/$basearch/stable"
+key_url = "https://download.docker.com/linux/alma/gpg"
+fingerprint = "060A61C51B558A7F742B77AAC52FEB6B621E9F35"

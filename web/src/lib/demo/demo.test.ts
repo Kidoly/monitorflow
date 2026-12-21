@@ -25,6 +25,12 @@ describe("static demo", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("shows the audit log's hash chain intact", async () => {
+    const chain = await api.auditChain();
+    expect(chain.valid).toBe(true);
+    expect(chain.broken_at).toBeNull();
+  });
+
   it("answers the software catalogue of the campaigns, shared entries included", async () => {
     const { software } = await api.softwareCatalog();
     expect(software.map((e) => e.name)).toEqual(["7-Zip", "nginx", "Firefox"]);

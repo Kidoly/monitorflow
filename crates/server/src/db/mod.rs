@@ -18,6 +18,13 @@ const MAX_CONNECTIONS: u32 = 16;
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const MAX_LIFETIME: Duration = Duration::from_secs(30 * 60);
+/// Longest a statement of the server's pool may run; none of its queries
+/// comes near, so a stuck one (a lock never released) ends and frees its
+/// connection instead of taking the pool. Migrations do not use the pool.
+const STATEMENT_TIMEOUT: Duration = Duration::from_secs(60);
+/// Longest a transaction may sit idle, for the same reason: a handler that
+/// stopped between two statements must not hold its locks for good.
+const IDLE_IN_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
@@ -42,9 +49,27 @@ fn connect_options(url: &DatabaseUrl) -> Result<PgConnectOptions, DbError> {
     PgConnectOptions::from_str(url.expose()).map_err(DbError::InvalidUrl)
 }
 
-/// Opens a connection pool and checks that one connection succeeds.
+/// `options` with the timeouts of the server's pool, set for each
+/// connection when it opens.
+fn with_timeouts(options: PgConnectOptions) -> PgConnectOptions {
+    options.options([
+        (
+            "statement_timeout",
+            STATEMENT_TIMEOUT.as_millis().to_string(),
+        ),
+        (
+            "idle_in_transaction_session_timeout",
+            IDLE_IN_TRANSACTION_TIMEOUT.as_millis().to_string(),
+        ),
+    ])
+}
+
+/// Opens a connection pool and checks that one connection succeeds. Its
+/// connections have a statement timeout and an idle-in-transaction one;
+/// migrations, which can run long, use a connection of their own
+/// ([`migrate_as_owner`], [`open`]).
 pub async fn connect(url: &DatabaseUrl) -> Result<PgPool, DbError> {
-    let options = connect_options(url)?;
+    let options = with_timeouts(connect_options(url)?);
     let pool = PgPoolOptions::new()
         .max_connections(MAX_CONNECTIONS)
         .acquire_timeout(ACQUIRE_TIMEOUT)
@@ -118,7 +143,15 @@ pub async fn open(config: &ServerConfig, warn: bool) -> Result<PgPool, DbError> 
              set database_migrate_url to this role and database_url to a role of its own (ADR-0109)"
         );
     }
-    migrate(&pool).await?;
+    // On a connection without the pool's timeouts: a migration can run for
+    // minutes on a large table.
+    let mut owner = connect_options(&config.database_url)?
+        .connect()
+        .await
+        .map_err(DbError::Connect)?;
+    MIGRATOR.run(&mut owner).await?;
+    owner.close().await?;
+    tracing::info!("database migrations applied");
     Ok(pool)
 }
 
@@ -226,6 +259,20 @@ mod tests {
         let url: DatabaseUrl = "postgres://mf:pw@localhost:5432/mf".parse().unwrap();
         let options = connect_options(&url).unwrap();
         assert_eq!(options.get_database(), Some("mf"));
+    }
+
+    #[test]
+    fn the_pool_sets_its_timeouts_and_migrations_do_not() {
+        let url: DatabaseUrl = "postgres://mf:pw@localhost:5432/mf".parse().unwrap();
+        let plain = connect_options(&url).unwrap();
+        assert_eq!(plain.get_options(), None);
+        let options = with_timeouts(plain);
+        let startup = options.get_options().unwrap();
+        assert!(startup.contains("statement_timeout=60000"), "{startup}");
+        assert!(
+            startup.contains("idle_in_transaction_session_timeout=60000"),
+            "{startup}"
+        );
     }
 
     #[test]

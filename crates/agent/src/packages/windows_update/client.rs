@@ -106,6 +106,10 @@ impl PackageManager for WindowsUpdates {
     }
 }
 
+/// Why a Windows agent refuses `ApplyUpdates.exclude` (ADR-0237).
+pub const EXCLUSIONS_ON_WINDOWS: &str =
+    "package exclusions are for Linux; Windows takes them as held updates and apps";
+
 /// An update service from before ADR-0139 refuses the request.
 pub const SERVICE_TOO_OLD: &str =
     "the update service is too old for winget; it updates with the agent";
@@ -214,6 +218,11 @@ impl Handler for WindowsApplyHandler {
         let Ok(apply) = ApplyUpdates::decode(command.payload.as_slice()) else {
             return Output::rejected("invalid ApplyUpdates payload");
         };
+        // The server sends Windows exclusions as held updates and apps
+        // (ADR-0237); a rule it would ignore here is refused instead.
+        if !apply.exclude.is_empty() {
+            return Output::rejected(EXCLUSIONS_ON_WINDOWS);
+        }
         if let Err(error) = third_party::check(&apply, Some("windows")) {
             return Output::rejected(error.to_string());
         }
@@ -924,6 +933,17 @@ mod tests {
         };
         let (output, calls, _) = run(Fake::default(), bad).await;
         assert!(output.rejected && calls.is_empty());
+        // So are Linux exclusions, which the server never sends here.
+        let excluding = ApplyUpdates {
+            exclude: vec![monitorflow_common::proto::v1::PackageExclusion {
+                manager: monitorflow_common::proto::v1::PackageManager::Apt.into(),
+                pattern: "linux-image-*".into(),
+            }],
+            ..ApplyUpdates::default()
+        };
+        let (output, calls, _) = run(Fake::default(), excluding).await;
+        assert!(output.rejected && calls.is_empty());
+        assert_eq!(output.error.as_deref(), Some(EXCLUSIONS_ON_WINDOWS));
     }
 
     fn change(action: Action, allow_reboot: bool) -> SoftwareChange {

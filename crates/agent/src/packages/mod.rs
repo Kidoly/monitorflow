@@ -19,6 +19,8 @@ pub mod apt;
 pub mod configure;
 #[cfg(unix)]
 pub mod dnf;
+#[cfg(unix)]
+pub mod exclude;
 pub mod exec;
 #[cfg(unix)]
 pub mod flatpak;
@@ -57,6 +59,9 @@ pub use exec::{Run, Tools};
 /// Wait before collecting again after a failed collection, when shorter
 /// than the report interval (ADR-0049).
 pub const REPORT_RETRY: Duration = Duration::from_secs(5 * 60);
+
+/// Most held packages a report lists, as the server keeps them.
+pub const MAX_HELD: usize = 10_000;
 
 /// Longest stderr line quoted in an error.
 const STDERR_QUOTED: usize = 200;
@@ -137,6 +142,12 @@ pub trait PackageManager: Send + Sync + 'static {
     async fn major_upgrade(&self, _packages: &[Package]) -> Option<MajorUpgradeReport> {
         None
     }
+    /// OS packages the host holds, which apt and dnf leave alone whatever
+    /// an update asks (ADR-0237): `apt-mark showhold`, or the names of
+    /// dnf's version locks. Empty when there are none or it cannot tell.
+    async fn held(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The third-party part of a [`PackageReport`] (ADR-0138).
@@ -209,6 +220,8 @@ impl Reports {
         let storage = self.manager.storage().await.map(Box::new);
         let third_party = self.manager.third_party().await;
         let major_upgrade = self.manager.major_upgrade(&packages).await.map(Box::new);
+        let mut held = self.manager.held().await;
+        held.truncate(MAX_HELD);
         self.latest.send_replace(Some(PackageReport {
             packages,
             reboot_required,
@@ -218,6 +231,7 @@ impl Reports {
             third_party: third_party.packages,
             managers: third_party.managers,
             major_upgrade,
+            held,
         }));
         true
     }

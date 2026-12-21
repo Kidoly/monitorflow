@@ -1043,7 +1043,7 @@ export const stringParams = (params: SensorConfigEntry["params"]) =>
 const initialValues = (type: CheckType) => Object.fromEntries(type.fields.map((f) => [f.key, f.initial ?? ""]));
 
 /** One field of the form, typed as it says: a line, a password, several lines or a choice. */
-function FormField({
+export function FormField({
   field,
   value,
   error,
