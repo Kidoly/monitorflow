@@ -60,6 +60,8 @@ fn channel(id: u128, destination: Destination, coverage: Coverage) -> Channel {
         public_only: false,
         person: false,
         follow_up_only: false,
+        tag_id: None,
+        tagged: Default::default(),
     }
 }
 
@@ -177,7 +179,7 @@ fn a_step_tells_only_who_sees_the_place() {
         &schedules,
         &d,
         &channels,
-        (Some(ACME), Some(PARIS)),
+        (Some(ACME), Some(PARIS), None),
         utc("2026-11-02T10:00:00Z"),
     );
     assert_eq!(told.users, vec![ALICE, BOB, BOSS]);
@@ -193,10 +195,44 @@ fn a_step_tells_only_who_sees_the_place() {
         &schedules,
         &d,
         &channels,
-        (Some(ACME), Some(PARIS)),
+        (Some(ACME), Some(PARIS), None),
         utc("2026-11-03T10:00:00Z"),
     );
     assert_eq!(told.users, vec![BOSS, BOB]);
+}
+
+#[test]
+fn a_step_tells_a_channel_with_a_tag_of_its_servers_only() {
+    let d = directory();
+    let (db, web) = (Uuid::from_u128(30), Uuid::from_u128(31));
+    let mut dba = slack(2, "#dba", Coverage::Customer(ACME));
+    dba.tag_id = Some(Uuid::from_u128(40));
+    dba.tagged = std::sync::Arc::new([db].into());
+    let channels = vec![dba, slack(3, "#ops", Coverage::Customer(ACME))];
+    let step = Step {
+        after_minutes: 10,
+        on_call: vec![],
+        users: vec![],
+        channels: vec![Uuid::from_u128(2), Uuid::from_u128(3)],
+        administrators: false,
+    };
+    let at = utc("2026-11-02T10:00:00Z");
+    let told = |server| {
+        recipients(
+            &step,
+            &[],
+            &d,
+            &channels,
+            (Some(ACME), Some(PARIS), server),
+            at,
+        )
+    };
+    assert_eq!(
+        told(Some(db)).channels,
+        [Uuid::from_u128(2), Uuid::from_u128(3)]
+    );
+    assert_eq!(told(Some(web)).channels, [Uuid::from_u128(3)]);
+    assert_eq!(told(None).channels, [Uuid::from_u128(3)]);
 }
 
 #[test]
