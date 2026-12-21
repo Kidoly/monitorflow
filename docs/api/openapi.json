@@ -52464,6 +52464,7 @@
                 },
                 "example": {
                   "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
                   "effective_language": "fr",
                   "enabled": true,
                   "from_config": false,
@@ -52610,6 +52611,7 @@
                 },
                 "example": {
                   "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
                   "effective_language": "fr",
                   "enabled": true,
                   "from_config": false,
@@ -52870,6 +52872,172 @@
         }
       }
     },
+    "/api/v1/settings/ai/check-suggestions": {
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Let people ask the AI for check suggestions",
+        "description": "Whether people may ask the AI for the checks a server lacks\n(ADR-0239), with `POST /api/v1/servers/{id}/ai-suggestions`. Off by\ndefault, also while AI is on: each ask is one paid request to the\nprovider, made only when a person asks. Allowed when the\nconfiguration sets AI too. Audited as `settings.ai_check_suggestions`.\nSafe to repeat.",
+        "operationId": "set_ai_check_suggestions",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiCheckSuggestionsRequest"
+              },
+              "example": {
+                "enabled": true
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The AI settings as they now stand",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiView"
+                },
+                "example": {
+                  "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
+                  "effective_language": "fr",
+                  "enabled": true,
+                  "from_config": false,
+                  "has_key": false,
+                  "language": null,
+                  "model": "local-model",
+                  "models": [
+                    {
+                      "fit": "recommended",
+                      "id": "model-large",
+                      "name": "Model Large",
+                      "note": "Recommended: the best diagnoses"
+                    }
+                  ],
+                  "provider": "openai_compatible"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings/ai/language": {
       "put": {
         "tags": [
@@ -52925,6 +53093,7 @@
                 },
                 "example": {
                   "base_url": "http://llm.example.com:8080/v1",
+                  "check_suggestions": false,
                   "effective_language": "fr",
                   "enabled": true,
                   "from_config": false,
@@ -61982,6 +62151,19 @@
           "count"
         ]
       },
+      "AiCheckSuggestionsRequest": {
+        "type": "object",
+        "description": "Body of `PUT /api/settings/ai/check-suggestions`.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "AiCommandsChange": {
         "type": "object",
         "description": "The last `ai_commands` command of a server, in `GET /api/servers/{id}`.",
@@ -62293,7 +62475,8 @@
           "has_key",
           "model",
           "models",
-          "effective_language"
+          "effective_language",
+          "check_suggestions"
         ],
         "properties": {
           "base_url": {
@@ -62302,6 +62485,10 @@
               "null"
             ],
             "description": "The address of an `openai_compatible` server, often inside the\noperator's network: null for all but global administrators."
+          },
+          "check_suggestions": {
+            "type": "boolean",
+            "description": "Whether people may ask the AI for the checks a server lacks\n(ADR-0239): off by default, also while AI is on, as each ask is a\npaid request."
           },
           "effective_language": {
             "$ref": "#/components/schemas/Language",
