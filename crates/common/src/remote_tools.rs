@@ -20,6 +20,10 @@ pub const MAX_MESSAGE: usize = 8 * 1024 * 1024;
 pub const MAX_CALLS: usize = 4;
 /// How long a signed change lives, from when the central server signs it.
 pub const CHANGE_LIFETIME_MS: i64 = 2 * 60 * 1000;
+/// Processes in one list; the least busy are left out.
+pub const MAX_PROCESSES: usize = 5_000;
+/// Bytes of a process's command line in a list.
+pub const MAX_COMMAND_LINE: usize = 4 * 1024;
 
 /// `ToolError.code`, also the API's `code` for the same failures.
 pub mod code {

@@ -15,6 +15,7 @@
 
 #[cfg(unix)]
 pub mod helper;
+pub mod processes;
 #[cfg(test)]
 mod tests;
 
@@ -23,7 +24,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use monitorflow_common::proto::v1::{tool_call, Command, CommandAcceptance, ToolAnswer, ToolCall};
+use monitorflow_common::proto::v1::{
+    tool_answer, tool_call, Command, CommandAcceptance, ToolAnswer, ToolCall,
+};
 use monitorflow_common::remote_tools::{code, error, Tool, MAX_CALLS};
 use prost::Message;
 use tokio::sync::mpsc;
@@ -64,15 +67,45 @@ pub fn changes_off(tool: Tool) -> String {
     );
 }
 
-/// Answers one call of a session of `tool`; `changes` is whether the
-/// host allows the tool to change. Runs in the call's thread.
-pub fn answer(
-    tool: Tool,
-    changes: bool,
-    privileged: &dyn Privileged,
-    runtime: &tokio::runtime::Handle,
-    call: ToolCall,
-) -> ToolAnswer {
+/// What the calls of one session share.
+pub struct Session {
+    pub tool: Tool,
+    /// Whether the host allows the tool to change.
+    pub changes: bool,
+    pub privileged: Arc<dyn Privileged>,
+    pub runtime: tokio::runtime::Handle,
+    /// What the session's previous list of processes saw.
+    pub processes: processes::Lister,
+}
+
+impl Session {
+    pub fn new(
+        tool: Tool,
+        changes: bool,
+        privileged: Arc<dyn Privileged>,
+        runtime: tokio::runtime::Handle,
+    ) -> Self {
+        Self {
+            tool,
+            changes,
+            privileged,
+            runtime,
+            processes: processes::Lister::default(),
+        }
+    }
+}
+
+/// Why a session refuses a call of another tool.
+fn not_this_tool(tool: Tool) -> ToolAnswer {
+    error(
+        code::INVALID,
+        format!("a {} session does not answer this request", tool.name()),
+    )
+}
+
+/// Answers one call of `session`. Runs in the call's thread.
+pub fn answer(session: &Session, call: ToolCall) -> ToolAnswer {
+    let tool = session.tool;
     match call.op {
         Some(tool_call::Op::Change(command)) => {
             // The kind is signed: a session of one tool never changes
@@ -87,10 +120,23 @@ pub fn answer(
                     ),
                 );
             }
-            if !changes {
+            if !session.changes {
                 return error(code::CHANGES_OFF, changes_off(tool));
             }
-            runtime.block_on(privileged.change(&command))
+            session
+                .runtime
+                .block_on(session.privileged.change(&command))
+        }
+        Some(tool_call::Op::ListProcesses(_)) => {
+            if tool != Tool::Processes {
+                return not_this_tool(tool);
+            }
+            match session.processes.list(processes::snapshot) {
+                Ok(list) => ToolAnswer {
+                    body: Some(tool_answer::Body::Processes(list)),
+                },
+                Err(e) => error(code::FAILED, format!("cannot list the processes: {e}")),
+            }
         }
         None => error(
             code::UNSUPPORTED,
@@ -139,10 +185,12 @@ pub fn spawner(privileged: Arc<dyn Privileged>) -> Spawner {
         let (input, calls) = std::sync::mpsc::channel::<Vec<u8>>();
         let (answers, output) = mpsc::channel(MAX_CALLS * 2);
         let worker = Worker {
-            tool,
-            changes: spec.changes,
-            privileged: privileged.clone(),
-            runtime,
+            session: Arc::new(Session::new(
+                tool,
+                spec.changes,
+                privileged.clone(),
+                runtime,
+            )),
             answers,
             running: Arc::default(),
         };
@@ -171,10 +219,7 @@ impl Control for Calls {
 
 #[derive(Clone)]
 struct Worker {
-    tool: Tool,
-    changes: bool,
-    privileged: Arc<dyn Privileged>,
-    runtime: tokio::runtime::Handle,
+    session: Arc<Session>,
     answers: mpsc::Sender<Vec<u8>>,
     running: Arc<AtomicUsize>,
 }
@@ -193,16 +238,10 @@ impl Worker {
             let call = ToolCall::decode(call);
             let worker = self.clone();
             let started = std::thread::Builder::new()
-                .name(format!("{}-call", self.tool.name()))
+                .name(format!("{}-call", self.session.tool.name()))
                 .spawn(move || {
                     let answer = match call {
-                        Ok(call) => answer(
-                            worker.tool,
-                            worker.changes,
-                            worker.privileged.as_ref(),
-                            &worker.runtime,
-                            call,
-                        ),
+                        Ok(call) => answer(&worker.session, call),
                         Err(_) => error(code::INVALID, "the request does not decode"),
                     };
                     worker.reply(id, &answer);

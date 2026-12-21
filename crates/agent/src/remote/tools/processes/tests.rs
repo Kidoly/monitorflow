@@ -1,0 +1,165 @@
+use std::time::{Duration, Instant};
+
+use monitorflow_common::remote_tools::{MAX_COMMAND_LINE, MAX_PROCESSES};
+
+use super::*;
+
+fn raw(pid: u32, started_at_ms: i64, cpu_ticks: u64) -> Raw {
+    Raw {
+        pid,
+        parent_pid: 1,
+        name: format!("p{pid}"),
+        user: "root".into(),
+        memory_bytes: u64::from(pid),
+        command_line: format!("/usr/bin/p{pid} --flag"),
+        started_at_ms,
+        cpu_ticks,
+    }
+}
+
+fn snapshot(processes: Vec<Raw>) -> Snapshot {
+    Snapshot {
+        processes,
+        ticks_per_second: 100,
+        processors: 4,
+        memory_total_bytes: 8 << 30,
+        hidden: false,
+        account: "monitorflow".into(),
+    }
+}
+
+#[test]
+fn the_processor_is_a_share_of_every_processor_since_the_previous_list() {
+    let start = Instant::now();
+    let before = Previous::of(
+        &snapshot(vec![
+            raw(10, 1_000, 100),
+            raw(11, 2_000, 50),
+            raw(12, 3_000, 0),
+        ]),
+        start,
+    );
+    // Two seconds on four processors: 800 ticks in all.
+    let now = snapshot(vec![
+        // 400 ticks more: half the machine.
+        raw(10, 1_000, 500),
+        // Its ID now names another process, started later: counted from 0.
+        raw(11, 9_000, 80),
+        // Idle.
+        raw(12, 3_000, 0),
+    ]);
+    let list = measure(&before, &now, start + Duration::from_secs(2));
+    let shares: Vec<(u32, f32)> = list
+        .processes
+        .iter()
+        .map(|p| (p.pid, p.cpu_percent))
+        .collect();
+    assert_eq!(shares, [(10, 50.0), (11, 10.0), (12, 0.0)]);
+    assert_eq!(list.processors, 4);
+    assert_eq!(list.account, "monitorflow");
+    assert!(!list.truncated);
+}
+
+#[test]
+fn lists_keep_the_busiest_and_cut_command_lines() {
+    let start = Instant::now();
+    let many: Vec<Raw> = (0..MAX_PROCESSES as u32 + 3)
+        .map(|pid| Raw {
+            command_line: "é".repeat(MAX_COMMAND_LINE),
+            ..raw(pid, 0, u64::from(pid))
+        })
+        .collect();
+    let list = measure(
+        &Previous::of(&snapshot(Vec::new()), start),
+        &snapshot(many),
+        start + Duration::from_secs(1),
+    );
+    assert!(list.truncated);
+    assert_eq!(list.processes.len(), MAX_PROCESSES);
+    // The three least busy are left out.
+    assert!(list.processes.iter().all(|p| p.pid >= 3));
+    assert!(list.processes[0].command_line.len() <= MAX_COMMAND_LINE);
+    assert_eq!(cut("abc", 2), "ab");
+    assert_eq!(cut("é", 1), "");
+}
+
+#[test]
+fn the_first_list_measures_over_a_second_then_against_the_last() {
+    let lister = Lister::default();
+    let ticks = std::sync::atomic::AtomicU64::new(0);
+    let read = || {
+        let now = ticks.fetch_add(100, std::sync::atomic::Ordering::SeqCst);
+        Ok(snapshot(vec![raw(7, 0, now)]))
+    };
+    let started = Instant::now();
+    let first = lister.list(read).unwrap();
+    assert!(started.elapsed() >= FIRST_MEASURE);
+    assert!(first.processes[0].cpu_percent > 0.0);
+    // The next one does not wait.
+    let started = Instant::now();
+    lister.list(read).unwrap();
+    assert!(started.elapsed() < FIRST_MEASURE);
+}
+
+#[cfg(target_os = "linux")]
+mod proc {
+    use super::super::linux::*;
+
+    #[test]
+    fn stat_lines_with_spaces_and_parentheses_in_the_name() {
+        let line = "1234 (my (odd) prog) S 1 1234 1234 0 -1 4194560 100 0 0 0 \
+                    250 50 0 0 20 0 3 0 4200 123456789 2048 18446744073709551615";
+        let (name, stat) = parse_stat(line).unwrap();
+        assert_eq!(name, "my (odd) prog");
+        assert_eq!(
+            stat,
+            Stat {
+                parent_pid: 1,
+                cpu_ticks: 300,
+                start_ticks: 4200,
+                rss_pages: 2048,
+            }
+        );
+        assert_eq!(parse_stat("1234 (truncated"), None);
+    }
+
+    #[test]
+    fn boot_time_processors_memory_and_hidden_processes() {
+        let stat = "cpu  1 2 3\ncpu0 1 2 3\ncpu1 1 2 3\nintr 5\nbtime 1700000000\n";
+        assert_eq!(parse_proc_stat(stat), (1_700_000_000, 2));
+        assert_eq!(started_at_ms(1_700_000_000, 4250, 100), 1_700_000_042_500);
+        assert_eq!(
+            parse_mem_total("MemTotal:       16384 kB\nMemFree: 1 kB\n"),
+            16 << 20
+        );
+        assert!(hides_pids(
+            "proc /proc proc rw,nosuid,hidepid=invisible 0 0\n"
+        ));
+        assert!(!hides_pids("proc /proc proc rw,nosuid 0 0\n"));
+        assert_eq!(
+            command_line(b"/usr/bin/nginx\0-g\0daemon off;\0"),
+            "/usr/bin/nginx -g daemon off;"
+        );
+        assert_eq!(command_line(b""), "");
+    }
+
+    #[test]
+    fn this_process_is_listed_with_its_command_line() {
+        let snapshot = snapshot(std::path::Path::new("/proc")).unwrap();
+        let me = snapshot
+            .processes
+            .iter()
+            .find(|p| p.pid == std::process::id())
+            .expect("this process");
+        assert!(!me.command_line.is_empty());
+        assert!(me.memory_bytes > 0);
+        let now = monitorflow_common::time::Timestamp::now().as_millisecond();
+        assert!(me.started_at_ms > now - 24 * 3600 * 1000 && me.started_at_ms <= now + 2_000);
+        assert!(snapshot.processors > 0 && snapshot.memory_total_bytes > 0);
+        // No kernel threads.
+        assert!(snapshot
+            .processes
+            .iter()
+            .all(|p| p.pid != 2 && p.parent_pid != 2));
+    }
+}
