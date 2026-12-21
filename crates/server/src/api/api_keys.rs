@@ -99,6 +99,7 @@ impl Area {
             ("health", _) => return None,
             ("servers" | "relays", None) if read && segments.len() == 1 => return None,
             ("sites" | "customers", None) if read && segments.len() == 1 => return None,
+            ("tags", Some("sensor_configs" | "sensors" | "thresholds")) => Self::Alerts,
             ("servers" | "relays" | "sites", Some(sub)) => match sub {
                 "sensors" | "sensor_configs" | "thresholds" | "offline-alerts"
                 | "check-interval" | "dependencies" => Self::Alerts,
@@ -797,6 +798,14 @@ mod tests {
             (&get, "/api/servers/{id}", Some(Area::Servers)),
             (&get, "/api/tags", Some(Area::Servers)),
             (&post, "/api/tags/preview", Some(Area::Servers)),
+            (&post, "/api/tags/{id}/thresholds", Some(Area::Alerts)),
+            (&get, "/api/tags/{id}/sensor_configs", Some(Area::Alerts)),
+            (&get, "/api/tags/{id}/sensors", Some(Area::Alerts)),
+            (
+                &get,
+                "/api/tags/{id}/thresholds/effective",
+                Some(Area::Alerts),
+            ),
             (&get, "/api/relays/{id}", Some(Area::Servers)),
             (&get, "/api/health", None),
             (&post, "/api/customers", Some(Area::Administration)),

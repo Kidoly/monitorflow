@@ -97,6 +97,19 @@ pub struct Object {
     /// Of a custom SNMP sensor: the lookups it names, by PRTG's ID, with
     /// their values when a lookup file had them (ADR-0157).
     pub lookups: BTreeMap<String, crate::model::SnmpLookup>,
+    /// Of a probe, group or device: its own tags, not those it inherits.
+    pub tags: Vec<String>,
+}
+
+/// PRTG's tags field: words separated by spaces or commas.
+pub fn split_tags(field: &str) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    for tag in field.split(|c: char| c.is_whitespace() || c == ',') {
+        if !tag.is_empty() && !tags.iter().any(|t| t == tag) {
+            tags.push(tag.to_owned());
+        }
+    }
+    tags
 }
 
 /// What an object's dependency setting says, when it is not "use parent".
@@ -145,6 +158,7 @@ impl Object {
             channels: Vec::new(),
             depends: None,
             lookups: BTreeMap::new(),
+            tags: Vec::new(),
         }
     }
 
@@ -371,5 +385,14 @@ mod tests {
         object.settings.insert("port".into(), " ".into());
         assert_eq!(object.setting("service"), Some("W32Time"));
         assert_eq!(object.setting("port"), None);
+    }
+
+    #[test]
+    fn tags_are_split_on_spaces_and_commas_once_each() {
+        assert_eq!(
+            split_tags(" web, nginx  web,,prod "),
+            ["web", "nginx", "prod"]
+        );
+        assert!(split_tags(" , ").is_empty());
     }
 }

@@ -43,10 +43,12 @@ pub struct Stored {
     pub channel_id: Uuid,
     pub recipients: Vec<String>,
     pub last_period_end: Option<Timestamp>,
+    /// Only the servers with this tag at each send (ADR-0240).
+    pub tag_id: Option<Uuid>,
 }
 
 pub const SELECT: &str = "SELECT id, customer_id, frequency, time_zone, language, pdf, csv,
-        channel_id, recipients, last_period_end FROM report_schedules";
+        channel_id, recipients, last_period_end, tag_id FROM report_schedules";
 
 impl Stored {
     pub fn zone(&self) -> TimeZone {
@@ -62,13 +64,16 @@ impl Stored {
     }
 }
 
-/// A file's name: `availability-<customer>-<from>-<to>.<extension>`, with
-/// only letters, digits and dashes.
+/// A file's name: `availability-<customer>-<tag>-<from>-<to>.<extension>`,
+/// with only letters, digits and dashes.
 pub fn file_name(report: &Report, zone: &TimeZone, extension: &str) -> String {
     let mut name = String::from("availability");
-    if let Some(customer) = &report.customer_name {
+    for part in [&report.customer_name, &report.tag_name]
+        .into_iter()
+        .flatten()
+    {
         name.push('-');
-        name.extend(customer.chars().map(|c| {
+        name.extend(part.chars().map(|c| {
             if c.is_ascii_alphanumeric() {
                 c.to_ascii_lowercase()
             } else {
@@ -84,10 +89,13 @@ pub fn file_name(report: &Report, zone: &TimeZone, extension: &str) -> String {
 pub fn message(report: &Report, zone: &TimeZone, language: Language) -> (String, String) {
     let title = language.pick("Availability report", "Rapport de disponibilité");
     let period = period_words(report.from, report.to, zone, language);
-    let subject = match &report.customer_name {
-        Some(customer) => format!("{title}, {customer}, {period}"),
-        None => format!("{title}, {period}"),
-    };
+    let subject = [&report.customer_name, &report.tag_name]
+        .into_iter()
+        .flatten()
+        .fold(title.to_owned(), |subject, part| {
+            format!("{subject}, {part}")
+        });
+    let subject = format!("{subject}, {period}");
     let body = format!(
         "{subject}\n\n{}\n\n{}\n",
         pdf::summary_text(report, language),
@@ -204,6 +212,7 @@ async fn make_and_send(pool: &PgPool, schedule: &Stored, period: Span) -> Result
     let (report, uptime) = for_customer(
         &mut conn,
         schedule.customer_id,
+        schedule.tag_id,
         period,
         Timestamp::now(),
         uptime_zone,
@@ -345,5 +354,16 @@ mod tests {
         assert_eq!(subject, "Rapport de disponibilité, Acme & Co, octobre 2026");
         assert!(body.contains("Il n’y a eu aucune panne."), "{body}");
         assert!(body.ends_with("Le rapport complet est en pièce jointe.\n"));
+        // A report of a tag names it after the customer.
+        report.tag_name = Some("databases".into());
+        assert_eq!(
+            file_name(&report, &paris, "csv"),
+            "availability-acme---co-databases-2026-10-01-2026-11-01.csv"
+        );
+        let (subject, _) = message(&report, &paris, Language::En);
+        assert_eq!(
+            subject,
+            "Availability report, Acme & Co, databases, October 2026"
+        );
     }
 }

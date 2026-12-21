@@ -108,6 +108,9 @@ pub async fn fire(pool: &PgPool, commands: Option<&Commands>) -> Result<usize, s
               AND e.created_at >= r.created_at
               AND ((r.customer_id IS NULL AND r.site_id IS NULL)
                    OR r.customer_id = st.customer_id OR r.site_id = s.site_id)
+              AND (r.tag_id IS NULL
+                   OR EXISTS (SELECT 1 FROM server_tags g
+                              WHERE g.tag_id = r.tag_id AND g.server_id = s.id))
               AND ((r.event IN ('incident_opened', 'check_failed')
                     AND e.event = 'incident.opened'
                     AND coalesce(r.metric = e.details #>> '{incident,metric}',

@@ -4,10 +4,11 @@ import { type FormEvent, useCallback, useState } from "react";
 
 import { t } from "@/i18n";
 import { activeLocale } from "@/i18n/locale";
-import { type Customer, type NotificationChannel, type ReportSchedule, type ReportScheduleRequest, api, describeError, isUnauthorized } from "@/lib/api";
+import { type Customer, type NotificationChannel, type ReportSchedule, type ReportScheduleRequest, type Tag, api, describeError, isUnauthorized } from "@/lib/api";
 import { administersCustomer, administersEverything, isAdministrator, useMe, useMultiCustomer } from "@/lib/me";
 import { browserTimeZone, timeZones } from "@/lib/onCall";
 import { usePolledData } from "@/lib/usePolledData";
+import { tagsFor } from "@/lib/useTags";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
@@ -19,6 +20,7 @@ import { Switch } from "@/components/ui/Switch";
 
 import admin from "./AdminPages.module.css";
 import styles from "./Reports.module.css";
+import { TagSelect } from "./TagSelect";
 
 /** "Everything" in the customer choice. */
 const EVERYTHING = "";
@@ -33,6 +35,8 @@ interface Draft {
   channelId: string;
   recipients: string;
   enabled: boolean;
+  /** A tag's ID, or "" for every server. */
+  tagId: string;
 }
 
 function draftOf(schedule: ReportSchedule | null, customerId: string): Draft {
@@ -47,6 +51,7 @@ function draftOf(schedule: ReportSchedule | null, customerId: string): Draft {
       channelId: "",
       recipients: "",
       enabled: true,
+      tagId: "",
     };
   }
   return {
@@ -59,6 +64,7 @@ function draftOf(schedule: ReportSchedule | null, customerId: string): Draft {
     channelId: schedule.channel_id,
     recipients: schedule.recipients.join(", "),
     enabled: schedule.enabled,
+    tagId: schedule.tag_id ?? "",
   };
 }
 
@@ -79,6 +85,8 @@ export function scheduleRequestOf(draft: Draft): ReportScheduleRequest | string 
       .map((r) => r.trim())
       .filter(Boolean),
     enabled: draft.enabled,
+    // Absent means every server: the change clears a tag set before.
+    ...(draft.tagId && { tag_id: draft.tagId }),
   };
 }
 
@@ -95,12 +103,14 @@ function ScheduleForm({
   schedule,
   customers,
   channels,
+  tags,
   onSaved,
   onCancel,
 }: {
   schedule: ReportSchedule | null;
   customers: Customer[];
   channels: NotificationChannel[];
+  tags: Tag[];
   onSaved: () => void;
   onCancel: () => void;
 }) {
@@ -112,6 +122,7 @@ function ScheduleForm({
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
   const usable = channelsFor(channels, draft.customerId);
+  const usableTags = tagsFor(tags, draft.customerId || null);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const request = scheduleRequestOf(draft);
@@ -136,7 +147,7 @@ function ScheduleForm({
       {multiCustomer && (
         <label className={admin.field}>
           {t("reports.schedule.for")}
-          <select className={fieldClass} value={draft.customerId} onChange={(e) => setDraft({ ...draft, customerId: e.target.value, channelId: "" })}>
+          <select className={fieldClass} value={draft.customerId} onChange={(e) => setDraft({ ...draft, customerId: e.target.value, channelId: "", tagId: "" })}>
             {everything && <option value={EVERYTHING}>{t("reports.schedule.everything")}</option>}
             {customers.map((c) => (
               <option key={c.id} value={c.id}>
@@ -144,6 +155,13 @@ function ScheduleForm({
               </option>
             ))}
           </select>
+        </label>
+      )}
+      {(usableTags.length > 0 || draft.tagId) && (
+        <label className={admin.field}>
+          {t("reports.schedule.tag")}
+          <TagSelect tags={usableTags} value={draft.tagId} onChange={(id) => set("tagId", id)} />
+          <span className={admin.fieldNote}>{t("reports.schedule.tagNote")}</span>
         </label>
       )}
       <div className={admin.formGrid}>
@@ -224,15 +242,20 @@ export function ReportSchedulesSection() {
   const [editing, setEditing] = useState<ReportSchedule | "new" | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [sent, setSent] = useState<{ id: string; text: string; ok: boolean } | null>(null);
-  const [places, setPlaces] = useState<{ customers: Customer[]; channels: NotificationChannel[] } | null>(null);
+  const [places, setPlaces] = useState<{ customers: Customer[]; channels: NotificationChannel[]; tags: Tag[] } | null>(null);
   const loadPlaces = useCallback(async () => {
-    const [customers, channels] = await Promise.all([api.customers(), api.notificationChannels()]);
-    setPlaces({ customers: customers.customers.filter((c) => administersCustomer(me, c.id)), channels: channels.channels });
+    const [customers, channels, tags] = await Promise.all([
+      api.customers(),
+      api.notificationChannels(),
+      // Without tags the form still works, for every server.
+      api.tags().catch(() => ({ tags: [] })),
+    ]);
+    setPlaces({ customers: customers.customers.filter((c) => administersCustomer(me, c.id)), channels: channels.channels, tags: tags.tags });
   }, [me]);
   if (!enabled) return null;
   const open = (target: ReportSchedule | "new") => {
     setEditing(target);
-    if (!places) void loadPlaces().catch(() => setPlaces({ customers: [], channels: [] }));
+    if (!places) void loadPlaces().catch(() => setPlaces({ customers: [], channels: [], tags: [] }));
   };
   const saved = () => {
     setEditing(null);
@@ -255,6 +278,15 @@ export function ReportSchedulesSection() {
   const columns: Column<ReportSchedule>[] = [
     ...(multiCustomer
       ? [{ key: "for", header: t("reports.schedule.for"), cell: (s: ReportSchedule) => s.customer_name ?? t("reports.schedule.everything") }]
+      : []),
+    ...(data?.schedules.some((s) => s.tag_id)
+      ? [
+          {
+            key: "tag",
+            header: t("reports.schedule.tag"),
+            cell: (s: ReportSchedule) => (s.tag_id ? t("reports.schedule.tagged", { name: s.tag_name ?? "" }) : t("reports.schedule.allServers")),
+          },
+        ]
       : []),
     {
       key: "when",
@@ -292,7 +324,10 @@ export function ReportSchedulesSection() {
       <p className={admin.fieldNote}>{t("reports.schedule.intro")}</p>
       {editing !== null &&
         (places ? (
-          <ScheduleForm schedule={editing === "new" ? null : editing} customers={places.customers} channels={places.channels} onSaved={saved} onCancel={() => setEditing(null)} />
+          <ScheduleForm schedule={editing === "new" ? null : editing} customers={places.customers}
+            channels={places.channels}
+            tags={places.tags}
+            onSaved={saved} onCancel={() => setEditing(null)} />
         ) : (
           <p className={admin.fieldNote}>{t("reports.loading")}</p>
         ))}
