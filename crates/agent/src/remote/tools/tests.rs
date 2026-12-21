@@ -444,14 +444,14 @@ async fn only_a_services_session_lists_services() {
     .await
     .unwrap();
     assert_eq!(code_of(&registry), code::INVALID);
-    if cfg!(target_os = "linux") && std::path::Path::new("/run/systemd/system").exists() {
+    if cfg!(windows) || std::path::Path::new("/run/systemd/system").exists() {
         let Some(tool_answer::Body::Services(list)) = &services.body else {
             panic!("{services:?}")
         };
         assert!(!list.services.is_empty());
         assert!(!list.account.is_empty());
     } else {
-        // No systemd, or a system whose list comes later.
+        // Linux without systemd.
         assert_eq!(code_of(&services), code::UNSUPPORTED);
     }
 }

@@ -157,3 +157,55 @@ redis-server.service                         disabled
             .all(|s| s.name.ends_with(".service") && !template(&s.name)));
     }
 }
+
+#[cfg(windows)]
+mod nt {
+    use monitorflow_common::remote_tools::service::{start, state};
+    use windows_sys::Win32::System::Services::{
+        SERVICE_AUTO_START, SERVICE_BOOT_START, SERVICE_DEMAND_START, SERVICE_DISABLED,
+        SERVICE_PAUSED, SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STOPPED,
+        SERVICE_STOP_PENDING,
+    };
+
+    use super::super::windows::{list, start_of, state_of};
+
+    #[test]
+    fn states_and_start_types_become_the_tabs_words() {
+        assert_eq!(state_of(SERVICE_RUNNING), state::RUNNING);
+        assert_eq!(state_of(SERVICE_STOPPED), state::STOPPED);
+        assert_eq!(state_of(SERVICE_START_PENDING), state::STARTING);
+        assert_eq!(state_of(SERVICE_STOP_PENDING), state::STOPPING);
+        assert_eq!(state_of(SERVICE_PAUSED), state::PAUSED);
+        assert_eq!(state_of(99), state::OTHER);
+        assert_eq!(start_of(SERVICE_AUTO_START, false), start::AUTOMATIC);
+        assert_eq!(start_of(SERVICE_AUTO_START, true), start::DELAYED);
+        assert_eq!(start_of(SERVICE_DEMAND_START, false), start::MANUAL);
+        assert_eq!(start_of(SERVICE_DISABLED, false), start::DISABLED);
+        assert_eq!(start_of(SERVICE_BOOT_START, false), start::STATIC);
+    }
+
+    /// The event log service runs on every Windows, started at boot, as
+    /// LocalService, in a process of its own or a shared `svchost`.
+    #[test]
+    fn this_machine_lists_its_services_with_their_start_and_account() {
+        let services = list().expect("the SCM lists");
+        assert!(services.len() > 50, "{}", services.len());
+        let eventlog = services
+            .iter()
+            .find(|s| s.name.eq_ignore_ascii_case("EventLog"))
+            .expect("EventLog is listed");
+        assert_eq!(eventlog.state, state::RUNNING);
+        assert_eq!(eventlog.start, start::AUTOMATIC);
+        assert!(eventlog.pid > 0);
+        assert!(!eventlog.description.is_empty());
+        assert!(
+            eventlog.account.to_lowercase().contains("localservice"),
+            "{}",
+            eventlog.account
+        );
+        // Drivers are not services of the tab.
+        assert!(!services
+            .iter()
+            .any(|s| s.name.eq_ignore_ascii_case("Tcpip")));
+    }
+}
