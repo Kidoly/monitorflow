@@ -720,6 +720,25 @@ impl Ctx {
         .unwrap()
     }
 
+    /// A direct repository of `customer` (ADR-0238).
+    async fn repository(&self, customer: Uuid) -> Uuid {
+        let (armored, fingerprint) = monitorflow_common::openpgp::testing::key(1);
+        sqlx::query_scalar(
+            "INSERT INTO package_repositories (customer_id, name, slug, family, delivery, url,
+                                               suite, components, key_fingerprint, key_armored)
+             VALUES ($1, 'Docker CE', $2, 'apt', 'direct',
+                     'https://download.docker.com/linux/debian', 'bookworm', '{stable}', $3, $4)
+             RETURNING id",
+        )
+        .bind(customer)
+        .bind(format!("r-{}", Uuid::new_v4().simple()))
+        .bind(fingerprint)
+        .bind(armored)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
+    }
+
     /// A confirmed import into `site` (ADR-0146).
     async fn import(&self, site: Uuid) -> Uuid {
         sqlx::query_scalar(
@@ -1730,6 +1749,35 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             }
             let (_, body) = ctx.call(method, path, None).await;
             assert!(Ctx::mentions(&body, a.incident));
+        }
+        // Direct repositories belong to one customer (ADR-0238): B's are
+        // neither listed, read, changed nor removed, and A cannot add one
+        // for B.
+        ("GET", "/api/repositories") => {
+            let theirs = ctx.repository(b.customer).await;
+            for query in [String::new(), format!("?customer_id={}", b.customer)] {
+                let (status, body) = ctx.call(method, &format!("{path}{query}"), None).await;
+                assert_eq!(status, StatusCode::OK, "{query}");
+                assert!(!Ctx::mentions(&body, theirs), "{query}: {body}");
+                assert!(!Ctx::mentions(&body, b.customer), "{query}: {body}");
+            }
+        }
+        ("POST", "/api/repositories") => {
+            let (armored, fingerprint) = monitorflow_common::openpgp::testing::key(1);
+            let body = json!({
+                "customer_id": b.customer, "name": "Docker CE", "family": "apt",
+                "url": "https://download.docker.com/linux/debian", "suite": "bookworm",
+                "components": ["stable"],
+                "key": { "armored": armored, "fingerprint": fingerprint },
+            });
+            assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
+        }
+        ("GET", "/api/repositories/{id}")
+        | ("PATCH", "/api/repositories/{id}")
+        | ("DELETE", "/api/repositories/{id}") => {
+            let uri = path.replace("{id}", &ctx.repository(b.customer).await.to_string());
+            let body = method.eq("PATCH").then(|| json!({ "name": "Mine" }));
+            assert_eq!(ctx.status(method, &uri, body).await, not_found);
         }
         // Mirrors are global: a customer administrator sees none of them.
         ("GET", "/api/mirrors")
