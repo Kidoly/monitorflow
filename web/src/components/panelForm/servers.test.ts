@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { Server } from "@/lib/api";
+import type { Server, ServerTag } from "@/lib/api";
 
-import { addMatches, matchServers, serverChoices, serversMessage, serversProblem } from "./servers";
+import { addMatches, matchServers, serverChoices, serversMessage, serversProblem, tagsOf } from "./servers";
 
 function server(id: string, hostname: string, siteId: string, customerId = "c1"): Server {
   return { id, hostname, site_id: siteId, site_name: siteId, customer_id: customerId, customer_name: customerId } as Server;
@@ -44,5 +44,17 @@ describe("panel servers", () => {
     expect(serversMessage("tooMany", ["all", "list"])).toBe("Choose at most 50 servers.");
     expect(serversMessage("tooMany", ["all", "site", "list"])).toBe("Choose at most 50 servers, or a site.");
     expect(serversMessage("tooMany", ["all", "site", "customer", "list"])).toBe("Choose at most 50 servers, or a site or customer.");
+  });
+
+  it("offers a tag when its servers carry some, each tag once and by name", () => {
+    const tag = (id: string, name: string): ServerTag => ({ id, name, color: "blue", by_hand: true, by_rule: false });
+    const fleet = [
+      { ...server("a", "web-01", "p"), tags: [tag("g2", "web"), tag("g1", "production")] },
+      { ...server("b", "db-01", "p"), tags: [tag("g1", "production")] },
+      server("c", "mail-01", "p"),
+    ];
+    expect(tagsOf(fleet).map((g) => g.name)).toEqual(["production", "web"]);
+    expect(serverChoices(fleet, { kind: "all" }, false)).toEqual(["all", "tag", "list"]);
+    expect(serverChoices([server("c", "mail-01", "p")], { kind: "all" }, false)).toEqual(["all", "list"]);
   });
 });

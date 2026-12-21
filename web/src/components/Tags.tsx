@@ -6,21 +6,23 @@ import { BackButton } from "@/components/fleetSettings/ui/Form";
 import fleet from "@/components/fleetSettings/Fleet.module.css";
 import { Button, fieldClass } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
-import { type Column, DataTable } from "@/components/ui/DataTable";
+import { type Column, DataTable, PrimaryCell } from "@/components/ui/DataTable";
 import { Field, FieldGroup, FormActions, FormCard } from "@/components/ui/Form";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { EmptyState, ErrorState, LoadingBlock, PageHeader, RefreshLine, StaleBanner } from "@/components/ui/PageState";
 import { Pill, Pills } from "@/components/ui/Pill";
 import { RowMenu } from "@/components/ui/RowMenu";
 import { t } from "@/i18n";
-import { type Customer, type Me, type Tag, type TagColor, type TagRequest, TAG_COLORS, api, describeError } from "@/lib/api";
+import { type Customer, type Me, type Site, type Tag, type TagColor, type TagRequest, TAG_COLORS, api, describeError } from "@/lib/api";
 import { administersCustomer, administersEverything, multiCustomer } from "@/lib/me";
+import { tagHref } from "@/lib/routes";
 import { useScope } from "@/lib/scope";
 import { usePolledData } from "@/lib/usePolledData";
 
 import admin from "./AdminPages.module.css";
 import { AdminLayout } from "./AdminLayout";
-import { TagBadge, TagDot, colorName } from "./TagBadge";
+import { TagDot, colorName } from "./TagBadge";
+import { type RuleDraft, TagRulesEditor, draftOfRule, rulesOf } from "./TagRules";
 import styles from "./Tags.module.css";
 
 /** The owner of a global tag in the form's customer list. */
@@ -28,6 +30,7 @@ const EVERY = "*";
 
 interface Draft {
   owner: string;
+  rules: RuleDraft[];
   name: string;
   color: TagColor;
   description: string;
@@ -42,10 +45,7 @@ export function ownersOf(me: Me, customers: Customer[]): { id: string; name: str
   ];
 }
 
-/**
- * The draft as the API takes it, or why not. A change keeps the tag's
- * customer and its rules, which this form does not show.
- */
+/** The draft as the API takes it, or why not. A change keeps the tag's customer. */
 export function tagRequestOf(draft: Draft, tag: Tag | null): TagRequest | string {
   const name = draft.name.trim();
   if (!name) return t("tags.form.noName");
@@ -57,13 +57,14 @@ export function tagRequestOf(draft: Draft, tag: Tag | null): TagRequest | string
     color: draft.color,
     description: draft.description.trim(),
     priority: Number(priority),
-    rules: tag?.rules ?? [],
+    rules: rulesOf(draft.rules),
   };
 }
 
 function TagForm({
   tag,
   owners,
+  sites,
   defaultOwner,
   showOwner,
   onSaved,
@@ -71,6 +72,7 @@ function TagForm({
 }: {
   tag: Tag | null;
   owners: { id: string; name: string }[];
+  sites: Site[];
   defaultOwner: string;
   showOwner: boolean;
   onSaved: () => void;
@@ -78,6 +80,7 @@ function TagForm({
 }) {
   const [draft, setDraft] = useState<Draft>(() => ({
     owner: defaultOwner,
+    rules: (tag?.rules ?? []).map(draftOfRule),
     name: tag?.name ?? "",
     color: tag?.color ?? "gray",
     description: tag?.description ?? "",
@@ -106,10 +109,15 @@ function TagForm({
     }
   };
   return (
-    <FormCard title={tag ? t("tags.form.change", { name: tag.name }) : t("tags.form.new")} onSubmit={submit} noValidate>
+    <FormCard title={tag ? t("tags.form.change", { name: tag.name }) : t("tags.form.new")} onSubmit={submit} noValidate wide>
       {showOwner && !tag && (
         <Field label={t("tags.form.owner")} hint={owners.some((o) => o.id === EVERY) ? t("tags.form.ownerHint") : undefined}>
-          <select className={fieldClass} value={draft.owner} onChange={(e) => set("owner", e.target.value)}>
+          <select
+            className={fieldClass}
+            value={draft.owner}
+            // A site of the customer left behind would not fit the new one.
+            onChange={(e) => setDraft((d) => ({ ...d, owner: e.target.value, rules: d.rules.map((r) => ({ ...r, site: "" })) }))}
+          >
             {owners.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.name}
@@ -148,6 +156,12 @@ function TagForm({
           onChange={(e) => set("priority", e.target.value)}
         />
       </Field>
+      <TagRulesEditor
+        rules={draft.rules}
+        onChange={(rules) => set("rules", rules)}
+        customerId={tag ? tag.customer_id : draft.owner === EVERY ? null : draft.owner}
+        sites={sites}
+      />
       {error && (
         <p className={admin.formError} role="alert">
           {error}
@@ -178,17 +192,16 @@ function Tags({ me }: { me: Me }) {
   const { data, error, refresh, stale, updatedAt, failures } = usePolledData(loadTags, { intervalMs: 60_000 });
   const [editing, setEditing] = useState<Tag | "new" | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [customers, setCustomers] = useState<Customer[] | null>(null);
+  const [places, setPlaces] = useState<{ customers: Customer[]; sites: Site[] } | null>(null);
   const canAdd = administersCustomer(me);
   const tags = (data?.tags ?? []).filter((g) => !scope.customerId || g.customer_id === null || g.customer_id === scope.customerId);
 
   const open = (target: Tag | "new") => {
     setEditing(target);
-    if (!customers)
-      void api
-        .customers()
-        .then((list) => setCustomers(list.customers))
-        .catch(() => setCustomers([]));
+    if (!places)
+      void Promise.all([api.customers(), api.sites()])
+        .then(([c, s]) => setPlaces({ customers: c.customers, sites: s.sites }))
+        .catch(() => setPlaces({ customers: [], sites: [] }));
   };
   const saved = () => {
     setEditing(null);
@@ -196,17 +209,18 @@ function Tags({ me }: { me: Me }) {
   };
 
   if (editing !== null) {
-    const owners = ownersOf(me, customers ?? []);
+    const owners = ownersOf(me, places?.customers ?? []);
     const owner = owners.find((o) => o.id === scope.customerId) ?? owners[0];
     return (
       <div className={cx(fleet.page, fleet.narrow)}>
         <BackButton onClick={() => setEditing(null)}>{t("tags.title")}</BackButton>
-        {customers === null && editing === "new" ? (
+        {places === null ? (
           <LoadingBlock />
         ) : (
           <TagForm
             tag={editing === "new" ? null : editing}
             owners={owners}
+            sites={places.sites}
             defaultOwner={owner?.id ?? EVERY}
             showOwner={multi}
             onSaved={saved}
@@ -222,10 +236,16 @@ function Tags({ me }: { me: Me }) {
       key: "tag",
       header: t("tags.column.tag"),
       cell: (g) => (
-        <div className={styles.name}>
-          <TagBadge name={g.name} color={g.color} />
-          {g.description && <span className={styles.description}>{g.description}</span>}
-        </div>
+        <PrimaryCell
+          title={
+            <span className={styles.pageTitle}>
+              <TagDot color={g.color} />
+              {g.name}
+            </span>
+          }
+          href={tagHref(g.id)}
+          sub={g.description || undefined}
+        />
       ),
       sortValue: (g) => g.name,
     },

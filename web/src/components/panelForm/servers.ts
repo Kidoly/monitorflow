@@ -1,8 +1,8 @@
 import { t } from "@/i18n";
-import type { PanelServers, Server, Within } from "@/lib/api";
+import type { PanelServers, Server, ServerTag, Within } from "@/lib/api";
 import { MAX_NAMED_SERVERS, placesOf } from "@/lib/dashboards";
 
-/** How a panel picks its servers: the four kinds the API knows. */
+/** How a panel picks its servers: the kinds the API knows. */
 export type ServersChoice = PanelServers["kind"];
 
 /** Why the chosen servers cannot make a panel: none chosen, or more than the API takes. */
@@ -15,9 +15,15 @@ export function serversProblem(servers: PanelServers): ServersProblem | null {
   return servers.ids.length > MAX_NAMED_SERVERS ? "tooMany" : null;
 }
 
+/** The tags the dashboard's servers carry, by name (ADR-0240). */
+export function tagsOf(servers: readonly Server[]): ServerTag[] {
+  return [...new Map(servers.flatMap((s) => s.tags ?? []).map((g) => [g.id, g])).values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /**
  * The kinds offered: every server, one site when the dashboard spans
- * several, one customer when it spans several customers, chosen servers.
+ * several, one customer when it spans several customers, a tag its
+ * servers carry, chosen servers.
  */
 export function serverChoices(servers: Server[], within: Within, multiCustomer: boolean): ServersChoice[] {
   const places = placesOf(servers);
@@ -25,6 +31,7 @@ export function serverChoices(servers: Server[], within: Within, multiCustomer: 
     "all",
     ...(within.kind !== "site" && places.sites.length > 1 ? (["site"] as const) : []),
     ...(multiCustomer && within.kind === "all" && places.customers.length > 1 ? (["customer"] as const) : []),
+    ...(tagsOf(servers).length > 0 ? (["tag"] as const) : []),
     "list",
   ];
 }
