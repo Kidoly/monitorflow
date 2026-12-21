@@ -52,6 +52,10 @@ const PAGE: usize = 500;
 const MAX_OBJECTS: usize = 10_000;
 /// Bytes read in one collection, at most.
 const MAX_BYTES: usize = 64 * 1024 * 1024;
+/// Pages of one list: [`MAX_OBJECTS`] objects at [`PAGE`] each is 20, so a
+/// real cluster never reaches it, but a server answering empty pages with
+/// a `continue` token forever (each under the byte budget) would not stop.
+const MAX_PAGES: usize = 100;
 /// Longest label naming pods or claims.
 const MAX_NAMES: usize = 200;
 
@@ -130,7 +134,8 @@ impl Kubernetes {
             Host::Ip(ip) => format!("https://{ip}:{port}"),
             Host::Name(name) => format!("https://{name}:{port}"),
         };
-        let http = client(roots).map_err(|reason| p.bad(CA_PARAM, reason))?;
+        let http = client(roots, matches!(place, Place::Central))
+            .map_err(|reason| p.bad(CA_PARAM, reason))?;
         Ok(Self {
             base,
             token: token.map(str::to_owned),
@@ -256,7 +261,7 @@ impl Kubernetes {
         let limit = PAGE.to_string();
         let mut items = Vec::new();
         let mut next = String::new();
-        loop {
+        for _ in 0..MAX_PAGES {
             let mut query = vec![("limit", limit.as_str())];
             if !next.is_empty() {
                 query.push(("continue", next.as_str()));
@@ -284,6 +289,13 @@ impl Kubernetes {
                 ));
             }
         }
+        Err((
+            0,
+            Failure::new(
+                Reason::Protocol,
+                format!("{path} has more than {MAX_PAGES} pages; narrow `namespaces`"),
+            ),
+        ))
     }
 
     fn failure(&self, e: &reqwest::Error) -> Failure {
@@ -427,8 +439,12 @@ impl Kubernetes {
     }
 }
 
-/// A client trusting `roots`, or the machine's roots without them.
-fn client(roots: Option<Vec<CertificateDer<'static>>>) -> Result<reqwest::Client, String> {
+/// A client trusting `roots`, or the machine's roots without them; for the
+/// central server, one that does not connect to link-local addresses.
+fn client(
+    roots: Option<Vec<CertificateDer<'static>>>,
+    central: bool,
+) -> Result<reqwest::Client, String> {
     let store = match roots {
         Some(roots) => {
             let mut store = rustls::RootCertStore::empty();
@@ -449,12 +465,15 @@ fn client(roots: Option<Vec<CertificateDer<'static>>>) -> Result<reqwest::Client
         .with_root_certificates(store)
         .with_no_client_auth();
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
-    reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .use_preconfigured_tls(config)
         .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .build()
-        .map_err(|e| e.to_string())
+        .no_proxy();
+    if central {
+        // A name is checked as it resolves: never link-local (ADR-0150).
+        builder = builder.dns_resolver(crate::central::resolver());
+    }
+    builder.build().map_err(|e| e.to_string())
 }
 
 /// The certificates of `text`: PEM (its line breaks possibly lost when

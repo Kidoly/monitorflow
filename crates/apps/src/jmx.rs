@@ -25,7 +25,6 @@
 //! operation, `exec`) leaves its metrics out without failing the rest.
 
 use std::collections::BTreeMap;
-use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -126,7 +125,7 @@ impl Jmx {
                 "must start with `/`, at most 256 bytes, without spaces, `?` or `#`",
             ));
         }
-        if target.password.is_some() && target.tls == Tls::Off && !loopback(&target.host) {
+        if target.password.is_some() && target.tls == Tls::Off && !crate::loopback(&target.host) {
             return Err(p.bad(
                 crate::SECRET_PARAM,
                 "is sent over HTTPS only (`tls` `verify`), or to this machine's loopback",
@@ -179,6 +178,11 @@ impl Jmx {
                 .map_err(|e| p.refused(format!("cannot prepare its TLS client: {e}")))?;
             client = client.use_preconfigured_tls(config);
         }
+        let mut client = client;
+        if matches!(place, Place::Central) {
+            // The names it connects to are checked as it resolves them.
+            client = client.dns_resolver(crate::central::resolver());
+        }
         let client = client
             // A proxy of the environment would see the password, and a
             // redirect would take it elsewhere.
@@ -222,9 +226,7 @@ impl Jmx {
             .map_err(|e| Failure::new(Reason::Tls, e))?;
         let name = rustls::pki_types::ServerName::try_from(self.target.host.clone())
             .map_err(|_| Failure::new(Reason::Tls, "the host is not a name TLS can use"))?;
-        let tcp = tokio::net::TcpStream::connect((self.target.host.as_str(), self.target.port))
-            .await
-            .map_err(|e| Failure::new(Reason::Connect, e.to_string()))?;
+        let tcp = self.target.connect_tcp().await?;
         let stream = tokio_rustls::TlsConnector::from(Arc::new(config))
             .connect(name, tcp)
             .await
@@ -311,12 +313,6 @@ impl Jmx {
             .map_err(|_| Failure::new(Reason::Protocol, "the answer is not Jolokia's JSON"))?;
         samples(&reads, &answers, elapsed, round)
     }
-}
-
-/// Whether `host` is this machine's loopback.
-fn loopback(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost")
-        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Why a request did not get an answer; Proxmox's check reads it too.
