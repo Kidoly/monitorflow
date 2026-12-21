@@ -100,6 +100,8 @@ impl Area {
             ("servers" | "relays", None) if read && segments.len() == 1 => return None,
             ("sites" | "customers", None) if read && segments.len() == 1 => return None,
             ("servers" | "relays" | "sites", Some(sub)) => match sub {
+                // What the AI suggests are checks and alerts (ADR-0239).
+                "ai-suggestions" => Self::Alerts,
                 "sensors" | "sensor_configs" | "thresholds" | "offline-alerts"
                 | "check-interval" | "dependencies" => Self::Alerts,
                 // Accepting adds checks and alerts (ADR-0230).
@@ -823,6 +825,12 @@ mod tests {
             (&get, "/api/checks/usage", Some(Area::Alerts)),
             (&get, "/api/check-templates", Some(Area::Alerts)),
             (&get, "/api/servers/{id}/sensor-values", Some(Area::Servers)),
+            (&get, "/api/servers/{id}/ai-suggestions", Some(Area::Alerts)),
+            (
+                &post,
+                "/api/servers/{id}/ai-suggestions",
+                Some(Area::Alerts),
+            ),
             (
                 &post,
                 "/api/servers/{id}/recommendations/dismiss",
