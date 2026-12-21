@@ -28,6 +28,22 @@ pub const REMOTE_DESKTOP: &str = "remote_desktop";
 /// Kind of the [`crate::proto::v1::RemoteSessionOpen`] commands of files
 /// sessions, with a consent of their own (ADR-0198).
 pub const REMOTE_FILES: &str = "remote_files";
+/// Kind of the [`crate::proto::v1::RemoteSessionOpen`] commands of
+/// processes sessions, with a consent of their own (ADR-0241).
+pub const REMOTE_PROCESSES: &str = "remote_processes";
+/// Kind of the [`crate::proto::v1::RemoteSessionOpen`] commands of
+/// services sessions (ADR-0241).
+pub const REMOTE_SERVICES: &str = "remote_services";
+/// Kind of the [`crate::proto::v1::RemoteSessionOpen`] commands of
+/// registry sessions, Windows only (ADR-0241).
+pub const REMOTE_REGISTRY: &str = "remote_registry";
+/// Kind of the signed changes of a processes session: ending a process
+/// and what it started (ADR-0241). Sent inside the session only.
+pub const PROCESS_CHANGE: &str = "process_change";
+/// Kind of the signed changes of a services session (ADR-0241).
+pub const SERVICE_CHANGE: &str = "service_change";
+/// Kind of the signed changes of a registry session (ADR-0241).
+pub const REGISTRY_CHANGE: &str = "registry_change";
 /// Kind of [`crate::proto::v1::SelfUpdate`] commands (ADR-0053).
 pub const SELF_UPDATE: &str = "self_update";
 /// Kind of [`crate::proto::v1::TakeSnapshot`] commands (ADR-0094).

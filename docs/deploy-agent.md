@@ -45,6 +45,8 @@ One command serves every server of a site, for 30 days by default[^0073]. Each s
 | `MF_SOFTWARE_FROM_WEB=1` | Let administrators install and remove software of the catalogue on this server with apt or dnf (`commands.software` in `agent.toml`, set with `monitorflow-agent software on`). Off by default; the web interface can only turn it off, never on. Works on an installed agent too, and either value forgets a "turn off" from the web interface; `MF_SOFTWARE_FROM_WEB=0` takes it back. "Allow installing and removing software from the web interface" on the Add servers page, unticked by default, adds it to the command ([Software from the catalogue](#software-from-the-catalogue))[^0188] |
 | `MF_REMOTE_TERMINAL=1` | Let people open a terminal on this server from its page in the web interface, as the agent's user, through the agent's connection: sets `[remote] terminal = true` in `agent.toml` with `monitorflow-agent remote-access terminal on`. Who may (administrators by default), recording and idle time are set on the central server; this line is the server's own consent, which the central server cannot give itself. Works on an installed agent too; `MF_REMOTE_TERMINAL=0` takes it back. "Allow a remote terminal" on the Add servers page, unticked by default, adds it[^0190] |
 | `MF_REMOTE_FILES=1` | Let people browse, download, send, rename, move and delete files on this server from its Files tab, as the account terminals run as, through the agent's connection: sets `[remote] files = true` in `agent.toml` with `monitorflow-agent remote-access files on`. A consent of its own, apart from terminals; who may and the largest transfer are set on the central server. Works on an installed agent too; `MF_REMOTE_FILES=0` takes it back. "Allow file transfers" on the Add servers page, unticked by default, adds it[^0198] |
+| `MF_REMOTE_PROCESSES=read\|change` | Let people see the processes of this server from its Processes tab, command lines included (`read`), and also end a process and what it started (`change`), through the agent's connection: sets `[remote] processes` in `agent.toml` with `monitorflow-agent remote-access processes`. A consent of its own; `off` (or `0`) takes it back. The Add servers page offers it as "Processes", "Not allowed" by default[^0241] |
+| `MF_REMOTE_SERVICES=read\|change` | The same for the Services tab: see the services (`read`), and also start, stop, restart them and choose whether they start at boot (`change`), never the agent's own or the firewall's. Sets `[remote] services`; `off` (or `0`) takes it back[^0241] |
 | `MF_REMOTE_TERMINAL_USER=<account>` | The local account remote terminals run as (`[remote] terminal_user`), instead of the agent's user. A root helper checks each signed command before it starts that account's login shell; the central server cannot choose the account. Never root unless named here; `none` goes back to the agent's user. Linux only[^0190] |
 | `MF_UNINSTALL=1` | Remove the binary, the unit and the sudo rules. `agent.toml` and the identity stay, so a reinstall keeps the server's history. Add `MF_PURGE=1` to remove them and the `monitorflow` user too. "Remove" on the server's page shows the command to use |
 
@@ -163,6 +165,7 @@ What the rules allow:
 | `monitorflow-agent packages software` | `software`: installs or removes software of the catalogue, only where the server allowed it ([below](#software-from-the-catalogue)) |
 | `monitorflow-agent remote-shell` | Remote terminals as the account `terminal_user` names ([below](#remote-terminals)) |
 | `monitorflow-agent remote-files` | The Files tab as that account ([below](#files)) |
+| `monitorflow-agent remote-change` | `process_change`, `service_change`: the changes of the Processes and Services tabs, where the server allows them ([below](#processes-services-and-registry)) |
 
 There are no wildcards. The agent never runs `apt-get` or `dnf` through sudo: the `packages update` helper reads the kind of update and the package names on stdin, refuses names that are not package names (options, paths, shell characters), and runs `apt-get update` and the upgrade, or `dnf upgrade`, itself[^0036]. Security-only updates use `dnf upgrade --security` on dnf, and on apt the packages whose candidate comes from a `-security` suite. Flatpak and Snap apps go through the same helper, which runs `flatpak update --system` or `snap refresh` with the app IDs it checked and found installed[^0140]; the agent reads their inventory as its own user, so they need no sudo line of their own.
 
@@ -357,6 +360,9 @@ msiexec /i monitorflow-agent-windows-x86_64.msi /qn /l*v install.log `
 | `ALLOW_SCRIPTS=1` | Let the agent run scripts of the script library, on a new install or an upgrade: sets `[commands] scripts = true` in `agent.toml`, as `scripts on` does[^0189] |
 | `REMOTE_TERMINAL=1` | Let people open a terminal on this server from its page, on a new install or an upgrade: sets `[remote] terminal = true` in `agent.toml`, as `remote-access terminal on` does; `REMOTE_TERMINAL=0` refuses it[^0190] |
 | `REMOTE_FILES=1` | Let people browse and transfer files on this server from its Files tab, on a new install or an upgrade: sets `[remote] files = true` in `agent.toml`, as `remote-access files on` does; `REMOTE_FILES=0` refuses it. The files are seen as the agent's account, `NT SERVICE\MonitorFlowAgent`[^0198] |
+| `REMOTE_PROCESSES=read\|change\|off` | Let people see the processes of this server from its Processes tab (`read`), and also end them (`change`), on a new install or an upgrade: sets `[remote] processes` in `agent.toml`, as `remote-access processes` does; `off` refuses it. Any other value fails the install[^0241] |
+| `REMOTE_SERVICES=read\|change\|off` | The same for the Services tab: see the services, and also start, stop, restart them and choose whether they start at boot, never the agent's, Defender's or the firewall's. Sets `[remote] services`[^0241] |
+| `REMOTE_REGISTRY=read\|change\|off` | The same for the Registry tab: browse the registry as the agent's account (`read`), and also create, change and delete values and keys as LocalSystem (`change`), never Defender's, the firewall's or the agent's own. Sets `[remote] registry`[^0241] |
 | `REMOTE_DESKTOP=1` | Let people open this server's desktop from its page, through its own Remote Desktop service, on a new install or an upgrade: sets `[remote] desktop = true` in `agent.toml`, as `remote-access desktop on` does; `REMOTE_DESKTOP=0` refuses it. A consent of its own, apart from terminals. "Allow a remote desktop" on the Add servers page, unticked by default, adds it[^0190] |
 | `SOFTWARE_FROM_WEB=1` | Let administrators install and remove software of the catalogue on this server, on a new install or an upgrade: sets `[commands] software = true` in `agent.toml`, as `software on` does. "Allow installing and removing software from the web interface" on the Add servers page, off by default, adds it to the command[^0188] |
 
@@ -523,6 +529,24 @@ Restart-Service MonitorFlowAgent
 
 `remote-access files off` takes it back. Files are seen as the account terminals run as: the agent's user, or on Linux the `terminal-user` you chose, through the root helper `remote-files`, which checks the signed command as `remote-shell` does. The explorer reaches what that account may, as its terminal would. Each request and each part of a file is sealed between the central server and the agent, so relays cannot read or change them. Every download, upload, rename, move, new folder and deletion is in the audit log with its path and size, never what the file holds; a transfer is no larger than the largest transfer set on the central server, 1 GiB by default, and moves at most 2 MiB a second so the agent's samples keep flowing.
 
+### Processes, services and registry
+
+People of the same roles can see a server's processes, its services and, on Windows, its registry from the Processes, Services and Registry tabs, where the server allows each one, and change them where it allows changes[^0241]. Each tool has its own consent, `read` (see without changing) or `change` (see and change):
+
+```sh
+sudo monitorflow-agent remote-access processes read     # Linux, or MF_REMOTE_PROCESSES=read with the installer
+sudo monitorflow-agent remote-access services change    # or MF_REMOTE_SERVICES=change
+sudo systemctl restart monitorflow-agent
+```
+
+```powershell
+& "$env:ProgramFiles\MonitorFlow\monitorflow-agent.exe" remote-access processes read   # or REMOTE_PROCESSES=read with the MSI
+& "$env:ProgramFiles\MonitorFlow\monitorflow-agent.exe" remote-access registry change  # or REMOTE_REGISTRY=change
+Restart-Service MonitorFlowAgent
+```
+
+`remote-access <tool> off` takes it back. The tabs read as the agent's account: on Linux it sees every process with its command line, which may hold a password given on it; on Windows it sees every process, but the user and command line only of those its account may open. Changes run as root through the helper `remote-change` on Linux, one more line of the sudo rules (run the install command again on servers installed before), and as LocalSystem through the update service on Windows; each checks the signed command and the consent itself. Neither ever stops or ends the agent, its update service, Defender or the firewall. Every change is in the audit log, the registry's with what was there before and after.
+
 ### Software from the catalogue on Windows
 
 Campaigns and the API install and remove software of the catalogue on Windows servers whose administrator allowed it: winget packages, and MSI files uploaded to the catalogue[^0188]. The update service installs them as LocalSystem. winget packages need PowerShell 7 and the `Microsoft.WinGet.Client` module, as for third-party updates[^0139]. An MSI file comes from the mirror listener of the server's relay or of the central server, over plain HTTP; the update service checks its size and SHA-256 against the signed command, then runs `msiexec /i <file> /qn /norestart`, or `msiexec /x {ProductCode} /qn /norestart` to remove it. In an elevated PowerShell:
@@ -565,6 +589,7 @@ It sets `[commands] software = true` in `agent.toml`; `software off` takes it ba
 [^0190]: [ADR-0190: Remote terminals and desktops through the agent's connection](adr/0190-remote-terminals.md)
 [^0193]: [ADR-0193: The live remote desktop in a browser tab of its own](adr/0193-remote-desktop-in-its-own-tab.md)
 [^0198]: [ADR-0198: Files on a server, through the agent's connection](adr/0198-remote-files.md)
+[^0241]: [ADR-0241: Processes, services and the registry of a server, from its page](adr/0241-processes-services-and-registry.md)
 [^0175]: [ADR-0175: A diagnosis for every alert, commands where allowed](adr/0175-diagnosis-for-every-alert.md)
 [^0181]: [ADR-0181: AI root actions, and the diagnosis in the reader's language](adr/0181-ai-root-actions.md)
 [^0189]: [ADR-0189: Script library and automation rules](adr/0189-script-library-and-automation-rules.md)

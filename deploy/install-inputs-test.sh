@@ -73,6 +73,14 @@ expect pass install.sh "flag 0 on an agent" 'MF_ALLOW_SCRIPTS=0; check_flag MF_A
 expect fail install.sh "flag 2" 'MF_ALLOW_SCRIPTS=2; check_flag MF_ALLOW_SCRIPTS'
 expect fail install.sh "agent flag on a relay" 'MF_ROLE=relay; MF_REMOTE_TERMINAL=1; check_flag MF_REMOTE_TERMINAL'
 
+# The consent of each tool of the server's page (ADR-0241).
+for value in "" 0 off read change; do
+    expect pass install.sh "tool consent '$value'" "MF_ROLE=agent; MF_REMOTE_PROCESSES=$value; check_tool MF_REMOTE_PROCESSES"
+done
+expect fail install.sh "tool consent 1" 'MF_ROLE=agent; MF_REMOTE_SERVICES=1; check_tool MF_REMOTE_SERVICES'
+expect fail install.sh "tool consent on" 'MF_ROLE=agent; MF_REMOTE_SERVICES=on; check_tool MF_REMOTE_SERVICES'
+expect fail install.sh "tool consent on a relay" 'MF_ROLE=relay; MF_REMOTE_PROCESSES=read; check_tool MF_REMOTE_PROCESSES'
+
 # shellcheck disable=SC2016 # expanded by expect, with the installer's functions
 for installer in install.sh install-server.sh; do
     expect pass $installer "latest release" 'MF_VERSION=; MF_DOWNLOAD_URL=; release_base; [ "$base" = "$RELEASES/latest/download" ]'

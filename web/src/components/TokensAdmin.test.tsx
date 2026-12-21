@@ -193,6 +193,13 @@ describe("TokensAdmin", () => {
     expect(within(options).queryByRole("switch", { name: /major upgrades/ })).not.toBeInTheDocument();
     await user.click(within(options).getByRole("switch", { name: /Allow AI commands to be turned on/ }));
     expect(within(panel).getByLabelText(/^Windows/)).not.toHaveTextContent("AI_COMMANDS_FROM_WEB");
+    // Each tool of the server's page has a choice of its own, not allowed by default (ADR-0241).
+    const registry = within(options).getByRole("combobox", { name: /^Registry/ });
+    expect(registry).toHaveValue("off");
+    expect(within(panel).getByLabelText(/^Windows/)).not.toHaveTextContent("REMOTE_REGISTRY");
+    await user.selectOptions(registry, "Read only");
+    await user.selectOptions(within(options).getByRole("combobox", { name: /^Processes/ }), "Read and change");
+    expect(within(panel).getByLabelText(/^Windows/)).toHaveTextContent("REMOTE_PROCESSES=change REMOTE_REGISTRY=read");
     const post = fetchMock.mock.calls.findIndex(([, init]) => init?.method === "POST");
     expect(requestHeaders(fetchMock, post)[CSRF_HEADER]).toBe("1");
     expect(JSON.parse(String(fetchMock.mock.calls[post]?.[1]?.body))).toEqual({

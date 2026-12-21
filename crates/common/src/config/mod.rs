@@ -540,6 +540,56 @@ pub struct AgentRemoteConfig {
     /// downloads, renames, moves and deletes files as the account
     /// terminals run as (ADR-0198). Off unless enabled here.
     pub files: bool,
+    /// The Processes tab (ADR-0241): read the processes, or also end
+    /// them. Off unless set here.
+    pub processes: ToolAccess,
+    /// The Services tab (ADR-0241): read the services, or also start,
+    /// stop and restart them and set their start at boot. Off unless set
+    /// here.
+    pub services: ToolAccess,
+    /// The Registry tab, Windows only (ADR-0241): browse the registry, or
+    /// also write it as LocalSystem. Off unless set here.
+    pub registry: ToolAccess,
+}
+
+/// How far one tool of a server's page reaches on this host (ADR-0241):
+/// `off`, `read` (see without changing) or `change` (see and change).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolAccess {
+    #[default]
+    Off,
+    Read,
+    Change,
+}
+
+impl ToolAccess {
+    /// Every value, as written in `agent.toml`.
+    pub const ALL: [ToolAccess; 3] = [ToolAccess::Off, ToolAccess::Read, ToolAccess::Change];
+
+    /// As written in `agent.toml` and on the command line.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ToolAccess::Off => "off",
+            ToolAccess::Read => "read",
+            ToolAccess::Change => "change",
+        }
+    }
+
+    /// `off`, `read` or `change`, as `agent.toml` writes them.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.as_str() == text)
+    }
+
+    /// The tool may show what it reads: `read` or `change`.
+    pub fn reads(self) -> bool {
+        self >= ToolAccess::Read
+    }
+
+    /// The tool may change the host: `change` only.
+    pub fn changes(self) -> bool {
+        self == ToolAccess::Change
+    }
 }
 
 /// A local account name the remote terminal may run as: letters, digits

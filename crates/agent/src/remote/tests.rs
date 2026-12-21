@@ -119,6 +119,7 @@ fn setup(enabled: bool) -> Setup {
             terminal: enabled,
             desktop: false,
             files: false,
+            ..Allowed::default()
         },
         Kind::Terminal,
     )
@@ -136,7 +137,8 @@ fn with(allowed: Allowed, kind: Kind) -> Setup {
         Spawners {
             terminal: spawner.clone(),
             desktop: spawner.clone(),
-            files: spawner,
+            files: spawner.clone(),
+            tools: spawner,
         },
         Arc::new(move |m| said.lock().unwrap().push(m)),
     );
@@ -144,6 +146,7 @@ fn with(allowed: Allowed, kind: Kind) -> Setup {
         Kind::Terminal => RemoteSessionHandler::new(remote.clone()),
         Kind::Desktop => RemoteSessionHandler::desktop(remote.clone()),
         Kind::Files => RemoteSessionHandler::files(remote.clone()),
+        Kind::Tool(tool) => RemoteSessionHandler::tool(remote.clone(), tool),
     };
     Setup {
         handler,
@@ -266,6 +269,8 @@ async fn a_session_carries_keys_resizes_and_output_sealed() {
             rows: 40,
             request: Vec::new(),
             max_transfer_bytes: 0,
+            tool: None,
+            changes: false,
         }
     );
     // The signed command, framed for the root helper.
@@ -397,6 +402,8 @@ async fn a_real_shell_runs_on_a_pseudo_terminal() {
         rows: 30,
         request: Vec::new(),
         max_transfer_bytes: 0,
+        tool: None,
+        changes: false,
     };
     let mut command = std::process::Command::new("/bin/sh");
     command.arg("-i");
@@ -442,6 +449,8 @@ async fn a_helper_gets_the_request_on_a_pipe_and_the_terminal_on_stdout() {
         rows: 20,
         request: Vec::new(),
         max_transfer_bytes: 0,
+        tool: None,
+        changes: false,
     };
     // What `remote-shell` does: read the request to its end, then take the
     // terminal of stdout as stdin.
@@ -480,6 +489,7 @@ async fn a_desktop_needs_its_own_consent_and_its_own_command() {
         terminal: true,
         desktop: false,
         files: false,
+        ..Allowed::default()
     };
     let setup = with(terminal_only, Kind::Desktop);
     assert_eq!(setup.handler.acceptance(), CommandAcceptance::Disabled);
@@ -494,6 +504,7 @@ async fn a_desktop_needs_its_own_consent_and_its_own_command() {
         terminal: false,
         desktop: true,
         files: false,
+        ..Allowed::default()
     };
     let setup = with(desktop_only, Kind::Terminal);
     assert_eq!(setup.handler.acceptance(), CommandAcceptance::Disabled);
@@ -508,6 +519,7 @@ async fn a_desktop_needs_its_own_consent_and_its_own_command() {
         terminal: true,
         desktop: true,
         files: false,
+        ..Allowed::default()
     };
     let setup = with(both, Kind::Desktop);
     assert_eq!(setup.handler.acceptance(), CommandAcceptance::Accepted);
@@ -526,6 +538,7 @@ async fn a_desktop_waits_for_the_server_once_its_window_is_full() {
             terminal: false,
             desktop: true,
             files: false,
+            ..Allowed::default()
         },
         Kind::Desktop,
     );
@@ -596,12 +609,14 @@ mod files_sessions {
                 terminal: true,
                 desktop: false,
                 files,
+                ..Allowed::default()
             },
             Box::new(proof("web-1")),
             Spawners {
                 terminal: spawner.clone(),
-                desktop: spawner,
+                desktop: spawner.clone(),
                 files: crate::remote::files::in_process(),
+                tools: spawner,
             },
             Arc::new(|_| {}),
         );
@@ -826,5 +841,202 @@ mod files_sessions {
             other => panic!("{other:?}"),
         }
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+}
+
+mod tool_sessions {
+    use monitorflow_common::command::{PROCESS_CHANGE, SERVICE_CHANGE};
+    use monitorflow_common::config::ToolAccess;
+    use monitorflow_common::proto::v1::{
+        tool_answer, tool_call, Command, ToolAnswer, ToolCall, ToolChanged,
+    };
+    use monitorflow_common::remote_tools::{code, parts, Assembler, Tool};
+
+    use super::*;
+    use crate::remote::tools::{self, Privileged};
+
+    /// Records the commands it gets and says they were done.
+    struct Done(Arc<StdMutex<Vec<Command>>>);
+
+    #[async_trait::async_trait]
+    impl Privileged for Done {
+        async fn change(&self, command: &Command) -> ToolAnswer {
+            self.0.lock().unwrap().push(command.clone());
+            ToolAnswer {
+                body: Some(tool_answer::Body::Changed(Box::new(ToolChanged {
+                    message: "done".into(),
+                    ..ToolChanged::default()
+                }))),
+            }
+        }
+    }
+
+    /// Processes sessions as `processes` allows, the changes recorded in
+    /// `seen`.
+    fn setup(processes: ToolAccess, seen: Arc<StdMutex<Vec<Command>>>) -> Setup {
+        let (fake, spawner) = fake();
+        let (remote, end) = link(
+            Allowed {
+                terminal: true,
+                processes,
+                ..Allowed::default()
+            },
+            Box::new(proof("web-1")),
+            Spawners {
+                terminal: spawner.clone(),
+                desktop: spawner.clone(),
+                files: spawner,
+                tools: tools::spawner(Arc::new(Done(seen))),
+            },
+            Arc::new(|_| {}),
+        );
+        Setup {
+            handler: RemoteSessionHandler::tool(remote.clone(), Tool::Processes),
+            remote,
+            end,
+            fake,
+            announced: Arc::default(),
+        }
+    }
+
+    fn tool_open(server: &ServerHandshake, kind: &str) -> RemoteSessionOpen {
+        RemoteSessionOpen {
+            kind: kind.into(),
+            cols: 0,
+            rows: 0,
+            recorded: false,
+            ..open(server)
+        }
+    }
+
+    async fn tool_opened(setup: &mut Setup) -> Channel {
+        let server = ServerHandshake::new().unwrap();
+        let open = tool_open(&server, "processes");
+        let output = setup.handler.run(&open.encode_to_vec()).await;
+        assert_eq!(output.error, None, "{output:?}");
+        let frame = setup.end.up.recv().await.unwrap();
+        let Some(remote_frame::Body::Opened(opened)) = frame.body else {
+            panic!("{frame:?}")
+        };
+        server
+            .finish(SESSION, "web-1", &opened, |_| Ok(()))
+            .unwrap()
+    }
+
+    /// Sends `call` as number `id`, in parts, and returns its answer
+    /// put back together.
+    async fn call(
+        setup: &mut Setup,
+        channel: &mut Channel,
+        id: u32,
+        call: &ToolCall,
+    ) -> ToolAnswer {
+        for part in parts(id, &call.encode_to_vec()) {
+            let data = RemoteData {
+                body: Some(remote_data::Body::ToolRequest(part)),
+            };
+            setup.end.deliver(sealed(channel, data));
+        }
+        let mut answer = Assembler::default();
+        loop {
+            let data = next(setup, channel).await.unwrap();
+            let Some(remote_data::Body::ToolResponse(part)) = data.body else {
+                panic!("{data:?}")
+            };
+            assert!(part.part.len() <= MAX_CHUNK);
+            if let Some((got, whole)) = answer.push(part).unwrap() {
+                assert_eq!(got, id);
+                return ToolAnswer::decode(whole.as_slice()).unwrap();
+            }
+        }
+    }
+
+    fn change(kind: &str, payload: usize) -> ToolCall {
+        ToolCall {
+            op: Some(tool_call::Op::Change(Command {
+                command_id: "c1".into(),
+                kind: kind.into(),
+                payload: vec![7; payload],
+                ..Command::default()
+            })),
+        }
+    }
+
+    fn code_of(answer: &ToolAnswer) -> &str {
+        match &answer.body {
+            Some(tool_answer::Body::Error(error)) => &error.code,
+            Some(tool_answer::Body::Changed(_)) => "changed",
+            Some(tool_answer::Body::Processes(_)) => "processes",
+            Some(tool_answer::Body::Services(_)) => "services",
+            Some(tool_answer::Body::Key(_)) => "key",
+            None => "none",
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tool_session_carries_calls_and_answers_in_parts() {
+        let seen = Arc::default();
+        let mut setup = setup(ToolAccess::Change, Arc::clone(&seen));
+        assert_eq!(setup.handler.acceptance(), CommandAcceptance::Accepted);
+        let mut channel = tool_opened(&mut setup).await;
+        let spec = setup.fake.seen.lock().unwrap().specs.clone();
+        assert!(spec.is_empty(), "the fake terminal never starts: {spec:?}");
+        // A change larger than a part crosses in several.
+        let big = change(PROCESS_CHANGE, MAX_CHUNK * 2);
+        let answer = call(&mut setup, &mut channel, 1, &big).await;
+        assert_eq!(code_of(&answer), "changed");
+        // Another tool's change never reaches the privileged side.
+        let other = change(SERVICE_CHANGE, 10);
+        let answer = call(&mut setup, &mut channel, 2, &other).await;
+        assert_eq!(code_of(&answer), code::INVALID);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].payload.len(), MAX_CHUNK * 2);
+        // Keystrokes mean nothing here.
+        let data = sealing::input(b"ls\n".to_vec());
+        setup.end.deliver(sealed(&mut channel, data));
+        assert_eq!(setup.remote.open_sessions(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn each_tool_needs_its_own_consent() {
+        let seen: Arc<StdMutex<Vec<Command>>> = Arc::default();
+        // Off: refused, naming the key and the way to allow it.
+        let setup_off = setup(ToolAccess::Off, Arc::clone(&seen));
+        assert_eq!(setup_off.handler.acceptance(), CommandAcceptance::Disabled);
+        let server = ServerHandshake::new().unwrap();
+        let open = tool_open(&server, "processes").encode_to_vec();
+        let output = setup_off.handler.run(&open).await;
+        assert!(output.rejected, "{output:?}");
+        assert!(output.error.unwrap().contains("remote.processes"));
+        // The processes consent opens no services session, nor a
+        // terminal through this command.
+        let setup_read = setup(ToolAccess::Read, Arc::clone(&seen));
+        for kind in ["services", "terminal"] {
+            let open = tool_open(&server, kind).encode_to_vec();
+            assert!(setup_read.handler.run(&open).await.rejected, "{kind}");
+        }
+        // Reading only: the session opens, its changes are refused.
+        let mut setup_read = setup_read;
+        let mut channel = tool_opened(&mut setup_read).await;
+        let answer = call(&mut setup_read, &mut channel, 1, &change(PROCESS_CHANGE, 3)).await;
+        assert_eq!(code_of(&answer), code::CHANGES_OFF);
+        assert!(seen.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn each_tool_counts_its_sessions_apart() {
+        let groups: std::collections::BTreeSet<usize> = [
+            Kind::Terminal,
+            Kind::Files,
+            Kind::Tool(Tool::Processes),
+            Kind::Tool(Tool::Services),
+            Kind::Tool(Tool::Registry),
+        ]
+        .into_iter()
+        .map(Kind::group)
+        .collect();
+        assert_eq!(groups.len(), 5);
+        assert_eq!(Kind::Desktop.group(), Kind::Terminal.group());
     }
 }

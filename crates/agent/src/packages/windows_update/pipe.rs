@@ -186,8 +186,32 @@ where
         Ok(request) => match request.validate() {
             Err(error) => Reply::Error(error.to_string()),
             Ok(()) => {
-                tracing::info!(?request, "update service request");
-                let _turn = lock.lock().await;
+                let tool_change = match &request {
+                    // A signed command's payload may hold a registry
+                    // value: the log names the step only.
+                    Request::Signed { step, .. } => {
+                        tracing::info!(step = step.as_str(), "update service request");
+                        step.tool_change()
+                    }
+                    Request::ToolChange { kind, .. } => {
+                        tracing::info!(%kind, "update service request");
+                        false
+                    }
+                    _ => {
+                        tracing::info!(?request, "update service request");
+                        false
+                    }
+                };
+                // A tab's change waits a minute behind updates, not hours
+                // (ADR-0241).
+                let _turn = if tool_change {
+                    match tokio::time::timeout(TOOL_TURN, lock.lock()).await {
+                        Ok(turn) => turn,
+                        Err(_) => return write_frame(&mut client, &busy()).await,
+                    }
+                } else {
+                    lock.lock().await
+                };
                 tokio::task::spawn_blocking(move || handle(&request))
                     .await
                     .unwrap_or_else(|e| Reply::Error(format!("the request panicked: {e}")))
@@ -198,6 +222,18 @@ where
         tracing::warn!(%error, "update service request refused or failed");
     }
     write_frame(&mut client, &reply).await
+}
+
+/// How long a change of a tool waits for the request under way.
+const TOOL_TURN: Duration = Duration::from_secs(60);
+
+/// The answer to a change of a tool that waited too long.
+fn busy() -> Reply {
+    use monitorflow_common::remote_tools::{code, error};
+    crate::remote::tools::reply(&error(
+        code::BUSY,
+        "the update service is busy with updates or software; try again when it ends",
+    ))
 }
 
 /// The agent's side of the pipe.

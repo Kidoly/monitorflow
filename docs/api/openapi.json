@@ -46318,6 +46318,329 @@
         }
       }
     },
+    "/api/v1/servers/{id}/processes": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "List a server's processes",
+        "description": "Every process the agent's account sees, the busiest first, at most 5,000 (`truncated` beyond): name, ID, parent, user, processor, memory, command line (cut at 4 KiB) and start. On Linux the agent reads `/proc` and sees every process and its command line, unless `/proc` is mounted with `hidepid` (`hidden`); on Windows the user and the command line of other accounts' processes are `null`. `cpu_percent` is the share of all the machine's processors used since this person's previous list of the server; the first list measures over one second. `can_end` says whether processes can be ended there.\n\nThe server must allow the tab itself: `command_kinds.remote_processes` is `accepted` where its administrator ran the installer with `MF_REMOTE_PROCESSES=read` or `change`, or `monitorflow-agent remote-access processes read`; `processes_off` otherwise. Ending a process also needs `command_kinds.process_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's processes session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Not audited: the session's `remote_session.start` is.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The processes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Processes"
+                },
+                "example": {
+                  "account": "monitorflow",
+                  "can_end": true,
+                  "hidden": false,
+                  "memory_total_bytes": 8589934592,
+                  "processes": [
+                    {
+                      "command_line": "nginx: master process /usr/sbin/nginx -g daemon on;",
+                      "cpu_percent": 12.5,
+                      "memory_bytes": 18874368,
+                      "name": "nginx",
+                      "parent_pid": 1,
+                      "pid": 812,
+                      "started_at_ms": 1766300000000,
+                      "user": "root"
+                    }
+                  ],
+                  "processors": 4,
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server does not allow the tab (`processes_off`), or its agent is not connected (`agent_offline`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session ended, or the agent could not list: `tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/processes/end": {
+      "post": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "End a process and what it started",
+        "description": "Ends the process `pid` that started at `started_at_ms`, as the list gave them, and every process it started: `SIGTERM` then `SIGKILL` after 5 seconds on Linux, `TerminateProcess` on Windows. The central server signs the change for the server's agent, and the root helper (Linux) or the update service (Windows) checks it again before acting. Refused with `changed` when the ID now names a process started at another time, and with `protected` when the tree holds a process the system, the agent, Defender or the firewall needs (ADR-0241): nothing ends then.\n\nThe server must allow the tab itself: `command_kinds.remote_processes` is `accepted` where its administrator ran the installer with `MF_REMOTE_PROCESSES=read` or `change`, or `monitorflow-agent remote-access processes read`; `processes_off` otherwise. Ending a process also needs `command_kinds.process_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's processes session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_processes.end` once the agent answers, with the process ID, its start, its name and user, how many processes ended, and the outcome (`done`, the error's code, or `unknown` when the session ended before an answer). Never its command line.",
+        "operationId": "end",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndRequest"
+              },
+              "example": {
+                "pid": 812,
+                "started_at_ms": 1766300000000
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ended"
+                },
+                "example": {
+                  "count": 5,
+                  "message": "Ended nginx (812) and 4 processes it started"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `permission_denied`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or the process ended already: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`processes_off`, `changes_off`, `unsupported` (an agent or sudo rules older than the tab), `agent_offline`, `changed` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/servers/{id}/proxmox": {
       "get": {
         "tags": [
@@ -47318,6 +47641,889 @@
           },
           "500": {
             "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/registry": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Read a registry key of a Windows server",
+        "description": "The subkeys and values of `key`, read as the agent's account in the 64-bit view of the registry; without `key`, the two roots the tab shows, `HKLM` and `HKU` (the others are views of these). `key` takes `HKLM\\SOFTWARE\\Example`, `HKEY_LOCAL_MACHINE\\SOFTWARE\\Example` or what the Registry Editor's address bar copies. At most 10,000 subkeys and values together and 6 MiB of names and data (`truncated` beyond); each value's data shows from at most 64 KiB (`cut` beyond). `HKLM\\SAM` and `HKLM\\SECURITY` are refused with `protected`; a key the agent's account may not read is `permission_denied`. `protected` on the key, and on each subkey, says what the tab never changes: Defender's, the firewall's and the protected services' keys, a key that holds one of them, and first-level keys.\n\nWindows servers only. The server must allow the tab itself: `command_kinds.remote_registry` is `accepted` where its administrator installed with `REMOTE_REGISTRY=read` or `change`, or ran `monitorflow-agent remote-access registry read`; `registry_off` otherwise, and on Linux servers, which have no registry. Changing the registry also needs `command_kinds.registry_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's registry session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Not audited: the session's `remote_session.start` is.",
+        "operationId": "read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "`HKLM\\SOFTWARE\\Example` or `HKEY_USERS\\S-1-5-18`; empty or left\nout for the roots.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Key"
+                },
+                "example": {
+                  "account": "NT SERVICE\\MonitorFlowAgent",
+                  "can_change": true,
+                  "parent": "HKLM\\SOFTWARE",
+                  "path": "HKLM\\SOFTWARE\\Example",
+                  "protected": false,
+                  "subkeys": [
+                    {
+                      "name": "Settings",
+                      "path": "HKLM\\SOFTWARE\\Example\\Settings",
+                      "protected": false
+                    }
+                  ],
+                  "truncated": false,
+                  "values": [
+                    {
+                      "cut": false,
+                      "data": "Example",
+                      "name": "",
+                      "size": 16,
+                      "type": "REG_SZ"
+                    },
+                    {
+                      "cut": false,
+                      "data": "%ProgramFiles%\\Example",
+                      "name": "InstallDir",
+                      "size": 46,
+                      "type": "REG_EXPAND_SZ"
+                    },
+                    {
+                      "cut": false,
+                      "data": "3",
+                      "name": "Level",
+                      "size": 4,
+                      "type": "REG_DWORD"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`key` is not a key of `HKLM` or `HKU`: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not (`forbidden`), or the agent's account may not read the key (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, outside the key's reach, or no such registry key: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server does not allow the tab or is not a Windows server (`registry_off`), its agent is older than the tab (`unsupported`) or not connected (`agent_offline`), or the key is `HKLM\\SAM` or `HKLM\\SECURITY` (`protected`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session ended, or the agent could not read: `tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/registry/keys": {
+      "post": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Create a registry key of a Windows server",
+        "description": "Creates `key`, whose parent exists; `invalid` when it exists already. The change runs in the update service as LocalSystem, from a command the central server signs for the server's agent, and the update service checks it again before acting. Refused with `protected` under Defender's keys (and their `Policies` counterparts), the firewall's, `HKLM\\SAM`, `HKLM\\SECURITY` and the key of the agent, its update service, Defender and the firewall, whatever the spelling (`ControlSet001`, `Wow6432Node`, case).\n\nWindows servers only. The server must allow the tab itself: `command_kinds.remote_registry` is `accepted` where its administrator installed with `REMOTE_REGISTRY=read` or `change`, or ran `monitorflow-agent remote-access registry read`; `registry_off` otherwise, and on Linux servers, which have no registry. Changing the registry also needs `command_kinds.registry_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's registry session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_registry.create_key` with the key. The data is cut at 1 KiB and redacted as AI context is; a value whose name says it holds a secret (`password`, `secret`, `token`, `credential`, `passphrase`, or `key` as a word) is written `[redacted]`. The outcome is `done`, the error's code, or `unknown` when the session ended before an answer.",
+        "operationId": "create_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKey"
+              },
+              "example": {
+                "key": "HKLM\\SOFTWARE\\Example\\Settings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryChanged"
+                },
+                "example": {
+                  "after": null,
+                  "before": null,
+                  "deleted": 0,
+                  "message": "Created HKLM\\SOFTWARE\\Example\\Settings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`, or Windows refused (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, key or value: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`registry_off`, `changes_off`, `unsupported` (an agent or update service older than the tab), `agent_offline` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Delete a registry key of a Windows server",
+        "description": "Deletes `key`; with `recursive`, also every subkey and value it holds, whose number the answer gives, and without, a key that holds anything is refused with `invalid`. A key that holds a protected one and a first-level key (`HKLM\\SOFTWARE`) are never deleted. The change runs in the update service as LocalSystem, from a command the central server signs for the server's agent, and the update service checks it again before acting. Refused with `protected` under Defender's keys (and their `Policies` counterparts), the firewall's, `HKLM\\SAM`, `HKLM\\SECURITY` and the key of the agent, its update service, Defender and the firewall, whatever the spelling (`ControlSet001`, `Wow6432Node`, case).\n\nWindows servers only. The server must allow the tab itself: `command_kinds.remote_registry` is `accepted` where its administrator installed with `REMOTE_REGISTRY=read` or `change`, or ran `monitorflow-agent remote-access registry read`; `registry_off` otherwise, and on Linux servers, which have no registry. Changing the registry also needs `command_kinds.registry_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's registry session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_registry.delete_key` with the key, `recursive` and, once done, how many subkeys and values went. The data is cut at 1 KiB and redacted as AI context is; a value whose name says it holds a secret (`password`, `secret`, `token`, `credential`, `passphrase`, or `key` as a word) is written `[redacted]`. The outcome is `done`, the error's code, or `unknown` when the session ended before an answer.",
+        "operationId": "delete_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "recursive",
+            "in": "path",
+            "description": "Also delete what it holds; without, a key that holds anything is\nrefused with `invalid`.",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryChanged"
+                },
+                "example": {
+                  "after": null,
+                  "before": null,
+                  "deleted": 4,
+                  "message": "Deleted HKLM\\SOFTWARE\\Example and the 1 subkeys and 3 values it held"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`, or Windows refused (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, key or value: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`registry_off`, `changes_off`, `unsupported` (an agent or update service older than the tab), `agent_offline` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/registry/values": {
+      "put": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Set a registry value of a Windows server",
+        "description": "Creates or replaces the value `name` (`\"\"` for the default value) of `key`, which exists, with `type` one of `REG_SZ`, `REG_EXPAND_SZ`, `REG_MULTI_SZ`, `REG_DWORD`, `REG_QWORD` or `REG_BINARY`, and `data` written as the key's list shows it: strings as they are, one line per string of a `REG_MULTI_SZ`, numbers in decimal or `0x` hex, bytes as hex pairs. At most 64 KiB once stored. The answer says what was there before. The change runs in the update service as LocalSystem, from a command the central server signs for the server's agent, and the update service checks it again before acting. Refused with `protected` under Defender's keys (and their `Policies` counterparts), the firewall's, `HKLM\\SAM`, `HKLM\\SECURITY` and the key of the agent, its update service, Defender and the firewall, whatever the spelling (`ControlSet001`, `Wow6432Node`, case).\n\nWindows servers only. The server must allow the tab itself: `command_kinds.remote_registry` is `accepted` where its administrator installed with `REMOTE_REGISTRY=read` or `change`, or ran `monitorflow-agent remote-access registry read`; `registry_off` otherwise, and on Linux servers, which have no registry. Changing the registry also needs `command_kinds.registry_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's registry session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_registry.set_value` with the key, the value's name, the type and data asked for, and once done what was there before and after. The data is cut at 1 KiB and redacted as AI context is; a value whose name says it holds a secret (`password`, `secret`, `token`, `credential`, `passphrase`, or `key` as a word) is written `[redacted]`. The outcome is `done`, the error's code, or `unknown` when the session ended before an answer.",
+        "operationId": "set_value",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetValue"
+              },
+              "example": {
+                "data": "3",
+                "key": "HKLM\\SOFTWARE\\Example",
+                "name": "Level",
+                "type": "REG_DWORD"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryChanged"
+                },
+                "example": {
+                  "after": {
+                    "data": "3",
+                    "type": "REG_DWORD"
+                  },
+                  "before": {
+                    "data": "2",
+                    "type": "REG_DWORD"
+                  },
+                  "deleted": 0,
+                  "message": "Set Level in HKLM\\SOFTWARE\\Example"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`, or Windows refused (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, key or value: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`registry_off`, `changes_off`, `unsupported` (an agent or update service older than the tab), `agent_offline` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Delete a registry value of a Windows server",
+        "description": "Deletes the value `name` (`\"\"` or left out for the default value) of `key`. The answer says what it was. The change runs in the update service as LocalSystem, from a command the central server signs for the server's agent, and the update service checks it again before acting. Refused with `protected` under Defender's keys (and their `Policies` counterparts), the firewall's, `HKLM\\SAM`, `HKLM\\SECURITY` and the key of the agent, its update service, Defender and the firewall, whatever the spelling (`ControlSet001`, `Wow6432Node`, case).\n\nWindows servers only. The server must allow the tab itself: `command_kinds.remote_registry` is `accepted` where its administrator installed with `REMOTE_REGISTRY=read` or `change`, or ran `monitorflow-agent remote-access registry read`; `registry_off` otherwise, and on Linux servers, which have no registry. Changing the registry also needs `command_kinds.registry_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's registry session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_registry.delete_value` with the key, the value's name and, once done, what it was. The data is cut at 1 KiB and redacted as AI context is; a value whose name says it holds a secret (`password`, `secret`, `token`, `credential`, `passphrase`, or `key` as a word) is written `[redacted]`. The outcome is `done`, the error's code, or `unknown` when the session ended before an answer.",
+        "operationId": "delete_value",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "`\"\"` or left out for the default value.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryChanged"
+                },
+                "example": {
+                  "after": null,
+                  "before": {
+                    "data": "3",
+                    "type": "REG_DWORD"
+                  },
+                  "deleted": 0,
+                  "message": "Deleted the value Level in HKLM\\SOFTWARE\\Example"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`: a key outside `HKLM` and `HKU`, a type the tab does not write, data that does not fit its type, or a key that holds something deleted without `recursive`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`, or Windows refused (`permission_denied`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, key or value: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`registry_off`, `changes_off`, `unsupported` (an agent or update service older than the tab), `agent_offline` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -48689,6 +49895,328 @@
           },
           "500": {
             "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/services": {
+      "get": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "List a server's services",
+        "description": "Every service of the server, by name, at most 5,000 (`truncated` beyond): systemd's services on Linux, units that exist but never loaded included, templates left out; the Win32 services of the Service Control Manager on Windows, not drivers. `state` and `start` use the same words on both systems; `detail` and `start_detail` give systemd's own. `protected` marks the agent, its update service, Defender and the firewall, which can be started but not stopped, restarted or disabled. `can_change` says whether services can be changed there.\n\nThe server must allow the tab itself: `command_kinds.remote_services` is `accepted` where its administrator ran the installer with `MF_REMOTE_SERVICES=read` or `change`, or `monitorflow-agent remote-access services read`; `services_off` otherwise. Changing a service also needs `command_kinds.service_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's services session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Not audited: the session's `remote_session.start` is.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The services",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Services"
+                },
+                "example": {
+                  "account": "monitorflow",
+                  "can_change": true,
+                  "services": [
+                    {
+                      "account": null,
+                      "description": "A high performance web server and a reverse proxy server",
+                      "detail": "active (running)",
+                      "name": "nginx.service",
+                      "pid": null,
+                      "protected": false,
+                      "start": "automatic",
+                      "start_detail": "enabled",
+                      "state": "running"
+                    }
+                  ],
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role may not: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server does not allow the tab (`services_off`), it does not run systemd (`unsupported`), or its agent is not connected (`agent_offline`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session ended, or the agent could not list: `tool_session_closed` or `tool_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/services/actions": {
+      "post": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Start, stop, restart a service or change whether it starts at boot",
+        "description": "`start`, `stop` or `restart` the service `name`, or `enable` (start at boot) or `disable` (not at boot) it. Linux: `systemctl <action> -- <unit>` as root, for a unit of systemd's grammar ending in `.service`, never a template. Windows: the Service Control Manager as LocalSystem; `restart` stops then starts, `enable` sets the start type to automatic and `disable` to manual. Each waits for the service at most 90 seconds. The central server signs the change for the server's agent, and the root helper (Linux) or the update service (Windows) checks it again before acting. Refused with `protected` for `stop`, `restart` and `disable` of the agent, its update service, Defender and the firewall.\n\nThe server must allow the tab itself: `command_kinds.remote_services` is `accepted` where its administrator ran the installer with `MF_REMOTE_SERVICES=read` or `change`, or `monitorflow-agent remote-access services read`; `services_off` otherwise. Changing a service also needs `command_kinds.service_change` `accepted` (`change`): `changes_off` where the server allows reading only. Each request uses this person's services session on the server, opened at the first one through the agent's connection and sealed end to end, so relays cannot read it; a first request waits for the agent's command queue and answers `agent_busy` after 30 seconds.\n\n**Who**: the role `remote_access_settings.min_role` names on the server's site, as for terminals and files; never viewers. **Area**: `servers`. Audited as `remote_services.start`, `.stop`, `.restart`, `.enable` or `.disable` once the agent answers, with the service's name, what it was before and is after, and the outcome (`done`, the error's code, or `unknown` when the session ended before an answer).",
+        "operationId": "act",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionRequest"
+              },
+              "example": {
+                "action": "restart",
+                "name": "nginx.service"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceChanged"
+                },
+                "example": {
+                  "after": "active (running), enabled",
+                  "before": "active (running), enabled",
+                  "message": "nginx.service restarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `permission_denied`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or no such service: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`services_off`, `changes_off`, `unsupported` (an agent, an update service or sudo rules older than the tab), `agent_offline` or `protected`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tool_session_closed` or `tool_failed` (the service did not start or stop, with systemd's or Windows' reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`agent_busy`, or the update service is busy with updates (`busy`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -60537,6 +62065,25 @@
           }
         }
       },
+      "ActionRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/services/actions`.",
+        "required": [
+          "name",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "`start`, `stop`, `restart`, `enable` (start at boot) or `disable`\n(not at boot)."
+          },
+          "name": {
+            "type": "string",
+            "description": "The service's `name`, as the list gave it."
+          }
+        },
+        "additionalProperties": false
+      },
       "AddMirrorRequest": {
         "type": "object",
         "description": "Body of `POST /api/mirrors`.",
@@ -65469,6 +67016,20 @@
         },
         "additionalProperties": false
       },
+      "CreateKey": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/registry/keys`.",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The new key, whose parent exists: `HKLM\\SOFTWARE\\Example\\New`."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreatedEnrollmentToken": {
         "allOf": [
           {
@@ -67035,6 +68596,47 @@
           }
         }
       },
+      "EndRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/processes/end`.",
+        "required": [
+          "pid",
+          "started_at_ms"
+        ],
+        "properties": {
+          "pid": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "started_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As the list gave it: refused with `changed` when the ID now names a\nprocess started at another time."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Ended": {
+        "type": "object",
+        "description": "What ending a process did.",
+        "required": [
+          "message",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Processes ended: the one asked for and what it started.",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string",
+            "description": "In a sentence: \"Ended nginx (812) and 4 processes it started\"."
+          }
+        }
+      },
       "EnrollmentToken": {
         "type": "object",
         "description": "One token, never with its secret.",
@@ -67307,7 +68909,17 @@
               "not_a_file",
               "not_a_folder",
               "not_empty",
-              "files_failed"
+              "files_failed",
+              "processes_off",
+              "services_off",
+              "registry_off",
+              "changes_off",
+              "unsupported",
+              "protected",
+              "changed",
+              "busy",
+              "tool_session_closed",
+              "tool_failed"
             ]
           },
           "error": {
@@ -70339,6 +71951,60 @@
               "null"
             ],
             "description": "The JVM's name and version, after a read."
+          }
+        }
+      },
+      "Key": {
+        "type": "object",
+        "description": "A key's subkeys and values.",
+        "required": [
+          "path",
+          "subkeys",
+          "values",
+          "truncated",
+          "account",
+          "can_change",
+          "protected"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account the key is read as, `NT SERVICE\\MonitorFlowAgent`."
+          },
+          "can_change": {
+            "type": "boolean",
+            "description": "Whether the registry can be changed there: the server allows the\ntab to change, and its agent and update service can."
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key above, `null` at the roots: what \"up\" opens."
+          },
+          "path": {
+            "type": "string",
+            "description": "The key as the server writes it, `HKLM\\SOFTWARE\\Example`; empty for\nthe roots, which are then its subkeys."
+          },
+          "protected": {
+            "type": "boolean",
+            "description": "This key is Defender's, the firewall's, a protected service's, or\nunder one: its values and subkeys are never changed."
+          },
+          "subkeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Subkey"
+            },
+            "description": "By name, without case."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than 10,000 subkeys and values, or more than 6 MiB of names\nand data: the last values, then the last subkeys, are left out."
+          },
+          "values": {
+            "type": "array",
+            "items": {},
+            "description": "By name, without case; the default value, named `\"\"`, first."
           }
         }
       },
@@ -76237,6 +77903,110 @@
           }
         }
       },
+      "Process": {
+        "type": "object",
+        "required": [
+          "pid",
+          "parent_pid",
+          "name",
+          "cpu_percent",
+          "memory_bytes",
+          "started_at_ms"
+        ],
+        "properties": {
+          "command_line": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cut at 4 KiB; `null` where the agent's account may not read it."
+          },
+          "cpu_percent": {
+            "type": "number",
+            "format": "float",
+            "description": "The share of all the machine's processors it used since this\nperson's previous list of the server, 0 to 100."
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Resident memory on Linux, the working set on Windows, in bytes.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_pid": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "pid": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "started_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it started, Unix milliseconds. With `pid`, names the process:\nan ID is used again once its process ends."
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` where the agent's account may not see it."
+          }
+        }
+      },
+      "Processes": {
+        "type": "object",
+        "description": "A server's processes, the busiest first.",
+        "required": [
+          "processes",
+          "truncated",
+          "processors",
+          "memory_total_bytes",
+          "hidden",
+          "account",
+          "can_end"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account the list is read as: `monitorflow`, or\n`NT SERVICE\\MonitorFlowAgent`."
+          },
+          "can_end": {
+            "type": "boolean",
+            "description": "Whether processes can be ended there: the server allows the tab to\nchange, and its agent can."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Linux: `/proc` is mounted with `hidepid`, so only the agent's own\nprocesses are listed."
+          },
+          "memory_total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "processes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Process"
+            }
+          },
+          "processors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The machine's processors and memory, in bytes.",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than 5,000 processes: the least busy are left out."
+          }
+        }
+      },
       "ProviderList": {
         "type": "object",
         "description": "Body of `GET /api/identity-providers`.",
@@ -77867,6 +79637,47 @@
           }
         }
       },
+      "RegistryChanged": {
+        "type": "object",
+        "description": "What a change of the registry did.",
+        "required": [
+          "message",
+          "deleted"
+        ],
+        "properties": {
+          "after": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ValueData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ValueData",
+                "description": "The value before (`null` when there was none) and after (`null`\nonce deleted); `null` for keys."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deleted": {
+            "type": "integer",
+            "format": "int32",
+            "description": "A key deleted with what it held: how many subkeys and values went.",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string",
+            "description": "In a sentence: \"Set Level in HKLM\\SOFTWARE\\Example\"."
+          }
+        }
+      },
       "RejectRequest": {
         "type": "object",
         "description": "Body of `POST .../reject`.",
@@ -79309,7 +81120,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`terminal`, `desktop` or `files` (ADR-0198)."
+            "description": "`terminal`, `desktop`, `files` (ADR-0198), or `processes`,\n`services` or `registry` (ADR-0241)."
           },
           "opened_at": {
             "type": [
@@ -81868,6 +83679,121 @@
           }
         }
       },
+      "Service": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "state",
+          "protected"
+        ],
+        "properties": {
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Windows: the account it runs as, and its process ID while it runs."
+          },
+          "description": {
+            "type": "string",
+            "description": "The unit's description, the Windows service's display name."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "systemd's own words, `active (exited)`; `null` on Windows."
+          },
+          "name": {
+            "type": "string",
+            "description": "The systemd unit (`nginx.service`) or the Windows service's name\n(`Spooler`): what an action names."
+          },
+          "pid": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "protected": {
+            "type": "boolean",
+            "description": "The agent, its update service, Defender or the firewall: `stop`,\n`restart` and `disable` are refused with `protected`."
+          },
+          "start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whether it starts at boot: `automatic`, `delayed` (Windows),\n`manual`, `disabled`, or `static` (systemd units that another unit\nstarts, which `enable` and `disable` do not change); `null` where\nthe agent's account may not read it."
+          },
+          "start_detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The unit file's state, `enabled`, `indirect`; `null` on Windows."
+          },
+          "state": {
+            "type": "string",
+            "description": "`running`, `stopped`, `failed`, `starting`, `stopping`, `paused`\nor `other`."
+          }
+        }
+      },
+      "ServiceChanged": {
+        "type": "object",
+        "description": "What a change of a service did.",
+        "required": [
+          "message",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string",
+            "description": "What it was before and is after: `active (running), enabled`, or\n`running, automatic`."
+          },
+          "message": {
+            "type": "string",
+            "description": "In a sentence: \"nginx.service restarted\"."
+          }
+        }
+      },
+      "Services": {
+        "type": "object",
+        "description": "A server's services, by name.",
+        "required": [
+          "services",
+          "truncated",
+          "account",
+          "can_change"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account the list is read as: `monitorflow`, or\n`NT SERVICE\\MonitorFlowAgent`."
+          },
+          "can_change": {
+            "type": "boolean",
+            "description": "Whether services can be changed there: the server allows the tab\nto change, and its agent can."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Service"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than 5,000 services: the last by name are left out."
+          }
+        }
+      },
       "SetMirrorCacheRequest": {
         "type": "object",
         "description": "Body of `PUT /api/mirrors/cache`.",
@@ -81880,6 +83806,34 @@
             "format": "int64",
             "description": "At least 1 GiB, in bytes; `null` for the default.",
             "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetValue": {
+        "type": "object",
+        "description": "Body of `PUT /api/servers/{id}/registry/values`.",
+        "required": [
+          "key",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "string",
+            "description": "As the key's list shows it: strings as they are, one line per\nstring of a `REG_MULTI_SZ`, numbers in decimal or `0x` hex, bytes as\nhex pairs (`01 0a ff`); at most 64 KiB once stored."
+          },
+          "key": {
+            "type": "string",
+            "description": "The key, which exists: `HKLM\\SOFTWARE\\Example`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The value's name; `\"\"` for the key's default value."
+          },
+          "type": {
+            "type": "string",
+            "description": "`REG_SZ`, `REG_EXPAND_SZ`, `REG_MULTI_SZ`, `REG_DWORD`, `REG_QWORD`\nor `REG_BINARY`."
           }
         },
         "additionalProperties": false
@@ -84593,6 +86547,27 @@
           }
         }
       },
+      "Subkey": {
+        "type": "object",
+        "required": [
+          "name",
+          "path",
+          "protected"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its whole path, what opening it asks for."
+          },
+          "protected": {
+            "type": "boolean",
+            "description": "It is, or holds, a protected key, or it is a first-level key\n(`HKLM\\SOFTWARE`): it is never deleted."
+          }
+        }
+      },
       "TableRow": {
         "type": "object",
         "description": "One row of a table: a server and its value in each column.",
@@ -85972,6 +87947,22 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ValueData": {
+        "type": "object",
+        "description": "A value's type and data.",
+        "required": [
+          "type",
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
           }
         }
       },

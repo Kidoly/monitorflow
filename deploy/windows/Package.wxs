@@ -28,6 +28,16 @@
     REMOTE_FILES=1    let people allowed on the central server browse and
                       transfer files on this host from its page (remote.files
                       in agent.toml, ADR-0198); REMOTE_FILES=0 refuses it
+    REMOTE_PROCESSES=read|change|off  let people allowed on the central
+                      server see this host's processes from its page (read),
+                      and also end them (change) (remote.processes in
+                      agent.toml, ADR-0241); off refuses it
+    REMOTE_SERVICES=read|change|off  the same for its services: see them,
+                      and also start, stop, restart them and set their start
+                      at boot (remote.services, ADR-0241)
+    REMOTE_REGISTRY=read|change|off  the same for its registry: browse it,
+                      and also write it as LocalSystem (remote.registry,
+                      ADR-0241)
     SOFTWARE_FROM_WEB=1  let the central server install and remove
                       software from its catalogue (commands.software in
                       agent.toml, ADR-0188), on a new install or an upgrade
@@ -62,6 +72,9 @@
     <Property Id="REMOTE_TERMINAL" Secure="yes" />
     <Property Id="REMOTE_DESKTOP" Secure="yes" />
     <Property Id="REMOTE_FILES" Secure="yes" />
+    <Property Id="REMOTE_PROCESSES" Secure="yes" />
+    <Property Id="REMOTE_SERVICES" Secure="yes" />
+    <Property Id="REMOTE_REGISTRY" Secure="yes" />
     <Property Id="SOFTWARE_FROM_WEB" Secure="yes" />
 
     <Feature Id="Agent" Title="MonitorFlow agent">
@@ -223,6 +236,19 @@
     <CustomAction Id="RefuseRemoteFiles" FileRef="AgentExe" Execute="deferred" Impersonate="no"
                   Return="check"
                   ExeCommand="--config &quot;[DATAFOLDER]agent.toml&quot; remote-access files off" />
+    <!-- REMOTE_PROCESSES, REMOTE_SERVICES, REMOTE_REGISTRY = read, change
+         or off: `remote-access <tool> <value>` (ADR-0241). Any other value
+         fails the install, as the agent refuses it: a mistyped consent is
+         never taken for another. -->
+    <CustomAction Id="SetRemoteProcesses" FileRef="AgentExe" Execute="deferred" Impersonate="no"
+                  Return="check"
+                  ExeCommand="--config &quot;[DATAFOLDER]agent.toml&quot; remote-access processes [REMOTE_PROCESSES]" />
+    <CustomAction Id="SetRemoteServices" FileRef="AgentExe" Execute="deferred" Impersonate="no"
+                  Return="check"
+                  ExeCommand="--config &quot;[DATAFOLDER]agent.toml&quot; remote-access services [REMOTE_SERVICES]" />
+    <CustomAction Id="SetRemoteRegistry" FileRef="AgentExe" Execute="deferred" Impersonate="no"
+                  Return="check"
+                  ExeCommand="--config &quot;[DATAFOLDER]agent.toml&quot; remote-access registry [REMOTE_REGISTRY]" />
     <!-- SOFTWARE_FROM_WEB=1: as above, `software on` (ADR-0188). -->
     <CustomAction Id="AllowSoftwareFromWeb" FileRef="AgentExe" Execute="deferred" Impersonate="no"
                   Return="check"
@@ -246,7 +272,13 @@
               Condition="REMOTE_FILES = &quot;1&quot; AND (UPSTREAM_URL OR WIX_UPGRADE_DETECTED) AND NOT REMOVE" />
       <Custom Action="RefuseRemoteFiles" After="AllowRemoteFiles"
               Condition="REMOTE_FILES = &quot;0&quot; AND (UPSTREAM_URL OR WIX_UPGRADE_DETECTED) AND NOT REMOVE" />
-      <Custom Action="AllowSoftwareFromWeb" After="RefuseRemoteFiles"
+      <Custom Action="SetRemoteProcesses" After="RefuseRemoteFiles"
+              Condition="REMOTE_PROCESSES AND (UPSTREAM_URL OR WIX_UPGRADE_DETECTED) AND NOT REMOVE" />
+      <Custom Action="SetRemoteServices" After="SetRemoteProcesses"
+              Condition="REMOTE_SERVICES AND (UPSTREAM_URL OR WIX_UPGRADE_DETECTED) AND NOT REMOVE" />
+      <Custom Action="SetRemoteRegistry" After="SetRemoteServices"
+              Condition="REMOTE_REGISTRY AND (UPSTREAM_URL OR WIX_UPGRADE_DETECTED) AND NOT REMOVE" />
+      <Custom Action="AllowSoftwareFromWeb" After="SetRemoteRegistry"
               Condition="SOFTWARE_FROM_WEB = &quot;1&quot; AND (UPSTREAM_URL OR WIX_UPGRADE_DETECTED) AND NOT REMOVE" />
     </InstallExecuteSequence>
   </Package>
