@@ -2858,6 +2858,7 @@ dependencies = [
  "monitorflow-apps",
  "monitorflow-cloud",
  "monitorflow-common",
+ "monitorflow-discovery-rules",
  "monitorflow-flow",
  "monitorflow-import",
  "monitorflow-plugin",

@@ -21,7 +21,7 @@ use super::auth::CurrentUser;
 use super::sensors::{body, parse_id, site_of_server};
 use super::{ApiError, ApiState};
 use crate::discovery;
-use crate::recommend::{self, Covered, Recommendation};
+use crate::recommend::{self, Covered, Recommendation, System};
 
 /// A recommendation, dismissed or not.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -96,7 +96,20 @@ async fn compute(
         return Ok((None, Vec::new()));
     };
     let covered = covered(pool, server, site).await?;
-    Ok((Some(reported_at), recommend::recommend(&found, &covered)))
+    let os_family: Option<String> =
+        sqlx::query_scalar("SELECT os_family FROM servers WHERE id = $1")
+            .bind(server)
+            .fetch_optional(pool)
+            .await?;
+    let system = if os_family.as_deref() == Some("windows") {
+        System::Windows
+    } else {
+        System::Linux
+    };
+    Ok((
+        Some(reported_at),
+        recommend::recommend(&found, system, &covered),
+    ))
 }
 
 /// `GET /api/servers/{id}/recommendations`.

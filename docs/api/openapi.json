@@ -46869,7 +46869,7 @@
           "sensors"
         ],
         "summary": "List the checks recommended for a server",
-        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them. `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies.\n\nAdding one is adding its checks, and the thresholds that go with them, through the routes of checks and thresholds: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
+        "description": "What the server's agent saw running (services, listening ports, mounted shares) that none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is when the agent last reported; it is null before its first report and for agents that do not report (Windows, older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and `dismissed_at` until it is restored or no longer applies.\n\nAdding one is adding its checks, and the thresholds that go with them, through the routes of checks and thresholds: MonitorFlow adds nothing by itself.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
         "operationId": "recommendations",
         "parameters": [
           {
@@ -46896,12 +46896,32 @@
                     {
                       "checks": [
                         {
+                          "alerts": [
+                            {
+                              "comparison": "<",
+                              "critical": 1.0,
+                              "duration_s": 60,
+                              "metric": "active",
+                              "warning": null
+                            }
+                          ],
+                          "interval_ms": null,
                           "kind": "systemd",
                           "params": {
                             "units": "postgresql@16-main.service"
                           }
                         },
                         {
+                          "alerts": [
+                            {
+                              "comparison": "<",
+                              "critical": 1.0,
+                              "duration_s": 60,
+                              "metric": "up",
+                              "warning": null
+                            }
+                          ],
+                          "interval_ms": null,
                           "kind": "port",
                           "params": {
                             "host": "127.0.0.1",
@@ -46921,6 +46941,16 @@
                     {
                       "checks": [
                         {
+                          "alerts": [
+                            {
+                              "comparison": "<",
+                              "critical": 1.0,
+                              "duration_s": 60,
+                              "metric": "up",
+                              "warning": null
+                            }
+                          ],
+                          "interval_ms": null,
                           "kind": "port",
                           "params": {
                             "host": "nas.lan",
@@ -77626,52 +77656,85 @@
         },
         "additionalProperties": false
       },
-      "RecommendedCheck": {
+      "RecommendedAlert": {
         "type": "object",
-        "description": "A check a recommendation proposes, as the API takes it: a kind and its\nparameters. The web interface names it and adds its alert as for any\ncheck added by hand.",
+        "description": "An alert a proposed check comes with: a threshold on one of its\nmetrics, named after the check once added.",
         "required": [
-          "kind",
-          "params"
+          "metric",
+          "comparison",
+          "duration_s"
         ],
         "properties": {
-          "kind": {
-            "type": "string"
+          "comparison": {
+            "type": "string",
+            "description": "`<`, `<=`, `>` or `>=`."
           },
-          "params": {
-            "$ref": "#/components/schemas/RecommendedParams"
+          "critical": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "duration_s": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long it must hold before it alerts, in seconds.",
+            "minimum": 0
+          },
+          "metric": {
+            "type": "string",
+            "description": "The check's metric, by its suffix: `active` for a service, `up`\nfor a port."
+          },
+          "warning": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           }
         }
       },
-      "RecommendedParams": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "units"
-            ],
-            "properties": {
-              "units": {
-                "type": "string"
-              }
-            }
+      "RecommendedCheck": {
+        "type": "object",
+        "description": "A check a recommendation proposes, as the API takes it, with the\nalerts that come with it.",
+        "required": [
+          "kind",
+          "params",
+          "alerts"
+        ],
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendedAlert"
+            },
+            "description": "The alerts that come with it."
           },
-          {
-            "type": "object",
-            "required": [
-              "port",
-              "host"
+          "interval_ms": {
+            "type": [
+              "integer",
+              "null"
             ],
-            "properties": {
-              "host": {
-                "type": "string"
-              },
-              "port": {
-                "type": "string"
-              }
+            "format": "int64",
+            "description": "How often it runs, in milliseconds; null for the site's interval.",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string",
+            "description": "The kind of check: `systemd`, `port`."
+          },
+          "params": {
+            "type": "object",
+            "description": "Its parameters, as the API takes them: `{\"units\":\n\"nginx.service\"}`, `{\"port\": \"5432\", \"host\": \"127.0.0.1\"}`.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
             }
           }
-        ],
-        "description": "A service check names its units; a port check its port and host."
+        }
       },
       "RecommendedThreshold": {
         "type": "object",
