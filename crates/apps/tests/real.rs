@@ -8,7 +8,8 @@
 //! `MF_APPS_TEST_MSSQL`, `MF_APPS_TEST_REDIS`, `MF_APPS_TEST_TOMCAT` and
 //! `MF_APPS_TEST_KAFKA` (their Jolokia agents) are `host:port`; the account is `monitorflow`
 //! with the password in `MF_APPS_TEST_PASSWORD`. `MF_APPS_TEST_DOCKER=1`
-//! reads the local engine. `MF_APPS_TEST_MSSQL_STRICT` is a SQL Server
+//! reads the local engine, and `MF_APPS_TEST_DOCKER_FIXTURES=1` checks the
+//! containers the script makes for it. `MF_APPS_TEST_MSSQL_STRICT` is a SQL Server
 //! 2025 whose certificate the CA in `SSL_CERT_FILE` signed, for strict
 //! encryption.
 
@@ -214,6 +215,27 @@ async fn docker() {
     assert!(!running.instance.is_empty());
     assert!(find(&samples, "container_memory_bytes").is_some());
     assert!(find(&samples, "container_cpu_ratio").is_some());
+    assert!(find(&samples, "containers_image_outdated").is_some());
+    if std::env::var("MF_APPS_TEST_DOCKER_FIXTURES").as_deref() != Ok("1") {
+        return;
+    }
+    // The containers `scripts/apps-test.sh` makes: one whose tag moved on
+    // since it was made, and one restarting in a loop (ADR-0234).
+    let of = |metric: &str, instance: &str| {
+        samples
+            .iter()
+            .find(|s| s.sensor == metric && s.instance == instance)
+            .map(|s| s.value)
+    };
+    assert_eq!(
+        of("container_image_outdated", "mf-apps-outdated"),
+        Some(1.0),
+        "{samples:?}"
+    );
+    assert_eq!(of("container_running", "mf-apps-outdated"), Some(1.0));
+    assert_eq!(of("container_image_outdated", "mf-apps-redis"), Some(0.0));
+    assert_eq!(of("container_running", "mf-apps-restarting"), Some(0.0));
+    assert!(find(&samples, "containers_stopped").unwrap().value >= 1.0);
 }
 
 /// SQL Server, encrypted by default with the certificate it made itself,
