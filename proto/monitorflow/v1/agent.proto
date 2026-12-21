@@ -764,6 +764,8 @@ message ToolCall {
     ListProcesses list_processes = 2;
     // The Services tab's list, read as the agent's account.
     ListServices list_services = 3;
+    // A key of the Registry tab, read as the agent's account.
+    ListKey list_key = 4;
   }
 }
 
@@ -771,12 +773,19 @@ message ListProcesses {}
 
 message ListServices {}
 
+message ListKey {
+  // `HKLM\SOFTWARE\Example`, read by
+  // `common::remote_tools::registry::KeyPath`; empty for the roots.
+  string key = 1;
+}
+
 message ToolAnswer {
   oneof body {
     ToolChanged changed = 1;
     ToolError error = 2;
     ProcessList processes = 3;
     ServiceList services = 4;
+    RegistryKey key = 5;
   }
 }
 
@@ -847,6 +856,33 @@ message ServiceInfo {
 }
 
 // A change done.
+// A key's subkeys and values, each by name without case.
+message RegistryKey {
+  // The key as `KeyPath` writes it (`HKLM\SOFTWARE\Example`); empty for
+  // the roots, which are then its subkeys (`HKLM`, `HKU`).
+  string path = 1;
+  repeated string subkeys = 2;
+  repeated RegistryValue values = 3;
+  // More than `common::remote_tools::registry::MAX_ENTRIES` subkeys and
+  // values together: the last values, then the last subkeys, are left out.
+  bool truncated = 4;
+  // The account the key was read as.
+  string account = 5;
+}
+
+message RegistryValue {
+  // Empty for the key's default value.
+  string name = 1;
+  // `REG_SZ`, `REG_DWORD`, ... (`registry::kind`).
+  string kind = 2;
+  // As `registry::data_text` shows it, from at most `registry::MAX_DATA`
+  // bytes.
+  string data = 3;
+  // The data's whole size in bytes: above `MAX_DATA`, `data` shows only
+  // its start.
+  uint32 size = 4;
+}
+
 message ToolChanged {
   // What was done, in a sentence.
   string message = 1;
