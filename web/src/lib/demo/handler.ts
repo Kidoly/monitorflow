@@ -232,6 +232,8 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/servers\/([^/]+)\/inventory\/changes$/, () => ({ changes: [], next_cursor: null })],
   [/^\/api\/inventory$/, () => ({ hits: [], truncated: false })],
   [/^\/api\/servers\/([^/]+)\/third-party$/, () => ({ reported: false, managers: [], packages: [], next_cursor: null })],
+  [/^\/api\/servers\/([^/]+)\/update-exclusions$/, () => ({ exclusions: [], site_exclusions: [] })],
+  [/^\/api\/sites\/([^/]+)\/update-exclusions$/, () => ({ exclusions: [] })],
   [/^\/api\/servers\/([^/]+)\/proxmox$/, ([id]) => ({
     server_id: server(id!).id, mapping: null, snapshots: { available: false, reason: "disabled" }, clusters: [], candidates: [],
   })],

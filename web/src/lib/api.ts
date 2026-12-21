@@ -3917,6 +3917,10 @@ export interface Package {
   size_bytes: number | null;
   /** A Windows update that may need a restart, or waits for one. */
   reboot_required: boolean;
+  /** Held by the host itself (`apt-mark hold`, a dnf version lock): never upgraded (ADR-0237). */
+  held: boolean;
+  /** An exclusion of the server or its site leaves it alone (ADR-0237). */
+  excluded: boolean;
 }
 
 /** `GET /api/servers/{id}/packages`: the latest report, by name and architecture. */
@@ -3952,6 +3956,31 @@ export interface ThirdPartyPackage {
   /** Updates touch `machine` installs only. */
   scope: "machine" | "user";
   origin: string | null;
+  /** An exclusion of the server or its site leaves it alone (ADR-0237). */
+  excluded: boolean;
+}
+
+/**
+ * What updates leave alone (ADR-0237). `os`: a distribution's package, by name or with `*`
+ * (`linux-image-*`), or a Windows update by KB number; `winget`, `flatpak`, `snap`: an app ID,
+ * `*` allowed for Flatpak and snap.
+ */
+export type ExclusionManager = "os" | ThirdPartyManagerName;
+
+export interface PackageExclusion {
+  manager: ExclusionManager;
+  pattern: string;
+}
+
+/** `GET /api/sites/{id}/update-exclusions`. */
+export interface SiteUpdateExclusions {
+  exclusions: PackageExclusion[];
+}
+
+/** `GET /api/servers/{id}/update-exclusions`: its own, and its site's, which apply too. */
+export interface ServerUpdateExclusions {
+  exclusions: PackageExclusion[];
+  site_exclusions: PackageExclusion[];
 }
 
 /** `GET /api/servers/{id}/third-party`. */
@@ -5616,6 +5645,28 @@ export const api = {
   /** The server's third-party managers and apps (ADR-0138), following `next_cursor` across pages. */
   serverThirdParty: (serverId: string, signal?: AbortSignal) =>
     allPages<ThirdPartyList>(`/api/servers/${encodeURIComponent(serverId)}/third-party?limit=5000`, "packages", signal),
+
+  /** What updates leave alone on every server of the site (ADR-0237). */
+  siteUpdateExclusions: (siteId: string, signal?: AbortSignal) =>
+    request<SiteUpdateExclusions>(`/api/sites/${encodeURIComponent(siteId)}/update-exclusions`, { signal }),
+
+  /** Replaces the site's exclusions; customer administrators only. */
+  setSiteUpdateExclusions: (siteId: string, exclusions: PackageExclusion[]) =>
+    request<SiteUpdateExclusions>(`/api/sites/${encodeURIComponent(siteId)}/update-exclusions`, {
+      method: "PUT",
+      body: { exclusions },
+    }),
+
+  /** What updates leave alone on the server: its own exclusions and its site's. */
+  serverUpdateExclusions: (serverId: string, signal?: AbortSignal) =>
+    request<ServerUpdateExclusions>(`/api/servers/${encodeURIComponent(serverId)}/update-exclusions`, { signal }),
+
+  /** Replaces the server's own exclusions; customer administrators only. */
+  setServerUpdateExclusions: (serverId: string, exclusions: PackageExclusion[]) =>
+    request<ServerUpdateExclusions>(`/api/servers/${encodeURIComponent(serverId)}/update-exclusions`, {
+      method: "PUT",
+      body: { exclusions },
+    }),
 
   sites: (signal?: AbortSignal) => request<SiteList>("/api/sites", { signal }),
 
