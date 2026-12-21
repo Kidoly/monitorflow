@@ -348,7 +348,14 @@ pub fn install(keyring: Keyring) -> Result<(), SecretsError> {
 }
 
 /// Loads a random key kept only in memory, unless one is loaded. For tests
-/// and tools that never read what another process sealed.
+/// that never read what another process sealed: what it seals is lost
+/// when the process ends.
+///
+/// Left out of release builds, so the server binary cannot run on a key
+/// that does not last. Integration tests under `tests/` use it, as they
+/// build in the test profile, which keeps debug assertions.
+#[cfg(any(test, debug_assertions))]
+#[doc(hidden)]
 pub fn install_for_tests() {
     KEYRING.get_or_init(|| Keyring::generate().expect("a random key"));
 }

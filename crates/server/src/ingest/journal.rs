@@ -38,6 +38,11 @@ pub const RATE_PER_SECOND: f64 = 500.0;
 pub const BURST: f64 = 5_000.0;
 /// The `source` field of agent lines.
 pub const SOURCE: &str = "journal";
+/// Drop notices one stream may have stored per second after
+/// [`NOTICE_BURST`]: a stream of empty batches that claim dropped lines
+/// must not write a line per batch.
+pub const NOTICE_RATE_PER_SECOND: f64 = 1.0;
+pub const NOTICE_BURST: f64 = 5.0;
 /// Rate of the agent's own limit, for the drop notice.
 const AGENT_RATE: u64 = 10;
 
@@ -68,7 +73,10 @@ pub struct CheckedLogs {
 
 /// Per-stream rate limit, over the server clock.
 #[derive(Debug)]
-pub struct LogLimit(TokenBucket);
+pub struct LogLimit {
+    lines: TokenBucket,
+    notices: TokenBucket,
+}
 
 impl Default for LogLimit {
     fn default() -> Self {
@@ -78,7 +86,10 @@ impl Default for LogLimit {
 
 impl LogLimit {
     pub fn new(rate_per_second: f64, burst: f64) -> Self {
-        Self(TokenBucket::new(rate_per_second, burst))
+        Self {
+            lines: TokenBucket::new(rate_per_second, burst),
+            notices: TokenBucket::new(NOTICE_RATE_PER_SECOND, NOTICE_BURST),
+        }
     }
 }
 
@@ -96,7 +107,7 @@ pub fn check_logs(
         checked.first_error = Some(InvalidEntry::BatchTooLarge);
         return checked;
     }
-    if batch.rate_limited > 0 {
+    if batch.rate_limited > 0 && limit.notices.allow(now_ms) {
         let first = batch
             .entries
             .first()
@@ -116,11 +127,11 @@ pub fn check_logs(
                 checked.invalid += 1;
                 checked.first_error.get_or_insert(error);
             }
-            Ok(()) if !limit.0.allow(now_ms) => checked.rate_limited += 1,
+            Ok(()) if !limit.lines.allow(now_ms) => checked.rate_limited += 1,
             Ok(()) => checked.records.push(record(identity, entry)),
         }
     }
-    if checked.rate_limited > 0 {
+    if checked.rate_limited > 0 && limit.notices.allow(now_ms) {
         checked.records.push(notice(
             identity,
             now_ms,
@@ -462,6 +473,48 @@ mod tests {
             alone.records[0].msg,
             "The agent dropped 1 log line: they came faster than 10 a second."
         );
+    }
+
+    #[test]
+    fn empty_batches_claiming_drops_do_not_write_a_line_each() {
+        let mut limit = LogLimit::default();
+        let mut stored = 0;
+        for _ in 0..1_000 {
+            let checked = check_logs(
+                &identity(),
+                LogBatch {
+                    entries: vec![],
+                    rate_limited: 1,
+                },
+                NOW,
+                &mut limit,
+            );
+            stored += checked.records.len();
+        }
+        assert_eq!(stored, NOTICE_BURST as usize);
+        // A second later one more notice fits.
+        let checked = check_logs(
+            &identity(),
+            LogBatch {
+                entries: vec![],
+                rate_limited: 1,
+            },
+            NOW + 1_000,
+            &mut limit,
+        );
+        assert_eq!(checked.records.len(), 1);
+    }
+
+    #[test]
+    fn the_servers_own_drop_notice_is_limited_too() {
+        let mut limit = LogLimit::new(0.0, 0.0);
+        let mut stored = 0;
+        for _ in 0..100 {
+            let checked = check_logs(&identity(), batch(vec![entry("x")]), NOW, &mut limit);
+            assert_eq!(checked.rate_limited, 1);
+            stored += checked.records.len();
+        }
+        assert_eq!(stored, NOTICE_BURST as usize);
     }
 
     #[test]

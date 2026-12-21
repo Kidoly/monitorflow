@@ -534,6 +534,7 @@ impl AgentService for AgentStreamService {
             remote: self.remote.clone(),
             event,
             invalid_logged: None,
+            sample_limit: ingest::SampleLimit::for_peer(role == PeerRole::Relay),
             log_limit: ingest::journal::LogLimit::default(),
             invalid_logs_logged: None,
             pending_logs: ingest::journal::Pending::default(),
@@ -601,6 +602,8 @@ struct Connection {
     event: StreamEvent,
     /// When invalid samples were last logged.
     invalid_logged: Option<Instant>,
+    /// This stream's sample rate limit.
+    sample_limit: ingest::SampleLimit,
     /// This stream's log line rate limit (ADR-0091).
     log_limit: ingest::journal::LogLimit,
     /// When invalid log lines were last logged.
@@ -769,10 +772,13 @@ impl Connection {
 
     /// Validates a batch and queues it for VictoriaMetrics. Invalid
     /// samples are dropped and counted; the stream stays open (ADR-0013).
-    fn samples(&mut self, batch: SampleBatch) {
+    fn samples(&mut self, mut batch: SampleBatch) {
         self.counters.sample_batches += 1;
         self.counters.samples += batch.samples.len() as u64;
-        let checked = ingest::check_batch(&self.identity, batch, Timestamp::now().as_millisecond());
+        let now_ms = Timestamp::now().as_millisecond();
+        // Over the stream's rate: dropped and counted, like a full queue.
+        self.counters.dropped_samples += self.sample_limit.apply(&mut batch, now_ms);
+        let checked = ingest::check_batch(&self.identity, batch, now_ms);
         let (invalid, first_error) = (checked.invalid, checked.first_error);
         self.counters.invalid_samples += invalid;
         // Never waits: a full engine queue drops the batch and counts it.

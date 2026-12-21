@@ -58115,7 +58115,7 @@
             }
           },
           "400": {
-            "description": "`invalid`: an empty file, or one that is not a Windows Installer package",
+            "description": "`invalid`: an empty file, one that is not a Windows Installer package, or an upload that stalled for a minute",
             "content": {
               "application/json": {
                 "schema": {
@@ -58155,7 +58155,7 @@
             }
           },
           "409": {
-            "description": "`conflict`: the central server keeps 20 GiB of MSI files already; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "`conflict`: the central server keeps 20 GiB of MSI files already, or the file would pass that total. Checked from `Content-Length` and while the body is read; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -58178,7 +58178,7 @@
             }
           },
           "429": {
-            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "description": "Over the key's rate limit, or two uploads are running already: `rate_limited`; try again in a few minutes",
             "headers": {
               "Retry-After": {
                 "schema": {
