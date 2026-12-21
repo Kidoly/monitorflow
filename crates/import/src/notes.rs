@@ -375,6 +375,14 @@ pub const NOTES: &[(&str, &str)] = &[
         "The template {template} becomes MonitorFlow's Kubernetes check of the cluster, read from the central server or a relay, with its own measures and alerts in place of the template's items and triggers. Enter the service account's token and the cluster's CA on the check.",
     ),
     (
+        "app_veeam_manager",
+        "PRTG read Veeam Backup Enterprise Manager: MonitorFlow's check reads every job of the backup server through its own REST API, on port 9419, with its own measures and alerts. If Enterprise Manager runs on another machine, give the check the backup server's address. Enter the user name and password of an account with the Veeam Backup Viewer role on the check.",
+    ),
+    (
+        "app_veeam_manager_template",
+        "The template {template} read Veeam Backup Enterprise Manager's totals of job runs: MonitorFlow's check reads each job of the backup server through its own REST API, on port 9419, with its own measures and alerts. If Enterprise Manager runs on another machine, give the check the backup server's address. Enter the user name and password of an account with the Veeam Backup Viewer role on the check.",
+    ),
+    (
         "app_kubernetes_exporter",
         "MonitorFlow reads the cluster's API itself instead of scraping {exporter}: enter the service account's token and the cluster's CA on the check. The other metrics are not moved.",
     ),
