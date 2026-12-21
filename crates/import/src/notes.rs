@@ -81,6 +81,8 @@ pub const ORIGIN_KINDS: &[&str] = &[
     "action",
     "service",
     "sla",
+    "tag",
+    "label",
 ];
 
 /// Every note, in English. Shared notes first, then one block per reader.

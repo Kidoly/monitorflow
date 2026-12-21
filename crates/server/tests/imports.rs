@@ -114,6 +114,7 @@ fn inventory() -> Inventory {
         addresses: vec![],
         os: Os::Debian,
         groups: vec![],
+        tags: vec![],
         origin: origin("host", name),
         agentless: false,
     };
@@ -405,6 +406,7 @@ db_tests! {
             addresses: vec!["192.0.2.2".into()],
             os: Os::Unknown,
             groups: vec![],
+            tags: vec![],
             origin: origin("host", "core-switch"),
             agentless: true,
         };
@@ -614,6 +616,7 @@ db_tests! {
                 addresses: vec![],
                 os: Os::Debian,
                 groups: vec![],
+                tags: vec![],
                 origin: origin("host", "web-01"),
                 agentless: false,
             }],

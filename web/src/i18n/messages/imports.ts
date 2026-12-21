@@ -254,6 +254,8 @@ export const en = {
   "origin.schedule": "Schedule",
   "origin.discovery_rule": "Discovery rule",
   "origin.action": "Action",
+  "origin.tag": "Tag",
+  "origin.label": "Label",
 
   title: "Move from another tool",
   intro: "Bring over your servers, checks and alerts. You see everything first: nothing is created without your consent.",
@@ -648,6 +650,8 @@ export const fr: Translation<typeof en> = {
   "origin.schedule": "Planning",
   "origin.discovery_rule": "Règle de découverte",
   "origin.action": "Action",
+  "origin.tag": "Étiquette",
+  "origin.label": "Label",
   title: "Venir d’un autre outil",
   intro: "Reprenez vos serveurs, contrôles et alertes. Vous voyez tout avant : rien n’est créé sans votre accord.",
   noPermission: "Réservé aux administrateurs",
