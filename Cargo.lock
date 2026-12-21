@@ -2521,6 +2521,7 @@ dependencies = [
  "jiff",
  "monitorflow-apps",
  "monitorflow-common",
+ "monitorflow-discovery-rules",
  "monitorflow-plugin",
  "monitorflow-sensors",
  "monitorflow-server",

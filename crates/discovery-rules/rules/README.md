@@ -49,8 +49,13 @@ proposes = []
 | `windows_services` | Running Windows services, by service name (not the display name), regardless of case. A name ending in `$` matches every instance: `MSSQL$` matches `MSSQL$SQLEXPRESS`, never `MSSQLSERVER`. Needs `"windows"` in `systems`. |
 | `ports` | Listening TCP ports that a check on 127.0.0.1 reaches. |
 | `port_alone` | `true` when one of `ports` listening is enough without a service: only for a port nothing else uses, like a database's in a container. Ports 80 and 443 are not: any web server has them. |
+| `files` | Absolute paths that exist, like `/etc/pve`. Needs `"linux"` in `systems`. |
+| `sockets` | Unix sockets that exist, like `/run/docker.sock`, whether the agent's user may use them or not. Needs `"linux"` in `systems`. |
+| `commands` | Commands that exit with 0, each a list of words: `[["docker", "ps", "--quiet"]]`. Only the commands of `COMMANDS` in `src/lib.rs` are allowed: read-only, run without a shell, as the agent's own unprivileged user, with `LC_ALL=C` and a 10-second limit. A new one is added there, with a review of what it does. |
 
-A rule finds the software when one of its services runs, or, with `port_alone`, when one of its ports listens.
+A rule finds the software when one of its services runs, one of its files, sockets or commands is found, or, with `port_alone`, when one of its ports listens.
+
+The agent looks at the files, sockets and commands that the rules for its system name, and nothing else; the server keeps only those too. A rule found by them alone, without a service or port, proposes its `[[check]]` entries only.
 
 ## What a rule proposes
 
@@ -85,6 +90,9 @@ Each `[[example]]` gives facts and the checks the rule proposes for them, the ru
 | `units` | Running services, full names: `nginx.service`. |
 | `windows_services` | Running Windows services. |
 | `ports` | Listening ports that a check on 127.0.0.1 reaches. |
+| `files`, `sockets` | Paths and sockets that exist. |
+| `usable_sockets` | Those of `sockets` the agent's user may use. |
+| `commands` | Commands that exited with 0, their words joined by spaces: `"docker ps --quiet"`. |
 | `proposes` | The checks proposed, each written `kind name=value …` with its parameters in alphabetical order; `[]` when the rule finds nothing. |
 
 Give one example of what the rule finds, and one of what it must not find when there is a near miss (a service with a similar name, a port shared with other software).

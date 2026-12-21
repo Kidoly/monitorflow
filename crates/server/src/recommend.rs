@@ -195,11 +195,14 @@ pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<R
             .collect(),
         System::Linux => Vec::new(),
     };
+    let (sockets, usable_sockets) = (found.probes.socket_paths(), found.probes.usable_sockets());
     let facts = Facts {
-        system,
-        units: &found.services,
         windows_services: &windows_services,
-        ports: &ports,
+        files: &found.probes.files,
+        sockets: &sockets,
+        usable_sockets: &usable_sockets,
+        commands: &found.probes.commands,
+        ..Facts::new(system, &found.services, &ports)
     };
     let mut out = Vec::new();
     for finding in rules::find(rules::rules(), &facts) {
@@ -224,8 +227,18 @@ pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<R
                 .iter()
                 .map(|p| format!("port {p} is listening")),
         );
+        evidence.extend(
+            finding
+                .files
+                .iter()
+                .chain(&finding.sockets)
+                .map(|path| format!("{path} exists")),
+        );
+        evidence.extend(finding.commands.iter().map(|c| format!("{c} succeeded")));
         let state = if finding.running() {
             "running"
+        } else if finding.installed() {
+            "installed"
         } else {
             "listening"
         };
@@ -266,7 +279,7 @@ pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::discovery::{Mount, Port, WindowsService};
+    use crate::discovery::{Mount, Port, Probed, WindowsService};
 
     fn found(services: &[&str], ports: &[(u16, bool)]) -> Discovered {
         Discovered {
@@ -281,6 +294,7 @@ mod tests {
                 .collect(),
             mounts: Vec::new(),
             windows_services: Vec::new(),
+            probes: Probed::default(),
         }
     }
 
@@ -522,13 +536,7 @@ mod tests {
     fn every_proposed_check_is_valid() {
         for rule in rules::rules() {
             for example in &rule.examples {
-                let facts = Facts {
-                    system: example.system.unwrap_or(rule.systems[0]),
-                    units: &example.units,
-                    windows_services: &example.windows_services,
-                    ports: &example.ports,
-                };
-                let Some(finding) = rule.detect_in(&facts, &BTreeSet::new()) else {
+                let Some(finding) = rule.detect_in(&example.facts(rule), &BTreeSet::new()) else {
                     continue;
                 };
                 for check in finding.proposals().into_iter().map(proposed) {

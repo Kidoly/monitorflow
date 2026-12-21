@@ -14,6 +14,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+pub use probes::Probed;
+
+mod probes;
+
 /// Caps, the same the agent applies.
 pub const MAX_SERVICES: usize = 256;
 pub const MAX_PORTS: usize = 128;
@@ -34,6 +38,10 @@ pub struct Discovered {
     /// rows of Linux agents.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub windows_services: Vec<WindowsService>,
+    /// What the probes of the discovery rules found (ADR-0229); absent
+    /// when they found nothing, and before agents had them.
+    #[serde(default, skip_serializing_if = "Probed::is_empty")]
+    pub probes: Probed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +183,8 @@ pub fn bound(report: &DiscoveryReport) -> (Discovered, usize) {
     ports.truncate(MAX_PORTS);
     let mut mounts = mounts;
     mounts.truncate(MAX_MOUNTS);
+    let (probes, more) = probes::bound(report.probes.as_ref());
+    dropped += more;
     let discovered = Discovered {
         services: services
             .into_iter()
@@ -184,6 +194,7 @@ pub fn bound(report: &DiscoveryReport) -> (Discovered, usize) {
         ports,
         mounts,
         windows_services,
+        probes,
     };
     (discovered, dropped)
 }
@@ -277,6 +288,7 @@ mod tests {
                 mount("/", "xfs", ""),
             ],
             windows_services: Vec::new(),
+            probes: None,
         };
         let (found, dropped) = bound(&report);
         assert_eq!(

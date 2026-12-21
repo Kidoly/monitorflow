@@ -176,9 +176,30 @@ message DiscoveryReport {
   // Mounted file systems that hold data; on Windows, the fixed and
   // network drives, like "C:\". At most 64.
   repeated DiscoveredMount mounts = 4;
+  // What the discovery rules asked the agent to look at (ADR-0229).
+  // Absent from agents before it, and dropped by relays before it.
+  DiscoveryProbes probes = 5;
   // Running Windows services, from a Windows agent, which leaves
   // `services` empty (ADR-0231). At most 256.
   repeated DiscoveredWindowsService windows_services = 6;
+}
+
+// The probes of the discovery rules for the agent's system: only paths
+// and commands the rules name, which the server checks again.
+message DiscoveryProbes {
+  // Paths that exist.
+  repeated string files = 1;
+  // Unix sockets that exist.
+  repeated DiscoveredSocket sockets = 2;
+  // Commands that exited with 0, their words joined by spaces:
+  // "docker ps --quiet".
+  repeated string commands = 3;
+}
+
+message DiscoveredSocket {
+  string path = 1;
+  // The agent's user may connect to it.
+  bool usable = 2;
 }
 
 message DiscoveredWindowsService {
