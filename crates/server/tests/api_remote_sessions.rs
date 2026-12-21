@@ -503,11 +503,13 @@ db_tests! {
     }
 
     #[sqlx::test]
-    async fn processes_follow_the_terminals_role_and_the_hosts_own_consent(pool: PgPool) {
+    async fn processes_follow_the_terminals_role_and_the_hosts_own_consents(pool: PgPool) {
         let h = Harness::new(&pool).await;
         let viewer = h.login("vera", Role::Viewer, GrantScope::Site(h.site)).await;
         let admin = h.login("alice", Role::Administrator, GrantScope::Site(h.site)).await;
         let list = format!("/api/servers/{}/processes", h.server);
+        let end = format!("/api/servers/{}/processes/end", h.server);
+        let nginx = json!({"pid": 812, "started_at_ms": 1_766_300_000_000_i64});
 
         assert_eq!(h.send("GET", &list, &viewer, None).await.0, StatusCode::FORBIDDEN);
         // An agent too old for the tab, then a host that did not allow it.
@@ -519,14 +521,32 @@ db_tests! {
         let (_, error) = h.send("GET", &list, &admin, None).await;
         assert_eq!(error["code"], "processes_off");
         assert!(error.to_string().contains("MF_REMOTE_PROCESSES=read"), "{error}");
-        // Reading needs no change consent.
+        // Reading allowed, changing not.
         h.report(json!({"remote_processes": "accepted", "process_change": "off"})).await;
         assert_eq!(h.send("GET", &list, &admin, None).await.1["code"], "agent_offline");
+        let (status, error) = h.send("POST", &end, &admin, Some(nginx.clone())).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("changes_off")));
+        assert!(error.to_string().contains("MF_REMOTE_PROCESSES=change"), "{error}");
+        // Sudo rules older than the tab.
+        h.report(json!({"remote_processes": "accepted", "process_change": "unsupported"})).await;
+        let (_, error) = h.send("POST", &end, &admin, Some(nginx.clone())).await;
+        assert_eq!(error["code"], "unsupported");
+        assert!(error.to_string().contains("sudo rules"), "{error}");
+        // Allowed: process 1 is refused here, before any session.
+        h.report(json!({"remote_processes": "accepted", "process_change": "accepted"})).await;
+        let init = json!({"pid": 1, "started_at_ms": 0});
+        let (status, error) = h.send("POST", &end, &admin, Some(init)).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("protected")));
+        assert_eq!(h.send("POST", &end, &admin, Some(nginx)).await.1["code"], "agent_offline");
+        let odd = json!({"pid": 812});
+        assert_eq!(h.send("POST", &end, &admin, Some(odd)).await.0, StatusCode::BAD_REQUEST);
+        // Nothing reached a session or the audit log.
         let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM remote_sessions")
             .fetch_one(&pool)
             .await
             .unwrap();
         assert_eq!(sessions, 0);
+        assert_eq!(h.audit("remote_processes.end").await, 0);
     }
 
     #[sqlx::test]

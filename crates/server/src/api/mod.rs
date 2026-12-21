@@ -1767,6 +1767,10 @@ pub fn router(state: ApiState) -> Router {
         )
         // The Processes tab of a server (ADR-0241).
         .route("/api/servers/{id}/processes", get(remote_processes::list))
+        .route(
+            "/api/servers/{id}/processes/end",
+            post(remote_processes::end),
+        )
         .route("/api/remote-sessions/{id}", get(remote_sessions::detail))
         .route(
             "/api/remote-sessions/{id}/close",

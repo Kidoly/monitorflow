@@ -11,7 +11,7 @@ use super::remote_processes;
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(list),
+    paths(list, end),
     components(schemas(ErrorBody)),
     modifiers(&Common),
 )]
@@ -64,3 +64,31 @@ not connected (`agent_offline`)", body = ErrorBody),
         (status = 503, description = "`agent_busy`", body = ErrorBody),
     ))]
 fn list() {}
+
+#[utoipa::path(post, path = "/api/v1/servers/{id}/processes/end", tag = "servers",
+    summary = "End a process and what it started",
+    description = processes_doc!("Ends the process `pid` that started at `started_at_ms`, as the list \
+gave them, and every process it started: `SIGTERM` then `SIGKILL` after 5 seconds on Linux, \
+`TerminateProcess` on Windows. The central server signs the change for the server's agent, and the root \
+helper (Linux) or the update service (Windows) checks it again before acting. Refused with `changed` when \
+the ID now names a process started at another time, and with `protected` when the tree holds a process \
+the system, the agent, Defender or the firewall needs (ADR-0241): nothing ends then.", "Audited as \
+`remote_processes.end` once the agent answers, with the process ID, its start, its name and user, how \
+many processes ended, and the outcome (`done`, the error's code, or `unknown` when the session ended \
+before an answer). Never its command line."),
+    params(("id" = uuid::Uuid, Path, description = "The server")),
+    request_body(content = remote_processes::EndRequest,
+        example = json!({"pid": 812, "started_at_ms": 1_766_300_000_000_i64})),
+    responses(
+        (status = 200, description = "Ended", body = remote_processes::Ended,
+            example = json!({"message": "Ended nginx (812) and 4 processes it started", "count": 5})),
+        (status = 400, description = "`invalid`", body = ErrorBody),
+        (status = 403, description = "`forbidden` or `permission_denied`", body = ErrorBody),
+        (status = 404, description = "No such server, or the process ended already: `not_found`", body = ErrorBody),
+        (status = 409, description = "`processes_off`, `changes_off`, `unsupported` (an agent or sudo \
+rules older than the tab), `agent_offline`, `changed` or `protected`", body = ErrorBody),
+        (status = 502, description = "`tool_session_closed` or `tool_failed`", body = ErrorBody),
+        (status = 503, description = "`agent_busy`, or the update service is busy with updates (`busy`)",
+            body = ErrorBody),
+    ))]
+fn end() {}

@@ -1,15 +1,22 @@
-//! The Processes tab of a server's page (ADR-0241): its processes. See
-//! [`super::remote_tools`] for who may.
+//! The Processes tab of a server's page (ADR-0241): its processes, and
+//! ending one with what it started. See [`super::remote_tools`] for who
+//! may.
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use monitorflow_common::proto::v1::{tool_answer, tool_call, ListProcesses, ProcessInfo, ToolCall};
-use monitorflow_common::remote_tools::Tool;
-use serde::Serialize;
+use monitorflow_common::proto::v1::{
+    tool_answer, tool_call, ListProcesses, ProcessEnd, ProcessInfo, ToolCall,
+};
+use monitorflow_common::remote_tools::{protected, Tool};
+use prost::Message;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use super::auth::CurrentUser;
 use super::remote_tools::{checked, coded, open, tools_error};
+use super::sensors::body;
 use super::{ApiError, ApiState};
 
 /// A server's processes, the busiest first.
@@ -49,6 +56,25 @@ pub struct Process {
     /// When it started, Unix milliseconds. With `pid`, names the process:
     /// an ID is used again once its process ends.
     pub started_at_ms: i64,
+}
+
+/// Body of `POST /api/servers/{id}/processes/end`.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EndRequest {
+    pub pid: u32,
+    /// As the list gave it: refused with `changed` when the ID now names a
+    /// process started at another time.
+    pub started_at_ms: i64,
+}
+
+/// What ending a process did.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct Ended {
+    /// In a sentence: "Ended nginx (812) and 4 processes it started".
+    pub message: String,
+    /// Processes ended: the one asked for and what it started.
+    pub count: u32,
 }
 
 fn process(p: ProcessInfo) -> Process {
@@ -92,5 +118,47 @@ pub async fn list(
         hidden: list.hidden,
         account: list.account,
         can_end: host.changes(),
+    }))
+}
+
+/// `POST /api/servers/{id}/processes/end`.
+pub async fn end(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    request: Result<Json<EndRequest>, JsonRejection>,
+) -> Result<Json<Ended>, ApiError> {
+    let request = body(request)?;
+    let (host, opener) = checked(&state, &user, &id, Tool::Processes, true).await?;
+    if protected::process_id(request.pid, host.windows()) {
+        return Err(coded(
+            StatusCode::CONFLICT,
+            "protected",
+            format!(
+                "process {} cannot be ended: the system needs it",
+                request.pid
+            ),
+        ));
+    }
+    let session = open(&state, opener).await?;
+    let payload = ProcessEnd {
+        pid: request.pid,
+        started_at_ms: request.started_at_ms,
+    };
+    let result = session.change(payload.encode_to_vec()).await;
+    let mut details = json!({ "pid": request.pid, "started_at_ms": request.started_at_ms });
+    if let Ok(changed) = &result {
+        details["name"] = json!(changed.name);
+        details["user"] = json!((!changed.user.is_empty()).then_some(&changed.user));
+        details["count"] = json!(changed.count);
+    }
+    session
+        .record("remote_processes.end", details, &result)
+        .await
+        .map_err(tools_error)?;
+    let changed = result.map_err(tools_error)?;
+    Ok(Json(Ended {
+        message: changed.message,
+        count: changed.count,
     }))
 }
