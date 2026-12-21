@@ -2215,6 +2215,9 @@ export interface Silence {
   checks?: SilencedCheck[] | null;
   /** The maintenance window it is an occurrence of; null for a one-off silence. */
   window_id?: string | null;
+  /** Only the servers with this tag, of its customer or everything (ADR-0240); its name, null once removed. */
+  tag_id?: string | null;
+  tag_name?: string | null;
   /** Whether this user may end it. */
   can_end: boolean;
 }
@@ -2235,6 +2238,8 @@ export interface SilenceRequest {
   reason: string;
   /** Only these checks of a server or site. */
   checks?: SilencedCheck[];
+  /** Only the servers with this tag, for a customer or everything (ADR-0240). */
+  tag_id?: string;
 }
 
 /** How a maintenance window comes back (ADR-0151). */
@@ -4344,6 +4349,9 @@ export type NotificationChannel = (
   last_error_at: string | null;
   /** Hears only follow-up steps that name it, and their resolution (ADR-0082). */
   follow_up_only?: boolean;
+  /** Hears only of servers with this tag (ADR-0240). */
+  tag_id?: string | null;
+  tag_name?: string | null;
 };
 
 export interface NotificationChannelList {
@@ -4366,6 +4374,8 @@ export type NotificationChannelRequest = (
   site_id: string | null;
   /** Only follow-up steps that name it, not every event it covers. */
   follow_up_only?: boolean;
+  /** Only of servers with this tag: a global tag or one of the customer it covers. */
+  tag_id?: string | null;
 };
 
 /** One integration of `GET /api/integrations`: where signed events go (ADR-0102). Never its secret. */
