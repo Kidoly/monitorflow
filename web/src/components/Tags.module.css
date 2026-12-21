@@ -14,3 +14,29 @@
 .priority {
   max-width: 120px;
 }
+
+/* One rule of a tag: its fields in two rows of three, in a sunken box. */
+.rule {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-box);
+  background: var(--sunken);
+}
+
+.ruleActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.preview {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.problem {
+  margin: 0;
+  font-size: 13px;
+  color: var(--bad);
+}
