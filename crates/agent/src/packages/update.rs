@@ -387,13 +387,7 @@ async fn run_os(spec: &UpdateSpec, family: OsFamily, tools: &Tools, outcome: &mu
         spec
     };
     match family {
-        // Refused until the helper applies them, so nothing excluded is
-        // upgraded; the agent does not announce exclusions before.
-        OsFamily::Debian if excludes => {
-            outcome.error = Some(PackageError::Helper(
-                "this agent cannot exclude apt packages yet".into(),
-            ));
-        }
+        OsFamily::Debian if excludes => exclude::apt::run(spec, tools, outcome).await,
         OsFamily::Debian => {
             if !outcome.step(tools.direct(&[], &tools.apt_get, &apt_refresh()).await) {
                 return;

@@ -518,7 +518,9 @@ impl Agent {
             },
             system_uuid: self.host.hardware.system_uuid.clone().unwrap_or_default(),
             mac_addresses: self.host.hardware.mac_addresses.clone(),
-            applies_exclusions: false,
+            // The Linux update helper applies `ApplyUpdates.exclude`;
+            // Windows gets exclusions as holds instead (ADR-0237).
+            applies_exclusions: !cfg!(windows),
         }
     }
 
