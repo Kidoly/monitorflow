@@ -248,3 +248,20 @@ What people otherwise keep a separate remote management tool for. Servers first:
 - [x] Software deployment, the rest (ADR-0188): Linux packages from the catalogue (apt and dnf) through a root helper with one exact sudo line, packages from the central server's mirrors added for the campaign, campaigns that run again by themselves at each window, and turning software installs off from the server's page (turning them on again stays on the server).
 - [x] MSI packages on Windows (ADR-0188): an uploaded MSI file in the catalogue with its SHA-256 and ProductCode, served through relays and the central server, checked by the update service before `msiexec`.
 - [x] Hardware and software inventory (ADR-0187): what each server is made of (model, serial number, processor, memory, disks, network cards, firmware and BIOS, warranty typed by people since makers give it only through keyed services) and what it runs (installed software and versions, services, Windows features, licences), searchable across the fleet, with changes kept over time and exported. The PSA asset sync is left to the PSA task, with its hook ready (`docs/halopsa.md`).
+
+## Phase 21: Before V1
+
+What a first user meets in the first hour: what to watch on a server is proposed without asking anything (and without paying for an AI), Docker and a Proxmox cluster are watched like any other sensor, and updates leave alone what must not move and keep every repository the server needs.
+
+- [ ] Check recommendations shown on the server's Sensors tab, and added with their alerts in one call of the API (ADR-0230).
+- [ ] Discovery rules in declarative files, compiled into the agent and the server, a test per rule, commands only from a closed list of read-only programs, proposing the full application checks with their alerts (ADR-0229, amends ADR-0134).
+- [ ] Discovery on Windows: running services and listening ports, with rules for IIS, SQL Server, Hyper-V, Active Directory and DNS (ADR-0231).
+- [ ] The discovery interval set per site and sent to agents, and "Scan now" from the server's page (ADR-0232).
+- [ ] A Proxmox VE check: quorum, nodes, CPU and memory per node, storage, HA and guests that should run, through the API with a read-only token, proposed by discovery on a Proxmox node (ADR-0233).
+- [ ] Docker: containers running an older image than their tag on the host, and containers restarting in a loop counted as down (ADR-0234).
+- [ ] A row per container, node or storage on the Sensors tab, with its state, value and chart, and its own page (ADR-0235).
+- [ ] The whole audit log chained by hashes, checked from the command line, the API and the audit page (ADR-0236).
+- [ ] Packages left out of updates, per site, per server and per campaign, applied by MonitorFlow at update time without changing the server, and packages held on the server shown (ADR-0237).
+- [ ] Using a mirror keeps third-party repositories (Proxmox, Docker, PostgreSQL…): only the distribution's own entries are set aside (ADR-0228, amends ADR-0032).
+- [ ] Any package repository from the web interface, direct or through a mirror, with its signing key and optional credentials, ready-made for Proxmox, Ceph, Docker, PostgreSQL, EPEL, Grafana and Zabbix (ADR-0238).
+- [ ] Check suggestions by the AI, on demand and off by default: each one accepted, changed or refused by a person, and audited (ADR-0239).
