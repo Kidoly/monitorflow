@@ -470,6 +470,48 @@ export interface ProcessEntry {
   started_at_ms: number;
 }
 
+/** `GET /api/servers/{id}/services` (ADR-0241): a server's services, by name. */
+export interface ServiceList {
+  services: ServiceEntry[];
+  /** More than 5,000 services: the last by name are left out. */
+  truncated: boolean;
+  /** The account the list is read as. */
+  account: string;
+  /** The server allows changing services, and its agent can. */
+  can_change: boolean;
+}
+
+/** One service (ADR-0241): the same words on Linux and Windows. */
+export interface ServiceEntry {
+  /** The unit (`nginx.service`) or the Windows service's name: what an action names. */
+  name: string;
+  /** The unit's description, the Windows display name. */
+  description: string;
+  state: "running" | "stopped" | "failed" | "starting" | "stopping" | "paused" | "other";
+  /** systemd's own words, `active (exited)`; null on Windows. */
+  detail: string | null;
+  /** Null where the agent's account may not read it. */
+  start: "automatic" | "delayed" | "manual" | "disabled" | "static" | null;
+  /** The unit file's state, `enabled`, `indirect`; null on Windows. */
+  start_detail: string | null;
+  /** Windows: the account it runs as, and its process ID while it runs. */
+  account: string | null;
+  pid: number | null;
+  /** The agent, its update service, Defender or the firewall: never stopped, restarted or kept from starting at boot. */
+  protected: boolean;
+}
+
+/** `start`, `stop`, `restart`, `enable` (start at boot) or `disable` (not at boot). */
+export type ServiceAction = "start" | "stop" | "restart" | "enable" | "disable";
+
+/** What a change of a service did. */
+export interface ServiceChanged {
+  message: string;
+  /** What it was before and is after: `active (running), enabled`, `running, automatic`. */
+  before: string;
+  after: string;
+}
+
 /** What ending a process did. */
 export interface ProcessEnded {
   message: string;
@@ -6931,6 +6973,17 @@ export const api = {
   /** A server's processes (ADR-0241); reading is not audited. */
   processes: (serverId: string, signal?: AbortSignal) =>
     request<ProcessList>(`/api/servers/${encodeURIComponent(serverId)}/processes`, { signal }),
+
+  /** A server's services (ADR-0241); reading is not audited. */
+  services: (serverId: string, signal?: AbortSignal) =>
+    request<ServiceList>(`/api/servers/${encodeURIComponent(serverId)}/services`, { signal }),
+
+  /** Starts, stops, restarts a service or changes whether it starts at boot; audited. */
+  serviceAction: (serverId: string, name: string, action: ServiceAction) =>
+    request<ServiceChanged>(`/api/servers/${encodeURIComponent(serverId)}/services/actions`, {
+      method: "POST",
+      body: { name, action },
+    }),
 
   /** Ends a process and what it started, named by its ID and start; audited. */
   endProcess: (serverId: string, pid: number, startedAtMs: number) =>
