@@ -578,6 +578,17 @@ pub struct SiteEffective {
     pub recommended: Vec<RecommendedThreshold>,
 }
 
+/// Body of `GET /api/tags/{id}/thresholds/effective`: what a tag brings
+/// (ADR-0240).
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = TagThresholds)]
+pub struct TagEffective {
+    pub tag_id: Uuid,
+    /// By metric and instance, muted ones included; those from the tag
+    /// have `origin` `tag`.
+    pub thresholds: Vec<EffectiveThreshold>,
+}
+
 const ENTRY_COLUMNS: &str =
     "id, site_id, server_id, tag_id, metric, instance, comparison, warning, \
                              critical, duration_s, hysteresis, enabled, kind, function, window_s, \
@@ -943,6 +954,33 @@ pub async fn effective_site(
         site_id,
         thresholds: effective_thresholds(&entries, &ServerTags::default()),
         recommended: recommended(&entries),
+    }))
+}
+
+/// `GET /api/tags/{id}/thresholds/effective`: the built-in defaults
+/// overlaid with the tag's rows (ADR-0240), as a server with only this
+/// tag, on a site without rows, gets them.
+pub async fn effective_tag(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<Json<TagEffective>, ApiError> {
+    let tag_id = parse_id(&id)?;
+    let mut conn = state.pool.acquire().await?;
+    Owner::Tag(tag_id)
+        .authorize(&mut conn, &user, false)
+        .await?;
+    // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
+    let entries: Vec<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ENTRY_COLUMNS} FROM thresholds WHERE tag_id = $1"
+    )))
+    .bind(tag_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let tags = ServerTags::only(&mut *conn, tag_id).await?;
+    Ok(Json(TagEffective {
+        tag_id,
+        thresholds: effective_thresholds(&entries, &tags),
     }))
 }
 
