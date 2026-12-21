@@ -115,6 +115,16 @@ enum Command {
     /// Sign Claude Code out, to sign in to another account with
     /// `claude-login`.
     ClaudeLogout,
+    /// The audit log (ADR-0236).
+    #[command(subcommand)]
+    Audit(AuditCommand),
+}
+
+#[derive(Subcommand, Debug)]
+enum AuditCommand {
+    /// Recompute the audit log's hash chain and say whether it is intact,
+    /// or where it breaks; exit 1 when broken. Changes nothing.
+    Verify,
 }
 
 #[derive(Subcommand, Debug)]
@@ -401,7 +411,8 @@ async fn main() -> anyhow::Result<()> {
             | Command::Customer(_)
             | Command::Mirror(_)
             | Command::SetupLink
-            | Command::License(_),
+            | Command::License(_)
+            | Command::Audit(_),
         ) => {}
         None => {
             logging::init(&config.log);
@@ -419,6 +430,7 @@ async fn main() -> anyhow::Result<()> {
         Some(Command::Mirror(command)) => return mirror_command(&config, pool, command).await,
         Some(Command::SetupLink) => return setup_link_command(&config, &pool).await,
         Some(Command::License(LicenseCommand::CheckAdd)) => return check_add_command(&pool).await,
+        Some(Command::Audit(AuditCommand::Verify)) => return audit_verify_command(&pool).await,
         Some(
             Command::Token(_)
             | Command::AgentRelease(_)
@@ -1136,6 +1148,17 @@ async fn check_add_command(pool: &sqlx::PgPool) -> anyhow::Result<()> {
         }
         Err(error) => Err(error).context("checking the license"),
     }
+}
+
+async fn audit_verify_command(pool: &sqlx::PgPool) -> anyhow::Result<()> {
+    let report = monitorflow_server::audit_chain::verify(pool)
+        .await
+        .context("verifying the audit log")?;
+    println!("{}", report.summary());
+    if !report.valid {
+        std::process::exit(1)
+    }
+    Ok(())
 }
 
 async fn setup_link_command(config: &ServerConfig, pool: &sqlx::PgPool) -> anyhow::Result<()> {
