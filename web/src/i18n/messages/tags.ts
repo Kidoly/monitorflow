@@ -56,6 +56,14 @@ export const en = {
   "color.orange": "Orange",
   "color.red": "Red",
   "color.purple": "Purple",
+  "server.label": "Tags",
+  "server.byRule": "Put by a rule",
+  "server.byHand": "Put by hand",
+  "server.edit": "Edit tags…",
+  "server.title": "Tags of {name}",
+  "server.intro": "Choose the tags put on it by hand. A tag brings its checks and thresholds, and the server joins what the tag chooses.",
+  "server.none": "No tag can go on this server yet: an administrator makes them in Settings › Tags.",
+  "server.ruledNote": "A dimmed tag comes from one of its rules and stays while the rule matches the server.",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -113,4 +121,12 @@ export const fr: Translation<typeof en> = {
   "color.orange": "Orange",
   "color.red": "Rouge",
   "color.purple": "Violet",
+  "server.label": "Étiquettes",
+  "server.byRule": "Posée par une règle",
+  "server.byHand": "Posée à la main",
+  "server.edit": "Modifier les étiquettes…",
+  "server.title": "Étiquettes de {name}",
+  "server.intro": "Choisissez les étiquettes posées à la main. Une étiquette apporte ses contrôles et seuils, et le serveur rejoint ce qu’elle choisit.",
+  "server.none": "Aucune étiquette ne peut encore aller sur ce serveur : un administrateur les crée dans Paramètres › Étiquettes.",
+  "server.ruledNote": "Une étiquette grisée vient d’une de ses règles et reste tant que la règle correspond au serveur.",
 };

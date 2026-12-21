@@ -215,6 +215,17 @@ export interface Server {
   unreachable?: Unreachable | null;
   /** A device whose ping check has a critical incident open (ADR-0197); absent from older central servers. */
   ping_failing?: boolean;
+  /** Its tags by name, and how each came (ADR-0240); absent from older central servers. */
+  tags?: ServerTag[];
+}
+
+/** A tag on a server: put by a person, by one of the tag's rules, or both. */
+export interface ServerTag {
+  id: string;
+  name: string;
+  color: TagColor;
+  by_hand: boolean;
+  by_rule: boolean;
 }
 
 /** What a dependency's end is (ADR-0152). */
@@ -5833,6 +5844,10 @@ export const api = {
 
   /** Refused (409) while a rule, campaign, silence, channel or report follows it. */
   removeTag: (id: string) => request<void>(`/api/tags/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  /** The tags put on a server by hand, all of them; those its rules put stay. */
+  setServerTags: (id: string, tagIds: string[]) =>
+    request<{ tags: ServerTag[] }>(`/api/servers/${encodeURIComponent(id)}/tags`, { method: "PUT", body: { tag_ids: tagIds } }),
 
   /** Report schedules the user manages: administrators only. */
   reportSchedules: (signal?: AbortSignal) => request<{ schedules: ReportSchedule[] }>("/api/report-schedules", { signal }),

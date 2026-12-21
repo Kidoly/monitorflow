@@ -17,10 +17,19 @@ export interface FleetChip {
   tone?: Tone;
 }
 
+/** A select of the filter row: a site, a tag (ADR-0240). */
+export interface FleetSelect {
+  name: string;
+  label: string;
+  /** The empty choice: "All sites". */
+  all: string;
+  options: { value: string; label: string }[];
+}
+
 /**
  * The fleet's filter row (ADR-0204): round quick filters with their count
- * at the left, one chosen ("All 16", "Offline 1", "Linux 15"), a site when
- * there are several, and the search at the right. Every change goes into
+ * at the left, one chosen ("All 16", "Offline 1", "Linux 15"), selects
+ * such as a site when there are several, and the search at the right. Every change goes into
  * the URL with `history.replaceState`; "Clear" removes the keys this row
  * owns and `clears`, never the scope.
  *
@@ -29,12 +38,12 @@ export interface FleetChip {
  */
 export function FleetFilters({
   chips,
-  site,
+  selects = [],
   search,
   clears = [],
 }: {
   chips: { name: string; label: string; all: { label: string; count: number }; options: FleetChip[] };
-  site?: { name: string; label: string; options: { value: string; label: string }[] };
+  selects?: FleetSelect[];
   search: { name: string; label: string; placeholder: string };
   clears?: string[];
 }) {
@@ -51,8 +60,11 @@ export function FleetFilters({
 
   const current = params.get(chips.name);
   const chosen = chips.options.some((o) => o.value === current) ? current : null;
-  const siteValue = site && site.options.some((o) => o.value === params.get(site.name)) ? params.get(site.name)! : "";
-  const keys = [chips.name, search.name, ...(site ? [site.name] : []), ...clears];
+  const valueOf = (select: FleetSelect) => {
+    const value = params.get(select.name);
+    return value !== null && select.options.some((o) => o.value === value) ? value : "";
+  };
+  const keys = [chips.name, search.name, ...selects.map((s) => s.name), ...clears];
   const anySet = text !== "" || keys.some((k) => params.get(k));
 
   return (
@@ -71,21 +83,22 @@ export function FleetFilters({
           </button>
         ))}
       </div>
-      {site && (
+      {selects.map((select) => (
         <select
-          className={cx(styles.chip, styles.select, siteValue && styles.set)}
-          aria-label={site.label}
-          value={siteValue}
-          onChange={(e) => update({ [site.name]: e.target.value || null })}
+          key={select.name}
+          className={cx(styles.chip, styles.select, valueOf(select) && styles.set)}
+          aria-label={select.label}
+          value={valueOf(select)}
+          onChange={(e) => update({ [select.name]: e.target.value || null })}
         >
-          <option value="">{t("fleet.filter.allSites")}</option>
-          {site.options.map((option) => (
+          <option value="">{select.all}</option>
+          {select.options.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
           ))}
         </select>
-      )}
+      ))}
       {anySet && (
         <button
           type="button"

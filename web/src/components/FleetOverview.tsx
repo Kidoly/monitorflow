@@ -69,9 +69,16 @@ const offlineFirst = (a: Row, b: Row) =>
 /** Whatever cannot be reached, or waits for its agent, needs a look. */
 const groupOf = (r: Row): FleetGroup => (r.presence === "online" ? "online" : "look");
 
-/** What the search matches: name, system, site, address. */
+/** What the search matches: name, system, site, address, tags. */
 const haystack = (r: Row) =>
-  [r.server.hostname, r.server.peer_id, formatOs(r.server.os_family, r.server.os_version), r.server.site_name, r.server.address ?? ""]
+  [
+    r.server.hostname,
+    r.server.peer_id,
+    formatOs(r.server.os_family, r.server.os_version),
+    r.server.site_name,
+    r.server.address ?? "",
+    ...(r.server.tags ?? []).map((g) => g.name),
+  ]
     .join(" ")
     .toLowerCase();
 
@@ -114,16 +121,22 @@ export function FleetOverview() {
   // `state` comes from the status strip at the top of every page (ADR-0130).
   const state = params.get("state");
   const site = siteFilter ? params.get("site") : null;
+  // The tags its servers carry (ADR-0240): none, no tag filter.
+  const tags = [...new Map(all.flatMap((r) => r.server.tags ?? []).map((g) => [g.id, g.name])).entries()].sort((a, b) =>
+    byName.compare(a[1], b[1]),
+  );
+  const tag = tags.length > 0 ? params.get("tag") : null;
   const query = params.get("q")?.trim().toLowerCase() ?? "";
   // The quick filters count what the other filters leave.
   const narrowed = all.filter(
     (r) =>
       (!isServerState(state) || serverState(r.server) === state) &&
       (!site || r.server.site_id === site) &&
+      (!tag || (r.server.tags ?? []).some((g) => g.id === tag)) &&
       (!query || haystack(r).includes(query)),
   );
   const filtered = narrowed.filter((r) => matchesShow(r, show));
-  const anyFilter = [SHOW, "state", "site", "q"].some((k) => params.get(k));
+  const anyFilter = [SHOW, "state", "site", "tag", "q"].some((k) => params.get(k));
 
   const selection = useSelection();
   const bulk = useBulkRunner<Server>(selection, (s) => s.id, (s) => s.hostname, refresh);
@@ -288,14 +301,21 @@ export function FleetOverview() {
         <>
           <FleetFilters
             chips={{ name: SHOW, label: t("fleet.chip.label"), all: { label: t("fleet.chip.all"), count: narrowed.length }, options: chips }}
-            site={siteFilter ? { name: "site", label: t("fleet.filter.site"), options: sites.map(([value, label]) => ({ value, label })) } : undefined}
+            selects={[
+              ...(siteFilter
+                ? [{ name: "site", label: t("fleet.filter.site"), all: t("fleet.filter.allSites"), options: sites.map(([value, label]) => ({ value, label })) }]
+                : []),
+              ...(tags.length > 0
+                ? [{ name: "tag", label: t("fleet.filter.tag"), all: t("fleet.filter.allTags"), options: tags.map(([value, label]) => ({ value, label })) }]
+                : []),
+            ]}
             search={{ name: "q", label: t("fleet.search"), placeholder: t("fleet.searchPlaceholder") }}
             clears={["state"]}
           />
           {!data ? (
             <DataTable label={t("fleet.table")} columns={columns} rows={[]} rowKey={(r) => r.key} loading />
           ) : filtered.length === 0 ? (
-            <NoMatches names={[SHOW, "q", "state", ...(siteFilter ? ["site"] : [])]}>{t("fleet.noMatch")}</NoMatches>
+            <NoMatches names={[SHOW, "q", "state", ...(siteFilter ? ["site"] : []), ...(tags.length > 0 ? ["tag"] : [])]}>{t("fleet.noMatch")}</NoMatches>
           ) : (
             // One block, so the bar takes no gap of the page while it is empty.
             <div>
