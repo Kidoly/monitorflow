@@ -2,7 +2,10 @@
 //! the template the server applies when a check is added with its
 //! default alerts, and lists in its API.
 
-use crate::{DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, POSTGRESQL, REDIS};
+use crate::{
+    backup, borg, pbs, restic, BORG, DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, PBS, POSTGRESQL, REDIS,
+    RESTIC, VEEAM, VEEAM_AGENT, WINDOWS_BACKUP,
+};
 
 /// One metric of a kind, by its suffix: the check's name, `_`, then this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +28,41 @@ pub struct Alert {
     pub critical: Option<f64>,
     /// How long it must hold, in minutes; 0 alerts at once.
     pub minutes: i32,
+    /// `value`, on what the metric says, or `nodata`, when it says
+    /// nothing for `warning` seconds (ADR-0242).
+    pub kind: &'static str,
+}
+
+impl Alert {
+    /// An alert on the metric's value.
+    pub const fn value(
+        suffix: &'static str,
+        comparison: &'static str,
+        warning: Option<f64>,
+        critical: Option<f64>,
+        minutes: i32,
+    ) -> Self {
+        Self {
+            suffix,
+            comparison,
+            warning,
+            critical,
+            minutes,
+            kind: "value",
+        }
+    }
+
+    /// A warning when the metric has said nothing for `after_s` seconds.
+    pub const fn nodata(suffix: &'static str, after_s: f64) -> Self {
+        Self {
+            suffix,
+            comparison: ">",
+            warning: Some(after_s),
+            critical: None,
+            minutes: 0,
+            kind: "nodata",
+        }
+    }
 }
 
 /// A parameter of a kind's checks.
@@ -51,6 +89,10 @@ pub struct Template {
     /// sensor list (ADR-0235): its value and last hour on the check's row,
     /// or, for a metric `per` container, node or database, one row each.
     pub primary: &'static str,
+    /// Seconds between two runs and before one gives up, when the kind
+    /// needs others than a check's defaults; backups change seldom and
+    /// some tools answer slowly (ADR-0242).
+    pub schedule: Option<(u32, u32)>,
 }
 
 impl Template {
@@ -81,13 +123,7 @@ const fn a(
     critical: Option<f64>,
     minutes: i32,
 ) -> Alert {
-    Alert {
-        suffix,
-        comparison,
-        warning,
-        critical,
-        minutes,
-    }
+    Alert::value(suffix, comparison, warning, critical, minutes)
 }
 
 const fn p(name: &'static str, default: Option<&'static str>, description: &'static str) -> Param {
@@ -267,6 +303,7 @@ pub const POSTGRESQL_TEMPLATE: Template = Template {
         ),
     ],
     primary: "connections_ratio",
+    schedule: None,
 };
 
 pub const MYSQL_TEMPLATE: Template = Template {
@@ -364,6 +401,7 @@ pub const MYSQL_TEMPLATE: Template = Template {
         ),
     ],
     primary: "connections_ratio",
+    schedule: None,
 };
 
 pub const MSSQL_TEMPLATE: Template = Template {
@@ -538,6 +576,7 @@ pub const MSSQL_TEMPLATE: Template = Template {
         ),
     ],
     primary: "connections_ratio",
+    schedule: None,
 };
 
 pub const REDIS_TEMPLATE: Template = Template {
@@ -641,6 +680,7 @@ pub const REDIS_TEMPLATE: Template = Template {
         a("primary_link_up", "<", None, Some(1.0), 2),
     ],
     primary: "memory_used_bytes",
+    schedule: None,
 };
 
 pub const JMX_TEMPLATE: Template = Template {
@@ -892,6 +932,7 @@ pub const JMX_TEMPLATE: Template = Template {
         a("kafka_handler_idle_ratio", "<", Some(0.2), None, 10),
     ],
     primary: "heap_usage_ratio",
+    schedule: None,
 };
 
 pub const DOCKER_TEMPLATE: Template = Template {
@@ -1005,6 +1046,7 @@ pub const DOCKER_TEMPLATE: Template = Template {
         a("container_image_outdated", ">", Some(0.0), None, 60),
     ],
     primary: "container_running",
+    schedule: None,
 };
 
 pub const KUBERNETES_TEMPLATE: Template = Template {
@@ -1273,10 +1315,165 @@ pub const KUBERNETES_TEMPLATE: Template = Template {
         a("node_memory_usage_ratio", ">", Some(0.9), None, 10),
     ],
     primary: "node_ready",
+    schedule: None,
+};
+
+pub const RESTIC_TEMPLATE: Template = Template {
+    kind: RESTIC,
+    title: "restic",
+    runs: "agent",
+    default_port: None,
+    params: &[
+        p(
+            restic::REPOSITORY_PARAM,
+            None,
+            "Where the repository is: a local path, `sftp:`, `rest:`, `s3:`, `b2:` or `azure:`, as restic writes it",
+        ),
+        p(
+            "password",
+            None,
+            "The repository's password, best a key of its own; kept sealed by the server, never returned",
+        ),
+        p(
+            restic::STORAGE_USER_PARAM,
+            None,
+            "For `rest:`, `s3:`, `b2:` and `azure:`, the storage's account or key ID, read-only",
+        ),
+        p(
+            restic::STORAGE_KEY_PARAM,
+            None,
+            "Its secret key, sealed with the password; absent from an update, the stored one is kept",
+        ),
+        p(
+            restic::GROUP_BY_PARAM,
+            Some(restic::DEFAULT_GROUP_BY),
+            "What makes a job: snapshots of the same `host,paths` by default, as `restic snapshots --group-by` takes it",
+        ),
+    ],
+    metrics: &backup::METRICS,
+    alerts: &backup::ALERTS,
+    primary: backup::PRIMARY,
+    schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
+};
+
+pub const BORG_TEMPLATE: Template = Template {
+    kind: BORG,
+    title: "borg",
+    runs: "agent",
+    default_port: None,
+    params: &[
+        p(
+            borg::REPOSITORY_PARAM,
+            None,
+            "Where the repository is: a local path, `ssh://user@host:port/path` or `user@host:path`",
+        ),
+        p(
+            "password",
+            None,
+            "The repository's passphrase, empty for an unencrypted one; kept sealed by the server, never returned",
+        ),
+        p(
+            borg::GLOB_PARAM,
+            None,
+            "The archives that make the job, as `borg list --glob-archives` takes them (`web-1-*`); every archive when empty",
+        ),
+    ],
+    metrics: &backup::METRICS,
+    alerts: &backup::ALERTS,
+    primary: backup::PRIMARY,
+    schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
+};
+
+pub const PBS_TEMPLATE: Template = Template {
+    kind: PBS,
+    title: "Proxmox Backup Server",
+    runs: "probe",
+    default_port: Some(pbs::DEFAULT_PORT),
+    params: &[
+        p(
+            "host",
+            None,
+            "The server's address; the device's own when empty",
+        ),
+        p("port", Some("8007"), "Its API's port"),
+        p(
+            pbs::TOKEN_ID_PARAM,
+            Some(pbs::DEFAULT_TOKEN_ID),
+            "The API token's full ID, with the Audit role on `/` and RemoteAudit on `/remote`",
+        ),
+        p(
+            pbs::TOKEN_PARAM,
+            None,
+            "The token's secret; kept sealed by the server, never returned",
+        ),
+        p(
+            pbs::FINGERPRINT_PARAM,
+            None,
+            "The SHA-256 fingerprint of its certificate, when the machine's roots do not trust it (the default self-signed one)",
+        ),
+    ],
+    metrics: &backup::METRICS,
+    alerts: &backup::ALERTS,
+    primary: backup::PRIMARY,
+    schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
+};
+
+pub const WINDOWS_BACKUP_TEMPLATE: Template = Template {
+    kind: WINDOWS_BACKUP,
+    title: "Windows Server Backup",
+    runs: "agent",
+    default_port: None,
+    params: &[],
+    metrics: &backup::METRICS,
+    alerts: &backup::ALERTS,
+    primary: backup::PRIMARY,
+    schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
+};
+
+pub const VEEAM_TEMPLATE: Template = Template {
+    kind: VEEAM,
+    title: "Veeam Backup & Replication",
+    runs: "agent_or_probe",
+    default_port: Some(crate::veeam::DEFAULT_PORT),
+    params: &[
+        HOST,
+        p("port", Some("9419"), "Its REST API's port"),
+        p(
+            "user",
+            None,
+            "An account with the Backup Viewer role, as `DOMAIN\\name` or a local `name`",
+        ),
+        p(
+            "password",
+            None,
+            "Its password; kept sealed by the server, never returned",
+        ),
+        p(
+            crate::veeam::FINGERPRINT_PARAM,
+            None,
+            "The SHA-256 fingerprint of its certificate, when the machine's roots do not trust it (the default self-signed one)",
+        ),
+    ],
+    metrics: &backup::METRICS,
+    alerts: &backup::ALERTS,
+    primary: backup::PRIMARY,
+    schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
+};
+
+pub const VEEAM_AGENT_TEMPLATE: Template = Template {
+    kind: VEEAM_AGENT,
+    title: "Veeam Agent for Linux",
+    runs: "agent",
+    default_port: None,
+    params: &[],
+    metrics: &backup::METRICS,
+    alerts: &backup::ALERTS,
+    primary: backup::PRIMARY,
+    schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
 };
 
 /// Every template, in the order they are offered.
-pub const TEMPLATES: [Template; 7] = [
+pub const TEMPLATES: [Template; 13] = [
     POSTGRESQL_TEMPLATE,
     MYSQL_TEMPLATE,
     MSSQL_TEMPLATE,
@@ -1284,6 +1481,12 @@ pub const TEMPLATES: [Template; 7] = [
     JMX_TEMPLATE,
     DOCKER_TEMPLATE,
     KUBERNETES_TEMPLATE,
+    RESTIC_TEMPLATE,
+    BORG_TEMPLATE,
+    PBS_TEMPLATE,
+    WINDOWS_BACKUP_TEMPLATE,
+    VEEAM_TEMPLATE,
+    VEEAM_AGENT_TEMPLATE,
 ];
 
 /// The template of `kind`.
@@ -1313,6 +1516,15 @@ mod tests {
                 );
                 assert!(alert.warning.is_some() || alert.critical.is_some());
                 assert!(matches!(alert.comparison, ">" | ">=" | "<" | "<="));
+                match alert.kind {
+                    "value" => {}
+                    // As the thresholds table takes it: a delay, nothing else.
+                    "nodata" => assert_eq!(
+                        (alert.comparison, alert.critical, alert.minutes),
+                        (">", None, 0)
+                    ),
+                    other => panic!("{} {other}", t.kind),
+                }
             }
             // An imported check's name of up to 32 bytes, `_` and the
             // suffix fit the 64 of a sensor's name.
@@ -1347,6 +1559,28 @@ mod tests {
             None
         );
         assert!(of("redis").is_some() && of("cpu").is_none());
+        let restic = of("restic").unwrap();
+        assert_eq!(restic.primary_metric().map(|m| m.per), Some(Some("job")));
+        assert_eq!(restic.schedule, Some((600, 120)));
+        assert_eq!(of("borg").unwrap().schedule, Some((600, 120)));
+        assert_eq!(
+            of("pbs").map(|t| (t.runs, t.default_port)),
+            Some(("probe", Some(8007)))
+        );
+        let windows = of("windows_backup").unwrap();
+        assert_eq!((windows.runs, windows.params.len()), ("agent", 0));
+        assert_eq!(windows.schedule, Some((600, 120)));
+        let veeam = of("veeam").unwrap();
+        assert_eq!(
+            (veeam.runs, veeam.default_port, veeam.schedule),
+            ("agent_or_probe", Some(9419), Some((600, 120)))
+        );
+        let agent = of("veeam_agent").unwrap();
+        assert_eq!(
+            (agent.runs, agent.params.len(), agent.schedule),
+            ("agent", 0, Some((600, 120)))
+        );
+        assert_eq!(of("postgresql").unwrap().schedule, None);
         assert_eq!(of("mssql").map(|t| t.default_port), Some(Some(1433)));
     }
 }
