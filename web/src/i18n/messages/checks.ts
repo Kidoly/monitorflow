@@ -412,6 +412,14 @@ export const en = {
   "field.pbsTokenIdHint": "The token's full ID, user@realm!name, as Proxmox Backup Server shows it.",
   "field.pbsFingerprintHint": "Its certificate's SHA-256 when this machine does not trust it, as its own is self-signed: proxmox-backup-manager cert info shows it, as does the check's error.",
   "entry.pbs.description": "Each backup group of each datastore, and each sync and verify job: whether its last run succeeded, when it last succeeded, how long it took, with alerts when a backup fails, fails its verification or is too old.",
+  "type.windowsBackup": "Windows Server Backup",
+  "entry.windows-backup.description": "The server's scheduled backup: whether its last run succeeded, when it last succeeded and how long it took, with alerts when it fails or is too old. The agent's account must join Backup Operators.",
+  "type.veeam": "Veeam Backup & Replication",
+  "field.veeamUserHint": "An account with the Backup Viewer role in Veeam, which can only read: the guide shows how to make one.",
+  "field.veeamFingerprintHint": "Its certificate's SHA-256 when this machine does not trust it, as Veeam's own is self-signed: the check's error shows it.",
+  "entry.veeam.description": "Each job of a Veeam backup server, Veeam Agent jobs it manages included: whether its last run succeeded, when it last succeeded, how long it took and how much it wrote, with alerts when a job fails, ends with a warning or its last success is too old.",
+  "type.veeamAgent": "Veeam Agent for Linux",
+  "entry.veeam-agent.description": "Each job of a standalone Veeam Agent for Linux: whether its last backup succeeded, when it last succeeded, how long it took and how much it transferred, with alerts when a backup fails, ends with a warning or is too old. The agent's user must join the veeam group.",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -825,4 +833,12 @@ export const fr: Translation<typeof en> = {
   "field.pbsTokenIdHint": "L’ID complet du jeton, utilisateur@domaine!nom, tel que Proxmox Backup Server l’affiche.",
   "field.pbsFingerprintHint": "Le SHA-256 de son certificat quand cette machine ne le reconnaît pas, le sien étant auto-signé : proxmox-backup-manager cert info l’affiche, comme l’erreur du contrôle.",
   "entry.pbs.description": "Chaque groupe de sauvegarde de chaque datastore, et chaque travail de synchronisation et de vérification : si sa dernière exécution a réussi, son dernier succès, sa durée, avec des alertes quand une sauvegarde échoue, échoue à sa vérification ou est trop ancienne.",
+  "type.windowsBackup": "Windows Server Backup",
+  "entry.windows-backup.description": "La sauvegarde planifiée du serveur : si sa dernière exécution a réussi, son dernier succès et sa durée, avec des alertes quand elle échoue ou est trop ancienne. Le compte de l’agent doit rejoindre Opérateurs de sauvegarde.",
+  "type.veeam": "Veeam Backup & Replication",
+  "field.veeamUserHint": "Un compte avec le rôle Backup Viewer dans Veeam, qui ne peut que lire : le guide montre comment le créer.",
+  "field.veeamFingerprintHint": "Le SHA-256 de son certificat quand cette machine ne le reconnaît pas, celui de Veeam étant auto-signé : l’erreur du contrôle l’affiche.",
+  "entry.veeam.description": "Chaque travail d’un serveur de sauvegarde Veeam, y compris les travaux Veeam Agent qu’il gère : si sa dernière exécution a réussi, son dernier succès, sa durée et ce qu’il a écrit, avec des alertes quand un travail échoue, se termine par un avertissement ou que son dernier succès est trop ancien.",
+  "type.veeamAgent": "Veeam Agent pour Linux",
+  "entry.veeam-agent.description": "Chaque travail d’un Veeam Agent pour Linux autonome : si sa dernière sauvegarde a réussi, son dernier succès, sa durée et ce qu’elle a transféré, avec des alertes quand une sauvegarde échoue, se termine par un avertissement ou est trop ancienne. L’utilisateur de l’agent doit rejoindre le groupe veeam.",
 };
