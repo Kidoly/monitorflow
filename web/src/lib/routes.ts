@@ -29,6 +29,11 @@ export function incidentLogsHref(id: string, openedAt: string, resolvedAt: strin
   return `/servers/view/?${params}`;
 }
 
+/** Link to the page of the tag `id`: its rules, servers, checks and alerts (ADR-0240). */
+export function tagHref(id: string): string {
+  return `/settings/tags/view/?id=${encodeURIComponent(id)}`;
+}
+
 /** Link to the page of the site `id`: its alerts and checks. */
 export function siteHref(id: string): string {
   return `/sites/view/?id=${encodeURIComponent(id)}`;
