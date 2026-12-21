@@ -23513,7 +23513,7 @@
           "mirrors"
         ],
         "summary": "Switch a mirror between full and on demand",
-        "description": "Sets what the mirror's next sync downloads (ADR-0142): `full`, every\npackage, or `on_demand`, only the indexes, each package being fetched\nfrom the upstream the first time a server asks for it. Snapshots made\nbefore keep their mode and stay served; once a mirror is on demand,\nits full snapshots that nothing uses go at the next retention pass.\nNothing is downloaded until the next sync. Audited as `mirror.mode`.\n\nGlobal administrators only, as for the list.",
+        "description": "Sets what the mirror's next sync downloads (ADR-0142): `full`, every\npackage, or `on_demand`, only the indexes, each package being fetched\nfrom the upstream the first time a server asks for it. Snapshots made\nbefore keep their mode and stay served; once a mirror is on demand,\nits full snapshots that nothing uses go at the next retention pass.\nNothing is downloaded until the next sync. A mirror copying a\nrepository with a login stays on demand (ADR-0238). Audited as\n`mirror.mode`.\n\nGlobal administrators only, as for the list.",
         "operationId": "update_mirror",
         "parameters": [
           {
@@ -23595,7 +23595,7 @@
             }
           },
           "400": {
-            "description": "Not a mode: `invalid`",
+            "description": "Not a mode, or `full` for a mirror whose repository has a login: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -41605,7 +41605,7 @@
           "repositories"
         ],
         "summary": "Add a repository",
-        "description": "`delivery` `direct` (the default): a repository one customer's servers\ndownload from themselves, managed by that customer's administrators.\n`delivery` `mirror`: a mirror of this install copies it, named after\nits short name and trusting its key alone, and it is shared by every\ncustomer, managed by global administrators; `mode` is `on_demand` (the\ndefault) or `full`. A mirror copies one tree: no dnf variables in the\nURL, no flat apt repository, and no login yet. `key`\nis the key as `POST /api/v1/repositories/key` answered it, with the\nfingerprint the person checked against the vendor's: the repository is\nrefused when the key has another one. With `template`, the key must\nalso be the one the template's vendor documents, and a login is needed\nwhen the template says so. The short name, made from the name when\nabsent, names its files on servers and never changes.\nAudited as `repository.create`, with the key's fingerprint and never\nthe login.\n\nAdministrators of the customer, or global ones; global administrators\nfor a mirror's. Through an API key: access \"Administer\" and the\n\"updates\" area.",
+        "description": "`delivery` `direct` (the default): a repository one customer's servers\ndownload from themselves, managed by that customer's administrators.\n`delivery` `mirror`: a mirror of this install copies it, named after\nits short name and trusting its key alone, and it is shared by every\ncustomer, managed by global administrators; `mode` is `on_demand` (the\ndefault) or `full`. A mirror copies one tree: no dnf variables in the\nURL and no flat apt repository. A login needs an https URL; through a\nmirror, only the central server sends it, on demand only (`full` would\nleave it in aptly's and reposync's files). `key`\nis the key as `POST /api/v1/repositories/key` answered it, with the\nfingerprint the person checked against the vendor's: the repository is\nrefused when the key has another one. With `template`, the key must\nalso be the one the template's vendor documents, and a login is needed\nwhen the template says so. The short name, made from the name when\nabsent, names its files on servers and never changes.\nAudited as `repository.create`, with the key's fingerprint and never\nthe login.\n\nAdministrators of the customer, or global ones; global administrators\nfor a mirror's. Through an API key: access \"Administer\" and the\n\"updates\" area.",
         "operationId": "create_repository",
         "parameters": [
           {
@@ -42289,7 +42289,7 @@
           "repositories"
         ],
         "summary": "Change a repository",
-        "description": "Only the fields given change. A new key needs the fingerprint the\nperson confirmed, as when adding. `credentials` set to `null` removes\nthe login; absent, it stays. The customer, the short name, the family\nand the delivery never change, nor the source, key and login of a\nrepository a mirror copies (add another one). Audited as `repository.update`, with\nthe names of the fields that changed.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
+        "description": "Only the fields given change. A new key needs the fingerprint the\nperson confirmed, as when adding. `credentials` set to `null` removes\nthe login; absent, it stays. The customer, the short name, the family\nand the delivery never change, nor the source and key of a repository\na mirror copies (add another one); its login may change, as when a\nsubscription is renewed, and the next download uses it. Audited as\n`repository.update`, with the names of the fields that changed.\n\nAdministrators of its customer; global administrators for a shared\none. Through an API key: access \"Administer\" and the \"updates\" area.",
         "operationId": "update_repository",
         "parameters": [
           {
@@ -66794,7 +66794,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/RepositoryCredentials",
-                "description": "A login, for a repository that needs one."
+                "description": "A login, for a repository that needs one: https only, and for a\nmirror on demand only."
               },
               {
                 "type": "null"

@@ -86,7 +86,9 @@ fn list_repositories() {}
 /// its short name and trusting its key alone, and it is shared by every
 /// customer, managed by global administrators; `mode` is `on_demand` (the
 /// default) or `full`. A mirror copies one tree: no dnf variables in the
-/// URL, no flat apt repository, and no login yet. `key`
+/// URL and no flat apt repository. A login needs an https URL; through a
+/// mirror, only the central server sends it, on demand only (`full` would
+/// leave it in aptly's and reposync's files). `key`
 /// is the key as `POST /api/v1/repositories/key` answered it, with the
 /// fingerprint the person checked against the vendor's: the repository is
 /// refused when the key has another one. With `template`, the key must
@@ -202,9 +204,10 @@ fn repository() {}
 /// Only the fields given change. A new key needs the fingerprint the
 /// person confirmed, as when adding. `credentials` set to `null` removes
 /// the login; absent, it stays. The customer, the short name, the family
-/// and the delivery never change, nor the source, key and login of a
-/// repository a mirror copies (add another one). Audited as `repository.update`, with
-/// the names of the fields that changed.
+/// and the delivery never change, nor the source and key of a repository
+/// a mirror copies (add another one); its login may change, as when a
+/// subscription is renewed, and the next download uses it. Audited as
+/// `repository.update`, with the names of the fields that changed.
 ///
 /// Administrators of its customer; global administrators for a shared
 /// one. Through an API key: access "Administer" and the "updates" area.
