@@ -10,6 +10,8 @@ use super::{PackageError, PackageManager};
 const RPM_FORMAT: &str = "%{NAME}\\t%|EPOCH?{%{EPOCH}:}:{}|%{VERSION}-%{RELEASE}\\t%{ARCH}\\n";
 /// `dnf check-update`: updates are available.
 const UPDATES_AVAILABLE: i32 = 100;
+/// The version locks of dnf's `versionlock` plugin, which hold packages.
+pub const VERSIONLOCK: &str = "/etc/dnf/plugins/versionlock.list";
 
 #[derive(Debug, Clone)]
 pub struct Dnf {
@@ -48,6 +50,17 @@ impl PackageManager for Dnf {
             }
         }
         Ok(packages)
+    }
+
+    async fn held(&self) -> Vec<String> {
+        match tokio::fs::read_to_string(VERSIONLOCK).await {
+            Ok(text) => locked_names(&text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => {
+                tracing::warn!(%error, "cannot read {VERSIONLOCK}; reporting no held package");
+                Vec::new()
+            }
+        }
     }
 
     /// `dnf needs-restarting -r` exits 1 when a reboot is needed.
@@ -109,9 +122,47 @@ pub fn parse_check_update(text: &str) -> HashMap<(String, String), String> {
         .collect()
 }
 
+/// The package names of a `versionlock.list`: each entry is
+/// `name-[epoch:]version-release.arch`, often ending in `*`; the name is
+/// what precedes the version. Comments and the exclusions it also keeps
+/// (`!name-…`) are left out, and each name is listed once.
+pub fn locked_names(text: &str) -> Vec<String> {
+    let mut names: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with('!'))
+        .map(|entry| {
+            let mut parts = entry.rsplitn(3, '-');
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(_), Some(_), Some(name)) if !name.is_empty() => name.to_owned(),
+                _ => entry.to_owned(),
+            }
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_locks_name_their_packages() {
+        let list = "# Added lock on Mon Dec 21 2026\n\
+            kernel-0:5.14.0-284.11.1.el9_2.*\n\
+            python3-libs-0:3.9.16-1.el9.*\n\
+            kernel-core-0:5.14.0-284.11.1.el9_2.*\n\
+            kernel-0:5.14.0-362.8.1.el9_3.*\n\
+            !nginx-1:1.20.1-14.el9_2.1.*\n\
+            \n\
+            postgresql16\n";
+        assert_eq!(
+            locked_names(list),
+            ["kernel", "kernel-core", "postgresql16", "python3-libs"]
+        );
+    }
 
     #[test]
     fn rpm_lines_skip_keys() {

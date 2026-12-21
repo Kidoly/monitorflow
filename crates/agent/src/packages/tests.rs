@@ -72,6 +72,7 @@ impl Fakes {
             ),
         );
         fake("shutdown", "exit 0".into());
+        fake("apt-mark", "[ \"$1\" = showhold ] && echo libc6".into());
         // The packages helper: saves its stdin, exits with `helper-exit`.
         // The storage inspection of each report finds plain volumes.
         let helper_exit = dir.path().join("helper-exit");
@@ -403,6 +404,16 @@ async fn the_helper_runs_dnf() {
     let outcome = update::run(&spec(UpdateKind::All, &[]), OsFamily::Rhel, &fakes.tools()).await;
     assert_eq!(outcome.exit_code(), 1);
     assert_eq!(fakes.calls_of("dnf"), ["-q -y upgrade"]);
+}
+
+/// Packages held with `apt-mark hold` go in the report (ADR-0237).
+#[tokio::test]
+async fn apt_reports_held_packages() {
+    let fakes = Fakes::new(0, 0, 0);
+    let (reports, report) = Reports::new(for_family(OsFamily::Debian, fakes.tools()).unwrap());
+    assert!(reports.collect().await);
+    assert_eq!(report.borrow().as_ref().unwrap().held, ["libc6"]);
+    assert_eq!(fakes.calls_of("apt-mark"), ["showhold"]);
 }
 
 #[tokio::test]
