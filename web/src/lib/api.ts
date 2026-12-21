@@ -969,14 +969,24 @@ export interface SensorValueList {
   sensors: SensorValue[];
 }
 
-/** Which layer an effective sensor comes from (ADR-0016). */
-export type SensorOrigin = "default" | "site" | "server";
+/** Which layer an effective sensor comes from (ADR-0016, ADR-0240). */
+export type SensorOrigin = "default" | "site" | "tag" | "server";
+
+/** A tag, by ID and name. */
+export interface TagRef {
+  id: string;
+  name: string;
+}
 
 /** One sensor as the agent receives it. */
 export interface EffectiveSensor {
   origin: SensorOrigin;
   /** The `sensor_configs` row; null for a built-in default. */
   entry_id: string | null;
+  /** The tag it comes from when `origin` is `tag`. */
+  tag?: TagRef;
+  /** The server's other tags that set it too and lost, the strongest first. */
+  also_set_by?: TagRef[];
   kind: string;
   /** Metric name prefix, like `disk_data`. */
   name: string;
@@ -1535,14 +1545,18 @@ export interface EffectiveSensors extends CheckIntervalOf {
 /** How a value is compared with a threshold: the alarm is `value <comparison> threshold`. */
 export type Comparison = ">" | ">=" | "<" | "<=";
 
-/** Which layer an effective threshold comes from (ADR-0017). */
-export type ThresholdOrigin = "default" | "site" | "server";
+/** Which layer an effective threshold comes from (ADR-0017, ADR-0240). */
+export type ThresholdOrigin = "default" | "site" | "tag" | "server";
 
 /** One threshold as the engine applies it, or a muted one (ADR-0019). */
 export interface EffectiveThreshold {
   origin: ThresholdOrigin;
   /** The `thresholds` row; null for a built-in default. */
   threshold_id: string | null;
+  /** The tag it comes from when `origin` is `tag`. */
+  tag?: TagRef;
+  /** The server's other tags that set it too and lost, the strongest first. */
+  also_set_by?: TagRef[];
   metric: string;
   /** Null covers every instance; `""` is the series without one. */
   instance: string | null;
