@@ -289,6 +289,7 @@
 //! | GET | `/api/server-update/history` | global administrator | `limit`; [`server_update::History`]: the server's updates, newest first (ADR-0172) |
 //! | POST | `/api/server-update` | global administrator | body `{"version"}`; 202 `{"id"}`; 400 unless newer, 409 without a running updater or while busy; audited |
 //! | GET | `/api/backups` | global administrator | [`backups::BackupsView`]: last backup, next one and the files kept (ADR-0058) |
+//! | GET | `/api/audit-log/chain` | global administrator | [`crate::audit_chain::ChainReport`]: whether the audit log's hash chain is intact, or its first break; checked at most once a minute per central server (ADR-0236) |
 //! | POST | `/api/backups` | global administrator | "Back up now"; 202 `{"id"}`; 409 without a running updater or while one runs; audited |
 //! | GET | `/api/backups/{name}` | global administrator | the backup file as an attachment; audited |
 //! | GET | `/api/license` | global administrator | [`license::LicenseView`]: the Enterprise license key and where it stands (ADR-0100) |
@@ -829,6 +830,7 @@ pub mod ai_commands;
 pub mod api_keys;
 pub mod approvals;
 pub(crate) mod audit;
+pub mod audit_log;
 pub mod auth;
 pub mod auto_update;
 pub mod auto_update_versions;
@@ -1120,6 +1122,8 @@ pub struct ApiState {
     pub ca_rotation: Option<crate::ca_rotation::Rotator>,
     /// Recent dashboard query answers (ADR-0095).
     pub dashboard_cache: Arc<dashboard_data::Cache>,
+    /// The last check of the audit log's hash chain (ADR-0236).
+    pub audit_chain: Arc<audit_log::ChainCache>,
     /// Rate limits of screens showing display links (ADR-0099).
     pub display_limits: Arc<display::Limits>,
     /// Rate limits of API keys (ADR-0101).
@@ -1154,6 +1158,7 @@ impl ApiState {
             release_import: release_import::ImportLock::default(),
             ca_rotation: None,
             dashboard_cache: Arc::default(),
+            audit_chain: Arc::default(),
             display_limits: Arc::default(),
             api_key_limits: Arc::default(),
             login_limits: Arc::default(),
@@ -1825,6 +1830,7 @@ pub fn router(state: ApiState) -> Router {
             post(release_import::from_url),
         )
         .route("/api/backups", get(backups::get).post(backups::start))
+        .route("/api/audit-log/chain", get(audit_log::chain))
         .route(
             "/api/certificate-authority",
             get(certificate_authority::get),

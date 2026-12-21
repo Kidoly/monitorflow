@@ -1,5 +1,6 @@
 import type {
   ActorKind,
+  AuditChain,
   ChainReport,
   GuestKind,
   SnapshotSupport,
@@ -11,6 +12,7 @@ import type {
   RiskTier,
   SnapshotUnsupported,
 } from "./api";
+import { formatDay } from "@/components/ui/time";
 import { t } from "@/i18n";
 import { activeLocale } from "@/i18n/locale";
 import { formatBytes } from "@/lib/format";
@@ -391,6 +393,25 @@ export function timeLeft(deadline: string, now: Date): string | null {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return t("remediation.left.minutes", { minutes, seconds: seconds % 60 });
   return t("remediation.left.hours", { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+}
+
+/** One line on the audit log's hash chain: intact, or its first break (ADR-0236). */
+export function auditChainSummary(chain: AuditChain, now: Date): string {
+  if (chain.valid) return t("remediation.auditChain.intact", { count: chain.entries + chain.anchored });
+  const entry = chain.broken_at;
+  if (chain.reason === "anchor" || !chain.reason || !entry) return t("remediation.auditChain.anchor");
+  const why = {
+    gap: "remediation.auditChain.gap",
+    prev_hash: "remediation.auditChain.prevHash",
+    hash: "remediation.auditChain.hash",
+    unchained: "remediation.auditChain.unchained",
+  } as const satisfies Record<Exclude<AuditChain["reason"], "anchor" | null>, string>;
+  return t("remediation.auditChain.broken", {
+    id: String(entry.id),
+    when: formatDay(new Date(entry.occurred_at), now),
+    action: entry.action,
+    why: t(why[chain.reason]),
+  });
 }
 
 /** One line on an incident's chain report. */

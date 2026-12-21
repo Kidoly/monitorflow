@@ -872,6 +872,7 @@ mod tests {
             (&get, "/api/settings/server", Some(Area::Administration)),
             (&get, "/api/users", Some(Area::Administration)),
             (&get, "/api/backups", Some(Area::Administration)),
+            (&get, "/api/audit-log/chain", Some(Area::Administration)),
         ];
         for (method, path, area) in cases {
             assert_eq!(Area::of(method, path), area, "{method} {path}");
