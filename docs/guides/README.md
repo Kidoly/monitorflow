@@ -42,6 +42,7 @@ Guides are also available [in French](fr/README.md).
 ## Backups
 
 - [How to monitor restic backups](monitor-restic.md): Know for each restic backup job when it last succeeded, how long it took and what it added, and get alerted when a backup is too old or stops, with MonitorFlow's ready-made restic check.
+- [How to monitor Borg backups](monitor-borg.md): Know whether the last Borg backup finished, when it last succeeded, how long it took and what it added, and get alerted when a backup stops halfway or is too old, with MonitorFlow's ready-made borg check.
 
 ## Web and virtualisation
 

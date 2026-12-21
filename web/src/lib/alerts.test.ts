@@ -205,6 +205,33 @@ describe("adding a check", () => {
     expect(checkTitle(sensor("restic", "restic", {}))).toBe("restic backups");
   });
 
+  it("reads a Borg repository or one series of its archives, each a check of its own (ADR-0242)", () => {
+    const borg = CHECK_TYPES.find((t) => t.kind === "borg")!;
+    expect(borg).toMatchObject({ template: true, os: "linux", anyRunner: false, probe: false });
+    expect(DEVICE_CHECK_TYPES.some((t) => t.kind === "borg")).toBe(false);
+    const values = Object.fromEntries(borg.fields.map((f) => [f.key, f.initial ?? ""]));
+    // An unencrypted repository has no passphrase.
+    expect(Object.keys(checkErrors(borg, values))).toEqual(["repository"]);
+    const repository = "ssh://backup@nas.example.com/./web-1";
+    const { sensor: request, threshold } = checkRequests(borg, { ...values, repository, password: "pw", glob: "db-*" }, 60_000);
+    expect(request).toEqual({
+      kind: "borg",
+      name: "borg_db",
+      interval_ms: 600_000,
+      timeout_ms: 120_000,
+      default_alerts: true,
+      params: { repository, password: "pw", glob: "db-*" },
+    });
+    expect(threshold).toBeNull();
+    // Named after the series, or else the repository.
+    expect(checkName(borg, { repository })).toBe("borg_web_1");
+    expect(checkName(borg, { repository: "/srv/" + "very-long-name-".repeat(5) })).toHaveLength(32);
+    expect(borg.fields.filter((f) => f.input === "password").map((f) => f.key)).toEqual(["password"]);
+    expect(borg.fields.filter((f) => f.advanced).map((f) => f.key)).toEqual(["glob"]);
+    expect(checkTitle(sensor("borg", "borg", { repository: "/srv/borg" }))).toBe("Borg backups to /srv/borg");
+    expect(checkTitle(sensor("borg", "borg_db", { repository: "/srv/borg", glob: "db-*" }))).toBe("Borg backups db-* to /srv/borg");
+  });
+
   it("reads a JVM through Jolokia, with its template's alerts", () => {
     const jmx = CHECK_TYPES.find((t) => t.kind === "jmx")!;
     expect(jmx).toMatchObject({ template: true, anyRunner: true, os: null });

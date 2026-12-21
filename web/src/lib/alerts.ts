@@ -266,7 +266,7 @@ export interface CheckType {
   on?: Partial<Record<"linux" | "windows", Record<string, Partial<CheckField>>>>;
   /** Parameters the form does not ask for. */
   fixed?: Record<string, string>;
-  /** The field the check's name is made from. */
+  /** The field the check's name is made from, or several separated by commas: the first one given. */
   nameFrom: string;
   /** What the check's name starts with, when not its kind. */
   prefix?: string;
@@ -675,6 +675,29 @@ function appTypes(device: boolean): CheckType[] {
         ];
       },
     },
+    // A Borg repository, or one series of its archives, as one backup job
+    // (ADR-0242), read by the agent with the borg program of the server.
+    {
+      ...common,
+      kind: "borg",
+      os: "linux",
+      probe: false,
+      anyRunner: false,
+      // One check per job: named after its series, or else its
+      // repository, so a server can watch several.
+      nameFrom: "glob,repository",
+      schedule: { intervalMs: 600_000, timeoutMs: 120_000 },
+      get label() {
+        return t("checks.type.borg");
+      },
+      get fields(): CheckField[] {
+        return [
+          { key: "repository", label: t("checks.field.repository"), placeholder: "ssh://backup@nas.example.com/./web-1", hint: t("checks.field.borgRepositoryHint") },
+          { key: "password", label: t("checks.field.passphrase"), placeholder: "", hint: t("checks.field.passphraseHint"), optional: true, input: "password" },
+          { key: "glob", label: t("checks.field.archives"), placeholder: "web-1-*", hint: t("checks.field.archivesHint"), optional: true, advanced: true },
+        ];
+      },
+    },
     {
       ...common,
       kind: "docker",
@@ -867,17 +890,20 @@ const MAX_NAME = 64;
 /** "service_nginx": a sensor name for the check, which prefixes its metrics. */
 export function checkName(type: CheckType, values: Record<string, string>): string {
   const prefix = type.prefix ?? (type.kind === "systemd" || type.kind === "windows_service" ? "service" : type.kind);
+  const from = type.nameFrom.split(",").find((key) => (values[key] ?? "").trim() !== "") ?? "";
   // A website by its host: "http_shop_example_com".
   const source =
     type.kind === "http"
-      ? websiteHost((values[type.nameFrom] ?? "").trim())
-      : ((values[type.nameFrom] ?? "").split(/[/\\]/).pop() ?? "");
+      ? websiteHost((values[from] ?? "").trim())
+      : ((values[from] ?? "").split(/[/\\]/).pop() ?? "");
   const slug = source
     .toLowerCase()
     .replace(/\.(service|log|sh|ps1)$/, "")
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return `${prefix}${slug ? `_${slug}` : ""}`.slice(0, MAX_NAME).replace(/_+$/, "");
+  // A template's metrics add `_` and a suffix of up to 31 bytes (ADR-0183).
+  const max = type.template ? 32 : MAX_NAME;
+  return `${prefix}${slug ? `_${slug}` : ""}`.slice(0, max).replace(/_+$/, "");
 }
 
 /** What is wrong with each field, or nothing. */
@@ -1065,6 +1091,11 @@ function ownTitle(sensor: EffectiveSensor): string {
       return t("checks.type.docker");
     case "restic":
       return params.repository ? t("checks.title.restic", { repository: params.repository }) : t("checks.type.restic");
+    case "borg":
+      if (!params.repository) return t("checks.type.borg");
+      return params.glob
+        ? t("checks.title.borgSeries", { glob: params.glob, repository: params.repository })
+        : t("checks.title.borg", { repository: params.repository });
     case "kubernetes": {
       const host = remoteHost(params);
       return host ? t("checks.title.appOn", { app: t("checks.type.kubernetes"), host }) : t("checks.type.kubernetes");
