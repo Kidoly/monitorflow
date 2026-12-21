@@ -2857,7 +2857,7 @@
           "campaigns"
         ],
         "summary": "Create a campaign",
-        "description": "Makes a `draft` campaign: nothing is sent to any server until it is\nstarted. Its servers are frozen now: those of `server_ids` and the\nunrevoked servers of `site_id`, all of the customer, sorted by host\nname. A server added to the site later is not added to the campaign.\nThey are split into batches by `waves`, in order: explicit server\nlists first, then `{\"size\": n}` and `{\"percent\": p}` (of all servers,\nrounded up) take the next servers by host name; the servers left form\none last batch. Without `waves`, one batch.\n\nOnce started, each server gets one signed command, sent when its agent\nis connected and has no other command in flight:\n\n- a package update (`apply_updates` with `packages`, `security_only`\n  and `allow_reboot`; empty `packages` upgrades everything). A server\n  whose agent does not accept package updates is left out of its\n  batch. Where it can, MonitorFlow takes a local snapshot of the server\n  first (`snapshot_command_id`). With `sources`, the server's package\n  sources are first pointed at the pinned mirror snapshots and put back\n  after the update (`sources_command_id`, `restore_command_id`); the\n  central server needs mirrors and `mirror_public_url` for that;\n- or, with `agent_version`, an agent update (`self_update`) to that\n  version, which takes no package options.\n\nThese commands come from an administrator, so they are not classified\nby the risk rules and need no approval.\n\nCommands are queued only while a maintenance window of `windows` is\nopen, or at any time without windows: `weekly` on chosen weekdays,\n`monthly` on a day of the month (`{\"kind\": \"monthly\", \"month_day\": 15,\n...}`) or a weekday of a week of it (the second Tuesday is\n`\"month_week\": 2, \"weekday\": 2`, the last Friday `\"month_week\": 5,\n\"weekday\": 5`) in chosen `months` (one month for a yearly window), or\n`once` between two times.\n\nTo copy a campaign, read it and send its `name`, `customer_id`,\n`site_id`, `server_ids`, `wave_specs` (as `waves`), the fields of\n`spec`, `command_ttl_s`, `failure_threshold`, `windows`, `sources` and\n`agent_version` here: the copy is a new draft, with the servers of the\nsite as they are now.\n\nNeeds an administrator role on the customer as a whole and the key\narea \"updates\". Audited as `campaign.create`. Not safe to repeat: send\n`Idempotency-Key` to retry.",
+        "description": "Makes a `draft` campaign: nothing is sent to any server until it is\nstarted. Its servers are frozen now: those of `server_ids`, the\nunrevoked servers of `site_id` and those with the tag `tag_id` (a\nglobal tag or the customer's, ADR-0240), all of the customer, sorted by\nhost name. A server added to the site or given the tag later is not\nadded to this run; editing the campaign or running it again plans its\nservers again from the site and the tag as they are then. A tag never\noverrides a server's consent: one that refuses software is still left\nout when its batch is queued.\nThey are split into batches by `waves`, in order: explicit server\nlists first, then `{\"size\": n}` and `{\"percent\": p}` (of all servers,\nrounded up) take the next servers by host name; the servers left form\none last batch. Without `waves`, one batch.\n\nOnce started, each server gets one signed command, sent when its agent\nis connected and has no other command in flight:\n\n- a package update (`apply_updates` with `packages`, `security_only`\n  and `allow_reboot`; empty `packages` upgrades everything). A server\n  whose agent does not accept package updates is left out of its\n  batch. Where it can, MonitorFlow takes a local snapshot of the server\n  first (`snapshot_command_id`). With `sources`, the server's package\n  sources are first pointed at the pinned mirror snapshots and put back\n  after the update (`sources_command_id`, `restore_command_id`); the\n  central server needs mirrors and `mirror_public_url` for that;\n- or, with `agent_version`, an agent update (`self_update`) to that\n  version, which takes no package options.\n\nThese commands come from an administrator, so they are not classified\nby the risk rules and need no approval.\n\nCommands are queued only while a maintenance window of `windows` is\nopen, or at any time without windows: `weekly` on chosen weekdays,\n`monthly` on a day of the month (`{\"kind\": \"monthly\", \"month_day\": 15,\n...}`) or a weekday of a week of it (the second Tuesday is\n`\"month_week\": 2, \"weekday\": 2`, the last Friday `\"month_week\": 5,\n\"weekday\": 5`) in chosen `months` (one month for a yearly window), or\n`once` between two times.\n\nTo copy a campaign, read it and send its `name`, `customer_id`,\n`site_id`, `tag_id`, `server_ids`, `wave_specs` (as `waves`), the fields of\n`spec`, `command_ttl_s`, `failure_threshold`, `windows`, `sources` and\n`agent_version` here: the copy is a new draft, with the servers of the\nsite as they are now.\n\nNeeds an administrator role on the customer as a whole and the key\narea \"updates\". Audited as `campaign.create`. Not safe to repeat: send\n`Idempotency-Key` to retry.",
         "operationId": "create_campaign",
         "parameters": [
           {
@@ -3049,7 +3049,7 @@
             }
           },
           "400": {
-            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id` nor `server_ids`, `unknown site <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
+            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id`, `tag_id` nor `server_ids`, `unknown site <id>`, `unknown tag <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
             "content": {
               "application/json": {
                 "schema": {
@@ -4219,7 +4219,7 @@
           "campaigns"
         ],
         "summary": "Run a campaign again",
-        "description": "A `stopped`, `completed` or `failed` campaign runs again with its\ncurrent settings: its last run moves to `/campaigns/{id}/runs` with its\nbatches and results, its servers are frozen again into batches, and it\nis `scheduled`, queued at the next maintenance window. With\n`{\"servers\": \"failed\"}`, only the servers whose update failed, expired\nor was cancelled in the last run, still there, run again, in one batch;\nthe campaign's own targets stay as they are for later runs.\n\nRefused while some of its commands are in flight or package sources\nare still to be put back, as a deletion. To change the settings first,\nedit it: that prepares the next run as a `draft` to start.\n\nNeeds an administrator role on the customer as a whole and the key\narea \"updates\". Audited as `campaign.relaunch`, with the number of the\nrun kept.",
+        "description": "A `stopped`, `completed` or `failed` campaign runs again with its\ncurrent settings: its last run moves to `/campaigns/{id}/runs` with its\nbatches and results, its servers are frozen again into batches, and it\nis `scheduled`, queued at the next maintenance window. With\n`{\"servers\": \"failed\"}`, only the servers whose update failed, expired\nor was cancelled in the last run, still there, run again, in one batch;\nthe campaign's own targets stay as they are for later runs. Otherwise\nthe servers of its site and tag are taken as they are now.\n\nRefused while some of its commands are in flight or package sources\nare still to be put back, as a deletion. To change the settings first,\nedit it: that prepares the next run as a `draft` to start.\n\nNeeds an administrator role on the customer as a whole and the key\narea \"updates\". Audited as `campaign.relaunch`, with the number of the\nrun kept.",
         "operationId": "relaunch_campaign",
         "parameters": [
           {
@@ -59556,7 +59556,7 @@
           "servers"
         ],
         "summary": "Remove a tag",
-        "description": "Removes the tag: it comes off every server, with its rules, checks and thresholds. Refused while something follows the tag (an automation rule); the answer names them, to change or remove first. Script runs made already keep their servers.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
+        "description": "Removes the tag: it comes off every server, with its rules, checks and thresholds. Refused while something follows the tag or plans from it (an automation rule, a campaign); the answer names them, to change or remove first. Script runs and campaign runs made already keep their servers.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
         "operationId": "remove_tag",
         "parameters": [
           {
@@ -65067,6 +65067,14 @@
           "state": {
             "$ref": "#/components/schemas/CampaignState"
           },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The tag it plans from (ADR-0240); absent without one."
+          },
           "wave_count": {
             "type": "integer",
             "description": "Number of batches.",
@@ -65319,7 +65327,7 @@
       },
       "CampaignRequest": {
         "type": "object",
-        "description": "Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`. Only\n`customer_id`, `name` and a target (`site_id` and/or `server_ids`) are\nrequired.",
+        "description": "Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`. Only\n`customer_id`, `name` and a target (`site_id`, `tag_id` and/or\n`server_ids`) are required.",
         "required": [
           "customer_id",
           "name"
@@ -65443,6 +65451,14 @@
                 "type": "null"
               }
             ]
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Every unrevoked server of the customer with this tag, global or the\ncustomer's (ADR-0240), as they are when the campaign is saved,\nedited or runs again."
           },
           "third_party": {
             "type": "array",
@@ -65609,6 +65625,14 @@
           },
           "spec": {
             "$ref": "#/components/schemas/CampaignUpdateSpec"
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The tag it planned from (ADR-0240)."
           },
           "wave_specs": {
             "type": "array",
