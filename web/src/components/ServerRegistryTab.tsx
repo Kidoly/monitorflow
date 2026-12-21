@@ -3,14 +3,25 @@
 import { type FormEvent, type ReactNode, useCallback, useState } from "react";
 
 import { t } from "@/i18n";
-import { type RegistrySubkey, type RegistryValue, type ServerDetail, api, describeError } from "@/lib/api";
+import {
+  type RegistrySubkey,
+  type RegistryType,
+  type RegistryValue,
+  type ServerDetail,
+  api,
+  describeError,
+} from "@/lib/api";
 import { errorCode } from "@/lib/files";
 import { formatNumber } from "@/lib/format";
-import { crumbs, matchesName } from "@/lib/registry";
+import { WRITABLE, childPath, crumbs, dataProblem, matchesName } from "@/lib/registry";
 import { usePolledData } from "@/lib/usePolledData";
 import { Button, fieldClass } from "@/components/ui/Button";
+import { cx } from "@/components/ui/cx";
 import { type Column, DataTable } from "@/components/ui/DataTable";
+import { Field, FieldRow, FormActions, FormCard } from "@/components/ui/Form";
+import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Banner, EmptyState, ErrorState, SkeletonLines, StaleBanner } from "@/components/ui/PageState";
+import { RowMenu } from "@/components/ui/RowMenu";
 import { SearchField } from "@/components/ui/SearchField";
 
 import styles from "./ServerRegistryTab.module.css";
@@ -34,16 +45,37 @@ function explain(error: unknown): string {
 /** How the tab names a value: "(Default)" for the empty name. */
 const shownName = (name: string) => name || t("registry.default");
 
-/** The Registry tab (ADR-0241): a Windows server's keys and values. */
+/** What the value form edits: a new value, or one of the key's. */
+type Editing = { value: RegistryValue | null };
+
+/** The Registry tab (ADR-0241): a Windows server's keys and values, and changing them. */
 export function ServerRegistryTab({ server }: { server: ServerDetail }) {
   const [path, setPath] = useState("");
   const [filter, setFilter] = useState("");
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const fetcher = useCallback((signal: AbortSignal) => api.registry(server.id, path, signal), [server.id, path]);
-  const { data, error, stale, failures, updatedAt, refresh } = usePolledData(fetcher);
+  // Paused while a form or a question is open, so nothing moves under the pointer.
+  const { data, error, stale, failures, updatedAt, refresh } = usePolledData(fetcher, {
+    enabled: editing === null && !creating && deleting === null,
+  });
 
   function open(next: string) {
     setPath(next);
     setFilter("");
+    setEditing(null);
+    setCreating(false);
+    setDeleting(null);
+  }
+
+  function done(message: string) {
+    setNotice(message);
+    setEditing(null);
+    setCreating(false);
+    setDeleting(null);
+    refresh();
   }
 
   // The key read is the one shown: an older answer stays only while the new one comes.
@@ -57,6 +89,7 @@ export function ServerRegistryTab({ server }: { server: ServerDetail }) {
       </div>
     );
   }
+  const changes = key.can_change && !key.protected && path !== "";
   const subkeys = key.subkeys.filter((k) => matchesName(k.name, filter));
   const values = key.values.filter((v) => matchesName(v.name, filter, shownName(v.name)));
 
@@ -96,7 +129,10 @@ export function ServerRegistryTab({ server }: { server: ServerDetail }) {
 
   return (
     <div className={pageStyles.tab}>
-      <p className={styles.intro}>{t("registry.intro", { account: key.account })}</p>
+      <p className={styles.intro}>
+        {t("registry.intro", { account: key.account })}{" "}
+        {key.can_change ? t("registry.intro.canChange") : t("registry.intro.cannotChange")}
+      </p>
       <PathBar
         key="path"
         path={path}
@@ -109,11 +145,48 @@ export function ServerRegistryTab({ server }: { server: ServerDetail }) {
             <Button size="small" onClick={refresh}>
               {t("registry.refresh")}
             </Button>
+            {changes && (
+              <>
+                <Button size="small" onClick={() => (setCreating(true), setEditing(null))}>
+                  {t("registry.newKey")}
+                </Button>
+                <Button size="small" onClick={() => (setEditing({ value: null }), setCreating(false))}>
+                  {t("registry.newValue")}
+                </Button>
+              </>
+            )}
           </>
         }
       />
       {stale && updatedAt && <StaleBanner error={explain(error)} updatedAt={updatedAt} failures={failures} onRetry={refresh} />}
+      {key.can_change && key.protected && path !== "" && <Banner tone="info">{t("registry.protected")}</Banner>}
       {key.truncated && <Banner tone="info">{t("registry.truncated")}</Banner>}
+      {notice && (
+        <Banner tone="ok" role="status">
+          {notice}
+        </Banner>
+      )}
+      {creating && (
+        <NewKey
+          parent={path}
+          onCancel={() => setCreating(false)}
+          onCreate={async (name) => {
+            const made = await api.createRegistryKey(server.id, childPath(path, name));
+            done(made.message);
+          }}
+        />
+      )}
+      {editing && (
+        <ValueForm
+          path={path}
+          value={editing.value}
+          onCancel={() => setEditing(null)}
+          onSave={async (name, type, data) => {
+            const set = await api.setRegistryValue(server.id, { key: path, name, type, data });
+            done(set.message);
+          }}
+        />
+      )}
       {(key.subkeys.length > 8 || key.values.length > 8) && (
         <SearchField
           label={t("registry.filter")}
@@ -129,6 +202,31 @@ export function ServerRegistryTab({ server }: { server: ServerDetail }) {
           rows={subkeys}
           rowKey={(k) => k.path}
           summary={(shown, total) => t("registry.keys.summary", { shown: formatNumber(shown), total: formatNumber(total) })}
+          rowActions={(k) =>
+            changes &&
+            !k.protected && (
+              <RowMenu
+                label={t("registry.keyMenu", { name: k.name })}
+                items={[{ label: t("registry.deleteKey"), danger: true, onSelect: () => setDeleting(k.path) }]}
+              />
+            )
+          }
+          rowDetail={(k) =>
+            deleting === k.path && (
+              <InlineConfirm
+                title={t("registry.deleteKey.title", { name: k.name })}
+                trigger={t("registry.deleteKey")}
+                consequence={t("registry.deleteKey.consequence")}
+                confirmLabel={t("registry.deleteKey.confirm", { name: k.name })}
+                describeError={explain}
+                onClose={() => setDeleting(null)}
+                onConfirm={async () => {
+                  const gone = await api.deleteRegistryKey(server.id, k.path, true);
+                  done(gone.message);
+                }}
+              />
+            )
+          }
         />
       )}
       {path !== "" && values.length > 0 && (
@@ -138,6 +236,35 @@ export function ServerRegistryTab({ server }: { server: ServerDetail }) {
           rows={values}
           rowKey={(v) => `value:${v.name}`}
           summary={(shown, total) => t("registry.values.summary", { shown: formatNumber(shown), total: formatNumber(total) })}
+          rowActions={(v) =>
+            changes && (
+              <RowMenu
+                label={t("registry.valueMenu", { name: shownName(v.name) })}
+                items={[
+                  ...(v.cut || !WRITABLE.includes(v.type as RegistryType)
+                    ? []
+                    : [{ label: t("registry.change"), onSelect: () => (setEditing({ value: v }), setCreating(false)) }]),
+                  { label: t("registry.deleteValue"), danger: true, onSelect: () => setDeleting(`value:${v.name}`) },
+                ]}
+              />
+            )
+          }
+          rowDetail={(v) =>
+            deleting === `value:${v.name}` && (
+              <InlineConfirm
+                title={t("registry.deleteValue.title", { name: shownName(v.name) })}
+                trigger={t("registry.deleteValue")}
+                consequence={t("registry.deleteValue.consequence")}
+                confirmLabel={t("registry.deleteValue.confirm", { name: shownName(v.name) })}
+                describeError={explain}
+                onClose={() => setDeleting(null)}
+                onConfirm={async () => {
+                  const gone = await api.deleteRegistryValue(server.id, path, v.name);
+                  done(gone.message);
+                }}
+              />
+            )
+          }
         />
       )}
       {subkeys.length === 0 && (path === "" || values.length === 0) && (
@@ -204,5 +331,113 @@ function PathBar({ path, onOpen, actions }: { path: string; onOpen: (path: strin
       )}
       {actions && <div className={styles.actions}>{actions}</div>}
     </div>
+  );
+}
+
+/** New key: its name under the key shown. */
+function NewKey({ parent, onCreate, onCancel }: { parent: string; onCreate: (name: string) => Promise<void>; onCancel: () => void }) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const clean = name.trim();
+    if (!clean || clean.includes("\\") || clean.length > 255) return setError(t("registry.newKey.invalid"));
+    setBusy(true);
+    try {
+      await onCreate(clean);
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <FormCard title={t("registry.newKey.title")} description={t("registry.newKey.under", { key: parent })} onSubmit={(e) => void submit(e)}>
+      <Field label={t("registry.newKey.name")} error={error ?? undefined}>
+        <input className={fieldClass} value={name} autoFocus spellCheck={false} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <FormActions>
+        <Button variant="k" type="submit" disabled={busy}>
+          {t("registry.newKey.create")}
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          {t("registry.cancel")}
+        </Button>
+      </FormActions>
+    </FormCard>
+  );
+}
+
+/** New value, or a value's Change: its name (new only), type and data. */
+function ValueForm({
+  path,
+  value,
+  onSave,
+  onCancel,
+}: {
+  path: string;
+  value: RegistryValue | null;
+  onSave: (name: string, type: RegistryType, data: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(value?.name ?? "");
+  const [type, setType] = useState<RegistryType>((value?.type as RegistryType | undefined) ?? "REG_SZ");
+  const [data, setData] = useState(value?.data ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const problem = dataProblem(type, data);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (problem) return;
+    setBusy(true);
+    try {
+      await onSave(name, type, data);
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <FormCard
+      title={value ? t("registry.change.title", { name: shownName(value.name) }) : t("registry.newValue.title")}
+      description={t("registry.newValue.in", { key: path })}
+      onSubmit={(e) => void submit(e)}
+    >
+      <FieldRow columns="minmax(0, 1fr) 200px">
+        <Field label={t("registry.newValue.name")} hint={value ? undefined : t("registry.newValue.nameHint")}>
+          <input className={fieldClass} value={name} disabled={value !== null} spellCheck={false} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label={t("registry.newValue.type")}>
+          <select className={fieldClass} value={type} onChange={(e) => setType(e.target.value as RegistryType)}>
+            {WRITABLE.map((w) => (
+              <option key={w} value={w}>
+                {w}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </FieldRow>
+      <Field label={t("registry.newValue.data")} hint={t(`registry.hint.${type}`)} error={problem ? t(`registry.problem.${problem}`) : (error ?? undefined)}>
+        {type === "REG_MULTI_SZ" ? (
+          <textarea className={cx(fieldClass, styles.mono)} rows={4} value={data} spellCheck={false} onChange={(e) => setData(e.target.value)} />
+        ) : (
+          <input className={cx(fieldClass, styles.mono)} value={data} spellCheck={false} onChange={(e) => setData(e.target.value)} />
+        )}
+      </Field>
+      <FormActions>
+        <Button variant="k" type="submit" disabled={busy || problem !== null}>
+          {value ? t("registry.change.save") : t("registry.newValue.create")}
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          {t("registry.cancel")}
+        </Button>
+      </FormActions>
+    </FormCard>
   );
 }

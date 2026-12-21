@@ -105,3 +105,8 @@
   font-size: 12px;
   color: var(--muted);
 }
+
+/* Data typed as the list shows it. */
+.mono {
+  font-family: var(--mono);
+}
