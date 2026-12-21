@@ -833,6 +833,16 @@ mod tests {
             ),
             (
                 &post,
+                "/api/servers/{id}/ai-suggestions/{id}/accept",
+                Some(Area::Alerts),
+            ),
+            (
+                &post,
+                "/api/servers/{id}/ai-suggestions/{id}/refuse",
+                Some(Area::Alerts),
+            ),
+            (
+                &post,
                 "/api/servers/{id}/recommendations/dismiss",
                 Some(Area::Servers),
             ),

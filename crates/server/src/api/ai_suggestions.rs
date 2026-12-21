@@ -5,6 +5,7 @@
 //! Nothing is asked unless a person asks, and only while a global
 //! administrator has switched it on.
 
+pub mod accept;
 pub mod catalogue;
 pub mod check;
 pub mod context;
@@ -311,6 +312,47 @@ pub async fn ask(
             left_out,
         }),
     ))
+}
+
+/// `POST /api/servers/{id}/ai-suggestions/{suggestion}/refuse`:
+/// operators of the site; 204. The suggestion stays, refused, so the AI
+/// sees it and does not suggest it again. Audited as
+/// `ai_check_suggestion.refuse`.
+pub async fn refuse(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path((id, suggestion)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    let server = parse_id(&id)?;
+    let suggestion = parse_id(&suggestion)?;
+    authorize(&user, site_of_server(&state.pool, server).await?, true)?;
+    let mut tx = state.pool.begin().await?;
+    let refused: Option<(String, String, String, String)> = sqlx::query_as(
+        "UPDATE ai_check_suggestions SET state = 'refused', decided_by = $3, decided_at = now()
+         WHERE id = $1 AND server_id = $2 AND state = 'open'
+         RETURNING kind, name, metric, source",
+    )
+    .bind(suggestion)
+    .bind(server)
+    .bind(user.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((kind, name, metric, source)) = refused else {
+        return Err(ApiError::NotFound);
+    };
+    audit::by_user(
+        &mut *tx,
+        user.id,
+        "ai_check_suggestion.refuse",
+        Some(("server", &server.to_string())),
+        json!({
+            "id": suggestion, "kind": kind, "name": name, "metric": metric, "source": source,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    tracing::info!(user = %user.id, %server, %suggestion, "refused a check suggested by the AI");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The names of the checks the server and its site have, which a new

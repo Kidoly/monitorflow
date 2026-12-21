@@ -1,5 +1,6 @@
-//! Asking the AI for the checks a server lacks (ADR-0239), through the
-//! API against PostgreSQL, with a scripted AI: never a real call.
+//! Asking the AI for the checks a server lacks and adding them
+//! (ADR-0239), through the API against PostgreSQL, with a scripted AI:
+//! never a real call.
 //! Ignored without `DATABASE_URL`.
 
 use std::collections::BTreeMap;
@@ -165,11 +166,130 @@ db_tests! {
         let (_, list) = call(&pool, &settings, "GET", &uri, &viewer, None).await;
         assert_eq!(names(&list), ["redis"]);
 
+        // Refused, it leaves the list, and the AI sees it refused.
+        let redis = list["suggestions"][0]["id"].as_str().unwrap().to_owned();
+        let refuse = format!("{uri}/{redis}/refuse");
+        let (status, _) = call(&pool, &settings, "POST", &refuse, &viewer, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = call(&pool, &settings, "POST", &refuse, &operator, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = call(&pool, &settings, "POST", &refuse, &operator, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (_, list) = call(&pool, &settings, "GET", &uri, &viewer, None).await;
+        assert!(names(&list).is_empty());
+        let refused = audited(&pool, "ai_check_suggestion.refuse").await;
+        assert_eq!(refused, [json!({
+            "id": redis, "kind": "redis", "name": "redis", "metric": "monitorflow_redis_up",
+            "source": "mock",
+        })]);
+        ai.push_suggestions(Ok(Suggestions::default()));
+        let (status, _) = call(&pool, &settings, "POST", &uri, &operator, None).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(requests_mention(&ai, "\"refused\""));
+
         let asks = audited(&pool, "ai_check_suggestion.ask").await;
         assert_eq!(asks, [
             json!({ "source": "mock", "suggested": ["service_nginx"], "left_out": 4, "replaced": 0 }),
             json!({ "source": "mock", "suggested": ["redis"], "left_out": 0, "replaced": 1 }),
+            json!({ "source": "mock", "suggested": [], "left_out": 0, "replaced": 0 }),
         ]);
+    }
+
+    #[sqlx::test]
+    async fn a_person_adds_a_suggestion_as_written_or_changed(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let paris = site(&pool, "paris").await;
+        let web = server(&pool, "web-01", paris).await;
+        let ai = Arc::new(MockProvider::new([]));
+        let mut settings = ApiSettings::default();
+        settings.ai.suggestions_by = Some(ai.clone());
+        let root = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
+        let operator = session(&pool, "alice", Role::Operator, Some(paris)).await;
+        let viewer = session(&pool, "bob", Role::Viewer, Some(paris)).await;
+        let switch = Some(json!({ "enabled": true }));
+        call(&pool, &settings, "PUT", "/api/settings/ai/check-suggestions", &root, switch).await;
+        let uri = format!("/api/servers/{web}/ai-suggestions");
+        ai.push_suggestions(Ok(Suggestions {
+            checks: vec![
+                suggestion("systemd", &[("units", "nginx.service")], "active"),
+                suggestion("systemd", &[("units", "cron.service")], "active"),
+                suggestion("systemd", &[("units", "ssh.service")], "active"),
+            ],
+            left_out: 0,
+        }));
+        let (status, asked) = call(&pool, &settings, "POST", &uri, &operator, None).await;
+        assert_eq!(status, StatusCode::CREATED, "{asked}");
+        let id = |name: &str| {
+            let found = asked["suggestions"].as_array().unwrap().iter().find(|s| s["name"] == name);
+            found.unwrap()["id"].as_str().unwrap().to_owned()
+        };
+        let (nginx, cron, ssh) = (id("service_nginx"), id("service_cron"), id("service_ssh"));
+
+        // As the AI wrote it.
+        let accept = format!("{uri}/{nginx}/accept");
+        let (status, _) = call(&pool, &settings, "POST", &accept, &viewer, Some(json!({}))).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, added) = call(&pool, &settings, "POST", &accept, &operator, Some(json!({}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{added}");
+        assert_eq!(added["check"]["name"], "service_nginx");
+        assert_eq!(added["check"]["server_id"], json!(web));
+        assert_eq!(added["check"]["interval_ms"], 60000);
+        assert_eq!(added["alerts"][0]["metric"], "monitorflow_service_nginx_active");
+        assert_eq!(added["alerts"][0]["critical"], 1.0);
+        let (status, _) = call(&pool, &settings, "POST", &accept, &operator, Some(json!({}))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // Changed: checked again as a check added by hand.
+        let accept = format!("{uri}/{cron}/accept");
+        let too_often = Some(json!({ "interval_ms": 1000 }));
+        let (status, _) = call(&pool, &settings, "POST", &accept, &operator, too_often).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let changes = json!({
+            "params": { "units": "crond.service" },
+            "interval_ms": 300000,
+            "levels": { "warning": 1, "critical": null },
+        });
+        let (status, added) = call(&pool, &settings, "POST", &accept, &operator, Some(changes)).await;
+        assert_eq!(status, StatusCode::CREATED, "{added}");
+        assert_eq!(added["check"]["name"], "service_crond");
+        assert_eq!(added["check"]["params"], json!({ "units": "crond.service" }));
+        assert_eq!(added["check"]["interval_ms"], 300000);
+        let alert = &added["alerts"][0];
+        assert_eq!((alert["warning"].clone(), alert["critical"].clone()), (json!(1.0), json!(null)));
+
+        // A name the server has meanwhile.
+        sqlx::query(
+            "INSERT INTO sensor_configs (server_id, kind, name, interval_ms, params)
+             VALUES ($1, 'systemd', 'service_ssh', 60000, '{\"units\": \"ssh.service\"}')",
+        )
+        .bind(web)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let accept = format!("{uri}/{ssh}/accept");
+        let (status, _) = call(&pool, &settings, "POST", &accept, &operator, Some(json!({}))).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        let (_, list) = call(&pool, &settings, "GET", &uri, &viewer, None).await;
+        assert_eq!(names(&list), ["service_ssh"]);
+        let checks: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM sensor_configs WHERE server_id = $1 ORDER BY name",
+        )
+        .bind(web)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(checks, ["service_crond", "service_nginx", "service_ssh"]);
+        let accepted = audited(&pool, "ai_check_suggestion.accept").await;
+        let summary: Vec<_> = accepted
+            .iter()
+            .map(|a| (a["id"].clone(), a["changed"].clone(), a["added"]["check"]["name"].clone()))
+            .collect();
+        assert_eq!(summary, [
+            (json!(nginx), json!(false), json!("service_nginx")),
+            (json!(cron), json!(true), json!("service_crond")),
+        ]);
+        assert!(accepted.iter().all(|a| a["source"] == "mock"));
     }
 }
 
