@@ -266,7 +266,7 @@ export interface CheckType {
   on?: Partial<Record<"linux" | "windows", Record<string, Partial<CheckField>>>>;
   /** Parameters the form does not ask for. */
   fixed?: Record<string, string>;
-  /** The field the check's name is made from. */
+  /** The field the check's name is made from, or several separated by commas: the first one given. */
   nameFrom: string;
   /** What the check's name starts with, when not its kind. */
   prefix?: string;
@@ -459,6 +459,10 @@ function connectionFields(port: number, user: string | null, device: boolean): C
   ];
 }
 
+/** A certificate's SHA-256, as hex with or without separators. */
+const fingerprint = (v: string): string | null =>
+  /^[0-9a-f]{64}$/i.test(v.replace(/[:\s-]/g, "")) ? null : t("checks.error.fingerprint");
+
 const tlsField = (): CheckField => ({
   key: "tls",
   label: t("checks.field.tls"),
@@ -612,7 +616,36 @@ function appTypes(device: boolean): CheckType[] {
             hint: t("checks.field.fingerprintHint"),
             optional: true,
             advanced: true,
-            check: (v: string) => (/^[0-9a-f]{64}$/i.test(v.replace(/[:\s-]/g, "")) ? null : t("checks.error.fingerprint")),
+            check: fingerprint,
+          },
+        ];
+      },
+    },
+    // The backup jobs of a Veeam Backup & Replication server, read through
+    // its REST API with a Backup Viewer account (ADR-0242).
+    {
+      ...common,
+      kind: "veeam",
+      // Its backup server runs on Windows; a Linux appliance is a device.
+      os: device ? null : "windows",
+      schedule: { intervalMs: 600_000, timeoutMs: 120_000 },
+      get label() {
+        return t("checks.type.veeam");
+      },
+      get fields(): CheckField[] {
+        const [host, port] = connectionFields(9419, null, device);
+        return [
+          host!,
+          port!,
+          { key: "user", label: t("checks.field.username"), placeholder: "VBR01\\monitorflow", hint: t("checks.field.veeamUserHint") },
+          { key: "password", label: t("checks.field.password"), placeholder: "", hint: t("checks.field.appPasswordHint"), input: "password" },
+          {
+            key: "fingerprint",
+            label: t("checks.field.fingerprint"),
+            placeholder: "AB:CD:…",
+            hint: t("checks.field.veeamFingerprintHint"),
+            optional: true,
+            check: fingerprint,
           },
         ];
       },
@@ -635,9 +668,40 @@ function appTypes(device: boolean): CheckType[] {
       ];
     },
   };
-  if (device) return [...types, kubernetes];
+  // The backup jobs of a Proxmox Backup Server, read through its API from
+  // the central server or a relay (ADR-0242): on its device, or on its
+  // server's row, checked from a probe that needs its address.
+  const pbs: CheckType = {
+    ...common,
+    kind: "pbs",
+    os: device ? null : "linux",
+    probe: true,
+    anyRunner: false,
+    schedule: { intervalMs: 600_000, timeoutMs: 120_000 },
+    get label() {
+      return t("checks.type.pbs");
+    },
+    get fields(): CheckField[] {
+      return [
+        device ? hostField() : { key: "host", label: t("checks.field.address"), placeholder: "pbs.example.com", hint: t("checks.field.pbsAddressHint") },
+        { key: "port", label: t("checks.field.port"), placeholder: "8007", initial: "8007", check: portNumber },
+        { key: "token", label: t("checks.field.pbsToken"), placeholder: "", hint: t("checks.field.pbsTokenHint"), input: "password" },
+        {
+          key: "fingerprint",
+          label: t("checks.field.fingerprint"),
+          placeholder: "8A:80:54:E6:…",
+          hint: t("checks.field.pbsFingerprintHint"),
+          optional: true,
+          check: fingerprint,
+        },
+        { key: "token_id", label: t("checks.field.pbsTokenId"), placeholder: "", initial: "monitorflow@pbs!monitorflow", hint: t("checks.field.pbsTokenIdHint"), optional: true, advanced: true },
+      ];
+    },
+  };
+  if (device) return [...types, kubernetes, pbs];
   return [
     ...types,
+    pbs,
     // The backup jobs of a restic repository, read by the agent with the
     // restic program installed on the server (ADR-0242).
     {
@@ -675,6 +739,61 @@ function appTypes(device: boolean): CheckType[] {
         ];
       },
     },
+    // A Borg repository, or one series of its archives, as one backup job
+    // (ADR-0242), read by the agent with the borg program of the server.
+    {
+      ...common,
+      kind: "borg",
+      os: "linux",
+      probe: false,
+      anyRunner: false,
+      // One check per job: named after its series, or else its
+      // repository, so a server can watch several.
+      nameFrom: "glob,repository",
+      schedule: { intervalMs: 600_000, timeoutMs: 120_000 },
+      get label() {
+        return t("checks.type.borg");
+      },
+      get fields(): CheckField[] {
+        return [
+          { key: "repository", label: t("checks.field.repository"), placeholder: "ssh://backup@nas.example.com/./web-1", hint: t("checks.field.borgRepositoryHint") },
+          { key: "password", label: t("checks.field.passphrase"), placeholder: "", hint: t("checks.field.passphraseHint"), optional: true, input: "password" },
+          { key: "glob", label: t("checks.field.archives"), placeholder: "web-1-*", hint: t("checks.field.archivesHint"), optional: true, advanced: true },
+        ];
+      },
+    },
+    // The backup of Windows Server Backup, read by the agent with a script
+    // built into it (ADR-0242): nothing to fill in.
+    {
+      ...common,
+      kind: "windows_backup",
+      os: "windows",
+      probe: false,
+      anyRunner: false,
+      schedule: { intervalMs: 600_000, timeoutMs: 120_000 },
+      get label() {
+        return t("checks.type.windowsBackup");
+      },
+      get fields(): CheckField[] {
+        return [];
+      },
+    },
+    // The jobs of a standalone Veeam Agent for Linux, read by the agent
+    // with `veeamconfig` (ADR-0242): nothing to fill in.
+    {
+      ...common,
+      kind: "veeam_agent",
+      os: "linux",
+      probe: false,
+      anyRunner: false,
+      schedule: { intervalMs: 600_000, timeoutMs: 120_000 },
+      get label() {
+        return t("checks.type.veeamAgent");
+      },
+      get fields(): CheckField[] {
+        return [];
+      },
+    },
     {
       ...common,
       kind: "docker",
@@ -707,12 +826,13 @@ function appTypes(device: boolean): CheckType[] {
 }
 
 /** The names of the application checks that connect to an address. */
-const APP_TITLES: Record<"postgresql" | "mysql" | "mssql" | "redis" | "jmx", PlainKey> = {
+const APP_TITLES: Record<"postgresql" | "mysql" | "mssql" | "redis" | "jmx" | "veeam", PlainKey> = {
   postgresql: "checks.type.postgresql",
   mysql: "checks.type.mysql",
   mssql: "checks.type.mssql",
   redis: "checks.type.redis",
   jmx: "checks.type.jmx",
+  veeam: "checks.type.veeam",
 };
 
 /** What a device can be checked with, from the central server or a relay (ADR-0148). */
@@ -867,17 +987,20 @@ const MAX_NAME = 64;
 /** "service_nginx": a sensor name for the check, which prefixes its metrics. */
 export function checkName(type: CheckType, values: Record<string, string>): string {
   const prefix = type.prefix ?? (type.kind === "systemd" || type.kind === "windows_service" ? "service" : type.kind);
+  const from = type.nameFrom.split(",").find((key) => (values[key] ?? "").trim() !== "") ?? "";
   // A website by its host: "http_shop_example_com".
   const source =
     type.kind === "http"
-      ? websiteHost((values[type.nameFrom] ?? "").trim())
-      : ((values[type.nameFrom] ?? "").split(/[/\\]/).pop() ?? "");
+      ? websiteHost((values[from] ?? "").trim())
+      : ((values[from] ?? "").split(/[/\\]/).pop() ?? "");
   const slug = source
     .toLowerCase()
     .replace(/\.(service|log|sh|ps1)$/, "")
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return `${prefix}${slug ? `_${slug}` : ""}`.slice(0, MAX_NAME).replace(/_+$/, "");
+  // A template's metrics add `_` and a suffix of up to 31 bytes (ADR-0183).
+  const max = type.template ? 32 : MAX_NAME;
+  return `${prefix}${slug ? `_${slug}` : ""}`.slice(0, max).replace(/_+$/, "");
 }
 
 /** What is wrong with each field, or nothing. */
@@ -1056,7 +1179,8 @@ function ownTitle(sensor: EffectiveSensor): string {
     case "mysql":
     case "mssql":
     case "redis":
-    case "jmx": {
+    case "jmx":
+    case "veeam": {
       const app = t(APP_TITLES[sensor.kind]);
       const host = remoteHost(params);
       return host ? t("checks.title.appOn", { app, host }) : app;
@@ -1065,6 +1189,19 @@ function ownTitle(sensor: EffectiveSensor): string {
       return t("checks.type.docker");
     case "restic":
       return params.repository ? t("checks.title.restic", { repository: params.repository }) : t("checks.type.restic");
+    case "pbs": {
+      const host = remoteHost(params);
+      return host ? t("checks.title.appOn", { app: t("checks.type.pbs"), host }) : t("checks.type.pbs");
+    }
+    case "windows_backup":
+      return t("checks.type.windowsBackup");
+    case "veeam_agent":
+      return t("checks.type.veeamAgent");
+    case "borg":
+      if (!params.repository) return t("checks.type.borg");
+      return params.glob
+        ? t("checks.title.borgSeries", { glob: params.glob, repository: params.repository })
+        : t("checks.title.borg", { repository: params.repository });
     case "kubernetes": {
       const host = remoteHost(params);
       return host ? t("checks.title.appOn", { app: t("checks.type.kubernetes"), host }) : t("checks.type.kubernetes");
