@@ -15,6 +15,7 @@ use crate::proto::v1::{tool_answer, ToolAnswer, ToolError, ToolPart};
 use crate::remote::MAX_CHUNK;
 
 pub mod protected;
+pub mod registry;
 
 /// The largest call or answer either side takes, whole.
 pub const MAX_MESSAGE: usize = 8 * 1024 * 1024;
