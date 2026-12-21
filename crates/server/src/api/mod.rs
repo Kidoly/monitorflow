@@ -140,6 +140,7 @@
 //! | GET | `/api/tags/{id}` | read | [`tags::TagView`] |
 //! | PUT | `/api/tags/{id}` | manage the tag | the same body, its customer kept; [`tags::TagView`]; audited |
 //! | DELETE | `/api/tags/{id}` | manage the tag | 204; it comes off every server; audited |
+//! | PUT | `/api/servers/{id}/tags` | modify | body [`server_tags::ServerTagsRequest`]; [`server_tags::ServerTagList`]: the tags put on it by hand, those of rules kept; audited as `server.tags` |
 //! | GET | `/api/availability` | any role | `from`, `to`, `customer_id`; [`crate::availability::report::Report`] of what the user reads (ADR-0155) |
 //! | GET, POST | `/api/report-schedules` | administrator of the whole customer, global for everything | body [`report_schedules::ScheduleRequest`]; [`report_schedules::ScheduleList`], 201 [`report_schedules::ScheduleView`]; audited (ADR-0155) |
 //! | PUT, DELETE | `/api/report-schedules/{id}` | the same | the same body; [`report_schedules::ScheduleView`], 204; audited |
@@ -931,6 +932,7 @@ pub mod scripts;
 pub mod sensor_values;
 pub mod sensors;
 pub mod server_settings;
+pub mod server_tags;
 pub mod server_update;
 pub mod servers;
 pub mod session;
@@ -1368,6 +1370,7 @@ pub fn router(state: ApiState) -> Router {
             "/api/tags/{id}",
             get(tags::get).put(tags::update).delete(tags::remove),
         )
+        .route("/api/servers/{id}/tags", put(server_tags::set))
         .route(
             "/api/dependencies",
             get(dependencies::list).post(dependencies::create),
