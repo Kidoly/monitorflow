@@ -96,7 +96,7 @@ The importer (ADR-0146) makes tags of the import's customer, put by hand on the 
 - PRTG: the tags of a device, its own and those it inherits from its groups.
 - Prometheus: each label of a target but `instance` and those starting with `__`, as `name:value`, like `env:prod`.
 
-A tag that exists already, the customer's or a global one of that name, is used rather than made again. Tags are items of the preview, exact, needed by nothing; undo removes the tags the run made and the placements it added.
+A tag that exists already, the customer's or a global one of that name, is used rather than made again. Making one needs the right to manage the customer's tags, as the tags page does: for anyone else, a tag the customer does not have is listed as not movable, and placing existing tags needs only the right to change the servers, as on a server's page. Tags are items of the preview, exact, needed by nothing: a server left out is left out of the tag only. A name the tags refuse, longer than 64 characters, cannot be moved. Undo takes off the placements the run added, keeping a tag a rule also puts, and removes a tag the run made unless something uses it by then: a server, a rule, a check or threshold, or a follower.
 
 ### Public API
 

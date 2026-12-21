@@ -18,6 +18,9 @@
  * --on-tile-*. A bar fades in from --bar-fade (the card, part see-through)
  * to its colour; --tile-shade goes over a small filled square. Comma
  * rgba(), which the 2019 TVs of ADR-0099 read.
+ *
+ * --tag-* colour the dot of a tag (ADR-0240) in a neutral pill: a tag
+ * names a group of servers, not a state, so it never takes a tone.
  */
 :root{
   --bg:#f4f5f7; --surface:#ffffff; --sunken:#f7f8fa; --field:#ffffff; --sidebar:#f4f5f7; --nav-active:#e8eaee; --hl:#f2f3f6;
@@ -39,6 +42,7 @@
   --tile-off:linear-gradient(120deg, #464c54, #5c636c); --on-tile-off:#ffffff;
   --series-1:#2a78d6; --series-2:#eb6834; --series-3:#1baf7a; --series-4:#eda100; --series-5:#e87ba4; --series-6:#008300; --series-7:#6250d6; --series-8:#e34948;
   --zone-1:#2a78d6; --zone-2:#0c8599; --zone-3:#6f4ee0; --zone-4:#b03fc4; --zone-5:#8a6a4c; --zone-6:#6c727c; --zone-7:#1f3a8a; --zone-8:#16181d;
+  --tag-gray:#6c727c; --tag-blue:#2f6fe0; --tag-teal:#0c8599; --tag-green:#1f9d6b; --tag-yellow:#b88a00; --tag-orange:#e8700a; --tag-red:#c42b3b; --tag-purple:#6f4ee0;
   --shadow-panel:0 1px 2px rgb(16 24 40 / .04); --shadow-nav:0 1px 2px rgb(16 24 40 / .06), 0 0 0 1px rgb(16 24 40 / .04);
   --shadow-menu:0 12px 32px rgb(16 24 40 / .14), 0 0 0 1px rgb(16 24 40 / .06);
   --font:14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -61,6 +65,7 @@
   --chart-grid:#26282d; --threshold-ok:#73bf69; --threshold-warn:#fb8c3c; --threshold-crit:#f2495c;
   --bar-fade:rgba(23,24,27,.6); --tile-shade:linear-gradient(120deg, rgba(255,255,255,.12), rgba(255,255,255,0));
   --zone-1:#4d94ec; --zone-2:#2bb3c8; --zone-3:#9a85ff; --zone-4:#d47ce8; --zone-5:#bb9572; --zone-6:#9aa1ab; --zone-7:#8b9be0; --zone-8:#e7e7ea;
+  --tag-gray:#9aa1ab; --tag-blue:#5b8def; --tag-teal:#2bb3c8; --tag-green:#34c38f; --tag-yellow:#f0c419; --tag-orange:#fb8c3c; --tag-red:#f2495c; --tag-purple:#9a85ff;
   --shadow-panel:none; --shadow-nav:none; --shadow-menu:0 12px 32px rgb(0 0 0 / .5), 0 0 0 1px #2c2f35;
 }
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
@@ -77,5 +82,6 @@
   --chart-grid:#26282d; --threshold-ok:#73bf69; --threshold-warn:#fb8c3c; --threshold-crit:#f2495c;
   --bar-fade:rgba(23,24,27,.6); --tile-shade:linear-gradient(120deg, rgba(255,255,255,.12), rgba(255,255,255,0));
   --zone-1:#4d94ec; --zone-2:#2bb3c8; --zone-3:#9a85ff; --zone-4:#d47ce8; --zone-5:#bb9572; --zone-6:#9aa1ab; --zone-7:#8b9be0; --zone-8:#e7e7ea;
+  --tag-gray:#9aa1ab; --tag-blue:#5b8def; --tag-teal:#2bb3c8; --tag-green:#34c38f; --tag-yellow:#f0c419; --tag-orange:#fb8c3c; --tag-red:#f2495c; --tag-purple:#9a85ff;
   --shadow-panel:none; --shadow-nav:none; --shadow-menu:0 12px 32px rgb(0 0 0 / .5), 0 0 0 1px #2c2f35;
 }}
