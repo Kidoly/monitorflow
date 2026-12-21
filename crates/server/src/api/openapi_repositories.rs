@@ -13,7 +13,8 @@ use super::repositories;
 #[derive(OpenApi)]
 #[openapi(
     paths(
-        list_repositories, create_repository, read_repository_key, repository,
+        list_repositories, create_repository, read_repository_key, list_repository_templates,
+        repository,
         update_repository, delete_repository,
     ),
     modifiers(&Common),
@@ -52,7 +53,7 @@ fn docker() -> serde_json::Value {
         "architectures": [],
         "key": key(),
         "credentials": false,
-        "template": null,
+        "template": "docker-ce-debian",
         "mirror_id": null,
         "created_at": "2026-12-21T09:00:00Z",
         "updated_at": "2026-12-21T09:00:00Z"
@@ -82,8 +83,10 @@ fn list_repositories() {}
 /// A repository one customer's servers download from themselves. `key`
 /// is the key as `POST /api/v1/repositories/key` answered it, with the
 /// fingerprint the person checked against the vendor's: the repository is
-/// refused when the key has another one. The short name, made from the
-/// name when absent, names its files on servers and never changes.
+/// refused when the key has another one. With `template`, the key must
+/// also be the one the template's vendor documents, and a login is needed
+/// when the template says so. The short name, made from the name when
+/// absent, names its files on servers and never changes.
 /// Audited as `repository.create`, with the key's fingerprint and never
 /// the login.
 ///
@@ -100,12 +103,14 @@ fn list_repositories() {}
         "key": {
             "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
             "fingerprint": "9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88"
-        }
+        },
+        "template": "docker-ce-debian"
     })),
     responses(
         (status = 201, description = "The repository", body = repositories::View, example = json!(docker())),
-        (status = 400, body = ErrorBody, description = "A field fails its check, or the key does not \
-have the fingerprint confirmed: `invalid`"),
+        (status = 400, body = ErrorBody, description = "A field fails its check, the key does not \
+have the fingerprint confirmed or is not the template's, or the template's login is missing: \
+`invalid`"),
         (status = 403, body = ErrorBody, description = "Not an administrator of the customer: \
 `forbidden`"),
         (status = 404, body = ErrorBody, description = "No such customer: `not_found`"),
@@ -136,6 +141,40 @@ that cannot be downloaded, or what it holds is not one public key: `invalid`"),
         (status = 403, body = ErrorBody, description = "Not an administrator: `forbidden`"),
     ))]
 fn read_repository_key() {}
+
+/// List repository templates
+///
+/// Vendors' repositories ready to fill: Proxmox VE, Proxmox Backup Server,
+/// Proxmox's Ceph, Docker CE, PostgreSQL (PGDG), EPEL, Grafana and Zabbix.
+/// Each gives the URL, the suites to choose from, the components, where the
+/// vendor publishes its key and the fingerprint its documentation gives.
+/// Read the key from `key_url` with `POST /api/v1/repositories/key`, then
+/// add the repository with `template` set: it is refused unless the key is
+/// the one documented. A template needing a login says so in
+/// `credentials`, and `note` says what to give.
+///
+/// Any role. Through an API key: the "updates" area.
+#[utoipa::path(get, path = "/api/v1/repositories/templates", tag = "repositories",
+    responses(
+        (status = 200, description = "The templates", body = repositories::TemplateList,
+            example = json!({ "templates": [{
+                "key": "docker-ce-debian",
+                "vendor": "Docker",
+                "name": { "en": "Docker CE for Debian", "fr": "Docker CE pour Debian" },
+                "docs": "https://docs.docker.com/engine/install/debian/",
+                "family": "apt",
+                "url": "https://download.docker.com/linux/debian",
+                "suites": ["trixie", "bookworm"],
+                "components": ["stable"],
+                "architectures": [],
+                "key_url": "https://download.docker.com/linux/debian/gpg",
+                "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                "credentials": false,
+                "note": null
+            }] })),
+        (status = 403, body = ErrorBody, description = "No role: `forbidden`"),
+    ))]
+fn list_repository_templates() {}
 
 /// Read a repository
 ///

@@ -25,6 +25,7 @@ use crate::repositories::model::{
     slug_from, validate_url, Credentials, Delivery, Family, KeyRequest, Source,
 };
 use crate::repositories::store::{self, Changes, New, Repository, StoreError};
+use crate::repositories::templates::{self, Template};
 
 /// A repository's signing key.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -156,6 +157,16 @@ pub struct CreateRequest {
     pub key: KeyRequest,
     /// A login, for a repository that needs one.
     pub credentials: Option<Credentials>,
+    /// The template it is filled from, as `GET /api/repositories/templates`
+    /// lists them: the key must then be the one its vendor documents.
+    pub template: Option<String>,
+}
+
+/// Body of `GET /api/repositories/templates`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = RepositoryTemplateList)]
+pub struct TemplateList {
+    pub templates: Vec<Template>,
 }
 
 /// Body of `PATCH /api/repositories/{id}`: what changes. Its customer,
@@ -256,6 +267,17 @@ pub async fn list(
     }))
 }
 
+/// `GET /api/repositories/templates`: the vendors' repositories ready to
+/// fill (ADR-0238).
+pub async fn templates(user: CurrentUser) -> Result<Json<TemplateList>, ApiError> {
+    if !user.can_read() {
+        return Err(ApiError::Forbidden);
+    }
+    Ok(Json(TemplateList {
+        templates: templates::all().to_vec(),
+    }))
+}
+
 /// `GET /api/repositories/{id}`.
 pub async fn detail(
     State(state): State<ApiState>,
@@ -285,6 +307,19 @@ pub async fn create(
         .key
         .check()
         .map_err(|invalid| ApiError::Invalid(invalid.0))?;
+    if let Some(name) = &request.template {
+        let template = templates::get(name)
+            .ok_or_else(|| ApiError::Invalid(format!("no template is named `{name}`")))?;
+        if template.credentials && request.credentials.is_none() {
+            return Err(ApiError::Invalid(format!(
+                "{} needs a login: give it as credentials",
+                template.name.en
+            )));
+        }
+        template
+            .accepts(request.family, &key.fingerprint)
+            .map_err(|invalid| ApiError::Invalid(invalid.0))?;
+    }
     let new = New {
         customer_id: Some(request.customer_id),
         slug: request.slug.unwrap_or_else(|| slug_from(&request.name)),
@@ -299,7 +334,7 @@ pub async fn create(
         delivery: Delivery::Direct,
         key,
         credentials: request.credentials,
-        template: None,
+        template: request.template,
         mirror_id: None,
     };
     let mut tx = state.pool.begin().await?;

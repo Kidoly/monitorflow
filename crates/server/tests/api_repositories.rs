@@ -233,4 +233,31 @@ db_tests! {
         let (status, _) = h.send("POST", "/api/repositories/key", &admin, Some(json!({"armored": "hello"}))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
+
+    #[sqlx::test]
+    async fn a_template_takes_its_vendor_key_only(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let admin = h.login("admin", Role::Administrator, GrantScope::Customer(h.customer)).await;
+        let viewer = h.login("viewer", Role::Viewer, GrantScope::Customer(h.customer)).await;
+        let (status, list) = h.send("GET", "/api/repositories/templates", &viewer, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let listed = list["templates"].as_array().unwrap().iter().find(|t| t["key"] == "docker-ce-debian").unwrap();
+        assert_eq!(listed["fingerprint"], "9DC858229FC7DD38854AE2D88D81803C0EBFCD88");
+        assert_eq!(listed["vendor"], "Docker");
+
+        let refused = |template: &str| {
+            let mut body = docker(h.customer, 1);
+            body["template"] = json!(template);
+            h.send("POST", "/api/repositories", &admin, Some(body))
+        };
+        // The test key is not Docker's.
+        let (status, error) = refused("docker-ce-debian").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error.to_string().contains("https://download.docker.com/linux/debian/gpg"), "{error}");
+        let (status, error) = refused("proxmox-ve-9-enterprise").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error.to_string().contains("needs a login"), "{error}");
+        let (status, _) = refused("nothing").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
 }
