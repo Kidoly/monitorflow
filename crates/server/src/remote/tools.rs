@@ -224,7 +224,7 @@ impl ToolSession {
             op: Some(tool_call::Op::Change(self.sign(payload)?)),
         };
         match self.call(&call).await?.body {
-            Some(tool_answer::Body::Changed(changed)) => Ok(changed),
+            Some(tool_answer::Body::Changed(changed)) => Ok(*changed),
             other => {
                 tracing::warn!(?other, "tool session: unexpected answer to a change");
                 Err(ToolsError::NoAnswer(
