@@ -2,7 +2,8 @@
 //! and the agent's sessions over a real mTLS stream, with PostgreSQL, a
 //! real shell on a pseudo-terminal, and a fake RDP service behind the
 //! central server's RDCleanPath proxy. Files sessions too (ADR-0198), with
-//! the agent's own files worker.
+//! the agent's own files worker, and the sessions of the Processes,
+//! Services and Registry tabs (ADR-0241).
 
 // The real server only builds on Unix (ADR-0047).
 #![cfg(unix)]
@@ -21,6 +22,8 @@ use monitorflow_agent::remote::{self, Allowed, RemoteSessionHandler, Spawners};
 use monitorflow_agent::shutdown::{self, Trigger};
 use monitorflow_agent::stream::{Agent, StreamSettings};
 use monitorflow_common::command::{REMOTE_DESKTOP, REMOTE_FILES, REMOTE_SESSION};
+use monitorflow_common::proto::v1::Command;
+use monitorflow_common::remote_tools::Tool;
 use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls;
 use monitorflow_server::commands::{CommandStore, Commands, DispatcherSettings as ServerDispatch};
@@ -41,22 +44,6 @@ use uuid::Uuid;
 const TIMEOUT: Duration = Duration::from_secs(15);
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-/// The privileged side of tool sessions: these tests change nothing.
-struct NoChanges;
-
-#[async_trait::async_trait]
-impl remote::tools::Privileged for NoChanges {
-    async fn change(
-        &self,
-        _command: &monitorflow_common::proto::v1::Command,
-    ) -> monitorflow_common::proto::v1::ToolAnswer {
-        monitorflow_common::remote_tools::error(
-            monitorflow_common::remote_tools::code::UNSUPPORTED,
-            "no changes in these tests",
-        )
-    }
-}
-
 struct Setup {
     _pki: Pki,
     _data: TempDir,
@@ -64,6 +51,8 @@ struct Setup {
     hub: RemoteHub,
     registry: grpc::Registry,
     server_id: Uuid,
+    /// The changes the tool sessions' privileged side got.
+    changes: Arc<Mutex<Vec<Command>>>,
     remote: remote::Remote,
     announced: Arc<Mutex<Vec<String>>>,
     trigger: Trigger,
@@ -139,6 +128,11 @@ impl Setup {
         let announced: Arc<Mutex<Vec<String>>> = Arc::default();
         let said = announced.clone();
         let (_, proof) = watch::channel(identity.clone());
+        let changes: Arc<Mutex<Vec<Command>>> = Arc::default();
+        let privileged = tools::Recorder {
+            ca: tls::load_certs(&config.tls_paths().ca_cert).unwrap(),
+            changes: changes.clone(),
+        };
         let (remote, remote_end) = remote::link(
             allowed,
             Box::new(proof),
@@ -146,7 +140,7 @@ impl Setup {
                 terminal: remote::platform_spawner(None),
                 desktop,
                 files: remote::files::worker_at(env!("CARGO_BIN_EXE_monitorflow-agent").into()),
-                tools: remote::tools::spawner(Arc::new(NoChanges)),
+                tools: remote::tools::spawner(Arc::new(privileged)),
             },
             Arc::new(move |m| said.lock().unwrap().push(m)),
         );
@@ -163,6 +157,12 @@ impl Setup {
             REMOTE_FILES,
             Arc::new(RemoteSessionHandler::files(remote.clone())),
         );
+        for tool in Tool::ALL {
+            handlers.register(
+                tool.session_kind(),
+                Arc::new(RemoteSessionHandler::tool(remote.clone(), tool)),
+            );
+        }
         let dispatcher = Dispatcher::new(
             "web-01",
             tls::load_certs(&config.tls_paths().ca_cert).unwrap(),
@@ -196,6 +196,7 @@ impl Setup {
             hub,
             registry,
             server_id,
+            changes,
             remote,
             announced,
             trigger,
@@ -1154,6 +1155,118 @@ mod files {
             }
             assert_eq!(s.remote.open_sessions(), 0);
             assert!(audited(&pool).await.is_empty());
+        }
+    }
+}
+
+mod tools {
+    //! Tool sessions through the hub, as the API calls them (ADR-0241).
+
+    use monitorflow_common::config::ToolAccess;
+    use monitorflow_common::proto::v1::{tool_answer, Command, ToolAnswer, ToolChanged};
+    use monitorflow_common::remote_tools::{code, error, Tool, CHANGE_LIFETIME_MS};
+    use monitorflow_server::remote::tools::{Opener, ToolsError};
+    use rustls::pki_types::CertificateDer;
+
+    use super::*;
+
+    /// The privileged side: checks each change's signature as the
+    /// helpers do, and keeps it.
+    pub struct Recorder {
+        pub ca: Vec<CertificateDer<'static>>,
+        pub changes: Arc<Mutex<Vec<Command>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl remote::tools::Privileged for Recorder {
+        async fn change(&self, command: &Command) -> ToolAnswer {
+            if let Err(e) = monitorflow_common::command::verify(command, &self.ca) {
+                return error(code::INVALID, e.to_string());
+            }
+            self.changes.lock().unwrap().push(command.clone());
+            ToolAnswer {
+                body: Some(tool_answer::Body::Changed(ToolChanged {
+                    message: "done".into(),
+                })),
+            }
+        }
+    }
+
+    fn opener(s: &Setup, user_id: Uuid, tool: Tool) -> Opener {
+        Opener {
+            server_id: s.server_id,
+            peer_id: "web-01".into(),
+            hostname: "web-01".into(),
+            user_id,
+            username: "alice".into(),
+            idle_timeout_seconds: 900,
+            tool,
+        }
+    }
+
+    db_tests! {
+        #[sqlx::test(migrations = "../server/migrations")]
+        async fn a_change_crosses_a_tool_session_signed_in_parts_and_audited(pool: PgPool) {
+            let allowed = Allowed { processes: ToolAccess::Change, ..Allowed::default() };
+            let unused = remote::desktop::connector("127.0.0.1:9".parse().unwrap());
+            let s = Setup::start_with(&pool, allowed, unused).await;
+            let alice: Uuid = sqlx::query_scalar(
+                "INSERT INTO users (username, password_hash) VALUES ('alice', '$argon2id$x') RETURNING id",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            let processes = opener(&s, alice, Tool::Processes);
+            let session = s.hub.tool(processes.clone()).await.unwrap();
+            // The same person on the same server shares the tool's session.
+            assert_eq!(session.id(), s.hub.tool(processes.clone()).await.unwrap().id());
+
+            // A change larger than a part crosses in several.
+            let payload: Vec<u8> = (0..10_000).map(|i| i as u8).collect();
+            let done = tokio::time::timeout(TIMEOUT, session.change(payload.clone())).await.unwrap();
+            assert_eq!(done.as_ref().unwrap().message, "done");
+            session.record("remote_processes.end", json!({ "pid": 42 }), &done).await.unwrap();
+            let changes = s.changes.lock().unwrap().clone();
+            assert_eq!(changes.len(), 1);
+            let change = &changes[0];
+            assert_eq!(change.kind, Tool::Processes.change_kind());
+            assert_eq!(change.agent_id, "web-01");
+            assert_eq!(change.payload, payload);
+            assert_eq!(change.expires_at_unix_ms - change.issued_at_unix_ms, CHANGE_LIFETIME_MS);
+
+            let (action, details): (String, Value) = sqlx::query_as(
+                "SELECT action, details FROM audit_log WHERE action = 'remote_processes.end'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(action, "remote_processes.end");
+            assert_eq!(details["outcome"], "done");
+            assert_eq!(details["kind"], "processes");
+            assert_eq!(details["session_id"], json!(session.id()));
+            let (kind, recorded): (String, bool) =
+                sqlx::query_as("SELECT kind, recorded FROM remote_sessions WHERE id = $1")
+                    .bind(session.id())
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!((kind.as_str(), recorded), ("processes", false));
+
+            // The processes consent opens no services session.
+            let services = s.hub.tool(opener(&s, alice, Tool::Services)).await.unwrap();
+            let refused = tokio::time::timeout(TIMEOUT, services.change(vec![1])).await.unwrap();
+            let Err(ToolsError::Closed(why)) = &refused else { panic!("{refused:?}") };
+            assert!(why.contains("remote.services"), "{why}");
+            // Nothing went out: nothing to audit.
+            services.record("remote_services.stop", json!({}), &refused).await.unwrap();
+            let audited: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM audit_log WHERE action = 'remote_services.stop'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(audited, 0);
+            assert_eq!(s.changes.lock().unwrap().len(), 1);
         }
     }
 }

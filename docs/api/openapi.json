@@ -79309,7 +79309,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`terminal`, `desktop` or `files` (ADR-0198)."
+            "description": "`terminal`, `desktop`, `files` (ADR-0198), or `processes`,\n`services` or `registry` (ADR-0241)."
           },
           "opened_at": {
             "type": [
