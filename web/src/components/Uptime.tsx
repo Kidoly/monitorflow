@@ -191,11 +191,11 @@ function Legend() {
 }
 
 /** The uptime of the reader's customer, or of everything, refreshed now and then. */
-export function useUptime(customerId: string | null) {
+export function useUptime(customerId: string | null, tagId: string | null = null) {
   const zone = browserTimeZone();
   const fetcher = useCallback(
-    (signal: AbortSignal) => api.uptime({ customer_id: customerId, time_zone: zone }, signal),
-    [customerId, zone],
+    (signal: AbortSignal) => api.uptime({ customer_id: customerId, tag_id: tagId, time_zone: zone }, signal),
+    [customerId, tagId, zone],
   );
   return usePolledData(fetcher, { intervalMs: REFRESH_MS });
 }

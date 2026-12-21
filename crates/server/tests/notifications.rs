@@ -1278,4 +1278,93 @@ db_tests! {
         // Nothing else is due: the next round claims nothing.
         assert_eq!(dispatcher.drain().await.unwrap(), 0);
     }
+
+    #[sqlx::test]
+    async fn a_channel_with_a_tag_hears_only_of_servers_with_it(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let (acme, web, _) = place(&pool, "acme").await;
+        let (globex, _, _) = place(&pool, "globex").await;
+        let db = other_server(&pool, web).await;
+        let tag = |customer: Option<Uuid>, name: &'static str| {
+            sqlx::query_scalar::<_, Uuid>(
+                "INSERT INTO tags (customer_id, name) VALUES ($1, $2) RETURNING id",
+            )
+            .bind(customer)
+            .bind(name)
+            .fetch_one(&pool)
+        };
+        let databases = tag(Some(acme), "databases").await.unwrap();
+        let theirs = tag(Some(globex), "databases").await.unwrap();
+        let global = tag(None, "production").await.unwrap();
+        let put = |server: Uuid| {
+            sqlx::query("INSERT INTO server_tags (server_id, tag_id, by_hand) VALUES ($1, $2, true)")
+                .bind(server)
+                .bind(databases)
+                .execute(&pool)
+        };
+        put(db).await.unwrap();
+        let listeners = [
+            listener(&pool, "acme", Coverage::Customer(acme)).await,
+            listener(&pool, "dba", Coverage::Customer(acme)).await,
+        ];
+        let dba: Uuid = sqlx::query_scalar(
+            "SELECT id FROM notification_channels ORDER BY created_at DESC, id LIMIT 1",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let root = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
+        let uri = format!("{CHANNELS}/{dba}");
+        let edit = |tag: Uuid| {
+            json!({
+                "kind": "webhook", "settings": {"url": ""}, "customer_id": acme, "tag_id": tag,
+            })
+        };
+        let (status, view) = parts(call(&pool, "PUT", &uri, Some(&root), Some(edit(databases))).await);
+        assert_eq!(status, StatusCode::OK, "{view}");
+        assert_eq!(view["tag_id"], databases.to_string());
+        assert_eq!(view["tag_name"], "databases");
+
+        let dispatcher = fast(&pool);
+        let kinds = [("opened", Some("warning"))];
+        incident(&pool, db, &kinds).await;
+        assert_eq!(heard(&dispatcher, &listeners, 1).await, ["acme", "dba"]);
+        incident(&pool, web, &kinds).await;
+        assert_eq!(heard(&dispatcher, &listeners, 1).await, ["acme"]);
+        // It follows the tag: a server that gets it is heard of from then on.
+        let app: Uuid = sqlx::query_scalar(
+            "INSERT INTO servers (peer_id, site_id, hostname, os_family)
+             SELECT 'acme-app', site_id, 'acme-app', 'debian' FROM servers WHERE id = $1
+             RETURNING id",
+        )
+        .bind(web)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        put(app).await.unwrap();
+        incident(&pool, app, &kinds).await;
+        assert_eq!(heard(&dispatcher, &listeners, 1).await, ["acme", "dba"]);
+
+        // The tag stays while the channel names it.
+        let tag_uri = format!("/api/tags/{databases}");
+        let (status, body) = parts(call(&pool, "DELETE", &tag_uri, Some(&root), None).await);
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(body["error"].as_str().unwrap().contains("notification channel"), "{body}");
+
+        // Another customer's tag is refused; a global one is fine.
+        let (status, _) = parts(call(&pool, "PUT", &uri, Some(&root), Some(edit(theirs))).await);
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = parts(call(&pool, "PUT", &uri, Some(&root), Some(edit(global))).await);
+        assert_eq!(status, StatusCode::OK);
+        let audit: Value = sqlx::query_scalar(
+            "SELECT details FROM audit_log WHERE action = 'notification.channel_update'
+             ORDER BY id DESC LIMIT 1",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audit["tag_id"], global.to_string());
+        let (status, _) = parts(call(&pool, "DELETE", &tag_uri, Some(&root), None).await);
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
 }

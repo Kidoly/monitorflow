@@ -1,7 +1,11 @@
 //! Tags on servers and devices (ADR-0240): made by global administrators
-//! (global tags) or by administrators of a customer as a whole (its own).
+//! (global tags) or by administrators of a customer as a whole (its own),
+//! put on servers by hand ([`super::server_tags`]) or by rules
+//! ([`super::tag_rules`]).
+//!
 //! A user sees the global tags and those of the customers whose sites it
-//! reads.
+//! reads; rules only where it manages the tag, since a global tag's rule
+//! may name any site.
 
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
@@ -16,6 +20,7 @@ use uuid::Uuid;
 use super::access::Scope;
 use super::auth::CurrentUser;
 use super::sensors::{audit_by, body, parse_id};
+use super::tag_rules::{self, Rule};
 use super::{ApiError, ApiState};
 
 /// The colours a tag may have, drawn by the web interface in both themes.
@@ -60,6 +65,9 @@ pub struct TagRequest {
     /// check or threshold, the higher priority wins, then the first name.
     #[serde(default = "fifty")]
     pub priority: u8,
+    /// Up to 20; none for a tag put by hand only.
+    #[serde(default)]
+    pub rules: Vec<Rule>,
 }
 
 fn gray() -> String {
@@ -82,6 +90,8 @@ pub struct TagView {
     pub color: String,
     pub description: String,
     pub priority: u8,
+    /// Its rules, for those who manage it; `null` for others.
+    pub rules: Option<Vec<Rule>>,
     /// The servers and devices carrying it, among those the user reads.
     pub server_count: i64,
     /// Whether this user manages it.
@@ -105,6 +115,7 @@ struct Valid {
     color: String,
     description: String,
     priority: i16,
+    rules: Vec<Rule>,
 }
 
 /// What `request` says, or why not, before looking at the database.
@@ -131,11 +142,12 @@ fn shape(request: &TagRequest) -> Result<Valid, String> {
         color: request.color.clone(),
         description: request.description.trim().to_owned(),
         priority: i16::from(request.priority),
+        rules: tag_rules::checked(&request.rules)?,
     })
 }
 
 /// Whether `user` manages the tags of `customer`, or the global ones.
-fn manages(user: &CurrentUser, customer: Option<Uuid>) -> bool {
+pub(super) fn manages(user: &CurrentUser, customer: Option<Uuid>) -> bool {
     let administered = user.administered_customers();
     match customer {
         None => administered == Scope::All,
@@ -169,7 +181,7 @@ async fn seen_customers(db: &mut PgConnection, user: &CurrentUser) -> Result<Sco
 /// The customer a new tag is for, checked: 403 for a global tag but for
 /// global administrators, 404 for a customer the user does not see, 403
 /// for one it only reads.
-async fn owner_of(
+pub(super) async fn owner_of(
     db: &mut PgConnection,
     user: &CurrentUser,
     customer: Option<Uuid>,
@@ -243,22 +255,43 @@ const SELECT: &str = "SELECT t.id, t.customer_id, c.name, t.name, t.color, t.des
          WHERE st.tag_id = t.id AND s.revoked_at IS NULL AND ($1 OR s.site_id = ANY($2)))
     FROM tags t LEFT JOIN customers c ON c.id = t.customer_id";
 
-fn views(user: &CurrentUser, rows: Vec<Row>) -> Vec<TagView> {
-    rows.into_iter()
-        .map(|r| TagView {
-            can_change: manages(user, r.1),
-            id: r.0,
-            customer_id: r.1,
-            customer_name: r.2,
-            name: r.3,
-            color: r.4,
-            description: r.5,
-            priority: u8::try_from(r.6).unwrap_or(50),
-            created_at: r.7,
-            updated_at: r.8,
-            server_count: r.9,
+async fn views(
+    db: &mut PgConnection,
+    user: &CurrentUser,
+    rows: Vec<Row>,
+) -> Result<Vec<TagView>, ApiError> {
+    let managed: Vec<Uuid> = rows
+        .iter()
+        .filter(|r| manages(user, r.1))
+        .map(|r| r.0)
+        .collect();
+    let rules = tag_rules::of_tags(db, &managed).await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let can_change = managed.contains(&r.0);
+            TagView {
+                rules: can_change.then(|| {
+                    rules
+                        .iter()
+                        .filter(|(tag, _)| *tag == r.0)
+                        .map(|(_, rule)| rule.clone())
+                        .collect()
+                }),
+                can_change,
+                id: r.0,
+                customer_id: r.1,
+                customer_name: r.2,
+                name: r.3,
+                color: r.4,
+                description: r.5,
+                priority: u8::try_from(r.6).unwrap_or(50),
+                created_at: r.7,
+                updated_at: r.8,
+                server_count: r.9,
+            }
         })
-        .collect()
+        .collect())
 }
 
 /// `GET /api/tags`: the global tags and those of the customers the user
@@ -292,7 +325,7 @@ pub async fn list(
     .bind(params.customer_id)
     .fetch_all(&mut *conn)
     .await?;
-    let tags = views(&user, rows);
+    let tags = views(&mut conn, &user, rows).await?;
     Ok(Json(TagList { tags }))
 }
 
@@ -306,7 +339,7 @@ async fn one(db: &mut PgConnection, user: &CurrentUser, id: Uuid) -> Result<TagV
         .bind(id)
         .fetch_all(&mut *db)
         .await?;
-    views(user, rows).pop().ok_or(ApiError::NotFound)
+    views(db, user, rows).await?.pop().ok_or(ApiError::NotFound)
 }
 
 /// The customer of the tag `id` if the user sees it, or 404; with
@@ -318,6 +351,18 @@ async fn visible(
     manage: bool,
 ) -> Result<(Uuid, Option<Uuid>), ApiError> {
     let id = parse_id(id)?;
+    Ok((id, reach(db, user, id, manage).await?))
+}
+
+/// The customer of the tag `id`, `None` for a global one, if `user` sees
+/// it, or 404; with `manage`, 403 unless the user manages it. What the
+/// rows of a tag, its checks and thresholds, are read and changed with.
+pub(super) async fn reach(
+    db: &mut PgConnection,
+    user: &CurrentUser,
+    id: Uuid,
+    manage: bool,
+) -> Result<Option<Uuid>, ApiError> {
     let seen = seen_customers(db, user).await?;
     let owner: Option<Option<Uuid>> =
         sqlx::query_scalar("SELECT customer_id FROM tags WHERE id = $1")
@@ -329,7 +374,7 @@ async fn visible(
             if manage && !manages(user, customer) {
                 Err(ApiError::Forbidden)
             } else {
-                Ok((id, customer))
+                Ok(customer)
             }
         }
         _ => Err(ApiError::NotFound),
@@ -347,7 +392,7 @@ pub async fn get(
     Ok(Json(one(&mut conn, &user, id).await?))
 }
 
-/// Writes the fields of the tag `id`.
+/// Writes the fields and rules of the tag `id`.
 async fn store(db: &mut PgConnection, id: Uuid, valid: &Valid) -> Result<(), ApiError> {
     sqlx::query(
         "UPDATE tags SET name = $2, color = $3, description = $4, priority = $5,
@@ -361,6 +406,7 @@ async fn store(db: &mut PgConnection, id: Uuid, valid: &Valid) -> Result<(), Api
     .bind(valid.priority)
     .execute(&mut *db)
     .await?;
+    tag_rules::store(db, id, &valid.rules).await?;
     Ok(())
 }
 
@@ -370,6 +416,7 @@ fn audited(customer: Option<Uuid>, valid: &Valid) -> serde_json::Value {
         "name": valid.name,
         "color": valid.color,
         "priority": valid.priority,
+        "rules": valid.rules,
     })
 }
 
@@ -383,6 +430,7 @@ pub async fn create(
     let mut tx = state.pool.begin().await?;
     let customer = owner_of(&mut tx, &user, request.customer_id).await?;
     let valid = shape(&request).map_err(ApiError::Invalid)?;
+    tag_rules::check_sites(&mut tx, &user, customer, &valid.rules).await?;
     check_name(&mut tx, None, customer, &valid.name).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO tags (customer_id, name, created_by) VALUES ($1, $2, $3) RETURNING id",
@@ -422,6 +470,7 @@ pub async fn update(
         ));
     }
     let valid = shape(&request).map_err(ApiError::Invalid)?;
+    tag_rules::check_sites(&mut tx, &user, customer, &valid.rules).await?;
     check_name(&mut tx, Some(id), customer, &valid.name).await?;
     store(&mut tx, id, &valid).await?;
     audit_by(
@@ -445,6 +494,18 @@ pub async fn remove(
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
     let (id, customer) = visible(&mut tx, &user, &id, true).await?;
+    // Locked first, so no rule can name it meanwhile.
+    sqlx::query("SELECT 1 FROM tags WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let followers = crate::tags::followers(&mut *tx, id).await?;
+    if !followers.is_empty() {
+        return Err(ApiError::Conflict(format!(
+            "The tag is in use by {}: change or remove them first.",
+            followers.join(", ")
+        )));
+    }
     let name: String = sqlx::query_scalar("DELETE FROM tags WHERE id = $1 RETURNING name")
         .bind(id)
         .fetch_one(&mut *tx)
@@ -472,6 +533,10 @@ mod tests {
             color: "blue".into(),
             description: String::new(),
             priority: 50,
+            rules: vec![Rule {
+                software: Some(" postgresql* ".into()),
+                ..Rule::default()
+            }],
         }
     }
 
@@ -479,6 +544,7 @@ mod tests {
     fn a_sensible_request_is_trimmed() {
         let valid = shape(&request()).unwrap();
         assert_eq!(valid.name, "databases");
+        assert_eq!(valid.rules[0].software.as_deref(), Some("postgresql*"));
         assert_eq!(valid.priority, 50);
     }
 
@@ -507,6 +573,10 @@ mod tests {
             },
             TagRequest {
                 description: "x".repeat(501),
+                ..request()
+            },
+            TagRequest {
+                rules: vec![Rule::default()],
                 ..request()
             },
         ] {

@@ -61,6 +61,10 @@ pub struct ScheduleRequest {
     /// True by default; false keeps it without sending.
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Only the servers with this tag at each send, without business
+    /// services (ADR-0240): a global tag, or one of the customer.
+    #[serde(default)]
+    pub tag_id: Option<Uuid>,
 }
 
 fn monthly() -> String {
@@ -106,6 +110,10 @@ pub struct ScheduleView {
     pub next_to: Timestamp,
     pub next_send_at: Timestamp,
     pub created_at: Timestamp,
+    /// Only the servers with this tag (ADR-0240); `null` for all.
+    pub tag_id: Option<Uuid>,
+    /// Name of `tag_id`; `null` with it.
+    pub tag_name: Option<String>,
 }
 
 /// Body of `GET /api/report-schedules`.
@@ -199,6 +207,14 @@ async fn validate(
     if !administers(user, request.customer_id) {
         return Err(ApiError::Forbidden);
     }
+    if let Some(tag) = request.tag_id {
+        let owner = super::tags::reach(&mut *db, user, tag, false).await?;
+        if owner.is_some() && owner != request.customer_id {
+            return Err(ApiError::Invalid(
+                "A report's tag is a global tag or one of its customer.".into(),
+            ));
+        }
+    }
     let valid = shape(request).map_err(ApiError::Invalid)?;
     let channel = notify::load(&mut *db, request.channel_id)
         .await?
@@ -248,6 +264,14 @@ async fn view(db: &mut PgConnection, row: Row) -> Result<ScheduleView, ApiError>
     let zone = time_zone(&row.4).unwrap_or(TimeZone::UTC);
     let frequency = Frequency::parse(&row.3).unwrap_or(Frequency::Monthly);
     let next = next(frequency, &zone, row.11, Timestamp::now());
+    let tag: Option<(Option<Uuid>, Option<String>)> = sqlx::query_as(
+        "SELECT r.tag_id, t.name FROM report_schedules r LEFT JOIN tags t ON t.id = r.tag_id
+         WHERE r.id = $1",
+    )
+    .bind(row.0)
+    .fetch_optional(&mut *db)
+    .await?;
+    let (tag_id, tag_name) = tag.unwrap_or_default();
     Ok(ScheduleView {
         id: row.0,
         customer_id: row.1,
@@ -270,6 +294,8 @@ async fn view(db: &mut PgConnection, row: Row) -> Result<ScheduleView, ApiError>
         next_to: next.1,
         next_send_at: send_time(next.1, &zone),
         created_at: row.15,
+        tag_id,
+        tag_name,
     })
 }
 
@@ -317,7 +343,7 @@ async fn store(
     sqlx::query(
         "UPDATE report_schedules SET customer_id = $2, frequency = $3, time_zone = $4,
                 language = $5, pdf = $6, csv = $7, channel_id = $8, recipients = $9,
-                enabled = $10, retry_at = NULL, updated_at = now()
+                enabled = $10, tag_id = $11, retry_at = NULL, updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
@@ -330,6 +356,7 @@ async fn store(
     .bind(request.channel_id)
     .bind(&valid.recipients)
     .bind(request.enabled)
+    .bind(request.tag_id)
     .execute(&mut *db)
     .await
     .map(drop)
@@ -346,6 +373,7 @@ fn audited(request: &ScheduleRequest, valid: &Valid) -> serde_json::Value {
         "channel_id": request.channel_id,
         "recipients": valid.recipients,
         "enabled": request.enabled,
+        "tag_id": request.tag_id,
     })
 }
 
@@ -509,6 +537,7 @@ mod tests {
             channel_id: Uuid::nil(),
             recipients: vec![" boss@example.com".into(), "Boss@example.com".into()],
             enabled: true,
+            tag_id: None,
         }
     }
 

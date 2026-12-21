@@ -1087,7 +1087,7 @@
           "alerts"
         ],
         "summary": "Availability over a period",
-        "description": "How available the business services, servers, devices and checks the key reads were over a period, from one hour to 13 months: this month so far when `from` and `to` are absent.\n\n**What counts as down**: any time a critical incident was open: a check failing at its critical threshold, a server offline, or a server unreachable because what it is reached through was down (an offline relay). Warnings never count. **Planned maintenance**, time under a silence or a maintenance window, is given apart (`maintenance_seconds`) and left out of `counted_seconds`; a silence counts from when it started or was made, whichever is later. `availability` is the share of `counted_seconds` that was up, in percent, or `null` when nothing was counted. An outage is one unbroken stretch of down time, with its causes.\n\nServices give their SLA `target`, whether it was `met`, and `budget_seconds`: the down time the target allowed minus the down time there was, negative once exceeded. `checks` lists only checks that had outages. Computed from the incident history on each request, so a past period gives the same numbers later, unless something was removed since.\n\n**Who**: any role. With `customer_id`, only that customer's sites the key reads; business services only of customers the key is granted as a whole. **Area**: `alerts`.",
+        "description": "How available the business services, servers, devices and checks the key reads were over a period, from one hour to 13 months: this month so far when `from` and `to` are absent.\n\n**What counts as down**: any time a critical incident was open: a check failing at its critical threshold, a server offline, or a server unreachable because what it is reached through was down (an offline relay). Warnings never count. **Planned maintenance**, time under a silence or a maintenance window, is given apart (`maintenance_seconds`) and left out of `counted_seconds`; a silence counts from when it started or was made, whichever is later. `availability` is the share of `counted_seconds` that was up, in percent, or `null` when nothing was counted. An outage is one unbroken stretch of down time, with its causes.\n\nServices give their SLA `target`, whether it was `met`, and `budget_seconds`: the down time the target allowed minus the down time there was, negative once exceeded. `checks` lists only checks that had outages. Computed from the incident history on each request, so a past period gives the same numbers later, unless something was removed since.\n\n**Who**: any role. With `customer_id`, only that customer's sites the key reads; business services only of customers the key is granted as a whole. With `tag_id`, a global tag or one of that customer, only the servers and devices with the tag now and their checks, without business services (ADR-0240). **Area**: `alerts`.",
         "operationId": "availability_report",
         "parameters": [
           {
@@ -1114,6 +1114,16 @@
             "name": "customer_id",
             "in": "query",
             "description": "Only this customer's sites and services.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "description": "Only the servers with this tag now, without business services\n(ADR-0240): a global tag, or one of `customer_id`.",
             "required": false,
             "schema": {
               "type": "string",
@@ -1270,13 +1280,15 @@
                     "services_met": 1,
                     "services_missed": 0
                   },
+                  "tag_id": null,
+                  "tag_name": null,
                   "to": "2026-11-01T00:00:00Z"
                 }
               }
             }
           },
           "400": {
-            "description": "A period shorter than an hour, longer than 13 months, starting in the future or before 2000, or an unknown parameter: `invalid`",
+            "description": "A period shorter than an hour, longer than 13 months, starting in the future or before 2000, another customer's tag, or an unknown parameter: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1306,7 +1318,7 @@
             }
           },
           "404": {
-            "description": "The customer does not exist or is outside the key's reach: `not_found`",
+            "description": "The customer or the tag does not exist or is outside the key's reach: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1376,6 +1388,16 @@
           {
             "name": "customer_id",
             "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "description": "Only the servers with this tag now, without business services\n(ADR-0240): a global tag, or one of `customer_id`.",
             "required": false,
             "schema": {
               "type": "string",
@@ -1462,7 +1484,7 @@
             }
           },
           "404": {
-            "description": "The customer does not exist or is outside the key's reach: `not_found`",
+            "description": "The customer or the tag does not exist or is outside the key's reach: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1508,13 +1530,23 @@
           "alerts"
         ],
         "summary": "Uptime over 24 hours, 7, 30 and 90 days, with daily bars",
-        "description": "For each business service, server and device the key reads, and each check that had an outage in the 90 days, its availability over the last 24 hours, 7, 30 and 90 days (`windows`, in percent), its number of outages over the 90 days, and one entry per day for 90 days (`days`, the oldest first, today so far last) with its availability, down time and planned maintenance. Days are cut at midnight in `time_zone`. Down time and planned maintenance follow the same rule as the availability report, so the numbers match it. `null` means nothing was counted: before the thing was added, or all of it under planned maintenance.\n\n`at` moves the end of the windows to a past instant, to see the uptime as it was then.\n\n**Who**: any role. With `customer_id`, only that customer's sites the key reads; business services only of customers the key is granted as a whole. **Area**: `alerts`.",
+        "description": "For each business service, server and device the key reads, and each check that had an outage in the 90 days, its availability over the last 24 hours, 7, 30 and 90 days (`windows`, in percent), its number of outages over the 90 days, and one entry per day for 90 days (`days`, the oldest first, today so far last) with its availability, down time and planned maintenance. Days are cut at midnight in `time_zone`. Down time and planned maintenance follow the same rule as the availability report, so the numbers match it. `null` means nothing was counted: before the thing was added, or all of it under planned maintenance.\n\n`at` moves the end of the windows to a past instant, to see the uptime as it was then.\n\n**Who**: any role. With `customer_id`, only that customer's sites the key reads; business services only of customers the key is granted as a whole. With `tag_id`, a global tag or one of that customer, only the servers and devices with the tag now and their checks, without business services (ADR-0240). **Area**: `alerts`.",
         "operationId": "availability_uptime",
         "parameters": [
           {
             "name": "customer_id",
             "in": "query",
             "description": "Only this customer's sites and services.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "description": "Only the servers with this tag now, without business services\n(ADR-0240): a global tag, or one of `customer_id`.",
             "required": false,
             "schema": {
               "type": "string",
@@ -1617,7 +1649,7 @@
             }
           },
           "404": {
-            "description": "The customer does not exist or is outside the key's reach: `not_found`",
+            "description": "The customer or the tag does not exist or is outside the key's reach: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2857,7 +2889,7 @@
           "campaigns"
         ],
         "summary": "Create a campaign",
-        "description": "Makes a `draft` campaign: nothing is sent to any server until it is\nstarted. Its servers are frozen now: those of `server_ids` and the\nunrevoked servers of `site_id`, all of the customer, sorted by host\nname. A server added to the site later is not added to the campaign.\nThey are split into batches by `waves`, in order: explicit server\nlists first, then `{\"size\": n}` and `{\"percent\": p}` (of all servers,\nrounded up) take the next servers by host name; the servers left form\none last batch. Without `waves`, one batch.\n\nOnce started, each server gets one signed command, sent when its agent\nis connected and has no other command in flight:\n\n- a package update (`apply_updates` with `packages`, `security_only`\n  and `allow_reboot`; empty `packages` upgrades everything). A server\n  whose agent does not accept package updates is left out of its\n  batch. Where it can, MonitorFlow takes a local snapshot of the server\n  first (`snapshot_command_id`). With `sources`, the server's package\n  sources are first pointed at the pinned mirror snapshots and put back\n  after the update (`sources_command_id`, `restore_command_id`); the\n  central server needs mirrors and `mirror_public_url` for that;\n- or, with `agent_version`, an agent update (`self_update`) to that\n  version, which takes no package options.\n\nThese commands come from an administrator, so they are not classified\nby the risk rules and need no approval.\n\nCommands are queued only while a maintenance window of `windows` is\nopen, or at any time without windows: `weekly` on chosen weekdays,\n`monthly` on a day of the month (`{\"kind\": \"monthly\", \"month_day\": 15,\n...}`) or a weekday of a week of it (the second Tuesday is\n`\"month_week\": 2, \"weekday\": 2`, the last Friday `\"month_week\": 5,\n\"weekday\": 5`) in chosen `months` (one month for a yearly window), or\n`once` between two times.\n\nTo copy a campaign, read it and send its `name`, `customer_id`,\n`site_id`, `server_ids`, `wave_specs` (as `waves`), the fields of\n`spec`, `command_ttl_s`, `failure_threshold`, `windows`, `sources` and\n`agent_version` here: the copy is a new draft, with the servers of the\nsite as they are now.\n\nNeeds an administrator role on the customer as a whole and the key\narea \"updates\". Audited as `campaign.create`. Not safe to repeat: send\n`Idempotency-Key` to retry.",
+        "description": "Makes a `draft` campaign: nothing is sent to any server until it is\nstarted. Its servers are frozen now: those of `server_ids`, the\nunrevoked servers of `site_id` and those with the tag `tag_id` (a\nglobal tag or the customer's, ADR-0240), all of the customer, sorted by\nhost name. A server added to the site or given the tag later is not\nadded to this run; editing the campaign or running it again plans its\nservers again from the site and the tag as they are then. A tag never\noverrides a server's consent: one that refuses software is still left\nout when its batch is queued.\nThey are split into batches by `waves`, in order: explicit server\nlists first, then `{\"size\": n}` and `{\"percent\": p}` (of all servers,\nrounded up) take the next servers by host name; the servers left form\none last batch. Without `waves`, one batch.\n\nOnce started, each server gets one signed command, sent when its agent\nis connected and has no other command in flight:\n\n- a package update (`apply_updates` with `packages`, `security_only`\n  and `allow_reboot`; empty `packages` upgrades everything). A server\n  whose agent does not accept package updates is left out of its\n  batch. Where it can, MonitorFlow takes a local snapshot of the server\n  first (`snapshot_command_id`). With `sources`, the server's package\n  sources are first pointed at the pinned mirror snapshots and put back\n  after the update (`sources_command_id`, `restore_command_id`); the\n  central server needs mirrors and `mirror_public_url` for that;\n- or, with `agent_version`, an agent update (`self_update`) to that\n  version, which takes no package options.\n\nThese commands come from an administrator, so they are not classified\nby the risk rules and need no approval.\n\nCommands are queued only while a maintenance window of `windows` is\nopen, or at any time without windows: `weekly` on chosen weekdays,\n`monthly` on a day of the month (`{\"kind\": \"monthly\", \"month_day\": 15,\n...}`) or a weekday of a week of it (the second Tuesday is\n`\"month_week\": 2, \"weekday\": 2`, the last Friday `\"month_week\": 5,\n\"weekday\": 5`) in chosen `months` (one month for a yearly window), or\n`once` between two times.\n\nTo copy a campaign, read it and send its `name`, `customer_id`,\n`site_id`, `tag_id`, `server_ids`, `wave_specs` (as `waves`), the fields of\n`spec`, `command_ttl_s`, `failure_threshold`, `windows`, `sources` and\n`agent_version` here: the copy is a new draft, with the servers of the\nsite as they are now.\n\nNeeds an administrator role on the customer as a whole and the key\narea \"updates\". Audited as `campaign.create`. Not safe to repeat: send\n`Idempotency-Key` to retry.",
         "operationId": "create_campaign",
         "parameters": [
           {
@@ -3049,7 +3081,7 @@
             }
           },
           "400": {
-            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id` nor `server_ids`, `unknown site <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
+            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id`, `tag_id` nor `server_ids`, `unknown site <id>`, `unknown tag <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
             "content": {
               "application/json": {
                 "schema": {
@@ -4219,7 +4251,7 @@
           "campaigns"
         ],
         "summary": "Run a campaign again",
-        "description": "A `stopped`, `completed` or `failed` campaign runs again with its\ncurrent settings: its last run moves to `/campaigns/{id}/runs` with its\nbatches and results, its servers are frozen again into batches, and it\nis `scheduled`, queued at the next maintenance window. With\n`{\"servers\": \"failed\"}`, only the servers whose update failed, expired\nor was cancelled in the last run, still there, run again, in one batch;\nthe campaign's own targets stay as they are for later runs.\n\nRefused while some of its commands are in flight or package sources\nare still to be put back, as a deletion. To change the settings first,\nedit it: that prepares the next run as a `draft` to start.\n\nNeeds an administrator role on the customer as a whole and the key\narea \"updates\". Audited as `campaign.relaunch`, with the number of the\nrun kept.",
+        "description": "A `stopped`, `completed` or `failed` campaign runs again with its\ncurrent settings: its last run moves to `/campaigns/{id}/runs` with its\nbatches and results, its servers are frozen again into batches, and it\nis `scheduled`, queued at the next maintenance window. With\n`{\"servers\": \"failed\"}`, only the servers whose update failed, expired\nor was cancelled in the last run, still there, run again, in one batch;\nthe campaign's own targets stay as they are for later runs. Otherwise\nthe servers of its site and tag are taken as they are now.\n\nRefused while some of its commands are in flight or package sources\nare still to be put back, as a deletion. To change the settings first,\nedit it: that prepares the next run as a `draft` to start.\n\nNeeds an administrator role on the customer as a whole and the key\narea \"updates\". Audited as `campaign.relaunch`, with the number of the\nrun kept.",
         "operationId": "relaunch_campaign",
         "parameters": [
           {
@@ -6938,7 +6970,7 @@
           "dashboards"
         ],
         "summary": "Read the data of panels",
-        "description": "What the panels given show now, over `range`, for the caller: the\nservers of each panel are those it names that the caller reads, within\n`within`. Pass a dashboard's `spec.panels` and `spec.range`, and its\nsharing as `within`, to show it as its page does; panels need not be\nsaved. Points are aligned to the step and answers are cached 15\nseconds. A panel whose query fails answers `kind: error` while the\nothers still show. Changes nothing.\n\nErrors: 400 `invalid` for a bad panel; 502 `metrics_unavailable` or 504\n`metrics_timeout` when the metrics store fails as a whole.",
+        "description": "What the panels given show now, over `range`, for the caller: the\nservers of each panel are those it names that the caller reads, within\n`within`. Pass a dashboard's `spec.panels` and `spec.range`, and its\nsharing as `within`, to show it as its page does; panels need not be\nsaved. Points are aligned to the step and answers are cached 15\nseconds. A panel whose query fails, or whose tag was removed, answers\n`kind: error` while the others still show. Changes nothing.\n\nErrors: 400 `invalid` for a bad panel; 502 `metrics_unavailable` or 504\n`metrics_timeout` when the metrics store fails as a whole.",
         "operationId": "data",
         "parameters": [
           {
@@ -26043,7 +26075,9 @@
                         "username": "alerts@example.com"
                       },
                       "site_id": null,
-                      "site_name": null
+                      "site_name": null,
+                      "tag_id": null,
+                      "tag_name": null
                     },
                     {
                       "created_at": "2026-11-05T14:30:00Z",
@@ -26060,7 +26094,9 @@
                         "origin": "https://hooks.example.com"
                       },
                       "site_id": "9b2e6a41-3c7d-4e8f-a1b2-c3d4e5f60718",
-                      "site_name": "paris"
+                      "site_name": "paris",
+                      "tag_id": "3d5f7a9b-1c2e-4f6a-8b0d-2e4f6a8c0e1f",
+                      "tag_name": "databases"
                     }
                   ]
                 }
@@ -26142,7 +26178,7 @@
           "notifications"
         ],
         "summary": "Add a notification channel",
-        "description": "Administrators of what it notifies about: everything, the customer of\n`customer_id` or the site of `site_id`. The channel starts hearing of\nwhat it covers at once; send a test to check it. Audited as\n`notification.channel_create`, without the secret and with only the\nhost of a webhook. Not safe to repeat: send `Idempotency-Key` to retry.",
+        "description": "Administrators of what it notifies about: everything, the customer of\n`customer_id` or the site of `site_id`. The channel starts hearing of\nwhat it covers at once; send a test to check it. With `tag_id`, a\nglobal tag or one of the customer it covers, it hears only of servers\nwith the tag, as tags change; never of a relay or of what concerns no\nserver. The tag cannot be removed while a channel names it. Audited as\n`notification.channel_create`, without the secret and with only the\nhost of a webhook. Not safe to repeat: send `Idempotency-Key` to retry.",
         "operationId": "create_notification_channel",
         "parameters": [
           {
@@ -26177,7 +26213,8 @@
                   ],
                   "username": "alerts@example.com"
                 },
-                "site_id": null
+                "site_id": null,
+                "tag_id": null
               }
             }
           },
@@ -26212,13 +26249,15 @@
                     "username": "alerts@example.com"
                   },
                   "site_id": null,
-                  "site_name": null
+                  "site_name": null,
+                  "tag_id": null,
+                  "tag_name": null
                 }
               }
             }
           },
           "400": {
-            "description": "`invalid`: unknown kind, settings that do not fit it (no recipient, a URL with a password, a chat URL of another service…), a secret over 1024 bytes, a customer and a site together, an unknown customer or site, a plugin not turned on there",
+            "description": "`invalid`: unknown kind, settings that do not fit it (no recipient, a URL with a password, a chat URL of another service…), a secret over 1024 bytes, a customer and a site together, an unknown customer or site, a plugin not turned on there, another customer's tag",
             "content": {
               "application/json": {
                 "schema": {
@@ -26248,7 +26287,7 @@
             }
           },
           "404": {
-            "description": "Not found, or outside the key's reach: `not_found`",
+            "description": "`not_found`: the tag does not exist or is outside the key's reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -26314,7 +26353,7 @@
           "notifications"
         ],
         "summary": "Change a notification channel",
-        "description": "Replaces its kind, settings, what it notifies about and\n`follow_up_only`; the secret\nonly when one is given. Administrators of what it notifies about now\nand of what it will. A stored secret stays only with the place it was\ntyped for: changing the mail server, its port or username, or a\nwebhook's URL, or giving a new chat URL, needs the secret again, or\nthe answer is 400. A webhook `url` left empty keeps the stored one,\nwhich the API never shows. Audited as `notification.channel_update`.\nSafe to repeat.",
+        "description": "Replaces its kind, settings, what it notifies about,\n`follow_up_only` and `tag_id`; the secret\nonly when one is given. Administrators of what it notifies about now\nand of what it will. A stored secret stays only with the place it was\ntyped for: changing the mail server, its port or username, or a\nwebhook's URL, or giving a new chat URL, needs the secret again, or\nthe answer is 400. A webhook `url` left empty keeps the stored one,\nwhich the API never shows. Audited as `notification.channel_update`.\nSafe to repeat.",
         "operationId": "update_notification_channel",
         "parameters": [
           {
@@ -26352,7 +26391,8 @@
                 "settings": {
                   "url": ""
                 },
-                "site_id": "9b2e6a41-3c7d-4e8f-a1b2-c3d4e5f60718"
+                "site_id": "9b2e6a41-3c7d-4e8f-a1b2-c3d4e5f60718",
+                "tag_id": "3d5f7a9b-1c2e-4f6a-8b0d-2e4f6a8c0e1f"
               }
             }
           },
@@ -26381,7 +26421,9 @@
                     "origin": "https://hooks.example.com"
                   },
                   "site_id": "9b2e6a41-3c7d-4e8f-a1b2-c3d4e5f60718",
-                  "site_name": "paris"
+                  "site_name": "paris",
+                  "tag_id": "3d5f7a9b-1c2e-4f6a-8b0d-2e4f6a8c0e1f",
+                  "tag_name": "databases"
                 }
               }
             }
@@ -26417,7 +26459,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: no such channel, or not one the key's maker administers",
+            "description": "`not_found`: no such channel, or not one the key's maker administers, or a tag outside the key's reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -33744,16 +33786,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "site_id",
-            "in": "query",
-            "description": "Only the servers of this site; none outside the user's sites.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
           }
         ],
         "responses": {
@@ -35705,7 +35737,7 @@
           "scripts"
         ],
         "summary": "List automation rules",
-        "description": "Rules whose place (everything, a customer or a site) the caller reads, by name. A rule runs its script on a server when an incident opens there (`incident_opened`, of any metric but `offline`, or of `metric`), when its check `metric` fails (`check_failed`), or when it joins (`server_joined`, a first enrollment). Each run is classified as an AI command: read-only runs at once, low impact when the site lets AI changes run on their own, the rest waits for approval. At most one run per server per `cooldown_minutes`, and 50 per rule per hour.\n\n**Who**: any role. **Area**: `remediation`.",
+        "description": "Rules whose place (everything, a customer or a site) the caller reads, by name. A rule runs its script on a server when an incident opens there (`incident_opened`, of any metric but `offline`, or of `metric`), when its check `metric` fails (`check_failed`), or when it joins (`server_joined`, a first enrollment). With `tag_id`, only servers of its place that have the tag at the time of the event (ADR-0240); a server joining gets its tags from rules within a minute, and the event waits for them up to an hour. Each run is classified as an AI command: read-only runs at once, low impact when the site lets AI changes run on their own, the rest waits for approval. At most one run per server per `cooldown_minutes`, and 50 per rule per hour.\n\n**Who**: any role. **Area**: `remediation`.",
         "operationId": "list_rules",
         "parameters": [
           {
@@ -35755,6 +35787,7 @@
                       "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
                       "script_name": "clear-app-cache",
                       "site_id": null,
+                      "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                       "updated_at": "2026-12-04T09:00:00Z"
                     }
                   ]
@@ -35837,7 +35870,7 @@
           "scripts"
         ],
         "summary": "Add an automation rule",
-        "description": "Adds a rule. It takes only events after it was made. Its script must be one of every customer, or the customer's own for a rule of that customer or one of its sites; the values given must suit its parameters.\n\n**Who**: administrator of the place: of everything, of the customer as a whole, or of the site. **Area**: `remediation`. Audited as `automation_rule.create`.",
+        "description": "Adds a rule. It takes only events after it was made. Its script must be one of every customer, or the customer's own for a rule of that customer or one of its sites; the values given must suit its parameters. Its tag, if any, is a global tag or one of the customer it covers.\n\n**Who**: administrator of the place: of everything, of the customer as a whole, or of the site. **Area**: `remediation`. Audited as `automation_rule.create`.",
         "operationId": "create_rule",
         "parameters": [
           {
@@ -35868,7 +35901,8 @@
                 "parameters": {
                   "days": "3"
                 },
-                "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b"
+                "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+                "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b"
               }
             }
           },
@@ -35900,6 +35934,7 @@
                     "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
                     "script_name": "clear-app-cache",
                     "site_id": null,
+                    "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                     "updated_at": "2026-12-04T09:00:00Z"
                   }
                 }
@@ -35907,7 +35942,7 @@
             }
           },
           "400": {
-            "description": "No name, both a customer and a site, a missing or stray metric, a cooldown out of range, another customer's script or bad parameters: `invalid`",
+            "description": "No name, both a customer and a site, a missing or stray metric, a cooldown out of range, another customer's script or tag, or bad parameters: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -35937,7 +35972,7 @@
             }
           },
           "404": {
-            "description": "A place or script the key does not see: `not_found`",
+            "description": "A place, script or tag the key does not see: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -36052,6 +36087,7 @@
                     "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
                     "script_name": "clear-app-cache",
                     "site_id": null,
+                    "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                     "updated_at": "2026-12-04T09:00:00Z"
                   }
                 }
@@ -36174,7 +36210,8 @@
                 "parameters": {
                   "days": "3"
                 },
-                "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b"
+                "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+                "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b"
               }
             }
           },
@@ -36215,6 +36252,7 @@
                     "script_id": "5e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
                     "script_name": "clear-app-cache",
                     "site_id": null,
+                    "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                     "updated_at": "2026-12-04T09:00:00Z"
                   }
                 }
@@ -39910,7 +39948,7 @@
           "scripts"
         ],
         "summary": "Run a script",
-        "description": "Runs the script on one server or a group of servers (`servers`), every server of a site (`site`) or of a business service (`business_service`), all of one customer, now or at `scheduled_at`. The risk rules classify it for each server's site: forbidden is 400; otherwise it is `scheduled` when the caller may approve its tier on every site (approver for `read_only` and `low_impact`, administrator for `high_impact`), else `awaiting_approval` until an approver decides, for 24 hours at most. When its time comes, each server gets a signed `run_script` command; a server that removed, runs another system, has scripts turned off, or that a rule now forbids is `skipped` with the reason. A command waits an hour for an offline server.\n\n**Who**: the script's `run_role` on every server's site. **Area**: `remediation`. Audited as `script.run`.",
+        "description": "Runs the script on one server or a group of servers (`servers`), every server of a site (`site`), of a business service (`business_service`) or of one customer with a tag (`tag`, ADR-0240; `customer_id` is needed for a global tag), all of one customer, now or at `scheduled_at`. The servers of a site, a service or a tag are those of the moment the run is made: the run keeps them, approved or not, whatever the tag does later. A tag gives no right: only the servers the caller reads are taken. The risk rules classify it for each server's site: forbidden is 400; otherwise it is `scheduled` when the caller may approve its tier on every site (approver for `read_only` and `low_impact`, administrator for `high_impact`), else `awaiting_approval` until an approver decides, for 24 hours at most. When its time comes, each server gets a signed `run_script` command; a server that removed, runs another system, has scripts turned off, or that a rule now forbids is `skipped` with the reason. A command waits an hour for an offline server.\n\n**Who**: the script's `run_role` on every server's site. **Area**: `remediation`. Audited as `script.run`.",
         "operationId": "run_script",
         "parameters": [
           {
@@ -39967,6 +40005,19 @@
                     "target": {
                       "kind": "site",
                       "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f"
+                    }
+                  }
+                },
+                "tag": {
+                  "summary": "The customer's servers with a global tag",
+                  "value": {
+                    "parameters": {
+                      "days": "14"
+                    },
+                    "target": {
+                      "customer_id": "9c1e5f3a-7b2d-4c8e-8f6a-0d4b3e2a1c5f",
+                      "kind": "tag",
+                      "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b"
                     }
                   }
                 }
@@ -40062,7 +40113,7 @@
             }
           },
           "400": {
-            "description": "No server, servers of several customers, another customer's script, a missing or bad parameter, an unknown version, a time over a year ahead, or forbidden by the risk rules: `invalid`",
+            "description": "No server, servers of several customers, another customer's script, a global tag without `customer_id` or a customer's tag with another, a missing or bad parameter, an unknown version, a time over a year ahead, or forbidden by the risk rules: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -40092,7 +40143,7 @@
             }
           },
           "404": {
-            "description": "No such script, or a server, site or business service the key does not see: `not_found`",
+            "description": "No such script, or a server, site, business service, tag or customer the key does not see: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -40772,6 +40823,8 @@
                       "recipients": [
                         "it@example.com"
                       ],
+                      "tag_id": null,
+                      "tag_name": null,
                       "time_zone": "Europe/Paris"
                     }
                   ]
@@ -40854,7 +40907,7 @@
           "alerts"
         ],
         "summary": "Create a report schedule",
-        "description": "Sends the availability report (see `GET /api/v1/availability`) by email: `monthly` on the first day of each month for the month before, or `weekly` on Monday for the week before, at 06:00 in `time_zone`, in `language`, with the PDF, the CSV or both attached. One customer's report with `customer_id`, built from that customer's sites and services only; everything without it. A report due while the server was down is sent when it is back, once: only the latest period is ever sent. A new schedule starts with the next period; use `send` for the one that ended.\n\nIt goes through `channel_id`, an email channel of the notifications covering that customer as a whole, or everything, to the channel's own recipients unless `recipients` names up to 20 others.\n\n**Who**: administrator of the whole customer; global administrator for everything. **Area**: `alerts`. Audited as `report_schedule.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
+        "description": "Sends the availability report (see `GET /api/v1/availability`) by email: `monthly` on the first day of each month for the month before, or `weekly` on Monday for the week before, at 06:00 in `time_zone`, in `language`, with the PDF, the CSV or both attached. One customer's report with `customer_id`, built from that customer's sites and services only; everything without it. With `tag_id`, a global tag or one of that customer, only the servers and devices with the tag at each sending, without business services (ADR-0240); the tag cannot be removed while a schedule names it. A report due while the server was down is sent when it is back, once: only the latest period is ever sent. A new schedule starts with the next period; use `send` for the one that ended.\n\nIt goes through `channel_id`, an email channel of the notifications covering that customer as a whole, or everything, to the channel's own recipients unless `recipients` names up to 20 others.\n\n**Who**: administrator of the whole customer; global administrator for everything. **Area**: `alerts`. Audited as `report_schedule.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
         "operationId": "create_schedule",
         "parameters": [
           {
@@ -40924,13 +40977,15 @@
                   "recipients": [
                     "it@example.com"
                   ],
+                  "tag_id": null,
+                  "tag_name": null,
                   "time_zone": "Europe/Paris"
                 }
               }
             }
           },
           "400": {
-            "description": "An unknown frequency, time zone or language, no file attached, a recipient that is not an address or over 20, or a channel that is not email, not managed by the key or not covering the customer: `invalid`",
+            "description": "An unknown frequency, time zone or language, no file attached, a recipient that is not an address or over 20, a channel that is not email, not managed by the key or not covering the customer, or another customer's tag: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -40960,7 +41015,7 @@
             }
           },
           "404": {
-            "description": "The customer does not exist or is outside the key's reach: `not_found`",
+            "description": "The customer or the tag does not exist or is outside the key's reach: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -41106,6 +41161,8 @@
                   "recipients": [
                     "it@example.com"
                   ],
+                  "tag_id": null,
+                  "tag_name": null,
                   "time_zone": "Europe/Paris"
                 }
               }
@@ -41474,7 +41531,7 @@
           "sensors"
         ],
         "summary": "Replace a sensor row",
-        "description": "Replaces every field of a site's or a server's row; fields left out take their defaults. The row stays on its site or server. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Replaces every field of a site's, a tag's or a server's row; fields left out take their defaults. The row stays where it is. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who manage the tag. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "update_sensor_config",
         "parameters": [
           {
@@ -41539,6 +41596,7 @@
                   "secret_set": false,
                   "server_id": null,
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                  "tag_id": null,
                   "timeout_ms": null,
                   "updated_at": "2026-11-14T09:40:00Z"
                 }
@@ -41586,7 +41644,7 @@
             }
           },
           "409": {
-            "description": "Another row of the same site or server has this name and instance: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "Another row of the same site, tag or server has this name and instance: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -41640,7 +41698,7 @@
           "sensors"
         ],
         "summary": "Delete a sensor row",
-        "description": "Deletes a site's or a server's row: what it replaced or removed below comes back. A second request is 404.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.",
+        "description": "Deletes a site's, a tag's or a server's row: what it replaced or removed below comes back. A second request is 404.\n\n**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who manage the tag. **Area**: `alerts`.",
         "operationId": "delete_sensor_config",
         "parameters": [
           {
@@ -42421,6 +42479,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "description": "Only the servers carrying this tag (ADR-0240).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -42563,6 +42631,16 @@
             "name": "customer_id",
             "in": "query",
             "description": "Only the servers of this customer's sites.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "tag_id",
+            "in": "query",
+            "description": "Only the servers carrying this tag (ADR-0240).",
             "required": false,
             "schema": {
               "type": "string",
@@ -48175,6 +48253,7 @@
                       "secret_set": false,
                       "server_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                       "site_id": null,
+                      "tag_id": null,
                       "timeout_ms": null,
                       "updated_at": "2026-11-02T10:15:00Z"
                     }
@@ -48258,7 +48337,7 @@
           "sensors"
         ],
         "summary": "Add a sensor row to a server",
-        "description": "Adds a sensor to one server, or replaces for it the sensor of the same name and instance that its site or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Adds a sensor to one server, or replaces for it the sensor of the same name and instance that its site, its tags or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "create_server_sensor_config",
         "parameters": [
           {
@@ -48421,6 +48500,7 @@
                   "secret_set": false,
                   "server_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                   "site_id": null,
+                  "tag_id": null,
                   "timeout_ms": null,
                   "updated_at": "2026-11-02T10:15:00Z"
                 }
@@ -48524,7 +48604,7 @@
           "sensors"
         ],
         "summary": "Get a server's effective sensors",
-        "description": "What the server's agent runs: the built-in checks overlaid with its site's rows, then its own, each with where it comes from (`origin`, and the row's `entry_id`). A ready-made application check also has `primary`, the metric that stands for it in the server's sensor list, with `per` when there is one row per container or node (ADR-0235). `revision` is the configuration's; `in_sync` says whether the agent has applied it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
+        "description": "What the server's agent runs: the built-in checks overlaid with its site's rows, then its tags', then its own, each with where it comes from (`origin`, and the row's `entry_id`). A sensor from a tag names it in `tag`; `also_set_by` lists the server's other tags that set the same sensor, which it won over. A ready-made application check also has `primary`, the metric that stands for it in the server's sensor list, with `per` when there is one row per container or node (ADR-0235). `revision` is the configuration's; `in_sync` says whether the agent has applied it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
         "operationId": "server_sensors",
         "parameters": [
           {
@@ -49487,6 +49567,165 @@
         }
       }
     },
+    "/api/v1/servers/{id}/tags": {
+      "put": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Set the tags put on a server by hand",
+        "description": "Replaces the tags put on the server or device by hand with `tag_ids`: global tags or its customer's. Tags its rules put stay, whatever the list says; a tag both put by hand and by a rule stays by its rule when left out. The answer lists every tag of the server, by name, with how each came.\n\n**Who**: operator or above on the server's site. **Area**: `servers`. Audited as `server.tags`. Safe to repeat.",
+        "operationId": "set_server_tags",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server or device",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerTagsRequest"
+              },
+              "example": {
+                "tag_ids": [
+                  "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Its tags now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerTagList"
+                },
+                "example": {
+                  "tags": [
+                    {
+                      "by_hand": true,
+                      "by_rule": false,
+                      "color": "blue",
+                      "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                      "name": "databases"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A tag that does not exist, or one of another customer: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key reads the server but may not change it: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, a removed one, or one the key does not read: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/servers/{id}/third-party": {
       "get": {
         "tags": [
@@ -49715,6 +49954,7 @@
                       "offset_s": null,
                       "server_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                       "site_id": null,
+                      "tag_id": null,
                       "target": null,
                       "updated_at": "2026-11-02T10:20:00Z",
                       "warning": 0.9,
@@ -49800,7 +50040,7 @@
           "thresholds"
         ],
         "summary": "Add a threshold row to a server",
-        "description": "Sets a threshold for one server, replacing for it the one of the same metric and instance that its site or the built-in thresholds give; with `enabled: false`, turns that threshold off for it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
+        "description": "Sets a threshold for one server, replacing for it the one of the same metric and instance that its site, its tags or the built-in thresholds give; with `enabled: false`, turns that threshold off for it.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
         "operationId": "create_server_threshold",
         "parameters": [
           {
@@ -49947,6 +50187,7 @@
                   "offset_s": null,
                   "server_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                   "site_id": null,
+                  "tag_id": null,
                   "target": null,
                   "updated_at": "2026-11-02T10:20:00Z",
                   "warning": 0.9,
@@ -50052,7 +50293,7 @@
           "thresholds"
         ],
         "summary": "Get a server's effective thresholds",
-        "description": "The thresholds MonitorFlow checks the server's metrics against: the built-in ones overlaid with its site's rows, then its own, each with where it comes from. Muted ones are listed with `enabled: false`. One metric and instance can have one rule of each `kind`. `recommended` lists rules MonitorFlow suggests for the site that nobody added or declined yet: post one to the site's thresholds to add it, or the same with `enabled: false` to decline it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
+        "description": "The thresholds MonitorFlow checks the server's metrics against: the built-in ones overlaid with its site's rows, then its tags', then its own, each with where it comes from. A threshold from a tag names it in `tag`; `also_set_by` lists the server's other tags that set it, which it won over. Muted ones are listed with `enabled: false`. One metric and instance can have one rule of each `kind`. `recommended` lists rules MonitorFlow suggests for the site that nobody added or declined yet: post one to the site's thresholds to add it, or the same with `enabled: false` to decline it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
         "operationId": "server_thresholds_effective",
         "parameters": [
           {
@@ -53476,7 +53717,7 @@
           "alerts"
         ],
         "summary": "List silences",
-        "description": "The silences that are active or yet to start, the first to start first, in full. A silence stops notifications about a server, a relay, a site, a customer or everything until it ends, or about chosen `checks` of a server or site; incidents still open and show, and what is still open at its end is sent then. A maintenance window's running occurrence is listed with its `window_id`; its coming ones are in `GET /api/v1/maintenance-windows`.\n\n**Who**: any role. **Area**: `alerts`. The key sees the silences of the sites it reaches, of their customers, and those covering everything.\n\n**Filter**: at most one of `server_id`, `relay_id` and `site_id`, for the silences covering it: its own, its site's, its customer's and those covering everything. Unknown parameters are 400.",
+        "description": "The silences that are active or yet to start, the first to start first, in full. A silence stops notifications about a server, a relay, a site, a customer or everything until it ends, or about chosen `checks` of a server or site; incidents still open and show, and what is still open at its end is sent then. A maintenance window's running occurrence is listed with its `window_id`; its coming ones are in `GET /api/v1/maintenance-windows`.\n\n**Who**: any role. **Area**: `alerts`. The key sees the silences of the sites it reaches, of their customers, and those covering everything.\n\n**Filter**: at most one of `server_id`, `relay_id` and `site_id`, for the silences covering it: its own, its site's, its customer's and those covering everything. A silence with a `tag_id` covers only a server with the tag now, never a relay or a whole site. Unknown parameters are 400.",
         "operationId": "list_silences",
         "parameters": [
           {
@@ -53533,6 +53774,8 @@
                       "scope": "server",
                       "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                       "starts_at": "2026-11-14T22:00:00Z",
+                      "tag_id": null,
+                      "tag_name": null,
                       "target_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                       "target_name": "web-1",
                       "window_id": null
@@ -53617,7 +53860,7 @@
           "alerts"
         ],
         "summary": "Create a silence",
-        "description": "Stops notifications about a server, a relay, a site, a customer or everything, from `starts_at` (now when absent or past) until `ends_at`, at most 30 days later. Use it around a deployment or maintenance. With `checks` (1 to 20, a server or a site only), only the incidents those checks write are held: the server going offline and its other checks still notify, and the server is not shown as silenced. Each check must run there: built in, or set on the server, its site, or a server of the site.\n\n**Who**, by `scope`: for `server`, `relay` or `site`, operator or above on its site; for `customer`, operator or above on the customer as a whole; for `all`, a global administrator. **Area**: `alerts`. `target_id` is required, except for `all`, which takes none.\n\n`reason` (1 to 200 characters) shows to others, so they know what the silence is for. Audited as `silence.create`. The same request again while its silence runs or waits (same target, `ends_at` and `reason`) answers that silence with 200 and makes no second one. Otherwise **not safe to repeat**: each request makes a silence; send `Idempotency-Key` to retry.",
+        "description": "Stops notifications about a server, a relay, a site, a customer or everything, from `starts_at` (now when absent or past) until `ends_at`, at most 30 days later. Use it around a deployment or maintenance. With `checks` (1 to 20, a server or a site only), only the incidents those checks write are held: the server going offline and its other checks still notify, and the server is not shown as silenced. Each check must run there: built in, or set on the server, its site, or a server of the site.\n\nWith `tag_id` (a `customer` or `all` only), only the servers with the tag are silenced: a global tag, or one of the customer. It follows the tag: a server that gets the tag later is silenced from then on, one that loses it notifies again. A relay is never covered. The tag cannot be removed while the silence has not ended.\n\n**Who**, by `scope`: for `server`, `relay` or `site`, operator or above on its site; for `customer`, operator or above on the customer as a whole; for `all`, a global administrator. **Area**: `alerts`. `target_id` is required, except for `all`, which takes none.\n\n`reason` (1 to 200 characters) shows to others, so they know what the silence is for. Audited as `silence.create`. The same request again while its silence runs or waits (same target, tag, `ends_at` and `reason`) answers that silence with 200 and makes no second one. Otherwise **not safe to repeat**: each request makes a silence; send `Idempotency-Key` to retry.",
         "operationId": "create_silence",
         "parameters": [
           {
@@ -53670,6 +53913,8 @@
                   "scope": "server",
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                   "starts_at": "2026-11-14T22:00:00Z",
+                  "tag_id": null,
+                  "tag_name": null,
                   "target_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                   "target_name": "web-1",
                   "window_id": null
@@ -53697,6 +53942,8 @@
                   "scope": "server",
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                   "starts_at": "2026-11-14T22:00:00Z",
+                  "tag_id": null,
+                  "tag_name": null,
                   "target_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                   "target_name": "web-1",
                   "window_id": null
@@ -53705,7 +53952,7 @@
             }
           },
           "400": {
-            "description": "No `target_id` (or one for `all`), no reason or a reason over 200 characters, an end not after the start, or longer than 30 days, checks for another scope, unknown checks or over 20: `invalid`",
+            "description": "No `target_id` (or one for `all`), no reason or a reason over 200 characters, an end not after the start, or longer than 30 days, checks for another scope, unknown checks or over 20, a tag for another scope or of another customer: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -53735,7 +53982,7 @@
             }
           },
           "404": {
-            "description": "The target does not exist or is outside the key's reach: `not_found`",
+            "description": "The target or the tag does not exist or is outside the key's reach: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -54964,6 +55211,7 @@
                       "secret_set": false,
                       "server_id": null,
                       "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "tag_id": null,
                       "timeout_ms": null,
                       "updated_at": "2026-11-02T10:15:00Z"
                     }
@@ -55047,7 +55295,7 @@
           "sensors"
         ],
         "summary": "Add a sensor row to a site",
-        "description": "Adds a sensor to every server of the site, or replaces the built-in sensor of the same name and instance; with `enabled: false`, removes it. A server's own row still wins over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
+        "description": "Adds a sensor to every server of the site, or replaces the built-in sensor of the same name and instance; with `enabled: false`, removes it. A server's tags and its own rows still win over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\nRows are checked as the agent checks them: `kind` must be a sensor it knows, `params` only the settings of that kind, with valid values, and `interval_ms` 10 s to 24 h. A `plugin` row names a check plugin turned on for the site in `params.plugin`. The answer to a bad row is 400 `invalid`, saying what is wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\nA server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, `postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe check of a server with an agent names its `host`; a device's checks default to its address. A website check names its `url` and takes no address. Its `instance` defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep apart. `ping` and UDP never run on an agent.\n\nA website check is kind `http` (ADR-0150): `params.url` and optional `method`, `status`, `contains`, `not_contains`, `follow_redirects`, `headers`, `username`, `password` and `ip`. `password` is sent only over `https://`, kept sealed and never returned: rows say `secret_set` instead; an update without it keeps the stored one, and `\"\"` removes it. Its last runs are read with `GET /api/v1/servers/{id}/website-checks`.\n\nA custom SNMP check of a device is kind `snmp_custom` (ADR-0157), run by a probe with the device's credentials: up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the metric suffix, from the name), `typeN` (`gauge`, `counter` for a rate per second, or `text`), `unitN`, `multiplyN`, `divideN`, `lookupN` (`builtin:<name>` or the ID of a lookup of the customer) and, for a text, `matchN` (`contains`, `not_contains`, `equals`, `not_equals`, `matches`, `not_matches`), `expectN` and `severityN` (`warning` or `critical`); or a `table` OID with a `name_column`, each `oidN` then a column of it. Credentials and `lookupN_map` are refused: they are added when the check is sent to its probe. `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\nThe ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS only (`tls` `verify`), or to the loopback. An `mssql` check names a named instance with `instance` (its port asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the template's alerts, named after the check, where none exists on that metric.\n\nAudited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the parameters but never their values. Connected agents get the change within seconds.",
         "operationId": "create_site_sensor_config",
         "parameters": [
           {
@@ -55112,6 +55360,7 @@
                   "secret_set": false,
                   "server_id": null,
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                  "tag_id": null,
                   "timeout_ms": null,
                   "updated_at": "2026-11-02T10:15:00Z"
                 }
@@ -55843,6 +56092,7 @@
                       "offset_s": null,
                       "server_id": null,
                       "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "tag_id": null,
                       "target": null,
                       "updated_at": "2026-11-02T10:20:00Z",
                       "warning": 0.15,
@@ -55928,7 +56178,7 @@
           "thresholds"
         ],
         "summary": "Add a threshold row to a site",
-        "description": "Sets a threshold for every server of the site, replacing the built-in one of the same metric and instance; with `enabled: false`, turns it off. A server's own row still wins over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
+        "description": "Sets a threshold for every server of the site, replacing the built-in one of the same metric and instance; with `enabled: false`, turns it off. A server's tags and its own rows still win over the site's.\n\n**Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
         "operationId": "create_site_threshold",
         "parameters": [
           {
@@ -55995,6 +56245,7 @@
                   "offset_s": null,
                   "server_id": null,
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                  "tag_id": null,
                   "target": null,
                   "updated_at": "2026-11-02T10:20:00Z",
                   "warning": 0.15,
@@ -58566,7 +58817,7 @@
           "servers"
         ],
         "summary": "List tags",
-        "description": "The global tags, then those of the customers whose sites the key reads, by name. `server_count` counts only the servers the key reads. With `customer_id`, only the tags that may go on that customer's servers: the global ones and its own.\n\n**Who**: any role. **Area**: `servers`. Unknown parameters are 400.",
+        "description": "The global tags, then those of the customers whose sites the key reads, by name. A tag's `rules` are given only where the key manages it, as a global tag's rules may name a site of any customer; `server_count` counts only the servers the key reads. With `customer_id`, only the tags that may go on that customer's servers: the global ones and its own.\n\n**Who**: any role. **Area**: `servers`. Unknown parameters are 400.",
         "operationId": "list_tags",
         "parameters": [
           {
@@ -58600,6 +58851,24 @@
                       "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                       "name": "databases",
                       "priority": 60,
+                      "rules": [
+                        {
+                          "hostname": null,
+                          "service": null,
+                          "site_id": null,
+                          "software": "postgresql*",
+                          "system": null,
+                          "version": null
+                        },
+                        {
+                          "hostname": "db-*",
+                          "service": null,
+                          "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                          "software": null,
+                          "system": "linux",
+                          "version": null
+                        }
+                      ],
                       "server_count": 4,
                       "updated_at": "2026-12-21T09:30:00Z"
                     }
@@ -58683,7 +58952,7 @@
           "servers"
         ],
         "summary": "Create a tag",
-        "description": "A tag groups servers and devices across sites: the database servers, production, Windows Server 2022. It has a name, a colour (`gray`, `blue`, `teal`, `green`, `yellow`, `orange`, `red` or `purple`), a description and a priority from 0 to 100 (50 by default): when two tags of a server set the same check or threshold, the higher priority wins, then the first name.\n\nA tag belongs to a customer (`customer_id`), or is global without one. A customer's tag goes only on that customer's servers. A tag gives no right on a server.\n\n**Who**: a global administrator for a global tag; an administrator of the whole customer for its own. **Area**: `servers`. Audited as `tag.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
+        "description": "A tag groups servers and devices across sites: the database servers, production, Windows Server 2022. It has a name, a colour (`gray`, `blue`, `teal`, `green`, `yellow`, `orange`, `red` or `purple`), a description and a priority from 0 to 100 (50 by default): when two tags of a server set the same check or threshold, the higher priority wins, then the first name.\n\nA tag belongs to a customer (`customer_id`), or is global without one. People put it on servers by hand (`PUT /api/v1/servers/{id}/tags`), and its `rules` put it on every server one of them matches, now and as servers arrive or change: a rule sets one or more of `system` (`linux` for any Linux family, `debian`, `rhel`, `windows` or `device`), `version` (a pattern on the system and version the agent reports), `site_id`, `hostname`, `software` (a Linux package, a third-party app or a Windows program) and `service` (a service of the inventory or one discovery saw running), and matches when all of them hold. Patterns take `*` and `?`, match the whole value and ignore case. A customer's tag goes only on that customer's servers. A tag gives no right on a server.\n\n**Who**: a global administrator for a global tag; an administrator of the whole customer for its own. **Area**: `servers`. Audited as `tag.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
         "operationId": "create_tag",
         "parameters": [
           {
@@ -58709,7 +58978,17 @@
                 "customer_id": "9c1e5f3a-7b2d-4c8e-8f6a-0d4b3e2a1c5f",
                 "description": "Every PostgreSQL server",
                 "name": "databases",
-                "priority": 60
+                "priority": 60,
+                "rules": [
+                  {
+                    "software": "postgresql*"
+                  },
+                  {
+                    "hostname": "db-*",
+                    "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                    "system": "linux"
+                  }
+                ]
               }
             }
           },
@@ -58717,7 +58996,7 @@
         },
         "responses": {
           "201": {
-            "description": "The new tag",
+            "description": "The new tag, on the servers its rules match now",
             "content": {
               "application/json": {
                 "schema": {
@@ -58733,6 +59012,24 @@
                   "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                   "name": "databases",
                   "priority": 60,
+                  "rules": [
+                    {
+                      "hostname": null,
+                      "service": null,
+                      "site_id": null,
+                      "software": "postgresql*",
+                      "system": null,
+                      "version": null
+                    },
+                    {
+                      "hostname": "db-*",
+                      "service": null,
+                      "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "software": null,
+                      "system": "linux",
+                      "version": null
+                    }
+                  ],
                   "server_count": 4,
                   "updated_at": "2026-12-21T09:30:00Z"
                 }
@@ -58740,7 +59037,7 @@
             }
           },
           "400": {
-            "description": "A name missing or over 64 characters, an unknown colour, a priority over 100 or a description over 500 characters: `invalid`",
+            "description": "A name missing or over 64 characters, an unknown colour, a priority over 100, a description over 500 characters, over 20 rules, a rule without a condition, listed twice, with an unknown system, an empty pattern or one over 256 characters, or a site of another customer: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -58830,6 +59127,163 @@
         }
       }
     },
+    "/api/v1/tags/preview": {
+      "post": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Preview the servers rules match",
+        "description": "The servers and devices the key reads that `rules` would put a tag on now, among those of `customer_id` when given: their number and the first 100 by site and name. Nothing is saved, so rules can be tried before a tag is made or changed.\n\n**Who**: as for making a tag of that customer, or a global one without `customer_id`. **Area**: `servers`. Safe to repeat.",
+        "operationId": "preview_tags",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagPreviewRequest"
+              },
+              "example": {
+                "customer_id": "9c1e5f3a-7b2d-4c8e-8f6a-0d4b3e2a1c5f",
+                "rules": [
+                  {
+                    "software": "postgresql*"
+                  },
+                  {
+                    "hostname": "db-*",
+                    "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                    "system": "linux"
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the rules match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagPreview"
+                },
+                "example": {
+                  "servers": [
+                    {
+                      "hostname": "db-1",
+                      "id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
+                      "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "site_name": "paris"
+                    }
+                  ],
+                  "total": 1
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No rule, or a rule as creating a tag refuses: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "As for creating a tag: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The customer does not exist or is outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tags/{id}": {
       "get": {
         "tags": [
@@ -58868,6 +59322,24 @@
                   "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                   "name": "databases",
                   "priority": 60,
+                  "rules": [
+                    {
+                      "hostname": null,
+                      "service": null,
+                      "site_id": null,
+                      "software": "postgresql*",
+                      "system": null,
+                      "version": null
+                    },
+                    {
+                      "hostname": "db-*",
+                      "service": null,
+                      "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "software": null,
+                      "system": "linux",
+                      "version": null
+                    }
+                  ],
                   "server_count": 4,
                   "updated_at": "2026-12-21T09:30:00Z"
                 }
@@ -58949,7 +59421,7 @@
           "servers"
         ],
         "summary": "Change a tag",
-        "description": "Replaces every field, as when creating one. It stays with its customer: `customer_id` may be left out, or be its own.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.update`. Safe to repeat.",
+        "description": "Replaces every field, as when creating one, and puts the tag on the servers its new rules match now, taking it off those they no longer match unless it was put there by hand. It stays with its customer: `customer_id` may be left out, or be its own.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.update`. Safe to repeat.",
         "operationId": "update_tag",
         "parameters": [
           {
@@ -58985,7 +59457,17 @@
                 "customer_id": "9c1e5f3a-7b2d-4c8e-8f6a-0d4b3e2a1c5f",
                 "description": "Every PostgreSQL server",
                 "name": "databases",
-                "priority": 60
+                "priority": 60,
+                "rules": [
+                  {
+                    "software": "postgresql*"
+                  },
+                  {
+                    "hostname": "db-*",
+                    "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                    "system": "linux"
+                  }
+                ]
               }
             }
           },
@@ -59009,6 +59491,24 @@
                   "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                   "name": "databases",
                   "priority": 60,
+                  "rules": [
+                    {
+                      "hostname": null,
+                      "service": null,
+                      "site_id": null,
+                      "software": "postgresql*",
+                      "system": null,
+                      "version": null
+                    },
+                    {
+                      "hostname": "db-*",
+                      "service": null,
+                      "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "software": null,
+                      "system": "linux",
+                      "version": null
+                    }
+                  ],
                   "server_count": 4,
                   "updated_at": "2026-12-21T09:30:00Z"
                 }
@@ -59110,7 +59610,7 @@
           "servers"
         ],
         "summary": "Remove a tag",
-        "description": "Removes the tag: it comes off every server.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
+        "description": "Removes the tag: it comes off every server, with its rules, checks and thresholds. Refused while something follows the tag or plans from it (an automation rule, a campaign, a silence not ended); the answer names them, to change, end or remove first. Script runs and campaign runs made already keep their servers.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
         "operationId": "remove_tag",
         "parameters": [
           {
@@ -59180,7 +59680,7 @@
             }
           },
           "409": {
-            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "description": "Something follows the tag, and `error` names it: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -59230,13 +59730,939 @@
         }
       }
     },
+    "/api/v1/tags/{id}/sensor_configs": {
+      "get": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "List a tag's sensor rows",
+        "description": "The rows set on the tag (ADR-0240), which every server with the tag inherits over its site's rows, by name and instance, in full.\n\n**Who**: any role that sees the tag. **Area**: `alerts`.",
+        "operationId": "tag_sensor_configs",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag's rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SensorConfigList"
+                },
+                "example": {
+                  "entries": [
+                    {
+                      "created_at": "2026-11-02T10:15:00Z",
+                      "enabled": true,
+                      "id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d",
+                      "instance": "",
+                      "interval_ms": 30000,
+                      "kind": "systemd",
+                      "name": "services",
+                      "params": {
+                        "units": "postgresql.service"
+                      },
+                      "secret_set": false,
+                      "server_id": null,
+                      "site_id": null,
+                      "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                      "timeout_ms": null,
+                      "updated_at": "2026-11-02T10:15:00Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Add a sensor row to a tag",
+        "description": "Adds a sensor to every server and device with the tag, now and as the tag comes and goes, or replaces the sensor of the same name and instance that their site or the built-in checks give; with `enabled: false`, removes it. A server's own row still wins over its tags'; between two tags of a server, the higher priority wins, then the first in alphabetical order. The body and its rules are those of a site's row (`POST /api/v1/sites/{id}/sensor_configs`): a tag's checks run on agents, never from a relay. A plugin check needs a plugin that every server the tag may go on can use. Audited as `sensor_config.create`.\n\n**Who**: those who manage the tag: a global administrator for a global tag, an administrator of the whole customer for its own. **Area**: `alerts`.",
+        "operationId": "create_tag_sensor_config",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SensorConfigRequest"
+              },
+              "example": {
+                "interval_ms": 30000,
+                "kind": "systemd",
+                "name": "services",
+                "params": {
+                  "units": "postgresql.service"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new row",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SensorConfig"
+                },
+                "example": {
+                  "created_at": "2026-11-02T10:15:00Z",
+                  "enabled": true,
+                  "id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d",
+                  "instance": "",
+                  "interval_ms": 30000,
+                  "kind": "systemd",
+                  "name": "services",
+                  "params": {
+                    "units": "postgresql.service"
+                  },
+                  "secret_set": false,
+                  "server_id": null,
+                  "site_id": null,
+                  "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                  "timeout_ms": null,
+                  "updated_at": "2026-11-02T10:15:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The row is not valid, and `error` says why: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key sees the tag but does not manage it: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The tag has a row with this name and instance already: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/{id}/sensors": {
+      "get": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Get a tag's effective sensors",
+        "description": "What the tag brings (ADR-0240): the built-in checks overlaid with the tag's rows, as a server with only this tag, on a site without rows, runs them. The tag's own have `origin` `tag`; a check the tag turns off is absent. A server's own rows and its site's still apply as usual.\n\n**Who**: any role that sees the tag. **Area**: `alerts`.",
+        "operationId": "tag_sensors_effective",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag's effective sensors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagSensors"
+                },
+                "example": {
+                  "check_interval_ms": 60000,
+                  "sensors": [
+                    {
+                      "entry_id": null,
+                      "instance": "",
+                      "interval_ms": 60000,
+                      "kind": "cpu",
+                      "name": "cpu",
+                      "origin": "default",
+                      "params": {},
+                      "timeout_ms": null
+                    },
+                    {
+                      "entry_id": null,
+                      "instance": "",
+                      "interval_ms": 60000,
+                      "kind": "disk",
+                      "name": "disk",
+                      "origin": "default",
+                      "params": {},
+                      "timeout_ms": null
+                    },
+                    {
+                      "entry_id": null,
+                      "instance": "",
+                      "interval_ms": 60000,
+                      "kind": "memory",
+                      "name": "memory",
+                      "origin": "default",
+                      "params": {},
+                      "timeout_ms": null
+                    },
+                    {
+                      "entry_id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d",
+                      "instance": "",
+                      "interval_ms": 30000,
+                      "kind": "systemd",
+                      "name": "services",
+                      "origin": "tag",
+                      "params": {
+                        "units": "postgresql.service"
+                      },
+                      "tag": {
+                        "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                        "name": "databases"
+                      },
+                      "timeout_ms": null
+                    }
+                  ],
+                  "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/{id}/thresholds": {
+      "get": {
+        "tags": [
+          "thresholds"
+        ],
+        "summary": "List a tag's threshold rows",
+        "description": "The rows set on the tag (ADR-0240), which every server with the tag inherits over its site's rows, by metric and instance (the row for every instance first), in full.\n\n**Who**: any role that sees the tag. **Area**: `alerts`.",
+        "operationId": "tag_thresholds",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag's rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThresholdList"
+                },
+                "example": {
+                  "entries": [
+                    {
+                      "comparison": ">",
+                      "conditions": [],
+                      "created_at": "2026-11-02T10:20:00Z",
+                      "critical": 0.9,
+                      "duration_s": 300,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.02,
+                      "id": "d4e5f6a7-b8c9-4dae-8fb0-c1d2e3f4a5b6",
+                      "instance": null,
+                      "kind": "value",
+                      "metric": "monitorflow_disk_used_ratio",
+                      "offset_s": null,
+                      "server_id": null,
+                      "site_id": null,
+                      "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                      "target": null,
+                      "updated_at": "2026-11-02T10:20:00Z",
+                      "warning": 0.75,
+                      "window_s": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "thresholds"
+        ],
+        "summary": "Add a threshold row to a tag",
+        "description": "Sets a threshold for every server and device with the tag, now and as the tag comes and goes, replacing the one of the same metric, instance and kind that their site or the built-in thresholds give; with `enabled: false`, turns it off. A server's own row still wins over its tags'; between two tags of a server, the higher priority wins, then the first in alphabetical order. The body and its rules are those of a site's row (`POST /api/v1/sites/{id}/thresholds`). Audited as `threshold.create`.\n\n**Who**: those who manage the tag: a global administrator for a global tag, an administrator of the whole customer for its own. **Area**: `alerts`.",
+        "operationId": "create_tag_threshold",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThresholdRequest"
+              },
+              "example": {
+                "comparison": ">",
+                "critical": 0.9,
+                "duration_s": 300,
+                "metric": "monitorflow_disk_used_ratio",
+                "warning": 0.75
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new row",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Threshold"
+                },
+                "example": {
+                  "comparison": ">",
+                  "conditions": [],
+                  "created_at": "2026-11-02T10:20:00Z",
+                  "critical": 0.9,
+                  "duration_s": 300,
+                  "enabled": true,
+                  "function": null,
+                  "hysteresis": 0.02,
+                  "id": "d4e5f6a7-b8c9-4dae-8fb0-c1d2e3f4a5b6",
+                  "instance": null,
+                  "kind": "value",
+                  "metric": "monitorflow_disk_used_ratio",
+                  "offset_s": null,
+                  "server_id": null,
+                  "site_id": null,
+                  "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                  "target": null,
+                  "updated_at": "2026-11-02T10:20:00Z",
+                  "warning": 0.75,
+                  "window_s": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The row is not valid, and `error` says why: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key sees the tag but does not manage it: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The tag has a row for this metric and instance already: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/{id}/thresholds/effective": {
+      "get": {
+        "tags": [
+          "thresholds"
+        ],
+        "summary": "Get a tag's effective thresholds",
+        "description": "What the tag brings (ADR-0240): the built-in thresholds overlaid with the tag's rows, muted ones included, as a server with only this tag, on a site without rows, gets them. The tag's own have `origin` `tag`.\n\n**Who**: any role that sees the tag. **Area**: `alerts`.",
+        "operationId": "tag_thresholds_effective",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag's effective thresholds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagThresholds"
+                },
+                "example": {
+                  "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                  "thresholds": [
+                    {
+                      "comparison": ">",
+                      "conditions": [],
+                      "critical": null,
+                      "duration_s": 600,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.02,
+                      "instance": "total",
+                      "kind": "value",
+                      "metric": "monitorflow_cpu_usage_ratio",
+                      "offset_s": null,
+                      "origin": "default",
+                      "target": null,
+                      "threshold_id": null,
+                      "warning": 0.9,
+                      "window_s": null
+                    },
+                    {
+                      "comparison": ">",
+                      "conditions": [],
+                      "critical": 0.95,
+                      "duration_s": 300,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.02,
+                      "instance": null,
+                      "kind": "value",
+                      "metric": "monitorflow_disk_used_ratio",
+                      "offset_s": null,
+                      "origin": "default",
+                      "target": null,
+                      "threshold_id": null,
+                      "warning": 0.85,
+                      "window_s": null
+                    },
+                    {
+                      "comparison": ">",
+                      "conditions": [],
+                      "critical": null,
+                      "duration_s": 600,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.02,
+                      "instance": null,
+                      "kind": "value",
+                      "metric": "monitorflow_diskio_wait_seconds",
+                      "offset_s": null,
+                      "origin": "default",
+                      "target": null,
+                      "threshold_id": null,
+                      "warning": 0.2,
+                      "window_s": null
+                    },
+                    {
+                      "comparison": "<",
+                      "conditions": [],
+                      "critical": 0.05,
+                      "duration_s": 600,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.02,
+                      "instance": null,
+                      "kind": "value",
+                      "metric": "monitorflow_memory_available_ratio",
+                      "offset_s": null,
+                      "origin": "tag",
+                      "tag": {
+                        "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                        "name": "databases"
+                      },
+                      "target": null,
+                      "threshold_id": "d4e5f6a7-b8c9-4dae-8fb0-c1d2e3f4a5b6",
+                      "warning": 0.15,
+                      "window_s": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/thresholds/{id}": {
       "put": {
         "tags": [
           "thresholds"
         ],
         "summary": "Replace a threshold row",
-        "description": "Replaces every field of a site's or a server's row; fields left out take their defaults. The row stays on its site or server. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
+        "description": "Replaces every field of a site's, a tag's or a server's row; fields left out take their defaults. The row stays where it is. Safe to repeat.\n\n**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who manage the tag. **Area**: `alerts`.\n\n`metric` is `monitorflow_` followed by a sensor's metric name. An enabled row needs `warning` or `critical`, and `critical` must be on the alarm side of `warning` (above it for `>` and `>=`, below it for `<` and `<=`); `duration_s` is 0 to 86400 and `hysteresis` 0 or more. A bad row is 400 `invalid`, saying what is wrong; a second row with the same `metric`, `instance` and `kind` for the same site or server is 409.\n\n`kind` says what is judged (ADR-0153), with only the fields it uses: `value` (the default) the sample; `window` a `function` (`avg`, `min`, `max`, `change`, `rate` per second) over `window_s` (60 to 86400); `compare` the average over `window_s` (300 to 86400) against `offset_s` earlier (86400 or 604800), as a `ratio` or a `difference`; `forecast` the seconds left until the value reaches `target` on the side `comparison` names, learned over `window_s` (3600 to 604800), with `warning` and `critical` in seconds left (critical the shorter); `nodata` the seconds since the last sample arrived, with `warning` and `critical` in seconds (60 to 604800), no `duration_s` and no `comparison` but `>`. Up to two `conditions` joined with \"and\" read other metrics of the same server (not for `nodata`). Use `POST .../thresholds/preview` to see what a rule would have done.\n\nAudited as `threshold.create`, `threshold.update` or `threshold.delete`. MonitorFlow applies the change within seconds; an open incident's `threshold` still shows the values it opened with.",
         "operationId": "update_threshold",
         "parameters": [
           {
@@ -59303,6 +60729,7 @@
                   "offset_s": null,
                   "server_id": null,
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                  "tag_id": null,
                   "target": null,
                   "updated_at": "2026-11-14T09:40:00Z",
                   "warning": 0.2,
@@ -59352,7 +60779,7 @@
             }
           },
           "409": {
-            "description": "Another row of the same site or server has this metric and instance: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "description": "Another row of the same site, tag or server has this metric and instance: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
             "content": {
               "application/json": {
                 "schema": {
@@ -59406,7 +60833,7 @@
           "thresholds"
         ],
         "summary": "Delete a threshold row",
-        "description": "Deletes a site's or a server's row: what it replaced or turned off below comes back. Audited as `threshold.delete`. A second request is 404.\n\n**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.",
+        "description": "Deletes a site's, a tag's or a server's row: what it replaced or turned off below comes back. Audited as `threshold.delete`. A second request is 404.\n\n**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who manage the tag. **Area**: `alerts`.",
         "operationId": "delete_threshold",
         "parameters": [
           {
@@ -62607,6 +64034,14 @@
             ],
             "format": "uuid",
             "description": "The one site it covers."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers of its place with this tag (ADR-0240), as they are\nat each event: a global tag, or one of the customer it covers."
           }
         },
         "additionalProperties": false
@@ -62688,6 +64123,14 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only servers with this tag; `null` for all of its place."
           },
           "updated_at": {
             "type": "string",
@@ -63038,6 +64481,20 @@
           },
           "summary": {
             "$ref": "#/components/schemas/AvailabilitySummary"
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers with this tag now, without business services\n(ADR-0240); `null` for all."
+          },
+          "tag_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "to": {
             "type": "string",
@@ -64015,6 +65472,14 @@
           "state": {
             "$ref": "#/components/schemas/CampaignState"
           },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The tag it plans from (ADR-0240); absent without one."
+          },
           "wave_count": {
             "type": "integer",
             "description": "Number of batches.",
@@ -64267,7 +65732,7 @@
       },
       "CampaignRequest": {
         "type": "object",
-        "description": "Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`. Only\n`customer_id`, `name` and a target (`site_id` and/or `server_ids`) are\nrequired.",
+        "description": "Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`. Only\n`customer_id`, `name` and a target (`site_id`, `tag_id` and/or\n`server_ids`) are required.",
         "required": [
           "customer_id",
           "name"
@@ -64391,6 +65856,14 @@
                 "type": "null"
               }
             ]
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Every unrevoked server of the customer with this tag, global or the\ncustomer's (ADR-0240), as they are when the campaign is saved,\nedited or runs again."
           },
           "third_party": {
             "type": "array",
@@ -64557,6 +66030,14 @@
           },
           "spec": {
             "$ref": "#/components/schemas/CampaignUpdateSpec"
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The tag it planned from (ADR-0240)."
           },
           "wave_specs": {
             "type": "array",
@@ -67416,6 +68897,13 @@
           "params"
         ],
         "properties": {
+          "also_set_by": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRef"
+            },
+            "description": "The server's other tags that set it too and lost, the strongest\nfirst; absent when none did."
+          },
           "entry_id": {
             "type": [
               "string",
@@ -67476,6 +68964,17 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagRef",
+                "description": "The tag it comes from when `origin` is `tag` (ADR-0240)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "timeout_ms": {
             "type": [
@@ -67566,6 +69065,13 @@
           "conditions"
         ],
         "properties": {
+          "also_set_by": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRef"
+            },
+            "description": "The server's other tags that set the same metric, instance and\nkind, the strongest first: the value above won over them."
+          },
           "comparison": {
             "type": "string",
             "description": "`>`, `>=`, `<` or `<=`."
@@ -67630,6 +69136,17 @@
           },
           "origin": {
             "$ref": "#/components/schemas/LayerOrigin"
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagRef",
+                "description": "The tag of that row, when `origin` is `tag`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "target": {
             "type": [
@@ -69560,6 +71077,33 @@
                 "description": "The SLA target in percent."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "A tag put by hand on servers (ADR-0240): the site's customer's tag\nof that name, else a global one, else a new one of the customer.",
+            "required": [
+              "name",
+              "servers",
+              "object"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "object": {
+                "type": "string",
+                "enum": [
+                  "tag"
+                ]
+              },
+              "servers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The servers' IDs."
+              }
+            }
           }
         ],
         "description": "What an item creates."
@@ -69662,7 +71206,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`server`, `check`, `threshold`, `silence`, `window`,\n`network_scan`, `channel`, or what the source item was when\nnothing is created (`builtin` for what every server measures\nalready, `other`)."
+            "description": "`server`, `check`, `threshold`, `silence`, `window`,\n`network_scan`, `channel`, `service`, `dependency`, `tag`, or what\nthe source item was when nothing is created (`builtin` for what\nevery server measures already, `other`)."
           },
           "list": {
             "$ref": "#/components/schemas/ImportList"
@@ -69771,7 +71315,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "What it is there: `host`, `item`, `trigger`, `template`,\n`web_scenario`, `maintenance`, `media_type`, `user_media`,\n`scrape_target`, `alerting_rule`, `receiver`, `silence`, `sensor`,\n`notification`, `device`, `group`, `probe`, `time_interval`,\n`schedule`, `discovery_rule` or `action`."
+            "description": "What it is there: `host`, `item`, `trigger`, `template`,\n`web_scenario`, `maintenance`, `media_type`, `user_media`,\n`scrape_target`, `alerting_rule`, `receiver`, `silence`, `sensor`,\n`notification`, `device`, `group`, `probe`, `time_interval`,\n`schedule`, `discovery_rule`, `action`, `service`, `sla`, `tag` or\n`label`."
           },
           "name": {
             "type": "string",
@@ -69834,7 +71378,7 @@
         "properties": {
           "created": {
             "type": "object",
-            "description": "Created, by object: `server`, `check`, `threshold`, `silence`,\n`window`, `network_scan`, `channel`.",
+            "description": "Created, by object: `server`, `check`, `threshold`, `silence`,\n`window`, `network_scan`, `channel`, `service`, `dependency`, `tag`;\nand `tagged`, the tags put on servers.",
             "additionalProperties": {
               "type": "integer",
               "format": "int32",
@@ -71113,6 +72657,7 @@
         "enum": [
           "default",
           "site",
+          "tag",
           "server"
         ]
       },
@@ -74572,6 +76117,21 @@
               "null"
             ],
             "description": "Name of `site_id`; `null` with it."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Hears only of servers with this tag (ADR-0240); `null` for all it\ncovers."
+          },
+          "tag_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of `tag_id`; `null` with it."
           }
         }
       },
@@ -74633,6 +76193,14 @@
             ],
             "format": "uuid",
             "description": "The site to cover. Not together with `customer_id`."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only events about servers with this tag, now and as tags change\n(ADR-0240): a global tag, or one of the customer it covers."
           }
         },
         "additionalProperties": false
@@ -75940,6 +77508,26 @@
                 "type": "string",
                 "enum": [
                   "list"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The servers with a tag at each view (ADR-0240). Once the tag is\nremoved, the panel shows none and says so.",
+            "required": [
+              "id",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tag"
                 ]
               }
             }
@@ -80194,6 +81782,21 @@
               "type": "string"
             }
           },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers with this tag (ADR-0240); `null` for all."
+          },
+          "tag_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of `tag_id`; `null` with it."
+          },
           "time_zone": {
             "type": "string"
           }
@@ -80261,6 +81864,14 @@
               "type": "string"
             },
             "description": "Who gets it, at most 20 addresses; empty or absent for the channel's\nown recipients."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers with this tag at each send, without business\nservices (ADR-0240): a global tag, or one of the customer."
           },
           "time_zone": {
             "type": "string",
@@ -81304,6 +82915,33 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The servers of one customer with a tag (ADR-0240), as they are when\nthe run is made. A global tag needs `customer_id`; a customer's tag\nhas its own, which the run records.",
+            "required": [
+              "tag_id",
+              "kind"
+            ],
+            "properties": {
+              "customer_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tag"
+                ]
+              },
+              "tag_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
           }
         ],
         "description": "The servers a run is for, as asked."
@@ -81462,7 +83100,7 @@
       },
       "SensorConfig": {
         "type": "object",
-        "description": "One row of `sensor_configs`. Exactly one of `site_id` and `server_id`\nis set.",
+        "description": "One row of `sensor_configs`. Exactly one of `site_id`, `server_id` and\n`tag_id` is set.",
         "required": [
           "id",
           "kind",
@@ -81539,6 +83177,14 @@
             ],
             "format": "uuid",
             "description": "Set for a site's row, which its servers inherit."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set for a tag's row, which the servers carrying it inherit over\ntheir site's (ADR-0240)."
           },
           "timeout_ms": {
             "type": [
@@ -82104,6 +83750,71 @@
           }
         }
       },
+      "ServerTag": {
+        "type": "object",
+        "description": "A tag on a server, as servers list them.",
+        "required": [
+          "id",
+          "name",
+          "color",
+          "by_hand",
+          "by_rule"
+        ],
+        "properties": {
+          "by_hand": {
+            "type": "boolean",
+            "description": "Put on it by a person."
+          },
+          "by_rule": {
+            "type": "boolean",
+            "description": "Put on it by one of the tag's rules."
+          },
+          "color": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ServerTagList": {
+        "type": "object",
+        "description": "Body of the answer of `PUT /api/servers/{id}/tags`.",
+        "required": [
+          "tags"
+        ],
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerTag"
+            },
+            "description": "By name."
+          }
+        }
+      },
+      "ServerTagsRequest": {
+        "type": "object",
+        "description": "Body of `PUT /api/servers/{id}/tags`.",
+        "required": [
+          "tag_ids"
+        ],
+        "properties": {
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Every tag put on it by hand; the others put by hand come off. Tags\nits rules put stay."
+          }
+        },
+        "additionalProperties": false
+      },
       "ServerUpdateHistory": {
         "type": "object",
         "description": "Body of `GET /api/server-update/history`.",
@@ -82338,7 +84049,8 @@
           "offline_alerts",
           "site_offline_alerts",
           "awaiting_agent",
-          "ping_failing"
+          "ping_failing",
+          "tags"
         ],
         "properties": {
           "acknowledgement": {
@@ -82517,6 +84229,13 @@
           },
           "status": {
             "$ref": "#/components/schemas/ServerStatus"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerTag"
+            },
+            "description": "The tags it carries, by name, and how each came (ADR-0240)."
           },
           "unreachable": {
             "oneOf": [
@@ -82714,6 +84433,14 @@
             "format": "date-time",
             "description": "Now when absent or past."
           },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers with this tag, now and as tags change (ADR-0240):\nwith `customer` or `all`, a global tag or one of the customer."
+          },
           "target_id": {
             "type": [
               "string",
@@ -82815,6 +84542,21 @@
           "starts_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers with this tag (ADR-0240); `null` for all of the\ntarget."
+          },
+          "tag_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tag's name; `null` without a tag, or once the tag is removed."
           },
           "target_id": {
             "type": [
@@ -85347,6 +87089,16 @@
             "format": "int32",
             "minimum": 0
           },
+          "rules": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TagRule"
+            },
+            "description": "Its rules, for those who manage it; `null` for others."
+          },
           "server_count": {
             "type": "integer",
             "format": "int64",
@@ -85371,6 +87123,96 @@
               "$ref": "#/components/schemas/Tag"
             },
             "description": "Global tags first, then by name."
+          }
+        }
+      },
+      "TagPreview": {
+        "type": "object",
+        "description": "Body of the answer of `POST /api/tags/preview`.",
+        "required": [
+          "total",
+          "servers"
+        ],
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagPreviewServer"
+            },
+            "description": "The first 100 of them, by site and name."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many servers and devices the rules match, among those the user\nreads."
+          }
+        }
+      },
+      "TagPreviewRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/tags/preview`.",
+        "required": [
+          "rules"
+        ],
+        "properties": {
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The customer of the tag; absent or `null` for a global one."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRule"
+            },
+            "description": "1 to 20 rules, as a tag holds them."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TagPreviewServer": {
+        "type": "object",
+        "description": "A server the rules match.",
+        "required": [
+          "id",
+          "hostname",
+          "site_id",
+          "site_name"
+        ],
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_name": {
+            "type": "string"
+          }
+        }
+      },
+      "TagRef": {
+        "type": "object",
+        "description": "A tag, by ID and name.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -85406,9 +87248,115 @@
             "format": "int32",
             "description": "0 to 100, 50 by default: when two tags of a server set the same\ncheck or threshold, the higher priority wins, then the first name.",
             "minimum": 0
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRule"
+            },
+            "description": "Up to 20; none for a tag put by hand only."
           }
         },
         "additionalProperties": false
+      },
+      "TagRule": {
+        "type": "object",
+        "description": "One rule: it puts the tag on a server when every condition it sets\nholds. Patterns take `*` and `?`, match the whole value and ignore case.",
+        "properties": {
+          "hostname": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A pattern on the server's name, like `web-*`."
+          },
+          "service": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A pattern on a service of its inventory or a running service\ndiscovery saw, with or without `.service`, like `nginx`."
+          },
+          "site_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only servers of this site."
+          },
+          "software": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A pattern on a Linux package, a third-party app or a Windows\nprogram of the server, like `postgresql*`."
+          },
+          "system": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`linux` (any Linux family), `debian`, `rhel`, `windows` or `device`."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A pattern on the system and version the agent reports, like\n`Ubuntu 24.04*`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TagSensors": {
+        "type": "object",
+        "description": "Body of `GET /api/tags/{id}/sensors`: what a tag brings (ADR-0240).",
+        "required": [
+          "tag_id",
+          "check_interval_ms",
+          "sensors"
+        ],
+        "properties": {
+          "check_interval_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Interval of the built-in checks where the site sets none, in\nmilliseconds; a tag does not change it, each server keeps its site's.",
+            "minimum": 0
+          },
+          "sensors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectiveSensor"
+            },
+            "description": "By name and instance; those from the tag have `origin` `tag`."
+          },
+          "tag_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TagThresholds": {
+        "type": "object",
+        "description": "Body of `GET /api/tags/{id}/thresholds/effective`: what a tag brings\n(ADR-0240).",
+        "required": [
+          "tag_id",
+          "thresholds"
+        ],
+        "properties": {
+          "tag_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "thresholds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectiveThreshold"
+            },
+            "description": "By metric and instance, muted ones included; those from the tag\nhave `origin` `tag`."
+          }
+        }
       },
       "TemplateList": {
         "type": "object",
@@ -85674,7 +87622,7 @@
       },
       "Threshold": {
         "type": "object",
-        "description": "One row of `thresholds`. Exactly one of `site_id` and `server_id` is\nset.",
+        "description": "One row of `thresholds`. Exactly one of `site_id`, `server_id` and\n`tag_id` is set.",
         "required": [
           "id",
           "metric",
@@ -85773,6 +87721,14 @@
             ],
             "format": "uuid",
             "description": "Set for a site's row, which its servers inherit."
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set for a tag's row, which the servers with the tag inherit over\ntheir site's (ADR-0240)."
           },
           "target": {
             "type": [
@@ -87372,7 +89328,7 @@
     },
     {
       "name": "dashboards",
-      "description": "Pages of panels kept for one person (\"Only me\") or shared with a site or a customer. Viewers of a site or customer see its dashboards; any role above viewer makes, changes and deletes them; anyone who can read makes their own. With a key, the \"dashboards\" area; a key sees, changes and deletes its maker's \"Only me\" dashboards whatever its reach, but the data of any panel is only ever read within the key's reach. A panel never shows more than the person asking may read: its servers are resolved again on every read, and servers they cannot see are counted, not named.\n\nA panel's `kind` says how it is drawn: `chart` (lines), `area` (areas, stacked when there is one per server), `columns` (a column per step, stacked likewise), `figure` (one number), `gauge` (one number on a dial), `top` (a list of the highest or lowest servers), `bars` (the same as horizontal bars), `alerts` (open alerts), `heatmap` (a row per server over time, coloured by value: the `count` worst servers), `table` (a row per server, a column per metric of `columns`, sorted by the first, the `count` first), `text` (Markdown in `text`, no data), `states` (a square per server, coloured by its state as on the fleet's pages, or with a `metric` by its worst value against the thresholds; the worst 500), `pie` (the servers by state, or with a `metric` the largest 7 servers' share and the rest as `Other`) and `timeline` (when each server had open alerts, from its incidents, the `count` servers with the most time in alert first; stretches run from the start of the range to `now`). Kinds that draw the same data take the same fields and answer the same data shape: `area`, `columns` and `heatmap` as `chart`, `gauge` as `figure`, `bars` as `top`; a table answers `table`, a text panel `text`; `states`, `pie` and `timeline` answer their own kind. A table column without an instance shows the worst of the server's instances. Optional display fields, ignored by the data: `unit`, `min` and `max` of the scale, `thresholds` (`warning`, `critical`) that colour figures, gauges and bars and draw lines on charts, `legend` (charts over time only) and `color`, the first colour of the eight of the palette. Alerts panels take none of them. Dashboards saved before these kinds and fields existed read unchanged. Thresholds are checked when a dashboard is saved: from 0 to 1 when the panel's values are a ratio, and with both set, `warning` below `critical`, or above it for metrics where low is bad; a dashboard saved before with other thresholds still reads, but is refused on its next save until they are fixed.\n\nDisplay links, which show dashboards on a wall screen without signing in, are made, listed and turned off only in the web interface, by an administrator of the dashboards' site or customer (or of anything for their own). A link's secret is in the URL fragment, shown once; a screen trades it for a session of one hour. Whoever holds the URL sees the link's dashboards, up to 12, and nothing else: no other page, no settings, no change. Each screen request reads as the link's maker with their roles of the moment, so a maker who is disabled or loses the role stops their links. A link may expire or never; deleting a dashboard removes it from its links. Because a link reads with all its maker's roles and outlives a key, `/api/v1/display-links`, `/api/v1/dashboards/{id}/display-links` and `/api/v1/display` answer 404."
+      "description": "Pages of panels kept for one person (\"Only me\") or shared with a site or a customer. Viewers of a site or customer see its dashboards; any role above viewer makes, changes and deletes them; anyone who can read makes their own. With a key, the \"dashboards\" area; a key sees, changes and deletes its maker's \"Only me\" dashboards whatever its reach, but the data of any panel is only ever read within the key's reach. A panel never shows more than the person asking may read: its servers are resolved again on every read, and servers they cannot see are counted, not named.\n\nA panel's `servers` are `all` of the dashboard, a `site`, a `customer`, a `list` of servers, or a `tag`: the servers with the tag at each read (ADR-0240), a global tag or one of the customer the dashboard is shared within. A panel whose tag was removed shows no server and answers `kind: error` saying so.\n\nA panel's `kind` says how it is drawn: `chart` (lines), `area` (areas, stacked when there is one per server), `columns` (a column per step, stacked likewise), `figure` (one number), `gauge` (one number on a dial), `top` (a list of the highest or lowest servers), `bars` (the same as horizontal bars), `alerts` (open alerts), `heatmap` (a row per server over time, coloured by value: the `count` worst servers), `table` (a row per server, a column per metric of `columns`, sorted by the first, the `count` first), `text` (Markdown in `text`, no data), `states` (a square per server, coloured by its state as on the fleet's pages, or with a `metric` by its worst value against the thresholds; the worst 500), `pie` (the servers by state, or with a `metric` the largest 7 servers' share and the rest as `Other`) and `timeline` (when each server had open alerts, from its incidents, the `count` servers with the most time in alert first; stretches run from the start of the range to `now`). Kinds that draw the same data take the same fields and answer the same data shape: `area`, `columns` and `heatmap` as `chart`, `gauge` as `figure`, `bars` as `top`; a table answers `table`, a text panel `text`; `states`, `pie` and `timeline` answer their own kind. A table column without an instance shows the worst of the server's instances. Optional display fields, ignored by the data: `unit`, `min` and `max` of the scale, `thresholds` (`warning`, `critical`) that colour figures, gauges and bars and draw lines on charts, `legend` (charts over time only) and `color`, the first colour of the eight of the palette. Alerts panels take none of them. Dashboards saved before these kinds and fields existed read unchanged. Thresholds are checked when a dashboard is saved: from 0 to 1 when the panel's values are a ratio, and with both set, `warning` below `critical`, or above it for metrics where low is bad; a dashboard saved before with other thresholds still reads, but is refused on its next save until they are fixed.\n\nDisplay links, which show dashboards on a wall screen without signing in, are made, listed and turned off only in the web interface, by an administrator of the dashboards' site or customer (or of anything for their own). A link's secret is in the URL fragment, shown once; a screen trades it for a session of one hour. Whoever holds the URL sees the link's dashboards, up to 12, and nothing else: no other page, no settings, no change. Each screen request reads as the link's maker with their roles of the moment, so a maker who is disabled or loses the role stops their links. A link may expire or never; deleting a dashboard removes it from its links. Because a link reads with all its maker's roles and outlives a key, `/api/v1/display-links`, `/api/v1/dashboards/{id}/display-links` and `/api/v1/display` answer 404."
     },
     {
       "name": "plugins",
@@ -87380,11 +89336,11 @@
     },
     {
       "name": "sensors",
-      "description": "What each server checks and how often. A server runs the built-in checks (cpu, memory, disk and disk activity, every minute or at its site's interval), overlaid with its site's rows, then its own: a row replaces the sensor of the same name and instance below it, and a disabled row removes it. Agents pick up a change within seconds; the effective view says whether the agent runs the current configuration. Offline alerts and the site's check interval are here too. Area `alerts`."
+      "description": "What each server checks and how often. A server runs the built-in checks (cpu, memory, disk and disk activity, every minute or at its site's interval), overlaid with its site's rows, then its tags' (ADR-0240), then its own: a row replaces the sensor of the same name and instance below it, and a disabled row removes it. When two tags of a server set the same sensor, the one with the higher priority wins; at the same priority, the first in alphabetical order. Agents pick up a change within seconds; the effective view says whether the agent runs the current configuration. Offline alerts and the site's check interval are here too. Area `alerts`."
     },
     {
       "name": "thresholds",
-      "description": "When a metric opens an incident. Every server is checked against the built-in thresholds (CPU, memory, disk space, disk wait), overlaid with its site's rows, then its own: a row replaces the threshold of the same metric and instance below it, and a disabled row turns it off. A threshold opens a warning or critical incident once the value has stayed past it for `duration_s`, and resolves it once the value is back by more than the recovery margin (`hysteresis`). Area `alerts`."
+      "description": "When a metric opens an incident. Every server is checked against the built-in thresholds (CPU, memory, disk space, disk wait), overlaid with its site's rows, then its tags' (ADR-0240), then its own: a row replaces the threshold of the same metric and instance below it, and a disabled row turns it off. Between two tags, the higher priority wins, then the first in alphabetical order. A threshold opens a warning or critical incident once the value has stayed past it for `duration_s`, and resolves it once the value is back by more than the recovery margin (`hysteresis`). Area `alerts`."
     },
     {
       "name": "notifications",
