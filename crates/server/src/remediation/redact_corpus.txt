@@ -64,6 +64,13 @@
 + basic_auth | {"auths": {"registry.example.net": {"auth": "@@dXNlcjpwYXNz@@"}}}
 + token | Cookie: @@sessionid=abcd1234; csrftoken=efgh5678@@
 + token | Authorization: Token @@0123456789abcdef0123@@
++ api_key | app --api-key @@abc123def456@@
++ token | agent --token @@s3cr3t-value@@
++ secret | mytool --client-secret @@hunter2hunter2@@
++ basic_auth | curl -u admin:@@s3cr3t@@ https://x
++ password | redis-cli -a @@s3cr3t@@
++ password | DB_PASSWORD=@@$uper$ecret1@@
++ connection_string | Server=db;Password=@@ab;cd@@
 
 # High entropy
 + high_entropy | session id @@Zq3vT9xKpL2mW8rB5nY7cF4hJ6dG1sA0@@ accepted
@@ -91,6 +98,9 @@
 - | password=$DB_PASSWORD
 - | PASSWORD=${DB_PASS}
 - | password=********
+- | DB_PASSWORD=${DB_PASSWORD}
+- | agent --token $TOKEN
+- | curl -u admin:$PASSWORD https://x
 - | password: null
 - | --token-file=/run/secrets/token
 - | secret-scanning disabled; the token expired
