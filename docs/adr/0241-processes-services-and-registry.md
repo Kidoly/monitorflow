@@ -61,7 +61,7 @@ Unlike files, reading needs no account of its own: listing processes or services
 - **Processes.** Linux: `/proc`, every process with its user, its command line, its resident memory and its processor time (a `hidepid` mount shows the agent's own only, and the tab says so). Windows: `NtQuerySystemInformation`, which lists every process with its memory and processor time without opening it; the user and the command line come from opening each process, and stay empty where the agent's account may not (other accounts' and protected processes). Each process also has its parent's ID and when it started.
 - **Processor.** The share of all the machine's processors a process used since the previous list of the session, 0 to 100 %, the way Task Manager counts it; the first list of a session measures over one second.
 - **Services.** Linux: `systemctl list-units --type=service --all` and `list-unit-files --type=service`, so units that exist but are not loaded show too: name, description, state (`active`, `inactive`, `failed`…, with systemd's sub-state) and start at boot (`enabled`, `disabled`, `static`, `masked`…). Windows: the Service Control Manager, Win32 services only (not drivers): name, display name, state, start type (`automatic`, `automatic (delayed)`, `manual`, `disabled`), the account it runs as and its process ID.
-- **Registry.** Two roots, `HKEY_LOCAL_MACHINE` and `HKEY_USERS`, written `HKLM\…` and `HKU\…`; the others are views of these two. A key's subkeys and values, at most 10,000 together, then `truncated`; each value's name, type and data, data cut at 64 KiB. The 64-bit view of the registry. What the agent's account may not read answers `permission_denied`, as a folder does in the Files tab; `HKLM\SAM` and `HKLM\SECURITY` are refused outright.
+- **Registry.** Two roots, `HKEY_LOCAL_MACHINE` and `HKEY_USERS`, written `HKLM\…` and `HKU\…`; the others are views of these two. A key's subkeys and values, at most 10,000 together and 6 MiB of names and data, then `truncated`; each value's name, type, size and data, data cut at 64 KiB. The 64-bit view of the registry. What the agent's account may not read answers `permission_denied`, as a folder does in the Files tab; `HKLM\SAM` and `HKLM\SECURITY` are refused outright.
 
 A process list has at most 5,000 processes, a service list 5,000 services. Command lines are cut at 4 KiB.
 
@@ -99,8 +99,8 @@ A tool session is a remote session of the kind `processes`, `services` or `regis
 
 Inside the sealed frames, `RemoteData` gains two variants (additive, `proto/` only): `ToolRequest` (server to agent) and `ToolResponse` (agent to server). Each carries a request number chosen by the server and a **part** of an encoded `ToolCall` or `ToolAnswer`, with `last` on the final part: a sealed frame holds at most `MAX_CHUNK`, 4 KiB, of it, so that a frame between central server instances stays within a PostgreSQL notification (ADR-0190), and a list of thousands of processes crosses in parts. Either side refuses an answer or a call larger than 8 MiB. A session sends at most 2 MiB a second, as files do.
 
-- `ToolCall`: `list_processes`, `list_services`, `read_key` (a path), `roots`, or `change` (the signed command).
-- `ToolAnswer`: `processes`, `services`, `key`, `roots`, `changed` (what was done, and for the registry what was there before), or `error` (a code and a sentence).
+- `ToolCall`: `list_processes`, `list_services`, `list_key` (a path, empty for the roots), or `change` (the signed command).
+- `ToolAnswer`: `processes`, `services`, `key` (for the empty path, the roots as its subkeys), `changed` (what was done, and for the registry what was there before), or `error` (a code and a sentence).
 
 Relays forward `RemoteFrame` envelopes and need no change.
 
@@ -141,8 +141,8 @@ Reading is not audited request by request: a list refreshed every few seconds, a
 Three tabs on the server's page after Files: **Processes**, **Services** and, on Windows, **Registry**, shown where the agent reports the session kind accepted and the person may use it.
 
 - **Processes**: a `DataTable` of Name, PID, User, Processor, Memory and Command line, sorted by processor at first, any column sortable, a filter field over name, user and command line. It refreshes every 5 seconds while the tab is open and the page is visible, and pauses otherwise. Each row's `RowMenu` offers End process where changes are allowed, which asks with `InlineConfirm` on the row: "End nginx and what it started".
-- **Services**: a `DataTable` of Name, Description, State and Start at boot, filtered by text and by state, with Refresh. Each row's `RowMenu`: Start, Stop, Restart, Start at boot, Do not start at boot, each shown only where it applies; Stop and Restart ask with `InlineConfirm`. Protected services show their actions disabled, with why.
-- **Registry**: the key as a `Breadcrumb` whose parts open their key, a field to type a path, the subkeys then the values (Name, Type, Data). New value, New key, a value's Change and Delete, a key's Delete (with what it holds: "Delete Example and everything in it") where changes are allowed.
+- **Services**: a `DataTable` of Name (the description under it), State and Start at boot, plus the account it runs as on Windows, filtered by text and by state, refreshed every 15 seconds and with Refresh. Each row's `RowMenu`: Start, Stop, Restart, Start at boot, Do not start at boot, each shown only where it applies; Stop and Restart ask with `InlineConfirm`. Protected services offer only Start and Start at boot, and say why under their name.
+- **Registry**: the key's path in clickable parts, as in the Files tab, each opening its key, a field to type a path, the subkeys then the values (Name, Type, Data). New value, New key, a value's Change and Delete, a key's Delete (with what it holds: "Delete Example and everything in it") where changes are allowed.
 - The line under the tabs names the account the tool reads as, and says when changes are not allowed on this server, with the line that allows them.
 
 Text in English and French, words from the glossary, `web/src/components/ui` only. The demo (`docs/demo.md`) gains fake lists.
