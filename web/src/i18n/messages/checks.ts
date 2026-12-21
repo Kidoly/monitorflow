@@ -412,6 +412,8 @@ export const en = {
   "field.pbsTokenIdHint": "The token's full ID, user@realm!name, as Proxmox Backup Server shows it.",
   "field.pbsFingerprintHint": "Its certificate's SHA-256 when this machine does not trust it, as its own is self-signed: proxmox-backup-manager cert info shows it, as does the check's error.",
   "entry.pbs.description": "Each backup group of each datastore, and each sync and verify job: whether its last run succeeded, when it last succeeded, how long it took, with alerts when a backup fails, fails its verification or is too old.",
+  "type.windowsBackup": "Windows Server Backup",
+  "entry.windows-backup.description": "The server's scheduled backup: whether its last run succeeded, when it last succeeded and how long it took, with alerts when it fails or is too old. The agent's account must join Backup Operators.",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -825,4 +827,6 @@ export const fr: Translation<typeof en> = {
   "field.pbsTokenIdHint": "L’ID complet du jeton, utilisateur@domaine!nom, tel que Proxmox Backup Server l’affiche.",
   "field.pbsFingerprintHint": "Le SHA-256 de son certificat quand cette machine ne le reconnaît pas, le sien étant auto-signé : proxmox-backup-manager cert info l’affiche, comme l’erreur du contrôle.",
   "entry.pbs.description": "Chaque groupe de sauvegarde de chaque datastore, et chaque travail de synchronisation et de vérification : si sa dernière exécution a réussi, son dernier succès, sa durée, avec des alertes quand une sauvegarde échoue, échoue à sa vérification ou est trop ancienne.",
+  "type.windowsBackup": "Windows Server Backup",
+  "entry.windows-backup.description": "La sauvegarde planifiée du serveur : si sa dernière exécution a réussi, son dernier succès et sa durée, avec des alertes quand elle échoue ou est trop ancienne. Le compte de l’agent doit rejoindre Opérateurs de sauvegarde.",
 };
