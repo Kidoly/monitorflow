@@ -53,6 +53,8 @@ describe("SiteDiscovery", () => {
     );
     const select = await screen.findByRole("combobox", { name: "How often agents look for software to check" });
     expect(select).toHaveValue("300");
+    // The label sits above the field and the note under it, describing it.
+    expect(select).toHaveAccessibleDescription(/Agents that are not up to date keep looking every 5 minutes/);
     expect(screen.getAllByRole("option").map((o) => o.getAttribute("value"))).toEqual(["60", "300", "900", "1800", "3600", "21600", "86400"]);
     await user.selectOptions(select, "3600");
     expect(fetchMock).toHaveBeenCalledWith(URI, expect.objectContaining({ method: "PUT", body: JSON.stringify({ interval_s: 3600 }) }));
