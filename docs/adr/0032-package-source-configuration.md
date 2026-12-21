@@ -1,7 +1,7 @@
 # ADR-0032: Package source configuration
 
 Date: 2026-10-19
-Status: accepted; the helper no longer trusts the agent user for the spec (ADR-0108)
+Status: accepted; the helper no longer trusts the agent user for the spec (ADR-0108); `replace` sets aside only the entries of the distribution the mirrors replace, recognised by their address, and keeps third-party repositories (ADR-0228)
 
 ## Context
 

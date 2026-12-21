@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { EffectiveSensor } from "./api";
-import { type SensorValues, formatSensorValue, primaryMetric, sensorOf, sensorRows, seriesTitle, valuesBySensor } from "./sensors";
+import { type SensorValues, formatSensorValue, perWords, primaryMetric, sensorOf, sensorRows, seriesTitle, valuesBySensor } from "./sensors";
 import { incident } from "@/test/incidents";
 
 const sensor = (kind: string, name = kind, instance = "", interval_ms = 30_000): EffectiveSensor => ({
@@ -138,5 +138,68 @@ describe("sensorRows", () => {
     const map = valuesBySensor([disk, diskData], list);
     expect(map.get(diskData)).toEqual({ series: [], reason: "No data yet" });
     expect(map.get(disk)).toEqual({ series: [], reason: null });
+  });
+});
+
+describe("application checks (ADR-0235)", () => {
+  const docker: EffectiveSensor = { ...sensor("docker"), primary: { suffix: "container_running", per: "container" } };
+  const pg: EffectiveSensor = { ...sensor("postgresql", "pg", "central"), primary: { suffix: "connections_ratio", per: null } };
+  const nodes: EffectiveSensor = { ...sensor("kubernetes", "k8s", "central"), primary: { suffix: "node_ready", per: "node" } };
+
+  it("stand for their template's metric, containers and nodes naming their own instances", () => {
+    expect(primaryMetric(docker)).toEqual({ metric: "monitorflow_docker_container_running" });
+    expect(primaryMetric(nodes)).toEqual({ metric: "monitorflow_k8s_node_ready" });
+    expect(primaryMetric(pg)).toEqual({ metric: "monitorflow_pg_connections_ratio", instance: "central" });
+  });
+
+  it("title a container by its noun and read states in words, not counts", () => {
+    expect(seriesTitle(docker, "monitorflow_docker_container_running", "web")).toBe("Container web");
+    expect(seriesTitle(nodes, "monitorflow_k8s_node_ready", "worker-1")).toBe("Node worker-1");
+    expect(seriesTitle(docker, "monitorflow_docker_container_running", "")).toBe("Docker containers");
+    const storage: EffectiveSensor = { ...docker, primary: { suffix: "storage_used_ratio", per: "storage" } };
+    expect(seriesTitle(storage, "monitorflow_docker_storage_used_ratio", "local")).toBe("Storage local");
+    expect(perWords("storage").count(3)).toBe("storage: 3");
+    expect(perWords("container").count(1)).toBe("1 container");
+    expect(formatSensorValue("monitorflow_docker_container_running", 0)).toBe("stopped");
+    expect(formatSensorValue("monitorflow_k8s_node_ready", 1)).toBe("ready");
+    // A Proxmox VE node (ADR-0233): its state in words, the cluster's count as a number.
+    const proxmox: EffectiveSensor = { ...sensor("proxmox", "proxmox"), primary: { suffix: "node_online", per: "node" } };
+    expect(seriesTitle(proxmox, "monitorflow_proxmox_node_online", "pve-02")).toBe("Node pve-02");
+    expect(formatSensorValue("monitorflow_proxmox_node_online", 0)).toBe("offline");
+    expect(formatSensorValue("monitorflow_proxmox_node_online", 1)).toBe("online");
+    expect(formatSensorValue("monitorflow_proxmox_nodes_online", 2)).toBe("2");
+    expect(formatSensorValue("monitorflow_docker_containers_running", 1)).toBe("1");
+  });
+
+  it("puts a row for the check above one per container, with their count and worst status", () => {
+    const restarted = incident({
+      metric: "monitorflow_docker_container_restarts",
+      instance: "worker",
+      severity: "warning",
+      last_value: 2,
+    });
+    const rows = sensorRows([cpu, docker], values([[cpu, { total: 0.2 }], [docker, { web: 1, worker: 1, api: null }]]), [restarted]);
+    expect(rows.map((r) => [r.title, r.status, r.nested ?? false])).toEqual([
+      ["Docker containers", "warning", false],
+      ["Container worker", "warning", true],
+      ["Container api", "unknown", true],
+      ["Container web", "ok", true],
+      ["CPU usage", "ok", false],
+    ]);
+    const [check, worker] = rows;
+    expect(check!.group).toEqual({ count: 3, label: "3 containers" });
+    expect(check!.incident).toBeUndefined();
+    expect([check!.metric, check!.instance, check!.key]).toEqual(["monitorflow_docker_container_running", "", "docker/"]);
+    expect([worker!.metric, worker!.instance, worker!.incident]).toEqual(["monitorflow_docker_container_restarts", "worker", restarted]);
+  });
+
+  it("gives the check's row an incident on none of its containers, and waits before the first", () => {
+    const down = incident({ metric: "monitorflow_docker_up", instance: "", reason: "The engine did not answer" });
+    const [check, web] = sensorRows([docker], values([[docker, { web: 1 }]]), [down]);
+    expect([check!.status, check!.metric, check!.reason]).toEqual(["critical", "monitorflow_docker_up", "The engine did not answer"]);
+    expect([web!.status, web!.incident]).toEqual(["ok", undefined]);
+
+    const waiting = sensorRows([docker], values([[docker, {}]]), []);
+    expect(waiting.map((r) => [r.title, r.status, r.waiting, r.group?.count])).toEqual([["Docker containers", "unknown", true, 0]]);
   });
 });

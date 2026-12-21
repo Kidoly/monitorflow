@@ -81,6 +81,8 @@ On Windows in another language, the group has a translated name, such as "Admini
 | Checkpoint older than 7 days | Warning |
 | Replication health | Warning, critical when Hyper-V says critical, for 10 minutes |
 
+When the agent sees Hyper-V running (its `vmms` service), **"Recommended checks"**, at the top of the server's **Sensors** tab, says "Hyper-V is running" and proposes this check with the check of `vmms`, and reminds you of the group above.
+
 ## Virtual machines and the servers you already monitor
 
 MonitorFlow ties each virtual machine to the matching server or device of the same customer: by its hardware ID (the agent reports it), its network card, its address, or its name when nothing else matches. The virtual machine's line names its server and how it was matched, and the server's page says "Virtual machine web-01 on host esx-02 of vcenter-1". When a match is wrong, **Not this one** removes it for good; **Match automatically** hands it back.

@@ -190,6 +190,10 @@ pub struct AiView {
     /// The language of the next diagnosis: `language`, else the one most
     /// users chose for the web interface, else `en`.
     pub effective_language: Language,
+    /// Whether people may ask the AI for the checks a server lacks
+    /// (ADR-0239): off by default, also while AI is on, as each ask is a
+    /// paid request.
+    pub check_suggestions: bool,
 }
 
 impl AiView {
@@ -212,6 +216,7 @@ fn view(config: &AiConfig, stored: &Stored) -> AiView {
             models: MODELS,
             language: None,
             effective_language: Language::En,
+            check_suggestions: false,
         };
     }
     AiView {
@@ -224,6 +229,7 @@ fn view(config: &AiConfig, stored: &Stored) -> AiView {
         models: MODELS,
         language: None,
         effective_language: Language::En,
+        check_suggestions: false,
     }
 }
 
@@ -245,7 +251,65 @@ async fn current(state: &ApiState) -> Result<AiView, ApiError> {
     let mut view = view(&state.settings.ai.config, &stored);
     view.language = language::chosen(&state.pool).await?;
     view.effective_language = language::effective(&state.pool).await?;
+    view.check_suggestions = check_suggestions(&state.pool).await?;
     Ok(view)
+}
+
+/// Whether people may ask the AI for check suggestions (ADR-0239).
+pub async fn check_suggestions(db: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
+    Ok(
+        sqlx::query_scalar("SELECT ai_check_suggestions FROM server_settings")
+            .fetch_optional(db)
+            .await?
+            .unwrap_or(false),
+    )
+}
+
+/// Body of `PUT /api/settings/ai/check-suggestions`.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = AiCheckSuggestionsRequest)]
+#[serde(deny_unknown_fields)]
+pub struct CheckSuggestionsRequest {
+    pub enabled: bool,
+}
+
+/// `PUT /api/settings/ai/check-suggestions`: global administrators;
+/// audited as `settings.ai_check_suggestions`. Allowed when the
+/// configuration sets AI too: the switch is not part of `[ai]`.
+pub async fn set_check_suggestions(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    request: Result<Json<CheckSuggestionsRequest>, JsonRejection>,
+) -> Result<Json<AiView>, ApiError> {
+    require_global_admin(&user)?;
+    let request = body(request)?;
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("INSERT INTO server_settings (singleton) VALUES (true) ON CONFLICT DO NOTHING")
+        .execute(&mut *tx)
+        .await?;
+    let old: bool =
+        sqlx::query_scalar("SELECT ai_check_suggestions FROM server_settings FOR UPDATE")
+            .fetch_one(&mut *tx)
+            .await?;
+    sqlx::query("UPDATE server_settings SET ai_check_suggestions = $1")
+        .bind(request.enabled)
+        .execute(&mut *tx)
+        .await?;
+    let actor = user.id.to_string();
+    audit::record(
+        &mut *tx,
+        Event {
+            actor_kind: "user",
+            actor_id: &actor,
+            action: "settings.ai_check_suggestions",
+            target: Some(("settings", "ai")),
+            details: json!({ "old": old, "new": request.enabled }),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    tracing::info!(user = %user.id, enabled = request.enabled, "changed whether people may ask the AI for check suggestions");
+    Ok(Json(current(&state).await?))
 }
 
 /// Body of `PUT /api/settings/ai/language`.

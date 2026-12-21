@@ -81,7 +81,7 @@ describe("PackageSources", () => {
     expect(screen.queryByText(/sources it came with/)).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "Use the Debian 12 (bookworm) mirror…" }));
-    expect(screen.getByText(/set aside/)).toBeInTheDocument();
+    expect(screen.getByText(/Docker.s or Proxmox.s, stay as they are/)).toBeInTheDocument();
     expect(screen.getByText(/You can go back at any time/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Use the mirror on web-1" }));
 

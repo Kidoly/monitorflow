@@ -315,8 +315,8 @@ impl Jmx {
     }
 }
 
-/// Why a request did not get an answer.
-fn failure(error: reqwest::Error) -> Failure {
+/// Why a request did not get an answer; Proxmox's check reads it too.
+pub(crate) fn failure(error: reqwest::Error) -> Failure {
     if error.is_timeout() {
         return Failure::new(Reason::Timeout, "no answer before the check's timeout");
     }
