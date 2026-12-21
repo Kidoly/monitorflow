@@ -569,14 +569,17 @@ mod tests {
         }
         // Application checks run here, within the port targets.
         // Kubernetes and Proxmox Backup Server are a probe's alone; restic and borg need their
-        // repository; Windows Server Backup is on Windows only.
+        // repository, Veeam its account; Windows Server Backup is on Windows only, Veeam
+        // Agent for Linux on Unix only.
         let here = |k: &&&str| {
             (cfg!(unix) || **k != monitorflow_apps::DOCKER)
+                && (cfg!(unix) || **k != monitorflow_apps::VEEAM_AGENT)
                 && (cfg!(windows) || **k != monitorflow_apps::WINDOWS_BACKUP)
                 && **k != monitorflow_apps::KUBERNETES
                 && **k != monitorflow_apps::RESTIC
                 && **k != monitorflow_apps::BORG
                 && **k != monitorflow_apps::PBS
+                && **k != monitorflow_apps::VEEAM
         };
         for kind in monitorflow_apps::KINDS.iter().filter(here) {
             assert!(builtin.build(kind, &config).is_ok(), "{kind}");
@@ -600,6 +603,10 @@ mod tests {
             .build(monitorflow_apps::KUBERNETES, &config)
             .is_err());
         assert!(builtin.build(monitorflow_apps::PBS, &config).is_err());
+        let mut veeam = config.clone();
+        veeam.params.insert("user".into(), "monitor".into());
+        veeam.params.insert("password".into(), "secret".into());
+        assert!(builtin.build(monitorflow_apps::VEEAM, &veeam).is_ok());
         let mut ping = config.clone();
         ping.params.insert("host".into(), "192.0.2.1".into());
         let error = builtin.build("ping", &ping).err().unwrap();
