@@ -3431,6 +3431,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 json!({ "kind": "list", "ids": [a.server, b.server] }),
                 json!({ "kind": "site", "id": b.site }),
                 json!({ "kind": "customer", "id": b.customer }),
+                json!({ "kind": "tag", "id": b.tag }),
             ] {
                 for sharing in [
                     json!({ "kind": "personal" }),
@@ -3504,6 +3505,10 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 (
                     json!({ "kind": "all" }),
                     json!({ "kind": "customer", "id": b.customer }),
+                ),
+                (
+                    json!({ "kind": "all" }),
+                    json!({ "kind": "tag", "id": b.tag }),
                 ),
                 (
                     json!({ "kind": "customer", "id": b.customer }),
