@@ -115,7 +115,10 @@ export function envName(name: string): string {
 export type TargetKind = ScriptTarget["kind"];
 
 /** The target the run form chose, or why it cannot run. */
-export function targetOf(kind: TargetKind, choice: { servers: string[]; site: string; service: string }): ScriptTarget | string {
+export function targetOf(
+  kind: TargetKind,
+  choice: { servers: string[]; site: string; service: string; tag?: string; tagCustomer?: string },
+): ScriptTarget | string {
   switch (kind) {
     case "servers":
       return choice.servers.length ? { kind, server_ids: choice.servers } : t("scripts.run.noServer");
@@ -123,6 +126,9 @@ export function targetOf(kind: TargetKind, choice: { servers: string[]; site: st
       return choice.site ? { kind, site_id: choice.site } : t("scripts.run.noSite");
     case "business_service":
       return choice.service ? { kind, business_service_id: choice.service } : t("scripts.run.noService");
+    case "tag":
+      if (!choice.tag) return t("scripts.run.noTag");
+      return choice.tagCustomer ? { kind, tag_id: choice.tag, customer_id: choice.tagCustomer } : { kind, tag_id: choice.tag };
   }
 }
 

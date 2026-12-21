@@ -1361,6 +1361,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             for target in [
                 json!({ "server_ids": [b.server] }),
                 json!({ "site_id": b.site }),
+                json!({ "tag_id": b.tag }),
             ] {
                 let mut body = json!({ "customer_id": a.customer, "name": "x" });
                 body.as_object_mut()
@@ -1411,6 +1412,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             for target in [
                 json!({ "server_ids": [b.server] }),
                 json!({ "site_id": b.site }),
+                json!({ "tag_id": b.tag }),
             ] {
                 let mut body = json!({ "customer_id": a.customer, "name": "x" });
                 body.as_object_mut()
@@ -1980,6 +1982,11 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     StatusCode::FORBIDDEN
                 );
             }
+            // B's tag does not exist for A, even on A's own channel.
+            let mut ask = hook.clone();
+            ask["customer_id"] = json!(a.customer);
+            ask["tag_id"] = json!(b.tag);
+            assert_eq!(ctx.status(method, path, Some(ask)).await, not_found);
         }
         // Integration endpoints (ADR-0102): channels' rules, and B's events
         // cannot be replayed to A's endpoint.
@@ -2119,12 +2126,19 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 let uri = path.replace("{id}", &id);
                 let mut to_b = hook.clone();
                 to_b["customer_id"] = json!(b.customer);
+                let mut their_tag = hook.clone();
+                their_tag["customer_id"] = json!(a.customer);
+                their_tag["tag_id"] = json!(b.tag);
                 for body in [hook, to_b] {
                     assert_eq!(
                         ctx.status(method, &uri, Some(body)).await,
                         StatusCode::FORBIDDEN
                     );
                 }
+                assert_eq!(
+                    ctx.status(method, &uri, Some(their_tag)).await,
+                    StatusCode::NOT_FOUND
+                );
             }
         }
         // Creation: a customer admin cannot create customers, nor sites of B.
@@ -2492,6 +2506,12 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 ctx.status(method, path, Some(body)).await,
                 StatusCode::FORBIDDEN
             );
+            // B's tag does not exist for A, even on A's own customer.
+            let body = json!({
+                "scope": "customer", "target_id": a.customer, "tag_id": b.tag,
+                "ends_at": ends_at, "reason": "x",
+            });
+            assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
         }
         // On call (ADR-0081): B's schedules, overrides and people do not
         // exist for A's administrator, and none of them can be put on A's.
@@ -2861,20 +2881,36 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             assert!(Ctx::mentions(&body, a.server), "{body}");
             assert!(!Ctx::mentions(&body, b.server), "{body}");
             assert!(!Ctx::mentions(&body, b.business_service), "{body}");
-            let uri = format!("{path}?customer_id={}", b.customer);
-            assert_eq!(ctx.status(method, &uri, None).await, not_found);
+            for query in [
+                format!("customer_id={}", b.customer),
+                format!("tag_id={}", b.tag),
+                format!("customer_id={}&tag_id={}", a.customer, b.tag),
+            ] {
+                let uri = format!("{path}?{query}");
+                assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            }
         }
         ("GET", "/api/availability/report") => {
-            let uri = format!("{path}?format=csv&customer_id={}", b.customer);
-            assert_eq!(ctx.status(method, &uri, None).await, not_found);
+            for query in [
+                format!("customer_id={}", b.customer),
+                format!("tag_id={}", b.tag),
+            ] {
+                let uri = format!("{path}?format=csv&{query}");
+                assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            }
         }
         ("GET", "/api/availability/uptime") => {
             let body = ctx.call(method, path, None).await.1;
             assert!(Ctx::mentions(&body, a.server), "{body}");
             assert!(!Ctx::mentions(&body, b.server), "{body}");
             assert!(!Ctx::mentions(&body, b.business_service), "{body}");
-            let uri = format!("{path}?customer_id={}", b.customer);
-            assert_eq!(ctx.status(method, &uri, None).await, not_found);
+            for query in [
+                format!("customer_id={}", b.customer),
+                format!("tag_id={}", b.tag),
+            ] {
+                let uri = format!("{path}?{query}");
+                assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            }
         }
         // Report schedules (ADR-0155): B's are not listed and do not exist
         // for A, and A cannot send its report through B's channel nor make
@@ -2893,6 +2929,10 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 ctx.status(method, path, body).await,
                 StatusCode::BAD_REQUEST
             );
+            // B's tag does not exist for A.
+            let mut body = schedule(a.customer, a.report_channel);
+            body["tag_id"] = json!(b.tag);
+            assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
         }
         ("PUT", "/api/report-schedules/{id}") => {
             let body = json!({"customer_id": a.customer, "time_zone": "UTC",
@@ -2968,6 +3008,8 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
         }
         ("GET", "/api/tags/{id}/sensor_configs")
         | ("GET", "/api/tags/{id}/thresholds")
+        | ("GET", "/api/tags/{id}/sensors")
+        | ("GET", "/api/tags/{id}/thresholds/effective")
         | ("POST", "/api/tags/{id}/sensor_configs")
         | ("POST", "/api/tags/{id}/thresholds") => {
             let body = match (method, path.ends_with("sensor_configs")) {
@@ -3391,6 +3433,7 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 json!({ "kind": "list", "ids": [a.server, b.server] }),
                 json!({ "kind": "site", "id": b.site }),
                 json!({ "kind": "customer", "id": b.customer }),
+                json!({ "kind": "tag", "id": b.tag }),
             ] {
                 for sharing in [
                     json!({ "kind": "personal" }),
@@ -3464,6 +3507,10 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 (
                     json!({ "kind": "all" }),
                     json!({ "kind": "customer", "id": b.customer }),
+                ),
+                (
+                    json!({ "kind": "all" }),
+                    json!({ "kind": "tag", "id": b.tag }),
                 ),
                 (
                     json!({ "kind": "customer", "id": b.customer }),

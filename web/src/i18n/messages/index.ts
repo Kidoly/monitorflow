@@ -50,6 +50,7 @@ import * as shell from "./shell";
 import * as signIn from "./signIn";
 import * as silences from "./silences";
 import * as sites from "./sites";
+import * as tags from "./tags";
 import * as snmp from "./snmp";
 import * as ui from "./ui";
 import * as users from "./users";
@@ -108,6 +109,7 @@ export const en = {
   signIn: signIn.en,
   silences: silences.en,
   sites: sites.en,
+  tags: tags.en,
   snmp: snmp.en,
   ui: ui.en,
   users: users.en,
@@ -165,6 +167,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   signIn: signIn.fr,
   silences: silences.fr,
   sites: sites.fr,
+  tags: tags.fr,
   snmp: snmp.fr,
   ui: ui.fr,
   users: users.fr,
