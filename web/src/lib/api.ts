@@ -438,6 +438,45 @@ export interface FilesDone {
   entries: number;
 }
 
+/** `GET /api/servers/{id}/processes` (ADR-0241): what runs on a server. */
+export interface ProcessList {
+  processes: ProcessEntry[];
+  /** More than 5,000 processes: the least busy are left out. */
+  truncated: boolean;
+  processors: number;
+  memory_total_bytes: number;
+  /** Linux `/proc` is mounted with `hidepid`: only the agent's own processes are listed. */
+  hidden: boolean;
+  /** The account the list is read as: `monitorflow`, `NT SERVICE\MonitorFlowAgent`. */
+  account: string;
+  /** The server allows ending processes, and its agent can. */
+  can_end: boolean;
+}
+
+/** One process (ADR-0241). */
+export interface ProcessEntry {
+  pid: number;
+  parent_pid: number;
+  name: string;
+  /** Null where the agent's account may not see it. */
+  user: string | null;
+  /** Share of all the machine's processors since this person's previous list, 0 to 100. */
+  cpu_percent: number;
+  /** Resident memory on Linux, the working set on Windows. */
+  memory_bytes: number;
+  /** Cut at 4 KiB; null where the agent's account may not read it. */
+  command_line: string | null;
+  /** With `pid`, names the process: an ID is used again once its process ends. */
+  started_at_ms: number;
+}
+
+/** What ending a process did. */
+export interface ProcessEnded {
+  message: string;
+  /** Processes ended: the one asked for and what it started. */
+  count: number;
+}
+
 /** An `ai_commands` command: who asked to turn AI commands on or off, and what came of it (ADR-0098). */
 export interface AiCommandsChange extends SoftwareOffChange {
   on: boolean;
@@ -6887,6 +6926,17 @@ export const api = {
   deleteFile: (serverId: string, path: string, recursive: boolean) =>
     request<FilesDone>(withQuery(`/api/servers/${encodeURIComponent(serverId)}/files`, { path, recursive }), {
       method: "DELETE",
+    }),
+
+  /** A server's processes (ADR-0241); reading is not audited. */
+  processes: (serverId: string, signal?: AbortSignal) =>
+    request<ProcessList>(`/api/servers/${encodeURIComponent(serverId)}/processes`, { signal }),
+
+  /** Ends a process and what it started, named by its ID and start; audited. */
+  endProcess: (serverId: string, pid: number, startedAtMs: number) =>
+    request<ProcessEnded>(`/api/servers/${encodeURIComponent(serverId)}/processes/end`, {
+      method: "POST",
+      body: { pid, started_at_ms: startedAtMs },
     }),
 
   remoteAccessSettings: (signal?: AbortSignal) =>

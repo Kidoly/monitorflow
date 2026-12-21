@@ -33,6 +33,7 @@ import * as monitoring from "./monitoring";
 import * as notifications from "./notifications";
 import * as onCall from "./onCall";
 import * as plugins from "./plugins";
+import * as processes from "./processes";
 import * as psa from "./psa";
 import * as relays from "./relays";
 import * as remediation from "./remediation";
@@ -91,6 +92,7 @@ export const en = {
   notifications: notifications.en,
   onCall: onCall.en,
   plugins: plugins.en,
+  processes: processes.en,
   psa: psa.en,
   relays: relays.en,
   remediation: remediation.en,
@@ -148,6 +150,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   notifications: notifications.fr,
   onCall: onCall.fr,
   plugins: plugins.fr,
+  processes: processes.fr,
   psa: psa.fr,
   relays: relays.fr,
   remediation: remediation.fr,

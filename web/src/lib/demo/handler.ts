@@ -90,6 +90,7 @@ import { baseKind } from "../dashboards";
 import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
 import { DAY, HOUR, ago, later } from "./time";
 import { FILES_HOSTS, filesListing, filesPreview, filesRoots } from "./files";
+import { processesList } from "./processes";
 
 /** Writes that only read, answered like a GET. */
 const READ_POSTS = new Set([
@@ -228,6 +229,8 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/servers\/([^/]+)\/files\/roots$/, ([id]) => filesRoots(server(id!).hostname)],
   [/^\/api\/servers\/([^/]+)\/files$/, ([id], q) => filesListing(server(id!).hostname, q.get("path") ?? "/")],
   [/^\/api\/servers\/([^/]+)\/files\/preview$/, (_, q) => filesPreview(q.get("path") ?? "")],
+  // Processes (ADR-0241): listed; ending one is refused like every write.
+  [/^\/api\/servers\/([^/]+)\/processes$/, ([id]) => processesList(server(id!).hostname)],
   [/^\/api\/servers\/([^/]+)\/remote-sessions$/, () => []],
   [/^\/api\/servers\/([^/]+)\/inventory\/changes$/, () => ({ changes: [], next_cursor: null })],
   [/^\/api\/inventory$/, () => ({ hits: [], truncated: false })],
