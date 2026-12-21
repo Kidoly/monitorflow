@@ -28,6 +28,8 @@ fn kinds_build_with_their_defaults() {
         let given = match kind {
             RESTIC => params(&[("repository", "/srv/restic"), ("password", "secret")]),
             BORG => params(&[("repository", "/srv/borg")]),
+            PBS => params(&[("token", "secret")]),
+            VEEAM => params(&[("user", "monitor"), ("password", "secret")]),
             _ => BTreeMap::new(),
         };
         assert!(build(kind, &given, Place::Check).is_ok(), "{kind}");
@@ -149,7 +151,12 @@ async fn a_closed_port_reports_up_zero() {
     let port = listener.local_addr().unwrap().port().to_string();
     drop(listener);
     for kind in NETWORK_KINDS {
-        let sensor = build(kind, &params(&[("port", &port)]), Place::Relay).unwrap();
+        let mut given = params(&[("port", &port)]);
+        // A Veeam check signs in, so it is built with its account.
+        if kind == VEEAM {
+            given.extend(params(&[("user", "monitor"), ("password", "secret")]));
+        }
+        let sensor = build(kind, &given, Place::Relay).unwrap();
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         let samples = sensor.collect(deadline).await.unwrap();
         assert_eq!(samples.len(), 1, "{kind}: {samples:?}");

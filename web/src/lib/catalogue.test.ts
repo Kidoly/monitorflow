@@ -65,9 +65,19 @@ describe("the check catalogue", () => {
   it("filters by what is monitored, the system and how it works", () => {
     const updates = filterEntries(CATALOGUE, { ...NO_FILTERS, purpose: "updates" });
     expect(ids(updates)).toEqual(["wuauserv-service", "apt-updates"]);
-    // Backup jobs, read from the tool itself (ADR-0242), on Linux.
-    expect(ids(filterEntries(CATALOGUE, { ...NO_FILTERS, purpose: "backups" }))).toEqual(["restic", "borg"]);
-    expect(ids(filterEntries(CATALOGUE, { ...NO_FILTERS, query: "backup" }))).toEqual(["restic", "borg"]);
+    // Backup jobs, read from the tool itself (ADR-0242).
+    const backups = ["restic", "borg", "pbs", "windows-backup", "veeam", "veeam-agent"];
+    expect(ids(filterEntries(CATALOGUE, { ...NO_FILTERS, purpose: "backups" }))).toEqual(backups);
+    expect(ids(filterEntries(CATALOGUE, { ...NO_FILTERS, query: "backup" }))).toEqual(backups);
+    expect(ids(filterEntries(CATALOGUE, { ...NO_FILTERS, query: "wbadmin" }))).toEqual(["windows-backup"]);
+    expect(ids(entriesFor(CATALOGUE, "windows"))).toContain("windows-backup");
+    expect(ids(entriesFor(CATALOGUE, "debian"))).not.toContain("windows-backup");
+    expect(ids(filterEntries(CATALOGUE, { ...NO_FILTERS, query: "proxmox backup" }))).toEqual(["pbs"]);
+    expect(ids(filterEntries(CATALOGUE, { ...NO_FILTERS, query: "vbr" }))).toEqual(["veeam"]);
+    expect(ids(entriesFor(CATALOGUE, "debian"))).not.toContain("veeam");
+    expect(ids(filterEntries(CATALOGUE, { ...NO_FILTERS, query: "veeamconfig" }))).toEqual(["veeam-agent"]);
+    expect(ids(entriesFor(CATALOGUE, "debian"))).toContain("veeam-agent");
+    expect(ids(entriesFor(CATALOGUE, "windows"))).not.toContain("veeam-agent");
     expect(ids(filterEntries(CATALOGUE, { ...NO_FILTERS, query: "borgmatic" }))).toEqual(["borg"]);
     expect(ids(entriesFor(CATALOGUE, "windows"))).not.toContain("restic");
     expect(ids(entriesFor(CATALOGUE, "windows"))).not.toContain("borg");
