@@ -1,0 +1,67 @@
+{
+  "data": [
+    {
+      "sessionType": "BackupJob",
+      "state": "Stopped",
+      "id": "b1c2d3e4-0000-4000-8000-000000000101",
+      "name": "Nightly VMs",
+      "jobId": "4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e01",
+      "creationTime": "2026-12-20T22:00:12.53+01:00",
+      "endTime": "2026-12-20T22:41:52.53+01:00",
+      "progressPercent": 100,
+      "result": { "result": "Success", "message": "", "isCanceled": false },
+      "resourceId": "4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e01",
+      "resourceReference": "/api/v1/jobs/4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e01",
+      "usn": 18822
+    },
+    {
+      "sessionType": "BackupJob",
+      "state": "Stopped",
+      "id": "b1c2d3e4-0000-4000-8000-000000000202",
+      "name": "SQL servers",
+      "jobId": "4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e02",
+      "creationTime": "2026-12-20T23:00:04.1+01:00",
+      "endTime": "2026-12-20T23:03:19.1+01:00",
+      "progressPercent": 100,
+      "result": { "result": "Failed", "message": "Processing SQL01 Error: Failed to create VM snapshot. The operation is not allowed in the current state.", "isCanceled": false },
+      "resourceId": "4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e02",
+      "usn": 18830
+    },
+    {
+      "sessionType": "BackupJob",
+      "state": "Stopped",
+      "id": "b1c2d3e4-0000-4000-8000-000000000201",
+      "name": "SQL servers",
+      "jobId": "4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e02",
+      "creationTime": "2026-12-19T23:00:03+01:00",
+      "endTime": "2026-12-19T23:12:33+01:00",
+      "progressPercent": 100,
+      "result": { "result": "Warning", "message": "Changed block tracking cannot be enabled: one or more snapshots present.", "isCanceled": false },
+      "resourceId": "4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e02",
+      "usn": 18790
+    },
+    {
+      "sessionType": "BackupJob",
+      "state": "Working",
+      "id": "b1c2d3e4-0000-4000-8000-000000000103",
+      "name": "Nightly VMs",
+      "jobId": "4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e01",
+      "creationTime": "2026-12-21T22:00:09+01:00",
+      "progressPercent": 37,
+      "result": { "result": "None", "message": "", "isCanceled": false },
+      "usn": 18901
+    },
+    {
+      "sessionType": "RestoreVm",
+      "state": "Stopped",
+      "id": "b1c2d3e4-0000-4000-8000-000000000301",
+      "name": "Restore SQL01",
+      "creationTime": "2026-12-21T09:12:00+01:00",
+      "endTime": "2026-12-21T09:40:00+01:00",
+      "progressPercent": 100,
+      "result": { "result": "Success", "message": "", "isCanceled": false },
+      "usn": 18850
+    }
+  ],
+  "pagination": { "total": 5, "count": 5, "skip": 0, "limit": 500 }
+}

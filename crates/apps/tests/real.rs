@@ -11,7 +11,10 @@
 //! reads the local engine, and `MF_APPS_TEST_DOCKER_FIXTURES=1` checks the
 //! containers the script makes for it. `MF_APPS_TEST_MSSQL_STRICT` is a SQL Server
 //! 2025 whose certificate the CA in `SSL_CERT_FILE` signed, for strict
-//! encryption.
+//! encryption. `MF_APPS_TEST_PBS` is a Proxmox Backup Server's `host:port`,
+//! read with the token `monitorflow@pbs!monitorflow` whose secret is in
+//! `MF_APPS_TEST_PBS_TOKEN`, its certificate pinned by
+//! `MF_APPS_TEST_PBS_FINGERPRINT`.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -487,4 +490,29 @@ async fn kubernetes() {
     let untrusted = build("kubernetes", &params(&token, ""), Place::Relay).unwrap();
     let up = untrusted.collect(deadline()).await.unwrap();
     assert_eq!(find(&up, "up").unwrap().labels["reason"], "tls", "{up:?}");
+}
+
+#[tokio::test]
+async fn a_proxmox_backup_server_lists_its_jobs() {
+    let Some((host, port)) = target("MF_APPS_TEST_PBS") else {
+        return;
+    };
+    let params = BTreeMap::from([
+        ("host".to_owned(), host),
+        ("port".to_owned(), port),
+        (
+            "token".to_owned(),
+            std::env::var("MF_APPS_TEST_PBS_TOKEN").unwrap_or_default(),
+        ),
+        (
+            "fingerprint".to_owned(),
+            std::env::var("MF_APPS_TEST_PBS_FINGERPRINT").unwrap_or_default(),
+        ),
+    ]);
+    let sensor = build(monitorflow_apps::PBS, &params, Place::Relay).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let samples = sensor.collect(deadline).await.unwrap();
+    let value = |name: &str| samples.iter().find(|s| s.sensor == name).map(|s| s.value);
+    assert_eq!(value("up"), Some(1.0), "{samples:?}");
+    assert!(value("jobs").unwrap_or_default() >= 1.0, "{samples:?}");
 }

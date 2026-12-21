@@ -293,8 +293,31 @@ only (`tls` `verify`), or to the loopback. An `mssql` check names a named instan
 asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows \
 account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; \
 `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` \
-`strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the \
-template's alerts, named after the check, where none exists on that metric.\n\n\
+`strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. \
+`restic` (ADR-0242) reads the backup jobs of a restic repository with the `restic` program of the server's \
+Linux agent, never from a probe: `repository` (a local path, `sftp:`, `rest:`, `s3:`, `b2:` or `azure:`), \
+`password`, `storage_user` and `storage_key` (the storage's read-only credentials) and `group_by` \
+(`host,paths`); `password` and `storage_key` are sealed together and never returned: an update without \
+`password` keeps both while `repository` stays the same. `borg` (ADR-0242) reads a Borg repository, or the \
+series of archives `glob` selects, as one backup job with the `borg` program of the server's Linux agent: \
+`repository` (a local path, `ssh://user@host:port/path` or `user@host:path`) and `password` (the \
+passphrase, empty for an unencrypted repository; sealed, never returned, kept by an update without it while \
+`repository` stays the same). `pbs` (ADR-0242) reads the backup groups, sync jobs and verify jobs of a \
+Proxmox Backup Server from a probe only: `host` (the device's address by default), `port` (8007), \
+`token_id` (`monitorflow@pbs!monitorflow`), `token` (its secret, sealed, never returned, kept by an update \
+without it while `host` and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the \
+probe's roots do not trust). `windows_backup` (ADR-0242) reads the backup of Windows Server Backup with \
+a script built into the server's Windows agent, and takes no parameter. `veeam` (ADR-0242) reads the jobs \
+of a Veeam Backup & Replication server through its REST API, from the backup server's agent or a probe: \
+`host` (`127.0.0.1` from the agent, the device's address from a probe), `port` (9419), `user` (an account \
+with the Backup Viewer role), `password` (sealed, never returned, kept by an update without it while `host` \
+and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the machine's roots do not \
+trust); without `user` and `password`, as an import creates it, it says `login` until they are given. \
+`veeam_agent` (ADR-0242) reads the jobs of Veeam Agent for Linux with its `veeamconfig` program, from the \
+server's Linux agent only, and takes no parameter; the agent's user must be in the `veeam` group. \
+Backup checks run every 10 minutes \
+(`interval_ms` and `timeout_ms` of their template). On a create, `\"default_alerts\": true` also adds the \
+template's alerts, named after the check, where none exists on that metric and kind.\n\n\
 Audited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the \
 parameters but never their values. Connected agents get the change within seconds."
     };
