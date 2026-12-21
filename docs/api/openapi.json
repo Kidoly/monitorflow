@@ -41605,7 +41605,7 @@
           "repositories"
         ],
         "summary": "Add a direct repository",
-        "description": "A repository one customer's servers download from themselves. `key`\nis the armored key with the fingerprint the person checked against\nthe vendor's: the repository is refused when the key has another one. The short name, made from the\nname when absent, names its files on servers and never changes.\nAudited as `repository.create`, with the key's fingerprint and never\nthe login.\n\nAdministrators of the customer, or global ones. Through an API key:\naccess \"Administer\" and the \"updates\" area.",
+        "description": "A repository one customer's servers download from themselves. `key`\nis the key as `POST /api/v1/repositories/key` answered it, with the\nfingerprint the person checked against the vendor's: the repository is\nrefused when the key has another one. The short name, made from the\nname when absent, names its files on servers and never changes.\nAudited as `repository.create`, with the key's fingerprint and never\nthe login.\n\nAdministrators of the customer, or global ones. Through an API key:\naccess \"Administer\" and the \"updates\" area.",
         "operationId": "create_repository",
         "parameters": [
           {
@@ -41723,6 +41723,149 @@
           },
           "409": {
             "description": "Its short name is taken, by another repository of the customer or by a mirror: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/key": {
+      "post": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Read a repository key",
+        "description": "Reads an OpenPGP public key, pasted as `armored` or downloaded by the\ncentral server from `url` (armored or binary, at most 256 KiB, no\nredirect followed), and answers its fingerprint and user IDs for a\nperson to check against the vendor's documentation. Changes nothing.\nOnly global administrators may have it downloaded from a private\naddress.\n\nAny administrator. Through an API key: access \"Administer\" and the\n\"updates\" area.",
+        "operationId": "read_repository_key",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadRepositoryKeyRequest"
+              },
+              "example": {
+                "url": "https://download.docker.com/linux/debian/gpg"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryKey"
+                },
+                "example": {
+                  "armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQINBFit2ioBEADhWpZ8/wvZ6hUTiXOwQHXMAlaFHcPH9hAtr4F1y2+OYdbtMuth\n…\n-----END PGP PUBLIC KEY BLOCK-----\n",
+                  "fingerprint": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
+                  "user_ids": [
+                    "Docker Release (CE deb) <docker@docker.com>"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not exactly one of `armored` and `url`, a URL that cannot be downloaded, or what it holds is not one public key: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator: `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
             "content": {
               "application/json": {
                 "schema": {
@@ -78807,6 +78950,27 @@
             "description": "At most 500."
           }
         }
+      },
+      "ReadRepositoryKeyRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/repositories/key`: the key as text, or where the\ncentral server downloads it from. Exactly one.",
+        "properties": {
+          "armored": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An armored OpenPGP public key."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An http or https URL serving the key, armored or binary."
+          }
+        },
+        "additionalProperties": false
       },
       "Recommendation": {
         "type": "object",

@@ -175,6 +175,7 @@
 //! | POST | `/api/mirrors/{id}/snapshots` | global administrator | body `{"name"?}`; 202 [`mirrors::RunSummary`]; 409 while busy or never synced |
 //! | GET | `/api/repositories` | any role | [`repositories::List`]: the shared repositories and those of the customers the user sees (ADR-0238); `?customer_id=` narrows to one |
 //! | POST | `/api/repositories` | administrator of the customer | body [`repositories::CreateRequest`], a direct repository with its key and the fingerprint confirmed; 201 [`repositories::View`]; 409 when its short name is taken; audited `repository.create` |
+//! | POST | `/api/repositories/key` | an administrator | body [`repositories::KeyLookup`], a key pasted or a URL the central server downloads it from (public addresses only, except for global administrators); 200 [`repositories::KeyView`], its fingerprint and user IDs; changes nothing |
 //! | GET | `/api/repositories/{id}` | sees its customer | [`repositories::View`]; never the login |
 //! | PATCH | `/api/repositories/{id}` | administrator of its customer, global for a shared one | body [`repositories::UpdateRequest`]; 200 [`repositories::View`]; audited `repository.update` |
 //! | DELETE | `/api/repositories/{id}` | administrator of its customer, global for a shared one | 204; audited `repository.delete` |
@@ -1458,6 +1459,7 @@ pub fn router(state: ApiState) -> Router {
             "/api/repositories",
             get(repositories::list).post(repositories::create),
         )
+        .route("/api/repositories/key", post(repositories::read_key))
         .route(
             "/api/repositories/{id}",
             get(repositories::detail)

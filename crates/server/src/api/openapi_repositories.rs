@@ -13,7 +13,7 @@ use super::repositories;
 #[derive(OpenApi)]
 #[openapi(
     paths(
-        list_repositories, create_repository, repository,
+        list_repositories, create_repository, read_repository_key, repository,
         update_repository, delete_repository,
     ),
     modifiers(&Common),
@@ -80,8 +80,9 @@ fn list_repositories() {}
 /// Add a direct repository
 ///
 /// A repository one customer's servers download from themselves. `key`
-/// is the armored key with the fingerprint the person checked against
-/// the vendor's: the repository is refused when the key has another one. The short name, made from the
+/// is the key as `POST /api/v1/repositories/key` answered it, with the
+/// fingerprint the person checked against the vendor's: the repository is
+/// refused when the key has another one. The short name, made from the
 /// name when absent, names its files on servers and never changes.
 /// Audited as `repository.create`, with the key's fingerprint and never
 /// the login.
@@ -112,6 +113,29 @@ have the fingerprint confirmed: `invalid`"),
 of the customer or by a mirror: `conflict`"),
     ))]
 fn create_repository() {}
+
+/// Read a repository key
+///
+/// Reads an OpenPGP public key, pasted as `armored` or downloaded by the
+/// central server from `url` (armored or binary, at most 256 KiB, no
+/// redirect followed), and answers its fingerprint and user IDs for a
+/// person to check against the vendor's documentation. Changes nothing.
+/// Only global administrators may have it downloaded from a private
+/// address.
+///
+/// Any administrator. Through an API key: access "Administer" and the
+/// "updates" area.
+#[utoipa::path(post, path = "/api/v1/repositories/key", tag = "repositories",
+    request_body(content = repositories::KeyLookup, example = json!({
+        "url": "https://download.docker.com/linux/debian/gpg"
+    })),
+    responses(
+        (status = 200, description = "The key", body = repositories::KeyView, example = json!(key())),
+        (status = 400, body = ErrorBody, description = "Not exactly one of `armored` and `url`, a URL \
+that cannot be downloaded, or what it holds is not one public key: `invalid`"),
+        (status = 403, body = ErrorBody, description = "Not an administrator: `forbidden`"),
+    ))]
+fn read_repository_key() {}
 
 /// Read a repository
 ///

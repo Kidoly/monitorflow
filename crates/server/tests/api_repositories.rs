@@ -195,4 +195,42 @@ db_tests! {
             assert_eq!(status, StatusCode::BAD_REQUEST, "{body} {error}");
         }
     }
+
+    #[sqlx::test]
+    async fn a_key_is_read_before_anyone_trusts_it(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let admin = h.login("admin", Role::Administrator, GrantScope::Customer(h.customer)).await;
+        let operator = h.login("op", Role::Operator, GrantScope::Customer(h.customer)).await;
+        let (armored, fingerprint) = testing::key(8);
+        let pasted = json!({"armored": format!("Docker's key:\n{armored}")});
+        let (status, _) = h.send("POST", "/api/repositories/key", &operator, Some(pasted.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, key) = h.send("POST", "/api/repositories/key", &admin, Some(pasted)).await;
+        assert_eq!(status, StatusCode::OK, "{key}");
+        assert_eq!(key["fingerprint"], fingerprint);
+        assert_eq!(key["armored"], armored);
+
+        // Downloaded by the central server: from its own network only for
+        // a global administrator, as for webhooks.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let served = armored.clone();
+        tokio::spawn(async move {
+            let app = axum::Router::new().route("/key.asc", axum::routing::get(move || async move { served }));
+            axum::serve(listener, app).await.unwrap();
+        });
+        let local = json!({"url": format!("http://{address}/key.asc")});
+        let global = h.login("root", Role::Administrator, GrantScope::Global).await;
+        let (status, key) = h.send("POST", "/api/repositories/key", &global, Some(local.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{key}");
+        assert_eq!(key["fingerprint"], fingerprint);
+        let (status, error) = h.send("POST", "/api/repositories/key", &admin, Some(local)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error.to_string().contains("private address"), "{error}");
+        let both = json!({"armored": armored, "url": "https://example.com/k"});
+        let (status, _) = h.send("POST", "/api/repositories/key", &admin, Some(both)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = h.send("POST", "/api/repositories/key", &admin, Some(json!({"armored": "hello"}))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
 }

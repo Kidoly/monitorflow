@@ -11,7 +11,7 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use monitorflow_common::openpgp::{self, PublicKey};
+use monitorflow_common::openpgp::{self, PublicKey, MAX_KEY_BYTES};
 use monitorflow_common::time::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
@@ -20,7 +20,10 @@ use super::auth::CurrentUser;
 use super::sensors::{body, parse_id};
 use super::server_update::require_global_admin;
 use super::{ApiError, ApiState};
-use crate::repositories::model::{slug_from, Credentials, Delivery, Family, KeyRequest, Source};
+use crate::notify::send;
+use crate::repositories::model::{
+    slug_from, validate_url, Credentials, Delivery, Family, KeyRequest, Source,
+};
 use crate::repositories::store::{self, Changes, New, Repository, StoreError};
 
 /// A repository's signing key.
@@ -181,6 +184,18 @@ where
     T: Deserialize<'de>,
 {
     Option::<T>::deserialize(deserializer).map(Some)
+}
+
+/// Body of `POST /api/repositories/key`: the key as text, or where the
+/// central server downloads it from. Exactly one.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = ReadRepositoryKeyRequest)]
+#[serde(deny_unknown_fields)]
+pub struct KeyLookup {
+    /// An armored OpenPGP public key.
+    pub armored: Option<String>,
+    /// An http or https URL serving the key, armored or binary.
+    pub url: Option<String>,
 }
 
 /// Whether `user` may change repositories of `customer`: its
@@ -345,6 +360,84 @@ pub async fn delete(
     store::delete(&mut tx, &current, user.id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/repositories/key`: reads a key, pasted or downloaded by
+/// the central server, and answers its fingerprint for the person to
+/// check. Changes nothing. Global administrators may download from any
+/// address; other administrators from public ones, as for webhooks.
+pub async fn read_key(
+    State(_state): State<ApiState>,
+    user: CurrentUser,
+    request: Result<Json<KeyLookup>, JsonRejection>,
+) -> Result<Json<KeyView>, ApiError> {
+    if !user.is_administrator() {
+        return Err(ApiError::Forbidden);
+    }
+    let data = match body(request)? {
+        KeyLookup {
+            armored: Some(armored),
+            url: None,
+        } => armored.into_bytes(),
+        KeyLookup {
+            armored: None,
+            url: Some(url),
+        } => {
+            let global = require_global_admin(&user).is_ok();
+            download(&url, global).await?
+        }
+        _ => {
+            return Err(ApiError::Invalid(
+                "give the key as `armored` or where to download it as `url`, not both".into(),
+            ))
+        }
+    };
+    let key = openpgp::parse(&data).map_err(|e| ApiError::Invalid(e.0))?;
+    Ok(Json(key.into()))
+}
+
+/// The bytes at `url`, at most [`MAX_KEY_BYTES`]; private addresses only
+/// for a global administrator.
+async fn download(url: &str, global: bool) -> Result<Vec<u8>, ApiError> {
+    validate_url(Family::Apt, url).map_err(|e| ApiError::Invalid(e.0))?;
+    let client = if global {
+        send::http_client()
+    } else {
+        send::refuse_private_address_in(url).map_err(|e| ApiError::Invalid(e.message))?;
+        send::public_http_client()
+    };
+    let host = reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .unwrap_or_default();
+    let mut response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| ApiError::Invalid(send::request_error(&host, e).message))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(ApiError::Invalid(if status.is_redirection() {
+            format!(
+                "{host} answered {status}, a redirect, which is not followed: enter the final URL."
+            )
+        } else {
+            format!("{host} answered {status}.")
+        }));
+    }
+    let mut data = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| ApiError::Invalid(send::request_error(&host, e).message))?
+    {
+        if data.len() + chunk.len() > MAX_KEY_BYTES {
+            return Err(ApiError::Invalid("the key is larger than 256 KiB".into()));
+        }
+        data.extend_from_slice(&chunk);
+    }
+    tracing::info!(%url, bytes = data.len(), "repository key downloaded");
+    Ok(data)
 }
 
 #[cfg(test)]
