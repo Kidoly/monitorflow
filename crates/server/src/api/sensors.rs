@@ -116,7 +116,9 @@ pub struct EntryRequest {
     /// `windows_backup`, run by the server's Windows agent only, takes
     /// none. `veeam`, run by the backup server's agent or a probe, takes
     /// `host`, `port` (9419), `user` (an account with the Backup Viewer
-    /// role), `password` and `fingerprint`. `GET /api/check-templates` lists what each measures.
+    /// role), `password` and `fingerprint`. `veeam_agent`, run by the
+    /// server's Linux agent only, takes none. `GET /api/check-templates`
+    /// lists what each measures.
     #[serde(default)]
     #[schema(value_type = Object)]
     pub params: Map<String, Value>,

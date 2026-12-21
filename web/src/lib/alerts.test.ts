@@ -224,6 +224,25 @@ describe("adding a check", () => {
     expect(checkTitle(sensor("windows_backup", "windows_backup", {}))).toBe("Windows Server Backup");
   });
 
+  it("reads Veeam Agent for Linux on its own server with nothing to fill in (ADR-0242)", () => {
+    const type = CHECK_TYPES.find((t) => t.kind === "veeam_agent")!;
+    expect(type).toMatchObject({ template: true, probe: false, anyRunner: false, os: "linux" });
+    expect(type.fields).toEqual([]);
+    expect(DEVICE_CHECK_TYPES.some((t) => t.kind === "veeam_agent")).toBe(false);
+    expect(checkErrors(type, {})).toEqual({});
+    const { sensor: request, threshold } = checkRequests(type, {}, 60_000);
+    expect(request).toEqual({
+      kind: "veeam_agent",
+      name: "veeam_agent",
+      interval_ms: 600_000,
+      timeout_ms: 120_000,
+      default_alerts: true,
+      params: {},
+    });
+    expect(threshold).toBeNull();
+    expect(checkTitle(sensor("veeam_agent", "veeam_agent", {}))).toBe("Veeam Agent for Linux");
+  });
+
   it("reads a Proxmox Backup Server from a probe, on its device or its server's row (ADR-0242)", () => {
     const onDevice = DEVICE_CHECK_TYPES.find((t) => t.kind === "pbs")!;
     const onServer = CHECK_TYPES.find((t) => t.kind === "pbs")!;
