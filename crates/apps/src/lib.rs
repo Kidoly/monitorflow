@@ -22,6 +22,7 @@
 //! or a log line.
 
 pub mod backup;
+pub mod borg;
 pub mod docker;
 pub mod jmx;
 pub mod kubernetes;
