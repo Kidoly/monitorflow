@@ -826,6 +826,45 @@ describe("Notify about", () => {
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
     expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ follow_up_only: false });
   });
+  it("hears only of servers with a tag of the customer it covers, and says so in the list (ADR-0240)", async () => {
+    const at = "2026-12-01T09:00:00Z";
+    const tag = (id: string, name: string, customer: string | null) => ({
+      id,
+      customer_id: customer,
+      customer_name: null,
+      name,
+      color: "teal",
+      description: "",
+      priority: 50,
+      rules: null,
+      server_count: 1,
+      can_change: false,
+      created_at: at,
+      updated_at: at,
+    });
+    const tagged = hook({ customer_id: "c1", customer_name: "acme", tag_id: "t1", tag_name: "web" });
+    const fetchMock = stubFetch({
+      [`GET ${CHANNELS}`]: { status: 200, body: { channels: [tagged] } },
+      "GET /api/customers": twoCustomers,
+      "GET /api/sites": threeSites,
+      "GET /api/tags": { status: 200, body: { tags: [tag("t1", "web", null), tag("t2", "databases", "c1"), tag("t3", "theirs", "c2")] } },
+      [`PUT ${CHANNELS}/n1`]: { status: 200, body: tagged },
+      [`POST ${CHANNELS}/n1/test`]: { status: 200, body: { ok: true, error: null } },
+    });
+    const user = userEvent.setup();
+    page();
+    expect(await screen.findByText("Servers tagged web")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const tags = await screen.findByRole("combobox", { name: "Only servers with a tag" });
+    await screen.findByRole("option", { name: "databases" });
+    expect(tags).toHaveValue("t1");
+    expect(within(tags).getAllByRole("option").map((o) => o.textContent)).toEqual(["Any server", "web", "databases"]);
+    await user.selectOptions(tags, "databases");
+    await user.click(screen.getByRole("button", { name: "Save and test" }));
+    await screen.findByText("Test sent");
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ customer_id: "c1", tag_id: "t2" });
+  });
 });
 
 describe("destination", () => {

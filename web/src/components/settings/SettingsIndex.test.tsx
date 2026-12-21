@@ -80,7 +80,7 @@ describe("SettingsIndex", () => {
     await user.type(search, " zebra");
     expect(screen.getByText("No settings match “webhooks zebra”.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear search" }));
-    expect(rowNames()).toHaveLength(18);
+    expect(rowNames()).toHaveLength(19);
   });
 
   it("goes to the search with /, and clears it with Escape", async () => {
@@ -157,6 +157,7 @@ describe("SettingsIndex", () => {
     open(customerAdmin);
     expect(rowNames()).toEqual([
       "Sites",
+      "Tags",
       "Add servers",
       "Relays",
       "Move from another tool",
