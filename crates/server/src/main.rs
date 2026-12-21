@@ -532,6 +532,9 @@ async fn main() -> anyhow::Result<()> {
         registry.clone(),
         WatcherSettings::default(),
     );
+    // How often agents look at what runs, and "Scan now" (ADR-0232).
+    let discovery_settings =
+        monitorflow_server::discovery_settings::Push::spawn(pool.clone(), registry.clone());
     let commands = Commands::spawn(
         CommandStore::new(pool.clone()),
         registry.clone(),
@@ -600,6 +603,7 @@ async fn main() -> anyhow::Result<()> {
     )
     .with_inventory(Arc::new(DbInventory::new(pool.clone())))
     .with_sensor_configs(sensor_configs)
+    .with_discovery_settings(discovery_settings.clone())
     .with_commands(commands.clone())
     .with_relay_commands(relay_commands.clone())
     .with_alerts(alerts.clone())

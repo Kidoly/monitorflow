@@ -17,6 +17,7 @@ pub mod crl;
 pub mod db;
 pub mod dependencies;
 pub mod discovery;
+pub mod discovery_settings;
 pub mod edition;
 pub mod enroll;
 pub mod flows;
