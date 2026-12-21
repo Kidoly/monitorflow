@@ -58735,7 +58735,7 @@
           "servers"
         ],
         "summary": "List tags",
-        "description": "The global tags, then those of the customers whose sites the key reads, by name. `server_count` counts only the servers the key reads. With `customer_id`, only the tags that may go on that customer's servers: the global ones and its own.\n\n**Who**: any role. **Area**: `servers`. Unknown parameters are 400.",
+        "description": "The global tags, then those of the customers whose sites the key reads, by name. A tag's `rules` are given only where the key manages it, as a global tag's rules may name a site of any customer; `server_count` counts only the servers the key reads. With `customer_id`, only the tags that may go on that customer's servers: the global ones and its own.\n\n**Who**: any role. **Area**: `servers`. Unknown parameters are 400.",
         "operationId": "list_tags",
         "parameters": [
           {
@@ -58769,6 +58769,24 @@
                       "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                       "name": "databases",
                       "priority": 60,
+                      "rules": [
+                        {
+                          "hostname": null,
+                          "service": null,
+                          "site_id": null,
+                          "software": "postgresql*",
+                          "system": null,
+                          "version": null
+                        },
+                        {
+                          "hostname": "db-*",
+                          "service": null,
+                          "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                          "software": null,
+                          "system": "linux",
+                          "version": null
+                        }
+                      ],
                       "server_count": 4,
                       "updated_at": "2026-12-21T09:30:00Z"
                     }
@@ -58852,7 +58870,7 @@
           "servers"
         ],
         "summary": "Create a tag",
-        "description": "A tag groups servers and devices across sites: the database servers, production, Windows Server 2022. It has a name, a colour (`gray`, `blue`, `teal`, `green`, `yellow`, `orange`, `red` or `purple`), a description and a priority from 0 to 100 (50 by default): when two tags of a server set the same check or threshold, the higher priority wins, then the first name.\n\nA tag belongs to a customer (`customer_id`), or is global without one. People put it on servers by hand (`PUT /api/v1/servers/{id}/tags`). A customer's tag goes only on that customer's servers. A tag gives no right on a server.\n\n**Who**: a global administrator for a global tag; an administrator of the whole customer for its own. **Area**: `servers`. Audited as `tag.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
+        "description": "A tag groups servers and devices across sites: the database servers, production, Windows Server 2022. It has a name, a colour (`gray`, `blue`, `teal`, `green`, `yellow`, `orange`, `red` or `purple`), a description and a priority from 0 to 100 (50 by default): when two tags of a server set the same check or threshold, the higher priority wins, then the first name.\n\nA tag belongs to a customer (`customer_id`), or is global without one. People put it on servers by hand (`PUT /api/v1/servers/{id}/tags`), and its `rules` put it on every server one of them matches, now and as servers arrive or change: a rule sets one or more of `system` (`linux` for any Linux family, `debian`, `rhel`, `windows` or `device`), `version` (a pattern on the system and version the agent reports), `site_id`, `hostname`, `software` (a Linux package, a third-party app or a Windows program) and `service` (a service of the inventory or one discovery saw running), and matches when all of them hold. Patterns take `*` and `?`, match the whole value and ignore case. A customer's tag goes only on that customer's servers. A tag gives no right on a server.\n\n**Who**: a global administrator for a global tag; an administrator of the whole customer for its own. **Area**: `servers`. Audited as `tag.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
         "operationId": "create_tag",
         "parameters": [
           {
@@ -58878,7 +58896,17 @@
                 "customer_id": "9c1e5f3a-7b2d-4c8e-8f6a-0d4b3e2a1c5f",
                 "description": "Every PostgreSQL server",
                 "name": "databases",
-                "priority": 60
+                "priority": 60,
+                "rules": [
+                  {
+                    "software": "postgresql*"
+                  },
+                  {
+                    "hostname": "db-*",
+                    "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                    "system": "linux"
+                  }
+                ]
               }
             }
           },
@@ -58886,7 +58914,7 @@
         },
         "responses": {
           "201": {
-            "description": "The new tag",
+            "description": "The new tag, on the servers its rules match now",
             "content": {
               "application/json": {
                 "schema": {
@@ -58902,6 +58930,24 @@
                   "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                   "name": "databases",
                   "priority": 60,
+                  "rules": [
+                    {
+                      "hostname": null,
+                      "service": null,
+                      "site_id": null,
+                      "software": "postgresql*",
+                      "system": null,
+                      "version": null
+                    },
+                    {
+                      "hostname": "db-*",
+                      "service": null,
+                      "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "software": null,
+                      "system": "linux",
+                      "version": null
+                    }
+                  ],
                   "server_count": 4,
                   "updated_at": "2026-12-21T09:30:00Z"
                 }
@@ -58909,7 +58955,7 @@
             }
           },
           "400": {
-            "description": "A name missing or over 64 characters, an unknown colour, a priority over 100 or a description over 500 characters: `invalid`",
+            "description": "A name missing or over 64 characters, an unknown colour, a priority over 100, a description over 500 characters, over 20 rules, a rule without a condition, listed twice, with an unknown system, an empty pattern or one over 256 characters, or a site of another customer: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -58999,6 +59045,163 @@
         }
       }
     },
+    "/api/v1/tags/preview": {
+      "post": {
+        "tags": [
+          "servers"
+        ],
+        "summary": "Preview the servers rules match",
+        "description": "The servers and devices the key reads that `rules` would put a tag on now, among those of `customer_id` when given: their number and the first 100 by site and name. Nothing is saved, so rules can be tried before a tag is made or changed.\n\n**Who**: as for making a tag of that customer, or a global one without `customer_id`. **Area**: `servers`. Safe to repeat.",
+        "operationId": "preview_tags",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagPreviewRequest"
+              },
+              "example": {
+                "customer_id": "9c1e5f3a-7b2d-4c8e-8f6a-0d4b3e2a1c5f",
+                "rules": [
+                  {
+                    "software": "postgresql*"
+                  },
+                  {
+                    "hostname": "db-*",
+                    "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                    "system": "linux"
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the rules match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagPreview"
+                },
+                "example": {
+                  "servers": [
+                    {
+                      "hostname": "db-1",
+                      "id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
+                      "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "site_name": "paris"
+                    }
+                  ],
+                  "total": 1
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No rule, or a rule as creating a tag refuses: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "As for creating a tag: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The customer does not exist or is outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tags/{id}": {
       "get": {
         "tags": [
@@ -59037,6 +59240,24 @@
                   "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                   "name": "databases",
                   "priority": 60,
+                  "rules": [
+                    {
+                      "hostname": null,
+                      "service": null,
+                      "site_id": null,
+                      "software": "postgresql*",
+                      "system": null,
+                      "version": null
+                    },
+                    {
+                      "hostname": "db-*",
+                      "service": null,
+                      "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "software": null,
+                      "system": "linux",
+                      "version": null
+                    }
+                  ],
                   "server_count": 4,
                   "updated_at": "2026-12-21T09:30:00Z"
                 }
@@ -59118,7 +59339,7 @@
           "servers"
         ],
         "summary": "Change a tag",
-        "description": "Replaces every field, as when creating one. It stays with its customer: `customer_id` may be left out, or be its own.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.update`. Safe to repeat.",
+        "description": "Replaces every field, as when creating one, and puts the tag on the servers its new rules match now, taking it off those they no longer match unless it was put there by hand. It stays with its customer: `customer_id` may be left out, or be its own.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.update`. Safe to repeat.",
         "operationId": "update_tag",
         "parameters": [
           {
@@ -59154,7 +59375,17 @@
                 "customer_id": "9c1e5f3a-7b2d-4c8e-8f6a-0d4b3e2a1c5f",
                 "description": "Every PostgreSQL server",
                 "name": "databases",
-                "priority": 60
+                "priority": 60,
+                "rules": [
+                  {
+                    "software": "postgresql*"
+                  },
+                  {
+                    "hostname": "db-*",
+                    "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                    "system": "linux"
+                  }
+                ]
               }
             }
           },
@@ -59178,6 +59409,24 @@
                   "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
                   "name": "databases",
                   "priority": 60,
+                  "rules": [
+                    {
+                      "hostname": null,
+                      "service": null,
+                      "site_id": null,
+                      "software": "postgresql*",
+                      "system": null,
+                      "version": null
+                    },
+                    {
+                      "hostname": "db-*",
+                      "service": null,
+                      "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
+                      "software": null,
+                      "system": "linux",
+                      "version": null
+                    }
+                  ],
                   "server_count": 4,
                   "updated_at": "2026-12-21T09:30:00Z"
                 }
@@ -59279,7 +59528,7 @@
           "servers"
         ],
         "summary": "Remove a tag",
-        "description": "Removes the tag: it comes off every server.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
+        "description": "Removes the tag: it comes off every server, with its rules.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
         "operationId": "remove_tag",
         "parameters": [
           {
@@ -85589,6 +85838,16 @@
             "format": "int32",
             "minimum": 0
           },
+          "rules": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TagRule"
+            },
+            "description": "Its rules, for those who manage it; `null` for others."
+          },
           "server_count": {
             "type": "integer",
             "format": "int64",
@@ -85613,6 +85872,79 @@
               "$ref": "#/components/schemas/Tag"
             },
             "description": "Global tags first, then by name."
+          }
+        }
+      },
+      "TagPreview": {
+        "type": "object",
+        "description": "Body of the answer of `POST /api/tags/preview`.",
+        "required": [
+          "total",
+          "servers"
+        ],
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagPreviewServer"
+            },
+            "description": "The first 100 of them, by site and name."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many servers and devices the rules match, among those the user\nreads."
+          }
+        }
+      },
+      "TagPreviewRequest": {
+        "type": "object",
+        "description": "Body of `POST /api/tags/preview`.",
+        "required": [
+          "rules"
+        ],
+        "properties": {
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The customer of the tag; absent or `null` for a global one."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRule"
+            },
+            "description": "1 to 20 rules, as a tag holds them."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TagPreviewServer": {
+        "type": "object",
+        "description": "A server the rules match.",
+        "required": [
+          "id",
+          "hostname",
+          "site_id",
+          "site_name"
+        ],
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_name": {
+            "type": "string"
           }
         }
       },
@@ -85648,6 +85980,63 @@
             "format": "int32",
             "description": "0 to 100, 50 by default: when two tags of a server set the same\ncheck or threshold, the higher priority wins, then the first name.",
             "minimum": 0
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRule"
+            },
+            "description": "Up to 20; none for a tag put by hand only."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TagRule": {
+        "type": "object",
+        "description": "One rule: it puts the tag on a server when every condition it sets\nholds. Patterns take `*` and `?`, match the whole value and ignore case.",
+        "properties": {
+          "hostname": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A pattern on the server's name, like `web-*`."
+          },
+          "service": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A pattern on a service of its inventory or a running service\ndiscovery saw, with or without `.service`, like `nginx`."
+          },
+          "site_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only servers of this site."
+          },
+          "software": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A pattern on a Linux package, a third-party app or a Windows\nprogram of the server, like `postgresql*`."
+          },
+          "system": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`linux` (any Linux family), `debian`, `rhel`, `windows` or `device`."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A pattern on the system and version the agent reports, like\n`Ubuntu 24.04*`."
           }
         },
         "additionalProperties": false

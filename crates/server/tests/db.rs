@@ -262,6 +262,7 @@ db_tests! {
                 "snmp_mibs",
                 "software_catalog",
                 "software_files",
+                "tag_rules",
                 "tags",
                 "thresholds",
                 "user_contacts",

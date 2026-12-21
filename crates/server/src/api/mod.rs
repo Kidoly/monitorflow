@@ -136,10 +136,11 @@
 //! | PUT | `/api/business-services/{id}` | modify the whole customer | the same body; [`business_services::ServiceView`]; audited |
 //! | DELETE | `/api/business-services/{id}` | modify the whole customer | 204; audited |
 //! | GET | `/api/tags` | any role | `customer_id`; [`tags::TagList`]: global tags and those of the customers of readable sites (ADR-0240) |
-//! | POST | `/api/tags` | global administrator for a global tag, administrator of the whole customer for its own | body [`tags::TagRequest`]; 201 [`tags::TagView`]; 409 for a name in use; audited |
-//! | GET | `/api/tags/{id}` | read | [`tags::TagView`] |
+//! | POST | `/api/tags` | global administrator for a global tag, administrator of the whole customer for its own | body [`tags::TagRequest`]; 201 [`tags::TagView`], put on the servers its rules match; 409 for a name in use; audited |
+//! | GET | `/api/tags/{id}` | read | [`tags::TagView`]; its rules only for those who manage it |
 //! | PUT | `/api/tags/{id}` | manage the tag | the same body, its customer kept; [`tags::TagView`]; audited |
 //! | DELETE | `/api/tags/{id}` | manage the tag | 204; it comes off every server; audited |
+//! | POST | `/api/tags/preview` | as for making the tag | body [`tag_rules::PreviewRequest`]; [`tag_rules::Preview`]: the readable servers the rules match now; nothing saved |
 //! | PUT | `/api/servers/{id}/tags` | modify | body [`server_tags::ServerTagsRequest`]; [`server_tags::ServerTagList`]: the tags put on it by hand, those of rules kept; audited as `server.tags` |
 //! | GET | `/api/availability` | any role | `from`, `to`, `customer_id`; [`crate::availability::report::Report`] of what the user reads (ADR-0155) |
 //! | GET, POST | `/api/report-schedules` | administrator of the whole customer, global for everything | body [`report_schedules::ScheduleRequest`]; [`report_schedules::ScheduleList`], 201 [`report_schedules::ScheduleView`]; audited (ADR-0155) |
@@ -946,6 +947,7 @@ pub mod software;
 pub mod software_switch;
 pub mod sources;
 pub mod sso_login;
+pub mod tag_rules;
 pub mod tags;
 pub mod third_party;
 pub mod threshold_preview;
@@ -1366,6 +1368,7 @@ pub fn router(state: ApiState) -> Router {
             put(business_services::update).delete(business_services::remove),
         )
         .route("/api/tags", get(tags::list).post(tags::create))
+        .route("/api/tags/preview", post(tag_rules::preview))
         .route(
             "/api/tags/{id}",
             get(tags::get).put(tags::update).delete(tags::remove),
