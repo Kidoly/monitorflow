@@ -155,6 +155,7 @@ db_tests! {
                 "customers",
                 "dashboards",
                 "dependencies",
+                "discovery_scans",
                 "display_link_dashboards",
                 "display_links",
                 "display_sessions",

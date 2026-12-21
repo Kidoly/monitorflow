@@ -13,15 +13,16 @@ use monitorflow_common::proto::v1::agent_service_client::AgentServiceClient;
 use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::{
     Command, CommandAcceptance, CommandKindState, DeviceSamples, DiscoveredMount, DiscoveredPort,
-    DiscoveredWindowsService, DiscoveryReport, Envelope, Heartbeat, Hello, LogBatch, LogEntry,
-    ProbeConfigAck, ProbeResults, ProbeTestResult, RelayMirrors, Sample, SampleBatch,
-    SensorConfigAck, ServedMirror,
+    DiscoveredWindowsService, DiscoveryReport, DiscoverySettings, Envelope, Heartbeat, Hello,
+    LogBatch, LogEntry, ProbeConfigAck, ProbeResults, ProbeTestResult, RelayMirrors, Sample,
+    SampleBatch, SensorConfigAck, ServedMirror,
 };
 use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{self, Identity, PeerIdentity, PeerRole};
 use monitorflow_common::via::Via;
 use monitorflow_common::PROTOCOL_VERSION;
 use monitorflow_server::alerting::{AlertStore, Alerts, EngineSettings, LogNotifier};
+use monitorflow_server::discovery_settings::Push;
 use monitorflow_server::grpc::{
     self, AcceptedHello, AgentStreamService, AllowAllRelayedAgents, DbInventory, DbRelayPolicy,
     DenyRelayedAgents, Inventory, InventoryError, NoInventory, Registry, RelayPolicy,
@@ -927,6 +928,17 @@ async fn db_harness(pool: &PgPool, settings: StreamSettings) -> Harness {
     .await
 }
 
+/// The next `DiscoverySettings` the server sends `peer`, past the rest.
+async fn next_settings(peer: &mut Peer) -> DiscoverySettings {
+    loop {
+        if let Some(Payload::DiscoverySettings(settings)) =
+            peer.next().await.unwrap().unwrap().payload
+        {
+            return settings;
+        }
+    }
+}
+
 fn with_hello(agent_id: &str, edit: impl FnOnce(&mut Hello)) -> Option<Envelope> {
     let mut envelope = hello_v(agent_id, PROTOCOL_VERSION);
     if let Some(Payload::Hello(hello)) = envelope.payload.as_mut() {
@@ -1434,6 +1446,94 @@ db_tests! {
         h.wait_until("agent heartbeat", |r| r.get(PeerRole::Agent, "agent-1").is_some_and(|i| i.last_sequence == 4)).await;
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(stored().await.unwrap().0["services"], serde_json::json!(["postgresql@16-main.service"]));
+    }
+
+    /// Agents that say so get their site's interval after Hello, again when
+    /// it changes, and "Scan now", whose answer is taken within the minute
+    /// (ADR-0232).
+    #[sqlx::test]
+    async fn agents_get_discovery_settings_and_answer_a_scan(pool: PgPool) {
+        let paris = site(&pool, "paris").await;
+        enrolled(&pool, "agent-1", paris).await;
+        enrolled(&pool, "agent-2", paris).await;
+        let mut push = None;
+        let h = Harness::start_service(|registry| {
+            let started = Push::spawn(pool.clone(), registry.clone());
+            push = Some(started.clone());
+            AgentStreamService::new(registry, Arc::new(DbRelayPolicy::new(pool.clone())), settings())
+                .with_inventory(Arc::new(DbInventory::new(pool.clone())))
+                .with_discovery_settings(started)
+        })
+        .await;
+        let push = push.unwrap();
+        let takes = |id: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, bool>("SELECT discovery_settings FROM servers WHERE peer_id = $1")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap()
+            }
+        };
+
+        let mut agent = h
+            .open(&h.ca.client("agent-1", 10), with_hello("agent-1", |hello| hello.discovery_settings = true))
+            .await
+            .unwrap();
+        let first = next_settings(&mut agent).await;
+        assert_eq!((first.interval_seconds, first.scan_id.as_str()), (300, ""));
+        assert!(takes("agent-1").await);
+        // An older agent is told nothing.
+        let mut older = h.open(&h.ca.client("agent-2", 10), hello("agent-2")).await.unwrap();
+        assert!(!takes("agent-2").await);
+
+        sqlx::query("UPDATE sites SET discovery_interval_s = 60 WHERE id = $1")
+            .bind(paris)
+            .execute(&pool)
+            .await
+            .unwrap();
+        push.wake();
+        assert_eq!(next_settings(&mut agent).await.interval_seconds, 60);
+
+        let scan = Uuid::new_v4();
+        sqlx::query("INSERT INTO discovery_scans (server_id, scan_id) SELECT id, $1 FROM servers WHERE peer_id = 'agent-1'")
+            .bind(scan)
+            .execute(&pool)
+            .await
+            .unwrap();
+        push.wake();
+        let asked = next_settings(&mut agent).await;
+        assert_eq!((asked.interval_seconds, asked.scan_id.clone()), (60, scan.to_string()));
+        assert!(tokio::time::timeout(Duration::from_millis(1500), older.rx.message()).await.is_err());
+
+        // A report of its own, then the answer within the same minute.
+        let report = |service: &str, scan_id: &str| {
+            Payload::Discovery(DiscoveryReport {
+                collected_at_unix_ms: 1,
+                scan_id: scan_id.into(),
+                services: vec![service.into()],
+                ..DiscoveryReport::default()
+            })
+        };
+        agent.send(2, report("ssh.service", "")).await;
+        agent.send(3, report("nginx.service", &scan.to_string())).await;
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        loop {
+            let (services, answered): (serde_json::Value, bool) = sqlx::query_as(
+                "SELECT d.report -> 'services', a.answered_at IS NOT NULL
+                 FROM server_discovery d JOIN discovery_scans a USING (server_id)",
+            )
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+            .unwrap_or_default();
+            if services == serde_json::json!(["nginx.service"]) && answered {
+                break;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "timed out: scan answered");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     #[sqlx::test]
