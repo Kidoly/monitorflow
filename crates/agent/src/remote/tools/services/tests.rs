@@ -296,3 +296,64 @@ mod nt {
             .any(|s| s.name.eq_ignore_ascii_case("Tcpip")));
     }
 }
+
+#[cfg(windows)]
+mod change_windows {
+    use monitorflow_common::proto::v1::{tool_answer, ServiceChange, ToolAnswer};
+    use monitorflow_common::remote_tools::code;
+
+    use super::super::change_windows::{change, refusal};
+
+    fn ask(name: &str, action: &str) -> ServiceChange {
+        ServiceChange {
+            name: name.to_owned(),
+            action: action.to_owned(),
+        }
+    }
+
+    fn code_of(answer: &ToolAnswer) -> (&str, &str) {
+        match &answer.body {
+            Some(tool_answer::Body::Error(e)) => (&e.code, &e.message),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn only_service_names_and_known_actions_pass() {
+        assert!(refusal(&ask("Spooler", "restart")).is_none());
+        let long = "x".repeat(257);
+        for (name, action) in [
+            ("Spooler", "pause"),
+            ("", "start"),
+            ("a\\b", "start"),
+            ("a/b", "start"),
+            (long.as_str(), "start"),
+        ] {
+            let refused = refusal(&ask(name, action)).expect(name);
+            assert_eq!(code_of(&refused).0, code::INVALID, "{name} {action}");
+        }
+    }
+
+    #[test]
+    fn the_agent_defender_and_the_firewall_keep_running() {
+        for (name, action) in [
+            ("MonitorFlowAgent", "stop"),
+            ("monitorflowupdate", "restart"),
+            ("WinDefend", "disable"),
+            ("MpsSvc", "stop"),
+        ] {
+            let refused = refusal(&ask(name, action)).expect(name);
+            let (code, message) = code_of(&refused);
+            assert_eq!(code, code::PROTECTED, "{name} {action}");
+            assert!(message.starts_with(name), "{message}");
+        }
+        assert!(refusal(&ask("WinDefend", "start")).is_none());
+        assert!(refusal(&ask("MpsSvc", "enable")).is_none());
+    }
+
+    #[test]
+    fn a_service_that_does_not_exist_is_not_found() {
+        let answer = change(&ask("MonitorFlowTestNothingHere", "start"));
+        assert_eq!(code_of(&answer).0, code::NOT_FOUND, "{answer:?}");
+    }
+}
