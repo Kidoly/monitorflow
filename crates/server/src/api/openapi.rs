@@ -89,6 +89,7 @@ pub fn build() -> Document {
     doc.merge(super::openapi_scripts::Doc::openapi());
     doc.merge(super::openapi_remote::Doc::openapi());
     doc.merge(super::openapi_files::Doc::openapi());
+    doc.merge(super::openapi_tags::Doc::openapi());
     doc
 }
 
@@ -583,7 +584,8 @@ are in `GET /api/v1/maintenance-windows`.\n\n\
 **Who**: any role. **Area**: `alerts`. The key sees the silences of the sites it reaches, of their \
 customers, and those covering everything.\n\n\
 **Filter**: at most one of `server_id`, `relay_id` and `site_id`, for the silences covering it: its own, \
-its site's, its customer's and those covering everything. Unknown parameters are 400.",
+its site's, its customer's and those covering everything. A silence with a `tag_id` covers only a server \
+with the tag now, never a relay or a whole site. Unknown parameters are 400.",
     params(silences::ListParams),
     responses(
         (status = 200, description = "Active and upcoming silences", body = silences::SilenceList,
@@ -602,11 +604,15 @@ fn list_silences() {}
 or maintenance. With `checks` (1 to 20, a server or a site only), only the incidents those checks write \
 are held: the server going offline and its other checks still notify, and the server is not shown as \
 silenced. Each check must run there: built in, or set on the server, its site, or a server of the site.\n\n\
+With `tag_id` (a `customer` or `all` only), only the servers with the tag are silenced: a global tag, or \
+one of the customer. It follows the tag: a server that gets the tag later is silenced from then on, one \
+that loses it notifies again. A relay is never covered. The tag cannot be removed while the silence has not \
+ended.\n\n\
 **Who**, by `scope`: for `server`, `relay` or `site`, operator or above on its site; for `customer`, \
 operator or above on the customer as a whole; for `all`, a global administrator. **Area**: `alerts`. \
 `target_id` is required, except for `all`, which takes none.\n\n\
 `reason` (1 to 200 characters) shows to others, so they know what the silence is for. Audited as \
-`silence.create`. The same request again while its silence runs or waits (same target, `ends_at` and \
+`silence.create`. The same request again while its silence runs or waits (same target, tag, `ends_at` and \
 `reason`) answers that silence with 200 and makes no second one. Otherwise **not safe to repeat**: each \
 request makes a silence; send `Idempotency-Key` to retry.",
     request_body(content = silences::CreateRequest, example = json!({
@@ -621,11 +627,11 @@ request makes a silence; send `Idempotency-Key` to retry.",
             body = silences::SilenceView, example = json!(ex::silence())),
         (status = 400, description = "No `target_id` (or one for `all`), no reason or a reason over 200 \
 characters, an end not after the start, or longer than 30 days, checks for another scope, unknown checks \
-or over 20: `invalid`", body = ErrorBody),
+or over 20, a tag for another scope or of another customer: `invalid`", body = ErrorBody),
         (status = 403, description = "The key may only read the target, or may not silence \
 everything: `forbidden`; or outside the key's areas: `api_key_scope`", body = ErrorBody),
-        (status = 404, description = "The target does not exist or is outside the key's reach: \
-`not_found`", body = ErrorBody),
+        (status = 404, description = "The target or the tag does not exist or is outside the key's \
+reach: `not_found`", body = ErrorBody),
     ))]
 fn create_silence() {}
 

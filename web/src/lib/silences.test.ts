@@ -24,5 +24,7 @@ describe("silences", () => {
     expect(silenceTitle({ scope: "site", target_name: "paris" })).toBe("site paris");
     expect(silenceTitle({ scope: "customer", target_name: "acme" })).toBe("customer acme");
     expect(silenceTitle({ scope: "all", target_name: null })).toBe("everything");
+    expect(silenceTitle({ scope: "customer", target_name: "acme", tag_id: "t1", tag_name: "web" })).toBe("customer acme, servers tagged web");
+    expect(silenceTitle({ scope: "all", target_name: null, tag_id: "t1", tag_name: null })).toBe("everything, servers tagged a removed tag");
   });
 });

@@ -596,6 +596,7 @@ db_tests! {
             .bind(None::<String>)
             .bind(21_i64)
             .bind(None::<Uuid>)
+            .bind(None::<Uuid>)
             .fetch_one(&pool)
             .await
             .unwrap();

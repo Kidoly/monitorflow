@@ -211,6 +211,48 @@ describe("FleetOverview", () => {
     expect(screen.getByRole("button", { name: "All 1" })).toBeInTheDocument();
   });
 
+  it("filters by tag, and finds a tag by search", async () => {
+    const databases = { id: "t1", name: "databases", color: "teal" as const, by_hand: false, by_rule: true };
+    stubFetch(reply([web1, { ...db1, tags: [databases] }, mail]));
+    render(<FleetOverview />);
+    await rows();
+    const tags = screen.getByRole("group", { name: "Tags" });
+    await userEvent.click(within(tags).getByRole("button", { name: "databases 1" }));
+    expect(window.location.search).toBe("?tag=t1");
+    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("db-1")]);
+    // Pressed again, it lets go.
+    await userEvent.click(within(tags).getByRole("button", { name: "databases 1" }));
+    expect(window.location.search).toBe("");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search" }), "databases");
+    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("db-1")]);
+  });
+
+  it("shows the six most used tags as quick filters, and the others in a list", async () => {
+    const tag = (n: number) => ({ id: `t${n}`, name: `tag-${n}`, color: "blue" as const, by_hand: true, by_rule: false });
+    const many = [1, 2, 3, 4, 5, 6, 7].map(tag);
+    // tag-7 is on both servers: the most used, first.
+    stubFetch(reply([{ ...web1, tags: many }, { ...db1, tags: [tag(7)] }, mail]));
+    render(<FleetOverview />);
+    await rows();
+    const quick = within(screen.getByRole("group", { name: "Tags" })).getAllByRole("button");
+    expect(quick.map((b) => b.textContent)).toEqual(["tag-7 2", "tag-1 1", "tag-2 1", "tag-3 1", "tag-4 1", "tag-5 1"]);
+    const more = screen.getByRole("combobox", { name: "More tags" });
+    expect(within(more).getAllByRole("option").map((o) => o.textContent)).toEqual(["More tags", "tag-6"]);
+    await userEvent.selectOptions(more, "t6");
+    expect(window.location.search).toBe("?tag=t6");
+    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("web-1")]);
+    // The other tags keep their counts while one is chosen.
+    expect(screen.getByRole("button", { name: "tag-7 2" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("has no tag filter while no server carries a tag", async () => {
+    stubFetch(reply([web1, db1]));
+    render(<FleetOverview />);
+    await rows();
+    expect(screen.queryByRole("group", { name: "Tags" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "More tags" })).not.toBeInTheDocument();
+  });
+
   it("sorts within each group, then goes back to offline first", async () => {
     const at = (n: number) => server({ id: `m${n}`, hostname: `node-${n}` });
     stubFetch(reply([at(2), down(at(3)), at(1), down(at(4))]));
