@@ -46,7 +46,7 @@ reqwest = { workspace = true, features = ["rustls-tls-native-roots"] }
 
 [target.'cfg(unix)'.dependencies]
 # Pseudo-terminals of remote terminals (ADR-0190).
-rustix = { workspace = true, features = ["process", "pty", "termios", "stdio"] }
+rustix = { workspace = true, features = ["process", "pty", "termios", "stdio", "param"] }
 
 [target.'cfg(windows)'.dependencies]
 # Service control manager and OS version (ADR-0047); the service's
@@ -56,7 +56,7 @@ windows-registry.workspace = true
 # Windows Update calls and the update service's pipe (ADR-0049).
 windows.workspace = true
 # Pseudo consoles of remote terminals (ADR-0190).
-windows-sys = { workspace = true, features = ["Win32_System_EventLog", "Win32_System_Pipes", "Win32_System_Console", "Win32_System_Threading", "Win32_System_ApplicationInstallationAndServicing", "Win32_Storage_FileSystem"] }
+windows-sys = { workspace = true, features = ["Win32_System_EventLog", "Win32_System_Pipes", "Win32_System_Console", "Win32_System_Threading", "Win32_System_ApplicationInstallationAndServicing", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_WindowsProgramming", "Wdk_System_SystemInformation", "Wdk_System_Threading", "Win32_System_Services", "Win32_System_Registry"] }
 
 [dev-dependencies]
 rcgen.workspace = true

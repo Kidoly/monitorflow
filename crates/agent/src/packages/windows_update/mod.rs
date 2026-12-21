@@ -22,7 +22,8 @@ pub mod wua;
 
 use base64::Engine;
 use monitorflow_common::command::{
-    valid_windows_update_name, APPLY_UPDATES, SELF_UPDATE, SOFTWARE,
+    valid_windows_update_name, APPLY_UPDATES, PROCESS_CHANGE, REGISTRY_CHANGE, SELF_UPDATE,
+    SERVICE_CHANGE, SOFTWARE,
 };
 use monitorflow_common::proto::v1::software_change::Action;
 use monitorflow_common::proto::v1::{
@@ -115,6 +116,14 @@ pub enum Step {
     /// Install or remove the MSI packages of a `software` command
     /// (ADR-0188). A service that predates them refuses the step.
     SoftwareMsi,
+    /// End a process and what it started, from the Processes tab
+    /// (ADR-0241). A service that predates the tabs refuses the step.
+    ProcessChange,
+    /// Start, stop or restart a service, or set its start at boot, from
+    /// the Services tab (ADR-0241).
+    ServiceChange,
+    /// Write the registry, from the Registry tab (ADR-0241).
+    RegistryChange,
 }
 
 impl Step {
@@ -128,7 +137,18 @@ impl Step {
             Self::WingetApproved => "winget_approved",
             Self::Software => "software",
             Self::SoftwareMsi => "software_msi",
+            Self::ProcessChange => "process_change",
+            Self::ServiceChange => "service_change",
+            Self::RegistryChange => "registry_change",
         }
+    }
+
+    /// A change of the Processes, Services or Registry tab (ADR-0241).
+    pub fn tool_change(self) -> bool {
+        matches!(
+            self,
+            Self::ProcessChange | Self::ServiceChange | Self::RegistryChange
+        )
     }
 
     /// The step that runs the OS part of `apply`.
@@ -211,6 +231,10 @@ pub enum Request {
     MsiInstall { packages: Vec<MsiPackage> },
     /// Remove these MSI packages by ProductCode, as [`Self::WingetInstall`].
     MsiRemove { packages: Vec<MsiPackage> },
+    /// A change of the Processes, Services or Registry tab (ADR-0241),
+    /// as [`Self::WingetInstall`]: the signed command's kind, and its
+    /// payload in base64.
+    ToolChange { kind: String, payload: String },
     /// One step of a command the central server signed.
     Signed {
         /// The [`HelperRequest`] holding the command, in base64.
@@ -431,7 +455,8 @@ pub fn authorized(
         | Request::WingetInstall { .. }
         | Request::WingetRemove { .. }
         | Request::MsiInstall { .. }
-        | Request::MsiRemove { .. } => {
+        | Request::MsiRemove { .. }
+        | Request::ToolChange { .. } => {
             return Err("this needs the command the central server signed for it".into())
         }
     };
@@ -450,6 +475,9 @@ pub fn authorized(
         | Step::WingetApproved => APPLY_UPDATES,
         Step::Software | Step::SoftwareMsi => SOFTWARE,
         Step::SelfUpdate => SELF_UPDATE,
+        Step::ProcessChange => PROCESS_CHANGE,
+        Step::ServiceChange => SERVICE_CHANGE,
+        Step::RegistryChange => REGISTRY_CHANGE,
     };
     let command = helper_trust::authorize_step(place, &signed, kind, step.as_str(), now_unix_ms)
         .map_err(|e| e.to_string())?;
@@ -500,6 +528,11 @@ pub fn authorized(
                 _ => Request::install(&apply),
             }
         }
+        // The tab's own checks run with the change (ADR-0241).
+        Step::ProcessChange | Step::ServiceChange | Step::RegistryChange => Request::ToolChange {
+            kind: command.kind.clone(),
+            payload: base64::engine::general_purpose::STANDARD.encode(payload),
+        },
         Step::SelfUpdate => {
             let spec = SelfUpdate::decode(payload).map_err(|_| "invalid SelfUpdate payload")?;
             let health = crate::self_update::health_timeout(spec.health_timeout_seconds)?;
@@ -623,6 +656,9 @@ pub enum Reply {
     SelfUpdate(SelfUpdated),
     /// winget's apps (ADR-0139).
     Apps(crate::packages::winget::Apps),
+    /// The answer to a change of a tool (ADR-0241): an encoded
+    /// `ToolAnswer`, in base64.
+    Tool(String),
     Error(String),
 }
 
