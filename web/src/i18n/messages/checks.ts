@@ -388,6 +388,8 @@ export const en = {
   "field.proxmoxFingerprintHint": "The SHA-256 of the node's certificate, which Proxmox signs itself: under System › Certificates on the node, or in the check's first error. Empty for a certificate from a public authority, checked by its name.",
   "error.proxmoxTokenId": "Write the token's full ID: user@realm!tokenid.",
   "entry.proxmox.description": "A Proxmox VE node or cluster through its API: quorum, nodes online, each node's processor and memory, each storage's use, high availability errors, and VMs and containers that should run, with their alerts.",
+  "event.online.text": "is offline",
+  "event.online.brief": "when it goes offline",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -777,4 +779,6 @@ export const fr: Translation<typeof en> = {
   "field.proxmoxFingerprintHint": "Le SHA-256 du certificat du nœud, que Proxmox signe lui-même : dans Système › Certificats sur le nœud, ou dans la première erreur du contrôle. Vide pour un certificat d’une autorité publique, vérifié par son nom.",
   "error.proxmoxTokenId": "Écrivez l’ID complet du jeton : user@realm!tokenid.",
   "entry.proxmox.description": "Un nœud ou un cluster Proxmox VE via son API : quorum, nœuds en ligne, processeur et mémoire de chaque nœud, occupation de chaque stockage, erreurs de haute disponibilité, et VM et conteneurs censés tourner, avec leurs alertes.",
+  "event.online.text": "est hors ligne",
+  "event.online.brief": "quand il passe hors ligne",
 };

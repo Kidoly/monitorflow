@@ -112,7 +112,7 @@ export function shapeOf(sensors: EffectiveSensor[], metric: string, instance: st
   const per = sensor?.primary?.per;
   const state = sensor && per && short === `${sensor.name}_${sensor.primary!.suffix}` ? stateOf(short) : null;
   if (per && state) {
-    const words = state === "ready" ? "ready" : "service";
+    const words = state === "running" ? "service" : state;
     const noun = instance ? perWords(per).named(instance) : perWords(per).any;
     return { type: "event", noun, text: t(`checks.event.${words}.text`), brief: t(`checks.event.${words}.brief`), comparison: "<", value: 1 };
   }

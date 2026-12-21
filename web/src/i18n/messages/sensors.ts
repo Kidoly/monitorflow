@@ -159,6 +159,8 @@ export const en = {
   "edit.saving": "Saving…",
   "edit.save": "Save",
   "edit.cancel": "Cancel",
+  "value.online": "online",
+  "value.offline": "offline",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -319,4 +321,6 @@ export const fr: Translation<typeof en> = {
   "edit.saving": "Enregistrement…",
   "edit.save": "Enregistrer",
   "edit.cancel": "Annuler",
+  "value.online": "en ligne",
+  "value.offline": "hors ligne",
 };

@@ -108,6 +108,9 @@ describe("thresholds in plain words", () => {
     const nodes = { ...sensor("kubernetes", "k8s", {}), primary: { suffix: "node_ready", per: "node" } };
     expect(shapeOf([nodes], "monitorflow_k8s_node_ready", "worker-1")).toMatchObject({ type: "event", noun: "node worker-1", text: "is not ready" });
     expect(shapeOf([docker], "monitorflow_docker_containers_running", null).type).toBe("number");
+    const proxmox = { ...sensor("proxmox", "proxmox", {}), primary: { suffix: "node_online", per: "node" } };
+    const offline = rule({ metric: "monitorflow_proxmox_node_online", comparison: "<", warning: null, critical: 1, duration_s: 300 });
+    expect(describeThreshold(shapeFor([proxmox], offline), offline)).toBe("Critical when a node is offline for 5 min.");
   });
 });
 

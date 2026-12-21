@@ -110,7 +110,7 @@ MonitorFlow can also take a Proxmox snapshot of a server's VM or container befor
 
 ## Change the alert
 
-The recommended alerts are ordinary alerts. On the node's **"Sensors"** tab, open a row's menu (**⋯**) and choose **"Edit"**. **"Warning at"** and **"Critical at"** set the levels in percent, **"For at least"** how many minutes the problem must last, and **"Apply to"** this server only or every server of the site, so a storage that runs full by design can get its own levels. To change how often the cluster is read, click the check. For a site, use **"When to alert"** on its **"Alerts and checks"** page.
+The recommended alerts are ordinary alerts. On the node's **"Sensors"** tab, the Proxmox VE check has a row of its own, with how many nodes it sees and the worst state among them, and under it one row per node, **online** or **offline**. To change an alert, open a row's menu (**⋯**) and choose **"Edit"**. **"Warning at"** and **"Critical at"** set the levels in percent, **"For at least"** how many minutes the problem must last, and **"Apply to"** this server only or every server of the site, so a storage that runs full by design can get its own levels. To change how often the cluster is read, click the check. For a site, use **"When to alert"** on its **"Alerts and checks"** page.
 
 ## Where the alert goes
 

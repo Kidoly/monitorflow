@@ -110,7 +110,7 @@ MonitorFlow peut aussi prendre un instantané Proxmox de la VM ou du conteneur d
 
 ## Modifier l’alerte
 
-Les alertes recommandées sont des alertes ordinaires. Dans l’onglet « Capteurs » du nœud, ouvrez le menu d’une ligne (**⋯**) et choisissez « Modifier ». « Avertissement à » et « Critique à » fixent les seuils en pourcentage, « Pendant au moins » combien de minutes le problème doit durer, et « Appliquer à » ce serveur seul ou tous ceux du site : un stockage fait pour être plein peut ainsi avoir ses propres seuils. Pour changer la fréquence de lecture du cluster, cliquez sur le contrôle. Pour un site, utilisez « Quand alerter » sur sa page « Alertes et contrôles ».
+Les alertes recommandées sont des alertes ordinaires. Dans l’onglet « Capteurs » du nœud, le contrôle Proxmox VE a sa propre ligne, avec le nombre de nœuds vus et le pire état parmi eux, puis une ligne par nœud, « en ligne » ou « hors ligne ». Pour changer une alerte, ouvrez le menu d’une ligne (**⋯**) et choisissez « Modifier ». « Avertissement à » et « Critique à » fixent les seuils en pourcentage, « Pendant au moins » combien de minutes le problème doit durer, et « Appliquer à » ce serveur seul ou tous ceux du site : un stockage fait pour être plein peut ainsi avoir ses propres seuils. Pour changer la fréquence de lecture du cluster, cliquez sur le contrôle. Pour un site, utilisez « Quand alerter » sur sa page « Alertes et contrôles ».
 
 ## Où part l’alerte
 
