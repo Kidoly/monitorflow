@@ -79150,6 +79150,17 @@
             "type": "string",
             "description": "Stable for what it is about, for dismissals: `postgresql`,\n`share:/mnt/backup`."
           },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecommendationNote",
+                "description": "A step a person takes by hand, from the rule: making the token a\nProxmox VE check needs. Null when there is none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "type": "string",
             "description": "\"PostgreSQL is running\"."
@@ -79169,6 +79180,22 @@
           }
         },
         "additionalProperties": false
+      },
+      "RecommendationNote": {
+        "type": "object",
+        "description": "A rule's note in each language of the interface.",
+        "required": [
+          "en",
+          "fr"
+        ],
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "fr": {
+            "type": "string"
+          }
+        }
       },
       "RecommendedAlert": {
         "type": "object",

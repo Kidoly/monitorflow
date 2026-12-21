@@ -1659,6 +1659,8 @@ export interface CheckRecommendation {
   title: string;
   evidence: string[];
   checks: ProposedCheck[];
+  /** A step a person takes by hand, from the rule (making a token), in each language; null when there is none. */
+  note: { en: string; fr: string } | null;
   dismissed_by: string | null;
   dismissed_at: string | null;
 }

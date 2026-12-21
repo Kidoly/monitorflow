@@ -447,6 +447,7 @@ db_tests! {
                         "alerts": [{ "metric": "up", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60 }],
                     },
                 ],
+                "note": null,
                 "dismissed_by": null,
                 "dismissed_at": null,
             }])
@@ -561,6 +562,62 @@ db_tests! {
         let kinds: Vec<&str> =
             body["recommendations"][0]["checks"].as_array().unwrap().iter().map(|c| c["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["port", "http"]);
+    }
+
+    #[sqlx::test]
+    async fn a_proxmox_node_is_offered_its_check_until_it_has_one(pool: PgPool) {
+        let f = fleet(&pool).await;
+        let uri = format!("/api/servers/{}/recommendations", f.paris_server);
+        let operator = login(&pool, "paris-op", Role::Operator, GrantScope::Site(f.paris)).await;
+        sqlx::query(
+            "INSERT INTO server_discovery (server_id, report, reported_at)
+             VALUES ($1, $2, now())",
+        )
+        .bind(f.paris_server)
+        .bind(json!({
+            "services": ["pveproxy.service"],
+            "ports": [{ "port": 8006, "loopback_only": false, "local": true }],
+            "mounts": [],
+        }))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let kinds = |body: &Value| -> Vec<String> {
+            body["recommendations"][0]["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["kind"].as_str().unwrap().to_owned())
+                .collect()
+        };
+
+        // The check comes prefilled but without a token, with the note
+        // that says how to make one, in both languages.
+        let (status, body) = send(&pool, "GET", &uri, &operator, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let recommendation = &body["recommendations"][0];
+        assert_eq!(recommendation["key"], "proxmox");
+        assert_eq!(kinds(&body), ["systemd", "port", "proxmox"]);
+        assert_eq!(
+            recommendation["checks"][2]["params"],
+            json!({ "host": "127.0.0.1", "port": "8006", "token_id": "monitorflow@pve!monitorflow" })
+        );
+        assert!(recommendation["note"]["en"].as_str().unwrap().contains("pveum"));
+        assert!(recommendation["note"]["fr"].as_str().unwrap().contains("pveum"));
+
+        // Once the server has a Proxmox check, its defaults left out, only
+        // the service and the port are left.
+        let (status, body) = send(
+            &pool,
+            "POST",
+            &format!("/api/servers/{}/sensor_configs", f.paris_server),
+            &operator,
+            Some(json!({ "kind": "proxmox", "interval_ms": 60_000, "params": { "token": "3f2a7c1e-5b4d-4e8a-9c6f-0123456789ab" } })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let (_, body) = send(&pool, "GET", &uri, &operator, None).await;
+        assert_eq!(kinds(&body), ["systemd", "port"]);
     }
 
     #[sqlx::test]

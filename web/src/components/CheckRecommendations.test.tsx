@@ -22,6 +22,7 @@ const postgres: CheckRecommendation = {
     { kind: "systemd", params: { units: "postgresql@16-main.service" }, interval_ms: null, alerts: [down("active")] },
     { kind: "port", params: { port: "5432", host: "127.0.0.1" }, interval_ms: 30_000, alerts: [down("up")] },
   ],
+  note: null,
   dismissed_by: null,
   dismissed_at: null,
 };
@@ -30,6 +31,7 @@ const share: CheckRecommendation = {
   title: "/mnt/backup is a share on nas.lan",
   evidence: ["/mnt/backup is mounted from nas.lan (nfs4)"],
   checks: [{ kind: "port", params: { port: "2049", host: "nas.lan" }, interval_ms: null, alerts: [down("up")] }],
+  note: null,
   dismissed_by: "alice",
   dismissed_at: new Date().toISOString(),
 };
@@ -127,6 +129,53 @@ describe("CheckRecommendations", () => {
     });
   });
 
+  it("opens the form when a check needs a value only a person has, like a Proxmox VE token", async () => {
+    const user = userEvent.setup();
+    const onAdded = vi.fn();
+    const node = { host: "127.0.0.1", port: "8006", token_id: "monitorflow@pve!monitorflow" };
+    const proxmox: CheckRecommendation = {
+      key: "proxmox",
+      title: "Proxmox VE is running",
+      evidence: ["pveproxy.service is running", "port 8006 is listening"],
+      checks: [
+        { kind: "systemd", params: { units: "pveproxy.service" }, interval_ms: null, alerts: [down("active")] },
+        { kind: "port", params: { port: "8006", host: "127.0.0.1" }, interval_ms: null, alerts: [down("up")] },
+        { kind: "proxmox", params: node, interval_ms: null, alerts: [down("quorate")] },
+      ],
+      note: { en: "Create a read-only token with pveum.", fr: "Créez un jeton en lecture seule avec pveum." },
+      dismissed_by: null,
+      dismissed_at: null,
+    };
+    const fetchMock = stubFetch({
+      [ROUTE]: { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [proxmox] } },
+      [ACCEPT]: { status: 201, body: { added: [] } },
+    });
+    render(<CheckRecommendations {...props} canEdit onAdded={onAdded} />);
+
+    expect(await screen.findByText("Create a read-only token with pveum.")).toBeInTheDocument();
+    // Its label ends with an ellipsis: it opens the form rather than adding.
+    const add = screen.getByRole("button", { name: "Add 3 checks for Proxmox VE is running…" });
+    expect(add).toHaveTextContent("Add 3 checks…");
+    await user.click(add);
+    const form = screen.getByRole("form", { name: "Checks to add for Proxmox VE is running" });
+    expect(sentBodies(fetchMock, ACCEPT)).toEqual([]);
+    const check = within(form).getByRole("group", { name: "Proxmox VE" });
+    expect(within(check).getByRole("textbox", { name: "Token ID" })).toHaveValue("monitorflow@pve!monitorflow");
+    const token = within(check).getByLabelText("Token secret");
+    expect(token).toHaveValue("");
+
+    await user.click(within(form).getByRole("button", { name: "Add 3 checks" }));
+    expect(within(check).getByText("Enter the token secret.")).toBeInTheDocument();
+    expect(sentBodies(fetchMock, ACCEPT)).toEqual([]);
+
+    await user.type(token, "0b6e8c1a-secret");
+    await user.click(within(form).getByRole("button", { name: "Add 3 checks" }));
+    await vi.waitFor(() => expect(onAdded).toHaveBeenCalled());
+    const [sent] = sentBodies(fetchMock, ACCEPT) as { accept: { key: string; changes: { check: unknown; params: unknown }[] }[] }[];
+    expect(sent!.accept[0]!.key).toBe("proxmox");
+    expect(sent!.accept[0]!.changes[2]).toMatchObject({ check: { kind: "proxmox", params: node }, params: { ...node, token: "0b6e8c1a-secret" } });
+  });
+
   it("offers no alert switch for a check that proposes none", async () => {
     const user = userEvent.setup();
     const redis: CheckRecommendation = {
@@ -170,6 +219,15 @@ describe("CheckRecommendations", () => {
     expect(screen.getByRole("button", { name: "Ajouter 2 contrôles pour PostgreSQL is running" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Modifier avant d’ajouter : PostgreSQL is running" })).toHaveTextContent("Modifier…");
     expect(screen.getByRole("button", { name: "Afficher les écartés (1)" })).toBeInTheDocument();
+  });
+
+  it("shows a recommendation's note in French", async () => {
+    setActiveLocale("fr");
+    const note = { en: "Create a read-only token with pveum.", fr: "Créez un jeton en lecture seule avec pveum." };
+    stubFetch({ [ROUTE]: { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [{ ...postgres, note }] } } });
+    render(<CheckRecommendations {...props} canEdit />);
+    expect(await screen.findByText(note.fr)).toBeInTheDocument();
+    expect(screen.queryByText(note.en)).not.toBeInTheDocument();
   });
 
   it("dismisses, shows dismissed ones and brings them back", async () => {
