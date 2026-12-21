@@ -1239,11 +1239,12 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     .unwrap();
             assert_eq!(started, 0);
         }
-        // Processes (ADR-0241): B's server does not exist for A, and no
-        // processes session starts.
-        ("GET", "/api/servers/{id}/processes") => {
+        // Processes (ADR-0241): B's server does not exist for A, no
+        // processes session starts and nothing is ended.
+        ("GET", "/api/servers/{id}/processes") | ("POST", "/api/servers/{id}/processes/end") => {
             let uri = path.replace("{id}", &b.server.to_string());
-            assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            let body = (method == "POST").then(|| json!({ "pid": 812, "started_at_ms": 0 }));
+            assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
             let started: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM remote_sessions WHERE kind = 'processes'")
                     .fetch_one(&ctx.pool)

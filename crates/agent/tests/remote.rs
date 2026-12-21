@@ -1277,16 +1277,18 @@ mod processes {
     //! session (ADR-0241).
 
     use monitorflow_common::config::ToolAccess;
+    use monitorflow_common::proto::v1::ProcessEnd;
     use monitorflow_common::redact::Secret;
     use monitorflow_server::api::auth::CSRF_HEADER;
     use monitorflow_server::api::users::{self, GrantScope};
     use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
+    use prost::Message;
 
     use super::*;
 
     db_tests! {
         #[sqlx::test(migrations = "../server/migrations")]
-        async fn the_api_lists_processes_through_the_agent(pool: PgPool) {
+        async fn the_api_lists_processes_and_ends_one_signed_and_audited(pool: PgPool) {
             let allowed = Allowed { processes: ToolAccess::Change, ..Allowed::default() };
             let unused = remote::desktop::connector("127.0.0.1:9".parse().unwrap());
             let s = Setup::start_with(&pool, allowed, unused).await;
@@ -1340,6 +1342,37 @@ mod processes {
                 .cloned()
                 .expect("this process");
             assert!(me["command_line"].is_string(), "{me}");
+
+            // Ending it reaches the privileged side as a signed command.
+            let end = |pid: Value| {
+                http.post(format!("{processes}/end"))
+                    .header("cookie", &cookie)
+                    .header(CSRF_HEADER, "1")
+                    .json(&json!({"pid": pid, "started_at_ms": me["started_at_ms"]}))
+                    .send()
+            };
+            let ended = end(me["pid"].clone()).await.unwrap();
+            assert_eq!(ended.status(), reqwest::StatusCode::OK, "{:?}", ended.text().await);
+            let change = s.changes.lock().unwrap()[0].clone();
+            assert_eq!(change.kind, "process_change");
+            let payload = ProcessEnd::decode(change.payload.as_slice()).unwrap();
+            assert_eq!(payload.pid, std::process::id());
+            assert_eq!(Some(payload.started_at_ms), me["started_at_ms"].as_i64());
+            let (details,): (Value,) = sqlx::query_as(
+                "SELECT details FROM audit_log WHERE action = 'remote_processes.end'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(details["outcome"], "done");
+            assert_eq!(details["pid"], std::process::id());
+            assert!(details.get("command_line").is_none());
+
+            // Process 1 is refused before anything is sent.
+            let init = end(json!(1)).await.unwrap();
+            assert_eq!(init.status(), reqwest::StatusCode::CONFLICT);
+            assert_eq!(init.json::<Value>().await.unwrap()["code"], "protected");
+            assert_eq!(s.changes.lock().unwrap().len(), 1);
         }
     }
 }
