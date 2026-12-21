@@ -2734,12 +2734,14 @@ export type ImportCreate =
       members: { server: string; check?: SilencedCheck }[];
     }
   /** A dependency (ADR-0152): the server, or one of its checks, behind the parent or one of its checks. */
-  | { object: "dependency"; server: string; check?: SilencedCheck; parent: string; parent_check?: SilencedCheck };
+  | { object: "dependency"; server: string; check?: SilencedCheck; parent: string; parent_check?: SilencedCheck }
+  /** A tag put by hand on the servers (ADR-0240): the customer's or a global one of that name, else a new one. */
+  | { object: "tag"; name: string; servers: string[] };
 
 /** One line of an import's preview. */
 export interface ImportItem {
   id: string;
-  /** `server`, `check`, `threshold`, `silence`, `channel`, `builtin` or `other`. */
+  /** `server`, `check`, `threshold`, `silence`, `window`, `network_scan`, `channel`, `service`, `dependency`, `tag`, `builtin` or `other`. */
   kind: string;
   list: ImportList;
   note?: ImportNote;
