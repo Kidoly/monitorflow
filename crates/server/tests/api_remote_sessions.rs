@@ -601,6 +601,105 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn the_registry_follows_the_terminals_role_and_the_hosts_own_consent(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let viewer = h.login("vera", Role::Viewer, GrantScope::Site(h.site)).await;
+        let admin = h.login("alice", Role::Administrator, GrantScope::Site(h.site)).await;
+        let read = |key: &str| format!("/api/servers/{}/registry?key={}", h.server, percent_encoding::utf8_percent_encode(key, percent_encoding::NON_ALPHANUMERIC));
+        let roots = format!("/api/servers/{}/registry", h.server);
+
+        assert_eq!(h.send("GET", &roots, &viewer, None).await.0, StatusCode::FORBIDDEN);
+        // A Linux server has no registry.
+        h.report(json!({"remote_registry": "unsupported"})).await;
+        let (status, error) = h.send("GET", &roots, &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("registry_off")));
+        assert!(error.to_string().contains("Windows servers only"), "{error}");
+        sqlx::query("UPDATE servers SET os_family = 'windows' WHERE id = $1")
+            .bind(h.server)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // The services' consent is not the registry's.
+        h.report(json!({"remote_services": "accepted", "remote_registry": "off"})).await;
+        let (status, error) = h.send("GET", &roots, &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("registry_off")));
+        assert!(error.to_string().contains("remote-access registry read"), "{error}");
+        h.report(json!({"remote_registry": "accepted"})).await;
+        // A path outside the two roots is refused first; SAM never reaches the agent.
+        let (status, error) = h.send("GET", &read(r"HKCU\Software"), &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::BAD_REQUEST, &json!("invalid")));
+        let (status, error) = h.send("GET", &read(r"HKLM\SAM\Domains"), &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("protected")));
+        assert_eq!(h.send("GET", &read(r"HKLM\SOFTWARE"), &admin, None).await.1["code"], "agent_offline");
+        let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM remote_sessions")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sessions, 0);
+    }
+
+    #[sqlx::test]
+    async fn registry_changes_need_their_own_consent_and_spare_protected_keys(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let admin = h.login("alice", Role::Administrator, GrantScope::Site(h.site)).await;
+        let base = format!("/api/servers/{}/registry", h.server);
+        let encode = |text: &str| {
+            percent_encoding::utf8_percent_encode(text, percent_encoding::NON_ALPHANUMERIC).to_string()
+        };
+        let set = |key: &str, kind: &str, data: &str| {
+            Some(json!({"key": key, "name": "Level", "type": kind, "data": data}))
+        };
+        let values = format!("{base}/values");
+        let keys = format!("{base}/keys");
+        sqlx::query("UPDATE servers SET os_family = 'windows' WHERE id = $1")
+            .bind(h.server)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Data that does not fit its type is refused first.
+        let example = r"HKLM\SOFTWARE\Example";
+        let (status, error) = h.send("PUT", &values, &admin, set(example, "REG_DWORD", "lots")).await;
+        assert_eq!((status, &error["code"]), (StatusCode::BAD_REQUEST, &json!("invalid")));
+        assert_eq!(h.send("PUT", &values, &admin, set(example, "REG_LINK", "x")).await.0, StatusCode::BAD_REQUEST);
+        // Reading allowed, changing not.
+        h.report(json!({"remote_registry": "accepted", "registry_change": "off"})).await;
+        let (status, error) = h.send("PUT", &values, &admin, set(example, "REG_DWORD", "3")).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("changes_off")));
+        assert!(error.to_string().contains("remote-access registry change"), "{error}");
+        // Allowed: protected keys stay as they are, in every spelling.
+        h.report(json!({"remote_registry": "accepted", "registry_change": "accepted"})).await;
+        let defender = r"hklm\software\WOW6432NODE\Microsoft\Windows Defender\Exclusions\Paths";
+        let (status, error) = h.send("PUT", &values, &admin, set(defender, "REG_DWORD", "0")).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("protected")));
+        let agent = format!("{keys}?key={}&recursive=true", encode(r"HKLM\SYSTEM\ControlSet001\Services\MonitorFlowAgent"));
+        assert_eq!(h.send("DELETE", &agent, &admin, None).await.1["code"], "protected");
+        let software = format!("{keys}?key={}", encode(r"HKLM\SOFTWARE"));
+        assert_eq!(h.send("DELETE", &software, &admin, None).await.1["code"], "protected");
+        // Everything else goes on, to an agent not connected here.
+        assert_eq!(h.send("PUT", &values, &admin, set(example, "REG_QWORD", "0x10")).await.1["code"], "agent_offline");
+        let value = format!("{values}?key={}&name=Level", encode(example));
+        assert_eq!(h.send("DELETE", &value, &admin, None).await.1["code"], "agent_offline");
+        let made = h.send("POST", &keys, &admin, Some(json!({"key": format!(r"{example}\New")}))).await;
+        assert_eq!(made.1["code"], "agent_offline");
+        let gone = format!("{keys}?key={}&recursive=true", encode(example));
+        assert_eq!(h.send("DELETE", &gone, &admin, None).await.1["code"], "agent_offline");
+        // A root is never created or deleted; unknown fields are refused.
+        assert_eq!(h.send("POST", &keys, &admin, Some(json!({"key": "HKU"}))).await.0, StatusCode::BAD_REQUEST);
+        let extra = Some(json!({"key": example, "recursive": true}));
+        assert_eq!(h.send("POST", &keys, &admin, extra).await.0, StatusCode::BAD_REQUEST);
+        // Nothing reached a session or the audit log.
+        let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM remote_sessions")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sessions, 0);
+        for action in ["set_value", "delete_value", "create_key", "delete_key"] {
+            assert_eq!(h.audit(&format!("remote_registry.{action}")).await, 0);
+        }
+    }
+
+    #[sqlx::test]
     async fn files_follow_the_terminals_role_and_the_hosts_own_consent(pool: PgPool) {
         let h = Harness::new(&pool).await;
         let viewer = h.login("vera", Role::Viewer, GrantScope::Site(h.site)).await;
