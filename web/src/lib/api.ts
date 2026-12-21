@@ -1687,6 +1687,24 @@ export interface AcceptedRecommendation {
   changes?: RecommendedCheckChange[];
 }
 
+/** A server's last "Scan now" (ADR-0232). */
+export interface DiscoveryScan {
+  requested_at: string;
+  /** When the agent's report for it came; null while it waits. */
+  answered_at: string | null;
+  /** Sent and not answered yet, for at most 10 minutes. */
+  waiting: boolean;
+}
+
+/** How a server's agent looks at what runs (`GET /api/servers/{id}/discovery`). */
+export interface DiscoveryState {
+  /** Seconds between two looks: the interval of the server's site. */
+  interval_s: number;
+  /** The agent follows the interval and takes "Scan now"; false for older agents. */
+  takes_settings: boolean;
+  scan: DiscoveryScan | null;
+}
+
 export type ConfigOwner = { kind: "sites" | "servers"; id: string };
 
 /** Body of a sensor row create or update (ADR-0016); an update replaces every field. */
@@ -6512,6 +6530,23 @@ export const api = {
       method: "PUT",
       body: { interval_ms },
     }),
+
+  /** How often the site's agents look at what runs, in seconds (ADR-0232). */
+  discoveryInterval: (siteId: string, signal?: AbortSignal) =>
+    request<{ interval_s: number }>(`/api/sites/${encodeURIComponent(siteId)}/discovery-interval`, { signal }),
+
+  setDiscoveryInterval: (siteId: string, interval_s: number) =>
+    request<{ interval_s: number }>(`/api/sites/${encodeURIComponent(siteId)}/discovery-interval`, {
+      method: "PUT",
+      body: { interval_s },
+    }),
+
+  serverDiscovery: (serverId: string, signal?: AbortSignal) =>
+    request<DiscoveryState>(`/api/servers/${encodeURIComponent(serverId)}/discovery`, { signal }),
+
+  /** Asks the agent to look now ("Scan now"); 409 when it cannot. */
+  scanNow: (serverId: string) =>
+    request<DiscoveryState>(`/api/servers/${encodeURIComponent(serverId)}/discovery/scan`, { method: "POST" }),
 
   recommendations: (serverId: string, signal?: AbortSignal) =>
     request<RecommendationList>(`/api/servers/${encodeURIComponent(serverId)}/recommendations`, { signal }),

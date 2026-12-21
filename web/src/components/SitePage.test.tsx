@@ -31,6 +31,7 @@ describe("SitePage", () => {
       [`GET /api/sites/${ID}/sensors`]: { status: 200, body: { site_id: ID, sensors: [] } },
       [`GET /api/sites/${ID}/sensor_configs`]: { status: 200, body: { entries: [] } },
       [`GET /api/sites/${ID}/sources`]: { status: 200, body: { servers: [] } },
+      [`GET /api/sites/${ID}/discovery-interval`]: { status: 200, body: { interval_s: 300 } },
     });
     render(
       <As user={viewer}>
@@ -46,6 +47,7 @@ describe("SitePage", () => {
     expect(screen.getByText(/Nothing is checked/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add a check" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Turn on for all…" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Agents look for software to check every 5 min on every server of this site.")).toBeInTheDocument();
   });
 
   it("lets its administrators turn AI commands on for every server, saying which were skipped", async () => {
@@ -56,6 +58,7 @@ describe("SitePage", () => {
       [`GET /api/sites/${ID}/sensors`]: { status: 200, body: { site_id: ID, sensors: [] } },
       [`GET /api/sites/${ID}/sensor_configs`]: { status: 200, body: { entries: [] } },
       [`GET /api/sites/${ID}/sources`]: { status: 200, body: { servers: [] } },
+      [`GET /api/sites/${ID}/discovery-interval`]: { status: 200, body: { interval_s: 300 } },
       [`POST /api/sites/${ID}/ai-commands`]: {
         status: 200,
         body: { queued: ["s1"], skipped: [{ id: "s2", hostname: "web-2", reason: "this server only lets AI commands be turned on on the server itself" }] },
