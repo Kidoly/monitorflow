@@ -1777,6 +1777,14 @@ pub fn router(state: ApiState) -> Router {
         )
         // The Services tab of a server (ADR-0241).
         .route("/api/servers/{id}/registry", get(remote_registry::read))
+        .route(
+            "/api/servers/{id}/registry/values",
+            put(remote_registry::set_value).delete(remote_registry::delete_value),
+        )
+        .route(
+            "/api/servers/{id}/registry/keys",
+            post(remote_registry::create_key).delete(remote_registry::delete_key),
+        )
         .route("/api/servers/{id}/services", get(remote_services::list))
         .route(
             "/api/servers/{id}/services/actions",
