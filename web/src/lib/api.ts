@@ -1634,6 +1634,18 @@ export interface SiteThresholds {
 export interface ProposedCheck {
   kind: string;
   params: Record<string, string>;
+  /** How often it runs; null for the site's interval. */
+  interval_ms: number | null;
+  alerts: RecommendedAlert[];
+}
+
+/** An alert a proposed check comes with, on one of its metrics by suffix (`active`, `up`). */
+export interface RecommendedAlert {
+  metric: string;
+  comparison: string;
+  warning: number | null;
+  critical: number | null;
+  duration_s: number;
 }
 
 /** What the agent saw that nothing checks yet (`GET /api/servers/{id}/recommendations`). */
@@ -1655,11 +1667,11 @@ export interface RecommendationList {
 /** What a person changed in one proposed check before accepting it (ADR-0230). */
 export interface RecommendedCheckChange {
   /** The proposed check as listed: which one this changes. */
-  check: ProposedCheck;
+  check: Pick<ProposedCheck, "kind" | "params">;
   params?: Record<string, string>;
   interval_ms?: number;
-  /** Both null: no alert. Absent: a critical alert when it fails. */
-  alert?: { warning: number | null; critical: number | null };
+  /** New levels of proposed alerts, by metric; both null leaves one out. The others are added as proposed. */
+  alerts?: { metric: string; warning: number | null; critical: number | null }[];
 }
 
 /** A recommendation to accept, by its key (`POST /api/servers/{id}/recommendations/accept`). */

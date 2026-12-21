@@ -733,8 +733,8 @@ describe("ServerPage", () => {
           title: "PostgreSQL is running",
           evidence: ["postgresql@16-main.service is running", "port 5432 is listening"],
           checks: [
-            { kind: "systemd", params: { units: "postgresql@16-main.service" } },
-            { kind: "port", params: { port: "5432", host: "127.0.0.1" } },
+            { kind: "systemd", params: { units: "postgresql@16-main.service" }, interval_ms: null, alerts: [] },
+            { kind: "port", params: { port: "5432", host: "127.0.0.1" }, interval_ms: null, alerts: [] },
           ],
           dismissed_by: null,
           dismissed_at: null,

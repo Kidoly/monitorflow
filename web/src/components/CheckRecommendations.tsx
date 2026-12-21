@@ -38,7 +38,7 @@ export function CheckRecommendations({
 }: {
   serverId: string;
   osFamily: string;
-  /** How often the checks it adds run: the site's interval. */
+  /** The site's interval, for the proposed checks that have none of their own. */
   intervalMs: number;
   canEdit: boolean;
   onAdded: () => void;
@@ -181,7 +181,7 @@ export function CheckRecommendations({
   );
 }
 
-/** One proposed check in the Edit form: its fields, how often, and its alert. */
+/** One proposed check in the Edit form: its fields, how often, and whether its alerts are added. */
 interface Draft {
   check: ProposedCheck;
   type: CheckType | undefined;
@@ -190,13 +190,18 @@ interface Draft {
   alert: boolean;
 }
 
-const draftOf = (check: ProposedCheck, intervalMs: number): Draft => {
+/** The site's interval of built-in checks, unless the check proposes its own. */
+const draftOf = (check: ProposedCheck, siteIntervalMs: number): Draft => {
   const type = CHECK_TYPES.find((k) => k.kind === check.kind);
   const values = Object.fromEntries((type?.fields ?? []).map((f) => [f.key, check.params[f.key] ?? f.initial ?? ""]));
-  return { check, type, values, intervalMs, alert: true };
+  return { check, type, values, intervalMs: check.interval_ms ?? siteIntervalMs, alert: true };
 };
 
-/** What the server is sent for `draft`: the check as proposed, and the person's values. */
+/**
+ * What the server is sent for `draft`: the check as proposed, and the
+ * person's values. With its alert switched on, its alerts go as proposed;
+ * switched off, each is sent without levels, so none is added.
+ */
 function changeOf({ check, type, values, intervalMs, alert }: Draft): RecommendedCheckChange {
   const params = type
     ? {
@@ -204,11 +209,8 @@ function changeOf({ check, type, values, intervalMs, alert }: Draft): Recommende
         ...type.fixed,
       }
     : undefined;
-  const severity = type?.severity ?? "critical";
-  const levels = alert
-    ? { warning: severity === "warning" ? 1 : null, critical: severity === "critical" ? 1 : null }
-    : { warning: null, critical: null };
-  return { check, params, interval_ms: intervalMs, alert: levels };
+  const alerts = alert ? undefined : check.alerts.map(({ metric }) => ({ metric, warning: null, critical: null }));
+  return { check: { kind: check.kind, params: check.params }, params, interval_ms: intervalMs, alerts };
 }
 
 /**
@@ -284,15 +286,21 @@ function EditRecommendation({
             <IntervalSelect
               label={t("monitoring.howOftenToCheck")}
               value={draft.intervalMs}
-              onChange={(ms) => change(index, { intervalMs: ms ?? intervalMs })}
+              onChange={(ms) => change(index, { intervalMs: ms ?? draft.check.interval_ms ?? intervalMs })}
             />
           </div>
-          <Switch
-            checked={draft.alert}
-            onChange={(alert) => change(index, { alert })}
-            label={draft.type?.severity === "warning" ? t("monitoring.raiseWarning") : t("monitoring.raiseCritical")}
-          />
-          {draft.alert && draft.type && <SlowNote durationS={draft.type.duration_s} intervalS={draft.intervalMs / 1000} />}
+          {draft.check.alerts.length > 0 && (
+            <>
+              <Switch
+                checked={draft.alert}
+                onChange={(alert) => change(index, { alert })}
+                label={draft.check.alerts.some((a) => a.critical !== null) ? t("monitoring.raiseCritical") : t("monitoring.raiseWarning")}
+              />
+              {draft.alert && (
+                <SlowNote durationS={Math.max(...draft.check.alerts.map((a) => a.duration_s))} intervalS={draft.intervalMs / 1000} />
+              )}
+            </>
+          )}
         </fieldset>
       ))}
       <div className={form.buttons}>

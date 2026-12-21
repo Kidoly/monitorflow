@@ -259,7 +259,11 @@ const ROUTES: [RegExp, Handler][] = [
     recommendations: server(id!).role === "db" && !isWindows(server(id!))
       ? [{
           key: "port:5432", title: "PostgreSQL listens on port 5432", evidence: ["postgres listens on 0.0.0.0:5432"],
-          checks: [{ kind: "port", params: { port: "5432" } }], dismissed_by: null, dismissed_at: null,
+          checks: [{
+            kind: "port", params: { port: "5432" }, interval_ms: null,
+            alerts: [{ metric: "up", comparison: "<", warning: null, critical: 1, duration_s: 60 }],
+          }],
+          dismissed_by: null, dismissed_at: null,
         }]
       : [],
   })],

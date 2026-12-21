@@ -12,14 +12,15 @@ import { CheckRecommendations } from "./CheckRecommendations";
 vi.mock("next/navigation", () => import("@/test/navigation"));
 
 const ROUTE = "GET /api/servers/srv-1/recommendations";
+const down = (metric: string) => ({ metric, comparison: "<", warning: null, critical: 1, duration_s: 60 });
 const ACCEPT = "POST /api/servers/srv-1/recommendations/accept";
 const postgres: CheckRecommendation = {
   key: "postgresql",
   title: "PostgreSQL is running",
   evidence: ["postgresql@16-main.service is running", "port 5432 is listening"],
   checks: [
-    { kind: "systemd", params: { units: "postgresql@16-main.service" } },
-    { kind: "port", params: { port: "5432", host: "127.0.0.1" } },
+    { kind: "systemd", params: { units: "postgresql@16-main.service" }, interval_ms: null, alerts: [down("active")] },
+    { kind: "port", params: { port: "5432", host: "127.0.0.1" }, interval_ms: 30_000, alerts: [down("up")] },
   ],
   dismissed_by: null,
   dismissed_at: null,
@@ -28,7 +29,7 @@ const share: CheckRecommendation = {
   key: "share:/mnt/backup",
   title: "/mnt/backup is a share on nas.lan",
   evidence: ["/mnt/backup is mounted from nas.lan (nfs4)"],
-  checks: [{ kind: "port", params: { port: "2049", host: "nas.lan" } }],
+  checks: [{ kind: "port", params: { port: "2049", host: "nas.lan" }, interval_ms: null, alerts: [down("up")] }],
   dismissed_by: "alice",
   dismissed_at: new Date().toISOString(),
 };
@@ -101,21 +102,48 @@ describe("CheckRecommendations", () => {
           key: "postgresql",
           changes: [
             {
-              check: postgres.checks[0],
+              // Switched off, its alert goes without levels; the site's interval, as it proposes none.
+              check: { kind: "systemd", params: { units: "postgresql@16-main.service" } },
               params: { units: "postgresql@16-main.service" },
               interval_ms: 60_000,
-              alert: { warning: null, critical: null },
+              alerts: [{ metric: "active", warning: null, critical: null }],
             },
             {
-              check: postgres.checks[1],
+              // Its alert as proposed, and the interval it proposes.
+              check: { kind: "port", params: { port: "5432", host: "127.0.0.1" } },
               params: { port: "5433", host: "127.0.0.1" },
-              interval_ms: 60_000,
-              alert: { warning: null, critical: 1 },
+              interval_ms: 30_000,
             },
           ],
         },
       ],
     });
+  });
+
+  it("offers no alert switch for a check that proposes none", async () => {
+    const user = userEvent.setup();
+    const redis: CheckRecommendation = {
+      ...postgres,
+      key: "redis",
+      title: "Redis is running",
+      checks: [{ kind: "port", params: { port: "6379", host: "127.0.0.1" }, interval_ms: null, alerts: [] }],
+    };
+    const fetchMock = stubFetch({
+      [ROUTE]: { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [redis] } },
+      [ACCEPT]: { status: 201, body: { added: [] } },
+    });
+    render(<CheckRecommendations {...props} canEdit />);
+
+    await user.click(await screen.findByRole("button", { name: "Edit before adding: Redis is running" }));
+    const form = screen.getByRole("form", { name: "Checks to add for Redis is running" });
+    expect(within(form).queryByRole("switch")).not.toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Add check" }));
+    const port = { port: "6379", host: "127.0.0.1" };
+    await vi.waitFor(() =>
+      expect(sentBodies(fetchMock, ACCEPT)).toEqual([
+        { accept: [{ key: "redis", changes: [{ check: { kind: "port", params: port }, params: port, interval_ms: 60_000 }] }] },
+      ]),
+    );
   });
 
   it("speaks French, leaving the agent's findings as they came", async () => {
