@@ -11,6 +11,7 @@ pub mod limit;
 pub mod logging;
 pub mod major_upgrade;
 pub mod mirror;
+pub mod openpgp;
 pub mod plugin_grant;
 pub mod rate;
 pub mod redact;
