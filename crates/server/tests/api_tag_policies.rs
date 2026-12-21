@@ -1,5 +1,7 @@
 //! A tag's checks and thresholds through the API (ADR-0240): who reads and
-//! changes them, and the audit log. Ignored without `DATABASE_URL`.
+//! changes them, the effective views that name the tag a value comes from
+//! and the tags it won over, and the audit log. Ignored without
+//! `DATABASE_URL`.
 
 use axum::http::StatusCode;
 use monitorflow_server::api::users::GrantScope;
@@ -55,6 +57,22 @@ fn id(value: &Value) -> String {
     value["id"].as_str().unwrap().to_owned()
 }
 
+/// The item of `list` whose `field` is `value`, for every instance.
+fn find<'a>(list: &'a Value, field: &str, value: &str) -> &'a Value {
+    let every = |t: &Value| t["instance"].is_null() || t["instance"] == "";
+    list.as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t[field] == value && every(t))
+        .unwrap_or_else(|| panic!("no {value} in {list}"))
+}
+
+fn names(tags: &Value) -> Vec<&str> {
+    tags.as_array()
+        .map(|a| a.iter().map(|t| t["name"].as_str().unwrap()).collect())
+        .unwrap_or_default()
+}
+
 fn disk(warning: f64) -> Value {
     json!({"metric": DISK, "comparison": ">", "warning": warning})
 }
@@ -94,7 +112,33 @@ db_tests! {
         let unknown = format!("/api/tags/{}/thresholds", Uuid::new_v4());
         expect(&pool, ("GET", &unknown), &viewer, None, StatusCode::NOT_FOUND).await;
 
-        // A tag's checks run on agents.
+        // The stronger tag wins over the weaker one and the site; the panel
+        // names it and the tag it won over.
+        let effective = format!("/api/servers/{db}/thresholds/effective");
+        let view = expect(&pool, ("GET", &effective), &viewer, None, StatusCode::OK).await;
+        let threshold = find(&view["thresholds"], "metric", DISK);
+        assert_eq!(threshold["origin"], "tag", "{threshold}");
+        assert_eq!(threshold["warning"], 0.95);
+        assert_eq!(threshold["threshold_id"], row["id"]);
+        assert_eq!(threshold["tag"]["name"], "databases");
+        assert_eq!(names(&threshold["also_set_by"]), ["linux"]);
+        // The site's own view knows no tag.
+        let site_view = expect(&pool, ("GET", &format!("/api/sites/{paris}/thresholds/effective")),
+            &viewer, None, StatusCode::OK).await;
+        let threshold = find(&site_view["thresholds"], "metric", DISK);
+        assert_eq!((&threshold["origin"], &threshold["warning"]), (&json!("site"), &json!(0.8)));
+        assert!(threshold.get("also_set_by").is_none(), "{threshold}");
+
+        // The server's own row wins over every tag.
+        let own = format!("/api/servers/{db}/thresholds");
+        expect(&pool, ("POST", &own), &operator, Some(disk(0.7)), StatusCode::CREATED).await;
+        let view = expect(&pool, ("GET", &effective), &viewer, None, StatusCode::OK).await;
+        let threshold = find(&view["thresholds"], "metric", DISK);
+        assert_eq!((&threshold["origin"], &threshold["warning"]), (&json!("server"), &json!(0.7)));
+        assert!(threshold.get("tag").is_none(), "{threshold}");
+        assert_eq!(names(&threshold["also_set_by"]), ["databases", "linux"]);
+
+        // Checks layer the same way; a tag's checks run on agents.
         let checks = format!("/api/tags/{databases}/sensor_configs");
         let cpu = json!({"kind": "cpu", "interval_ms": 10_000});
         expect(&pool, ("POST", &checks), &operator, Some(cpu.clone()), StatusCode::FORBIDDEN).await;
@@ -102,6 +146,12 @@ db_tests! {
         let probe = json!({"kind": "port", "name": "https", "interval_ms": 30_000, "probe": "central",
                            "params": {"host": "127.0.0.1", "port": 443}});
         expect(&pool, ("POST", &checks), &admin, Some(probe), StatusCode::BAD_REQUEST).await;
+        let sensors = expect(&pool, ("GET", &format!("/api/servers/{db}/sensors")), &viewer, None,
+            StatusCode::OK).await;
+        let sensor = find(&sensors["sensors"], "name", "cpu");
+        assert_eq!((&sensor["origin"], &sensor["interval_ms"]), (&json!("tag"), &json!(10_000)));
+        assert_eq!(sensor["entry_id"], check["id"]);
+        assert_eq!(sensor["tag"]["name"], "databases");
         let list = expect(&pool, ("GET", &checks), &viewer, None, StatusCode::OK).await;
         assert_eq!(list["entries"][0]["tag_id"].as_str(), Some(databases.as_str()));
 

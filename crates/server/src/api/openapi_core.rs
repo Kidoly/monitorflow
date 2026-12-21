@@ -305,7 +305,9 @@ parameters but never their values. Connected agents get the change within second
 #[utoipa::path(get, path = "/api/v1/servers/{id}/sensors", tag = "sensors",
     summary = "Get a server's effective sensors",
     description = "What the server's agent runs: the built-in checks overlaid with its site's rows, then its \
-own, each with where it comes from (`origin`, and the row's `entry_id`). A ready-made application check also \
+tags', then its own, each with where it comes from (`origin`, and the row's `entry_id`). A sensor from a tag \
+names it in `tag`; `also_set_by` lists the server's other tags that set the same sensor, which it won \
+over. A ready-made application check also \
 has `primary`, the metric that stands for it in the server's sensor list, with `per` when there is one row per \
 container or node (ADR-0235). `revision` is the configuration's; `in_sync` says whether the agent has applied \
 it.\n\n\
@@ -596,7 +598,8 @@ within seconds; an open incident's `threshold` still shows the values it opened 
 #[utoipa::path(get, path = "/api/v1/servers/{id}/thresholds/effective", tag = "thresholds",
     summary = "Get a server's effective thresholds",
     description = "The thresholds MonitorFlow checks the server's metrics against: the built-in ones \
-overlaid with its site's rows, then its own, each with where it comes from. Muted ones are listed with \
+overlaid with its site's rows, then its tags', then its own, each with where it comes from. A threshold from \
+a tag names it in `tag`; `also_set_by` lists the server's other tags that set it, which it won over. Muted ones are listed with \
 `enabled: false`. One metric and instance can have one rule of each `kind`. `recommended` lists rules \
 MonitorFlow suggests for the site that nobody added or declined yet: post one to the site's thresholds to \
 add it, or the same with `enabled: false` to decline it.\n\n\

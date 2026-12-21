@@ -23,10 +23,11 @@ use uuid::Uuid;
 use super::access::authorize;
 use super::audit::{self, Event};
 use super::auth::CurrentUser;
+use super::tag_layers::{ServerTags, Setter, TagRef};
 use super::{ApiError, ApiState};
 use crate::plugins;
 use crate::secrets::{self, Column};
-use crate::sensor_config::{self, Layer, Row, Spec};
+use crate::sensor_config::{self, Row, Spec};
 
 /// Most parameters on one row.
 pub const MAX_PARAMS: usize = 32;
@@ -522,6 +523,8 @@ pub enum Origin {
     Default,
     /// A row of the site.
     Site,
+    /// A row of one of the server's tags (ADR-0240).
+    Tag,
     /// A row of the server itself.
     Server,
 }
@@ -532,6 +535,13 @@ pub struct EffectiveSensor {
     pub origin: Origin,
     /// The row it comes from; `null` for a built-in default.
     pub entry_id: Option<Uuid>,
+    /// The tag it comes from when `origin` is `tag` (ADR-0240).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tag: Option<TagRef>,
+    /// The server's other tags that set it too and lost, the strongest
+    /// first; absent when none did.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub also_set_by: Vec<TagRef>,
     pub kind: String,
     pub name: String,
     pub instance: String,
@@ -1316,14 +1326,8 @@ pub async fn effective(
     let (_, revision, applied_revision, applied_at, site_interval, device) =
         server.ok_or(ApiError::NotFound)?;
     let (check_interval_ms, check_interval_origin) = builtin_interval(site_interval);
-    // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
-    let entries: Vec<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {ENTRY_COLUMNS} FROM sensor_configs WHERE site_id = $1 OR server_id = $2"
-    )))
-    .bind(site_id)
-    .bind(server_id)
-    .fetch_all(&mut *tx)
-    .await?;
+    let entries = rows_of(&mut tx, site_id, server_id).await?;
+    let tags = ServerTags::of(&mut *tx, server_id).await?;
     tx.commit().await?;
     Ok(Json(Effective {
         server_id,
@@ -1334,7 +1338,7 @@ pub async fn effective(
         applied_revision,
         applied_at,
         in_sync: applied_revision == Some(revision),
-        sensors: effective_sensors_of(&entries, check_interval_ms, device),
+        sensors: effective_sensors_of(&entries, check_interval_ms, device, &tags),
     }))
 }
 
@@ -1377,14 +1381,9 @@ pub(super) async fn server_effective(
     site_id: Uuid,
     site_interval: Option<i32>,
 ) -> Result<Vec<EffectiveSensor>, sqlx::Error> {
-    // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
-    let entries: Vec<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {ENTRY_COLUMNS} FROM sensor_configs WHERE site_id = $1 OR server_id = $2"
-    )))
-    .bind(site_id)
-    .bind(server_id)
-    .fetch_all(pool)
-    .await?;
+    let mut conn = pool.acquire().await?;
+    let entries = rows_of(&mut conn, site_id, server_id).await?;
+    let tags = ServerTags::of(&mut *conn, server_id).await?;
     let device: bool = sqlx::query_scalar("SELECT kind = 'device' FROM servers WHERE id = $1")
         .bind(server_id)
         .fetch_optional(pool)
@@ -1394,15 +1393,36 @@ pub(super) async fn server_effective(
         &entries,
         builtin_interval(site_interval).0,
         device,
+        &tags,
     ))
+}
+
+/// The rows of `server_id` of `site_id`: its own, its site's and its
+/// tags'.
+async fn rows_of(
+    db: &mut PgConnection,
+    site_id: Uuid,
+    server_id: Uuid,
+) -> Result<Vec<Entry>, sqlx::Error> {
+    // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ENTRY_COLUMNS} FROM sensor_configs
+         WHERE site_id = $1 OR server_id = $2
+            OR tag_id IN (SELECT tag_id FROM server_tags WHERE server_id = $2)"
+    )))
+    .bind(site_id)
+    .bind(server_id)
+    .fetch_all(&mut *db)
+    .await
 }
 
 /// Resolves `entries` over the built-in checks every
 /// `builtin_interval_ms` with [`sensor_config::resolve`], the function the
 /// push uses, then names the row each sensor comes from: the server's
-/// row for its key if any, else the site's, else a built-in default.
+/// row for its key if any, else its strongest tag's, else the site's,
+/// else a built-in default.
 fn effective_sensors(entries: &[Entry], builtin_interval_ms: u64) -> Vec<EffectiveSensor> {
-    effective_sensors_of(entries, builtin_interval_ms, false)
+    effective_sensors_of(entries, builtin_interval_ms, false, &ServerTags::default())
 }
 
 /// [`effective_sensors`] of a server, or of a `device`, which runs no
@@ -1412,6 +1432,7 @@ fn effective_sensors_of(
     entries: &[Entry],
     builtin_interval_ms: u64,
     device: bool,
+    tags: &ServerTags,
 ) -> Vec<EffectiveSensor> {
     let mut probe: Vec<EffectiveSensor> = entries
         .iter()
@@ -1419,6 +1440,8 @@ fn effective_sensors_of(
         .map(|e| EffectiveSensor {
             origin: Origin::Server,
             entry_id: Some(e.id),
+            tag: None,
+            also_set_by: Vec::new(),
             kind: e.kind.clone(),
             name: e.name.clone(),
             instance: e.instance.clone(),
@@ -1435,20 +1458,20 @@ fn effective_sensors_of(
         return probe;
     }
     let entries: Vec<&Entry> = entries.iter().filter(|e| e.probe.is_none()).collect();
-    let mut sensors = agent_sensors(&entries, builtin_interval_ms);
+    let mut sensors = agent_sensors(&entries, builtin_interval_ms, tags);
     sensors.extend(probe);
     sensors
 }
 
-fn agent_sensors(entries: &[&Entry], builtin_interval_ms: u64) -> Vec<EffectiveSensor> {
+fn agent_sensors(
+    entries: &[&Entry],
+    builtin_interval_ms: u64,
+    tags: &ServerTags,
+) -> Vec<EffectiveSensor> {
     let rows = entries
         .iter()
         .map(|e| Row {
-            layer: if e.server_id.is_some() {
-                Layer::Server
-            } else {
-                Layer::Site
-            },
+            layer: tags.layer(e.server_id.is_some(), e.tag_id),
             spec: Spec {
                 kind: e.kind.clone(),
                 name: e.name.clone(),
@@ -1463,21 +1486,21 @@ fn agent_sensors(entries: &[&Entry], builtin_interval_ms: u64) -> Vec<EffectiveS
     sensor_config::resolve(rows, builtin_interval_ms)
         .into_iter()
         .map(|spec| {
-            let of = |server: bool| {
-                entries.iter().find(|e| {
-                    e.server_id.is_some() == server
-                        && e.name == spec.name
-                        && e.instance == spec.instance
+            let setters: Vec<Setter> = entries
+                .iter()
+                .filter(|e| e.name == spec.name && e.instance == spec.instance)
+                .map(|e| Setter {
+                    id: e.id,
+                    server: e.server_id.is_some(),
+                    tag: e.tag_id,
                 })
-            };
-            let (origin, entry_id) = match (of(true), of(false)) {
-                (Some(e), _) => (Origin::Server, Some(e.id)),
-                (None, Some(e)) => (Origin::Site, Some(e.id)),
-                (None, None) => (Origin::Default, None),
-            };
+                .collect();
+            let source = tags.source(&setters);
             EffectiveSensor {
-                origin,
-                entry_id,
+                origin: source.origin,
+                entry_id: source.entry_id,
+                tag: source.tag,
+                also_set_by: source.also_set_by,
                 primary: PrimaryMetric::of(&spec.kind),
                 kind: spec.kind,
                 name: spec.name,
@@ -1684,5 +1707,45 @@ mod tests {
             && s.entry_id.is_none()
             && s.interval_ms == 300_000));
         assert_eq!(defaults.len(), 5);
+    }
+
+    #[test]
+    fn tag_checks_come_between_the_site_and_the_server() {
+        let (linux, databases) = (Uuid::from_u128(10), Uuid::from_u128(11));
+        let tags = ServerTags::new(vec![
+            (linux, 0, "linux".into()),
+            (databases, 10, "databases".into()),
+        ]);
+        let of_tag = |tag, name, interval_ms| Entry {
+            site_id: None,
+            tag_id: Some(tag),
+            ..entry(false, name, "", interval_ms, true)
+        };
+        let entries = [
+            entry(false, "cpu", "", 30_000, true),
+            of_tag(linux, "cpu", 20_000),
+            of_tag(databases, "cpu", 10_000),
+            of_tag(linux, "memory", 15_000),
+            entry(true, "memory", "", 5_000, true),
+        ];
+        let sensors = effective_sensors_of(&entries, 60_000, false, &tags);
+        let of = |name: &str| sensors.iter().find(|s| s.name == name).unwrap();
+        let names = |tags: &[TagRef]| tags.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        let cpu = of("cpu");
+        assert_eq!(
+            (cpu.origin, cpu.entry_id, cpu.interval_ms),
+            (Origin::Tag, Some(entries[2].id), 10_000)
+        );
+        assert_eq!(cpu.tag.as_ref().map(|t| t.name.as_str()), Some("databases"));
+        assert_eq!(names(&cpu.also_set_by), ["linux"]);
+        let memory = of("memory");
+        assert_eq!(
+            (memory.origin, memory.entry_id, memory.interval_ms),
+            (Origin::Server, Some(entries[4].id), 5_000)
+        );
+        assert!(memory.tag.is_none());
+        assert_eq!(names(&memory.also_set_by), ["linux"]);
+        // A device gets no agent check, from a tag or else.
+        assert!(effective_sensors_of(&entries, 60_000, true, &tags).is_empty());
     }
 }

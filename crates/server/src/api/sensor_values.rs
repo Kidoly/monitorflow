@@ -358,6 +358,8 @@ mod tests {
         EffectiveSensor {
             origin: Origin::Default,
             entry_id: None,
+            tag: None,
+            also_set_by: Vec::new(),
             kind: kind.into(),
             name: name.into(),
             instance: instance.into(),

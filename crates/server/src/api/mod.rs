@@ -522,7 +522,9 @@
 //! views carry the interval of the built-in checks, `check_interval_ms`,
 //! and whether the site sets it, `check_interval_origin`. A server's rows
 //! win over its tags', the tags' over its site's; between two tags, the
-//! higher priority wins, then the name first in alphabetical order.
+//! higher priority wins, then the name first in alphabetical order. The
+//! effective views name the tag a value comes from, `tag`, and the other
+//! tags that set it, `also_set_by`.
 //!
 //! # Thresholds
 //!
@@ -953,6 +955,7 @@ pub mod software;
 pub mod software_switch;
 pub mod sources;
 pub mod sso_login;
+pub mod tag_layers;
 pub mod tag_rules;
 pub mod tags;
 pub mod third_party;
