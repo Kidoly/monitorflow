@@ -46,6 +46,9 @@ pub struct Params {
     pub to: Option<Timestamp>,
     /// Only this customer's sites and services.
     pub customer_id: Option<Uuid>,
+    /// Only the servers with this tag now, without business services
+    /// (ADR-0240): a global tag, or one of `customer_id`.
+    pub tag_id: Option<Uuid>,
 }
 
 /// Query string of `GET /api/availability/report`.
@@ -56,6 +59,9 @@ pub struct FileParams {
     pub from: Option<Timestamp>,
     pub to: Option<Timestamp>,
     pub customer_id: Option<Uuid>,
+    /// Only the servers with this tag now, without business services
+    /// (ADR-0240): a global tag, or one of `customer_id`.
+    pub tag_id: Option<Uuid>,
     /// `csv` or `pdf`.
     pub format: String,
     /// `en` (the default) or `fr`.
@@ -72,6 +78,9 @@ pub struct FileParams {
 pub struct UptimeParams {
     /// Only this customer's sites and services.
     pub customer_id: Option<Uuid>,
+    /// Only the servers with this tag now, without business services
+    /// (ADR-0240): a global tag, or one of `customer_id`.
+    pub tag_id: Option<Uuid>,
     /// The instant the windows end at, RFC 3339; now when absent or in
     /// the future.
     pub at: Option<Timestamp>,
@@ -106,13 +115,15 @@ pub fn period(
     Ok((from, to))
 }
 
-/// What `user` may read for `customer` or everything, and the customer's
-/// name: 404 for a customer outside their reach.
+/// What `user` may read for `customer` or everything, narrowed to the
+/// servers with `tag`, and the customer's and tag's names: 404 for a
+/// customer or tag outside their reach, 400 for another customer's tag.
 async fn reach(
     conn: &mut sqlx::PgConnection,
     user: &CurrentUser,
     customer: Option<Uuid>,
-) -> Result<(Reach, Option<String>), ApiError> {
+    tag: Option<Uuid>,
+) -> Result<(Reach, Option<String>, Option<String>), ApiError> {
     if !user.can_read() {
         return Err(ApiError::Forbidden);
     }
@@ -128,7 +139,14 @@ async fn reach(
                 super::access::Scope::All => None,
                 super::access::Scope::Only(ids) => Some(ids.clone()),
             };
-            (Reach { sites, services_of }, None)
+            (
+                Reach {
+                    sites,
+                    services_of,
+                    tag,
+                },
+                None,
+            )
         }
         Some(customer) => {
             let row: Option<String> =
@@ -158,12 +176,28 @@ async fn reach(
                 Reach {
                     sites: Some(sites),
                     services_of: Some(services_of),
+                    tag,
                 },
                 Some(name),
             )
         }
     };
-    Ok((reach, name))
+    let tag_name = match tag {
+        None => None,
+        Some(tag) => {
+            let owner = super::tags::reach(&mut *conn, user, tag, false).await?;
+            if owner.is_some() && customer.is_some() && owner != customer {
+                return Err(ApiError::Invalid(
+                    "A report's tag is a global tag or one of its customer.".into(),
+                ));
+            }
+            sqlx::query_scalar("SELECT name FROM tags WHERE id = $1")
+                .bind(tag)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+    };
+    Ok((reach, name, tag_name))
 }
 
 /// The report `user` may read over `period`, for `customer` or everything,
@@ -172,16 +206,18 @@ async fn report(
     state: &ApiState,
     user: &CurrentUser,
     period: Span,
-    customer: Option<Uuid>,
+    (customer, tag): (Option<Uuid>, Option<Uuid>),
     zone: Option<TimeZone>,
 ) -> Result<(Report, Option<Uptime>), ApiError> {
     let mut conn = state.pool.acquire().await?;
-    let (reach, name) = reach(&mut conn, user, customer).await?;
+    let (reach, name, tag_name) = reach(&mut conn, user, customer, tag).await?;
     let now = Timestamp::now();
     let data = load(&mut conn, &reach, period, now).await?;
     let mut report = build(&data, period, now);
     report.customer_id = customer;
     report.customer_name = name;
+    report.tag_id = tag;
+    report.tag_name = tag_name;
     let uptime = match zone {
         Some(zone) => Some(uptime_at_end(&mut conn, &reach, period, &zone, now).await?),
         None => None,
@@ -198,9 +234,15 @@ pub async fn get(
     let Query(params) = params.map_err(|r| ApiError::Invalid(r.body_text()))?;
     let period = period(params.from, params.to, Timestamp::now()).map_err(ApiError::Invalid)?;
     Ok(Json(
-        report(&state, &user, period, params.customer_id, None)
-            .await?
-            .0,
+        report(
+            &state,
+            &user,
+            period,
+            (params.customer_id, params.tag_id),
+            None,
+        )
+        .await?
+        .0,
     ))
 }
 
@@ -219,7 +261,7 @@ pub async fn uptime(
         return Err(ApiError::Invalid("`at` is in 2000 or later.".into()));
     }
     let mut conn = state.pool.acquire().await?;
-    let (reach, _) = reach(&mut conn, &user, params.customer_id).await?;
+    let (reach, ..) = reach(&mut conn, &user, params.customer_id, params.tag_id).await?;
     let data = load(&mut conn, &reach, uptime::period(at), now).await?;
     Ok(Json(uptime::build(&data, at, &zone, now)))
 }
@@ -273,7 +315,8 @@ pub async fn file(
         _ => return Err(ApiError::Invalid("The format is `csv` or `pdf`.".into())),
     };
     let wants_uptime = (extension == "pdf").then(|| zone.clone());
-    let (report, uptime) = report(&state, &user, period, params.customer_id, wants_uptime).await?;
+    let place = (params.customer_id, params.tag_id);
+    let (report, uptime) = report(&state, &user, period, place, wants_uptime).await?;
     let name = file_name(&report, &zone, extension);
     let body = render(&report, uptime, extension, zone, language).await?;
     let mut response = body.into_response();

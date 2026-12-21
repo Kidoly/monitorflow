@@ -73,6 +73,7 @@ fn data() -> Data {
             span: (at("2026-11-20T00:00:00Z"), at("2026-11-20T23:00:00Z")),
             reason: "Patches".into(),
             window: true,
+            tagged: None,
         }],
         services: vec![Service {
             id: Uuid::from_u128(9),

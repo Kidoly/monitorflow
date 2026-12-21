@@ -50,7 +50,10 @@ fn list_notification_channels() {}
 ///
 /// Administrators of what it notifies about: everything, the customer of
 /// `customer_id` or the site of `site_id`. The channel starts hearing of
-/// what it covers at once; send a test to check it. Audited as
+/// what it covers at once; send a test to check it. With `tag_id`, a
+/// global tag or one of the customer it covers, it hears only of servers
+/// with the tag, as tags change; never of a relay or of what concerns no
+/// server. The tag cannot be removed while a channel names it. Audited as
 /// `notification.channel_create`, without the secret and with only the
 /// host of a webhook. Not safe to repeat: send `Idempotency-Key` to retry.
 #[utoipa::path(post, path = "/api/v1/notifications/channels", tag = "notifications",
@@ -64,18 +67,20 @@ fn list_notification_channels() {}
         "customer_id": "4f7d1c2e-0a5b-4c3d-9e8f-1a2b3c4d5e6f",
         "site_id": null,
         "follow_up_only": false,
+        "tag_id": null,
     })),
     responses(
         (status = 201, description = "Added", body = notifications::ChannelView, example = json!(channel_email())),
-        (status = 400, description = "`invalid`: unknown kind, settings that do not fit it (no recipient, a URL with a password, a chat URL of another service…), a secret over 1024 bytes, a customer and a site together, an unknown customer or site, a plugin not turned on there", body = ErrorBody),
+        (status = 400, description = "`invalid`: unknown kind, settings that do not fit it (no recipient, a URL with a password, a chat URL of another service…), a secret over 1024 bytes, a customer and a site together, an unknown customer or site, a plugin not turned on there, another customer's tag", body = ErrorBody),
         (status = 403, description = "`forbidden`: not an administrator of what it would notify about; `api_key_scope`", body = ErrorBody),
+        (status = 404, description = "`not_found`: the tag does not exist or is outside the key's reach", body = ErrorBody),
     ))]
 fn create_notification_channel() {}
 
 /// Change a notification channel
 ///
-/// Replaces its kind, settings, what it notifies about and
-/// `follow_up_only`; the secret
+/// Replaces its kind, settings, what it notifies about,
+/// `follow_up_only` and `tag_id`; the secret
 /// only when one is given. Administrators of what it notifies about now
 /// and of what it will. A stored secret stays only with the place it was
 /// typed for: changing the mail server, its port or username, or a
@@ -91,12 +96,13 @@ fn create_notification_channel() {}
         "customer_id": null,
         "site_id": "9b2e6a41-3c7d-4e8f-a1b2-c3d4e5f60718",
         "follow_up_only": true,
+        "tag_id": "3d5f7a9b-1c2e-4f6a-8b0d-2e4f6a8c0e1f",
     })),
     responses(
         (status = 200, description = "Changed", body = notifications::ChannelView, example = json!(channel_webhook())),
         (status = 400, description = "`invalid`: as when adding one, or a new destination without its secret", body = ErrorBody),
         (status = 403, description = "`forbidden`: not an administrator of what it would notify about; `api_key_scope`", body = ErrorBody),
-        (status = 404, description = "`not_found`: no such channel, or not one the key's maker administers", body = ErrorBody),
+        (status = 404, description = "`not_found`: no such channel, or not one the key's maker administers, or a tag outside the key's reach", body = ErrorBody),
     ))]
 fn update_notification_channel() {}
 
@@ -149,6 +155,8 @@ fn channel_email() -> serde_json::Value {
         "last_error": null,
         "last_error_at": null,
         "follow_up_only": false,
+        "tag_id": null,
+        "tag_name": null,
     })
 }
 
@@ -167,5 +175,7 @@ fn channel_webhook() -> serde_json::Value {
         "last_error": "hooks.example.com answered 503 Service Unavailable.",
         "last_error_at": "2026-11-13T03:12:44Z",
         "follow_up_only": true,
+        "tag_id": "3d5f7a9b-1c2e-4f6a-8b0d-2e4f6a8c0e1f",
+        "tag_name": "databases",
     })
 }

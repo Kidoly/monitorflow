@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type FormEvent, useCallback, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 
 import { t } from "@/i18n";
 import {
@@ -11,6 +11,7 @@ import {
   type Customer,
   type LibraryScript,
   type Site,
+  type Tag,
   api,
   describeError,
   isUnauthorized,
@@ -37,12 +38,15 @@ interface Places {
   scripts: LibraryScript[];
   customers: Customer[];
   sites: Site[];
+  tags: Tag[];
 }
 
 interface Draft {
   name: string;
   /** "" for everything, `c:<id>` for a customer, `s:<id>` for a site. */
   place: string;
+  /** "" for every server of the place. */
+  tagId: string;
   event: AutomationEvent;
   metric: string;
   scriptId: string;
@@ -52,10 +56,11 @@ interface Draft {
 }
 
 function draftOf(rule: AutomationRule | null): Draft {
-  if (!rule) return { name: "", place: "", event: "incident_opened", metric: "", scriptId: "", values: {}, enabled: true, cooldown: "60" };
+  if (!rule) return { name: "", place: "", tagId: "", event: "incident_opened", metric: "", scriptId: "", values: {}, enabled: true, cooldown: "60" };
   return {
     name: rule.name,
     place: rule.site_id ? `s:${rule.site_id}` : rule.customer_id ? `c:${rule.customer_id}` : "",
+    tagId: rule.tag_id ?? "",
     event: rule.event,
     metric: rule.metric ?? "",
     scriptId: rule.script_id,
@@ -80,7 +85,12 @@ export function describeEvent(rule: Pick<AutomationRule, "event" | "metric">): s
 function RuleForm({ rule, places, onSaved, onCancel }: { rule: AutomationRule | null; places: Places; onSaved: () => void; onCancel: () => void }) {
   const me = useMe();
   const multiCustomer = useMultiCustomer();
-  const [draft, setDraft] = useState(() => draftOf(rule));
+  const [draft, setDraft] = useState(() => {
+    const draft = draftOf(rule);
+    // Everywhere is for global administrators: others start on their first customer, as the list shows.
+    const first = places.customers.find((c) => administersCustomer(me, c.id));
+    return !rule && !administersEverything(me) && first ? { ...draft, place: `c:${first.id}` } : draft;
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
@@ -90,6 +100,8 @@ function RuleForm({ rule, places, onSaved, onCancel }: { rule: AutomationRule | 
       ? places.sites.find((s) => s.id === draft.place.slice(2))?.customer_id
       : undefined;
   const scripts = places.scripts.filter((s) => s.customer_id === null || s.customer_id === placeCustomer);
+  // A global tag, or one of the customer the rule covers.
+  const tags = places.tags.filter((g) => g.customer_id === null || g.customer_id === placeCustomer);
   const script = scripts.find((s) => s.id === draft.scriptId);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -108,6 +120,7 @@ function RuleForm({ rule, places, onSaved, onCancel }: { rule: AutomationRule | 
       parameters: values,
       enabled: draft.enabled,
       cooldown_minutes: Number(draft.cooldown) || 60,
+      tag_id: draft.tagId || null,
     };
     try {
       if (rule) await api.updateAutomationRule(rule.id, request);
@@ -128,7 +141,7 @@ function RuleForm({ rule, places, onSaved, onCancel }: { rule: AutomationRule | 
         </label>
         <label className={admin.field}>
           {t("scripts.rules.form.place")}
-          <select className={fieldClass} value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value, scriptId: "", values: {} })}>
+          <select className={fieldClass} value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value, tagId: "", scriptId: "", values: {} })}>
             {administersEverything(me) && <option value="">{t("scripts.rules.everywhere")}</option>}
             {places.customers
               .filter((c) => administersCustomer(me, c.id))
@@ -146,6 +159,20 @@ function RuleForm({ rule, places, onSaved, onCancel }: { rule: AutomationRule | 
               ))}
           </select>
         </label>
+        {(tags.length > 0 || draft.tagId) && (
+          <label className={admin.field}>
+            {t("scripts.rules.form.tag")}
+            <select className={fieldClass} value={draft.tagId} onChange={(e) => set("tagId", e.target.value)}>
+              <option value="">{t("scripts.rules.form.anyServer")}</option>
+              {draft.tagId && !tags.some((g) => g.id === draft.tagId) && <option value={draft.tagId}>{t("scripts.rules.tagGone")}</option>}
+              {tags.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       <div className={styles.row}>
         <label className={admin.field}>
@@ -253,16 +280,33 @@ export function AutomationRules() {
   const open = (target: AutomationRule | "new") => {
     setEditing(target);
     if (!places)
-      void Promise.all([api.scripts(), api.customers(), api.sites()])
-        .then(([s, c, si]) => setPlaces({ scripts: s.scripts, customers: c.customers, sites: si.sites }))
-        .catch(() => setPlaces({ scripts: [], customers: [], sites: [] }));
+      void Promise.all([api.scripts(), api.customers(), api.sites(), api.tags().catch(() => ({ tags: [] }))])
+        .then(([s, c, si, tg]) => setPlaces({ scripts: s.scripts, customers: c.customers, sites: si.sites, tags: tg.tags }))
+        .catch(() => setPlaces({ scripts: [], customers: [], sites: [], tags: [] }));
   };
   const saved = () => {
     setEditing(null);
     refresh();
   };
-  const placeName = (r: AutomationRule) =>
-    r.site_id ? t("scripts.rules.oneSite") : r.customer_id ? (multiCustomer ? t("scripts.rules.oneCustomer") : t("scripts.rules.allSites")) : t("scripts.rules.everywhere");
+  // The names of the tags rules narrow to, for the Where column.
+  const [tagNames, setTagNames] = useState<Map<string, string>>(new Map());
+  const tagged = data?.rules.some((r) => r.tag_id) ?? false;
+  useEffect(() => {
+    if (!tagged) return;
+    const controller = new AbortController();
+    api.tags(controller.signal).then((list) => setTagNames(new Map(list.tags.map((g) => [g.id, g.name]))), () => {});
+    return () => controller.abort();
+  }, [tagged]);
+  const placeName = (r: AutomationRule) => {
+    const place = r.site_id
+      ? t("scripts.rules.oneSite")
+      : r.customer_id
+        ? multiCustomer
+          ? t("scripts.rules.oneCustomer")
+          : t("scripts.rules.allSites")
+        : t("scripts.rules.everywhere");
+    return r.tag_id ? t("scripts.rules.withTag", { place, tag: tagNames.get(r.tag_id) ?? t("scripts.rules.tagGone") }) : place;
+  };
   const columns: Column<AutomationRule>[] = [
     { key: "name", header: t("scripts.rules.column.rule"), cell: (r) => <PrimaryCell title={r.name} sub={describeEvent(r)} /> },
     { key: "script", header: t("scripts.rules.column.script"), cell: (r) => <Link href={scriptHref(r.script_id)}>{r.script_name}</Link> },

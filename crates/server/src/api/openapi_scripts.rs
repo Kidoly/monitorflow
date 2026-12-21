@@ -9,6 +9,7 @@ use utoipa::OpenApi;
 
 use super::openapi::{Common, ErrorBody};
 use super::openapi_core::ex;
+use super::openapi_tags::TAG;
 use super::{automation_rules, scripts};
 use crate::scripts::automation::{EventKind, Firing};
 use crate::scripts::run::{RunState, Target};
@@ -151,7 +152,8 @@ fn run_detail(state: &str) -> Value {
 fn rule_view() -> Value {
     json!({
         "id": RULE, "name": "Clear the cache when /var fills", "customer_id": ex::CUSTOMER,
-        "site_id": null, "event": "incident_opened", "metric": "monitorflow_disk_used_ratio",
+        "site_id": null, "tag_id": TAG, "event": "incident_opened",
+        "metric": "monitorflow_disk_used_ratio",
         "script_id": SCRIPT, "script_name": "clear-app-cache", "parameters": {"days": "3"},
         "enabled": true, "cooldown_minutes": 60,
         "created_at": "2026-12-04T09:00:00Z", "updated_at": "2026-12-04T09:00:00Z",
@@ -161,7 +163,7 @@ fn rule_view() -> Value {
 
 fn rule_request() -> Value {
     json!({
-        "name": "Clear the cache when /var fills", "customer_id": ex::CUSTOMER,
+        "name": "Clear the cache when /var fills", "customer_id": ex::CUSTOMER, "tag_id": TAG,
         "event": "incident_opened", "metric": "monitorflow_disk_used_ratio",
         "script_id": SCRIPT, "parameters": {"days": "3"}, "enabled": true,
         "cooldown_minutes": 60
@@ -263,8 +265,11 @@ fn delete_script() {}
 #[utoipa::path(post, path = "/api/v1/remediation/scripts/{id}/runs", tag = "scripts",
     summary = "Run a script",
     description = "Runs the script on one server or a group of servers (`servers`), every server of \
-a site (`site`) or of a business service (`business_service`), all of one customer, now or at \
-`scheduled_at`. The risk rules classify it for each server's site: forbidden is 400; otherwise it is \
+a site (`site`), of a business service (`business_service`) or of one customer with a tag (`tag`, \
+ADR-0240; `customer_id` is needed for a global tag), all of one customer, now or at `scheduled_at`. \
+The servers of a site, a service or a tag are those of the moment the run is made: the run keeps \
+them, approved or not, whatever the tag does later. A tag gives no right: only the servers the caller \
+reads are taken. The risk rules classify it for each server's site: forbidden is 400; otherwise it is \
 `scheduled` when the caller may approve its tier on every site (approver for `read_only` and \
 `low_impact`, administrator for `high_impact`), else `awaiting_approval` until an approver decides, \
 for 24 hours at most. When its time comes, each server gets a signed `run_script` command; a server \
@@ -280,17 +285,21 @@ with the reason. A command waits an hour for an offline server.\n\n\
         ("servers" = (summary = "Two servers, now", value = json!({
             "target": {"kind": "servers", "server_ids": [ex::SERVER, ex::SERVER_2]},
             "parameters": {"days": "14"}}))),
+        ("tag" = (summary = "The customer's servers with a global tag", value = json!({
+            "target": {"kind": "tag", "tag_id": TAG, "customer_id": ex::CUSTOMER},
+            "parameters": {"days": "14"}}))),
     )),
     responses(
         (status = 201, description = "Made", body = scripts::RunDetail,
             example = json!(run_detail("awaiting_approval"))),
         (status = 400, description = "No server, servers of several customers, another customer's \
-script, a missing or bad parameter, an unknown version, a time over a year ahead, or forbidden by \
-the risk rules: `invalid`", body = ErrorBody),
+script, a global tag without `customer_id` or a customer's tag with another, a missing or bad \
+parameter, an unknown version, a time over a year ahead, or forbidden by the risk rules: `invalid`",
+            body = ErrorBody),
         (status = 403, description = "Below the script's `run_role` on a server's site: `forbidden`",
             body = ErrorBody),
-        (status = 404, description = "No such script, or a server, site or business service the key \
-does not see: `not_found`", body = ErrorBody),
+        (status = 404, description = "No such script, or a server, site, business service, tag or \
+customer the key does not see: `not_found`", body = ErrorBody),
         (status = 409, description = "The script was deleted: `conflict`", body = ErrorBody),
     ))]
 fn run_script() {}
@@ -382,7 +391,9 @@ fn cancel_run() {}
     description = "Rules whose place (everything, a customer or a site) the caller reads, by name. \
 A rule runs its script on a server when an incident opens there (`incident_opened`, of any metric but \
 `offline`, or of `metric`), when its check `metric` fails (`check_failed`), or when it joins \
-(`server_joined`, a first enrollment). Each run is classified as an AI command: read-only runs at \
+(`server_joined`, a first enrollment). With `tag_id`, only servers of its place that have the tag at \
+the time of the event (ADR-0240); a server joining gets its tags from rules within a minute, and the \
+event waits for them up to an hour. Each run is classified as an AI command: read-only runs at \
 once, low impact when the site lets AI changes run on their own, the rest waits for approval. At \
 most one run per server per `cooldown_minutes`, and 50 per rule per hour.\n\n\
 **Who**: any role. **Area**: `remediation`.",
@@ -399,7 +410,7 @@ fn list_rules() {}
     summary = "Add an automation rule",
     description = "Adds a rule. It takes only events after it was made. Its script must be one of \
 every customer, or the customer's own for a rule of that customer or one of its sites; the values \
-given must suit its parameters.\n\n\
+given must suit its parameters. Its tag, if any, is a global tag or one of the customer it covers.\n\n\
 **Who**: administrator of the place: of everything, of the customer as a whole, or of the site. \
 **Area**: `remediation`. Audited as `automation_rule.create`.",
     request_body(content = automation_rules::RuleRequest, example = json!(rule_request())),
@@ -407,10 +418,10 @@ given must suit its parameters.\n\n\
         (status = 201, description = "Added", body = automation_rules::RuleDetail,
             example = json!({"rule": rule_view(), "firings": []})),
         (status = 400, description = "No name, both a customer and a site, a missing or stray \
-metric, a cooldown out of range, another customer's script or bad parameters: `invalid`",
+metric, a cooldown out of range, another customer's script or tag, or bad parameters: `invalid`",
             body = ErrorBody),
         (status = 403, description = "Not an administrator of the place: `forbidden`", body = ErrorBody),
-        (status = 404, description = "A place or script the key does not see: `not_found`",
+        (status = 404, description = "A place, script or tag the key does not see: `not_found`",
             body = ErrorBody),
     ))]
 fn create_rule() {}

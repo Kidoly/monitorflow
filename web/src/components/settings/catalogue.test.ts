@@ -19,8 +19,8 @@ describe("settings catalogue", () => {
       ["System", 2],
       ["My account", 2],
     ]);
-    expect(ids(groups)).toHaveLength(18);
-    expect(ids(groups).slice(0, 4)).toEqual(["sites", "add-servers", "relays", "import"]);
+    expect(ids(groups)).toHaveLength(19);
+    expect(ids(groups).slice(0, 5)).toEqual(["sites", "tags", "add-servers", "relays", "import"]);
     expect(ids(groups).at(-1)).toBe("preferences");
   });
 
@@ -28,6 +28,7 @@ describe("settings catalogue", () => {
     const visible = ids(visibleSettings(customerAdmin));
     expect(visible).toEqual([
       "sites",
+      "tags",
       "add-servers",
       "relays",
       "import",
@@ -45,9 +46,10 @@ describe("settings catalogue", () => {
     const groups = visibleSettings(global);
     expect(ids(filterSettings(groups, "back", global))).toEqual(["backups"]);
     expect(ids(filterSettings(groups, "mib", global))).toEqual(["snmp"]);
+    expect(ids(filterSettings(groups, "policies", global))).toEqual(["tags"]);
     expect(ids(filterSettings(groups, "SLACK", global))).toEqual(["notifications"]);
     expect(ids(filterSettings(groups, "install command", global))).toEqual(["add-servers"]);
-    expect(ids(filterSettings(groups, "  ", global))).toHaveLength(18);
+    expect(ids(filterSettings(groups, "  ", global))).toHaveLength(19);
     expect(ids(filterSettings(groups, "dark theme", global))).toEqual(["preferences"]);
     expect(filterSettings(groups, "nothing like this", global)).toEqual([]);
   });

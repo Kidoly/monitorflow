@@ -5,6 +5,7 @@ import {
   type EffectiveSensor,
   type EffectiveThreshold,
   type SensorConfigEntry,
+  type TagRef,
   type ThresholdRequest,
   api,
 } from "./api";
@@ -16,12 +17,13 @@ import { primaryMetric, sensorOf } from "./sensors";
 /**
  * One sensor's rule (ADR-0016, ADR-0017): how often it runs, its timeout
  * and its alert, and the level each comes from. Levels stack as Built-in,
- * then the site's default, then the server's, then one instance of the
- * server's, like one disk; the most specific wins.
+ * then the site's default, then one of the server's tags (ADR-0240), then
+ * the server's, then one instance of the server's, like one disk; the most
+ * specific wins.
  */
-export type RuleLevel = "builtin" | "site" | "server" | "sensor";
+export type RuleLevel = "builtin" | "site" | "tag" | "server" | "sensor";
 
-const RANK: Record<RuleLevel, number> = { builtin: 0, site: 1, server: 2, sensor: 3 };
+const RANK: Record<RuleLevel, number> = { builtin: 0, site: 1, tag: 2, server: 3, sensor: 4 };
 
 /** The source badge of a rule, in the active language: read when shown. */
 export const LEVEL_LABELS: Record<RuleLevel, string> = {
@@ -30,6 +32,9 @@ export const LEVEL_LABELS: Record<RuleLevel, string> = {
   },
   get site() {
     return t("sensors.level.site");
+  },
+  get tag() {
+    return t("sensors.level.someTag");
   },
   get server() {
     return t("sensors.level.server");
@@ -79,7 +84,7 @@ export function rowRule(
 /** The level a threshold comes from; a server's row for one instance of several is the sensor's own. */
 export function thresholdLevel(rule: EffectiveThreshold, several: boolean): RuleLevel {
   if (rule.origin === "default") return "builtin";
-  if (rule.origin === "site") return "site";
+  if (rule.origin === "site" || rule.origin === "tag") return rule.origin;
   return several && rule.instance !== null ? "sensor" : "server";
 }
 
@@ -93,6 +98,18 @@ export function ruleLevel(sensor: EffectiveSensor, rule: EffectiveThreshold | un
   const timing = timingLevel(sensor);
   const alert = rule ? thresholdLevel(rule, several) : "builtin";
   return RANK[alert] > RANK[timing] ? alert : timing;
+}
+
+/** A level's badge: "Tag databases" for a tag's (ADR-0240), else "Site default", "This server"… */
+export function levelLabel(level: RuleLevel, tag: TagRef | undefined): string {
+  return level === "tag" && tag ? t("sensors.level.tag", { name: tag.name }) : LEVEL_LABELS[level];
+}
+
+/** The badge of a sensor row: its most specific level, naming the tag when it is one. */
+export function ruleLabel(sensor: EffectiveSensor, rule: EffectiveThreshold | undefined, several: boolean): string {
+  const level = ruleLevel(sensor, rule, several);
+  const tag = rule && thresholdLevel(rule, several) === "tag" ? rule.tag : sensor.tag;
+  return levelLabel(level, tag);
 }
 
 const SIGNS = { ">": ">", ">=": "≥", "<": "<", "<=": "≤" } as const;

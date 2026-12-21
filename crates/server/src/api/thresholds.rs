@@ -27,9 +27,9 @@ use super::notifications::audit_by;
 use super::sensors::{
     body, parse_id, Origin, Owner, CHECK_VIOLATION, FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION,
 };
+use super::tag_layers::{ServerTags, Setter, Source, TagRef};
 use super::{ApiError, ApiState};
 use crate::alerting::rules::{self, Comparison, Condition, Function, Kind, Rule};
-use crate::sensor_config::Layer;
 
 /// Longest accepted duration, in seconds: one day, as the schema allows.
 pub const MAX_DURATION_S: u32 = 86_400;
@@ -509,6 +509,13 @@ pub struct EffectiveThreshold {
     pub origin: Origin,
     /// The row it comes from; `null` for a built-in default.
     pub threshold_id: Option<Uuid>,
+    /// The tag of that row, when `origin` is `tag`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tag: Option<TagRef>,
+    /// The server's other tags that set the same metric, instance and
+    /// kind, the strongest first: the value above won over them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub also_set_by: Vec<TagRef>,
     pub metric: String,
     /// `null`: every instance.
     pub instance: Option<String>,
@@ -569,6 +576,17 @@ pub struct SiteEffective {
     pub thresholds: Vec<EffectiveThreshold>,
     /// Suggestions for the site.
     pub recommended: Vec<RecommendedThreshold>,
+}
+
+/// Body of `GET /api/tags/{id}/thresholds/effective`: what a tag brings
+/// (ADR-0240).
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = TagThresholds)]
+pub struct TagEffective {
+    pub tag_id: Uuid,
+    /// By metric and instance, muted ones included; those from the tag
+    /// have `origin` `tag`.
+    pub thresholds: Vec<EffectiveThreshold>,
 }
 
 const ENTRY_COLUMNS: &str =
@@ -893,18 +911,21 @@ pub async fn effective(
     let (_, revision) = server.ok_or(ApiError::NotFound)?;
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
     let entries: Vec<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {ENTRY_COLUMNS} FROM thresholds WHERE site_id = $1 OR server_id = $2"
+        "SELECT {ENTRY_COLUMNS} FROM thresholds
+         WHERE site_id = $1 OR server_id = $2
+            OR tag_id IN (SELECT tag_id FROM server_tags WHERE server_id = $2)"
     )))
     .bind(site_id)
     .bind(server_id)
     .fetch_all(&mut *tx)
     .await?;
+    let tags = ServerTags::of(&mut *tx, server_id).await?;
     tx.commit().await?;
     Ok(Json(Effective {
         server_id,
         site_id,
         revision,
-        thresholds: effective_thresholds(&entries),
+        thresholds: effective_thresholds(&entries, &tags),
         recommended: recommended(&entries),
     }))
 }
@@ -931,8 +952,35 @@ pub async fn effective_site(
     .await?;
     Ok(Json(SiteEffective {
         site_id,
-        thresholds: effective_thresholds(&entries),
+        thresholds: effective_thresholds(&entries, &ServerTags::default()),
         recommended: recommended(&entries),
+    }))
+}
+
+/// `GET /api/tags/{id}/thresholds/effective`: the built-in defaults
+/// overlaid with the tag's rows (ADR-0240), as a server with only this
+/// tag, on a site without rows, gets them.
+pub async fn effective_tag(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<Json<TagEffective>, ApiError> {
+    let tag_id = parse_id(&id)?;
+    let mut conn = state.pool.acquire().await?;
+    Owner::Tag(tag_id)
+        .authorize(&mut conn, &user, false)
+        .await?;
+    // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
+    let entries: Vec<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ENTRY_COLUMNS} FROM thresholds WHERE tag_id = $1"
+    )))
+    .bind(tag_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let tags = ServerTags::only(&mut *conn, tag_id).await?;
+    Ok(Json(TagEffective {
+        tag_id,
+        thresholds: effective_thresholds(&entries, &tags),
     }))
 }
 
@@ -968,15 +1016,12 @@ pub fn rule_of(e: &Entry) -> Option<Rule> {
     })
 }
 
-fn view(
-    origin: Origin,
-    threshold_id: Option<Uuid>,
-    rule: &Rule,
-    enabled: bool,
-) -> EffectiveThreshold {
+fn view(source: Source, rule: &Rule, enabled: bool) -> EffectiveThreshold {
     EffectiveThreshold {
-        origin,
-        threshold_id,
+        origin: source.origin,
+        threshold_id: source.entry_id,
+        tag: source.tag,
+        also_set_by: source.also_set_by,
         metric: rule.metric.clone(),
         instance: rule.instance.clone(),
         enabled,
@@ -996,17 +1041,13 @@ fn view(
 
 /// Resolves `entries` with [`rules::resolve`], the function the engine
 /// uses, then names the row each key comes from: the server's row if any,
-/// else the site's, else a built-in default.
-fn effective_thresholds(entries: &[Entry]) -> Vec<EffectiveThreshold> {
+/// else its strongest tag's, else the site's, else a built-in default.
+fn effective_thresholds(entries: &[Entry], tags: &ServerTags) -> Vec<EffectiveThreshold> {
     let rows = entries
         .iter()
         .filter_map(|e| {
             Some(rules::Row {
-                layer: if e.server_id.is_some() {
-                    Layer::Server
-                } else {
-                    Layer::Site
-                },
+                layer: tags.layer(e.server_id.is_some(), e.tag_id),
                 rule: rule_of(e)?,
                 enabled: e.enabled,
             })
@@ -1015,24 +1056,29 @@ fn effective_thresholds(entries: &[Entry]) -> Vec<EffectiveThreshold> {
     rules::resolve(rows)
         .entries()
         .filter_map(|(metric, instance, kind, rule)| {
-            let of = |server: bool| {
-                entries.iter().find(|e| {
-                    e.server_id.is_some() == server
-                        && e.metric == metric
+            let rows: Vec<&Entry> = entries
+                .iter()
+                .filter(|e| {
+                    e.metric == metric
                         && e.instance.as_deref() == instance
                         && e.kind == kind.as_str()
                 })
-            };
-            let (origin, row) = match (of(true), of(false)) {
-                (Some(e), _) => (Origin::Server, Some(e)),
-                (None, Some(e)) => (Origin::Site, Some(e)),
-                (None, None) => (Origin::Default, None),
-            };
+                .collect();
+            let setters: Vec<Setter> = rows
+                .iter()
+                .map(|e| Setter {
+                    id: e.id,
+                    server: e.server_id.is_some(),
+                    tag: e.tag_id,
+                })
+                .collect();
+            let source = tags.source(&setters);
+            let row = rows.iter().find(|e| Some(e.id) == source.entry_id);
             // An enabled key shows the rule in force, a muted one the row
             // that mutes it; only rows mute, so a muted key has one.
             match (rule, row) {
-                (Some(rule), _) => Some(view(origin, row.map(|e| e.id), rule, true)),
-                (None, Some(e)) => Some(view(origin, Some(e.id), &rule_of(e)?, false)),
+                (Some(rule), _) => Some(view(source, rule, true)),
+                (None, Some(e)) => Some(view(source, &rule_of(e)?, false)),
                 (None, None) => None,
             }
         })
@@ -1199,7 +1245,7 @@ mod tests {
             entry(false, Some("/boot"), None, false),
             entry(true, Some("/data"), Some(0.9), true),
         ];
-        let view: Vec<_> = effective_thresholds(&entries)
+        let view: Vec<_> = effective_thresholds(&entries, &ServerTags::default())
             .into_iter()
             .map(|t| {
                 (
@@ -1254,11 +1300,60 @@ mod tests {
                 (memory, None, Origin::Default, None, true, Some(0.10)),
             ]
         );
-        let defaults = effective_thresholds(&[]);
+        let defaults = effective_thresholds(&[], &ServerTags::default());
         assert_eq!(defaults.len(), rules::builtin_defaults().len());
         assert!(defaults
             .iter()
             .all(|t| t.origin == Origin::Default && t.enabled));
+    }
+
+    #[test]
+    fn tag_rows_come_between_the_site_and_the_server() {
+        let (linux, databases) = (Uuid::from_u128(10), Uuid::from_u128(11));
+        let tags = ServerTags::new(vec![
+            (linux, 0, "linux".into()),
+            (databases, 10, "databases".into()),
+        ]);
+        let of_tag = |tag, instance, warning| Entry {
+            site_id: None,
+            tag_id: Some(tag),
+            ..entry(false, instance, warning, true)
+        };
+        let entries = [
+            entry(false, None, Some(0.8), true),
+            of_tag(linux, None, Some(0.85)),
+            of_tag(databases, None, Some(0.95)),
+            of_tag(linux, Some("/data"), Some(0.6)),
+            entry(true, Some("/data"), Some(0.9), true),
+        ];
+        let view = effective_thresholds(&entries, &tags);
+        let disk = |instance: Option<&str>| {
+            view.iter()
+                .find(|t| t.metric == DISK && t.instance.as_deref() == instance)
+                .unwrap()
+        };
+        let names = |tags: &[TagRef]| tags.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        // The stronger tag wins over the weaker one and the site.
+        let all = disk(None);
+        assert_eq!(
+            (all.origin, all.threshold_id, all.warning),
+            (Origin::Tag, Some(entries[2].id), Some(0.95))
+        );
+        assert_eq!(all.tag.as_ref().map(|t| t.name.as_str()), Some("databases"));
+        assert_eq!(names(&all.also_set_by), ["linux"]);
+        // The server's own row wins over every tag.
+        let data = disk(Some("/data"));
+        assert_eq!(
+            (data.origin, data.threshold_id, data.warning),
+            (Origin::Server, Some(entries[4].id), Some(0.9))
+        );
+        assert!(data.tag.is_none());
+        assert_eq!(names(&data.also_set_by), ["linux"]);
+        // Without the tags, the site's row is in force.
+        let site = effective_thresholds(&entries[..1], &tags);
+        let row = site.iter().find(|t| t.metric == DISK).unwrap();
+        assert_eq!((row.origin, row.warning), (Origin::Site, Some(0.8)));
+        assert!(row.also_set_by.is_empty());
     }
 
     #[test]
@@ -1393,7 +1488,7 @@ mod tests {
         forecast.comparison = ">=".into();
         forecast.window_s = Some(86_400);
         forecast.target = Some(1.0);
-        let view = effective_thresholds(&[forecast.clone()]);
+        let view = effective_thresholds(&[forecast.clone()], &ServerTags::default());
         let disk: Vec<_> = view.iter().filter(|t| t.metric == DISK).collect();
         assert_eq!(disk.len(), 2);
         assert_eq!(disk[1].kind, "forecast");

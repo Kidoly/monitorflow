@@ -1,5 +1,7 @@
 //! A tag's checks and thresholds through the API (ADR-0240): who reads and
-//! changes them, and the audit log. Ignored without `DATABASE_URL`.
+//! changes them, the effective views that name the tag a value comes from
+//! and the tags it won over, and the audit log. Ignored without
+//! `DATABASE_URL`.
 
 use axum::http::StatusCode;
 use monitorflow_server::api::users::GrantScope;
@@ -55,6 +57,22 @@ fn id(value: &Value) -> String {
     value["id"].as_str().unwrap().to_owned()
 }
 
+/// The item of `list` whose `field` is `value`, for every instance.
+fn find<'a>(list: &'a Value, field: &str, value: &str) -> &'a Value {
+    let every = |t: &Value| t["instance"].is_null() || t["instance"] == "";
+    list.as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t[field] == value && every(t))
+        .unwrap_or_else(|| panic!("no {value} in {list}"))
+}
+
+fn names(tags: &Value) -> Vec<&str> {
+    tags.as_array()
+        .map(|a| a.iter().map(|t| t["name"].as_str().unwrap()).collect())
+        .unwrap_or_default()
+}
+
 fn disk(warning: f64) -> Value {
     json!({"metric": DISK, "comparison": ">", "warning": warning})
 }
@@ -94,7 +112,33 @@ db_tests! {
         let unknown = format!("/api/tags/{}/thresholds", Uuid::new_v4());
         expect(&pool, ("GET", &unknown), &viewer, None, StatusCode::NOT_FOUND).await;
 
-        // A tag's checks run on agents.
+        // The stronger tag wins over the weaker one and the site; the panel
+        // names it and the tag it won over.
+        let effective = format!("/api/servers/{db}/thresholds/effective");
+        let view = expect(&pool, ("GET", &effective), &viewer, None, StatusCode::OK).await;
+        let threshold = find(&view["thresholds"], "metric", DISK);
+        assert_eq!(threshold["origin"], "tag", "{threshold}");
+        assert_eq!(threshold["warning"], 0.95);
+        assert_eq!(threshold["threshold_id"], row["id"]);
+        assert_eq!(threshold["tag"]["name"], "databases");
+        assert_eq!(names(&threshold["also_set_by"]), ["linux"]);
+        // The site's own view knows no tag.
+        let site_view = expect(&pool, ("GET", &format!("/api/sites/{paris}/thresholds/effective")),
+            &viewer, None, StatusCode::OK).await;
+        let threshold = find(&site_view["thresholds"], "metric", DISK);
+        assert_eq!((&threshold["origin"], &threshold["warning"]), (&json!("site"), &json!(0.8)));
+        assert!(threshold.get("also_set_by").is_none(), "{threshold}");
+
+        // The server's own row wins over every tag.
+        let own = format!("/api/servers/{db}/thresholds");
+        expect(&pool, ("POST", &own), &operator, Some(disk(0.7)), StatusCode::CREATED).await;
+        let view = expect(&pool, ("GET", &effective), &viewer, None, StatusCode::OK).await;
+        let threshold = find(&view["thresholds"], "metric", DISK);
+        assert_eq!((&threshold["origin"], &threshold["warning"]), (&json!("server"), &json!(0.7)));
+        assert!(threshold.get("tag").is_none(), "{threshold}");
+        assert_eq!(names(&threshold["also_set_by"]), ["databases", "linux"]);
+
+        // Checks layer the same way; a tag's checks run on agents.
         let checks = format!("/api/tags/{databases}/sensor_configs");
         let cpu = json!({"kind": "cpu", "interval_ms": 10_000});
         expect(&pool, ("POST", &checks), &operator, Some(cpu.clone()), StatusCode::FORBIDDEN).await;
@@ -102,6 +146,12 @@ db_tests! {
         let probe = json!({"kind": "port", "name": "https", "interval_ms": 30_000, "probe": "central",
                            "params": {"host": "127.0.0.1", "port": 443}});
         expect(&pool, ("POST", &checks), &admin, Some(probe), StatusCode::BAD_REQUEST).await;
+        let sensors = expect(&pool, ("GET", &format!("/api/servers/{db}/sensors")), &viewer, None,
+            StatusCode::OK).await;
+        let sensor = find(&sensors["sensors"], "name", "cpu");
+        assert_eq!((&sensor["origin"], &sensor["interval_ms"]), (&json!("tag"), &json!(10_000)));
+        assert_eq!(sensor["entry_id"], check["id"]);
+        assert_eq!(sensor["tag"]["name"], "databases");
         let list = expect(&pool, ("GET", &checks), &viewer, None, StatusCode::OK).await;
         assert_eq!(list["entries"][0]["tag_id"].as_str(), Some(databases.as_str()));
 
@@ -150,6 +200,47 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn a_tag_s_own_view_overlays_the_built_in_values(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let paris = site(&pool, "paris").await;
+        let root = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
+        let viewer = login(&pool, "viewer", Role::Viewer, GrantScope::Site(paris)).await;
+        let databases = id(&expect(&pool, ("POST", "/api/tags"), &root,
+            Some(json!({"customer_id": DEFAULT_CUSTOMER, "name": "databases"})), StatusCode::CREATED).await);
+        let row = expect(&pool, ("POST", &format!("/api/tags/{databases}/thresholds")), &root,
+            Some(disk(0.75)), StatusCode::CREATED).await;
+        let check = json!({"kind": "systemd", "name": "services", "interval_ms": 30000,
+                           "params": {"units": "postgresql.service"}});
+        expect(&pool, ("POST", &format!("/api/tags/{databases}/sensor_configs")), &root,
+            Some(check), StatusCode::CREATED).await;
+        // A site's rows stay out of what the tag brings.
+        expect(&pool, ("POST", &format!("/api/sites/{paris}/thresholds")), &root,
+            Some(disk(0.8)), StatusCode::CREATED).await;
+
+        let view = expect(&pool, ("GET", &format!("/api/tags/{databases}/thresholds/effective")),
+            &viewer, None, StatusCode::OK).await;
+        assert_eq!(view["tag_id"], databases.as_str());
+        let threshold = find(&view["thresholds"], "metric", DISK);
+        assert_eq!((&threshold["origin"], &threshold["warning"]), (&json!("tag"), &json!(0.75)));
+        assert_eq!((&threshold["threshold_id"], &threshold["tag"]["name"]), (&row["id"], &json!("databases")));
+        let thresholds = view["thresholds"].as_array().unwrap();
+        assert!(thresholds.iter().any(|t| t["origin"] == "default"), "{view}");
+        assert!(thresholds.iter().all(|t| t["origin"] != "site"), "{view}");
+
+        let view = expect(&pool, ("GET", &format!("/api/tags/{databases}/sensors")),
+            &viewer, None, StatusCode::OK).await;
+        assert!(view["check_interval_ms"].as_u64().unwrap() > 0, "{view}");
+        let services = find(&view["sensors"], "name", "services");
+        assert_eq!((&services["origin"], &services["tag"]["name"]), (&json!("tag"), &json!("databases")));
+        assert_eq!(find(&view["sensors"], "name", "cpu")["origin"], "default");
+
+        for uri in [format!("/api/tags/{}/sensors", Uuid::new_v4()),
+                    format!("/api/tags/{}/thresholds/effective", Uuid::new_v4())] {
+            expect(&pool, ("GET", &uri), &viewer, None, StatusCode::NOT_FOUND).await;
+        }
+    }
+
+    #[sqlx::test]
     async fn another_customer_never_reads_a_tag_s_rows(pool: PgPool) {
         let other: Uuid = sqlx::query_scalar("INSERT INTO customers (name) VALUES ('other') RETURNING id")
             .fetch_one(&pool)
@@ -164,6 +255,8 @@ db_tests! {
         for (method, uri, body) in [
             ("GET", format!("/api/tags/{tag}/thresholds"), None),
             ("GET", format!("/api/tags/{tag}/sensor_configs"), None),
+            ("GET", format!("/api/tags/{tag}/sensors"), None),
+            ("GET", format!("/api/tags/{tag}/thresholds/effective"), None),
             ("POST", format!("/api/tags/{tag}/thresholds"), Some(disk(0.5))),
             ("PUT", format!("/api/thresholds/{}", id(&row)), Some(disk(0.5))),
             ("DELETE", format!("/api/thresholds/{}", id(&row)), None),
