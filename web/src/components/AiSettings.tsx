@@ -190,6 +190,7 @@ function Ai() {
       )}
       {settings.from_config ? <FromConfig settings={settings} /> : <AiForm settings={settings} onSaved={setSaved} />}
       <DiagnosisLanguage settings={settings} onSaved={setSaved} />
+      <CheckSuggestions settings={settings} onSaved={setSaved} />
       {settings.enabled && <AllowCommands />}
     </div>
   );
@@ -243,6 +244,55 @@ function DiagnosisLanguage({ settings, onSaved }: { settings: AiSettings; onSave
             <option value="en">{LOCALE_NAMES.en}</option>
             <option value="fr">{LOCALE_NAMES.fr}</option>
           </select>
+        </div>
+      </div>
+      {error && (
+        <p className={sys.error} role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Whether people may ask the AI for the checks a server lacks (ADR-0239): its own switch, off
+ * by default even with AI on, as each ask is a paid request. Saved as soon as it is flipped.
+ */
+function CheckSuggestions({ settings, onSaved }: { settings: AiSettings; onSaved: (settings: AiSettings) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+  // Older servers do not say: nothing to switch.
+  if (settings.check_suggestions === undefined) return null;
+  async function turn(on: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(await api.setAiCheckSuggestions(on));
+    } catch (e) {
+      setError(t("ai.checkSuggestions.failed", { error: describeError(e) }));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className={sys.card} aria-labelledby={id}>
+      <div className={sys.head}>
+        <div className={sys.rowText}>
+          <h2 id={id} className={sys.title}>
+            {t("ai.checkSuggestions.title")}
+          </h2>
+          <p className={sys.note}>{t("ai.checkSuggestions.note")}</p>
+        </div>
+        <div className={sys.control}>
+          <Switch
+            checked={settings.check_suggestions}
+            onChange={(on) => void turn(on)}
+            disabled={busy}
+            aria-label={t("ai.checkSuggestions.title")}
+            label={settings.check_suggestions ? t("ai.active") : t("ai.inactive")}
+          />
         </div>
       </div>
       {error && (

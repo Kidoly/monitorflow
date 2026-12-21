@@ -4932,6 +4932,8 @@ export interface AiSettings {
   language?: "en" | "fr" | null;
   /** The language of the next diagnosis. */
   effective_language?: "en" | "fr";
+  /** Whether people may ask the AI for the checks a server lacks (ADR-0239); off by default. Absent from older servers. */
+  check_suggestions?: boolean;
 }
 
 /** What the AI form holds; an empty key or address uses the stored one of the same provider. */
@@ -5881,6 +5883,9 @@ export const api = {
   /** Sets the language of AI diagnoses, null to follow the people's; global administrators only, audited (ADR-0181). */
   setAiLanguage: (language: "en" | "fr" | null) =>
     request<AiSettings>("/api/settings/ai/language", { method: "PUT", body: { language } }),
+
+  setAiCheckSuggestions: (enabled: boolean) =>
+    request<AiSettings>("/api/settings/ai/check-suggestions", { method: "PUT", body: { enabled } }),
 
   /** Tests a key and model without saving; an empty key tests the stored one. */
   testAiSettings: (body: AiForm) =>
