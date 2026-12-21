@@ -277,6 +277,14 @@ pub const NOTES: &[(&str, &str)] = &[
         "There is no address MonitorFlow can check it at.",
     ),
     (
+        "tag_name",
+        "A tag's name has at most 64 characters, without control characters.",
+    ),
+    (
+        "tag_not_made",
+        "There is no tag of this name yet, and making one needs the right to manage tags.",
+    ),
+    (
         "device_no_agent",
         "It becomes a device, which has no agent to measure this.",
     ),
