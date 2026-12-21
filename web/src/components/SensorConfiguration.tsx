@@ -29,13 +29,14 @@ import {
   type ApplyTo,
   type RuleChange,
   type RulePlace,
-  LEVEL_LABELS,
   applyToChoices,
   applyToFor,
   instanceNoun,
+  levelLabel,
   ownOverrides,
   perInstance,
   resetRule,
+  ruleLabel,
   ruleLevel,
   ruleOf,
   saveRule,
@@ -185,7 +186,7 @@ function facts(
     ...(sensor && Object.keys(sensor.params).length > 0
       ? [{ label: t("sensors.config.parameters"), value: Object.entries(sensor.params).map(([k, v]) => `${k}=${v}`).join(" "), mono: true }]
       : []),
-    ...(sensor ? [{ label: t("sensors.config.appliesFrom"), value: LEVEL_LABELS[ruleLevel(sensor, rule, perInstance(sensor, instance))] }] : []),
+    ...(sensor ? [{ label: t("sensors.config.appliesFrom"), value: ruleLabel(sensor, rule, perInstance(sensor, instance)) }] : []),
     // Up to date is the normal state: only waiting or out of date is a fact worth a line.
     ...(data.config && !data.config.in_sync ? [configurationFact(data.config)] : []),
   ];
@@ -246,9 +247,9 @@ function setByFact(sensor: EffectiveSensor, rule: EffectiveThreshold | undefined
     label: t("sensors.config.setBy"),
     value: (
       <>
-        {t("sensors.config.setByHowOften", { level: LEVEL_LABELS[timingLevel(sensor)] })}
+        {t("sensors.config.setByHowOften", { level: levelLabel(timingLevel(sensor), sensor.tag) })}
         {rule && (
-          <span className={admin.dim}>{t("sensors.config.setByThresholds", { level: LEVEL_LABELS[thresholdLevel(rule, several)] })}</span>
+          <span className={admin.dim}>{t("sensors.config.setByThresholds", { level: levelLabel(thresholdLevel(rule, several), rule.tag) })}</span>
         )}
       </>
     ),

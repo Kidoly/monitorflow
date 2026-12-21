@@ -166,6 +166,7 @@ db_tests! {
                 "identity_providers",
                 "import_created",
                 "import_runs",
+                "import_tag_placements",
                 "incident_acknowledgements",
                 "incident_events",
                 "incident_follow_ups",

@@ -83,7 +83,7 @@ describe("SilenceBar", () => {
     await choose("Mettre en silence les notifications de web-1", "1 heure");
     expect(await screen.findByText(/En silence jusqu’à/)).toBeInTheDocument();
     expect(screen.getByText(/Kernel update, par alice, jusqu’à/)).toBeInTheDocument();
-        expect(bodyOf(fetchMock.mock.calls.find((c) => c[1]?.method === "POST"))).toMatchObject({ reason: "Maintenance planifiée" });
+    expect(bodyOf(fetchMock.mock.calls.find((c) => c[1]?.method === "POST"))).toMatchObject({ reason: "Maintenance planifiée" });
   });
 
   it("silences until tomorrow morning", async () => {
@@ -206,10 +206,29 @@ describe("SilenceBar", () => {
 });
 
 describe("SilencesPage", () => {
-  const everything = silence({ id: "x2", scope: "all", target_id: null, target_name: null, site_id: null, customer_id: null, can_end: false });
+  const everything = silence({
+    id: "x2",
+    scope: "all",
+    target_id: null,
+    target_name: null,
+    site_id: null,
+    customer_id: null,
+    can_end: false,
+  });
   const choices = {
-    "GET /api/customers": { status: 200, body: { customers: [{ id: "c1", name: "acme", site_count: 1 }, { id: "c2", name: "globex", site_count: 1 }] } },
-    "GET /api/sites": { status: 200, body: { sites: [{ id: "site-1", name: "paris", customer_id: "c1", customer_name: "acme", server_count: 1 }] } },
+    "GET /api/customers": {
+      status: 200,
+      body: {
+        customers: [
+          { id: "c1", name: "acme", site_count: 1 },
+          { id: "c2", name: "globex", site_count: 1 },
+        ],
+      },
+    },
+    "GET /api/sites": {
+      status: 200,
+      body: { sites: [{ id: "site-1", name: "paris", customer_id: "c1", customer_name: "acme", server_count: 1 }] },
+    },
     "GET /api/servers": { status: 200, body: { servers: [], next_cursor: null } },
   };
 
@@ -227,7 +246,11 @@ describe("SilencesPage", () => {
     );
     const active = await screen.findByRole("region", { name: "Silenced now" });
     const planned = screen.getByRole("region", { name: "Planned" });
-    expect(within(active).getAllByRole("listitem").map((row) => row.firstElementChild?.nextSibling?.textContent)).toEqual(["web-1", "everything"]);
+    expect(
+      within(active)
+        .getAllByRole("listitem")
+        .map((row) => row.firstElementChild?.nextSibling?.textContent),
+    ).toEqual(["web-1", "everything"]);
     expect(within(planned).getByText("web-1")).toBeInTheDocument();
     expect(within(planned).getByText("Kernel update · A removed user")).toBeInTheDocument();
     // can_end decides who sees the button.
@@ -282,6 +305,60 @@ describe("SilencesPage", () => {
     expect(body).toMatchObject({ scope: "site", target_id: "site-1" });
   });
 
+  it("narrows a customer's silence to the servers with a tag, and names it (ADR-0240)", async () => {
+    const at = "2026-12-01T09:00:00Z";
+    const tag = (id: string, name: string, customer: string | null) => ({
+      id,
+      customer_id: customer,
+      customer_name: null,
+      name,
+      color: "teal",
+      description: "",
+      priority: 50,
+      rules: null,
+      server_count: 1,
+      can_change: false,
+      created_at: at,
+      updated_at: at,
+    });
+    const fetchMock = stubFetch({
+      "GET /api/silences": {
+        status: 200,
+        body: { silences: [silence({ scope: "customer", target_id: "c1", target_name: "acme", tag_id: "t9", tag_name: null })] },
+      },
+      ...choices,
+      "GET /api/tags": { status: 200, body: { tags: [tag("t1", "web", null), tag("t2", "databases", "c1"), tag("t3", "theirs", "c2")] } },
+      "POST /api/silences": { status: 201, body: silence() },
+    });
+    render(
+      <As user={customerAdmin}>
+        <SilencesPage />
+      </As>,
+    );
+    expect(await screen.findByText(/customer acme, servers tagged a removed tag/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "New silence" }));
+    const what = await screen.findByRole("combobox", { name: "What" });
+    await screen.findByRole("option", { name: "Site paris" });
+    // A site has no tag to narrow to.
+    await userEvent.selectOptions(what, "Site paris");
+    expect(screen.queryByRole("combobox", { name: "Only servers with a tag" })).not.toBeInTheDocument();
+    await userEvent.selectOptions(what, "Customer acme");
+    const tags = screen.getByRole("combobox", { name: "Only servers with a tag" });
+    expect(
+      within(tags)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Any server", "web", "databases"]);
+    await userEvent.selectOptions(tags, "databases");
+    await userEvent.type(screen.getByLabelText(/^Until/), "2030-01-02T12:00");
+    await userEvent.click(screen.getByRole("button", { name: "Silence" }));
+    expect(bodyOf(fetchMock.mock.calls.find((c) => c[1]?.method === "POST"))).toMatchObject({
+      scope: "customer",
+      target_id: "c1",
+      tag_id: "t2",
+    });
+  });
+
   it("names no customer for a single company or a customer's user (ADR-0104)", async () => {
     const own = {
       ...choices,
@@ -304,7 +381,11 @@ describe("SilencesPage", () => {
       await userEvent.click(screen.getByRole("button", { name: "New silence" }));
       const what = await screen.findByRole("combobox", { name: "What" });
       await within(what).findByRole("option", { name: "Site paris" });
-      expect(within(what).getAllByRole("option").map((o) => o.textContent)).toEqual(expected);
+      expect(
+        within(what)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual(expected);
       expect(document.body).not.toHaveTextContent(/customer|acme/i);
       unmount();
     }

@@ -25,6 +25,14 @@
   gap: 8px 12px;
 }
 
+/* A tag's value and the tags it won over (ADR-0240). */
+.origin {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
 .text {
   flex: 1 1 320px;
 }

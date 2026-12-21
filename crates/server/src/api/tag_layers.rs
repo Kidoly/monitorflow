@@ -61,6 +61,17 @@ impl ServerTags {
         Ok(Self::new(tags))
     }
 
+    /// `tag` alone, for what it brings to a server without other tags
+    /// (ADR-0240); empty for a tag that does not exist.
+    pub async fn only(db: impl sqlx::PgExecutor<'_>, tag: Uuid) -> Result<Self, sqlx::Error> {
+        let tags: Vec<(Uuid, i16, String)> =
+            sqlx::query_as("SELECT id, priority, name FROM tags WHERE id = $1")
+                .bind(tag)
+                .fetch_all(db)
+                .await?;
+        Ok(Self::new(tags))
+    }
+
     /// From `(id, priority, name)` of each tag.
     pub fn new(tags: Vec<(Uuid, i16, String)>) -> Self {
         let ranks = crate::tags::ranks(tags.iter().map(|(id, p, n)| (*id, *p, n.as_str())));
