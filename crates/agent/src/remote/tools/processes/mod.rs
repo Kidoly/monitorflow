@@ -212,12 +212,13 @@ pub fn ended(tree: &[&Raw]) -> ToolAnswer {
         ),
     };
     ToolAnswer {
-        body: Some(tool_answer::Body::Changed(ToolChanged {
+        body: Some(tool_answer::Body::Changed(Box::new(ToolChanged {
             message,
             count: tree.len() as u32,
             name: first.name.clone(),
             user: first.user.clone(),
-        })),
+            ..ToolChanged::default()
+        }))),
     }
 }
 

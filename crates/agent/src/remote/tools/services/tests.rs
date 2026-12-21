@@ -158,6 +158,93 @@ redis-server.service                         disabled
     }
 }
 
+#[cfg(target_os = "linux")]
+mod change_linux {
+    use monitorflow_common::proto::v1::{tool_answer, ServiceChange, ToolAnswer};
+    use monitorflow_common::remote_tools::code;
+
+    use super::super::change_linux::{change, parse_show, refusal, Shown};
+
+    fn ask(name: &str, action: &str) -> ServiceChange {
+        ServiceChange {
+            name: name.to_owned(),
+            action: action.to_owned(),
+        }
+    }
+
+    fn code_of(answer: &ToolAnswer) -> (&str, &str) {
+        match &answer.body {
+            Some(tool_answer::Body::Error(e)) => (&e.code, &e.message),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn what_systemctl_shows_becomes_the_audits_words() {
+        let shown = parse_show(
+            "LoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\n",
+        );
+        assert_eq!(
+            shown,
+            Shown {
+                load: "loaded".into(),
+                active: "active".into(),
+                sub: "running".into(),
+                file: "enabled".into(),
+            }
+        );
+        assert_eq!(shown.words(), "active (running), enabled");
+        let generated = parse_show("ActiveState=inactive\nSubState=dead\nUnitFileState=\n");
+        assert_eq!(generated.words(), "inactive (dead), no unit file");
+    }
+
+    #[test]
+    fn only_services_of_systemds_grammar_and_known_actions_pass() {
+        assert!(refusal(&ask("nginx.service", "restart")).is_none());
+        assert!(refusal(&ask("getty@tty1.service", "stop")).is_none());
+        for (name, action) in [
+            ("nginx.service", "reload"),
+            ("nginx.service", ""),
+            ("nginx", "start"),
+            ("getty@.service", "start"),
+            ("-x.service", "start"),
+            ("a b.service", "start"),
+            ("nginx.service; reboot", "start"),
+            ("sshd.socket", "stop"),
+        ] {
+            let refused = refusal(&ask(name, action)).expect(name);
+            assert_eq!(code_of(&refused).0, code::INVALID, "{name} {action}");
+        }
+    }
+
+    #[test]
+    fn the_agent_and_the_firewall_keep_running() {
+        for action in ["stop", "restart", "disable"] {
+            let refused = refusal(&ask("monitorflow-agent.service", action)).expect(action);
+            let (code, message) = code_of(&refused);
+            assert_eq!(code, code::PROTECTED);
+            assert!(
+                message.starts_with("monitorflow-agent.service cannot be"),
+                "{message}"
+            );
+        }
+        assert!(refusal(&ask("ufw.service", "stop")).is_some());
+        assert!(refusal(&ask("ufw.service", "start")).is_none());
+        assert!(refusal(&ask("ufw.service", "enable")).is_none());
+    }
+
+    /// Reading a unit needs no root: one that does not exist is
+    /// `not_found` before anything runs.
+    #[test]
+    fn a_unit_that_does_not_exist_is_not_found() {
+        if !std::path::Path::new("/run/systemd/system").exists() {
+            return;
+        }
+        let answer = change(&ask("monitorflow-test-nothing-here.service", "start"));
+        assert_eq!(code_of(&answer).0, code::NOT_FOUND, "{answer:?}");
+    }
+}
+
 #[cfg(windows)]
 mod nt {
     use monitorflow_common::remote_tools::service::{start, state};
@@ -207,5 +294,66 @@ mod nt {
         assert!(!services
             .iter()
             .any(|s| s.name.eq_ignore_ascii_case("Tcpip")));
+    }
+}
+
+#[cfg(windows)]
+mod change_windows {
+    use monitorflow_common::proto::v1::{tool_answer, ServiceChange, ToolAnswer};
+    use monitorflow_common::remote_tools::code;
+
+    use super::super::change_windows::{change, refusal};
+
+    fn ask(name: &str, action: &str) -> ServiceChange {
+        ServiceChange {
+            name: name.to_owned(),
+            action: action.to_owned(),
+        }
+    }
+
+    fn code_of(answer: &ToolAnswer) -> (&str, &str) {
+        match &answer.body {
+            Some(tool_answer::Body::Error(e)) => (&e.code, &e.message),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn only_service_names_and_known_actions_pass() {
+        assert!(refusal(&ask("Spooler", "restart")).is_none());
+        let long = "x".repeat(257);
+        for (name, action) in [
+            ("Spooler", "pause"),
+            ("", "start"),
+            ("a\\b", "start"),
+            ("a/b", "start"),
+            (long.as_str(), "start"),
+        ] {
+            let refused = refusal(&ask(name, action)).expect(name);
+            assert_eq!(code_of(&refused).0, code::INVALID, "{name} {action}");
+        }
+    }
+
+    #[test]
+    fn the_agent_defender_and_the_firewall_keep_running() {
+        for (name, action) in [
+            ("MonitorFlowAgent", "stop"),
+            ("monitorflowupdate", "restart"),
+            ("WinDefend", "disable"),
+            ("MpsSvc", "stop"),
+        ] {
+            let refused = refusal(&ask(name, action)).expect(name);
+            let (code, message) = code_of(&refused);
+            assert_eq!(code, code::PROTECTED, "{name} {action}");
+            assert!(message.starts_with(name), "{message}");
+        }
+        assert!(refusal(&ask("WinDefend", "start")).is_none());
+        assert!(refusal(&ask("MpsSvc", "enable")).is_none());
+    }
+
+    #[test]
+    fn a_service_that_does_not_exist_is_not_found() {
+        let answer = change(&ask("MonitorFlowTestNothingHere", "start"));
+        assert_eq!(code_of(&answer).0, code::NOT_FOUND, "{answer:?}");
     }
 }
