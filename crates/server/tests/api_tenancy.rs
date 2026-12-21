@@ -2884,7 +2884,8 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let uri = path.replace("{id}", &b.report_schedule.to_string());
             assert_eq!(ctx.status(method, &uri, None).await, not_found);
         }
-        // Tags (ADR-0240): B's are not listed, seen, changed or removed.
+        // Tags (ADR-0240): B's are not listed, seen, changed, removed or
+        // put on A's servers, and A's rules never match B's servers.
         ("GET", "/api/tags") => {
             let body = ctx.call(method, path, None).await.1;
             assert!(Ctx::mentions(&body, a.tag), "{body}");
@@ -2895,6 +2896,12 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
         ("POST", "/api/tags") => {
             let body = Some(json!({"customer_id": b.customer, "name": "db"}));
             assert_eq!(ctx.status(method, path, body).await, not_found);
+            let body = Some(json!({"customer_id": a.customer, "name": "db",
+                                   "rules": [{"site_id": b.site}]}));
+            assert_eq!(
+                ctx.status(method, path, body).await,
+                StatusCode::BAD_REQUEST
+            );
             let body = Some(json!({"name": "everywhere"}));
             assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
         }
@@ -2910,12 +2917,27 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 not_found
             );
             let uri = path.replace("{id}", &a.tag.to_string());
-            let mut moved = body;
+            let mut moved = body.clone();
             moved["customer_id"] = json!(b.customer);
             assert_eq!(
                 ctx.status(method, &uri, Some(moved)).await,
                 StatusCode::BAD_REQUEST
             );
+            let mut reaching = body;
+            reaching["rules"] = json!([{"site_id": b.site}]);
+            assert_eq!(
+                ctx.status(method, &uri, Some(reaching)).await,
+                StatusCode::BAD_REQUEST
+            );
+        }
+        ("POST", "/api/tags/preview") => {
+            let body = Some(json!({"customer_id": b.customer, "rules": [{"hostname": "*"}]}));
+            assert_eq!(ctx.status(method, path, body).await, not_found);
+            let body = Some(json!({"customer_id": a.customer, "rules": [{"hostname": "*"}]}));
+            let (status, body) = ctx.call(method, path, body).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert!(Ctx::mentions(&body, a.server), "{body}");
+            assert!(!Ctx::mentions(&body, b.server), "{body}");
         }
         ("PUT", "/api/servers/{id}/tags") => {
             let uri = path.replace("{id}", &b.server.to_string());
@@ -3818,9 +3840,13 @@ async fn keeps_customers_apart(pool: PgPool, with_key: bool) {
     let before = |table: &'static str| {
         let pool = pool.clone();
         async move {
-            // SQL-safe: `table` is a literal name from this test.
+            // SQL-safe: `table` is a literal name from this test. A case
+            // sets a server's version and puts it back, which moves
+            // `facts_changed_at`; it only tells the rules of tags to look
+            // at the server again (ADR-0240).
             sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
-                "SELECT string_agg(t::text, ',' ORDER BY id) FROM {table} t"
+                "SELECT string_agg((to_jsonb(t) - 'facts_changed_at')::text, ',' ORDER BY id)
+                 FROM {table} t"
             )))
             .fetch_one(&pool)
             .await

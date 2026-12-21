@@ -8,11 +8,11 @@ use utoipa::OpenApi;
 
 use super::openapi::{Common, ErrorBody};
 use super::openapi_core::ex;
-use super::{server_tags, tags};
+use super::{server_tags, tag_rules, tags};
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(list_tags, create_tag, get_tag, update_tag, remove_tag, set_server_tags),
+    paths(list_tags, create_tag, get_tag, update_tag, remove_tag, preview_tags, set_server_tags),
     components(schemas(ErrorBody)),
     modifiers(&Common),
 )]
@@ -20,10 +20,17 @@ pub struct Doc;
 
 const TAG: &str = "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b";
 
+fn rules() -> Value {
+    json!([
+        {"software": "postgresql*"},
+        {"system": "linux", "hostname": "db-*", "site_id": ex::SITE}
+    ])
+}
+
 fn request() -> Value {
     json!({
         "customer_id": ex::CUSTOMER, "name": "databases", "color": "blue",
-        "description": "Every PostgreSQL server", "priority": 60
+        "description": "Every PostgreSQL server", "priority": 60, "rules": rules()
     })
 }
 
@@ -31,7 +38,14 @@ fn tag() -> Value {
     json!({
         "id": TAG, "customer_id": ex::CUSTOMER, "customer_name": "acme",
         "name": "databases", "color": "blue", "description": "Every PostgreSQL server",
-        "priority": 60, "server_count": 4, "can_change": true,
+        "priority": 60,
+        "rules": [
+            {"system": null, "version": null, "site_id": null, "hostname": null,
+             "software": "postgresql*", "service": null},
+            {"system": "linux", "version": null, "site_id": ex::SITE, "hostname": "db-*",
+             "software": null, "service": null}
+        ],
+        "server_count": 4, "can_change": true,
         "created_at": "2026-12-21T09:30:00Z", "updated_at": "2026-12-21T09:30:00Z"
     })
 }
@@ -39,8 +53,9 @@ fn tag() -> Value {
 #[utoipa::path(get, path = "/api/v1/tags", tag = "servers",
     summary = "List tags",
     description = "The global tags, then those of the customers whose sites the key reads, by name. \
-`server_count` counts only the servers the key reads. With `customer_id`, only the tags that may go on \
-that customer's servers: the global ones and its own.\n\n\
+A tag's `rules` are given only where the key manages it, as a global tag's rules may name a site of any \
+customer; `server_count` counts only the servers the key reads. With `customer_id`, only the tags that \
+may go on that customer's servers: the global ones and its own.\n\n\
 **Who**: any role. **Area**: `servers`. Unknown parameters are 400.",
     params(tags::ListParams),
     responses(
@@ -59,16 +74,23 @@ Windows Server 2022. It has a name, a colour (`gray`, `blue`, `teal`, `green`, `
 `purple`), a description and a priority from 0 to 100 (50 by default): when two tags of a server set the same \
 check or threshold, the higher priority wins, then the first name.\n\n\
 A tag belongs to a customer (`customer_id`), or is global without one. People put it on servers by hand \
-(`PUT /api/v1/servers/{id}/tags`). A customer's tag goes only on that customer's servers. A tag gives no \
-right on a server.\n\n\
+(`PUT /api/v1/servers/{id}/tags`), and its `rules` put it on every server one of them matches, now and as \
+servers arrive or change: a rule sets one or more of `system` (`linux` for any Linux family, `debian`, \
+`rhel`, `windows` or `device`), `version` (a pattern on the system and version the agent reports), \
+`site_id`, `hostname`, `software` (a Linux package, a third-party app or a Windows program) and `service` \
+(a service of the inventory or one discovery saw running), and matches when all of them hold. Patterns \
+take `*` and `?`, match the whole value and ignore case. A customer's tag goes only on that customer's \
+servers. A tag gives no right on a server.\n\n\
 **Who**: a global administrator for a global tag; an administrator of the whole customer for its own. \
 **Area**: `servers`. Audited as `tag.create`. **Not safe to repeat**: send `Idempotency-Key` to retry.",
     request_body(content = tags::TagRequest, example = json!(request())),
     responses(
-        (status = 201, description = "The new tag",
+        (status = 201, description = "The new tag, on the servers its rules match now",
             body = tags::TagView, example = json!(tag())),
         (status = 400, description = "A name missing or over 64 characters, an unknown colour, a \
-priority over 100 or a description over 500 characters: `invalid`", body = ErrorBody),
+priority over 100, a description over 500 characters, over 20 rules, a rule without a condition, listed \
+twice, with an unknown system, an empty pattern or one over 256 characters, or a site of another customer: \
+`invalid`", body = ErrorBody),
         (status = 403, description = "A global tag without global administration, or a customer the \
 key does not administer as a whole: `forbidden`; or outside the key's areas: `api_key_scope`",
             body = ErrorBody),
@@ -93,8 +115,9 @@ fn get_tag() {}
 
 #[utoipa::path(put, path = "/api/v1/tags/{id}", tag = "servers",
     summary = "Change a tag",
-    description = "Replaces every field, as when creating one. It stays with its customer: \
-`customer_id` may be left out, or be its own.\n\n\
+    description = "Replaces every field, as when creating one, and puts the tag on the servers its \
+new rules match now, taking it off those they no longer match unless it was put there by hand. It stays \
+with its customer: `customer_id` may be left out, or be its own.\n\n\
 **Who**: as for creating it. **Area**: `servers`. Audited as `tag.update`. Safe to repeat.",
     params(("id" = uuid::Uuid, Path, description = "The tag")),
     request_body(content = tags::TagRequest, example = json!(request())),
@@ -113,7 +136,7 @@ fn update_tag() {}
 
 #[utoipa::path(delete, path = "/api/v1/tags/{id}", tag = "servers",
     summary = "Remove a tag",
-    description = "Removes the tag: it comes off every server.\n\n\
+    description = "Removes the tag: it comes off every server, with its rules.\n\n\
 **Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
     params(("id" = uuid::Uuid, Path, description = "The tag")),
     responses(
@@ -124,6 +147,29 @@ outside the key's areas: `api_key_scope`", body = ErrorBody),
             body = ErrorBody),
     ))]
 fn remove_tag() {}
+
+#[utoipa::path(post, path = "/api/v1/tags/preview", tag = "servers",
+    summary = "Preview the servers rules match",
+    description = "The servers and devices the key reads that `rules` would put a tag on now, among \
+those of `customer_id` when given: their number and the first 100 by site and name. Nothing is saved, so \
+rules can be tried before a tag is made or changed.\n\n\
+**Who**: as for making a tag of that customer, or a global one without `customer_id`. **Area**: \
+`servers`. Safe to repeat.",
+    request_body(content = tag_rules::PreviewRequest,
+        example = json!({"customer_id": ex::CUSTOMER, "rules": rules()})),
+    responses(
+        (status = 200, description = "What the rules match", body = tag_rules::Preview,
+            example = json!({"total": 1, "servers": [
+                {"id": ex::SERVER, "hostname": "db-1", "site_id": ex::SITE, "site_name": "paris"}
+            ]})),
+        (status = 400, description = "No rule, or a rule as creating a tag refuses: `invalid`",
+            body = ErrorBody),
+        (status = 403, description = "As for creating a tag: `forbidden`; or outside the key's areas: \
+`api_key_scope`", body = ErrorBody),
+        (status = 404, description = "The customer does not exist or is outside the key's reach: \
+`not_found`", body = ErrorBody),
+    ))]
+fn preview_tags() {}
 
 #[utoipa::path(put, path = "/api/v1/servers/{id}/tags", tag = "servers",
     summary = "Set the tags put on a server by hand",

@@ -796,6 +796,7 @@ mod tests {
             // server or relay is in the "servers" area.
             (&get, "/api/servers/{id}", Some(Area::Servers)),
             (&get, "/api/tags", Some(Area::Servers)),
+            (&post, "/api/tags/preview", Some(Area::Servers)),
             (&get, "/api/relays/{id}", Some(Area::Servers)),
             (&get, "/api/health", None),
             (&post, "/api/customers", Some(Area::Administration)),
