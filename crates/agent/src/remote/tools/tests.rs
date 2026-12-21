@@ -167,3 +167,225 @@ async fn changes_are_reported_and_never_run_from_the_queue() {
         assert!(output.error.unwrap().contains("services session"));
     }
 }
+
+/// The update service, faked: keeps each request, answers `reply`.
+struct FakeService {
+    requests: Mutex<Vec<Request>>,
+    reply: Reply,
+}
+
+#[async_trait::async_trait]
+impl UpdateService for FakeService {
+    async fn call(&self, request: &Request) -> Result<Reply, crate::packages::PackageError> {
+        self.requests.lock().unwrap().push(request.clone());
+        Ok(self.reply.clone())
+    }
+}
+
+#[tokio::test]
+async fn the_update_service_gets_each_tools_own_step() {
+    let done = ToolAnswer {
+        body: Some(tool_answer::Body::Changed(ToolChanged {
+            message: "done".into(),
+        })),
+    };
+    let cases = [
+        (reply(&done), "changed"),
+        (
+            Reply::Error("invalid request: unknown variant `process_change`".into()),
+            code::UNSUPPORTED,
+        ),
+        (
+            Reply::Error("the signed command expired".into()),
+            code::FAILED,
+        ),
+        (Reply::Tool("not base64".into()), code::FAILED),
+    ];
+    for (answer, expected) in cases {
+        let service = Arc::new(FakeService {
+            requests: Mutex::default(),
+            reply: answer,
+        });
+        let privileged = UpdateServiceChange {
+            service: service.clone(),
+        };
+        let command = Command {
+            kind: SERVICE_CHANGE.into(),
+            ..Command::default()
+        };
+        let answer = privileged.change(&command).await;
+        assert_eq!(code_of(&answer), expected);
+        assert_eq!(
+            *service.requests.lock().unwrap(),
+            [Request::signed(&command, Step::ServiceChange, None)]
+        );
+    }
+    for tool in Tool::ALL {
+        assert!(step(tool).tool_change());
+    }
+}
+
+#[cfg(unix)]
+mod sudo {
+    use std::path::{Path, PathBuf};
+
+    use monitorflow_common::command::REGISTRY_CHANGE;
+    use monitorflow_sensors::testing::write_executable;
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::helper_trust::tests::{Ca, Host, NOW};
+    use crate::helper_trust::HelperRequest;
+
+    /// A fake `sudo` that refuses `-l` unless `rule`, and a fake helper
+    /// that keeps its stdin and prints `answer.bin`.
+    struct Fakes {
+        dir: TempDir,
+    }
+
+    impl Fakes {
+        fn new(rule: bool) -> Self {
+            let dir = TempDir::new().unwrap();
+            let path = |name: &str| dir.path().join(name).display().to_string();
+            write_executable(
+                &dir.path().join("sudo"),
+                &format!(
+                    "#!/bin/sh\n[ \"$1\" = -n ] || exit 1\nshift\n\
+                     [ {rule} = true ] || {{ echo 'sudo: a password is required' >&2; exit 1; }}\n\
+                     [ \"$1\" = -l ] && exit 0\nexec \"$@\"\n"
+                ),
+                0o755,
+            );
+            write_executable(
+                &dir.path().join("monitorflow-agent"),
+                &format!(
+                    "#!/bin/sh\n[ \"$1\" = remote-change ] || exit 9\ncat > '{}'\n\
+                     cat '{}' 2>/dev/null || {{ echo 'it broke' >&2; exit 1; }}\n",
+                    path("stdin"),
+                    path("answer.bin"),
+                ),
+                0o755,
+            );
+            Self { dir }
+        }
+
+        fn path(&self, name: &str) -> PathBuf {
+            self.dir.path().join(name)
+        }
+
+        fn sudo(&self) -> Sudo {
+            Sudo {
+                tools: crate::packages::exec::Tools {
+                    sudo: self.path("sudo"),
+                    agent: self.path("monitorflow-agent"),
+                    ..Default::default()
+                },
+            }
+        }
+
+        fn config(&self, processes: &str, services: &str) -> PathBuf {
+            let path = self.path("agent.toml");
+            std::fs::write(
+                &path,
+                format!(
+                    "upstream_url = \"https://mf.example:7443\"\n\n[remote]\n\
+                     processes = \"{processes}\"\nservices = \"{services}\"\n"
+                ),
+            )
+            .unwrap();
+            path
+        }
+    }
+
+    #[tokio::test]
+    async fn sudo_runs_the_one_helper_line_with_the_signed_command() {
+        let fakes = Fakes::new(true);
+        assert!(fakes.sudo().tools.sudo_allows(&HELPER_ARGS).await);
+        let command = Command {
+            command_id: "c-1".into(),
+            kind: PROCESS_CHANGE.into(),
+            payload: vec![4, 2],
+            ..Command::default()
+        };
+        // The helper's answer comes back as it printed it.
+        let done = ToolAnswer {
+            body: Some(tool_answer::Body::Changed(ToolChanged {
+                message: "ended 3 processes".into(),
+            })),
+        };
+        std::fs::write(fakes.path("answer.bin"), done.encode_to_vec()).unwrap();
+        assert_eq!(fakes.sudo().change(&command).await, done);
+        let stdin = std::fs::read(fakes.path("stdin")).unwrap();
+        let sent = HelperRequest::read(&mut stdin.as_slice()).unwrap();
+        assert_eq!(sent.command, Some(command.clone()));
+        // A helper that answers nothing fails with its last word.
+        std::fs::remove_file(fakes.path("answer.bin")).unwrap();
+        let broke = fakes.sudo().change(&command).await;
+        let Some(tool_answer::Body::Error(error)) = &broke.body else {
+            panic!("{broke:?}")
+        };
+        assert_eq!(error.code, code::FAILED);
+        assert!(error.message.contains("it broke"), "{error:?}");
+        // Without the sudo line: unsupported, and how to fix it.
+        let old = Fakes::new(false);
+        assert!(!old.sudo().tools.sudo_allows(&HELPER_ARGS).await);
+        let refused = old.sudo().change(&command).await;
+        assert_eq!(refused, error_answer(code::UNSUPPORTED, OLD_SUDO_RULES));
+    }
+
+    fn error_answer(code: &str, message: &str) -> ToolAnswer {
+        error(code, message)
+    }
+
+    fn signed(ca: &Ca, id: &str, kind: &str) -> Command {
+        ca.sign(Command {
+            command_id: id.into(),
+            kind: kind.into(),
+            payload: vec![1],
+            issued_at_unix_ms: NOW - 1_000,
+            expires_at_unix_ms: NOW + 60_000,
+            agent_id: "web-01".into(),
+            signature: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn the_helper_needs_the_tools_consent_then_a_signed_change_of_its_kind() {
+        let fakes = Fakes::new(true);
+        let ca = Ca::new();
+        let host = Host::pinned(&ca);
+        let authorized = |config: &Path, command: &Command| {
+            let input = HelperRequest::of(command).framed();
+            helper::authorized(config, &mut input.as_slice(), |_| host.place.clone(), NOW)
+        };
+        let codes = |result: Result<(Tool, Command), ToolAnswer>| match result {
+            Ok((tool, _)) => tool.name().to_owned(),
+            Err(answer) => code_of(&answer).to_owned(),
+        };
+        let end = signed(&ca, "c-1", PROCESS_CHANGE);
+        let stop = signed(&ca, "c-2", SERVICE_CHANGE);
+        let config = fakes.config("change", "read");
+        assert_eq!(codes(authorized(&config, &end)), "processes");
+        // Once only.
+        assert_eq!(codes(authorized(&config, &end)), code::INVALID);
+        // Reading only refuses, and leaves the command unused.
+        assert_eq!(codes(authorized(&config, &stop)), code::CHANGES_OFF);
+        let config = fakes.config("read", "change");
+        assert_eq!(codes(authorized(&config, &stop)), "services");
+        // The registry is Windows' only; other kinds, other authorities
+        // and unsigned commands are refused.
+        let registry = signed(&ca, "c-3", REGISTRY_CHANGE);
+        let session = signed(&ca, "c-4", REMOTE_PROCESSES);
+        let other = signed(&Ca::new(), "c-5", SERVICE_CHANGE);
+        let mut unsigned = signed(&ca, "c-6", SERVICE_CHANGE);
+        unsigned.signature.clear();
+        for command in [&registry, &session, &other, &unsigned] {
+            assert_eq!(
+                codes(authorized(&config, command)),
+                code::INVALID,
+                "{}",
+                command.command_id
+            );
+        }
+    }
+}
