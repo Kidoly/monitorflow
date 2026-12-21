@@ -232,7 +232,7 @@ pub mod ex {
             "starts_at": "2026-11-14T22:00:00Z", "ends_at": "2026-11-15T00:00:00Z",
             "active": false, "reason": "Kernel upgrade and reboot",
             "created_by_username": "alice", "created_at": "2026-11-14T09:30:00Z",
-            "checks": null, "window_id": null, "can_end": true
+            "checks": null, "window_id": null, "tag_id": null, "tag_name": null, "can_end": true
         })
     }
 }

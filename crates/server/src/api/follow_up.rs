@@ -114,6 +114,7 @@ pub async fn follow_up_view(
         let directory = Directory::load(&mut conn).await?;
         let schedules = on_call::schedules(&mut conn, at, None).await?;
         let channels = notify::channels(&mut *conn).await?;
+        let place = (place.0, place.1, incident.server_id);
         let who = recipients(next, &schedules, &directory, &channels, place, at);
         view.state = state;
         view.next_at = Some(at);

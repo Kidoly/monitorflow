@@ -22,6 +22,7 @@ import { browserTimeZone } from "@/lib/onCall";
 import { PERIOD_CHOICES, type PeriodChoice, dateInput, describeCause, formatAvailability, formatTarget, periodOf } from "@/lib/reports";
 import { useScope } from "@/lib/scope";
 import { usePolledData } from "@/lib/usePolledData";
+import { tagsFor, useTags } from "@/lib/useTags";
 import { buttonClass, fieldClass } from "@/components/ui/Button";
 import { type Column, DataTable } from "@/components/ui/DataTable";
 import { InfoTip } from "@/components/ui/Hint";
@@ -33,6 +34,7 @@ import { formatDuration, formatExact } from "@/components/ui/time";
 import admin from "./AdminPages.module.css";
 import { Budget, Result, UptimeSection, shownInUptime, useUptime } from "./Uptime";
 import styles from "./Reports.module.css";
+import { TagSelect } from "./TagSelect";
 
 /** Reports are not live: once every five minutes is enough. */
 const REFRESH_MS = 5 * 60_000;
@@ -201,16 +203,22 @@ export function ReportsPage({ children }: { children?: ReactNode }) {
   // The period is fixed when chosen, so "this month" does not move under the reader.
   const [now] = useState(() => new Date());
   const period = useMemo(() => periodOf(choice, now, custom), [choice, now, custom]);
+  // Only the servers with a tag (ADR-0240): a global one, or one of the customer in scope.
+  const allTags = useTags();
+  const tags = scope.customerId ? tagsFor(allTags, scope.customerId) : allTags;
+  const [chosenTag, setTag] = useState("");
+  const tag = tags.some((g) => g.id === chosenTag) ? chosenTag : "";
   const query: AvailabilityQuery | null = period && {
     from: period.from.toISOString(),
     to: period.to.toISOString(),
     customer_id: scope.customerId,
+    tag_id: tag || null,
   };
-  const key = query ? `${query.from}\t${query.to}\t${query.customer_id ?? ""}` : "";
+  const key = query ? `${query.from}\t${query.to}\t${query.customer_id ?? ""}\t${tag}` : "";
   const fetcher = useCallback(
     (signal: AbortSignal) => {
-      const [from = "", to = "", owner = ""] = key.split("\t");
-      return api.availability({ from, to, customer_id: owner || null }, signal);
+      const [from = "", to = "", owner = "", tagged = ""] = key.split("\t");
+      return api.availability({ from, to, customer_id: owner || null, tag_id: tagged || null }, signal);
     },
     [key],
   );
@@ -219,7 +227,7 @@ export function ReportsPage({ children }: { children?: ReactNode }) {
   const report = data && query && Date.parse(data.from) === Date.parse(query.from) ? data : null;
   const zone = browserTimeZone();
   const language = activeLocale();
-  const uptime = useUptime(scope.customerId);
+  const uptime = useUptime(scope.customerId, tag || null);
   // Until uptime is known its rows are coming: the report's tables wait
   // rather than list everything for a moment; without it, they list all.
   const shown = uptime.data ? shownInUptime(uptime.data) : uptime.error === null ? () => true : null;
@@ -237,6 +245,12 @@ export function ReportsPage({ children }: { children?: ReactNode }) {
             ))}
           </select>
         </label>
+        {tags.length > 0 && (
+          <label className={admin.field}>
+            {t("reports.tag")}
+            <TagSelect tags={tags} value={tag} onChange={setTag} />
+          </label>
+        )}
         {choice === "custom" && (
           <>
             <label className={admin.field}>
@@ -264,6 +278,7 @@ export function ReportsPage({ children }: { children?: ReactNode }) {
         <p className={admin.fieldNote}>
           {t("reports.period.range", { from: when(period.from.toISOString()), to: when(period.to.toISOString()) })}
           {multiCustomer && report?.customer_name ? ` · ${t("reports.forCustomer", { name: report.customer_name })}` : ""}
+          {report?.tag_name ? ` · ${t("reports.forTag", { name: report.tag_name })}` : ""}
         </p>
       ) : (
         <Banner tone="warn">{t("reports.period.invalid")}</Banner>
