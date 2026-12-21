@@ -1,185 +1,51 @@
 //! Check recommendations (ADR-0134): what a server's agent saw running,
-//! turned into checks of existing kinds that the server does not have
-//! yet. Computed when asked, from the latest discovery report and the
-//! server's effective checks; nothing here adds a check.
+//! turned into checks that the server does not have yet by the discovery
+//! rules (ADR-0229, `monitorflow-discovery-rules`). Computed when asked,
+//! from the latest discovery report and the server's effective checks;
+//! nothing here adds a check.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use monitorflow_discovery_rules::{self as rules, Facts, Proposal};
 use serde::Serialize;
 
 use crate::discovery::Discovered;
 
-/// Software recognised by its services and well-known ports.
-struct Rule {
-    key: &'static str,
-    /// "PostgreSQL", in "PostgreSQL is running".
-    name: &'static str,
-    /// Unit stems, matched exactly or as a template (`postgresql@…`).
-    units: &'static [&'static str],
-    /// Ports it listens on.
-    ports: &'static [u16],
-    /// Whether a listening port recommends without any of the services:
-    /// for ports nothing else uses, like a database in a container.
-    port_alone: bool,
-}
+pub use monitorflow_discovery_rules::System;
 
-const RULES: &[Rule] = &[
-    Rule {
-        key: "postgresql",
-        name: "PostgreSQL",
-        units: &["postgresql"],
-        ports: &[5432],
-        port_alone: true,
-    },
-    Rule {
-        key: "mysql",
-        name: "MySQL or MariaDB",
-        units: &["mysql", "mysqld", "mariadb"],
-        ports: &[3306],
-        port_alone: true,
-    },
-    Rule {
-        key: "redis",
-        name: "Redis",
-        units: &["redis", "redis-server"],
-        ports: &[6379],
-        port_alone: true,
-    },
-    Rule {
-        key: "mongodb",
-        name: "MongoDB",
-        units: &["mongod"],
-        ports: &[27017],
-        port_alone: true,
-    },
-    Rule {
-        key: "mssql",
-        name: "SQL Server",
-        units: &["mssql-server"],
-        ports: &[1433],
-        port_alone: true,
-    },
-    Rule {
-        key: "elasticsearch",
-        name: "Elasticsearch",
-        units: &["elasticsearch"],
-        ports: &[9200],
-        port_alone: true,
-    },
-    Rule {
-        key: "rabbitmq",
-        name: "RabbitMQ",
-        units: &["rabbitmq-server"],
-        ports: &[5672],
-        port_alone: true,
-    },
-    Rule {
-        key: "memcached",
-        name: "Memcached",
-        units: &["memcached"],
-        ports: &[11211],
-        port_alone: true,
-    },
-    Rule {
-        key: "nginx",
-        name: "nginx",
-        units: &["nginx"],
-        ports: &[80, 443],
-        port_alone: false,
-    },
-    Rule {
-        key: "apache",
-        name: "Apache",
-        units: &["apache2", "httpd"],
-        ports: &[80, 443],
-        port_alone: false,
-    },
-    Rule {
-        key: "haproxy",
-        name: "HAProxy",
-        units: &["haproxy"],
-        ports: &[],
-        port_alone: false,
-    },
-    Rule {
-        key: "ssh",
-        name: "SSH",
-        units: &["ssh", "sshd"],
-        ports: &[22],
-        port_alone: true,
-    },
-    Rule {
-        key: "postfix",
-        name: "Postfix",
-        units: &["postfix"],
-        ports: &[25],
-        port_alone: false,
-    },
-    Rule {
-        key: "dns",
-        name: "A DNS server",
-        units: &["named", "bind9", "unbound"],
-        ports: &[53],
-        port_alone: false,
-    },
-    Rule {
-        key: "docker",
-        name: "Docker",
-        units: &["docker"],
-        ports: &[],
-        port_alone: false,
-    },
-    Rule {
-        key: "containerd",
-        name: "containerd",
-        units: &["containerd"],
-        ports: &[],
-        port_alone: false,
-    },
-    Rule {
-        key: "proxmox",
-        name: "Proxmox VE",
-        units: &["pveproxy"],
-        ports: &[8006],
-        port_alone: true,
-    },
-    Rule {
-        key: "proxmox-cluster",
-        name: "The Proxmox cluster service",
-        units: &["pve-cluster"],
-        ports: &[],
-        port_alone: false,
-    },
-    // Last: a web server not recognised above, like one in a container.
-    Rule {
-        key: "web",
-        name: "A web server",
-        units: &[],
-        ports: &[80, 443],
-        port_alone: true,
-    },
-];
-
-/// A check a recommendation proposes, as the API takes it: a kind and its
-/// parameters. The web interface names it and adds its alert as for any
-/// check added by hand.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+/// A check a recommendation proposes, as the API takes it, with the
+/// alerts that come with it.
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[schema(as = RecommendedCheck)]
 pub struct Proposed {
-    pub kind: &'static str,
-    pub params: Params,
+    /// The kind of check: `systemd`, `port`.
+    pub kind: String,
+    /// Its parameters, as the API takes them: `{"units":
+    /// "nginx.service"}`, `{"port": "5432", "host": "127.0.0.1"}`.
+    pub params: BTreeMap<String, String>,
+    /// How often it runs, in milliseconds; null for the site's interval.
+    pub interval_ms: Option<u64>,
+    /// The alerts that come with it.
+    pub alerts: Vec<ProposedAlert>,
 }
 
-/// A service check names its units; a port check its port and host.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
-#[serde(untagged)]
-#[schema(as = RecommendedParams)]
-pub enum Params {
-    Service { units: String },
-    Port { port: String, host: String },
+/// An alert a proposed check comes with: a threshold on one of its
+/// metrics, named after the check once added.
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+#[schema(as = RecommendedAlert)]
+pub struct ProposedAlert {
+    /// The check's metric, by its suffix: `active` for a service, `up`
+    /// for a port.
+    pub metric: String,
+    /// `<`, `<=`, `>` or `>=`.
+    pub comparison: String,
+    pub warning: Option<f64>,
+    pub critical: Option<f64>,
+    /// How long it must hold before it alerts, in seconds.
+    pub duration_s: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct Recommendation {
     /// Stable for what it is about, for dismissals: `postgresql`,
     /// `share:/mnt/backup`.
@@ -236,83 +102,114 @@ impl Covered {
     }
 
     fn has(&self, check: &Proposed) -> bool {
-        match &check.params {
-            Params::Service { units } => self.units.contains(units),
-            Params::Port { port, host } => port
-                .parse()
-                .is_ok_and(|p| self.ports.contains(&(host.clone(), p))),
+        let param = |key: &str| check.params.get(key);
+        match check.kind.as_str() {
+            "systemd" => param("units").is_some_and(|unit| self.units.contains(unit)),
+            "port" => match (param("host"), param("port").and_then(|p| p.parse().ok())) {
+                (Some(host), Some(port)) => self.ports.contains(&(host.clone(), port)),
+                _ => false,
+            },
+            _ => false,
         }
     }
 }
 
-fn stem_matches(unit: &str, stems: &[&str]) -> bool {
-    let stem = unit.strip_suffix(".service").unwrap_or(unit);
-    stems.iter().any(|s| {
-        stem == *s
-            || stem
-                .strip_prefix(s)
-                .is_some_and(|rest| rest.starts_with('@'))
+/// `proposal` as the API shows it, with the kind's recommended alerts
+/// when its rule names none.
+fn proposed(proposal: Proposal) -> Proposed {
+    let alerts = if proposal.alerts.is_empty() {
+        monitorflow_apps::templates::of(&proposal.kind)
+            .map(|t| t.alerts)
+            .unwrap_or_default()
+            .iter()
+            .map(|a| ProposedAlert {
+                metric: a.suffix.to_owned(),
+                comparison: a.comparison.to_owned(),
+                warning: a.warning,
+                critical: a.critical,
+                duration_s: u32::try_from(a.minutes.max(0)).unwrap_or(0) * 60,
+            })
+            .collect()
+    } else {
+        proposal
+            .alerts
+            .into_iter()
+            .map(|a| ProposedAlert {
+                metric: a.metric,
+                comparison: a.comparison,
+                warning: a.warning,
+                critical: a.critical,
+                duration_s: a.duration_s,
+            })
+            .collect()
+    };
+    Proposed {
+        kind: proposal.kind,
+        params: proposal.params,
+        interval_ms: proposal.interval_s.map(|s| u64::from(s) * 1000),
+        alerts,
+    }
+}
+
+/// A port check of `host`, with its alert.
+fn port(port: u16, host: &str) -> Proposed {
+    proposed(Proposal {
+        kind: "port".into(),
+        params: BTreeMap::from([
+            ("host".to_owned(), host.to_owned()),
+            ("port".to_owned(), port.to_string()),
+        ]),
+        interval_s: None,
+        alerts: vec![rules::down_alert("up")],
     })
 }
 
-fn service(unit: &str) -> Proposed {
-    Proposed {
-        kind: "systemd",
-        params: Params::Service {
-            units: unit.to_owned(),
-        },
-    }
-}
-
-fn port(port: u16, host: &str) -> Proposed {
-    Proposed {
-        kind: "port",
-        params: Params::Port {
-            port: port.to_string(),
-            host: host.to_owned(),
-        },
-    }
-}
-
-/// The recommendations for `found`, without the checks `covered` has, and
-/// without a recommendation that has none left.
-pub fn recommend(found: &Discovered, covered: &Covered) -> Vec<Recommendation> {
+/// The recommendations for `found` on a machine of `system`, without the
+/// checks `covered` has, and without a recommendation that has none left.
+pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<Recommendation> {
+    let ports: Vec<u16> = found
+        .ports
+        .iter()
+        .filter(|p| p.local)
+        .map(|p| p.port)
+        .collect();
+    let facts = Facts {
+        system,
+        units: &found.services,
+        windows_services: &[],
+        ports: &ports,
+    };
     let mut out = Vec::new();
-    // A port proposed once, by the first rule that names it.
-    let mut ports_taken = BTreeSet::new();
-    for rule in RULES {
-        let units: Vec<&String> = found
-            .services
-            .iter()
-            .filter(|u| stem_matches(u, rule.units))
+    for finding in rules::find(rules::rules(), &facts) {
+        let checks: Vec<Proposed> = finding
+            .proposals()
+            .into_iter()
+            .map(proposed)
+            .filter(|c| !covered.has(c))
             .collect();
-        let listening: Vec<u16> = rule
-            .ports
-            .iter()
-            .copied()
-            .filter(|p| found.ports.iter().any(|f| f.port == *p && f.local))
-            .filter(|p| !ports_taken.contains(p))
-            .collect();
-        if units.is_empty() && (listening.is_empty() || !rule.port_alone) {
-            continue;
-        }
-        let mut evidence: Vec<String> = units.iter().map(|u| format!("{u} is running")).collect();
-        evidence.extend(listening.iter().map(|p| format!("port {p} is listening")));
-        let mut checks: Vec<Proposed> = units.iter().map(|u| service(u)).collect();
-        checks.extend(listening.iter().map(|p| port(*p, "127.0.0.1")));
-        ports_taken.extend(listening.iter().copied());
-        checks.retain(|c| !covered.has(c));
         if checks.is_empty() {
             continue;
         }
-        let title = if units.is_empty() {
-            format!("{} is listening", rule.name)
+        let mut evidence: Vec<String> = finding
+            .units
+            .iter()
+            .chain(&finding.windows_services)
+            .map(|u| format!("{u} is running"))
+            .collect();
+        evidence.extend(
+            finding
+                .ports
+                .iter()
+                .map(|p| format!("port {p} is listening")),
+        );
+        let state = if finding.running() {
+            "running"
         } else {
-            format!("{} is running", rule.name)
+            "listening"
         };
         out.push(Recommendation {
-            key: rule.key.to_owned(),
-            title,
+            key: finding.rule.key.clone(),
+            title: format!("{} is {state}", finding.rule.name.en),
             evidence,
             checks,
         });
@@ -367,9 +264,22 @@ mod tests {
         recommendations.iter().map(|r| r.key.as_str()).collect()
     }
 
+    fn linux(found: &Discovered, covered: &Covered) -> Vec<Recommendation> {
+        recommend(found, System::Linux, covered)
+    }
+
+    fn service(unit: &str) -> Proposed {
+        proposed(Proposal {
+            kind: "systemd".into(),
+            params: BTreeMap::from([("units".to_owned(), unit.to_owned())]),
+            interval_s: None,
+            alerts: vec![rules::down_alert("active")],
+        })
+    }
+
     #[test]
     fn a_running_service_and_its_port_make_one_recommendation() {
-        let r = recommend(
+        let r = linux(
             &found(
                 &["postgresql@16-main.service", "cron.service"],
                 &[(5432, true), (22, true)],
@@ -392,30 +302,45 @@ mod tests {
                 port(5432, "127.0.0.1")
             ]
         );
+        // Each with its alert: critical once down for a minute.
+        let alert = &r[0].checks[0].alerts[0];
+        assert_eq!(
+            (
+                alert.metric.as_str(),
+                alert.comparison.as_str(),
+                alert.critical,
+                alert.duration_s
+            ),
+            ("active", "<", Some(1.0), 60)
+        );
+        assert_eq!(r[0].checks[1].alerts[0].metric, "up");
         // SSH by its port alone, as on a socket-activated host.
         assert_eq!(r[1].title, "SSH is listening");
         assert_eq!(r[1].checks, [port(22, "127.0.0.1")]);
+        // A Windows machine has none of these rules.
+        let found = found(&["nginx.service"], &[]);
+        assert!(recommend(&found, System::Windows, &Covered::default()).is_empty());
     }
 
     #[test]
     fn ports_go_to_the_first_rule_and_only_when_a_local_check_reaches_them() {
-        let r = recommend(
+        let r = linux(
             &found(
                 &["nginx.service", "apache2.service"],
                 &[(80, true), (443, false)],
             ),
             &Covered::default(),
         );
-        assert_eq!(keys(&r), ["nginx", "apache"]);
+        assert_eq!(keys(&r), ["apache", "nginx"]);
         assert_eq!(
             r[0].checks,
-            [service("nginx.service"), port(80, "127.0.0.1")]
+            [service("apache2.service"), port(80, "127.0.0.1")]
         );
-        assert_eq!(r[1].checks, [service("apache2.service")]);
+        assert_eq!(r[1].checks, [service("nginx.service")]);
         // Port 53 of a local resolver, with no DNS server: nothing.
-        assert!(recommend(&found(&[], &[(53, true)]), &Covered::default()).is_empty());
+        assert!(linux(&found(&[], &[(53, true)]), &Covered::default()).is_empty());
         // An unknown web server, by its port.
-        let r = recommend(&found(&[], &[(443, true)]), &Covered::default());
+        let r = linux(&found(&[], &[(443, true)]), &Covered::default());
         assert_eq!(
             (r[0].key.as_str(), r[0].title.as_str()),
             ("web", "A web server is listening")
@@ -433,7 +358,7 @@ mod tests {
             "host" => Some("localhost".into()),
             _ => None,
         });
-        let r = recommend(
+        let r = linux(
             &found(
                 &["nginx.service", "redis-server.service"],
                 &[(6379, true), (80, true)],
@@ -457,26 +382,70 @@ mod tests {
             Mount {
                 path: "/mnt/backup".into(),
                 fs_type: "nfs4".into(),
-                source_host: "nas.lan".into(),
+                source_host: "nas.example.com".into(),
             },
             Mount {
                 path: "/mnt/files".into(),
                 fs_type: "cifs".into(),
-                source_host: "files.lan".into(),
+                source_host: "files.example.com".into(),
             },
         ];
-        let r = recommend(&discovered, &Covered::default());
+        let r = linux(&discovered, &Covered::default());
         assert_eq!(keys(&r), ["share:/mnt/backup", "share:/mnt/files"]);
-        assert_eq!(r[0].title, "/mnt/backup is a share on nas.lan");
-        assert_eq!(r[0].checks, [port(2049, "nas.lan")]);
-        assert_eq!(r[1].checks, [port(445, "files.lan")]);
+        assert_eq!(r[0].title, "/mnt/backup is a share on nas.example.com");
+        assert_eq!(r[0].checks, [port(2049, "nas.example.com")]);
+        assert_eq!(r[1].checks, [port(445, "files.example.com")]);
     }
 
     #[test]
-    fn unit_names_match_exactly_or_as_templates() {
-        assert!(stem_matches("redis-server.service", &["redis-server"]));
-        assert!(stem_matches("postgresql@16-main.service", &["postgresql"]));
-        assert!(!stem_matches("postgresql-backup.service", &["postgresql"]));
-        assert!(!stem_matches("sshguard.service", &["ssh"]));
+    fn checks_without_alerts_of_their_own_get_their_kinds() {
+        let p = proposed(Proposal {
+            kind: "redis".into(),
+            params: BTreeMap::new(),
+            interval_s: Some(60),
+            alerts: Vec::new(),
+        });
+        assert_eq!(p.interval_ms, Some(60_000));
+        let template = monitorflow_apps::templates::of("redis").unwrap();
+        assert_eq!(p.alerts.len(), template.alerts.len());
+        assert_eq!(p.alerts[0].metric, template.alerts[0].suffix);
+    }
+
+    /// Every check a rule proposes in its examples is one the API takes.
+    #[test]
+    fn every_proposed_check_is_valid() {
+        for rule in rules::rules() {
+            for example in &rule.examples {
+                let facts = Facts {
+                    system: example.system.unwrap_or(rule.systems[0]),
+                    units: &example.units,
+                    windows_services: &example.windows_services,
+                    ports: &example.ports,
+                };
+                let Some(finding) = rule.detect_in(&facts, &BTreeSet::new()) else {
+                    continue;
+                };
+                for check in finding.proposals().into_iter().map(proposed) {
+                    let request = crate::api::sensors::EntryRequest {
+                        kind: check.kind.clone(),
+                        name: None,
+                        instance: String::new(),
+                        interval_ms: check.interval_ms.unwrap_or(60_000),
+                        timeout_ms: None,
+                        params: check
+                            .params
+                            .iter()
+                            .map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone())))
+                            .collect(),
+                        enabled: true,
+                        probe: None,
+                        default_alerts: false,
+                    };
+                    if let Err(error) = crate::api::sensors::validate_entry(request) {
+                        panic!("rules/{}.toml proposes {check:?}: {error}", rule.key);
+                    }
+                }
+            }
+        }
     }
 }

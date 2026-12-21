@@ -434,13 +434,34 @@ db_tests! {
                 "title": "PostgreSQL is running",
                 "evidence": ["postgresql@16-main.service is running", "port 5432 is listening"],
                 "checks": [
-                    { "kind": "systemd", "params": { "units": "postgresql@16-main.service" } },
-                    { "kind": "port", "params": { "port": "5432", "host": "127.0.0.1" } },
+                    {
+                        "kind": "systemd",
+                        "params": { "units": "postgresql@16-main.service" },
+                        "interval_ms": null,
+                        "alerts": [{ "metric": "active", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60 }],
+                    },
+                    {
+                        "kind": "port",
+                        "params": { "port": "5432", "host": "127.0.0.1" },
+                        "interval_ms": null,
+                        "alerts": [{ "metric": "up", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60 }],
+                    },
                 ],
                 "dismissed_by": null,
                 "dismissed_at": null,
             }])
         );
+        // The rules of a server's system only: none of these on Windows.
+        let set_family = |family: &'static str| {
+            sqlx::query("UPDATE servers SET os_family = $1 WHERE id = $2")
+                .bind(family)
+                .bind(f.paris_server)
+                .execute(&pool)
+        };
+        set_family("windows").await.unwrap();
+        let (_, body) = send(&pool, "GET", &uri, &viewer, None).await;
+        assert_eq!(body["recommendations"], json!([]));
+        set_family("debian").await.unwrap();
 
         // Lyon's people do not see it; viewers cannot dismiss.
         let lyon = login(&pool, "lyon-op", Role::Operator, GrantScope::Site(f.lyon)).await;

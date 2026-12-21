@@ -1,7 +1,7 @@
 # ADR-0134: Check recommendations from what the agent sees
 
 Date: 2026-11-14
-Status: accepted
+Status: accepted; the rules are files compiled in since ADR-0229
 
 ## Context
 

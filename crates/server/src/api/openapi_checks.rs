@@ -20,7 +20,7 @@ use crate::recommend;
 #[openapi(
     paths(sensor_values, website_checks, recommendations, dismiss_recommendation, restore_recommendation,
         check_usage, list_check_templates, test_jmx),
-    components(schemas(recommend::Recommendation, recommend::Proposed, recommend::Params,
+    components(schemas(recommend::Recommendation, recommend::Proposed, recommend::ProposedAlert,
         check_templates::TemplateView, check_templates::ParamView, check_templates::MetricView,
         check_templates::AlertView, jmx_test::JmxTestRequest, jmx_test::JmxTested,
         devices::TestedCertificate)),
@@ -34,8 +34,10 @@ fn recommendation() -> serde_json::Value {
         "title": "PostgreSQL is running",
         "evidence": ["postgresql@16-main.service is running", "port 5432 is listening"],
         "checks": [
-            {"kind": "systemd", "params": {"units": "postgresql@16-main.service"}},
-            {"kind": "port", "params": {"port": "5432", "host": "127.0.0.1"}}
+            {"kind": "systemd", "params": {"units": "postgresql@16-main.service"}, "interval_ms": null,
+             "alerts": [{"metric": "active", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}]},
+            {"kind": "port", "params": {"host": "127.0.0.1", "port": "5432"}, "interval_ms": null,
+             "alerts": [{"metric": "up", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}]}
         ],
         "dismissed_by": null,
         "dismissed_at": null
@@ -112,7 +114,9 @@ fn website_checks() {}
     summary = "List the checks recommended for a server",
     description = "What the server's agent saw running (services, listening ports, mounted shares) that \
 none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would \
-cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them. `reported_at` is \
+cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs \
+(`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its \
+metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is \
 when the agent last reported; it is null before its first report and for agents that do not report (Windows, \
 older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and \
 `dismissed_at` until it is restored or no longer applies.\n\n\
@@ -126,7 +130,9 @@ thresholds: MonitorFlow adds nothing by itself.\n\n\
                 recommendation(),
                 ex::merge(json!({"key": "share:/mnt/backup", "title": "/mnt/backup is a share on nas.lan",
                     "evidence": ["/mnt/backup is mounted from nas.lan (nfs4)"],
-                    "checks": [{"kind": "port", "params": {"port": "2049", "host": "nas.lan"}}]}),
+                    "checks": [{"kind": "port", "params": {"host": "nas.lan", "port": "2049"}, "interval_ms": null,
+                        "alerts": [{"metric": "up", "comparison": "<", "warning": null, "critical": 1.0,
+                                    "duration_s": 60}]}]}),
                     json!({"dismissed_by": "alice", "dismissed_at": "2026-11-12T10:20:00Z"}))
             ]})),
         (status = 403, description = "Outside the key's areas: `api_key_scope`", body = ErrorBody),
