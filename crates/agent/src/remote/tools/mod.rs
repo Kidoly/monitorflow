@@ -6,27 +6,42 @@
 //! central server signed; the agent checks that it is of the session's
 //! tool and that the host allows the tool to change, then passes it as
 //! it is to the privileged side ([`Privileged`]), which checks it again:
-//! the `remote-change` root helper through sudo on Linux, the update
-//! service on Windows.
+//! the `remote-change` root helper through sudo on Linux ([`Sudo`]), the
+//! update service on Windows ([`UpdateServiceChange`]).
 //!
 //! The commands of those changes are also reported in `Hello`
 //! ([`ChangeHandler`]), so the central server shows the tab's actions
 //! where they can run, but they never run from the command queue.
 
+#[cfg(unix)]
+pub mod helper;
+pub mod processes;
+pub mod registry;
+pub mod services;
 #[cfg(test)]
 mod tests;
 
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
-use monitorflow_common::proto::v1::{tool_call, Command, CommandAcceptance, ToolAnswer, ToolCall};
+use monitorflow_common::proto::v1::{
+    tool_answer, tool_call, Command, CommandAcceptance, ToolAnswer, ToolCall,
+};
 use monitorflow_common::remote_tools::{code, error, Tool, MAX_CALLS};
 use prost::Message;
 use tokio::sync::mpsc;
 
 use super::{Control, Spawner, Spec, Terminal};
 use crate::commands::{Handler, Output};
+use crate::packages::windows_update::client::UpdateService;
+use crate::packages::windows_update::{Reply, Request, Step};
+
+/// The longest a change may take on the privileged side: a service
+/// waits 90 seconds for its job, the update service a minute for its
+/// turn.
+const CHANGE_WAIT: Duration = Duration::from_secs(3 * 60);
 
 /// Where changes are done, as root or LocalSystem, from the command the
 /// central server signed.
@@ -54,15 +69,45 @@ pub fn changes_off(tool: Tool) -> String {
     );
 }
 
-/// Answers one call of a session of `tool`; `changes` is whether the
-/// host allows the tool to change. Runs in the call's thread.
-pub fn answer(
-    tool: Tool,
-    changes: bool,
-    privileged: &dyn Privileged,
-    runtime: &tokio::runtime::Handle,
-    call: ToolCall,
-) -> ToolAnswer {
+/// What the calls of one session share.
+pub struct Session {
+    pub tool: Tool,
+    /// Whether the host allows the tool to change.
+    pub changes: bool,
+    pub privileged: Arc<dyn Privileged>,
+    pub runtime: tokio::runtime::Handle,
+    /// What the session's previous list of processes saw.
+    pub processes: processes::Lister,
+}
+
+impl Session {
+    pub fn new(
+        tool: Tool,
+        changes: bool,
+        privileged: Arc<dyn Privileged>,
+        runtime: tokio::runtime::Handle,
+    ) -> Self {
+        Self {
+            tool,
+            changes,
+            privileged,
+            runtime,
+            processes: processes::Lister::default(),
+        }
+    }
+}
+
+/// Why a session refuses a call of another tool.
+fn not_this_tool(tool: Tool) -> ToolAnswer {
+    error(
+        code::INVALID,
+        format!("a {} session does not answer this request", tool.name()),
+    )
+}
+
+/// Answers one call of `session`. Runs in the call's thread.
+pub fn answer(session: &Session, call: ToolCall) -> ToolAnswer {
+    let tool = session.tool;
     match call.op {
         Some(tool_call::Op::Change(command)) => {
             // The kind is signed: a session of one tool never changes
@@ -77,15 +122,83 @@ pub fn answer(
                     ),
                 );
             }
-            if !changes {
+            if !session.changes {
                 return error(code::CHANGES_OFF, changes_off(tool));
             }
-            runtime.block_on(privileged.change(&command))
+            session
+                .runtime
+                .block_on(session.privileged.change(&command))
+        }
+        Some(tool_call::Op::ListProcesses(_)) => {
+            if tool != Tool::Processes {
+                return not_this_tool(tool);
+            }
+            match session.processes.list(processes::snapshot) {
+                Ok(list) => ToolAnswer {
+                    body: Some(tool_answer::Body::Processes(list)),
+                },
+                Err(e) => error(code::FAILED, format!("cannot list the processes: {e}")),
+            }
+        }
+        Some(tool_call::Op::ListServices(_)) => {
+            if tool != Tool::Services {
+                return not_this_tool(tool);
+            }
+            services::list(&session.runtime)
+        }
+        Some(tool_call::Op::ListKey(request)) => {
+            if tool != Tool::Registry {
+                return not_this_tool(tool);
+            }
+            registry::list(&request)
         }
         None => error(
             code::UNSUPPORTED,
             "this agent does not know this request; it updates by itself",
         ),
+    }
+}
+
+/// Applies a change of `tool` described by `payload`, the signed
+/// command's, once the privileged side checked the command and the
+/// host's consent: the `remote-change` helper as root on Linux, the
+/// update service as LocalSystem on Windows.
+pub fn apply(tool: Tool, payload: &[u8]) -> ToolAnswer {
+    match tool {
+        #[cfg(target_os = "linux")]
+        Tool::Processes => match monitorflow_common::proto::v1::ProcessEnd::decode(payload) {
+            Ok(request) => processes::end_linux::end_at(std::path::Path::new("/proc"), &request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        #[cfg(windows)]
+        Tool::Processes => match monitorflow_common::proto::v1::ProcessEnd::decode(payload) {
+            Ok(request) => processes::end_windows::end(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        #[cfg(target_os = "linux")]
+        Tool::Services => match monitorflow_common::proto::v1::ServiceChange::decode(payload) {
+            Ok(request) => services::change_linux::change(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        #[cfg(windows)]
+        Tool::Services => match monitorflow_common::proto::v1::ServiceChange::decode(payload) {
+            Ok(request) => services::change_windows::change(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        #[cfg(windows)]
+        Tool::Registry => match monitorflow_common::proto::v1::RegistryChange::decode(payload) {
+            Ok(request) => registry::change_windows::change(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        // Linux has no registry; other systems change nothing.
+        #[cfg(not(windows))]
+        _ => {
+            let _ = payload;
+            error(
+                code::UNSUPPORTED,
+                format!("this agent cannot change {} on this system", tool.name()),
+            )
+        }
     }
 }
 
@@ -115,10 +228,12 @@ pub fn spawner(privileged: Arc<dyn Privileged>) -> Spawner {
         let (input, calls) = std::sync::mpsc::channel::<Vec<u8>>();
         let (answers, output) = mpsc::channel(MAX_CALLS * 2);
         let worker = Worker {
-            tool,
-            changes: spec.changes,
-            privileged: privileged.clone(),
-            runtime,
+            session: Arc::new(Session::new(
+                tool,
+                spec.changes,
+                privileged.clone(),
+                runtime,
+            )),
             answers,
             running: Arc::default(),
         };
@@ -147,10 +262,7 @@ impl Control for Calls {
 
 #[derive(Clone)]
 struct Worker {
-    tool: Tool,
-    changes: bool,
-    privileged: Arc<dyn Privileged>,
-    runtime: tokio::runtime::Handle,
+    session: Arc<Session>,
     answers: mpsc::Sender<Vec<u8>>,
     running: Arc<AtomicUsize>,
 }
@@ -169,16 +281,10 @@ impl Worker {
             let call = ToolCall::decode(call);
             let worker = self.clone();
             let started = std::thread::Builder::new()
-                .name(format!("{}-call", self.tool.name()))
+                .name(format!("{}-call", self.session.tool.name()))
                 .spawn(move || {
                     let answer = match call {
-                        Ok(call) => answer(
-                            worker.tool,
-                            worker.changes,
-                            worker.privileged.as_ref(),
-                            &worker.runtime,
-                            call,
-                        ),
+                        Ok(call) => answer(&worker.session, call),
                         Err(_) => error(code::INVALID, "the request does not decode"),
                     };
                     worker.reply(id, &answer);
@@ -202,18 +308,100 @@ impl Worker {
     }
 }
 
-/// Until the privileged side comes (ADR-0241, stage 3): every change is
-/// refused, and the change kinds report `unsupported`.
-pub struct Unavailable;
+#[cfg(unix)]
+/// The root helper on Linux: `sudo -n /usr/bin/monitorflow-agent
+/// remote-change`, the signed command on its stdin, the encoded answer on
+/// its stdout.
+pub struct Sudo {
+    pub tools: crate::packages::exec::Tools,
+}
+
+#[cfg(unix)]
+/// The helper's arguments, as the sudo line names them.
+pub const HELPER_ARGS: [&str; 1] = ["remote-change"];
+
+#[cfg(unix)]
+/// Why changes fail where the sudo rules lack the helper.
+pub const OLD_SUDO_RULES: &str = "the sudo rules on this server predate the Processes and \
+     Services tabs; run the agent's install command again as root to add them";
+
+#[cfg(unix)]
+#[async_trait::async_trait]
+impl Privileged for Sudo {
+    async fn change(&self, command: &Command) -> ToolAnswer {
+        let run = self
+            .tools
+            .run_helper(&HELPER_ARGS, command, Some(OLD_SUDO_RULES));
+        let Ok(output) = tokio::time::timeout(CHANGE_WAIT, run).await else {
+            return error(code::FAILED, "the change did not end in time");
+        };
+        match ToolAnswer::decode(output.stdout.as_slice()) {
+            Ok(answer) if answer.body.is_some() => answer,
+            _ => match output.error {
+                Some(why) if why == OLD_SUDO_RULES => error(code::UNSUPPORTED, why),
+                Some(why) => error(code::FAILED, why),
+                None => error(code::FAILED, "the root helper answered nothing"),
+            },
+        }
+    }
+}
+
+/// The update service on Windows, which runs as LocalSystem: one step of
+/// its pipe for each kind of change.
+pub struct UpdateServiceChange {
+    pub service: Arc<dyn UpdateService>,
+}
+
+/// The update service step of `tool`'s changes.
+pub fn step(tool: Tool) -> Step {
+    match tool {
+        Tool::Processes => Step::ProcessChange,
+        Tool::Services => Step::ServiceChange,
+        Tool::Registry => Step::RegistryChange,
+    }
+}
 
 #[async_trait::async_trait]
-impl Privileged for Unavailable {
-    async fn change(&self, _command: &Command) -> ToolAnswer {
-        error(
-            code::UNSUPPORTED,
-            "this agent cannot change anything yet; it updates by itself",
-        )
+impl Privileged for UpdateServiceChange {
+    async fn change(&self, command: &Command) -> ToolAnswer {
+        let Some(tool) = Tool::of_change(&command.kind) else {
+            return error(code::INVALID, "not a change of a tool");
+        };
+        let request = Request::signed(command, step(tool), None);
+        let reply = tokio::time::timeout(CHANGE_WAIT, self.service.call(&request)).await;
+        match reply {
+            Err(_) => error(code::FAILED, "the update service did not answer in time"),
+            Ok(Err(e)) => error(code::FAILED, e.to_string()),
+            Ok(Ok(Reply::Tool(answer))) => decode_reply(&answer),
+            // A service older than the agent: it updates with it.
+            Ok(Ok(Reply::Error(why))) if why.contains("unknown variant") => error(
+                code::UNSUPPORTED,
+                "the update service is too old for this tab; it updates with the agent",
+            ),
+            Ok(Ok(Reply::Error(why))) => error(code::FAILED, why),
+            Ok(Ok(other)) => error(
+                code::FAILED,
+                format!("unexpected reply from the update service: {other:?}"),
+            ),
+        }
     }
+}
+
+/// A [`Reply::Tool`]'s answer, in base64.
+fn decode_reply(answer: &str) -> ToolAnswer {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .decode(answer)
+        .ok()
+        .and_then(|bytes| ToolAnswer::decode(bytes.as_slice()).ok())
+        .filter(|answer| answer.body.is_some())
+        .unwrap_or_else(|| error(code::FAILED, "the update service's answer does not decode"))
+}
+
+/// A [`Reply::Tool`] holding `answer`.
+pub fn reply(answer: &ToolAnswer) -> Reply {
+    use base64::Engine;
+    Reply::Tool(base64::engine::general_purpose::STANDARD.encode(answer.encode_to_vec()))
 }
 
 /// `process_change`, `service_change` or `registry_change`: accepted

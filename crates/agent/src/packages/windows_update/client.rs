@@ -487,7 +487,10 @@ mod tests {
                     Step::Reboot => self.reboot.clone(),
                     Step::Winget | Step::WingetApproved => self.winget.clone(),
                     Step::SoftwareMsi => self.msi.clone(),
-                    Step::SelfUpdate => None,
+                    Step::SelfUpdate
+                    | Step::ProcessChange
+                    | Step::ServiceChange
+                    | Step::RegistryChange => None,
                 },
                 Request::WingetScan => self.apps.clone(),
                 Request::Install { .. }
@@ -497,7 +500,8 @@ mod tests {
                 | Request::WingetInstall { .. }
                 | Request::WingetRemove { .. }
                 | Request::MsiInstall { .. }
-                | Request::MsiRemove { .. } => None,
+                | Request::MsiRemove { .. }
+                | Request::ToolChange { .. } => None,
             };
             reply.ok_or_else(|| PackageError::Helper("the update service is not running".into()))
         }
