@@ -204,6 +204,10 @@ pub fn check_of(metric: &str, names: &[String]) -> String {
 /// Whether `silence` covers all of `machine`.
 fn whole(silence: &Silence, machine: &Machine) -> bool {
     silence.checks.is_none()
+        && silence
+            .tagged
+            .as_ref()
+            .is_none_or(|servers| servers.contains(&machine.id))
         && match (
             silence.server_id,
             silence.relay_id,

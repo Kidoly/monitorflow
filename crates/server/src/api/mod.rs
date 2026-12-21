@@ -119,7 +119,7 @@
 //! | PUT | `/api/sites/{id}/agent-auto-update` | customer administrator | body `{"enabled": true, false or null}`; [`sites::SiteView`]; audited (ADR-0055) |
 //! | PUT | `/api/sites/{id}/offline-alerts`, `/api/servers/{id}/offline-alerts`, `/api/relays/{id}/offline-alerts` | modify | body and answer `{"enabled": bool}`: offline incidents on or muted; audited (ADR-0072) |
 //! | GET | `/api/silences` | any role | [`silences::SilenceList`]: active and upcoming silences of the user's scope, or with `server_id`, `relay_id` or `site_id` those covering it (ADR-0079) |
-//! | POST | `/api/silences` | modify the scope | body [`silences::CreateRequest`]; 201 [`silences::SilenceView`]; audited |
+//! | POST | `/api/silences` | modify the scope | body [`silences::CreateRequest`], a customer or everything narrowed to a tag's servers or not (ADR-0240); 201 [`silences::SilenceView`]; audited |
 //! | POST | `/api/silences/{id}/end` | modify the scope | 204: ended now, or called off before it started; 409 once over; audited |
 //! | GET | `/api/maintenance-windows` | any role | `site_id` or `server_id`; [`maintenance_windows::WindowList`]: silences that come back, with their next windows (ADR-0151) |
 //! | POST | `/api/maintenance-windows` | modify the site | body [`maintenance_windows::WindowRequest`]; 201 [`maintenance_windows::WindowView`]; audited |

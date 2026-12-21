@@ -2494,6 +2494,12 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 ctx.status(method, path, Some(body)).await,
                 StatusCode::FORBIDDEN
             );
+            // B's tag does not exist for A, even on A's own customer.
+            let body = json!({
+                "scope": "customer", "target_id": a.customer, "tag_id": b.tag,
+                "ends_at": ends_at, "reason": "x",
+            });
+            assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
         }
         // On call (ADR-0081): B's schedules, overrides and people do not
         // exist for A's administrator, and none of them can be put on A's.

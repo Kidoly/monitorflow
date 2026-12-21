@@ -2,7 +2,8 @@
 //! devices of the report's sites, their relays, the incidents and silences
 //! that overlap the period, and the business services (ADR-0155).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use monitorflow_common::time::Timestamp;
 use sqlx::PgConnection;
@@ -58,6 +59,9 @@ pub struct Silence {
     pub reason: String,
     /// An occurrence of a maintenance window.
     pub window: bool,
+    /// A silence of a tag: the servers with it today, as reports use
+    /// today's tags (ADR-0240).
+    pub tagged: Option<Arc<HashSet<Uuid>>>,
 }
 
 /// What something depends on (ADR-0152): while it is down, what depends
@@ -184,6 +188,7 @@ type SilenceRow = (
     Timestamp,
     String,
     bool,
+    Option<Uuid>,
 );
 
 /// Reads what a report over `period` within `reach` needs; `now` ends what
@@ -255,7 +260,7 @@ pub async fn load(
     let silences: Vec<SilenceRow> = sqlx::query_as(
         "SELECT x.server_id, x.relay_id, x.site_id, x.customer_id, x.checks,
                 GREATEST(x.starts_at, x.created_at), coalesce(x.ended_at, x.ends_at),
-                x.reason, x.window_id IS NOT NULL
+                x.reason, x.window_id IS NOT NULL, x.tag_id
          FROM silences x
          WHERE GREATEST(x.starts_at, x.created_at) < $2
            AND coalesce(x.ended_at, x.ends_at) > $1
@@ -266,6 +271,20 @@ pub async fn load(
     .bind(end)
     .fetch_all(&mut *db)
     .await?;
+    let tags: Vec<Uuid> = silences.iter().filter_map(|r| r.9).collect();
+    let mut tagged: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
+    if !tags.is_empty() {
+        let rows: Vec<(Uuid, Uuid)> =
+            sqlx::query_as("SELECT tag_id, server_id FROM server_tags WHERE tag_id = ANY($1)")
+                .bind(&tags)
+                .fetch_all(&mut *db)
+                .await?;
+        for (tag, server) in rows {
+            tagged.entry(tag).or_default().insert(server);
+        }
+    }
+    let tagged: HashMap<Uuid, Arc<HashSet<Uuid>>> =
+        tagged.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
     let silences = silences
         .into_iter()
         .map(|r| Silence {
@@ -277,6 +296,7 @@ pub async fn load(
             span: (r.5, r.6),
             reason: r.7,
             window: r.8,
+            tagged: r.9.map(|tag| tagged.get(&tag).cloned().unwrap_or_default()),
         })
         .collect();
     let services = services(db, reach).await?;

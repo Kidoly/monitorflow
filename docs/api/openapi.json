@@ -53669,7 +53669,7 @@
           "alerts"
         ],
         "summary": "List silences",
-        "description": "The silences that are active or yet to start, the first to start first, in full. A silence stops notifications about a server, a relay, a site, a customer or everything until it ends, or about chosen `checks` of a server or site; incidents still open and show, and what is still open at its end is sent then. A maintenance window's running occurrence is listed with its `window_id`; its coming ones are in `GET /api/v1/maintenance-windows`.\n\n**Who**: any role. **Area**: `alerts`. The key sees the silences of the sites it reaches, of their customers, and those covering everything.\n\n**Filter**: at most one of `server_id`, `relay_id` and `site_id`, for the silences covering it: its own, its site's, its customer's and those covering everything. Unknown parameters are 400.",
+        "description": "The silences that are active or yet to start, the first to start first, in full. A silence stops notifications about a server, a relay, a site, a customer or everything until it ends, or about chosen `checks` of a server or site; incidents still open and show, and what is still open at its end is sent then. A maintenance window's running occurrence is listed with its `window_id`; its coming ones are in `GET /api/v1/maintenance-windows`.\n\n**Who**: any role. **Area**: `alerts`. The key sees the silences of the sites it reaches, of their customers, and those covering everything.\n\n**Filter**: at most one of `server_id`, `relay_id` and `site_id`, for the silences covering it: its own, its site's, its customer's and those covering everything. A silence with a `tag_id` covers only a server with the tag now, never a relay or a whole site. Unknown parameters are 400.",
         "operationId": "list_silences",
         "parameters": [
           {
@@ -53726,6 +53726,8 @@
                       "scope": "server",
                       "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                       "starts_at": "2026-11-14T22:00:00Z",
+                      "tag_id": null,
+                      "tag_name": null,
                       "target_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                       "target_name": "web-1",
                       "window_id": null
@@ -53810,7 +53812,7 @@
           "alerts"
         ],
         "summary": "Create a silence",
-        "description": "Stops notifications about a server, a relay, a site, a customer or everything, from `starts_at` (now when absent or past) until `ends_at`, at most 30 days later. Use it around a deployment or maintenance. With `checks` (1 to 20, a server or a site only), only the incidents those checks write are held: the server going offline and its other checks still notify, and the server is not shown as silenced. Each check must run there: built in, or set on the server, its site, or a server of the site.\n\n**Who**, by `scope`: for `server`, `relay` or `site`, operator or above on its site; for `customer`, operator or above on the customer as a whole; for `all`, a global administrator. **Area**: `alerts`. `target_id` is required, except for `all`, which takes none.\n\n`reason` (1 to 200 characters) shows to others, so they know what the silence is for. Audited as `silence.create`. The same request again while its silence runs or waits (same target, `ends_at` and `reason`) answers that silence with 200 and makes no second one. Otherwise **not safe to repeat**: each request makes a silence; send `Idempotency-Key` to retry.",
+        "description": "Stops notifications about a server, a relay, a site, a customer or everything, from `starts_at` (now when absent or past) until `ends_at`, at most 30 days later. Use it around a deployment or maintenance. With `checks` (1 to 20, a server or a site only), only the incidents those checks write are held: the server going offline and its other checks still notify, and the server is not shown as silenced. Each check must run there: built in, or set on the server, its site, or a server of the site.\n\nWith `tag_id` (a `customer` or `all` only), only the servers with the tag are silenced: a global tag, or one of the customer. It follows the tag: a server that gets the tag later is silenced from then on, one that loses it notifies again. A relay is never covered. The tag cannot be removed while the silence has not ended.\n\n**Who**, by `scope`: for `server`, `relay` or `site`, operator or above on its site; for `customer`, operator or above on the customer as a whole; for `all`, a global administrator. **Area**: `alerts`. `target_id` is required, except for `all`, which takes none.\n\n`reason` (1 to 200 characters) shows to others, so they know what the silence is for. Audited as `silence.create`. The same request again while its silence runs or waits (same target, tag, `ends_at` and `reason`) answers that silence with 200 and makes no second one. Otherwise **not safe to repeat**: each request makes a silence; send `Idempotency-Key` to retry.",
         "operationId": "create_silence",
         "parameters": [
           {
@@ -53863,6 +53865,8 @@
                   "scope": "server",
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                   "starts_at": "2026-11-14T22:00:00Z",
+                  "tag_id": null,
+                  "tag_name": null,
                   "target_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                   "target_name": "web-1",
                   "window_id": null
@@ -53890,6 +53894,8 @@
                   "scope": "server",
                   "site_id": "2b7e1516-28ae-4d2a-a6f7-15880928cf4f",
                   "starts_at": "2026-11-14T22:00:00Z",
+                  "tag_id": null,
+                  "tag_name": null,
                   "target_id": "6f1c2a7e-3b4d-4e8f-9a0b-1c2d3e4f5a6b",
                   "target_name": "web-1",
                   "window_id": null
@@ -53898,7 +53904,7 @@
             }
           },
           "400": {
-            "description": "No `target_id` (or one for `all`), no reason or a reason over 200 characters, an end not after the start, or longer than 30 days, checks for another scope, unknown checks or over 20: `invalid`",
+            "description": "No `target_id` (or one for `all`), no reason or a reason over 200 characters, an end not after the start, or longer than 30 days, checks for another scope, unknown checks or over 20, a tag for another scope or of another customer: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -53928,7 +53934,7 @@
             }
           },
           "404": {
-            "description": "The target does not exist or is outside the key's reach: `not_found`",
+            "description": "The target or the tag does not exist or is outside the key's reach: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -59556,7 +59562,7 @@
           "servers"
         ],
         "summary": "Remove a tag",
-        "description": "Removes the tag: it comes off every server, with its rules, checks and thresholds. Refused while something follows the tag or plans from it (an automation rule, a campaign); the answer names them, to change or remove first. Script runs and campaign runs made already keep their servers.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
+        "description": "Removes the tag: it comes off every server, with its rules, checks and thresholds. Refused while something follows the tag or plans from it (an automation rule, a campaign, a silence not ended); the answer names them, to change, end or remove first. Script runs and campaign runs made already keep their servers.\n\n**Who**: as for creating it. **Area**: `servers`. Audited as `tag.delete`.",
         "operationId": "remove_tag",
         "parameters": [
           {
@@ -83935,6 +83941,14 @@
             "format": "date-time",
             "description": "Now when absent or past."
           },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers with this tag, now and as tags change (ADR-0240):\nwith `customer` or `all`, a global tag or one of the customer."
+          },
           "target_id": {
             "type": [
               "string",
@@ -84036,6 +84050,21 @@
           "starts_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "tag_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only the servers with this tag (ADR-0240); `null` for all of the\ntarget."
+          },
+          "tag_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tag's name; `null` without a tag, or once the tag is removed."
           },
           "target_id": {
             "type": [
