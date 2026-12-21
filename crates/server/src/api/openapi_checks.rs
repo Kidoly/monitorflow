@@ -128,7 +128,8 @@ cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs`
 metrics by suffix. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is \
 when the agent last reported; it is null before its first report and for agents that do not report (Windows, \
 older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and \
-`dismissed_at` until it is restored or no longer applies.\n\n\
+`dismissed_at` until it is restored or no longer applies. `note`, in English and French, is a step a person \
+takes by hand, from the rule: making the token of a proposed `proxmox` check, whose `params` leave it out.\n\n\
 Adding one is accepting it (`POST /api/v1/servers/{id}/recommendations/accept`), which adds its checks \
 and their alerts: MonitorFlow adds nothing by itself.\n\n\
 **Who**: any role on the server's site. **Area**: `servers`.",
@@ -200,7 +201,8 @@ as proposed unless changed; both levels `null` adds no alert. An alert the serve
 replaced.\n\n\
 A change names its check as listed (`kind` and `params`, in any order; the check may be sent whole, its other \
 fields are ignored) and replaces its `params`, checked as `POST /api/v1/servers/{id}/sensor_configs` checks \
-them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. Audited as \
+them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. A proposed `proxmox` check \
+needs such a change, its `params` with `token`: a check is never created without it (400). Audited as \
 `check_recommendation.accept`, one row per recommendation with the checks and alerts added.\n\n\
 **Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
     params(("id" = uuid::Uuid, Path, description = "The server")),

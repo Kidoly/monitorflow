@@ -31,6 +31,7 @@ Guides are also available [in French](fr/README.md).
 - [How to see which addresses and applications use your bandwidth (NetFlow, sFlow, IPFIX)](monitor-traffic-flows.md): Receive NetFlow, sFlow or IPFIX from your routers, firewalls and switches on a relay or the central server, see the largest addresses, applications and interfaces over time, and get alerted when one address uses too much.
 - [How to know what each server is made of and what it runs](hardware-and-software-inventory.md): See the model, serial number, processors, memory, disks, network cards, BIOS, installed software, services, Windows features and licences of every server, find which servers have an old OpenSSL, follow changes over time and export them as CSV.
 - [How to keep packages out of updates](exclude-packages-from-updates.md): Leave a kernel, a database or an app at its version when MonitorFlow updates your Linux and Windows servers: exclusions per site, per server and per campaign, with nothing written on the servers.
+- [How to see which checks a server is missing](recommended-checks.md): Let the agent find the services, ports and network shares each Linux server runs, add the checks they need in one click from the server's page, and choose how often agents look.
 
 ## Databases
 
@@ -74,3 +75,4 @@ Guides are also available [in French](fr/README.md).
 - [How to sign in to MonitorFlow with authentik](sign-in-with-authentik.md): Connect MonitorFlow to authentik over OpenID Connect: the provider and application in authentik, the provider in MonitorFlow, roles from groups and the usual errors.
 - [How to get MonitorFlow alerts on your phone](alerts-on-your-phone.md): Install MonitorFlow on your phone's home screen, get push notifications when you are on call, and acknowledge or silence an alert in two taps, without a store or an outside service.
 - [How to use your Claude subscription for MonitorFlow's AI](use-your-claude-subscription.md): Let the AI diagnose your alerts and propose fixes with the Claude plan you already pay for (Pro, Max): one command on the central server, no API key, the same approvals as any AI.
+- [How to check that nobody changed MonitorFlow's audit log](verify-the-audit-log.md): Check that every audit log entry is still as it was written, on the Audit log page, with one command or through the API, and keep a hash elsewhere to see later whether entries went missing.

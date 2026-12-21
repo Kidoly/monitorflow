@@ -1061,6 +1061,15 @@ pub(super) async fn insert(
     check_run_by(&mut valid, &by)?;
     check_plugin(&mut *tx, &valid, site).await?;
     check_lookups(&mut *tx, &valid, site).await?;
+    // Without its token a Proxmox VE check can only fail, and nothing can
+    // propose one: a recommended check is accepted with it (ADR-0233).
+    if valid.kind == monitorflow_apps::PROXMOX && !matches!(valid.secret, SecretChange::Set(_)) {
+        return Err(ApiError::Invalid(
+            "a Proxmox VE check needs `token`: the secret of the read-only token made on the node, \
+             which Proxmox shows once"
+                .into(),
+        ));
+    }
     let (site_id, server_id) = owner.columns();
     let secret = valid.sealed_secret()?;
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.

@@ -71,7 +71,7 @@ critical = 1                                   # warning, critical or both
 duration_s = 60                                # how long it must hold, in seconds
 ```
 
-What the server checks already is left out, and a recommendation with nothing left is not shown.
+What the server checks already is left out, and a recommendation with nothing left is not shown. For a `[[check]]`, a check of the same kind on the server is enough. A check missing a value only a person has, like the token of `proxmox.toml`'s check, is not added by the recommendation's button: its form opens prefilled instead, and `note` says where to find the value.
 
 Rules are looked at in the order of their keys, those with `fallback` last. A port goes to the first rule that finds it, so one port gets one check: on a machine running Apache and nginx, ports 80 and 443 go to `apache`.
 

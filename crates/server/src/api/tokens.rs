@@ -367,7 +367,8 @@ pub async fn create(
 }
 
 /// 409 when the ID belongs to a peer removed from another site: enrollment
-/// could not bring it back here (ADR-0062), so say it before the install.
+/// could not bring it back here (ADR-0062), so say it before the install,
+/// naming the site only to someone who reads it.
 async fn refuse_removed_elsewhere(
     state: &ApiState,
     user: &CurrentUser,
@@ -398,13 +399,17 @@ async fn refuse_removed_elsewhere(
 }
 
 /// The site is named only to someone who reads it: it may be another
-/// customer's.
+/// customer's. To anyone else the ID is just taken, in the very words of
+/// an ID a live peer has (`enroll::token`), so that it does not say
+/// that a peer of this name once existed elsewhere.
 fn removed_elsewhere(peer_id: &str, site: Option<&str>) -> String {
     match site {
         Some(site) => format!(
             "`{peer_id}` was removed from the site {site}: enroll it there, or give it another ID"
         ),
-        None => format!("`{peer_id}` was removed from another site: give it another ID"),
+        None => format!(
+            "the name `{peer_id}` is already taken by another server or relay: choose another one"
+        ),
     }
 }
 
@@ -503,9 +508,10 @@ mod tests {
         let named = removed_elsewhere("web-1", Some("paris"));
         assert!(named.contains("removed from the site paris"), "{named}");
         let unnamed = removed_elsewhere("web-1", None);
+        // As for a name a live peer has: nothing says it was removed.
         assert_eq!(
             unnamed,
-            "`web-1` was removed from another site: give it another ID"
+            "the name `web-1` is already taken by another server or relay: choose another one"
         );
     }
 

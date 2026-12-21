@@ -797,6 +797,7 @@ describe("ServerPage", () => {
             { kind: "systemd", params: { units: "postgresql@16-main.service" }, interval_ms: null, alerts: [] },
             { kind: "port", params: { port: "5432", host: "127.0.0.1" }, interval_ms: null, alerts: [] },
           ],
+          note: null,
           dismissed_by: null,
           dismissed_at: null,
         },

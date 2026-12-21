@@ -45,7 +45,7 @@ pub fn spawn(spec: &Spec) -> std::io::Result<Terminal> {
                 }
             }
         })?;
-    let (input, input_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let (input, input_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(super::INPUT_QUEUE);
     let mut writer = console.input.try_clone()?;
     std::thread::Builder::new()
         .name("remote-pty-write".into())

@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
 import { event } from "@/test/remediation";
+import type { AuditChain } from "./api";
 
 import {
   actorLabel,
   auditFiltersFromQuery,
   auditQuery,
+  auditChainSummary,
   chainSummary,
   conversation,
   eventSummary,
@@ -239,6 +241,45 @@ describe("localReasonText", () => {
       );
       expect(localReasonText({ local_reason: { code: "pool_full", mount_point: "/", free_bytes: 1024, pool_bytes: 1024 ** 2 } })).toBe(
         "le stockage de / n’a que 1 Kio de libre sur 1 Mio",
+      );
+    } finally {
+      setActiveLocale("en");
+    }
+  });
+});
+
+describe("auditChainSummary", () => {
+  const NOW = new Date("2027-01-21T12:00:00Z");
+  const chain = (reason: AuditChain["reason"], entry: AuditChain["broken_at"] = null): AuditChain => ({
+    valid: reason === null,
+    entries: 1840,
+    anchored: 412,
+    anchored_at: "2027-01-13T17:00:00Z",
+    reason,
+    broken_at: entry,
+    head_hash: "5f1d",
+    checked_at: "2027-01-21T12:00:00Z",
+  });
+  const entry = { id: 2257, seq: 1841, occurred_at: "2026-12-20T09:14:03Z", action: "user.grant" };
+
+  it("says the log is intact, or where and why its chain breaks", () => {
+    expect(auditChainSummary(chain(null), NOW)).toBe("Audit log intact: 2,252 entries verified.");
+    expect(auditChainSummary(chain("hash", entry), NOW)).toMatch(
+      /^The audit log's hash chain breaks at entry 2257 \(.*2026.*, user\.grant\): it was changed after it was written\. The log was changed outside MonitorFlow\.$/,
+    );
+    expect(auditChainSummary(chain("gap", entry), NOW)).toContain(": entries before it were removed.");
+    expect(auditChainSummary(chain("prev_hash", entry), NOW)).toContain(": it does not follow the entry before it.");
+    expect(auditChainSummary(chain("unchained", { ...entry, seq: null }), NOW)).toContain(
+      ": it was written with the chain switched off.",
+    );
+    expect(auditChainSummary(chain("anchor"), NOW)).toBe(
+      "The audit log's hash chain breaks among the entries written before it began: one of them was changed, removed or added outside MonitorFlow.",
+    );
+    setActiveLocale("fr");
+    try {
+      expect(auditChainSummary({ ...chain(null), entries: 1, anchored: 0 }, NOW)).toBe("Journal d’audit intact\u00a0: 1 entrée vérifiée.");
+      expect(auditChainSummary(chain("hash", entry), NOW)).toMatch(
+        /^La chaîne de hachage du journal d’audit est rompue à l’entrée 2257 \(.*, user\.grant\)\u00a0: elle a été modifiée après son écriture\./,
       );
     } finally {
       setActiveLocale("en");

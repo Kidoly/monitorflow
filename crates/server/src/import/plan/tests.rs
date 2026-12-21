@@ -1708,7 +1708,17 @@ fn services_take_the_servers_and_checks_the_import_makes() {
         ],
         ..Inventory::default()
     };
-    let planned = run(&inventory, &Existing::default());
+    // Without the customer's administration, a service is not moved.
+    let refused = run(&inventory, &Existing::default());
+    let item = by_id(&refused, "other:service:Database");
+    assert_eq!(item.list, List::NotMovable);
+    assert_eq!(item.note.as_ref().unwrap().code, "refused");
+    assert!(item.create.is_none());
+    let administered = Existing {
+        may_change_customer: true,
+        ..Existing::default()
+    };
+    let planned = run(&inventory, &administered);
     let item = by_id(&planned, "service:Database");
     assert_eq!(item.list, List::Exact);
     assert_eq!(item.needs, ["server:db-01", "server:db-02"]);
@@ -1735,6 +1745,7 @@ fn services_take_the_servers_and_checks_the_import_makes() {
     // A service of that name is there already.
     let existing = Existing {
         services: HashSet::from(["database".to_owned()]),
+        may_change_customer: true,
         ..Existing::default()
     };
     assert!(by_id(&run(&inventory, &existing), "service:Database").present);
@@ -2260,6 +2271,7 @@ fn dependencies_and_services_leave_out_servers_of_other_sites() {
             may_change: false,
             device: false,
         }],
+        may_change_customer: true,
         ..Existing::default()
     };
     let dependency = |child: &str, parent: &str| Dependency {

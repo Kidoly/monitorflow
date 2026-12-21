@@ -26,7 +26,7 @@ use jiff::civil;
 use monitorflow_common::mirror::origin::{Origin, ORIGIN};
 use monitorflow_common::mirror::packages::{ListError, PackageList, PACKAGES};
 use monitorflow_common::mirror::repo::compress::{self, Compression};
-use monitorflow_common::mirror::repo::fetch::{Expect, FetchError, Fetcher};
+use monitorflow_common::mirror::repo::fetch::{Expect, FetchError, Fetcher, Login};
 use monitorflow_common::mirror::repo::meta::{Algorithm, Entry, MetaError, Package};
 use monitorflow_common::mirror::repo::{apt, dnf};
 use monitorflow_common::mirror::store::{self as content, Store};
@@ -151,10 +151,19 @@ pub struct Staging {
 }
 
 impl Staging {
-    /// Starts a sync of `mirror` from an empty staging tree.
-    pub async fn start(layout: &Layout, mirror: &Mirror) -> Result<Self, SyncError> {
+    /// Starts a sync of `mirror` from an empty staging tree, sending its
+    /// upstream `login` when it needs one (ADR-0238).
+    pub async fn start(
+        layout: &Layout,
+        mirror: &Mirror,
+        login: Option<Login>,
+    ) -> Result<Self, SyncError> {
         let fetcher = Fetcher::with_agent(&mirror.upstream_url, TIMEOUT, "monitorflow-server")
             .map_err(|e| SyncError::Client(e.to_string()))?;
+        let fetcher = match login {
+            Some(login) => fetcher.with_login(login),
+            None => fetcher,
+        };
         let store = layout.store();
         let dir = layout.ondemand_staging(mirror);
         let (s, d) = (store.clone(), dir.clone());

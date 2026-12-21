@@ -25,6 +25,7 @@ use crate::mirror::{
     signing, store, tools, Family, Mirror, Mirrors, Mode, Run, RunKind, RunState, Snapshot,
     StoreError, Trigger,
 };
+use crate::repositories::store as repositories;
 
 /// Snapshots and runs shown in a mirror's detail.
 const DETAIL_SNAPSHOTS: i64 = 100;
@@ -452,6 +453,11 @@ pub async fn update(
     let mirror = find(&state, &id).await?;
     if mirror.deleting_at.is_some() {
         return Err(ApiError::Conflict("this mirror is being removed".into()));
+    }
+    if mode == Mode::Full && repositories::mirror_has_login(&state.pool, mirror.id).await? {
+        return Err(ApiError::Invalid(
+            super::repositories::FULL_WITH_LOGIN.into(),
+        ));
     }
     let mirror =
         store::set_mode(&state.pool, &mirror, mode, ("user", &user.id.to_string())).await?;
