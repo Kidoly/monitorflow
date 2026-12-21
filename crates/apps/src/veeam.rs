@@ -259,6 +259,8 @@ const MAX_TEXT: usize = 1024;
 
 pub struct Veeam {
     base: String,
+    /// Empty until a person enters the account, as an imported check has
+    /// none (ADR-0146): the check then says so without connecting.
     user: String,
     password: String,
     http: reqwest::Client,
@@ -270,7 +272,7 @@ impl std::fmt::Debug for Veeam {
         f.debug_struct("Veeam")
             .field("base", &self.base)
             .field("user", &self.user)
-            .field("password", &"set")
+            .field("password", &(!self.password.is_empty()).then_some("set"))
             .finish()
     }
 }
@@ -287,24 +289,11 @@ impl Veeam {
                 .filter(|p| *p > 0)
                 .ok_or_else(|| p.bad("port", "must be between 1 and 65535"))?,
         };
-        let user = p
-            .get("user")
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                p.bad(
-                    "user",
-                    "is required: a Veeam account with the Backup Viewer role",
-                )
-            })?
-            .to_owned();
+        let user = p.get("user").unwrap_or_default().to_owned();
         if user.len() > 256 || user.chars().any(char::is_control) {
             return Err(p.bad("user", "must be at most 256 characters"));
         }
-        let password = p
-            .get_raw(SECRET_PARAM)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| p.bad(SECRET_PARAM, "is required"))?
-            .to_owned();
+        let password = p.get_raw(SECRET_PARAM).unwrap_or_default().to_owned();
         if password.len() > MAX_TEXT || password.contains('\0') {
             return Err(p.bad(SECRET_PARAM, "must be at most 1024 bytes"));
         }
@@ -395,6 +384,12 @@ impl Veeam {
         #[derive(Deserialize)]
         struct Token {
             access_token: String,
+        }
+        if self.user.is_empty() || self.password.is_empty() {
+            return Err(Failure::new(
+                Reason::Login,
+                "no account given: enter the user name and password of a Veeam Backup Viewer account on the check",
+            ));
         }
         let response = self
             .http

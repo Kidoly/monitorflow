@@ -26,7 +26,7 @@ L’entrée « Veeam Backup & Replication » du catalogue (un « Contrôle d�
 4. lit ce que la dernière session réussie de chaque travail a transféré ;
 5. se déconnecte.
 
-Il n’analyse jamais de journal. Chaque travail est une instance nommée comme Veeam l’affiche, par exemple `Nightly VMs`, avec les étiquettes `type` (le genre de travail selon Veeam, comme `Backup` ou `BackupCopy`) et `repository` quand le travail a un dépôt. Les travaux Veeam Agent pour Windows ou Linux gérés par le serveur de sauvegarde y sont aussi des travaux : ils sont surveillés de la même façon.
+Il n’analyse jamais de journal. Chaque travail est une instance nommée comme Veeam l’affiche, par exemple `Nightly VMs`, avec les étiquettes `type` (le genre de travail selon Veeam, comme `Backup` ou `BackupCopy`) et `repository` quand le travail a un dépôt. Les travaux Veeam Agent pour Windows ou Linux gérés par le serveur de sauvegarde y sont aussi des travaux : ils sont surveillés de la même façon. Un Veeam Agent pour Linux qui sauvegarde seul a son propre contrôle : voir [Comment surveiller Veeam Agent pour Linux](surveiller-veeam-agent-pour-linux.md).
 
 Les métriques portent le nom du contrôle, `veeam` par défaut :
 

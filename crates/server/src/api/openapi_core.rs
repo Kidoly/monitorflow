@@ -312,7 +312,10 @@ of a Veeam Backup & Replication server through its REST API, from the backup ser
 `host` (`127.0.0.1` from the agent, the device's address from a probe), `port` (9419), `user` (an account \
 with the Backup Viewer role), `password` (sealed, never returned, kept by an update without it while `host` \
 and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the machine's roots do not \
-trust). Backup checks run every 10 minutes \
+trust); without `user` and `password`, as an import creates it, it says `login` until they are given. \
+`veeam_agent` (ADR-0242) reads the jobs of Veeam Agent for Linux with its `veeamconfig` program, from the \
+server's Linux agent only, and takes no parameter; the agent's user must be in the `veeam` group. \
+Backup checks run every 10 minutes \
 (`interval_ms` and `timeout_ms` of their template). On a create, `\"default_alerts\": true` also adds the \
 template's alerts, named after the check, where none exists on that metric and kind.\n\n\
 Audited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the \

@@ -4,7 +4,7 @@
 
 use crate::{
     backup, borg, pbs, restic, BORG, DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, PBS, POSTGRESQL, REDIS,
-    RESTIC, VEEAM, WINDOWS_BACKUP,
+    RESTIC, VEEAM, VEEAM_AGENT, WINDOWS_BACKUP,
 };
 
 /// One metric of a kind, by its suffix: the check's name, `_`, then this.
@@ -1460,8 +1460,20 @@ pub const VEEAM_TEMPLATE: Template = Template {
     schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
 };
 
+pub const VEEAM_AGENT_TEMPLATE: Template = Template {
+    kind: VEEAM_AGENT,
+    title: "Veeam Agent for Linux",
+    runs: "agent",
+    default_port: None,
+    params: &[],
+    metrics: &backup::METRICS,
+    alerts: &backup::ALERTS,
+    primary: backup::PRIMARY,
+    schedule: Some((backup::INTERVAL_S, backup::TIMEOUT_S)),
+};
+
 /// Every template, in the order they are offered.
-pub const TEMPLATES: [Template; 12] = [
+pub const TEMPLATES: [Template; 13] = [
     POSTGRESQL_TEMPLATE,
     MYSQL_TEMPLATE,
     MSSQL_TEMPLATE,
@@ -1474,6 +1486,7 @@ pub const TEMPLATES: [Template; 12] = [
     PBS_TEMPLATE,
     WINDOWS_BACKUP_TEMPLATE,
     VEEAM_TEMPLATE,
+    VEEAM_AGENT_TEMPLATE,
 ];
 
 /// The template of `kind`.
@@ -1561,6 +1574,11 @@ mod tests {
         assert_eq!(
             (veeam.runs, veeam.default_port, veeam.schedule),
             ("agent_or_probe", Some(9419), Some((600, 120)))
+        );
+        let agent = of("veeam_agent").unwrap();
+        assert_eq!(
+            (agent.runs, agent.params.len(), agent.schedule),
+            ("agent", 0, Some((600, 120)))
         );
         assert_eq!(of("postgresql").unwrap().schedule, None);
         assert_eq!(of("mssql").map(|t| t.default_port), Some(Some(1433)));
