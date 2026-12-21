@@ -1,0 +1,17 @@
+# Port 25 alone could be any mail server: it counts only with the service.
+key = "postfix"
+name = { en = "Postfix", fr = "Postfix" }
+systems = ["linux"]
+
+[detect]
+units = ["postfix"]
+ports = [25]
+
+[[example]]
+units = ["postfix.service"]
+ports = [25]
+proposes = ["systemd units=postfix.service", "port host=127.0.0.1 port=25"]
+
+[[example]]
+ports = [25]
+proposes = []

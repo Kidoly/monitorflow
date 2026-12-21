@@ -1,0 +1,17 @@
+# `apache2` on Debian and Ubuntu, `httpd` on Red Hat and its rebuilds.
+key = "apache"
+name = { en = "Apache", fr = "Apache" }
+systems = ["linux"]
+
+[detect]
+units = ["apache2", "httpd"]
+ports = [80, 443]
+
+[[example]]
+units = ["httpd.service"]
+ports = [443]
+proposes = ["systemd units=httpd.service", "port host=127.0.0.1 port=443"]
+
+[[example]]
+ports = [80]
+proposes = []

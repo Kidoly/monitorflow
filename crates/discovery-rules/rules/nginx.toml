@@ -1,0 +1,22 @@
+# Ports 80 and 443 are those of any web server: they count only with the
+# service, and the fallback rule `web` takes them otherwise.
+key = "nginx"
+name = { en = "nginx", fr = "nginx" }
+systems = ["linux"]
+
+[detect]
+units = ["nginx"]
+ports = [80, 443]
+
+[[example]]
+units = ["nginx.service"]
+ports = [80, 443]
+proposes = [
+    "systemd units=nginx.service",
+    "port host=127.0.0.1 port=80",
+    "port host=127.0.0.1 port=443",
+]
+
+[[example]]
+ports = [80]
+proposes = []

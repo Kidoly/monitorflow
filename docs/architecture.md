@@ -50,6 +50,7 @@ Shared code:
 | `crates/snmp` | SNMP v1, v2c and v3 checks of devices, common MIBs and custom OIDs, and the MIB parser (ADR-0149, ADR-0157) |
 | `crates/vmware` | vCenter and ESXi checks through the vSphere API (ADR-0156) |
 | `crates/apps` | Ready-made application checks: PostgreSQL, MySQL and MariaDB, SQL Server, Redis, Java through Jolokia, Docker and Kubernetes (ADR-0183) |
+| `crates/discovery-rules` | Discovery rules: one TOML file per software, compiled in, recognising it from what an agent sees and naming the checks to recommend (ADR-0229) |
 | `crates/cloud` | AWS EC2, Azure and Google Compute Engine virtual machines through the providers' APIs (ADR-0183) |
 | `crates/flow` | NetFlow, IPFIX and sFlow collector and the sums a probe sends up (ADR-0184) |
 | `crates/ai` | The provider-agnostic AI layer and its adapters (ADR-0039, ADR-0096) |
@@ -357,6 +358,8 @@ Access is role-based: viewer, operator, approver, administrator. In MSP mode eac
 proto/            Protobuf definitions shared by all components
 crates/common     Generated gRPC code, TLS, configuration, shared types
 crates/sensors    Sensor trait and implementations (no transport code)
+crates/discovery-rules
+                  What software looks like on a machine and the checks it calls for
 crates/probe, snmp, vmware, webcheck, apps, cloud, flow
                   Checks beyond the built-in sensors, and the probe that runs them
 crates/ai         AI providers for remediation

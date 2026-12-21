@@ -1,0 +1,18 @@
+# Port 53 alone is often a local resolver, like systemd-resolved, which
+# needs no check of its own.
+key = "dns"
+name = { en = "A DNS server", fr = "Un serveur DNS" }
+systems = ["linux"]
+
+[detect]
+units = ["named", "bind9", "unbound"]
+ports = [53]
+
+[[example]]
+units = ["named.service"]
+ports = [53]
+proposes = ["systemd units=named.service", "port host=127.0.0.1 port=53"]
+
+[[example]]
+ports = [53]
+proposes = []

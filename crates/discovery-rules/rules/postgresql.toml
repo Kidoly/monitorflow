@@ -1,0 +1,23 @@
+# PostgreSQL, from its packages (`postgresql@16-main` on Debian) or by its
+# port alone, as in a container.
+key = "postgresql"
+name = { en = "PostgreSQL", fr = "PostgreSQL" }
+systems = ["linux"]
+
+[detect]
+units = ["postgresql"]
+ports = [5432]
+port_alone = true
+
+[[example]]
+units = ["postgresql@16-main.service"]
+ports = [5432]
+proposes = ["systemd units=postgresql@16-main.service", "port host=127.0.0.1 port=5432"]
+
+[[example]]
+ports = [5432]
+proposes = ["port host=127.0.0.1 port=5432"]
+
+[[example]]
+units = ["postgresql-backup.service"]
+proposes = []

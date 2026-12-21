@@ -1,0 +1,17 @@
+key = "memcached"
+name = { en = "Memcached", fr = "Memcached" }
+systems = ["linux"]
+
+[detect]
+units = ["memcached"]
+ports = [11211]
+port_alone = true
+
+[[example]]
+units = ["memcached.service"]
+ports = [11211]
+proposes = ["systemd units=memcached.service", "port host=127.0.0.1 port=11211"]
+
+[[example]]
+ports = [11211]
+proposes = ["port host=127.0.0.1 port=11211"]

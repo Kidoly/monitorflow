@@ -1,0 +1,10 @@
+key = "proxmox-cluster"
+name = { en = "The Proxmox cluster service", fr = "Le service de cluster Proxmox" }
+systems = ["linux"]
+
+[detect]
+units = ["pve-cluster"]
+
+[[example]]
+units = ["pve-cluster.service"]
+proposes = ["systemd units=pve-cluster.service"]

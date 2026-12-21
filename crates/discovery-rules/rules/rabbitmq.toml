@@ -1,0 +1,17 @@
+key = "rabbitmq"
+name = { en = "RabbitMQ", fr = "RabbitMQ" }
+systems = ["linux"]
+
+[detect]
+units = ["rabbitmq-server"]
+ports = [5672]
+port_alone = true
+
+[[example]]
+units = ["rabbitmq-server.service"]
+ports = [5672]
+proposes = ["systemd units=rabbitmq-server.service", "port host=127.0.0.1 port=5672"]
+
+[[example]]
+ports = [5672]
+proposes = ["port host=127.0.0.1 port=5672"]

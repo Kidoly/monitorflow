@@ -1,0 +1,17 @@
+key = "mssql"
+name = { en = "SQL Server", fr = "SQL Server" }
+systems = ["linux"]
+
+[detect]
+units = ["mssql-server"]
+ports = [1433]
+port_alone = true
+
+[[example]]
+units = ["mssql-server.service"]
+ports = [1433]
+proposes = ["systemd units=mssql-server.service", "port host=127.0.0.1 port=1433"]
+
+[[example]]
+ports = [1433]
+proposes = ["port host=127.0.0.1 port=1433"]

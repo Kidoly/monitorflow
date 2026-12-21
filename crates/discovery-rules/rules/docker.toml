@@ -1,0 +1,10 @@
+key = "docker"
+name = { en = "Docker", fr = "Docker" }
+systems = ["linux"]
+
+[detect]
+units = ["docker"]
+
+[[example]]
+units = ["docker.service", "containerd.service"]
+proposes = ["systemd units=docker.service"]

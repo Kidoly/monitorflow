@@ -1,0 +1,17 @@
+key = "elasticsearch"
+name = { en = "Elasticsearch", fr = "Elasticsearch" }
+systems = ["linux"]
+
+[detect]
+units = ["elasticsearch"]
+ports = [9200]
+port_alone = true
+
+[[example]]
+units = ["elasticsearch.service"]
+ports = [9200]
+proposes = ["systemd units=elasticsearch.service", "port host=127.0.0.1 port=9200"]
+
+[[example]]
+ports = [9200]
+proposes = ["port host=127.0.0.1 port=9200"]
