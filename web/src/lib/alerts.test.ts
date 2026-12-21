@@ -97,6 +97,18 @@ describe("thresholds in plain words", () => {
     const many = { ...lines, warning: 5 };
     expect(shapeFor([log], many).type).toBe("number");
   });
+
+  it("reads a container's or node's state as an event, a count as a number (ADR-0235)", () => {
+    const docker = { ...sensor("docker", "docker", {}), primary: { suffix: "container_running", per: "container" } };
+    const stopped = rule({ metric: "monitorflow_docker_container_running", comparison: "<", warning: null, critical: 1, duration_s: 120 });
+    expect(describeThreshold(shapeFor([docker], stopped), stopped)).toBe("Critical when a container is not running for 2 min.");
+    expect(describeThreshold(shapeFor([docker], { ...stopped, instance: "web" }), { ...stopped, instance: "web" })).toBe(
+      "Critical when container web is not running for 2 min.",
+    );
+    const nodes = { ...sensor("kubernetes", "k8s", {}), primary: { suffix: "node_ready", per: "node" } };
+    expect(shapeOf([nodes], "monitorflow_k8s_node_ready", "worker-1")).toMatchObject({ type: "event", noun: "node worker-1", text: "is not ready" });
+    expect(shapeOf([docker], "monitorflow_docker_containers_running", null).type).toBe("number");
+  });
 });
 
 describe("the threshold form", () => {

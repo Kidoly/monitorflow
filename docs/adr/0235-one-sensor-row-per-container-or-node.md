@@ -29,7 +29,7 @@ The owner wants Docker and a cluster watched as simply as the other sensors: the
 
 A check without instances keeps one row, now with its value and curve.
 
-**Words.** States of the new primaries read in words, as `_active` does: `_running` is "Running" or "Stopped", `_ready` "Ready" or "Not ready". The web interface translates the nouns it knows (container, node); another `per` is shown as the template writes it until a translation is added.
+**Words.** States of the new primaries read in words, as `_active` does: a `_running` state is "running" or "stopped", a `_ready` state "ready" or "not ready" (a count such as `containers_running` stays a number). Their alert reads as a service's, an event: "critical when it stops", "Critical when container web is not running", edited by choosing the severity. The web interface translates the nouns it knows (container, node); another `per` is shown as the template writes it until a translation is added.
 
 ## Consequences
 

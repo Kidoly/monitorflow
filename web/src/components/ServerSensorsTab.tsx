@@ -190,21 +190,25 @@ export function ServerSensorsTab({
       key: "sensor",
       header: t("server.sensors.column.sensor"),
       className: styles.first,
-      cell: (row) => (
-        <PrimaryCell
-          title={row.title}
-          href={scopedHref(sensorHref(server.id, row.metric, row.instance), scope)}
-          // An incident's reason repeats the status, the value and the rule beside it, and
-          // the sensor's kind ("disk · /") its title: only why a sensor reports nothing.
-          sub={
-            !row.incident && row.status !== "ok" && (row.reason ?? row.error) ? (
-              <span className={styles.why}>
-                <Reason short text={row.reason ?? row.error} />
-              </span>
-            ) : undefined
-          }
-        />
-      ),
+      cell: (row) => {
+        const cell = (
+          <PrimaryCell
+            title={row.title}
+            href={scopedHref(sensorHref(server.id, row.metric, row.instance), scope)}
+            // An incident's reason repeats the status, the value and the rule beside it, and
+            // the sensor's kind ("disk · /") its title: only why a sensor reports nothing.
+            sub={
+              !row.incident && row.status !== "ok" && (row.reason ?? row.error) ? (
+                <span className={styles.why}>
+                  <Reason short text={row.reason ?? row.error} />
+                </span>
+              ) : undefined
+            }
+          />
+        );
+        // A container or node under its check's row (ADR-0235).
+        return row.nested ? <div className={styles.nested}>{cell}</div> : cell;
+      },
     },
     {
       key: "status",
@@ -232,7 +236,8 @@ export function ServerSensorsTab({
       key: "trend",
       header: t("server.sensors.column.lastHour"),
       cell: (row) =>
-        window ? (
+        // A check's row sums up its containers, each with its own line below.
+        window && !row.group ? (
           <Sparkline
             points={row.points}
             start={window.start}
@@ -488,7 +493,8 @@ async function turnOffRow(
 const TONES: Record<SensorRow["status"], Tone> = { critical: "bad", warning: "warn", unknown: "neutral", ok: "ok" };
 
 function LastValue({ row }: { row: SensorRow }) {
-  if (row.waiting || row.error) return <span className={styles.muted}>–</span>;
+  if (row.waiting || row.error || row.group?.count === 0) return <span className={styles.muted}>–</span>;
+  if (row.group) return <span className={styles.value}>{row.group.label}</span>;
   return <span className={styles.value}>{formatSensorValue(row.metric, row.value)}</span>;
 }
 

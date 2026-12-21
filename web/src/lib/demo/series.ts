@@ -112,6 +112,7 @@ export function instancesOf(server: DemoServer, metric: string): string[] {
   if (short === "cpu_usage_ratio") return ["total"];
   if (short === "services_active") return server.services;
   if (short === "port_up") return server.role === "web" || server.role === "proxy" ? ["443"] : [];
+  if (short.startsWith("docker_container_")) return server.containers;
   return [""];
 }
 
@@ -121,6 +122,7 @@ export function valueAt(server: DemoServer, metric: string, instance: string, t:
   if (t > NOW_S + 60) return null;
   const short = metric.startsWith(PREFIX) ? metric.slice(PREFIX.length) : metric;
   const memTotal = MEMORY_TOTAL[server.role] * GIB;
+  if (short.startsWith("docker_") && server.containers.length === 0) return null;
   switch (short) {
     case "cpu_usage_ratio":
       return cpu(server, t);
@@ -164,7 +166,11 @@ export function valueAt(server: DemoServer, metric: string, instance: string, t:
     case "services_active":
       return serviceActive(server, instance, t);
     case "port_up":
+    case "docker_up":
+    case "docker_container_running":
       return 1;
+    case "docker_containers_running":
+      return server.containers.length;
     default:
       return null;
   }
@@ -198,6 +204,9 @@ export function rangeSeries(
     }));
 }
 
+/** The Docker check's row on the servers that run one. */
+const DOCKER_CHECK = "00000000-0000-4000-8030-000000000001";
+
 /** What `server` checks: built-in sensors plus its services and ports. */
 export function sensorsOf(server: DemoServer): EffectiveSensor[] {
   const sensor = (kind: string, name: string, instance = ""): EffectiveSensor => ({
@@ -214,6 +223,16 @@ export function sensorsOf(server: DemoServer): EffectiveSensor[] {
   const kind = isWindows(server) ? "windows_service" : "systemd";
   for (const service of server.services) out.push(sensor(kind, "services", service));
   if (instancesOf(server, "port_up").length) out.push(sensor("port", "port", "443"));
+  // A Docker check added with its alerts: one row per container (ADR-0235).
+  if (server.containers.length) {
+    out.push({
+      ...sensor("docker", "docker"),
+      origin: "server",
+      entry_id: DOCKER_CHECK,
+      params: { engine: "docker" },
+      primary: { suffix: "container_running", per: "container" },
+    });
+  }
   return out;
 }
 
