@@ -30,6 +30,12 @@
 //! account, and carries `FileRequest` and `FileResponse` messages instead
 //! of bytes.
 //!
+//! A tool session (ADR-0241) is the same session for the Processes,
+//! Services or Registry tab, each with its own consent (`remote.processes`
+//! and the others) and command kind: the agent answers its calls itself
+//! ([`tools`]), and carries them and their answers in parts
+//! (`ToolPart`).
+//!
 //! While a session is open, people logged in on the host are told who
 //! opened it and whether it is recorded (`wall` on Unix, `msg` on Windows),
 //! and again when it closes. The agent's log says it too.
@@ -44,12 +50,14 @@ mod pty_unix;
 mod pty_windows;
 #[cfg(test)]
 mod tests;
+pub mod tools;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use monitorflow_common::client::identity::StoredIdentity;
+use monitorflow_common::config::ToolAccess;
 use monitorflow_common::proto::v1::{
     remote_data, remote_frame, CommandAcceptance, FileResponse, RemoteClosed, RemoteData,
     RemoteFrame, RemoteOpened, RemoteSessionOpen,
@@ -60,6 +68,7 @@ use monitorflow_common::remote::{
 use monitorflow_common::remote_files::{
     FILES, MAX_REQUESTS, MAX_TRANSFER_BYTES, MIN_TRANSFER_BYTES, WINDOW as FILES_WINDOW,
 };
+use monitorflow_common::remote_tools::{parts, Assembler, Tool};
 use prost::Message;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{sleep_until, Instant};
@@ -119,6 +128,9 @@ pub enum Kind {
     Desktop,
     /// The files worker, `remote_files` commands, `remote.files`.
     Files,
+    /// The Processes, Services or Registry tab, `remote_processes`
+    /// commands and the others, `remote.processes` and the others.
+    Tool(Tool),
 }
 
 impl Kind {
@@ -128,6 +140,7 @@ impl Kind {
             Kind::Terminal => TERMINAL,
             Kind::Desktop => DESKTOP,
             Kind::Files => FILES,
+            Kind::Tool(tool) => tool.name(),
         }
     }
 
@@ -137,22 +150,41 @@ impl Kind {
             Kind::Terminal => "remote terminal",
             Kind::Desktop => "remote desktop",
             Kind::Files => "file transfer session",
+            Kind::Tool(Tool::Processes) => "processes session",
+            Kind::Tool(Tool::Services) => "services session",
+            Kind::Tool(Tool::Registry) => "registry session",
         }
     }
 
-    fn disabled(self) -> &'static str {
+    fn disabled(self) -> String {
         match self {
-            Kind::Terminal => DISABLED,
-            Kind::Desktop => DESKTOP_DISABLED,
-            Kind::Files => FILES_DISABLED,
+            Kind::Terminal => DISABLED.into(),
+            Kind::Desktop => DESKTOP_DISABLED.into(),
+            Kind::Files => FILES_DISABLED.into(),
+            Kind::Tool(tool) => tool_disabled(tool),
         }
     }
 
     fn per_second(self) -> usize {
         match self {
             Kind::Terminal => OUTPUT_PER_SECOND,
-            Kind::Desktop | Kind::Files => DESKTOP_PER_SECOND,
+            Kind::Desktop | Kind::Files | Kind::Tool(_) => DESKTOP_PER_SECOND,
         }
+    }
+
+    /// Sessions of the same group count together toward
+    /// [`MAX_SESSIONS`]: terminals and desktops, files, each tool.
+    fn group(self) -> usize {
+        match self {
+            Kind::Terminal | Kind::Desktop => 0,
+            Kind::Files => 1,
+            Kind::Tool(tool) => 2 + tool as usize,
+        }
+    }
+
+    /// Whether the session carries bytes: keystrokes and output.
+    fn bytes(self) -> bool {
+        matches!(self, Kind::Terminal | Kind::Desktop)
     }
 
     /// Why the session ends when its output closes.
@@ -161,6 +193,7 @@ impl Kind {
             Kind::Terminal => "the shell exited",
             Kind::Desktop => "the remote desktop service closed the connection",
             Kind::Files => "the files worker stopped",
+            Kind::Tool(_) => "the session's worker stopped",
         }
     }
 
@@ -169,9 +202,27 @@ impl Kind {
     fn inbox(self) -> usize {
         match self {
             Kind::Files => MAX_REQUESTS * FILES_WINDOW as usize + 64,
-            Kind::Terminal | Kind::Desktop => INBOX,
+            Kind::Terminal | Kind::Desktop | Kind::Tool(_) => INBOX,
         }
     }
+}
+
+/// Why a tool's sessions are refused while its key is `off`.
+fn tool_disabled(tool: Tool) -> String {
+    let name = tool.name();
+    let upper = name.to_uppercase();
+    #[cfg(unix)]
+    return format!(
+        "the {name} tab is not allowed on this server (remote.{name}); run the installer with \
+         MF_REMOTE_{upper}=read, or `monitorflow-agent remote-access {name} read` as root, to \
+         allow it"
+    );
+    #[cfg(windows)]
+    return format!(
+        "the {name} tab is not allowed on this server (remote.{name}); run \
+         `monitorflow-agent.exe remote-access {name} read` as an administrator and restart the \
+         MonitorFlowAgent service, or install with REMOTE_{upper}=read, to allow it"
+    );
 }
 
 /// What the host's administrator allowed, in `agent.toml`.
@@ -180,6 +231,21 @@ pub struct Allowed {
     pub terminal: bool,
     pub desktop: bool,
     pub files: bool,
+    pub processes: ToolAccess,
+    pub services: ToolAccess,
+    /// `off` on Linux, whatever the file says.
+    pub registry: ToolAccess,
+}
+
+impl Allowed {
+    /// What the host allowed `tool`.
+    pub fn tool(&self, tool: Tool) -> ToolAccess {
+        match tool {
+            Tool::Processes => self.processes,
+            Tool::Services => self.services,
+            Tool::Registry => self.registry,
+        }
+    }
 }
 
 /// How each kind starts: a shell, and the connection to the RDP service.
@@ -187,6 +253,8 @@ pub struct Spawners {
     pub terminal: Spawner,
     pub desktop: Spawner,
     pub files: Spawner,
+    /// Every tool's worker; [`Spec::tool`] says which.
+    pub tools: Spawner,
 }
 
 /// What a terminal is started with.
@@ -202,6 +270,9 @@ pub struct Spec {
     pub request: Vec<u8>,
     /// Files sessions: the largest transfer, from the signed command.
     pub max_transfer_bytes: u64,
+    /// Tool sessions: the tool, and whether the host allows it to change.
+    pub tool: Option<Tool>,
+    pub changes: bool,
 }
 
 /// A shell on a pseudo-terminal: what it prints, and how to type into it,
@@ -405,6 +476,7 @@ impl Remote {
             Kind::Terminal => self.shared.allowed.terminal,
             Kind::Desktop => self.shared.allowed.desktop,
             Kind::Files => self.shared.allowed.files,
+            Kind::Tool(tool) => self.shared.allowed.tool(tool).reads(),
         }
     }
 
@@ -421,7 +493,7 @@ impl Remote {
     ) -> Result<String, Refused> {
         use Refused::{Failed, Rejected};
         if !self.enabled(kind) {
-            return Err(Rejected(kind.disabled().into()));
+            return Err(Rejected(kind.disabled()));
         }
         // The kind is signed with the command: a terminal's consent never
         // opens a desktop, nor the other way round.
@@ -461,11 +533,11 @@ impl Remote {
             if sessions.contains_key(&open.session_id) {
                 return Err(Rejected("this remote session is already open".into()));
             }
-            // Files sessions count apart from terminals and desktops.
-            let files = |k: Kind| k == Kind::Files;
+            // Files sessions and each tool's count apart from terminals
+            // and desktops.
             if sessions
                 .values()
-                .filter(|(k, _)| files(*k) == files(kind))
+                .filter(|(k, _)| k.group() == kind.group())
                 .count()
                 >= MAX_SESSIONS
             {
@@ -483,11 +555,20 @@ impl Remote {
             rows: open.rows as u16,
             request,
             max_transfer_bytes: open.max_transfer_bytes.min(MAX_TRANSFER_BYTES),
+            tool: match kind {
+                Kind::Tool(tool) => Some(tool),
+                _ => None,
+            },
+            changes: match kind {
+                Kind::Tool(tool) => self.shared.allowed.tool(tool).changes(),
+                _ => false,
+            },
         };
         let spawner = match kind {
             Kind::Terminal => self.shared.spawners.terminal.clone(),
             Kind::Desktop => self.shared.spawners.desktop.clone(),
             Kind::Files => self.shared.spawners.files.clone(),
+            Kind::Tool(_) => self.shared.spawners.tools.clone(),
         };
         let started = tokio::task::spawn_blocking(move || spawner(&spec))
             .await
@@ -505,6 +586,7 @@ impl Remote {
                         desktop::RDP_ADDRESS
                     ),
                     Kind::Files => format!("cannot start the files worker: {error}"),
+                    Kind::Tool(_) => format!("cannot start the session's worker: {error}"),
                 }));
             }
         };
@@ -517,7 +599,7 @@ impl Remote {
             })),
             counter: 0,
         };
-        let recorded = if open.recorded && kind != Kind::Files {
+        let recorded = if open.recorded && kind.bytes() {
             "; it is recorded"
         } else {
             ""
@@ -534,6 +616,7 @@ impl Remote {
             requested_by: requested_by.clone(),
             channel,
             terminal,
+            calls: Assembler::default(),
             inbox: inbox_rx,
             idle: Duration::from_secs(idle.into()),
             shared: self.shared.clone(),
@@ -580,6 +663,8 @@ struct Session {
     requested_by: String,
     channel: Channel,
     terminal: Terminal,
+    /// Tool sessions: the calls whose parts are coming.
+    calls: Assembler,
     inbox: mpsc::Receiver<Inbound>,
     idle: Duration,
     shared: Arc<Shared>,
@@ -591,7 +676,7 @@ impl Session {
         let mut idle_at = started + self.idle;
         let ends_at = started + MAX_DURATION;
         let mut window = (Instant::now(), 0usize);
-        let reason = loop {
+        let reason = 'session: loop {
             tokio::select! {
                 inbound = self.inbox.recv() => match inbound {
                     Some(Inbound::Frame(frame)) => match self.receive(frame) {
@@ -604,6 +689,20 @@ impl Session {
                     }
                 },
                 output = self.terminal.output.recv(), if self.window.is_none_or(|w| w.open()) => match output {
+                    Some(bytes) if matches!(self.kind, Kind::Tool(_)) => {
+                        // An answer, in parts.
+                        let Some((id, answer)) = tools::unframed(&bytes) else { continue };
+                        for part in parts(id, answer) {
+                            let sent = part.part.len();
+                            let data = RemoteData {
+                                body: Some(remote_data::Body::ToolResponse(part)),
+                            };
+                            if !self.send(data).await {
+                                break 'session "the agent is shutting down".to_owned();
+                            }
+                            pace(&mut window, sent, self.kind.per_second()).await;
+                        }
+                    }
                     Some(bytes) => {
                         let sent = bytes.len();
                         let data = match self.kind {
@@ -613,7 +712,7 @@ impl Session {
                                 },
                                 Err(_) => continue,
                             },
-                            Kind::Terminal | Kind::Desktop => sealing::output(bytes),
+                            Kind::Terminal | Kind::Desktop | Kind::Tool(_) => sealing::output(bytes),
                         };
                         if !self.send(data).await {
                             break "the agent is shutting down".to_owned();
@@ -690,7 +789,19 @@ impl Session {
                 }
                 Ok(true)
             }
-            Some(remote_data::Body::Input(_)) if self.kind == Kind::Files => Ok(false),
+            Some(remote_data::Body::ToolRequest(part)) if matches!(self.kind, Kind::Tool(_)) => {
+                match self.calls.push(part) {
+                    Ok(Some((id, call))) => {
+                        if self.terminal.input.send(tools::framed(id, &call)).is_err() {
+                            return Err(self.kind.ended().into());
+                        }
+                        Ok(true)
+                    }
+                    Ok(None) => Ok(true),
+                    Err(e) => Err(format!("closed: {e}")),
+                }
+            }
+            Some(remote_data::Body::Input(_)) if !self.kind.bytes() => Ok(false),
             Some(remote_data::Body::Input(bytes)) => {
                 for chunk in bytes.chunks(MAX_CHUNK) {
                     if self.terminal.input.send(chunk.to_vec()).is_err() {
@@ -718,10 +829,13 @@ impl Session {
             Some(remote_data::Body::Close(reason)) => {
                 Err(closed_reason(&reason, "closed from the web interface"))
             }
-            // Files sessions run apart (ADR-0198); here these mean nothing.
+            // Files and tool sessions run apart (ADR-0198, ADR-0241);
+            // here these mean nothing.
             Some(remote_data::Body::Output(_))
             | Some(remote_data::Body::FileRequest(_))
             | Some(remote_data::Body::FileResponse(_))
+            | Some(remote_data::Body::ToolRequest(_))
+            | Some(remote_data::Body::ToolResponse(_))
             | None => Ok(false),
         }
     }
@@ -796,6 +910,15 @@ impl RemoteSessionHandler {
         Self {
             remote,
             kind: Kind::Files,
+        }
+    }
+
+    /// `remote_processes`, `remote_services` or `remote_registry`
+    /// (ADR-0241).
+    pub fn tool(remote: Remote, tool: Tool) -> Self {
+        Self {
+            remote,
+            kind: Kind::Tool(tool),
         }
     }
 }
