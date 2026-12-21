@@ -1,0 +1,6 @@
+Job name         Type    ID                                      State    Created at        Started at        Finished at       
+DocumentsBackup  Backup  {fded4ab7-5a82-4cc2-bdfb-16b4b024d814}  Success  2026-12-21 19:35  2026-12-21 19:35  2026-12-21 19:35  
+DocumentsBackup  Backup  {c73f97ae-9cb3-464d-9158-dc55c66eb479}  Failed   2026-12-21 19:35  2026-12-21 19:35  2026-12-21 19:35  
+DocumentsBackup  Backup  {0efe31bb-70ce-4480-8391-07983ffc0a71}  Failed   2026-12-21 19:35  2026-12-21 19:35  2026-12-21 19:36  
+DocumentsBackup  Backup  {1fe45fc3-2b65-4d15-b5d8-c9b20987a956}  Success  2026-12-21 19:38  2026-12-21 19:38  2026-12-21 19:39  
+Total amount: 4

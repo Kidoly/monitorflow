@@ -1,5 +1,5 @@
-//! The programs the agent runs to read a backup tool (ADR-0242): `restic`
-//! now, `borg` and `veeamconfig` later. The central server never names
+//! The programs the agent runs to read a backup tool (ADR-0242): `restic`,
+//! `borg` and `veeamconfig`. The central server never names
 //! one, as it never names a script (ADR-0024): each is looked for in
 //! [`DIRS`], checked like a script, and run with fixed arguments, without
 //! a shell, with an environment of its own, in a process group killed at
@@ -120,7 +120,23 @@ pub async fn run(
     env: &[(&str, &str)],
     cutoff: Instant,
 ) -> Result<Output, Failure> {
+    run_named(path, None, args, env, cutoff).await
+}
+
+/// [`run`], the program told it was started as `name`: for one that
+/// [`find`] resolved from a link and that acts by the name it was started
+/// as (`veeamconfig`, a link to `veeamworker`).
+pub async fn run_named(
+    path: &Path,
+    name: Option<&str>,
+    args: &[&str],
+    env: &[(&str, &str)],
+    cutoff: Instant,
+) -> Result<Output, Failure> {
     let mut command = tokio::process::Command::new(path);
+    if let Some(name) = name {
+        command.arg0(name);
+    }
     command
         .args(args)
         .env_clear()
@@ -265,6 +281,24 @@ mod tests {
             "{text}"
         );
         assert_eq!(out.stderr, "oops\n");
+    }
+
+    #[tokio::test]
+    async fn a_program_can_be_told_its_name() {
+        // A shell with `-c` and nothing after names itself `$0`.
+        let sh = Path::new("/bin/sh");
+        let out = run_named(
+            sh,
+            Some("veeamconfig"),
+            &["-c", "echo \"$0\""],
+            &[],
+            soon(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), "veeamconfig\n");
+        let out = run(sh, &["-c", "echo \"$0\""], &[], soon(5)).await.unwrap();
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), "/bin/sh\n");
     }
 
     #[tokio::test]
