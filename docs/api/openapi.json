@@ -73176,7 +73176,7 @@
         "properties": {
           "devices": {
             "type": "integer",
-            "description": "Devices asked: the SNMP devices of the map's place the caller may\nchange, at most 50.",
+            "description": "Devices asked: the SNMP devices of the map's place the caller may\nchange, at most 50, but those read in the last 30 seconds.",
             "minimum": 0
           },
           "failed": {
