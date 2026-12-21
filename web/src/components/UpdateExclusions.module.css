@@ -1,0 +1,6 @@
+/* The form adding an exclusion: its fields, their hint, then Add at the bottom left. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

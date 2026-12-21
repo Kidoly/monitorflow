@@ -18,8 +18,8 @@ const packages: PackageList = {
   reboot_required: false,
   reported_at: "2026-11-16T06:00:00Z",
   packages: [
-    { name: "openssl", arch: "amd64", version: "3.0.14-1", upgradable_version: "3.0.15-1", title: null, classification: null, severity: null, size_bytes: null, reboot_required: false },
-    { name: "bash", arch: "amd64", version: "5.2", upgradable_version: null, title: null, classification: null, severity: null, size_bytes: null, reboot_required: false },
+    { name: "openssl", arch: "amd64", version: "3.0.14-1", upgradable_version: "3.0.15-1", title: null, classification: null, severity: null, size_bytes: null, reboot_required: false, held: false, excluded: false },
+    { name: "bash", arch: "amd64", version: "5.2", upgradable_version: null, title: null, classification: null, severity: null, size_bytes: null, reboot_required: false, held: false, excluded: false },
   ],
   next_cursor: null,
 };
@@ -31,8 +31,8 @@ const apps: ThirdPartyList = {
     { manager: "snap", state: "unusable", version: null, error: "snapd is not running", installed: 0, pending: 0 },
   ],
   packages: [
-    { manager: "flatpak", id: "app/org.mozilla.firefox/x86_64/stable", name: "Firefox", version: "131.0", available_version: "132.0", scope: "machine", origin: "flathub" },
-    { manager: "flatpak", id: "app/org.gnome.Calculator/x86_64/stable", name: "Calculator", version: "46", available_version: null, scope: "machine", origin: "flathub" },
+    { manager: "flatpak", id: "app/org.mozilla.firefox/x86_64/stable", name: "Firefox", version: "131.0", available_version: "132.0", scope: "machine", origin: "flathub", excluded: false },
+    { manager: "flatpak", id: "app/org.gnome.Calculator/x86_64/stable", name: "Calculator", version: "46", available_version: null, scope: "machine", origin: "flathub", excluded: false },
   ],
   next_cursor: null,
 };
@@ -84,5 +84,37 @@ describe("PendingUpdates", () => {
     expect(screen.getByRole("region", { name: "winget" })).toHaveTextContent("Not known yet");
     expect(screen.getByText("Third-party apps show once the agent is updated to list them.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Flatpak" })).toBeNull();
+  });
+
+  it("marks what exclusions and the host's holds leave alone, and counts only the rest", async () => {
+    const pkg = packages.packages[0]!;
+    const marked = {
+      ...packages,
+      packages: [
+        pkg,
+        { ...pkg, name: "linux-image-amd64", excluded: true },
+        // Held by the host: apt offers no upgrade for it, it shows all the same.
+        { ...pkg, name: "postgresql-16", version: "16.4-1", upgradable_version: null, held: true },
+        { ...pkg, name: "bash", upgradable_version: null },
+      ],
+    };
+    const firefox = { ...apps.packages[0]!, excluded: true };
+    stubFetch({
+      [OS]: { status: 200, body: marked },
+      [APPS]: { status: 200, body: { ...apps, packages: [firefox, apps.packages[1]!] } },
+    });
+    render(<PendingUpdates server={linux} />);
+
+    const os = await screen.findByRole("region", { name: "Operating system" });
+    expect(within(os).getByRole("heading")).toHaveTextContent("1 update");
+    const rows = within(os).getAllByRole("row").slice(1).map((r) => r.textContent);
+    expect(rows.sort()).toEqual([
+      "linux-image-amd64 Excluded3.0.14-1 → 3.0.15-1",
+      "openssl3.0.14-1 → 3.0.15-1",
+      "postgresql-16 Held on the server16.4-1",
+    ]);
+    const flatpak = screen.getByRole("region", { name: "Flatpak" });
+    expect(within(flatpak).getByRole("heading")).toHaveTextContent("Up to date");
+    expect(within(flatpak).getByRole("table")).toHaveTextContent("Firefox Excluded");
   });
 });
