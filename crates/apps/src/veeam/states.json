@@ -1,0 +1,62 @@
+{
+  "data": [
+    {
+      "id": "4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e01",
+      "name": "Nightly VMs",
+      "description": "Created by VBR01\\Administrator.",
+      "type": "Backup",
+      "status": "Inactive",
+      "lastResult": "Success",
+      "workload": "Vm",
+      "lastRun": "2026-12-20T22:00:12.53+01:00",
+      "nextRun": "2026-12-21T22:00:00+01:00",
+      "nextRunPolicy": "",
+      "repositoryId": "88788f9e-d8f5-4eb4-bc4f-9b3f5403bcec",
+      "repositoryName": "Default Backup Repository",
+      "objectsCount": 3,
+      "sessionId": "b1c2d3e4-0000-4000-8000-000000000101",
+      "highPriority": false
+    },
+    {
+      "id": "4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e02",
+      "name": "SQL servers",
+      "description": "",
+      "type": "Backup",
+      "status": "Inactive",
+      "lastResult": "Failed",
+      "workload": "Vm",
+      "lastRun": "2026-12-20T23:00:04.1+01:00",
+      "nextRun": "2026-12-21T23:00:00+01:00",
+      "repositoryId": "c0a8f1d2-0000-4000-8000-0000000000aa",
+      "repositoryName": "NAS Repository",
+      "objectsCount": 2,
+      "sessionId": "b1c2d3e4-0000-4000-8000-000000000202",
+      "highPriority": false
+    },
+    {
+      "id": "4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e03",
+      "name": "Offsite copy",
+      "description": "",
+      "type": "BackupCopy",
+      "status": "Running",
+      "lastResult": "Warning",
+      "workload": "Vm",
+      "lastRun": "2026-12-10T06:00:00+01:00",
+      "repositoryName": "Wasabi",
+      "objectsCount": 3,
+      "highPriority": false
+    },
+    {
+      "id": "4a3e2f6b-1d2c-4b5a-9e8f-0a1b2c3d4e04",
+      "name": "New file share job",
+      "description": "",
+      "type": "FileBackup",
+      "status": "Disabled",
+      "lastResult": "None",
+      "workload": "File",
+      "objectsCount": 1,
+      "highPriority": false
+    }
+  ],
+  "pagination": { "total": 4, "count": 4, "skip": 0, "limit": 200 }
+}
