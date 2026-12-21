@@ -885,6 +885,7 @@ mod openapi_network_scans;
 mod openapi_plugins;
 mod openapi_processes;
 mod openapi_psa;
+mod openapi_registry;
 pub mod openapi_remediation;
 mod openapi_remote;
 mod openapi_reports;
@@ -919,6 +920,7 @@ pub mod remediation_messages;
 pub mod remediation_runs;
 mod remote_files;
 mod remote_processes;
+mod remote_registry;
 mod remote_services;
 mod remote_sessions;
 mod remote_tools;
@@ -1774,6 +1776,15 @@ pub fn router(state: ApiState) -> Router {
             post(remote_processes::end),
         )
         // The Services tab of a server (ADR-0241).
+        .route("/api/servers/{id}/registry", get(remote_registry::read))
+        .route(
+            "/api/servers/{id}/registry/values",
+            put(remote_registry::set_value).delete(remote_registry::delete_value),
+        )
+        .route(
+            "/api/servers/{id}/registry/keys",
+            post(remote_registry::create_key).delete(remote_registry::delete_key),
+        )
         .route("/api/servers/{id}/services", get(remote_services::list))
         .route(
             "/api/servers/{id}/services/actions",
