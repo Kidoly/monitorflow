@@ -211,6 +211,26 @@ describe("FleetOverview", () => {
     expect(screen.getByRole("button", { name: "All 1" })).toBeInTheDocument();
   });
 
+  it("filters by tag, and finds a tag by search", async () => {
+    const databases = { id: "t1", name: "databases", color: "teal" as const, by_hand: false, by_rule: true };
+    stubFetch(reply([web1, { ...db1, tags: [databases] }, mail]));
+    render(<FleetOverview />);
+    await rows();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Tag" }), "t1");
+    expect(window.location.search).toBe("?tag=t1");
+    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("db-1")]);
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search" }), "databases");
+    expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("db-1")]);
+  });
+
+  it("has no tag filter while no server carries a tag", async () => {
+    stubFetch(reply([web1, db1]));
+    render(<FleetOverview />);
+    await rows();
+    expect(screen.queryByRole("combobox", { name: "Tag" })).not.toBeInTheDocument();
+  });
+
   it("sorts within each group, then goes back to offline first", async () => {
     const at = (n: number) => server({ id: `m${n}`, hostname: `node-${n}` });
     stubFetch(reply([at(2), down(at(3)), at(1), down(at(4))]));
