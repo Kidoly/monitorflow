@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
-import type { BusinessService, NotificationChannel, ReportSchedule } from "@/lib/api";
+import type { BusinessService, NotificationChannel, ReportSchedule, Tag } from "@/lib/api";
 import { As, me, single, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 
@@ -182,8 +182,11 @@ describe("scheduled reports", () => {
     ];
     expect(channelsFor(channels, "c1").map((c) => c.id)).toEqual(["all", "acme"]);
     expect(channelsFor(channels, "").map((c) => c.id)).toEqual(["all"]);
-    const draft = { customerId: "", frequency: "monthly" as const, zone: "UTC", language: "fr" as const, pdf: true, csv: false, channelId: "all", recipients: "a@x.example, b@x.example;c@x.example", enabled: true };
+    const draft = { customerId: "", frequency: "monthly" as const, zone: "UTC", language: "fr" as const, pdf: true, csv: false, channelId: "all", recipients: "a@x.example, b@x.example;c@x.example", enabled: true, tagId: "" };
     expect(scheduleRequestOf(draft)).toMatchObject({ customer_id: null, recipients: ["a@x.example", "b@x.example", "c@x.example"], pdf: true, csv: false });
+    // Without a tag the request leaves it out: every server.
+    expect(scheduleRequestOf(draft)).not.toHaveProperty("tag_id");
+    expect(scheduleRequestOf({ ...draft, tagId: "g1" })).toMatchObject({ tag_id: "g1" });
     expect(scheduleRequestOf({ ...draft, channelId: "" })).toBe("Choose the email channel to send it through.");
     expect(scheduleRequestOf({ ...draft, pdf: false })).toBe("Attach the PDF, the CSV or both.");
   });
@@ -234,5 +237,31 @@ describe("scheduled reports", () => {
     await userEvent.selectOptions(await within(form).findByLabelText(/Sent through/), "n1");
     await userEvent.click(within(form).getByRole("button", { name: "Add the scheduled report" }));
     expect(bodyOf(fetchMock, "POST")).toMatchObject({ customer_id: null, frequency: "monthly", channel_id: "n1", recipients: [], pdf: true, csv: true });
+  });
+
+  it("cover the servers with a tag: a global one for everything", async () => {
+    const tag = (id: string, name: string, customer: string | null) => ({ id, name, customer_id: customer }) as Tag;
+    const fetchMock = stubFetch({
+      "GET /api/report-schedules": ok({ schedules: [{ ...schedule, tag_id: "g0", tag_name: "databases" }] }),
+      "GET /api/customers": ok({ customers: [{ id: "c1", name: "default", site_count: 1 }] }),
+      "GET /api/notifications/channels": ok({ channels: [channel({})] }),
+      "GET /api/tags": ok({ tags: [tag("g1", "production", null), tag("g2", "acme-web", "c1")] }),
+      "POST /api/report-schedules": ok(schedule),
+    });
+    render(
+      <As user={administrator}>
+        <ReportSchedulesSection />
+      </As>,
+    );
+    expect(await screen.findByRole("cell", { name: "Tagged databases" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "New scheduled report" }));
+    const form = await screen.findByRole("form", { name: "New scheduled report" });
+    const servers = await within(form).findByLabelText(/^Servers/);
+    // A report of everything takes a global tag only.
+    expect(within(servers).getAllByRole("option").map((o) => o.textContent)).toEqual(["Any server", "production"]);
+    await userEvent.selectOptions(servers, "g1");
+    await userEvent.selectOptions(within(form).getByLabelText(/Sent through/), "n1");
+    await userEvent.click(within(form).getByRole("button", { name: "Add the scheduled report" }));
+    expect(bodyOf(fetchMock, "POST")).toMatchObject({ customer_id: null, channel_id: "n1", tag_id: "g1" });
   });
 });

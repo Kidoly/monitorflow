@@ -10,6 +10,36 @@
       "groups": [
         "Servers & storage"
       ],
+      "tags": [
+        {
+          "name": "fileserver",
+          "origin": {
+            "kind": "tag",
+            "name": "fileserver"
+          }
+        },
+        {
+          "name": "prod",
+          "origin": {
+            "kind": "tag",
+            "name": "prod"
+          }
+        },
+        {
+          "name": "storage",
+          "origin": {
+            "kind": "tag",
+            "name": "storage"
+          }
+        },
+        {
+          "name": "paris",
+          "origin": {
+            "kind": "tag",
+            "name": "paris"
+          }
+        }
+      ],
       "origin": {
         "kind": "device",
         "name": "fs01"
@@ -24,6 +54,29 @@
       "os": "unknown",
       "groups": [
         "Servers & storage"
+      ],
+      "tags": [
+        {
+          "name": "prod",
+          "origin": {
+            "kind": "tag",
+            "name": "prod"
+          }
+        },
+        {
+          "name": "storage",
+          "origin": {
+            "kind": "tag",
+            "name": "storage"
+          }
+        },
+        {
+          "name": "paris",
+          "origin": {
+            "kind": "tag",
+            "name": "paris"
+          }
+        }
       ],
       "origin": {
         "kind": "device",
