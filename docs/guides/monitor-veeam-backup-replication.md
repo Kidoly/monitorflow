@@ -26,7 +26,7 @@ The **"Veeam Backup & Replication"** entry of the catalogue (an **"Application c
 4. reads how much each job's last successful session transferred;
 5. signs out.
 
-It never parses a log. Each job is an instance named as Veeam shows it, like `Nightly VMs`, with labels `type` (Veeam's kind of job, like `Backup` or `BackupCopy`) and `repository` when the job has one. Jobs of Veeam Agent for Windows or Linux managed by the backup server are jobs there too, so they are watched the same way.
+It never parses a log. Each job is an instance named as Veeam shows it, like `Nightly VMs`, with labels `type` (Veeam's kind of job, like `Backup` or `BackupCopy`) and `repository` when the job has one. Jobs of Veeam Agent for Windows or Linux managed by the backup server are jobs there too, so they are watched the same way. A Veeam Agent for Linux that backs up on its own has its own check: see [How to monitor Veeam Agent for Linux](monitor-veeam-agent-for-linux.md).
 
 Metrics are named after the check, `veeam` by default:
 
