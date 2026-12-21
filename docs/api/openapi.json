@@ -44247,6 +44247,210 @@
         }
       }
     },
+    "/api/v1/servers/{id}/ai-suggestions/{suggestion}/accept": {
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Add a check the AI suggested",
+        "description": "Adds a suggestion waiting for a person to the server, with its alert, as the AI wrote it (an empty body `{}`) or with what a person changed: its `params`, which replace all of them and may hold a password or a token, its `interval_ms`, or the `levels` of its alert. The kind, the metric, the comparison and the duration stay. The check is checked again as if added by hand (`POST /api/v1/servers/{id}/sensor_configs`), runs on the server's agent and is named after what it watches; a name the server or its site has already is 409. Its alert is the server's own, on `monitorflow_<name>_<metric>`; an alert the server had on that metric is replaced. Audited as `ai_check_suggestion.accept`, with whether a person changed it and what was added. Repeating it is 404: it no longer waits.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+        "operationId": "accept_ai_suggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "suggestion",
+            "in": "path",
+            "description": "The suggestion",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptAiCheckSuggestion"
+              },
+              "example": {
+                "interval_ms": 300000,
+                "levels": {
+                  "critical": 1,
+                  "warning": null
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The check and alert added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCheckAdded"
+                },
+                "example": {
+                  "alerts": [
+                    {
+                      "comparison": "<",
+                      "conditions": [],
+                      "created_at": "2027-01-13T09:31:00Z",
+                      "critical": 1.0,
+                      "duration_s": 120,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.0,
+                      "id": "5d2e8a10-7c4b-4f3e-8d21-9b6a0c1e2f34",
+                      "instance": null,
+                      "kind": "value",
+                      "metric": "monitorflow_service_nginx_active",
+                      "offset_s": null,
+                      "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                      "site_id": null,
+                      "target": null,
+                      "updated_at": "2027-01-13T09:31:00Z",
+                      "warning": null,
+                      "window_s": null
+                    }
+                  ],
+                  "check": {
+                    "created_at": "2027-01-13T09:31:00Z",
+                    "enabled": true,
+                    "id": "0b8f3c52-6a1e-4d9b-9a40-3f0d2c7e5b11",
+                    "instance": "",
+                    "interval_ms": 300000,
+                    "kind": "systemd",
+                    "name": "service_nginx",
+                    "params": {
+                      "units": "nginx.service"
+                    },
+                    "probe": null,
+                    "probe_relay_id": null,
+                    "secret_set": false,
+                    "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                    "site_id": null,
+                    "timeout_ms": null,
+                    "updated_at": "2027-01-13T09:31:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not the expected JSON, or the check or its alert refused, with the reason: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the server's site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, outside the key's reach, or no suggestion waiting with this ID: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A check of that name exists already on the server or its site: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/servers/{id}/ai-suggestions/{suggestion}/refuse": {
       "post": {
         "tags": [
@@ -62245,6 +62449,46 @@
   },
   "components": {
     "schemas": {
+      "AcceptAiCheckSuggestion": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/ai-suggestions/{suggestion}/accept`:\nwhat a person changed, nothing to add the check as suggested.",
+        "properties": {
+          "interval_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How often it runs, in milliseconds: 10000 to 86400000.",
+            "minimum": 0
+          },
+          "levels": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AiCheckSuggestionLevels",
+                "description": "New levels of its alert, in the metric's unit; at least one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Replace the parameters, checked as for any check of the kind; the\nkind stays. A person may give a password or a token here.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AcceptRecommendations": {
         "type": "object",
         "description": "Body of `POST /api/servers/{id}/recommendations/accept`.",
@@ -62567,6 +62811,26 @@
           "count"
         ]
       },
+      "AiCheckAdded": {
+        "type": "object",
+        "description": "Body of the answer: the check added and its alert.",
+        "required": [
+          "check",
+          "alerts"
+        ],
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Threshold"
+            },
+            "description": "The server's own thresholds on its metric."
+          },
+          "check": {
+            "$ref": "#/components/schemas/SensorConfig"
+          }
+        }
+      },
       "AiCheckSuggestion": {
         "type": "object",
         "description": "A suggestion waiting for a person.",
@@ -62647,6 +62911,27 @@
             "format": "double"
           }
         }
+      },
+      "AiCheckSuggestionLevels": {
+        "type": "object",
+        "description": "Levels of an alert.",
+        "properties": {
+          "critical": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "warning": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
       },
       "AiCheckSuggestionList": {
         "type": "object",

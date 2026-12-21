@@ -5,6 +5,7 @@
 //! Nothing is asked unless a person asks, and only while a global
 //! administrator has switched it on.
 
+pub mod accept;
 pub mod catalogue;
 pub mod check;
 pub mod context;
