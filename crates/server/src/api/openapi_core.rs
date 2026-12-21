@@ -306,7 +306,8 @@ passphrase, empty for an unencrypted repository; sealed, never returned, kept by
 Proxmox Backup Server from a probe only: `host` (the device's address by default), `port` (8007), \
 `token_id` (`monitorflow@pbs!monitorflow`), `token` (its secret, sealed, never returned, kept by an update \
 without it while `host` and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the \
-probe's roots do not trust). Backup checks run every 10 minutes \
+probe's roots do not trust). `windows_backup` (ADR-0242) reads the backup of Windows Server Backup with \
+a script built into the server's Windows agent, and takes no parameter. Backup checks run every 10 minutes \
 (`interval_ms` and `timeout_ms` of their template). On a create, `\"default_alerts\": true` also adds the \
 template's alerts, named after the check, where none exists on that metric and kind.\n\n\
 Audited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the \

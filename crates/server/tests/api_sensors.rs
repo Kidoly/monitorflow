@@ -765,7 +765,7 @@ db_tests! {
         assert_eq!(status, StatusCode::OK);
         let kinds: Vec<&str> = body["templates"].as_array().unwrap().iter()
             .map(|t| t["kind"].as_str().unwrap()).collect();
-        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes", "restic", "borg", "pbs"]);
+        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes", "restic", "borg", "pbs", "windows_backup"]);
 
         // Bad parameters are refused as the agent would.
         let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
@@ -1054,6 +1054,37 @@ db_tests! {
         for (_, _, details) in audit(&pool).await {
             assert!(!details.to_string().contains("b0rg-pass"), "{details}");
         }
+    }
+
+    #[sqlx::test]
+    async fn windows_backup_checks_take_nothing_and_run_on_the_agent(pool: PgPool) {
+        let f = fleet(&pool).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
+        let row = |params: Value| json!({"kind": "windows_backup", "interval_ms": 600_000, "params": params});
+
+        let mut probed = row(json!({}));
+        probed["probe"] = json!("central");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(probed)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(row(json!({"host": "10.0.0.5"})))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        let mut created = row(json!({}));
+        created["default_alerts"] = json!(true);
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(created)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["name"], "windows_backup");
+        assert_eq!(body["secret_set"], false);
+        let config = SensorConfigStore::new(pool.clone()).load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "windows_backup").unwrap();
+        assert!(check.params.is_empty(), "{:?}", check.params);
+
+        let created = audit(&pool).await.into_iter()
+            .find(|(action, _, _)| action == "sensor_config.create").unwrap().2;
+        let added = created["alerts_added"].to_string();
+        assert!(added.contains("monitorflow_windows_backup_job_status (nodata)"), "{created}");
+        assert!(added.contains("monitorflow_windows_backup_job_success_age_seconds"), "{created}");
     }
 
     #[sqlx::test]

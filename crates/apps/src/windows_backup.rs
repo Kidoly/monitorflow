@@ -22,10 +22,11 @@
 #[cfg(test)]
 mod tests;
 
+use monitorflow_sensors::{BuildError, Sample, Sensor, SensorError};
 use serde::Deserialize;
 
-use crate::backup::{Job, Outcome, Run};
-use crate::{Failure, Reason};
+use crate::backup::{self, Job, Outcome, Run};
+use crate::{down, Failure, Params, Place, Reason};
 
 /// The script the agent runs. Errors of the module end in a JSON
 /// `error`, never on stderr alone. Times are Unix milliseconds, `null`
@@ -252,4 +253,75 @@ fn jobs(report: &Report) -> Vec<Job> {
         last,
         last_success,
     }]
+}
+
+/// The `windows_backup` check. It takes no parameter.
+#[derive(Debug)]
+pub struct WindowsBackup;
+
+impl WindowsBackup {
+    pub(crate) fn from_params(p: &mut Params<'_>, place: Place<'_>) -> Result<Self, BuildError> {
+        match place {
+            Place::Agent(_) | Place::Check => {}
+            Place::Relay | Place::Central => {
+                return Err(p.refused(
+                    "Windows Server Backup is read by the server's own agent, not a probe",
+                ))
+            }
+        }
+        if !cfg!(windows) && !matches!(place, Place::Check) {
+            return Err(BuildError::Unsupported {
+                kind: crate::WINDOWS_BACKUP,
+            });
+        }
+        Ok(Self)
+    }
+}
+
+#[async_trait::async_trait]
+impl Sensor for WindowsBackup {
+    async fn collect(&self, deadline: tokio::time::Instant) -> Result<Vec<Sample>, SensorError> {
+        let cutoff = deadline
+            .checked_sub(crate::MARGIN)
+            .unwrap_or_else(tokio::time::Instant::now);
+        let started = std::time::Instant::now();
+        match read(cutoff).await.and_then(|output| parse(&output)) {
+            Ok(jobs) => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0.0, |d| d.as_secs_f64());
+                let mut samples = vec![
+                    Sample::metric("up", 1.0),
+                    Sample::metric("response_seconds", started.elapsed().as_secs_f64()),
+                ];
+                samples.extend(backup::samples(&jobs, now));
+                Ok(samples)
+            }
+            Err(failure) => Ok(vec![down(None, &failure)]),
+        }
+    }
+}
+
+/// What the script printed.
+#[cfg(windows)]
+async fn read(cutoff: tokio::time::Instant) -> Result<String, Failure> {
+    const WHAT: &str = "the Windows Server Backup script";
+    monitorflow_sensors::powershell::run_script(SCRIPT, cutoff, WHAT)
+        .await
+        .map_err(|error| {
+            let reason = if error.ends_with("did not finish in time") {
+                Reason::Timeout
+            } else {
+                Reason::Protocol
+            };
+            Failure::new(reason, error)
+        })
+}
+
+#[cfg(not(windows))]
+async fn read(_cutoff: tokio::time::Instant) -> Result<String, Failure> {
+    Err(Failure::new(
+        Reason::NotInstalled,
+        "Windows Server Backup is read on Windows servers only",
+    ))
 }
