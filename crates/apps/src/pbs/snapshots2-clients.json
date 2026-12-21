@@ -1,0 +1,16 @@
+{
+ "data": [
+  {
+   "backup-type": "host",
+   "backup-id": "mail-1",
+   "backup-time": 1797824561,
+   "verification": {
+    "upid": "UPID:bb9e519a9b3a:00000029:00538101:00000007:6B28A057:verificationjob:store2\\x3av\\x2dstore2:root@pam:",
+    "state": "ok"
+   },
+   "size": 1409607,
+   "owner": "backup@pbs",
+   "protected": false
+  }
+ ]
+}

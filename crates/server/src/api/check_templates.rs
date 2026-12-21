@@ -2,9 +2,10 @@
 //! alerts a check gets when it is added with them.
 //!
 //! The checks themselves are ordinary rows of `sensor_configs` of kinds
-//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `docker` and
-//! `kubernetes`, made with the routes of [`super::sensors`]; a template
-//! only says what such a check measures and which thresholds come with it.
+//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `docker`,
+//! `kubernetes`, `restic`, `borg`, `pbs`, `windows_backup`, `veeam` and `veeam_agent` (ADR-0242), made with the routes of
+//! [`super::sensors`]; a template only says what such a check measures and
+//! which thresholds come with it.
 
 use axum::Json;
 use monitorflow_apps::templates::{self, Template};
@@ -190,7 +191,7 @@ mod tests {
     #[test]
     fn views_name_full_metrics() {
         let views: Vec<_> = templates::TEMPLATES.iter().map(view).collect();
-        assert_eq!(views.len(), 7);
+        assert_eq!(views.len(), 13);
         assert_eq!(views[4].kind, "jmx");
         let k8s = views.iter().find(|v| v.kind == "kubernetes").unwrap();
         assert_eq!((k8s.runs, k8s.default_port), ("probe", Some(6443)));
@@ -230,5 +231,43 @@ mod tests {
         }
         assert_eq!(views[4].runs, "agent_or_probe");
         assert_eq!((pg.interval_ms, pg.timeout_ms), (None, None));
+        let restic = views.iter().find(|v| v.kind == "restic").unwrap();
+        assert_eq!(restic.runs, "agent");
+        assert_eq!(
+            (restic.interval_ms, restic.timeout_ms),
+            (Some(600_000), Some(120_000))
+        );
+        assert_eq!(restic.primary, "monitorflow_restic_job_success_age_seconds");
+        let kinds: Vec<_> = restic
+            .alerts
+            .iter()
+            .filter(|a| a.metric == "monitorflow_restic_job_status")
+            .map(|a| a.kind)
+            .collect();
+        assert_eq!(kinds, ["value", "nodata"]);
+        let borg = views.iter().find(|v| v.kind == "borg").unwrap();
+        assert_eq!(borg.runs, "agent");
+        assert_eq!(borg.primary, "monitorflow_borg_job_success_age_seconds");
+        assert_eq!(borg.interval_ms, Some(600_000));
+        let pbs = views.iter().find(|v| v.kind == "pbs").unwrap();
+        assert_eq!((pbs.runs, pbs.default_port), ("probe", Some(8007)));
+        assert_eq!(pbs.primary, "monitorflow_pbs_job_success_age_seconds");
+        let windows = views.iter().find(|v| v.kind == "windows_backup").unwrap();
+        assert_eq!((windows.runs, windows.params.len()), ("agent", 0));
+        assert_eq!(
+            windows.primary,
+            "monitorflow_windows_backup_job_success_age_seconds"
+        );
+        let veeam = views.iter().find(|v| v.kind == "veeam").unwrap();
+        assert_eq!(
+            (veeam.runs, veeam.default_port),
+            ("agent_or_probe", Some(9419))
+        );
+        let agent = views.iter().find(|v| v.kind == "veeam_agent").unwrap();
+        assert_eq!((agent.runs, agent.params.len()), ("agent", 0));
+        assert_eq!(
+            agent.primary,
+            "monitorflow_veeam_agent_job_success_age_seconds"
+        );
     }
 }

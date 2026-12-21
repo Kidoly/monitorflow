@@ -2585,6 +2585,7 @@ dependencies = [
  "reqwest",
  "rustix",
  "rustls",
+ "serde",
  "serde_json",
  "sqlx",
  "tempfile",
