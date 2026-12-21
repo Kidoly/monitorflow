@@ -29,6 +29,7 @@ pub mod kubernetes;
 pub mod mssql;
 pub mod mysql;
 mod params;
+pub mod pbs;
 pub mod postgresql;
 mod rates;
 pub mod redis;
