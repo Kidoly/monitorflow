@@ -38,9 +38,13 @@ export const KINDS = [
   "channel",
   "service",
   "dependency",
+  "tag",
   "builtin",
   "other",
 ] as const;
+
+/** What a result counts, in the order said: what it made, then the tags it put on servers. */
+const COUNTED: readonly string[] = [...KINDS, "tagged"];
 
 /** `t` for a key built at run time; the key itself when the catalog has none. */
 const lookup = t as (key: string, values?: Record<string, string>) => string;
@@ -166,6 +170,8 @@ export function itemTitle(item: ImportItem, items: ImportItem[]): string {
         parent: end(item.hosts[1] ?? create.parent, create.parent_check),
       });
     }
+    case "tag":
+      return create.name;
     case "channel": {
       const settings = create.settings;
       const to = Array.isArray(settings.to) ? settings.to.join(", ") : "";
@@ -251,7 +257,7 @@ export function kindHeading(kind: string): string {
 
 /** "2 servers, 5 checks": what a result created or removed. */
 export function countsText(counts: Record<string, number>): string {
-  const parts = KINDS.flatMap((kind) => {
+  const parts = COUNTED.flatMap((kind) => {
     const count = counts[kind] ?? 0;
     if (count === 0) return [];
     const key = `imports.count.${kind}` as MessageKey;

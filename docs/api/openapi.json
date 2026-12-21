@@ -60021,6 +60021,160 @@
         }
       }
     },
+    "/api/v1/tags/{id}/sensors": {
+      "get": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Get a tag's effective sensors",
+        "description": "What the tag brings (ADR-0240): the built-in checks overlaid with the tag's rows, as a server with only this tag, on a site without rows, runs them. The tag's own have `origin` `tag`; a check the tag turns off is absent. A server's own rows and its site's still apply as usual.\n\n**Who**: any role that sees the tag. **Area**: `alerts`.",
+        "operationId": "tag_sensors_effective",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag's effective sensors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagSensors"
+                },
+                "example": {
+                  "check_interval_ms": 60000,
+                  "sensors": [
+                    {
+                      "entry_id": null,
+                      "instance": "",
+                      "interval_ms": 60000,
+                      "kind": "cpu",
+                      "name": "cpu",
+                      "origin": "default",
+                      "params": {},
+                      "timeout_ms": null
+                    },
+                    {
+                      "entry_id": null,
+                      "instance": "",
+                      "interval_ms": 60000,
+                      "kind": "disk",
+                      "name": "disk",
+                      "origin": "default",
+                      "params": {},
+                      "timeout_ms": null
+                    },
+                    {
+                      "entry_id": null,
+                      "instance": "",
+                      "interval_ms": 60000,
+                      "kind": "memory",
+                      "name": "memory",
+                      "origin": "default",
+                      "params": {},
+                      "timeout_ms": null
+                    },
+                    {
+                      "entry_id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d",
+                      "instance": "",
+                      "interval_ms": 30000,
+                      "kind": "systemd",
+                      "name": "services",
+                      "origin": "tag",
+                      "params": {
+                        "units": "postgresql.service"
+                      },
+                      "tag": {
+                        "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                        "name": "databases"
+                      },
+                      "timeout_ms": null
+                    }
+                  ],
+                  "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tags/{id}/thresholds": {
       "get": {
         "tags": [
@@ -60280,6 +60434,189 @@
           },
           "422": {
             "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/{id}/thresholds/effective": {
+      "get": {
+        "tags": [
+          "thresholds"
+        ],
+        "summary": "Get a tag's effective thresholds",
+        "description": "What the tag brings (ADR-0240): the built-in thresholds overlaid with the tag's rows, muted ones included, as a server with only this tag, on a site without rows, gets them. The tag's own have `origin` `tag`.\n\n**Who**: any role that sees the tag. **Area**: `alerts`.",
+        "operationId": "tag_thresholds_effective",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tag",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tag's effective thresholds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagThresholds"
+                },
+                "example": {
+                  "tag_id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                  "thresholds": [
+                    {
+                      "comparison": ">",
+                      "conditions": [],
+                      "critical": null,
+                      "duration_s": 600,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.02,
+                      "instance": "total",
+                      "kind": "value",
+                      "metric": "monitorflow_cpu_usage_ratio",
+                      "offset_s": null,
+                      "origin": "default",
+                      "target": null,
+                      "threshold_id": null,
+                      "warning": 0.9,
+                      "window_s": null
+                    },
+                    {
+                      "comparison": ">",
+                      "conditions": [],
+                      "critical": 0.95,
+                      "duration_s": 300,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.02,
+                      "instance": null,
+                      "kind": "value",
+                      "metric": "monitorflow_disk_used_ratio",
+                      "offset_s": null,
+                      "origin": "default",
+                      "target": null,
+                      "threshold_id": null,
+                      "warning": 0.85,
+                      "window_s": null
+                    },
+                    {
+                      "comparison": ">",
+                      "conditions": [],
+                      "critical": null,
+                      "duration_s": 600,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.02,
+                      "instance": null,
+                      "kind": "value",
+                      "metric": "monitorflow_diskio_wait_seconds",
+                      "offset_s": null,
+                      "origin": "default",
+                      "target": null,
+                      "threshold_id": null,
+                      "warning": 0.2,
+                      "window_s": null
+                    },
+                    {
+                      "comparison": "<",
+                      "conditions": [],
+                      "critical": 0.05,
+                      "duration_s": 600,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.02,
+                      "instance": null,
+                      "kind": "value",
+                      "metric": "monitorflow_memory_available_ratio",
+                      "offset_s": null,
+                      "origin": "tag",
+                      "tag": {
+                        "id": "8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b",
+                        "name": "databases"
+                      },
+                      "target": null,
+                      "threshold_id": "d4e5f6a7-b8c9-4dae-8fb0-c1d2e3f4a5b6",
+                      "warning": 0.15,
+                      "window_s": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tag, or one the key does not see: `not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -70740,6 +71077,33 @@
                 "description": "The SLA target in percent."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "A tag put by hand on servers (ADR-0240): the site's customer's tag\nof that name, else a global one, else a new one of the customer.",
+            "required": [
+              "name",
+              "servers",
+              "object"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "object": {
+                "type": "string",
+                "enum": [
+                  "tag"
+                ]
+              },
+              "servers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The servers' IDs."
+              }
+            }
           }
         ],
         "description": "What an item creates."
@@ -70842,7 +71206,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`server`, `check`, `threshold`, `silence`, `window`,\n`network_scan`, `channel`, or what the source item was when\nnothing is created (`builtin` for what every server measures\nalready, `other`)."
+            "description": "`server`, `check`, `threshold`, `silence`, `window`,\n`network_scan`, `channel`, `service`, `dependency`, `tag`, or what\nthe source item was when nothing is created (`builtin` for what\nevery server measures already, `other`)."
           },
           "list": {
             "$ref": "#/components/schemas/ImportList"
@@ -70951,7 +71315,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "What it is there: `host`, `item`, `trigger`, `template`,\n`web_scenario`, `maintenance`, `media_type`, `user_media`,\n`scrape_target`, `alerting_rule`, `receiver`, `silence`, `sensor`,\n`notification`, `device`, `group`, `probe`, `time_interval`,\n`schedule`, `discovery_rule` or `action`."
+            "description": "What it is there: `host`, `item`, `trigger`, `template`,\n`web_scenario`, `maintenance`, `media_type`, `user_media`,\n`scrape_target`, `alerting_rule`, `receiver`, `silence`, `sensor`,\n`notification`, `device`, `group`, `probe`, `time_interval`,\n`schedule`, `discovery_rule`, `action`, `service`, `sla`, `tag` or\n`label`."
           },
           "name": {
             "type": "string",
@@ -71014,7 +71378,7 @@
         "properties": {
           "created": {
             "type": "object",
-            "description": "Created, by object: `server`, `check`, `threshold`, `silence`,\n`window`, `network_scan`, `channel`.",
+            "description": "Created, by object: `server`, `check`, `threshold`, `silence`,\n`window`, `network_scan`, `channel`, `service`, `dependency`, `tag`;\nand `tagged`, the tags put on servers.",
             "additionalProperties": {
               "type": "integer",
               "format": "int32",
@@ -86944,6 +87308,55 @@
           }
         },
         "additionalProperties": false
+      },
+      "TagSensors": {
+        "type": "object",
+        "description": "Body of `GET /api/tags/{id}/sensors`: what a tag brings (ADR-0240).",
+        "required": [
+          "tag_id",
+          "check_interval_ms",
+          "sensors"
+        ],
+        "properties": {
+          "check_interval_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Interval of the built-in checks where the site sets none, in\nmilliseconds; a tag does not change it, each server keeps its site's.",
+            "minimum": 0
+          },
+          "sensors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectiveSensor"
+            },
+            "description": "By name and instance; those from the tag have `origin` `tag`."
+          },
+          "tag_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TagThresholds": {
+        "type": "object",
+        "description": "Body of `GET /api/tags/{id}/thresholds/effective`: what a tag brings\n(ADR-0240).",
+        "required": [
+          "tag_id",
+          "thresholds"
+        ],
+        "properties": {
+          "tag_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "thresholds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectiveThreshold"
+            },
+            "description": "By metric and instance, muted ones included; those from the tag\nhave `origin` `tag`."
+          }
+        }
       },
       "TemplateList": {
         "type": "object",
