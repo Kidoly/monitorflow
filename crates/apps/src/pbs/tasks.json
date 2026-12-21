@@ -1,0 +1,65 @@
+{
+ "total": 5,
+ "data": [
+  {
+   "upid": "UPID:bb9e519a9b3a:00000029:00538101:00000004:6B28A032:backup:store1\\x3ahost-db\\x2d2:backup@pbs:",
+   "node": "localhost",
+   "pid": 41,
+   "pstart": 5472513,
+   "starttime": 1797824562,
+   "worker_type": "backup",
+   "worker_id": "store1:host/db-2",
+   "user": "backup@pbs",
+   "endtime": 1797824563,
+   "status": "backup ended but finished flag is not set."
+  },
+  {
+   "upid": "UPID:bb9e519a9b3a:00000029:00538101:00000003:6B28A031:backup:store2\\x3ahost-mail\\x2d1:backup@pbs:",
+   "node": "localhost",
+   "pid": 41,
+   "pstart": 5472513,
+   "starttime": 1797824561,
+   "worker_type": "backup",
+   "worker_id": "store2:host/mail-1",
+   "user": "backup@pbs",
+   "endtime": 1797824562,
+   "status": "OK"
+  },
+  {
+   "upid": "UPID:bb9e519a9b3a:00000029:00538101:00000002:6B28A029:backup:store1\\x3ahost-db\\x2d2:backup@pbs:",
+   "node": "localhost",
+   "pid": 41,
+   "pstart": 5472513,
+   "starttime": 1797824553,
+   "worker_type": "backup",
+   "worker_id": "store1:host/db-2",
+   "user": "backup@pbs",
+   "endtime": 1797824553,
+   "status": "OK"
+  },
+  {
+   "upid": "UPID:bb9e519a9b3a:00000029:00538101:00000001:6B28A028:backup:store1\\x3ahost-web\\x2d1:backup@pbs:",
+   "node": "localhost",
+   "pid": 41,
+   "pstart": 5472513,
+   "starttime": 1797824552,
+   "worker_type": "backup",
+   "worker_id": "store1:host/web-1",
+   "user": "backup@pbs",
+   "endtime": 1797824553,
+   "status": "OK"
+  },
+  {
+   "upid": "UPID:bb9e519a9b3a:00000029:00538101:00000000:6B28A026:backup:store1\\x3ahost-web\\x2d1:backup@pbs:",
+   "node": "localhost",
+   "pid": 41,
+   "pstart": 5472513,
+   "starttime": 1797824550,
+   "worker_type": "backup",
+   "worker_id": "store1:host/web-1",
+   "user": "backup@pbs",
+   "endtime": 1797824550,
+   "status": "OK"
+  }
+ ]
+}

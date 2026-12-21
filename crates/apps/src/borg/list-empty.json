@@ -1,0 +1,11 @@
+{
+    "archives": [],
+    "encryption": {
+        "mode": "repokey"
+    },
+    "repository": {
+        "id": "f01f951289d5df7b2e0608895233f1856acaaa200ca54ab0533aaf1c5dbea4d1",
+        "last_modified": "2026-12-21T03:05:40.000000",
+        "location": "/repo"
+    }
+}
