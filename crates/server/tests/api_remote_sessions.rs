@@ -550,6 +550,57 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn services_follow_the_terminals_role_and_the_hosts_own_consents(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let viewer = h.login("vera", Role::Viewer, GrantScope::Site(h.site)).await;
+        let admin = h.login("alice", Role::Administrator, GrantScope::Site(h.site)).await;
+        let list = format!("/api/servers/{}/services", h.server);
+        let act = format!("/api/servers/{}/services/actions", h.server);
+        let ask = |name: &str, action: &str| Some(json!({"name": name, "action": action}));
+
+        assert_eq!(h.send("GET", &list, &viewer, None).await.0, StatusCode::FORBIDDEN);
+        // The processes' consent is not the services'.
+        h.report(json!({"remote_processes": "accepted", "remote_services": "off"})).await;
+        let (status, error) = h.send("GET", &list, &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("services_off")));
+        assert!(error.to_string().contains("MF_REMOTE_SERVICES=read"), "{error}");
+        // Reading allowed, changing not.
+        h.report(json!({"remote_services": "accepted", "service_change": "off"})).await;
+        assert_eq!(h.send("GET", &list, &admin, None).await.1["code"], "agent_offline");
+        let (status, error) = h.send("POST", &act, &admin, ask("nginx.service", "restart")).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("changes_off")));
+        assert!(error.to_string().contains("MF_REMOTE_SERVICES=change"), "{error}");
+        // An unknown action or no name is refused first.
+        let (status, error) = h.send("POST", &act, &admin, ask("nginx.service", "reload")).await;
+        assert_eq!((status, &error["code"]), (StatusCode::BAD_REQUEST, &json!("invalid")));
+        assert_eq!(h.send("POST", &act, &admin, ask("", "start")).await.0, StatusCode::BAD_REQUEST);
+        // Allowed: the agent's unit keeps running; starting it, or another
+        // system's protected name, goes on (to an agent not connected).
+        h.report(json!({"remote_services": "accepted", "service_change": "accepted"})).await;
+        let (status, error) = h.send("POST", &act, &admin, ask("monitorflow-agent.service", "stop")).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("protected")));
+        let started = h.send("POST", &act, &admin, ask("monitorflow-agent.service", "start")).await;
+        assert_eq!(started.1["code"], "agent_offline");
+        assert_eq!(h.send("POST", &act, &admin, ask("MpsSvc", "stop")).await.1["code"], "agent_offline");
+        sqlx::query("UPDATE servers SET os_family = 'windows' WHERE id = $1")
+            .bind(h.server)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (_, error) = h.send("POST", &act, &admin, ask("mpssvc", "disable")).await;
+        assert_eq!(error["code"], "protected");
+        // Nothing reached a session or the audit log.
+        let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM remote_sessions")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sessions, 0);
+        for action in ["start", "stop", "restart", "enable", "disable"] {
+            assert_eq!(h.audit(&format!("remote_services.{action}")).await, 0);
+        }
+    }
+
+    #[sqlx::test]
     async fn files_follow_the_terminals_role_and_the_hosts_own_consent(pool: PgPool) {
         let h = Harness::new(&pool).await;
         let viewer = h.login("vera", Role::Viewer, GrantScope::Site(h.site)).await;

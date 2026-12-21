@@ -889,6 +889,7 @@ pub mod openapi_remediation;
 mod openapi_remote;
 mod openapi_reports;
 mod openapi_scripts;
+mod openapi_services;
 mod openapi_settings;
 mod openapi_snmp;
 mod openapi_software;
@@ -918,6 +919,7 @@ pub mod remediation_messages;
 pub mod remediation_runs;
 mod remote_files;
 mod remote_processes;
+mod remote_services;
 mod remote_sessions;
 mod remote_tools;
 pub mod report_schedules;
@@ -1770,6 +1772,12 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/servers/{id}/processes/end",
             post(remote_processes::end),
+        )
+        // The Services tab of a server (ADR-0241).
+        .route("/api/servers/{id}/services", get(remote_services::list))
+        .route(
+            "/api/servers/{id}/services/actions",
+            post(remote_services::act),
         )
         .route("/api/remote-sessions/{id}", get(remote_sessions::detail))
         .route(
