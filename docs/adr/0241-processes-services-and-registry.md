@@ -77,7 +77,7 @@ Each change is a **signed command** of the central server, kind `process_change`
 
 The update service handles one request at a time: a change asked while it installs updates waits, and fails after a minute with `busy` ("the update service is installing updates; try again when it ends").
 
-**Ending a process.** The request names the process ID, its name and when it started, as the list gave them. The privileged side refuses when that ID now names a process started at another time (`changed`: it ended, and its ID may be another's). It then ends the process and every process it started, found by their parent's ID and started after their parent: on Linux `SIGTERM` to each, then `SIGKILL` to those left after 5 seconds; on Windows `TerminateProcess`. It answers how many ended.
+**Ending a process.** The request names the process ID and when it started, as the list gave them. The privileged side refuses when that ID now names a process started at another time (`changed`: it ended, and its ID may be another's). It then ends the process and every process it started, found by their parent's ID and started after their parent: on Linux `SIGTERM` to each, then `SIGKILL` to those left after 5 seconds; on Windows `TerminateProcess`. It answers how many ended.
 
 **Changing a service.** `start`, `stop`, `restart`, `enable` (start at boot) and `disable` (not at boot). Linux: `systemctl start|stop|restart|enable|disable -- <unit>` by full path, for a unit name of systemd's grammar ending in `.service` (an instance `name@x.service`, never a template), waiting for the job at most 90 seconds. Windows: the Service Control Manager; `restart` stops, waits for the service to stop, then starts it; `enable` sets the start type to automatic and `disable` to manual, so a service turned off at boot can still be started by hand (`disabled` is for the host's administrator).
 
@@ -124,7 +124,7 @@ In `/api/v1` and its OpenAPI document, in the PR of each tool:
 | `POST /servers/{id}/registry/keys` | `{key}`: creates a key |
 | `DELETE /servers/{id}/registry/keys?key=&recursive=` | Deletes a key |
 
-Errors carry `code` (ADR-0101): `not_allowed` (role), `processes_off`, `services_off`, `registry_off` (the host's consent), `changes_off` (the tool is `read`), `invalid`, `not_found`, `protected` (the lists above), `changed` (the process is not the one listed), `permission_denied`, `busy` (the update service), `agent_offline`, `agent_busy` (the session could not open in 30 seconds, ADR-0198).
+Errors carry `code` (ADR-0101): `forbidden` (role), `processes_off`, `services_off`, `registry_off` (the host's consent), `changes_off` (the tool is `read`), `unsupported` (an agent, an update service or sudo rules older than the tab), `invalid`, `not_found`, `protected` (the lists above), `changed` (the process is not the one listed), `permission_denied`, `busy` (the update service), `agent_offline`, `agent_busy` (the session could not open in 30 seconds, ADR-0198), `tool_session_closed` (the session ended before an answer) and `tool_failed` (anything else the agent could not do).
 
 ### Audit
 

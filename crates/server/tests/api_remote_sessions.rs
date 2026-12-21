@@ -503,6 +503,33 @@ db_tests! {
     }
 
     #[sqlx::test]
+    async fn processes_follow_the_terminals_role_and_the_hosts_own_consent(pool: PgPool) {
+        let h = Harness::new(&pool).await;
+        let viewer = h.login("vera", Role::Viewer, GrantScope::Site(h.site)).await;
+        let admin = h.login("alice", Role::Administrator, GrantScope::Site(h.site)).await;
+        let list = format!("/api/servers/{}/processes", h.server);
+
+        assert_eq!(h.send("GET", &list, &viewer, None).await.0, StatusCode::FORBIDDEN);
+        // An agent too old for the tab, then a host that did not allow it.
+        let (status, error) = h.send("GET", &list, &admin, None).await;
+        assert_eq!((status, &error["code"]), (StatusCode::CONFLICT, &json!("processes_off")));
+        assert!(error.to_string().contains("updates by itself"), "{error}");
+        // The files' consent is not the processes'.
+        h.report(json!({"remote_files": "accepted", "remote_processes": "off"})).await;
+        let (_, error) = h.send("GET", &list, &admin, None).await;
+        assert_eq!(error["code"], "processes_off");
+        assert!(error.to_string().contains("MF_REMOTE_PROCESSES=read"), "{error}");
+        // Reading needs no change consent.
+        h.report(json!({"remote_processes": "accepted", "process_change": "off"})).await;
+        assert_eq!(h.send("GET", &list, &admin, None).await.1["code"], "agent_offline");
+        let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM remote_sessions")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sessions, 0);
+    }
+
+    #[sqlx::test]
     async fn files_follow_the_terminals_role_and_the_hosts_own_consent(pool: PgPool) {
         let h = Harness::new(&pool).await;
         let viewer = h.login("vera", Role::Viewer, GrantScope::Site(h.site)).await;
