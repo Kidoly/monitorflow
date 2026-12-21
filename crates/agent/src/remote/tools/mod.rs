@@ -185,14 +185,18 @@ pub fn apply(tool: Tool, payload: &[u8]) -> ToolAnswer {
             Ok(request) => services::change_windows::change(&request),
             Err(_) => error(code::INVALID, "the request does not decode"),
         },
+        #[cfg(windows)]
+        Tool::Registry => match monitorflow_common::proto::v1::RegistryChange::decode(payload) {
+            Ok(request) => registry::change_windows::change(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        // Linux has no registry; other systems change nothing.
+        #[cfg(not(windows))]
         _ => {
             let _ = payload;
             error(
                 code::UNSUPPORTED,
-                format!(
-                    "this agent cannot change {} yet; it updates by itself",
-                    tool.name()
-                ),
+                format!("this agent cannot change {} on this system", tool.name()),
             )
         }
     }
