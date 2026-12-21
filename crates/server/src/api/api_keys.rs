@@ -111,7 +111,8 @@ impl Area {
             },
             (
                 "servers" | "relays" | "metrics" | "devices" | "virtual-objects" | "network-scans"
-                | "inventory" | "snmp-lookups" | "snmp-mibs" | "snmp-objects" | "remote-sessions",
+                | "inventory" | "snmp-lookups" | "snmp-mibs" | "snmp-objects" | "remote-sessions"
+                | "tags",
                 _,
             ) => Self::Servers,
             (
@@ -794,6 +795,7 @@ mod tests {
             // Only the listings are open to every key (ADR-0101); one
             // server or relay is in the "servers" area.
             (&get, "/api/servers/{id}", Some(Area::Servers)),
+            (&get, "/api/tags", Some(Area::Servers)),
             (&get, "/api/relays/{id}", Some(Area::Servers)),
             (&get, "/api/health", None),
             (&post, "/api/customers", Some(Area::Administration)),

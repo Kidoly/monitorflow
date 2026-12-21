@@ -190,6 +190,8 @@ struct Tenant {
     script: Uuid,
     script_run: Uuid,
     automation_rule: Uuid,
+    /// A tag of the customer put on the server by hand (ADR-0240).
+    tag: Uuid,
 }
 
 async fn tenant(pool: &PgPool, name: &str) -> Tenant {
@@ -571,7 +573,18 @@ async fn tenant(pool: &PgPool, name: &str) -> Tenant {
     .execute(pool)
     .await
     .unwrap();
+    let tag = one(
+        "WITH t AS (INSERT INTO tags (customer_id, name) VALUES ($1, 'web') RETURNING id),
+              p AS (INSERT INTO server_tags (server_id, tag_id, by_hand) SELECT $2, id, true FROM t)
+         SELECT id FROM t",
+    )
+    .bind(customer)
+    .bind(server)
+    .fetch_one(pool)
+    .await
+    .unwrap();
     Tenant {
+        tag,
         script,
         script_run,
         automation_rule,
@@ -2859,6 +2872,39 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
         ("DELETE", "/api/report-schedules/{id}") | ("POST", "/api/report-schedules/{id}/send") => {
             let uri = path.replace("{id}", &b.report_schedule.to_string());
             assert_eq!(ctx.status(method, &uri, None).await, not_found);
+        }
+        // Tags (ADR-0240): B's are not listed, seen, changed or removed.
+        ("GET", "/api/tags") => {
+            let body = ctx.call(method, path, None).await.1;
+            assert!(Ctx::mentions(&body, a.tag), "{body}");
+            assert!(!Ctx::mentions(&body, b.tag), "{body}");
+            let uri = format!("{path}?customer_id={}", b.customer);
+            assert_eq!(ctx.status(method, &uri, None).await, not_found);
+        }
+        ("POST", "/api/tags") => {
+            let body = Some(json!({"customer_id": b.customer, "name": "db"}));
+            assert_eq!(ctx.status(method, path, body).await, not_found);
+            let body = Some(json!({"name": "everywhere"}));
+            assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
+        }
+        ("GET", "/api/tags/{id}") | ("DELETE", "/api/tags/{id}") => {
+            let uri = path.replace("{id}", &b.tag.to_string());
+            assert_eq!(ctx.status(method, &uri, None).await, not_found);
+        }
+        ("PUT", "/api/tags/{id}") => {
+            let body = json!({"name": "web"});
+            let uri = path.replace("{id}", &b.tag.to_string());
+            assert_eq!(
+                ctx.status(method, &uri, Some(body.clone())).await,
+                not_found
+            );
+            let uri = path.replace("{id}", &a.tag.to_string());
+            let mut moved = body;
+            moved["customer_id"] = json!(b.customer);
+            assert_eq!(
+                ctx.status(method, &uri, Some(moved)).await,
+                StatusCode::BAD_REQUEST
+            );
         }
         ("DELETE", "/api/business-services/{id}") => {
             let uri = path.replace("{id}", &b.business_service.to_string());

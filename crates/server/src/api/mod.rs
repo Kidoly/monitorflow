@@ -135,6 +135,11 @@
 //! | POST | `/api/business-services` | modify the whole customer | body [`business_services::ServiceRequest`]; 201 [`business_services::ServiceView`]; 409 for a name in use; audited |
 //! | PUT | `/api/business-services/{id}` | modify the whole customer | the same body; [`business_services::ServiceView`]; audited |
 //! | DELETE | `/api/business-services/{id}` | modify the whole customer | 204; audited |
+//! | GET | `/api/tags` | any role | `customer_id`; [`tags::TagList`]: global tags and those of the customers of readable sites (ADR-0240) |
+//! | POST | `/api/tags` | global administrator for a global tag, administrator of the whole customer for its own | body [`tags::TagRequest`]; 201 [`tags::TagView`]; 409 for a name in use; audited |
+//! | GET | `/api/tags/{id}` | read | [`tags::TagView`] |
+//! | PUT | `/api/tags/{id}` | manage the tag | the same body, its customer kept; [`tags::TagView`]; audited |
+//! | DELETE | `/api/tags/{id}` | manage the tag | 204; it comes off every server; audited |
 //! | GET | `/api/availability` | any role | `from`, `to`, `customer_id`; [`crate::availability::report::Report`] of what the user reads (ADR-0155) |
 //! | GET, POST | `/api/report-schedules` | administrator of the whole customer, global for everything | body [`report_schedules::ScheduleRequest`]; [`report_schedules::ScheduleList`], 201 [`report_schedules::ScheduleView`]; audited (ADR-0155) |
 //! | PUT, DELETE | `/api/report-schedules/{id}` | the same | the same body; [`report_schedules::ScheduleView`], 204; audited |
@@ -893,6 +898,7 @@ mod openapi_snmp;
 mod openapi_software;
 mod openapi_sso;
 mod openapi_system;
+mod openapi_tags;
 mod openapi_users;
 mod openapi_virtualization;
 pub mod own_password;
@@ -938,6 +944,7 @@ pub mod software;
 pub mod software_switch;
 pub mod sources;
 pub mod sso_login;
+pub mod tags;
 pub mod third_party;
 pub mod threshold_preview;
 pub mod thresholds;
@@ -1355,6 +1362,11 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/business-services/{id}",
             put(business_services::update).delete(business_services::remove),
+        )
+        .route("/api/tags", get(tags::list).post(tags::create))
+        .route(
+            "/api/tags/{id}",
+            get(tags::get).put(tags::update).delete(tags::remove),
         )
         .route(
             "/api/dependencies",
