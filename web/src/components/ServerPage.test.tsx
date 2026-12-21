@@ -138,6 +138,7 @@ function routes(overrides: Record<string, unknown> = {}) {
     [`GET /api/servers/${ID}/thresholds/effective`]: ok({ server_id: ID, site_id: "site-1", revision: 1, thresholds: THRESHOLDS }),
     [`GET /api/servers/${ID}/sensor_configs`]: ok({ entries: [] }),
     "GET /api/sites/site-1/sensors": ok({ site_id: "site-1", check_interval_ms: 60_000, check_interval_origin: "default", sensors: [] }),
+    [`GET /api/servers/${ID}/recommendations`]: ok({ reported_at: NOW.toISOString(), recommendations: [] }),
     [`GET /api/servers/${ID}/sources`]: ok({
       using: "own",
       mirrors: [],
@@ -191,7 +192,7 @@ describe("ServerPage of a device (ADR-0148)", () => {
       origin: "server", entry_id: "e1", kind: "ping", name: "ping", instance: "central", interval_ms: 60_000,
       timeout_ms: null, params: {}, probe: "central", probe_relay_id: null,
     };
-    stubFetch(
+    const fetchMock = stubFetch(
       routes({
         [`GET /api/servers/${ID}`]: ok(device),
         [`GET /api/servers/${ID}/sensors`]: ok(config({ sensors: [ping] as never, applied_revision: null, in_sync: false })),
@@ -216,6 +217,9 @@ describe("ServerPage of a device (ADR-0148)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(document.querySelector("dl")!).toHaveTextContent("192.0.2.10");
     expect(document.querySelector("dl")!).not.toHaveTextContent(/Certificate|AI commands/);
+    // No agent reports what runs there: nothing to recommend (ADR-0134).
+    expect(screen.queryByRole("region", { name: "Recommended checks" })).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain(`/api/servers/${ID}/recommendations`);
   });
 });
 
@@ -721,6 +725,22 @@ describe("ServerPage", () => {
 
   describe("sensor rules", () => {
     const operator = me({ role: "operator", site_id: "site-1" });
+    const recommended = {
+      reported_at: NOW.toISOString(),
+      recommendations: [
+        {
+          key: "postgresql",
+          title: "PostgreSQL is running",
+          evidence: ["postgresql@16-main.service is running", "port 5432 is listening"],
+          checks: [
+            { kind: "systemd", params: { units: "postgresql@16-main.service" } },
+            { kind: "port", params: { port: "5432", host: "127.0.0.1" } },
+          ],
+          dismissed_by: null,
+          dismissed_at: null,
+        },
+      ],
+    };
     const sent = (fetchMock: ReturnType<typeof stubFetch>, method: string, path: string) => {
       const call = fetchMock.mock.calls.find(([input, init]) => init?.method === method && String(input) === path);
       return call && JSON.parse(String(call[1]?.body));
@@ -802,10 +822,40 @@ describe("ServerPage", () => {
 
     it("offers readers the chart only", async () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
-      open(me({ role: "viewer", site_id: "site-1" }));
+      open(me({ role: "viewer", site_id: "site-1" }), { [`GET /api/servers/${ID}/recommendations`]: ok(recommended) });
       await user.click(await screen.findByRole("button", { name: "Actions for CPU usage" }));
       expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open chart"]);
       expect(screen.queryByRole("button", { name: "Add a check" })).not.toBeInTheDocument();
+      const box = screen.getByRole("region", { name: "Recommended checks" });
+      expect(box).toHaveTextContent("PostgreSQL is running");
+      expect(within(box).queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("lists what the agent saw above the sensors and adds it in one click (ADR-0134)", async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+      const fetchMock = open(operator, {
+        [`GET /api/servers/${ID}/recommendations`]: [ok(recommended), ok({ ...recommended, recommendations: [] })],
+        [`POST /api/servers/${ID}/sensor_configs`]: { status: 201, body: {} },
+        [`GET /api/servers/${ID}/thresholds`]: ok({ entries: [] }),
+        [`POST /api/servers/${ID}/thresholds`]: { status: 201, body: {} },
+      });
+      const box = await screen.findByRole("region", { name: "Recommended checks" });
+      const table = await screen.findByRole("table", { name: "Sensors" });
+      expect(box.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(box).toHaveTextContent("postgresql@16-main.service is running, port 5432 is listening.");
+      const reads = () => fetchMock.mock.calls.filter(([input]) => String(input) === `/api/servers/${ID}/sensors`).length;
+      const before = reads();
+
+      await user.click(within(box).getByRole("button", { name: "Add 2 checks for PostgreSQL is running" }));
+      await vi.waitFor(() =>
+        expect(sent(fetchMock, "POST", `/api/servers/${ID}/sensor_configs`)).toMatchObject({
+          kind: "systemd",
+          params: { units: "postgresql@16-main.service" },
+        }),
+      );
+      // The tab reads its sensors again, so the new checks show as rows.
+      await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
+      expect(await within(box).findByText("Nothing to add: what runs here is checked.")).toBeInTheDocument();
     });
 
     it("turns off one disk's alert after confirming, and stops checking a whole sensor", async () => {

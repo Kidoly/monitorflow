@@ -37,6 +37,7 @@ import { Sparkline } from "@/components/ui/Sparkline";
 import { Label, StatusLabel } from "@/components/ui/StatusLabel";
 import type { Tone } from "@/components/ui/tone";
 
+import { CheckRecommendations } from "./CheckRecommendations";
 import { AddCheck, type Target, TurnBackOn, stopChecking, stringParams } from "./MonitoringSettings";
 import { type Pause, PauseButton } from "./PauseButton";
 import styles from "./ServerPage.module.css";
@@ -53,10 +54,11 @@ export interface SensorRules {
 }
 
 /**
- * The Sensors tab: whether the agent runs the current configuration, then
- * one row per sensor with its result and its rule, where the rule comes
- * from, and a menu to edit it, open its chart or turn it off. Operators of
- * the site add checks under the list (ADR-0057).
+ * The Sensors tab: whether the agent runs the current configuration, the
+ * checks recommended from what the agent saw (ADR-0134), then one row per
+ * sensor with its result and its rule, where the rule comes from, and a
+ * menu to edit it, open its chart or turn it off. Operators of the site
+ * add checks under the list (ADR-0057).
  */
 export function ServerSensorsTab({
   server,
@@ -273,6 +275,16 @@ export function ServerSensorsTab({
         <Banner tone="bad">
           <span role="alert">{silenceError}</span>
         </Banner>
+      )}
+      {/* What the agent saw running that nothing checks yet (ADR-0134); a device has no agent. */}
+      {server.kind !== "device" && (
+        <CheckRecommendations
+          serverId={server.id}
+          osFamily={osFamily}
+          intervalMs={sensors.check_interval_ms}
+          canEdit={canEdit}
+          onAdded={onChanged}
+        />
       )}
       {rows.length === 0 ? (
         <EmptyState actions={addButton || undefined}>{t("server.sensors.none")}</EmptyState>
