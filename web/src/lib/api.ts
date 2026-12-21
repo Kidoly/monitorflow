@@ -480,7 +480,9 @@ export type PanelServers =
   | { kind: "all" }
   | { kind: "site"; id: string }
   | { kind: "customer"; id: string }
-  | { kind: "list"; ids: string[] };
+  | { kind: "list"; ids: string[] }
+  /** The servers with the tag at each view (ADR-0240). */
+  | { kind: "tag"; id: string };
 
 /**
  * How a panel is drawn (ADR-0178). `area`, `columns` and `heatmap` draw
@@ -967,14 +969,24 @@ export interface SensorValueList {
   sensors: SensorValue[];
 }
 
-/** Which layer an effective sensor comes from (ADR-0016). */
-export type SensorOrigin = "default" | "site" | "server";
+/** Which layer an effective sensor comes from (ADR-0016, ADR-0240). */
+export type SensorOrigin = "default" | "site" | "tag" | "server";
+
+/** A tag, by ID and name. */
+export interface TagRef {
+  id: string;
+  name: string;
+}
 
 /** One sensor as the agent receives it. */
 export interface EffectiveSensor {
   origin: SensorOrigin;
   /** The `sensor_configs` row; null for a built-in default. */
   entry_id: string | null;
+  /** The tag it comes from when `origin` is `tag`. */
+  tag?: TagRef;
+  /** The server's other tags that set it too and lost, the strongest first. */
+  also_set_by?: TagRef[];
   kind: string;
   /** Metric name prefix, like `disk_data`. */
   name: string;
@@ -1533,14 +1545,18 @@ export interface EffectiveSensors extends CheckIntervalOf {
 /** How a value is compared with a threshold: the alarm is `value <comparison> threshold`. */
 export type Comparison = ">" | ">=" | "<" | "<=";
 
-/** Which layer an effective threshold comes from (ADR-0017). */
-export type ThresholdOrigin = "default" | "site" | "server";
+/** Which layer an effective threshold comes from (ADR-0017, ADR-0240). */
+export type ThresholdOrigin = "default" | "site" | "tag" | "server";
 
 /** One threshold as the engine applies it, or a muted one (ADR-0019). */
 export interface EffectiveThreshold {
   origin: ThresholdOrigin;
   /** The `thresholds` row; null for a built-in default. */
   threshold_id: string | null;
+  /** The tag it comes from when `origin` is `tag`. */
+  tag?: TagRef;
+  /** The server's other tags that set it too and lost, the strongest first. */
+  also_set_by?: TagRef[];
   metric: string;
   /** Null covers every instance; `""` is the series without one. */
   instance: string | null;
@@ -1640,6 +1656,20 @@ export interface SiteThresholds {
   recommended?: RecommendedThreshold[];
 }
 
+/** `GET /api/tags/{id}/sensors`: the built-in checks overlaid with the tag's rows (ADR-0240). */
+export interface TagSensors {
+  tag_id: string;
+  /** The built-in checks' interval where a site sets none; a tag does not change it. */
+  check_interval_ms: number;
+  sensors: EffectiveSensor[];
+}
+
+/** `GET /api/tags/{id}/thresholds/effective`: the built-in thresholds overlaid with the tag's rows. */
+export interface TagThresholds {
+  tag_id: string;
+  thresholds: EffectiveThreshold[];
+}
+
 /** Where a sensor or threshold row applies: every server of a site, or one server. */
 /** A check a recommendation proposes (ADR-0134): a kind and its parameters. */
 export interface ProposedCheck {
@@ -1663,7 +1693,7 @@ export interface RecommendationList {
   recommendations: CheckRecommendation[];
 }
 
-export type ConfigOwner = { kind: "sites" | "servers"; id: string };
+export type ConfigOwner = { kind: "sites" | "servers" | "tags"; id: string };
 
 /** Body of a sensor row create or update (ADR-0016); an update replaces every field. */
 export interface SensorConfigRequest {
@@ -2215,6 +2245,9 @@ export interface Silence {
   checks?: SilencedCheck[] | null;
   /** The maintenance window it is an occurrence of; null for a one-off silence. */
   window_id?: string | null;
+  /** Only the servers with this tag, of its customer or everything (ADR-0240); its name, null once removed. */
+  tag_id?: string | null;
+  tag_name?: string | null;
   /** Whether this user may end it. */
   can_end: boolean;
 }
@@ -2235,6 +2268,8 @@ export interface SilenceRequest {
   reason: string;
   /** Only these checks of a server or site. */
   checks?: SilencedCheck[];
+  /** Only the servers with this tag, for a customer or everything (ADR-0240). */
+  tag_id?: string;
 }
 
 /** How a maintenance window comes back (ADR-0151). */
@@ -2699,12 +2734,14 @@ export type ImportCreate =
       members: { server: string; check?: SilencedCheck }[];
     }
   /** A dependency (ADR-0152): the server, or one of its checks, behind the parent or one of its checks. */
-  | { object: "dependency"; server: string; check?: SilencedCheck; parent: string; parent_check?: SilencedCheck };
+  | { object: "dependency"; server: string; check?: SilencedCheck; parent: string; parent_check?: SilencedCheck }
+  /** A tag put by hand on the servers (ADR-0240): the customer's or a global one of that name, else a new one. */
+  | { object: "tag"; name: string; servers: string[] };
 
 /** One line of an import's preview. */
 export interface ImportItem {
   id: string;
-  /** `server`, `check`, `threshold`, `silence`, `channel`, `builtin` or `other`. */
+  /** `server`, `check`, `threshold`, `silence`, `window`, `network_scan`, `channel`, `service`, `dependency`, `tag`, `builtin` or `other`. */
   kind: string;
   list: ImportList;
   note?: ImportNote;
@@ -3655,6 +3692,8 @@ export interface Campaign {
   customer_name: string;
   name: string;
   site_id: string | null;
+  /** The tag it plans from (ADR-0240); absent without one. */
+  tag_id?: string | null;
   state: CampaignState;
   /** Why it ended, for final states. */
   error: string | null;
@@ -3846,11 +3885,13 @@ export interface CampaignList {
   next_cursor: string | null;
 }
 
-/** Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`; a `site_id` or `server_ids` is required. */
+/** Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`; a `site_id`, `tag_id` or `server_ids` is required. */
 export interface CampaignRequest {
   customer_id: string;
   name: string;
   site_id?: string;
+  /** Every server of the customer with this tag when saved (ADR-0240). */
+  tag_id?: string;
   server_ids: string[];
   waves: WaveSpec[];
   packages: string[];
@@ -4340,6 +4381,9 @@ export type NotificationChannel = (
   last_error_at: string | null;
   /** Hears only follow-up steps that name it, and their resolution (ADR-0082). */
   follow_up_only?: boolean;
+  /** Hears only of servers with this tag (ADR-0240). */
+  tag_id?: string | null;
+  tag_name?: string | null;
 };
 
 export interface NotificationChannelList {
@@ -4362,6 +4406,8 @@ export type NotificationChannelRequest = (
   site_id: string | null;
   /** Only follow-up steps that name it, not every event it covers. */
   follow_up_only?: boolean;
+  /** Only of servers with this tag: a global tag or one of the customer it covers. */
+  tag_id?: string | null;
 };
 
 /** One integration of `GET /api/integrations`: where signed events go (ADR-0102). Never its secret. */
@@ -5032,6 +5078,9 @@ export interface AvailabilityMaintenance {
 export interface AvailabilityReport {
   customer_id: string | null;
   customer_name: string | null;
+  /** The tag it reads the servers of (ADR-0240); absent without one. */
+  tag_id?: string | null;
+  tag_name?: string | null;
   from: string;
   to: string;
   generated_at: string;
@@ -5104,6 +5153,12 @@ export interface Tag {
   updated_at: string;
 }
 
+/** The servers rules match now, among those the user reads: how many, and the first 100. */
+export interface TagPreview {
+  total: number;
+  servers: { id: string; hostname: string; site_id: string; site_name: string }[];
+}
+
 /** Body of a new tag or a change; a change keeps the customer and replaces the rest. */
 export interface TagRequest {
   customer_id?: string | null;
@@ -5147,6 +5202,9 @@ export interface ReportSchedule {
   next_to: string;
   next_send_at: string;
   created_at: string;
+  /** Only the servers with this tag at each send (ADR-0240). */
+  tag_id?: string | null;
+  tag_name?: string | null;
 }
 
 export interface ReportScheduleRequest {
@@ -5159,6 +5217,8 @@ export interface ReportScheduleRequest {
   channel_id: string;
   recipients: string[];
   enabled: boolean;
+  /** Absent or null: every server it covers. */
+  tag_id?: string | null;
 }
 
 /** Answer of sending a scheduled report now. */
@@ -5206,10 +5266,18 @@ export interface AvailabilityQuery {
   from: string;
   to: string;
   customer_id?: string | null;
+  /** Only the servers with this tag (ADR-0240). */
+  tag_id?: string | null;
 }
 
 function availabilityPath(path: string, query: AvailabilityQuery, extra: Record<string, string> = {}): string {
-  return withQuery(path, { from: query.from, to: query.to, ...extra, customer_id: query.customer_id || undefined });
+  return withQuery(path, {
+    from: query.from,
+    to: query.to,
+    ...extra,
+    customer_id: query.customer_id || undefined,
+    tag_id: query.tag_id || undefined,
+  });
 }
 
 /** Where the report's file is downloaded from, in `language` and `zone`. */
@@ -5421,7 +5489,9 @@ export interface ScriptRequest {
 export type ScriptTarget =
   | { kind: "servers"; server_ids: string[] }
   | { kind: "site"; site_id: string }
-  | { kind: "business_service"; business_service_id: string };
+  | { kind: "business_service"; business_service_id: string }
+  /** The customer's servers with the tag when the run is made (ADR-0240); a global tag needs `customer_id`. */
+  | { kind: "tag"; tag_id: string; customer_id?: string };
 
 export interface ScriptRunRequest {
   target: ScriptTarget;
@@ -5513,6 +5583,8 @@ export interface AutomationRule {
   parameters: Record<string, string>;
   enabled: boolean;
   cooldown_minutes: number;
+  /** Only servers of its place with this tag, at each event (ADR-0240). */
+  tag_id?: string | null;
   created_at: string;
   updated_at: string;
   can_manage: boolean;
@@ -5542,6 +5614,7 @@ export interface AutomationRuleRequest {
   parameters: Record<string, string>;
   enabled: boolean;
   cooldown_minutes: number;
+  tag_id?: string | null;
 }
 
 export const api = {
@@ -5815,9 +5888,13 @@ export const api = {
     request<AvailabilityReport>(availabilityPath("/api/availability", query), { signal }),
 
   /** The last 24 hours, 7, 30 and 90 days and 90 daily bars, days cut in `time_zone` (ADR-0180). */
-  uptime: (query: { customer_id?: string | null; time_zone: string }, signal?: AbortSignal) =>
+  uptime: (query: { customer_id?: string | null; tag_id?: string | null; time_zone: string }, signal?: AbortSignal) =>
     request<Uptime>(
-      withQuery("/api/availability/uptime", { time_zone: query.time_zone, customer_id: query.customer_id || undefined }),
+      withQuery("/api/availability/uptime", {
+        time_zone: query.time_zone,
+        customer_id: query.customer_id || undefined,
+        tag_id: query.tag_id || undefined,
+      }),
       { signal },
     ),
 
@@ -5837,7 +5914,19 @@ export const api = {
   tags: (signal?: AbortSignal, customerId?: string) =>
     request<{ tags: Tag[] }>(withQuery("/api/tags", { customer_id: customerId }), { signal }),
 
+  tag: (id: string, signal?: AbortSignal) => request<Tag>(`/api/tags/${encodeURIComponent(id)}`, { signal }),
+
   createTag: (body: TagRequest) => request<Tag>("/api/tags", { method: "POST", body }),
+
+  /** What a tag brings (ADR-0240), as a server with only this tag gets it. */
+  tagSensors: (id: string, signal?: AbortSignal) => request<TagSensors>(`/api/tags/${encodeURIComponent(id)}/sensors`, { signal }),
+
+  tagThresholds: (id: string, signal?: AbortSignal) =>
+    request<TagThresholds>(`/api/tags/${encodeURIComponent(id)}/thresholds/effective`, { signal }),
+
+  /** What `rules` would match for a tag of `customer_id` (`null`: global), without saving. */
+  previewTag: (body: { customer_id: string | null; rules: TagRule[] }) =>
+    request<TagPreview>("/api/tags/preview", { method: "POST", body }),
 
   updateTag: (id: string, body: TagRequest) =>
     request<Tag>(`/api/tags/${encodeURIComponent(id)}`, { method: "PUT", body }),

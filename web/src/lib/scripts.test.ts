@@ -30,6 +30,9 @@ describe("script runs", () => {
     expect(targetOf("servers", { servers: ["s1"], site: "", service: "" })).toEqual({ kind: "servers", server_ids: ["s1"] });
     expect(targetOf("site", { servers: [], site: "x", service: "" })).toEqual({ kind: "site", site_id: "x" });
     expect(typeof targetOf("business_service", { servers: [], site: "", service: "" })).toBe("string");
+    expect(targetOf("tag", { servers: [], site: "", service: "", tag: "t1" })).toEqual({ kind: "tag", tag_id: "t1" });
+    expect(targetOf("tag", { servers: [], site: "", service: "", tag: "t1", tagCustomer: "c1" })).toEqual({ kind: "tag", tag_id: "t1", customer_id: "c1" });
+    expect(targetOf("tag", { servers: [], site: "", service: "", tag: "" })).toBe("Choose a tag.");
     expect(scheduledAt("")).toBeUndefined();
     expect(scheduledAt("2026-12-04T22:00")).toMatch(/^2026-12-0[45]T/);
   });

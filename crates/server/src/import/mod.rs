@@ -71,7 +71,8 @@ pub struct OriginView {
     /// `web_scenario`, `maintenance`, `media_type`, `user_media`,
     /// `scrape_target`, `alerting_rule`, `receiver`, `silence`, `sensor`,
     /// `notification`, `device`, `group`, `probe`, `time_interval`,
-    /// `schedule`, `discovery_rule` or `action`.
+    /// `schedule`, `discovery_rule`, `action`, `service`, `sla`, `tag` or
+    /// `label`.
     pub kind: String,
     /// Its name there.
     pub name: String,
@@ -277,6 +278,13 @@ pub enum Create {
         target: Option<f64>,
         members: Vec<ServiceMember>,
     },
+    /// A tag put by hand on servers (ADR-0240): the site's customer's tag
+    /// of that name, else a global one, else a new one of the customer.
+    Tag {
+        name: String,
+        /// The servers' IDs.
+        servers: Vec<String>,
+    },
 }
 
 /// A member of an imported business service: a server by ID, whole or
@@ -291,7 +299,7 @@ pub struct ServiceMember {
 
 impl Create {
     /// `server`, `check`, `threshold`, `silence`, `window`, `network_scan`,
-    /// `channel` or `dependency`.
+    /// `channel`, `service`, `dependency` or `tag`.
     pub fn object(&self) -> &'static str {
         match self {
             Self::Server { .. } | Self::Device { .. } => "server",
@@ -303,6 +311,7 @@ impl Create {
             Self::Channel { .. } => "channel",
             Self::Service { .. } => "service",
             Self::Dependency { .. } => "dependency",
+            Self::Tag { .. } => "tag",
         }
     }
 }
@@ -314,9 +323,9 @@ pub struct Item {
     /// Unique in the run; what `skip` names.
     pub id: String,
     /// `server`, `check`, `threshold`, `silence`, `window`,
-    /// `network_scan`, `channel`, or what the source item was when
-    /// nothing is created (`builtin` for what every server measures
-    /// already, `other`).
+    /// `network_scan`, `channel`, `service`, `dependency`, `tag`, or what
+    /// the source item was when nothing is created (`builtin` for what
+    /// every server measures already, `other`).
     pub kind: String,
     pub list: List,
     /// How it is approximated, or why it cannot be moved.

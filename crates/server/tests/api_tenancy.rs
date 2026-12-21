@@ -3008,6 +3008,8 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
         }
         ("GET", "/api/tags/{id}/sensor_configs")
         | ("GET", "/api/tags/{id}/thresholds")
+        | ("GET", "/api/tags/{id}/sensors")
+        | ("GET", "/api/tags/{id}/thresholds/effective")
         | ("POST", "/api/tags/{id}/sensor_configs")
         | ("POST", "/api/tags/{id}/thresholds") => {
             let body = match (method, path.ends_with("sensor_configs")) {
