@@ -72,6 +72,28 @@ impl PackageManager for Apt {
         crate::major_upgrade::handler::report(packages).await
     }
 
+    /// `apt-mark showhold`, beside `apt-get`.
+    async fn held(&self) -> Vec<String> {
+        let apt_mark = self.tools.apt_get.with_file_name("apt-mark");
+        match self.tools.read(&apt_mark, &["showhold"]).await {
+            Ok(run) if run.success() => String::from_utf8_lossy(&run.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            Ok(run) => {
+                let error = PackageError::failed(&run);
+                tracing::warn!(%error, "cannot list held packages; reporting none");
+                Vec::new()
+            }
+            Err(error) => {
+                tracing::warn!(%error, "cannot list held packages; reporting none");
+                Vec::new()
+            }
+        }
+    }
+
     async fn reboot_required(&self) -> Result<bool, PackageError> {
         Ok(tokio::fs::try_exists(&self.tools.reboot_required_file)
             .await
