@@ -542,6 +542,35 @@ pub struct EffectiveSensor {
     /// `relay`; probe checks come after the agent's.
     pub probe: Option<String>,
     pub probe_relay_id: Option<Uuid>,
+    /// For a ready-made application check (ADR-0183): the metric that
+    /// stands for it in the server's sensor list (ADR-0235). Absent for
+    /// other kinds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary: Option<PrimaryMetric>,
+}
+
+/// The metric that stands for an application check in a server's sensor
+/// list, from its template (ADR-0235).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct PrimaryMetric {
+    /// Its suffix: `container_running` is
+    /// `monitorflow_docker_container_running` for a check named `docker`.
+    pub suffix: &'static str,
+    /// What each instance is when there is one per container or node,
+    /// like `container`: the list shows a row for each, under the check's
+    /// own row. `null` when the check has one value.
+    pub per: Option<&'static str>,
+}
+
+impl PrimaryMetric {
+    /// The primary metric of `kind`'s template; `None` for a kind without one.
+    pub fn of(kind: &str) -> Option<Self> {
+        let template = monitorflow_apps::templates::of(kind)?;
+        Some(Self {
+            suffix: template.primary,
+            per: template.primary_metric().and_then(|m| m.per),
+        })
+    }
 }
 
 /// Whether the built-in checks run at the built-in interval or the site's.
@@ -1339,6 +1368,7 @@ fn effective_sensors_of(
             params: sensor_config::params(e.params.clone()),
             probe: e.probe.clone(),
             probe_relay_id: e.probe_relay_id,
+            primary: PrimaryMetric::of(&e.kind),
         })
         .collect();
     probe.sort_by(|a, b| (&a.name, &a.instance).cmp(&(&b.name, &b.instance)));
@@ -1389,6 +1419,7 @@ fn agent_sensors(entries: &[&Entry], builtin_interval_ms: u64) -> Vec<EffectiveS
             EffectiveSensor {
                 origin,
                 entry_id,
+                primary: PrimaryMetric::of(&spec.kind),
                 kind: spec.kind,
                 name: spec.name,
                 instance: spec.instance,
@@ -1408,6 +1439,19 @@ mod tests {
 
     fn request(value: Value) -> Result<ValidEntry, String> {
         validate_entry(serde_json::from_value(value).unwrap())
+    }
+
+    #[test]
+    fn application_kinds_name_their_primary_metric() {
+        let docker = PrimaryMetric::of("docker").unwrap();
+        assert_eq!(
+            (docker.suffix, docker.per),
+            ("container_running", Some("container"))
+        );
+        assert_eq!(PrimaryMetric::of("mysql").unwrap().per, None);
+        assert_eq!(PrimaryMetric::of("cpu"), None);
+        let json = serde_json::to_value(PrimaryMetric::of("kubernetes")).unwrap();
+        assert_eq!(json, json!({"suffix": "node_ready", "per": "node"}));
     }
 
     #[test]

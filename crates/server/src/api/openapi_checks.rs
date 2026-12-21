@@ -45,7 +45,8 @@ fn recommendation() -> serde_json::Value {
 #[utoipa::path(get, path = "/api/v1/servers/{id}/sensor-values", tag = "sensors",
     summary = "Read the recent values of a server's sensors",
     description = "Every sensor the server runs (its effective configuration), each with the metric that \
-stands for it and, per instance seen, a sparkline of the last hour (30 points, one every two minutes, each the \
+stands for it (for an application check, its template's `primary`, with a series per container or node when \
+it is `per` one) and, per instance seen, a sparkline of the last hour (30 points, one every two minutes, each the \
 worst value of its step: the highest for usage, the lowest for what is left or up), the last value and its \
 time. `reason` says why a sensor has no series at all (\"No data yet\") or why an instance's last sample is \
 late (\"No data for 5 minutes\"). For other ranges or metrics, use the metric queries.\n\n\
@@ -62,7 +63,11 @@ late (\"No data for 5 minutes\"). For other ranges or metrics, use the metric qu
                              "last_value": 1.0, "last_at": "2026-11-16T12:34:12Z",
                              "reason": "No data for 5 minutes"}]},
                 {"name": "service_nginx", "instance": "", "metric": "monitorflow_service_nginx_active",
-                 "reason": "No data yet", "series": []}
+                 "reason": "No data yet", "series": []},
+                {"name": "docker", "instance": "", "metric": "monitorflow_docker_container_running",
+                 "reason": null,
+                 "series": [{"instance": "web", "points": [[1_763_290_800, 1.0], [1_763_290_920, 1.0]],
+                             "last_value": 1.0, "last_at": "2026-11-16T12:39:52Z", "reason": null}]}
             ]})),
         (status = 403, description = "Outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 404, description = "No such server, or outside the key's reach: `not_found`",
@@ -196,7 +201,9 @@ fn check_usage() {}
 through Jolokia (`jmx`) and Docker containers (`docker`). Each says who \
 runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against \
 the server's or device's address; `agent`: the server's agent only), its parameters with their defaults, the \
-metrics it writes, and the alerts that come with it. Metrics are named after the check: \
+metrics it writes, the alerts that come with it, and its `primary`: the metric that stands for it in a \
+server's sensor list, one row per container or node when that metric is `per` one (ADR-0235). Metrics are named \
+after the check: \
 `monitorflow_<check name>_<suffix>`, shown here for a check of the default name, its kind.\n\n\
 A check is added with `POST /api/v1/servers/{id}/sensor_configs` (or a site's), with its `kind`, its \
 `params` (the `password` is kept sealed and never returned) and `\"default_alerts\": true` to add the \
@@ -216,6 +223,8 @@ should be read-only: the guides list the least privileges per application.\n\n\
                 "metrics": [
                     {"metric": "monitorflow_redis_up", "suffix": "up", "unit": "", "per": null,
                      "description": "1 when it answered and the login worked; 0 with labels `reason` and `error`"},
+                    {"metric": "monitorflow_redis_memory_used_bytes", "suffix": "memory_used_bytes",
+                     "unit": "bytes", "per": null, "description": "`used_memory`"},
                     {"metric": "monitorflow_redis_memory_usage_ratio", "suffix": "memory_usage_ratio",
                      "unit": "ratio", "per": null, "description": "Used memory against `maxmemory`, when set"}
                 ],
@@ -224,7 +233,8 @@ should be read-only: the guides list the least privileges per application.\n\n\
                      "duration_s": 120},
                     {"metric": "monitorflow_redis_memory_usage_ratio", "comparison": ">", "warning": 0.8,
                      "critical": 0.95, "duration_s": 300}
-                ]
+                ],
+                "primary": "monitorflow_redis_memory_used_bytes"
             }]})),
         (status = 403, description = "Outside the key's areas: `api_key_scope`", body = ErrorBody),
     ))]

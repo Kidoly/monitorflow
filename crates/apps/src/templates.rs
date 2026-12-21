@@ -47,6 +47,17 @@ pub struct Template {
     pub params: &'static [Param],
     pub metrics: &'static [Metric],
     pub alerts: &'static [Alert],
+    /// The suffix of the metric that stands for the check in a server's
+    /// sensor list (ADR-0235): its value and last hour on the check's row,
+    /// or, for a metric `per` container, node or database, one row each.
+    pub primary: &'static str,
+}
+
+impl Template {
+    /// The metric `primary` names.
+    pub fn primary_metric(&self) -> Option<&'static Metric> {
+        self.metrics.iter().find(|m| m.suffix == self.primary)
+    }
 }
 
 const fn m(
@@ -255,6 +266,7 @@ pub const POSTGRESQL_TEMPLATE: Template = Template {
             5,
         ),
     ],
+    primary: "connections_ratio",
 };
 
 pub const MYSQL_TEMPLATE: Template = Template {
@@ -351,6 +363,7 @@ pub const MYSQL_TEMPLATE: Template = Template {
             5,
         ),
     ],
+    primary: "connections_ratio",
 };
 
 pub const MSSQL_TEMPLATE: Template = Template {
@@ -524,6 +537,7 @@ pub const MSSQL_TEMPLATE: Template = Template {
             5,
         ),
     ],
+    primary: "connections_ratio",
 };
 
 pub const REDIS_TEMPLATE: Template = Template {
@@ -626,6 +640,7 @@ pub const REDIS_TEMPLATE: Template = Template {
         a("aof_write_ok", "<", None, Some(1.0), 0),
         a("primary_link_up", "<", None, Some(1.0), 2),
     ],
+    primary: "memory_used_bytes",
 };
 
 pub const JMX_TEMPLATE: Template = Template {
@@ -876,6 +891,7 @@ pub const JMX_TEMPLATE: Template = Template {
         a("kafka_offline_partitions", ">", None, Some(0.0), 2),
         a("kafka_handler_idle_ratio", "<", Some(0.2), None, 10),
     ],
+    primary: "heap_usage_ratio",
 };
 
 pub const DOCKER_TEMPLATE: Template = Template {
@@ -975,6 +991,7 @@ pub const DOCKER_TEMPLATE: Template = Template {
         a("container_health", ">=", None, Some(2.0), 2),
         a("container_memory_ratio", ">", Some(0.9), None, 5),
     ],
+    primary: "container_running",
 };
 
 pub const KUBERNETES_TEMPLATE: Template = Template {
@@ -1242,6 +1259,7 @@ pub const KUBERNETES_TEMPLATE: Template = Template {
         a("namespace_jobs_failed", ">", Some(0.0), None, 0),
         a("node_memory_usage_ratio", ">", Some(0.9), None, 10),
     ],
+    primary: "node_ready",
 };
 
 /// Every template, in the order they are offered.
@@ -1294,6 +1312,27 @@ mod tests {
             assert_eq!(names.len(), t.metrics.len(), "{}", t.kind);
         }
         assert_eq!(metric_name("postgresql", "up"), "monitorflow_postgresql_up");
+    }
+
+    #[test]
+    fn each_template_names_its_primary_metric() {
+        for t in TEMPLATES {
+            assert!(t.primary_metric().is_some(), "{} {}", t.kind, t.primary);
+        }
+        let docker = of("docker").and_then(Template::primary_metric).unwrap();
+        assert_eq!(
+            (docker.suffix, docker.per),
+            ("container_running", Some("container"))
+        );
+        let kubernetes = of("kubernetes").and_then(Template::primary_metric).unwrap();
+        assert_eq!(kubernetes.per, Some("node"));
+        assert_eq!(
+            of("postgresql")
+                .and_then(Template::primary_metric)
+                .unwrap()
+                .per,
+            None
+        );
         assert!(of("redis").is_some() && of("cpu").is_none());
         assert_eq!(of("mssql").map(|t| t.default_port), Some(Some(1433)));
     }

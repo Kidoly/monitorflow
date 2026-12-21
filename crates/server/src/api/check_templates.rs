@@ -35,6 +35,10 @@ pub struct TemplateView {
     pub params: Vec<ParamView>,
     pub metrics: Vec<MetricView>,
     pub alerts: Vec<AlertView>,
+    /// The full name of the metric that stands for the check in a server's
+    /// sensor list (ADR-0235), one of `metrics`; when it is `per` container
+    /// or node, the list has a row for each.
+    pub primary: String,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -107,6 +111,7 @@ fn view(t: &Template) -> TemplateView {
                 duration_s: a.minutes * 60,
             })
             .collect(),
+        primary: templates::metric_name(t.kind, t.primary),
     }
 }
 
@@ -195,6 +200,14 @@ mod tests {
         assert_eq!(views[2].kind, "mssql");
         assert_eq!(views[5].kind, "docker");
         assert_eq!(views[5].runs, "agent");
+        assert_eq!(views[5].primary, "monitorflow_docker_container_running");
+        for v in &views {
+            assert!(
+                v.metrics.iter().any(|m| m.metric == v.primary),
+                "{}",
+                v.kind
+            );
+        }
         assert_eq!(views[4].runs, "agent_or_probe");
     }
 }

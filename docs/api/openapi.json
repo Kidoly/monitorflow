@@ -5999,7 +5999,7 @@
           "sensors"
         ],
         "summary": "List the ready-made application checks",
-        "description": "The templates of the ready-made application checks (ADR-0183): PostgreSQL (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines through Jolokia (`jmx`) and Docker containers (`docker`). Each says who runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against the server's or device's address; `agent`: the server's agent only), its parameters with their defaults, the metrics it writes, and the alerts that come with it. Metrics are named after the check: `monitorflow_<check name>_<suffix>`, shown here for a check of the default name, its kind.\n\nA check is added with `POST /api/v1/servers/{id}/sensor_configs` (or a site's), with its `kind`, its `params` (the `password` is kept sealed and never returned) and `\"default_alerts\": true` to add the template's alerts as ordinary thresholds where the server or site has none on that metric yet. The account should be read-only: the guides list the least privileges per application.\n\n**Who**: any role. **Area**: `alerts`.",
+        "description": "The templates of the ready-made application checks (ADR-0183): PostgreSQL (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines through Jolokia (`jmx`) and Docker containers (`docker`). Each says who runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against the server's or device's address; `agent`: the server's agent only), its parameters with their defaults, the metrics it writes, the alerts that come with it, and its `primary`: the metric that stands for it in a server's sensor list, one row per container or node when that metric is `per` one (ADR-0235). Metrics are named after the check: `monitorflow_<check name>_<suffix>`, shown here for a check of the default name, its kind.\n\nA check is added with `POST /api/v1/servers/{id}/sensor_configs` (or a site's), with its `kind`, its `params` (the `password` is kept sealed and never returned) and `\"default_alerts\": true` to add the template's alerts as ordinary thresholds where the server or site has none on that metric yet. The account should be read-only: the guides list the least privileges per application.\n\n**Who**: any role. **Area**: `alerts`.",
         "operationId": "list_check_templates",
         "responses": {
           "200": {
@@ -6039,6 +6039,13 @@
                           "unit": ""
                         },
                         {
+                          "description": "`used_memory`",
+                          "metric": "monitorflow_redis_memory_used_bytes",
+                          "per": null,
+                          "suffix": "memory_used_bytes",
+                          "unit": "bytes"
+                        },
+                        {
                           "description": "Used memory against `maxmemory`, when set",
                           "metric": "monitorflow_redis_memory_usage_ratio",
                           "per": null,
@@ -6058,6 +6065,7 @@
                           "name": "password"
                         }
                       ],
+                      "primary": "monitorflow_redis_memory_used_bytes",
                       "runs": "agent_or_probe",
                       "title": "Redis"
                     }
@@ -47890,7 +47898,7 @@
           "sensors"
         ],
         "summary": "Read the recent values of a server's sensors",
-        "description": "Every sensor the server runs (its effective configuration), each with the metric that stands for it and, per instance seen, a sparkline of the last hour (30 points, one every two minutes, each the worst value of its step: the highest for usage, the lowest for what is left or up), the last value and its time. `reason` says why a sensor has no series at all (\"No data yet\") or why an instance's last sample is late (\"No data for 5 minutes\"). For other ranges or metrics, use the metric queries.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
+        "description": "Every sensor the server runs (its effective configuration), each with the metric that stands for it (for an application check, its template's `primary`, with a series per container or node when it is `per` one) and, per instance seen, a sparkline of the last hour (30 points, one every two minutes, each the worst value of its step: the highest for usage, the lowest for what is left or up), the last value and its time. `reason` says why a sensor has no series at all (\"No data yet\") or why an instance's last sample is late (\"No data for 5 minutes\"). For other ranges or metrics, use the metric queries.\n\n**Who**: any role on the server's site. **Area**: `servers`.",
         "operationId": "sensor_values",
         "parameters": [
           {
@@ -47969,6 +47977,30 @@
                       "name": "service_nginx",
                       "reason": "No data yet",
                       "series": []
+                    },
+                    {
+                      "instance": "",
+                      "metric": "monitorflow_docker_container_running",
+                      "name": "docker",
+                      "reason": null,
+                      "series": [
+                        {
+                          "instance": "web",
+                          "last_at": "2026-11-16T12:39:52Z",
+                          "last_value": 1.0,
+                          "points": [
+                            [
+                              1763290800,
+                              1.0
+                            ],
+                            [
+                              1763290920,
+                              1.0
+                            ]
+                          ],
+                          "reason": null
+                        }
+                      ]
                     }
                   ],
                   "start": 1763290800,
@@ -48462,7 +48494,7 @@
           "sensors"
         ],
         "summary": "Get a server's effective sensors",
-        "description": "What the server's agent runs: the built-in checks overlaid with its site's rows, then its own, each with where it comes from (`origin`, and the row's `entry_id`). `revision` is the configuration's; `in_sync` says whether the agent has applied it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
+        "description": "What the server's agent runs: the built-in checks overlaid with its site's rows, then its own, each with where it comes from (`origin`, and the row's `entry_id`). A ready-made application check also has `primary`, the metric that stands for it in the server's sensor list, with `per` when there is one row per container or node (ADR-0235). `revision` is the configuration's; `in_sync` says whether the agent has applied it.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
         "operationId": "server_sensors",
         "parameters": [
           {
@@ -48541,6 +48573,22 @@
                       "origin": "site",
                       "params": {
                         "units": "nginx.service,postgresql.service"
+                      },
+                      "timeout_ms": null
+                    },
+                    {
+                      "entry_id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d",
+                      "instance": "",
+                      "interval_ms": 60000,
+                      "kind": "docker",
+                      "name": "docker",
+                      "origin": "site",
+                      "params": {
+                        "engine": "docker"
+                      },
+                      "primary": {
+                        "per": "container",
+                        "suffix": "container_running"
                       },
                       "timeout_ms": null
                     }
@@ -55212,6 +55260,22 @@
                       "origin": "site",
                       "params": {
                         "units": "nginx.service,postgresql.service"
+                      },
+                      "timeout_ms": null
+                    },
+                    {
+                      "entry_id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d",
+                      "instance": "",
+                      "interval_ms": 60000,
+                      "kind": "docker",
+                      "name": "docker",
+                      "origin": "site",
+                      "params": {
+                        "engine": "docker"
+                      },
+                      "primary": {
+                        "per": "container",
+                        "suffix": "container_running"
                       },
                       "timeout_ms": null
                     }
@@ -66688,6 +66752,17 @@
               "type": "string"
             }
           },
+          "primary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrimaryMetric",
+                "description": "For a ready-made application check (ADR-0183): the metric that\nstands for it in the server's sensor list (ADR-0235). Absent for\nother kinds."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "probe": {
             "type": [
               "string",
@@ -76052,6 +76127,26 @@
           }
         }
       },
+      "PrimaryMetric": {
+        "type": "object",
+        "description": "The metric that stands for an application check in a server's sensor\nlist, from its template (ADR-0235).",
+        "required": [
+          "suffix"
+        ],
+        "properties": {
+          "per": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What each instance is when there is one per container or node,\nlike `container`: the list shows a row for each, under the check's\nown row. `null` when the check has one value."
+          },
+          "suffix": {
+            "type": "string",
+            "description": "Its suffix: `container_running` is\n`monitorflow_docker_container_running` for a check named `docker`."
+          }
+        }
+      },
       "Probe": {
         "type": "object",
         "description": "One place a site's checks can run from.",
@@ -84488,7 +84583,8 @@
           "runs",
           "params",
           "metrics",
-          "alerts"
+          "alerts",
+          "primary"
         ],
         "properties": {
           "alerts": {
@@ -84520,6 +84616,10 @@
             "items": {
               "$ref": "#/components/schemas/ParamView"
             }
+          },
+          "primary": {
+            "type": "string",
+            "description": "The full name of the metric that stands for the check in a server's\nsensor list (ADR-0235), one of `metrics`; when it is `per` container\nor node, the list has a row for each."
           },
           "runs": {
             "type": "string",
