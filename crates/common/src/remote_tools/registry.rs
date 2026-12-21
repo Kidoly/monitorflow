@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use crate::proto::v1::RegistryChange;
+
 /// Subkeys and values of one key, together, in one answer; the rest is
 /// left out and the answer says `truncated`.
 pub const MAX_ENTRIES: usize = 10_000;
@@ -50,7 +52,7 @@ impl Root {
     }
 }
 
-/// Why a path or a value's name is refused, said to the person who typed it.
+/// Why a path or a value is refused, said to the person who typed it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Invalid {
     #[error("a key path starts with HKLM or HKU")]
@@ -65,6 +67,14 @@ pub enum Invalid {
     LongValueName,
     #[error("names and data cannot hold the NUL character")]
     Nul,
+    #[error("a value is of type REG_SZ, REG_EXPAND_SZ, REG_MULTI_SZ, REG_DWORD, REG_QWORD or REG_BINARY")]
+    Type,
+    #[error("{0}")]
+    Data(&'static str),
+    #[error("a value's data has at most {MAX_DATA} bytes")]
+    LongData,
+    #[error("HKLM and HKU are the registry's roots: they are never created or deleted")]
+    RootKey,
 }
 
 /// A key: a root and the names under it, as typed (Windows keeps the case
@@ -326,6 +336,172 @@ fn hex(bytes: &[u8]) -> String {
         .map(|b| format!("{b:02x}"))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The bytes Windows stores for `text` written as the type `name`, the
+/// reverse of [`data_text`]: a number in decimal or `0x` hex, bytes as hex
+/// pairs with or without spaces or commas.
+pub fn data_bytes(name: &str, text: &str) -> Result<(u32, Vec<u8>), Invalid> {
+    let number = kind::number(name).ok_or(Invalid::Type)?;
+    let wide = |s: &str, out: &mut Vec<u8>| {
+        for unit in s.encode_utf16() {
+            out.extend_from_slice(&unit.to_le_bytes());
+        }
+        out.extend_from_slice(&[0, 0]);
+    };
+    let bytes = match name {
+        kind::SZ | kind::EXPAND_SZ => {
+            if text.contains('\0') {
+                return Err(Invalid::Nul);
+            }
+            let mut out = Vec::with_capacity(text.len() * 2 + 2);
+            wide(text, &mut out);
+            out
+        }
+        kind::MULTI_SZ => {
+            if text.contains('\0') {
+                return Err(Invalid::Nul);
+            }
+            let mut out = Vec::new();
+            let text = text.strip_suffix('\n').unwrap_or(text);
+            if !text.is_empty() {
+                for line in text.split('\n') {
+                    let line = line.strip_suffix('\r').unwrap_or(line);
+                    if line.is_empty() {
+                        return Err(Invalid::Data("a REG_MULTI_SZ value has no empty line"));
+                    }
+                    wide(line, &mut out);
+                }
+            }
+            out.extend_from_slice(&[0, 0]);
+            out
+        }
+        kind::DWORD => {
+            let n = number_of(text).ok_or(Invalid::Data(
+                "a REG_DWORD value is a number from 0 to 4294967295",
+            ))?;
+            u32::try_from(n)
+                .map_err(|_| Invalid::Data("a REG_DWORD value is a number from 0 to 4294967295"))?
+                .to_le_bytes()
+                .to_vec()
+        }
+        kind::QWORD => number_of(text)
+            .ok_or(Invalid::Data(
+                "a REG_QWORD value is a number from 0 to 18446744073709551615",
+            ))?
+            .to_le_bytes()
+            .to_vec(),
+        _ => {
+            let digits: String = text
+                .chars()
+                .filter(|c| !c.is_whitespace() && *c != ',')
+                .collect();
+            if !digits.len().is_multiple_of(2) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(Invalid::Data(
+                    "a REG_BINARY value is hex bytes, such as 01 0a ff",
+                ));
+            }
+            (0..digits.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap_or_default())
+                .collect()
+        }
+    };
+    if bytes.len() > MAX_DATA {
+        return Err(Invalid::LongData);
+    }
+    Ok((number, bytes))
+}
+
+fn number_of(text: &str) -> Option<u64> {
+    let text = text.trim();
+    match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        Some(hex) => u64::from_str_radix(hex, 16).ok(),
+        None => text.parse().ok(),
+    }
+}
+
+/// What a change does.
+pub mod op {
+    /// Creates or replaces a value.
+    pub const SET_VALUE: &str = "set_value";
+    pub const DELETE_VALUE: &str = "delete_value";
+    /// Creates a key whose parent exists.
+    pub const CREATE_KEY: &str = "create_key";
+    /// Deletes a key, with what it holds only when asked.
+    pub const DELETE_KEY: &str = "delete_key";
+    pub const ALL: [&str; 4] = [SET_VALUE, DELETE_VALUE, CREATE_KEY, DELETE_KEY];
+}
+
+/// A change checked, as the update service runs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    /// One of [`op::ALL`].
+    pub op: &'static str,
+    pub key: KeyPath,
+    /// The value's name for [`op::SET_VALUE`] and [`op::DELETE_VALUE`],
+    /// empty for the default value; empty for the others.
+    pub name: String,
+    /// [`op::SET_VALUE`]: Windows' type number and the bytes to store.
+    pub data: Option<(u32, Vec<u8>)>,
+    pub recursive: bool,
+}
+
+/// Why a change is refused before anything runs.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Refused {
+    #[error("`{0}` is not a change of the Registry tab")]
+    Op(String),
+    #[error(transparent)]
+    Invalid(#[from] Invalid),
+    #[error("{0} cannot be changed from the Registry tab: it keeps Windows, Defender, the firewall or the agent working")]
+    Protected(String),
+}
+
+impl Refused {
+    /// The tab's code: `protected` or `invalid`.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Refused::Protected(_) => super::code::PROTECTED,
+            _ => super::code::INVALID,
+        }
+    }
+}
+
+/// Checks a change, the same on the central server, which refuses first,
+/// and in the update service, which refuses again whatever the command
+/// says.
+pub fn checked(request: &RegistryChange) -> Result<Change, Refused> {
+    let op = op::ALL
+        .into_iter()
+        .find(|o| *o == request.op)
+        .ok_or_else(|| Refused::Op(request.op.escape_debug().to_string()))?;
+    let key = KeyPath::parse(&request.key)?;
+    let values = op == op::SET_VALUE || op == op::DELETE_VALUE;
+    if values {
+        value_name(&request.name)?;
+    } else if key.names.is_empty() {
+        return Err(Invalid::RootKey.into());
+    }
+    let data = if op == op::SET_VALUE {
+        Some(data_bytes(&request.kind, &request.data)?)
+    } else {
+        None
+    };
+    if protected_change(&key, op == op::DELETE_KEY) {
+        return Err(Refused::Protected(key.to_string()));
+    }
+    Ok(Change {
+        op,
+        key,
+        name: if values {
+            request.name.clone()
+        } else {
+            String::new()
+        },
+        data,
+        recursive: op == op::DELETE_KEY && request.recursive,
+    })
 }
 
 #[cfg(test)]
