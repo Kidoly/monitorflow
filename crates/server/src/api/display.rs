@@ -33,7 +33,9 @@ use super::access::Scope;
 use super::auth::{self, CurrentUser};
 use super::client_addr::Peer;
 use super::dashboard_data::{self, DataRequest, DataResponse, Within};
-use super::dashboards::{may_link, may_see, named, Row, Servers, Sharing, Spec, MAX_NAME, SELECT};
+use super::dashboards::{
+    may_link, may_see, named, named_tags, Row, Servers, Sharing, Spec, MAX_NAME, SELECT,
+};
 use super::one_time::OneTimeToken;
 use super::roles::Role;
 use super::sensors::{body, parse_id};
@@ -398,8 +400,19 @@ async fn check_personal_reach(
     .bind(&readable)
     .fetch_all(&state.pool)
     .await?;
+    // A tag's servers as they are now; it follows the tag later.
+    let tag_sites: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT s.site_id FROM servers s JOIN server_tags g ON g.server_id = s.id
+         WHERE g.tag_id = ANY($1) AND ($2 OR s.site_id = ANY($3))",
+    )
+    .bind(named_tags(spec))
+    .bind(all)
+    .bind(&readable)
+    .fetch_all(&state.pool)
+    .await?;
     reached.extend(server_sites);
     reached.extend(customer_sites);
+    reached.extend(tag_sites);
     let every_server = spec.panels.iter().any(|p| p.servers == Servers::All);
     if every_server {
         reached.extend(&readable);
