@@ -404,6 +404,14 @@ export const en = {
   "field.archives": "Archives",
   "field.archivesHint": "Only the archives whose names match, as borg list --glob-archives takes them, for one job of a shared repository. Every archive when empty.",
   "entry.borg.description": "The backup job of a Borg repository, or of one series of its archives: whether its last run finished, when it last succeeded, how long it took and what it added, with alerts when it fails or its last success is too old.",
+  "type.pbs": "Proxmox Backup Server",
+  "field.pbsAddressHint": "The server's name or address as the probe reaches it.",
+  "field.pbsToken": "Token secret",
+  "field.pbsTokenHint": "The secret of a read-only API token: the guide gives its roles. Kept sealed and never shown again.",
+  "field.pbsTokenId": "Token ID",
+  "field.pbsTokenIdHint": "The token's full ID, user@realm!name, as Proxmox Backup Server shows it.",
+  "field.pbsFingerprintHint": "Its certificate's SHA-256 when this machine does not trust it, as its own is self-signed: proxmox-backup-manager cert info shows it, as does the check's error.",
+  "entry.pbs.description": "Each backup group of each datastore, and each sync and verify job: whether its last run succeeded, when it last succeeded, how long it took, with alerts when a backup fails, fails its verification or is too old.",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -809,4 +817,12 @@ export const fr: Translation<typeof en> = {
   "field.archives": "Archives",
   "field.archivesHint": "Seulement les archives dont le nom correspond, comme borg list --glob-archives le prend, pour un travail d’un dépôt partagé. Toutes les archives si vide.",
   "entry.borg.description": "Le travail de sauvegarde d’un dépôt Borg, ou d’une série de ses archives : si sa dernière exécution s’est terminée, son dernier succès, sa durée et ce qu’il a ajouté, avec des alertes quand il échoue ou que son dernier succès est trop ancien.",
+  "type.pbs": "Proxmox Backup Server",
+  "field.pbsAddressHint": "Le nom ou l’adresse du serveur, tel que la sonde le joint.",
+  "field.pbsToken": "Secret du jeton",
+  "field.pbsTokenHint": "Le secret d’un jeton d’API en lecture seule : le guide donne ses rôles. Gardé scellé et jamais réaffiché.",
+  "field.pbsTokenId": "ID du jeton",
+  "field.pbsTokenIdHint": "L’ID complet du jeton, utilisateur@domaine!nom, tel que Proxmox Backup Server l’affiche.",
+  "field.pbsFingerprintHint": "Le SHA-256 de son certificat quand cette machine ne le reconnaît pas, le sien étant auto-signé : proxmox-backup-manager cert info l’affiche, comme l’erreur du contrôle.",
+  "entry.pbs.description": "Chaque groupe de sauvegarde de chaque datastore, et chaque travail de synchronisation et de vérification : si sa dernière exécution a réussi, son dernier succès, sa durée, avec des alertes quand une sauvegarde échoue, échoue à sa vérification ou est trop ancienne.",
 };

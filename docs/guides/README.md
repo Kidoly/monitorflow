@@ -43,6 +43,7 @@ Guides are also available [in French](fr/README.md).
 
 - [How to monitor restic backups](monitor-restic.md): Know for each restic backup job when it last succeeded, how long it took and what it added, and get alerted when a backup is too old or stops, with MonitorFlow's ready-made restic check.
 - [How to monitor Borg backups](monitor-borg.md): Know whether the last Borg backup finished, when it last succeeded, how long it took and what it added, and get alerted when a backup stops halfway or is too old, with MonitorFlow's ready-made borg check.
+- [How to monitor Proxmox Backup Server](monitor-proxmox-backup-server.md): Know for each VM, container and host backed up to Proxmox Backup Server whether its last backup succeeded, when it last succeeded, how long it took and its size, and follow its sync and verify jobs, with MonitorFlow's ready-made pbs check.
 
 ## Web and virtualisation
 

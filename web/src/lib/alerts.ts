@@ -635,9 +635,40 @@ function appTypes(device: boolean): CheckType[] {
       ];
     },
   };
-  if (device) return [...types, kubernetes];
+  // The backup jobs of a Proxmox Backup Server, read through its API from
+  // the central server or a relay (ADR-0242): on its device, or on its
+  // server's row, checked from a probe that needs its address.
+  const pbs: CheckType = {
+    ...common,
+    kind: "pbs",
+    os: device ? null : "linux",
+    probe: true,
+    anyRunner: false,
+    schedule: { intervalMs: 600_000, timeoutMs: 120_000 },
+    get label() {
+      return t("checks.type.pbs");
+    },
+    get fields(): CheckField[] {
+      return [
+        device ? hostField() : { key: "host", label: t("checks.field.address"), placeholder: "pbs.example.com", hint: t("checks.field.pbsAddressHint") },
+        { key: "port", label: t("checks.field.port"), placeholder: "8007", initial: "8007", check: portNumber },
+        { key: "token", label: t("checks.field.pbsToken"), placeholder: "", hint: t("checks.field.pbsTokenHint"), input: "password" },
+        {
+          key: "fingerprint",
+          label: t("checks.field.fingerprint"),
+          placeholder: "8A:80:54:E6:…",
+          hint: t("checks.field.pbsFingerprintHint"),
+          optional: true,
+          check: (v: string) => (/^[0-9a-f]{64}$/i.test(v.replace(/[:\s-]/g, "")) ? null : t("checks.error.fingerprint")),
+        },
+        { key: "token_id", label: t("checks.field.pbsTokenId"), placeholder: "", initial: "monitorflow@pbs!monitorflow", hint: t("checks.field.pbsTokenIdHint"), optional: true, advanced: true },
+      ];
+    },
+  };
+  if (device) return [...types, kubernetes, pbs];
   return [
     ...types,
+    pbs,
     // The backup jobs of a restic repository, read by the agent with the
     // restic program installed on the server (ADR-0242).
     {
@@ -1091,6 +1122,10 @@ function ownTitle(sensor: EffectiveSensor): string {
       return t("checks.type.docker");
     case "restic":
       return params.repository ? t("checks.title.restic", { repository: params.repository }) : t("checks.type.restic");
+    case "pbs": {
+      const host = remoteHost(params);
+      return host ? t("checks.title.appOn", { app: t("checks.type.pbs"), host }) : t("checks.type.pbs");
+    }
     case "borg":
       if (!params.repository) return t("checks.type.borg");
       return params.glob
