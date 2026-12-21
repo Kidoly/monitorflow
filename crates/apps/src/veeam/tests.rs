@@ -1,5 +1,6 @@
 use super::*;
 use crate::backup;
+use crate::Params;
 
 const STATES: &str = include_str!("states.json");
 const SESSIONS: &str = include_str!("sessions.json");
@@ -146,4 +147,80 @@ fn a_session_of_another_job_or_none_is_left_out() {
     let mut broken = sessions.data[0].clone();
     broken.end_time = Some("yesterday".into());
     assert_eq!(super::runs(&[broken]).unwrap_err().reason, Reason::Protocol);
+}
+
+fn build(pairs: &[(&str, &str)], place: Place<'_>) -> Result<Veeam, BuildError> {
+    let params: BTreeMap<String, String> = pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    let mut p = Params::new(crate::VEEAM, &params);
+    let check = Veeam::from_params(&mut p, place)?;
+    p.finish()?;
+    Ok(check)
+}
+
+fn error(pairs: &[(&str, &str)]) -> String {
+    build(pairs, Place::Check).err().unwrap().to_string()
+}
+
+#[test]
+fn parameters_are_checked() {
+    let good = [("user", r"VBR01\monitor"), ("password", "s3cret")];
+    let check = build(&good, Place::Check).unwrap();
+    assert_eq!(check.base, "https://127.0.0.1:9419");
+    assert!(!format!("{check:?}").contains("s3cret"));
+    for place in [Place::Agent(None), Place::Relay, Place::Central] {
+        assert!(build(&good, place).is_ok());
+    }
+    let with = |extra: (&'static str, &'static str)| {
+        let mut pairs = good.to_vec();
+        pairs.push(extra);
+        pairs
+    };
+    let ipv6 = build(&with(("host", "fd00::5")), Place::Check).unwrap();
+    assert_eq!(ipv6.base, "https://[fd00::5]:9419");
+    // Without its account, as an imported check: it says so when run.
+    assert!(build(&[], Place::Check).is_ok());
+    assert!(error(&[("user", "a\nb")]).contains("user"));
+    assert!(error(&with(("port", "0"))).contains("port"));
+    assert!(error(&with(("fingerprint", "ab:cd"))).contains("fingerprint"));
+    assert!(error(&with(("jobs", "nightly"))).contains("jobs"));
+    let print = "8A:80:54:E6:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB";
+    assert!(build(&with(("fingerprint", print)), Place::Check).is_ok());
+    // The password is sealed with the others of network kinds.
+    assert_eq!(crate::secret_params(crate::VEEAM), [crate::SECRET_PARAM]);
+    assert_eq!(crate::destination_params(crate::VEEAM), ["host", "port"]);
+}
+
+#[test]
+fn errors_quote_veeam() {
+    assert_eq!(
+        said(br#"{"errorCode":"Unauthorized","message":"Access denied."}"#),
+        "Access denied."
+    );
+    assert_eq!(
+        said(br#"{"error":"invalid_grant","error_description":"Invalid credentials."}"#),
+        "Invalid credentials."
+    );
+    assert_eq!(said(b"Service Unavailable\r\nmore"), "Service Unavailable");
+}
+
+#[tokio::test]
+async fn a_check_without_its_account_asks_for_it_without_connecting() {
+    // A closed port: connecting would say `connect`.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    drop(listener);
+    for pairs in [
+        vec![("port", port.as_str())],
+        vec![("port", port.as_str()), ("user", "monitor")],
+    ] {
+        let check = build(&pairs, Place::Relay).unwrap();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        let samples = Sensor::collect(&check, deadline).await.unwrap();
+        assert_eq!(samples.len(), 1, "{samples:?}");
+        assert_eq!(samples[0].labels["reason"], "login");
+        assert!(samples[0].labels["error"].contains("no account given"));
+    }
 }

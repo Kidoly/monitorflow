@@ -1,4 +1,4 @@
-# Database, Redis, JMX, Docker and Kubernetes templates (ADR-0183), written by hand in the
+# Database, Redis, JMX, Docker, Kubernetes (ADR-0183) and Veeam (ADR-0242) templates, written by hand in the
 # shape of a Zabbix 7.0 export (defaults left out, as Zabbix leaves them
 # out). The Redis template is exported with one item and one trigger; the
 # others are linked but not exported, so only their names and the
@@ -130,3 +130,33 @@ zabbix_export:
           type: JMX
           key: 'jmx["java.lang:type=Memory","HeapMemoryUsage.used"]'
           interface_ref: if2
+    - host: vbr-01
+      name: vbr-01
+      templates:
+        - name: 'Veeam Backup and Replication by HTTP'
+      groups:
+        - name: Databases
+      interfaces:
+        - ip: 192.0.2.80
+          interface_ref: if1
+      macros:
+        - macro: '{$VEEAM.API.URL}'
+          value: 'https://localhost:9419'
+        - macro: '{$VEEAM.USER}'
+          value: 'VBR01\zabbix'
+        - macro: '{$VEEAM.PASSWORD}'
+          type: SECRET_TEXT
+    - host: em-01
+      name: em-01
+      templates:
+        - name: 'Veeam Backup Enterprise Manager by HTTP'
+      groups:
+        - name: Databases
+      interfaces:
+        - ip: 192.0.2.81
+          interface_ref: if1
+      macros:
+        - macro: '{$VEEAM.MANAGER.API.URL}'
+          value: 'https://vbr-02.example.com:9398'
+        - macro: '{$VEEAM.MANAGER.USER}'
+          value: em-reader
