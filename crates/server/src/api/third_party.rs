@@ -72,6 +72,10 @@ pub struct PackageView {
     /// Where updates come from: winget source, Flatpak remote, snap
     /// channel; `null` when unknown.
     pub origin: Option<String>,
+    /// An exclusion of the server or its site leaves it alone: updates do
+    /// not install it (ADR-0237). A campaign may exclude more.
+    #[sqlx(skip)]
+    pub excluded: bool,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -155,6 +159,10 @@ pub async fn list(
     } else {
         None
     };
+    let rules = crate::exclusions::for_server(&state.pool, id).await?;
+    for package in &mut packages {
+        package.excluded = crate::exclusions::excludes_app(&rules, &package.manager, &package.id);
+    }
     Ok(Json(List {
         reported: !managers.is_empty(),
         managers,

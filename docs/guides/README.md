@@ -30,6 +30,7 @@ Guides are also available [in French](fr/README.md).
 - [How to draw a live map of your network](draw-network-maps.md): Get a map of a site or a customer drawn from your relays, dependencies and switches' LLDP and CDP neighbours, coloured by incidents, arranged by hand on your floor plan, and shown on a wall screen.
 - [How to see which addresses and applications use your bandwidth (NetFlow, sFlow, IPFIX)](monitor-traffic-flows.md): Receive NetFlow, sFlow or IPFIX from your routers, firewalls and switches on a relay or the central server, see the largest addresses, applications and interfaces over time, and get alerted when one address uses too much.
 - [How to know what each server is made of and what it runs](hardware-and-software-inventory.md): See the model, serial number, processors, memory, disks, network cards, BIOS, installed software, services, Windows features and licences of every server, find which servers have an old OpenSSL, follow changes over time and export them as CSV.
+- [How to keep packages out of updates](exclude-packages-from-updates.md): Leave a kernel, a database or an app at its version when MonitorFlow updates your Linux and Windows servers: exclusions per site, per server and per campaign, with nothing written on the servers.
 - [How to see which checks a server is missing](recommended-checks.md): Let the agent find the services, ports and network shares each Linux server runs, add the checks they need in one click from the server's page, and choose how often agents look.
 
 ## Databases

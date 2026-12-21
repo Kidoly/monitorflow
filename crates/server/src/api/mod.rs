@@ -257,6 +257,10 @@
 //! | PUT | `/api/servers/{id}/warranty` | operator | body [`inventory::Warranty`]; both `null` removes it; audited |
 //! | GET | `/api/inventory` | any role | [`inventory::SearchResult`]: the fleet search by kind, text and version, or `format=csv` |
 //! | GET | `/api/servers/{id}/third-party` | read | [`third_party::List`]: third-party package managers and their apps (ADR-0138); `manager`, `pending`, paginated |
+//! | GET | `/api/servers/{id}/update-exclusions` | read | [`update_exclusions::ServerView`]: the server's package exclusions and its site's (ADR-0237) |
+//! | PUT | `/api/servers/{id}/update-exclusions` | administrator of the customer | body [`update_exclusions::Request`], the whole list; [`update_exclusions::ServerView`]; audited `server.update_exclusions` with what it added and removed |
+//! | GET | `/api/sites/{id}/update-exclusions` | read | [`update_exclusions::SiteView`]: the site's package exclusions (ADR-0237) |
+//! | PUT | `/api/sites/{id}/update-exclusions` | administrator of the customer | body [`update_exclusions::Request`], the whole list; [`update_exclusions::SiteView`]; audited `site.update_exclusions` with what it added and removed |
 //! | GET | `/api/servers/{id}/commands` | read | [`commands::CommandList`], newest first, paginated |
 //! | POST | `/api/servers/{id}/commands` | customer administrator | body [`commands::CreateRequest`]; 201 [`commands::CommandDetail`] |
 //! | POST | `/api/servers/{id}/ai-commands` | site administrator | body `{"on": bool}`; 201 [`commands::CommandDetail`] of the `ai_commands` command; 409 saying why the agent would refuse; audited and notified (ADR-0098) |
@@ -662,12 +666,14 @@
 //! `GET /api/servers/{id}/packages` returns `{"reboot_required",
 //! "reported_at", "packages": [{"name", "arch", "version",
 //! "upgradable_version", "title", "classification", "severity",
-//! "size_bytes", "reboot_required"}], "next_cursor"}` from the latest
+//! "size_bytes", "reboot_required", "held", "excluded"}], "next_cursor"}` from the latest
 //! report, by name and architecture; the four fields after
 //! `upgradable_version` are `null` and `reboot_required` false except for
 //! Windows updates (ADR-0049); `upgradable=true` keeps packages with an upgrade,
 //! `limit` is 1 to 5000 (default 500). `reboot_required` and
-//! `reported_at` are `null` until the agent reported.
+//! `reported_at` are `null` until the agent reported. `held`: the host
+//! holds the package; `excluded`: an exclusion of the server or its site
+//! leaves it alone (ADR-0237).
 //!
 //! # Campaigns
 //!
@@ -892,6 +898,7 @@ mod openapi_dashboards;
 mod openapi_dependencies;
 mod openapi_devices;
 mod openapi_discovery;
+mod openapi_exclusions;
 mod openapi_files;
 mod openapi_flows;
 mod openapi_imports;
@@ -961,6 +968,7 @@ pub mod third_party;
 pub mod threshold_preview;
 pub mod thresholds;
 pub mod tokens;
+pub mod update_exclusions;
 pub mod user_admin;
 pub mod users;
 pub mod v1;
@@ -1786,6 +1794,14 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/servers/{id}/warranty", put(inventory::set_warranty))
         .route("/api/inventory", get(inventory::search))
         .route("/api/servers/{id}/third-party", get(third_party::list))
+        .route(
+            "/api/servers/{id}/update-exclusions",
+            get(update_exclusions::server).put(update_exclusions::set_server),
+        )
+        .route(
+            "/api/sites/{id}/update-exclusions",
+            get(update_exclusions::site).put(update_exclusions::set_site),
+        )
         .route("/api/servers/{id}/rollback", get(rollback::get))
         .route("/api/major-upgrades", get(major_upgrades::list))
         .route(

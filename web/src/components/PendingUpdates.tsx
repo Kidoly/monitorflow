@@ -20,6 +20,9 @@ import { ErrorState, LoadingBlock } from "./ui/PageState";
 import { Label } from "./ui/StatusLabel";
 import { TableBox } from "./ui/TableBox";
 
+/** Why an update stays pending (ADR-0237): an exclusion, or a hold of the host itself. */
+type Mark = "excluded" | "held";
+
 /** One row of a source's table: what is updated, from which version to which. */
 interface Row {
   key: string;
@@ -27,6 +30,7 @@ interface Row {
   sub: string;
   from: string;
   to: string;
+  mark: Mark | null;
 }
 
 const columns = (): Column<Row>[] => [
@@ -34,15 +38,36 @@ const columns = (): Column<Row>[] => [
     key: "name",
     header: t("server.pending.column.name"),
     sortValue: (r) => r.name,
-    cell: (r) => <PrimaryCell title={r.name} sub={r.sub} />,
+    cell: (r) => (
+      <PrimaryCell
+        title={
+          r.mark ? (
+            <>
+              {r.name}{" "}
+              <Label tone="neutral" small>
+                {t(r.mark === "held" ? "exclusions.held" : "exclusions.excluded")}
+              </Label>
+            </>
+          ) : (
+            r.name
+          )
+        }
+        sub={r.sub}
+      />
+    ),
   },
   {
     key: "version",
     header: t("server.pending.column.version"),
     sortValue: (r) => r.to,
-    cell: (r) => `${r.from} → ${r.to}`,
+    // A held package may have no upgrade the host offers.
+    cell: (r) => (r.to ? `${r.from} → ${r.to}` : r.from),
   },
 ];
+
+/** A package the host holds shows first; otherwise an excluded one says so. */
+const markOf = (p: { held?: boolean; excluded: boolean }): Mark | null =>
+  p.held ? "held" : p.excluded ? "excluded" : null;
 
 /** Architectures every system shares, which say nothing about a package. */
 const ANY_ARCH = new Set(["all", "noarch", ""]);
@@ -63,6 +88,7 @@ const osRow =
     sub: p.title ?? (ANY_ARCH.has(p.arch) || p.arch === usual ? "" : p.arch),
     from: p.version,
     to: p.upgradable_version ?? "",
+    mark: markOf(p),
   });
 
 const appRow = (p: ThirdPartyPackage): Row => ({
@@ -71,6 +97,7 @@ const appRow = (p: ThirdPartyPackage): Row => ({
   sub: [p.name ? p.id : null, p.origin].filter(Boolean).join(" · "),
   from: p.version,
   to: p.available_version ?? "",
+  mark: markOf(p),
 });
 
 /** One source: its name, its count or state, and its pending updates. */
@@ -90,8 +117,8 @@ function Source({ name, status, rows }: { name: string; status: ReactNode; rows:
 const count = (n: number) =>
   n === 0 ? <Label tone="ok">{t("server.pending.upToDate")}</Label> : <Label tone="warn">{t("server.pending.count", { count: n })}</Label>;
 
-/** A third-party manager's line: its pending count, or why there is none. */
-function managerStatus(manager: ThirdPartyManager | undefined): ReactNode {
+/** A third-party manager's line: its pending count less what is `excluded`, or why there is none. */
+function managerStatus(manager: ThirdPartyManager | undefined, excluded: number): ReactNode {
   if (!manager) return <span className={styles.dim}>{t("server.pending.notReported")}</span>;
   if (manager.state === "unusable") {
     return (
@@ -101,7 +128,7 @@ function managerStatus(manager: ThirdPartyManager | undefined): ReactNode {
       </>
     );
   }
-  return count(manager.pending);
+  return count(Math.max(0, manager.pending - excluded));
 }
 
 /**
@@ -130,14 +157,16 @@ export function PendingUpdates({ server }: { server: ServerDetail }) {
     );
   }
 
-  const osPending = os.data.packages.filter((p) => p.upgradable_version !== null);
+  // Held packages show even without an upgrade; neither they nor excluded ones count as to install.
+  const osPending = os.data.packages.filter((p) => p.upgradable_version !== null || p.held);
+  const toInstall = osPending.filter((p) => p.upgradable_version !== null && markOf(p) === null).length;
   const managers = THIRD_PARTY_MANAGERS.filter((m) => managerFits(m, server.os_family));
   return (
     <TableBox title={t("server.pending.title")}>
       <div className={styles.sources}>
         <Source
           name={t("server.pending.os")}
-          status={os.data.reported_at === null ? <span className={styles.dim}>{t("server.pending.notReported")}</span> : count(osPending.length)}
+          status={os.data.reported_at === null ? <span className={styles.dim}>{t("server.pending.notReported")}</span> : count(toInstall)}
           rows={osPending.map(osRow(usualArch(osPending)))}
         />
         {managers.map((manager) => {
@@ -147,7 +176,8 @@ export function PendingUpdates({ server }: { server: ServerDetail }) {
           const rows = (apps.data?.packages ?? [])
             .filter((p) => p.manager === manager && p.available_version !== null)
             .map(appRow);
-          return <Source key={manager} name={MANAGER_NAMES[manager]} status={managerStatus(status)} rows={rows} />;
+          const excluded = rows.filter((r) => r.mark === "excluded").length;
+          return <Source key={manager} name={MANAGER_NAMES[manager]} status={managerStatus(status, excluded)} rows={rows} />;
         })}
         {!apps.data.reported && <p className={styles.note}>{t("server.pending.appsUnknown")}</p>}
       </div>

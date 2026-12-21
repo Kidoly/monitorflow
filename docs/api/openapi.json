@@ -2855,6 +2855,7 @@
                       "spec": {
                         "allow_reboot": false,
                         "classifications": [],
+                        "exclude": [],
                         "hold": [],
                         "include_os": true,
                         "packages": [],
@@ -3058,6 +3059,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -3154,7 +3156,7 @@
             }
           },
           "400": {
-            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id` nor `server_ids`, `unknown site <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
+            "description": "`invalid`, with `error` saying why: not the expected JSON, no `site_id` nor `server_ids`, `unknown site <id>` or `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an unknown classification, a bad held update, a bad exclusion or one that matches a package the campaign names, `exclude` with `agent_version`, `major_upgrade` or `software`, `unknown catalogue entry <id>`, a software campaign whose `sources` replace the servers' own, a mirror of its software without a published snapshot, or `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for a major upgrade",
             "content": {
               "application/json": {
                 "schema": {
@@ -3466,6 +3468,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -3742,6 +3745,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -4132,6 +4136,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -4411,6 +4416,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -4677,6 +4683,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -4921,6 +4928,7 @@
                         "spec": {
                           "allow_reboot": false,
                           "classifications": [],
+                          "exclude": [],
                           "hold": [],
                           "include_os": true,
                           "packages": [],
@@ -5169,6 +5177,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -5435,6 +5444,7 @@
                   "spec": {
                     "allow_reboot": false,
                     "classifications": [],
+                    "exclude": [],
                     "hold": [],
                     "include_os": true,
                     "packages": [],
@@ -42959,7 +42969,7 @@
           "updates"
         ],
         "summary": "Queue a command",
-        "description": "Queues a command for the server's agent. It is sent as soon as the agent is connected and has no other command running, and the agent may start it until `ttl_s` seconds have passed (60 to 604800, one hour by default); after that it is `expired`. Poll `GET /api/v1/commands/{id}` for its end.\n\n- `apply_updates` installs package updates: `packages` (up to 1000 names; empty or absent for every update), `security_only` and `allow_reboot`. Package names are letters, digits and `.+_:-`, not starting with `-`; on Windows servers, KB numbers (`KB5034441`) or update IDs. On Windows servers, `classifications` approves Windows Update classifications by English name (`Security Updates`, `Critical Updates`, `Definition Updates`, `Update Rollups`, `Updates`, `Feature Packs`, `Service Packs`, `Tools`, `Upgrades`; empty: every one but `Upgrades`), `hold` lists updates never installed, and each `third_party` entry may `hold` apps. An agent too old for them gets a 400 rather than an update that ignores them.\n- `software` installs or removes software from the catalogue (`/software`) on a Windows server whose administrator allowed it (`monitorflow-agent.exe software on`): `software` is `{\"action\": \"install\" | \"remove\", \"catalog_ids\": [id]}`, with `allow_reboot`.\n- `self_update` installs another agent version: `version` (like `0.9.3`, required), `allow_downgrade`, and `health_timeout_s` (30 to 3600, 300 by default), how long the new agent has to connect before the old one comes back.\n\nFields of the other kind are 400. The agent refuses kinds it does not accept (`command_kinds` of the server); the command then ends `failed`.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.\n\nAudited as `command.create`. **Not safe to repeat**: each request queues a command; send `Idempotency-Key` to retry.",
+        "description": "Queues a command for the server's agent. It is sent as soon as the agent is connected and has no other command running, and the agent may start it until `ttl_s` seconds have passed (60 to 604800, one hour by default); after that it is `expired`. Poll `GET /api/v1/commands/{id}` for its end.\n\n- `apply_updates` installs package updates: `packages` (up to 1000 names; empty or absent for every update), `security_only` and `allow_reboot`. Package names are letters, digits and `.+_:-`, not starting with `-`; on Windows servers, KB numbers (`KB5034441`) or update IDs. On Windows servers, `classifications` approves Windows Update classifications by English name (`Security Updates`, `Critical Updates`, `Definition Updates`, `Update Rollups`, `Updates`, `Feature Packs`, `Service Packs`, `Tools`, `Upgrades`; empty: every one but `Upgrades`), `hold` lists updates never installed, and each `third_party` entry may `hold` apps. An agent too old for them gets a 400 rather than an update that ignores them. The exclusions of the server and its site (`/servers/{id}/update-exclusions`, ADR-0237) go with the command: what they match is never updated, and a package or app named that they match is left out (400 when that leaves nothing). A Linux server whose agent does not apply exclusions yet gets a 400 while one concerns the update.\n- `software` installs or removes software from the catalogue (`/software`) on a Windows server whose administrator allowed it (`monitorflow-agent.exe software on`): `software` is `{\"action\": \"install\" | \"remove\", \"catalog_ids\": [id]}`, with `allow_reboot`.\n- `self_update` installs another agent version: `version` (like `0.9.3`, required), `allow_downgrade`, and `health_timeout_s` (30 to 3600, 300 by default), how long the new agent has to connect before the old one comes back.\n\nFields of the other kind are 400. The agent refuses kinds it does not accept (`command_kinds` of the server); the command then ends `failed`.\n\n**Who**: an administrator of the server's customer as a whole: a global administrator or one of that customer. A site administrator may not, and neither may a key that reaches one site. **Area**: `updates`.\n\nAudited as `command.create`. **Not safe to repeat**: each request queues a command; send `Idempotency-Key` to retry.",
         "operationId": "create_command",
         "parameters": [
           {
@@ -43079,7 +43089,7 @@
             }
           },
           "400": {
-            "description": "An unknown kind, a bad package name or version, a field of the other kind, or `ttl_s` or `health_timeout_s` out of range: `invalid`",
+            "description": "An unknown kind, a bad package name or version, a field of the other kind, `ttl_s` or `health_timeout_s` out of range, an agent too old for the holds or exclusions of the update, or every package named excluded: `invalid`",
             "content": {
               "application/json": {
                 "schema": {
@@ -46241,7 +46251,7 @@
           "updates"
         ],
         "summary": "List a server's packages",
-        "description": "The packages of the server's latest report, by name and architecture, with the version an upgrade would install. `upgradable=true` keeps those with an upgrade. On Windows servers, the entries are updates: `name` is the KB number or update ID, with `title`, `classification`, `severity` and `size_bytes`. `reported_at` and `reboot_required` are `null` until the agent sent a report.\n\n**Pages**: `limit` packages per page, 1 to 5000, 500 by default; pass `next_cursor` as `cursor` for the next page, `null` on the last one. Unknown parameters are 400.\n\n**Who**: any role on the server's site. **Area**: `updates`.",
+        "description": "The packages of the server's latest report, by name and architecture, with the version an upgrade would install. `upgradable=true` keeps those with an upgrade. On Windows servers, the entries are updates: `name` is the KB number or update ID, with `title`, `classification`, `severity` and `size_bytes`. `reported_at` and `reboot_required` are `null` until the agent sent a report. `held`: the host holds the package itself (`apt-mark hold`, `dnf versionlock`); `excluded`: an exclusion of the server or its site leaves it alone (`/servers/{id}/update-exclusions`). Both are still listed.\n\n**Pages**: `limit` packages per page, 1 to 5000, 500 by default; pass `next_cursor` as `cursor` for the next page, `null` on the last one. Unknown parameters are 400.\n\n**Who**: any role on the server's site. **Area**: `updates`.",
         "operationId": "server_packages",
         "parameters": [
           {
@@ -46298,6 +46308,8 @@
                     {
                       "arch": "amd64",
                       "classification": null,
+                      "excluded": false,
+                      "held": false,
                       "name": "libssl3",
                       "reboot_required": false,
                       "severity": null,
@@ -46309,13 +46321,15 @@
                     {
                       "arch": "amd64",
                       "classification": null,
-                      "name": "openssl",
+                      "excluded": true,
+                      "held": false,
+                      "name": "linux-image-amd64",
                       "reboot_required": false,
                       "severity": null,
                       "size_bytes": null,
                       "title": null,
-                      "upgradable_version": "3.0.15-1~deb12u1",
-                      "version": "3.0.14-1~deb12u2"
+                      "upgradable_version": "6.1.115-1",
+                      "version": "6.1.112-1"
                     }
                   ],
                   "reboot_required": false,
@@ -49801,7 +49815,7 @@
           "updates"
         ],
         "summary": "List a server's third-party apps",
-        "description": "The third-party package managers of the server's latest report (ADR-0138): winget on Windows, Flatpak and Snap on Linux, each `available`, `absent` or `unusable` with its counts, and the apps they list as installed, by manager, ID and scope, with the version an update would install. `pending=true` keeps those with an update, `manager` one manager's. `reported` is false, with nothing listed, until the agent reports third-party managers. OS packages stay in `/servers/{id}/packages`.\n\n**Pages**: `limit` apps per page, 1 to 5000, 500 by default; pass `next_cursor` as `cursor` for the next page, `null` on the last one. `managers` is complete on every page. Unknown parameters are 400.\n\n**Who**: any role on the server's site. **Area**: `updates`.",
+        "description": "The third-party package managers of the server's latest report (ADR-0138): winget on Windows, Flatpak and Snap on Linux, each `available`, `absent` or `unusable` with its counts, and the apps they list as installed, by manager, ID and scope, with the version an update would install. `pending=true` keeps those with an update, `manager` one manager's. `reported` is false, with nothing listed, until the agent reports third-party managers. OS packages stay in `/servers/{id}/packages`. `excluded`: an exclusion of the server or its site leaves the app alone (`/servers/{id}/update-exclusions`).\n\n**Pages**: `limit` apps per page, 1 to 5000, 500 by default; pass `next_cursor` as `cursor` for the next page, `null` on the last one. `managers` is complete on every page. Unknown parameters are 400.\n\n**Who**: any role on the server's site. **Area**: `updates`.",
         "operationId": "server_third_party",
         "parameters": [
           {
@@ -49884,6 +49898,7 @@
                   "packages": [
                     {
                       "available_version": "132.0",
+                      "excluded": true,
                       "id": "app/org.mozilla.firefox/x86_64/stable",
                       "manager": "flatpak",
                       "name": "Firefox",
@@ -49893,6 +49908,7 @@
                     },
                     {
                       "available_version": null,
+                      "excluded": false,
                       "id": "runtime/org.freedesktop.Platform/x86_64/23.08",
                       "manager": "flatpak",
                       "name": "Freedesktop Platform",
@@ -50737,6 +50753,305 @@
           },
           "502": {
             "description": "The metrics store did not answer: `metrics_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/update-exclusions": {
+      "get": {
+        "tags": [
+          "updates"
+        ],
+        "summary": "List a server's package exclusions",
+        "description": "The server's own exclusions, and its site's, which apply to it as well; a campaign may add more. `/servers/{id}/packages` and `/servers/{id}/third-party` mark the packages they match `excluded`.\n\n**Who**: any role on the server's site. **Area**: `updates`.",
+        "operationId": "server_exclusions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The server's exclusions and its site's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerUpdateExclusions"
+                },
+                "example": {
+                  "exclusions": [
+                    {
+                      "manager": "snap",
+                      "pattern": "core*"
+                    }
+                  ],
+                  "site_exclusions": [
+                    {
+                      "manager": "os",
+                      "pattern": "linux-image-*"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "updates"
+        ],
+        "summary": "Set a server's package exclusions",
+        "description": "Replaces the server's own exclusions with the list given; an empty list removes them all. Its site's stay, changed on the site. Updates then leave those packages alone on the server, as for a site's. A change is audited as `server.update_exclusions` with what it `added` and `removed`. Safe to repeat.\n\n**Who**: an administrator of the server's customer. **Area**: `updates`.",
+        "operationId": "set_server_exclusions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Each exclusion is `{\"manager\", \"pattern\"}`. `os`: a package of the distribution (apt, dnf) by name, or a pattern where `*` stands for any run of characters (`linux-image-*`, `kernel*`, `postgresql-16`), for Debian and RHEL family servers; or a Windows update by KB number or update ID, exact (`KB5034441`), for Windows servers. `winget`: a winget package ID, exact, compared without case. `flatpak`: an application ID or ref, `*` allowed; it matches a ref or its application ID. `snap`: a snap name, `*` allowed. At most 200, each once.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExclusionsRequest"
+              },
+              "examples": {
+                "apps": {
+                  "summary": "Keep a Flatpak and the base snaps",
+                  "value": {
+                    "exclusions": [
+                      {
+                        "manager": "flatpak",
+                        "pattern": "org.mozilla.firefox"
+                      },
+                      {
+                        "manager": "snap",
+                        "pattern": "core*"
+                      }
+                    ]
+                  }
+                },
+                "none": {
+                  "summary": "Remove them all",
+                  "value": {
+                    "exclusions": []
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The server's exclusions and its site's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerUpdateExclusions"
+                },
+                "example": {
+                  "exclusions": [
+                    {
+                      "manager": "flatpak",
+                      "pattern": "org.mozilla.firefox"
+                    },
+                    {
+                      "manager": "snap",
+                      "pattern": "core*"
+                    }
+                  ],
+                  "site_exclusions": [
+                    {
+                      "manager": "os",
+                      "pattern": "linux-image-*"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown manager, a pattern its manager does not take, one twice or more than 200: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may not administer the server's customer: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
             "content": {
               "application/json": {
                 "schema": {
@@ -57212,6 +57527,320 @@
           },
           "502": {
             "description": "The metrics store did not answer: `metrics_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/update-exclusions": {
+      "get": {
+        "tags": [
+          "updates"
+        ],
+        "summary": "List a site's package exclusions",
+        "description": "The packages updates leave alone on every server of the site, by manager and pattern. They apply to single updates and to campaigns, with the server's own and the campaign's.\n\n**Who**: any role on the site. **Area**: `updates`.",
+        "operationId": "site_exclusions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The site's exclusions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteUpdateExclusions"
+                },
+                "example": {
+                  "exclusions": [
+                    {
+                      "manager": "os",
+                      "pattern": "linux-image-*"
+                    },
+                    {
+                      "manager": "os",
+                      "pattern": "postgresql-16"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such site, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "updates"
+        ],
+        "summary": "Set a site's package exclusions",
+        "description": "Replaces the site's exclusions with the list given; an empty list removes them all. An update, single or from a campaign, then leaves those packages alone on every server of the site: MonitorFlow applies them when it builds each command, and writes nothing on the servers for them. A server whose agent cannot apply them gets no update while one concerns it, with the reason. A change is audited as `site.update_exclusions` with what it `added` and `removed`. Safe to repeat.\n\n**Who**: an administrator of the site's customer. **Area**: `updates`.",
+        "operationId": "set_site_exclusions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Each exclusion is `{\"manager\", \"pattern\"}`. `os`: a package of the distribution (apt, dnf) by name, or a pattern where `*` stands for any run of characters (`linux-image-*`, `kernel*`, `postgresql-16`), for Debian and RHEL family servers; or a Windows update by KB number or update ID, exact (`KB5034441`), for Windows servers. `winget`: a winget package ID, exact, compared without case. `flatpak`: an application ID or ref, `*` allowed; it matches a ref or its application ID. `snap`: a snap name, `*` allowed. At most 200, each once.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExclusionsRequest"
+              },
+              "examples": {
+                "kernel": {
+                  "summary": "Keep the kernel and PostgreSQL",
+                  "value": {
+                    "exclusions": [
+                      {
+                        "manager": "os",
+                        "pattern": "linux-image-*"
+                      },
+                      {
+                        "manager": "os",
+                        "pattern": "kernel*"
+                      },
+                      {
+                        "manager": "os",
+                        "pattern": "postgresql-16"
+                      }
+                    ]
+                  }
+                },
+                "none": {
+                  "summary": "Remove them all",
+                  "value": {
+                    "exclusions": []
+                  }
+                },
+                "windows": {
+                  "summary": "Hold a Windows update and an app",
+                  "value": {
+                    "exclusions": [
+                      {
+                        "manager": "os",
+                        "pattern": "KB5034441"
+                      },
+                      {
+                        "manager": "winget",
+                        "pattern": "Mozilla.Firefox"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The site's exclusions, by manager and pattern",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteUpdateExclusions"
+                },
+                "example": {
+                  "exclusions": [
+                    {
+                      "manager": "os",
+                      "pattern": "kernel*"
+                    },
+                    {
+                      "manager": "os",
+                      "pattern": "linux-image-*"
+                    },
+                    {
+                      "manager": "os",
+                      "pattern": "postgresql-16"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown manager, a pattern its manager does not take, one twice or more than 200: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may not administer the site's customer: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such site, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
             "content": {
               "application/json": {
                 "schema": {
@@ -64578,6 +65207,13 @@
             "type": "string",
             "format": "uuid"
           },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageExclusion"
+            },
+            "description": "Packages, Windows updates and apps this campaign never updates,\nbesides the exclusions of each server and its site (ADR-0237):\n`[{\"manager\": \"os\" | \"winget\" | \"flatpak\" | \"snap\", \"pattern\"}]`,\nat most 200, none matching a package or app the campaign names. Not\nfor agent updates, major upgrades or software."
+          },
           "failure_threshold": {
             "$ref": "#/components/schemas/CampaignFailureThreshold"
           },
@@ -65015,6 +65651,13 @@
               "type": "string"
             },
             "description": "Windows Update classifications approved, by English name (`Security\nUpdates`, `Critical Updates`, `Definition Updates`, `Update\nRollups`, `Updates`, `Feature Packs`, `Service Packs`, `Tools`,\n`Upgrades`); empty approves every one but `Upgrades` (ADR-0188).\nWindows servers only; Linux servers of the campaign ignore it."
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageExclusion"
+            },
+            "description": "Packages, Windows updates and apps the campaign never updates, on\ntop of the exclusions of each server and its site (ADR-0237): at\nmost 200, none that matches a package or app the campaign names."
           },
           "hold": {
             "type": "array",
@@ -66348,7 +66991,7 @@
             "description": "`apply_updates`, `self_update`, `configure_sources`,\n`revert_sources`, `shell` (AI remediation), `ai_commands`, or\n`take_snapshot` and `delete_snapshot` (local snapshots before AI\nchanges), or `major_upgrade` (from a major upgrade campaign)."
           },
           "parameters": {
-            "description": "What it asks, as JSON, by kind: `{\"packages\", \"security_only\",\n\"allow_reboot\", \"include_os\", \"third_party\", \"classifications\",\n\"hold\"}` for `apply_updates`, `{\"action\", \"manager\", \"packages\":\n[{\"id\", \"source\"}], \"allow_reboot\"}` for `software`, `{\"version\", \"base_urls\",\n\"allow_downgrade\", \"health_timeout_seconds\"}` for `self_update`,\n`{\"mirror_base_url\", \"family\", \"mode\", \"repositories\",\n\"key_fingerprints\", \"replaces\"}` for `configure_sources` (`replaces`:\nin `replace` mode, the addresses whose entries the server switches\noff, ADR-0228), `{}` for\n`revert_sources`, `{\"command\", \"timeout_seconds\"}` for `shell`,\n`{\"on\"}` for `ai_commands`, `{\"action\", \"command\"}` for\n`root_action` (ADR-0181), `{\"from\", \"to\", \"impact\"}` for\n`major_upgrade` (ADR-0182); `null` for a kind this version does not\nknow."
+            "description": "What it asks, as JSON, by kind: `{\"packages\", \"security_only\",\n\"allow_reboot\", \"include_os\", \"third_party\", \"classifications\",\n\"hold\", \"exclude\": [{\"manager\", \"pattern\"}]}` for `apply_updates`\n(`exclude` is what the agent leaves alone: `apt`, `dnf`, `flatpak`\nor `snap`, ADR-0237), `{\"action\", \"manager\", \"packages\":\n[{\"id\", \"source\"}], \"allow_reboot\"}` for `software`, `{\"version\", \"base_urls\",\n\"allow_downgrade\", \"health_timeout_seconds\"}` for `self_update`,\n`{\"mirror_base_url\", \"family\", \"mode\", \"repositories\",\n\"key_fingerprints\", \"replaces\"}` for `configure_sources` (`replaces`:\nin `replace` mode, the addresses whose entries the server switches\noff, ADR-0228), `{}` for\n`revert_sources`, `{\"command\", \"timeout_seconds\"}` for `shell`,\n`{\"on\"}` for `ai_commands`, `{\"action\", \"command\"}` for\n`root_action` (ADR-0181), `{\"from\", \"to\", \"impact\"}` for\n`major_upgrade` (ADR-0182); `null` for a kind this version does not\nknow."
           },
           "requested_by": {
             "type": [
@@ -75389,6 +76032,25 @@
           }
         }
       },
+      "PackageExclusion": {
+        "type": "object",
+        "description": "One rule, as the API takes and gives it.",
+        "required": [
+          "manager",
+          "pattern"
+        ],
+        "properties": {
+          "manager": {
+            "type": "string",
+            "description": "`os`: a package of the distribution (apt, dnf), by name or with\n`*` for any run of characters, or a Windows update by its KB number\nor update ID, exact; `winget`: a winget package ID, exact;\n`flatpak`: an application ID or ref, `*` allowed; `snap`: a snap\nname, `*` allowed."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "The name or pattern, like `linux-image-*`, `postgresql-16`,\n`KB5034441`, `Mozilla.Firefox` or `org.mozilla.firefox`."
+          }
+        },
+        "additionalProperties": false
+      },
       "PackageList": {
         "type": "object",
         "required": [
@@ -75432,7 +76094,9 @@
           "name",
           "arch",
           "version",
-          "reboot_required"
+          "reboot_required",
+          "held",
+          "excluded"
         ],
         "properties": {
           "arch": {
@@ -75445,6 +76109,14 @@
               "null"
             ],
             "description": "Like `Security Updates`; Windows updates only."
+          },
+          "excluded": {
+            "type": "boolean",
+            "description": "An exclusion of the server or its site leaves it alone: updates do\nnot install it (ADR-0237). A campaign may exclude more."
+          },
+          "held": {
+            "type": "boolean",
+            "description": "The host holds the package (`apt-mark hold`, `dnf versionlock`):\napt and dnf leave it as it is (ADR-0237). Linux only."
           },
           "name": {
             "type": "string",
@@ -82552,6 +83224,30 @@
           }
         }
       },
+      "ServerUpdateExclusions": {
+        "type": "object",
+        "description": "A server's exclusions, and its site's, which apply to it as well.",
+        "required": [
+          "exclusions",
+          "site_exclusions"
+        ],
+        "properties": {
+          "exclusions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageExclusion"
+            },
+            "description": "The server's own, by manager and pattern."
+          },
+          "site_exclusions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageExclusion"
+            },
+            "description": "Its site's, changed on the site."
+          }
+        }
+      },
       "ServerUpdateHistory": {
         "type": "object",
         "description": "Body of `GET /api/server-update/history`.",
@@ -83580,6 +84276,22 @@
               "$ref": "#/components/schemas/EffectiveThreshold"
             },
             "description": "By metric and instance, muted ones included."
+          }
+        }
+      },
+      "SiteUpdateExclusions": {
+        "type": "object",
+        "description": "A site's exclusions.",
+        "required": [
+          "exclusions"
+        ],
+        "properties": {
+          "exclusions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageExclusion"
+            },
+            "description": "By manager and pattern."
           }
         }
       },
@@ -85932,7 +86644,8 @@
           "manager",
           "id",
           "version",
-          "scope"
+          "scope",
+          "excluded"
         ],
         "properties": {
           "available_version": {
@@ -85941,6 +86654,10 @@
               "null"
             ],
             "description": "The version an update would install; `null` when none is pending."
+          },
+          "excluded": {
+            "type": "boolean",
+            "description": "An exclusion of the server or its site leaves it alone: updates do\nnot install it (ADR-0237). A campaign may exclude more."
           },
           "id": {
             "type": "string",
@@ -86449,6 +87166,23 @@
           "regular",
           "tested"
         ]
+      },
+      "UpdateExclusionsRequest": {
+        "type": "object",
+        "description": "Body of a PUT: the whole list.",
+        "required": [
+          "exclusions"
+        ],
+        "properties": {
+          "exclusions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageExclusion"
+            },
+            "description": "At most 200, each once; an empty list removes them all."
+          }
+        },
+        "additionalProperties": false
       },
       "UpdateMilestone": {
         "type": "object",
@@ -87823,7 +88557,7 @@
     },
     {
       "name": "campaigns",
-      "description": "Package or agent updates sent to many servers of one customer, in batches (`waves`), inside maintenance windows, stopping when a batch fails more than its failure threshold. Targets are frozen when the campaign is made; nothing is sent before it is started. A campaign is edited at any time: fully before its first batch, only its name, windows and failure threshold while a run is under way, and fully once finished, for its next run. A finished campaign runs again, all its servers or only those that failed, and keeps each past run under `/campaigns/{id}/runs`. It is deleted as a draft or once finished. Every server gets a signed command of its own, `apply_updates` (or `self_update` for an agent update campaign, or `software` for a software campaign), queued behind any other command of that server and checked by its agent, which runs package updates only when its administrator allowed them. On Windows servers an update approves Windows Update classifications (`classifications`) and holds updates (`hold`) and apps (`third_party[].hold`). A software campaign (`software`) installs or removes software of the catalogue (`/software`): each server gets the packages of its own manager (winget on Windows, apt on Debian and Ubuntu, dnf on RHEL and its derivatives), where its administrator allowed it (`monitorflow-agent software on`); the others are skipped with why. Packages that install from a mirror of the central server get it added to the servers' sources first and removed after (`sources` in `add` mode, pinned to the mirror's newest published snapshot when the campaign is saved). A `recurring` campaign runs again by itself at the first window that opens after each completed run, as \"run again\" does; a failed or stopped run ends the recurrence. With `retry_offline`, servers its commands never reached (offline for the whole window) are set aside, status `set_aside`, rather than counted as failed, tried again at each window that opens until one more window did not reach them either, and given up then as `expired` without failing the campaign (ADR-0200). Campaign commands are made by an administrator, not the AI: the risk rules and the approval queue do not apply to them. Reading needs a role on the customer as a whole (everything or the customer); creating and acting need an administrator role on it. Needs the key area \"updates\".\n\nA major upgrade campaign (`major_upgrade`, ADR-0182) moves servers to the next release of their distribution, one release at a time (Debian 12 to 13, Ubuntu LTS to the next LTS, RHEL and AlmaLinux 8 to 9 and 9 to 10, Rocky Linux 8 to 9): each server gets a Proxmox or local snapshot first (or none, only with `accept_limited_rollback`), then a signed `major_upgrade` command, which its agent runs only where the server allowed major upgrades from the web interface. A server is `upgrading` until it rebooted, its agent reports the new release and its checks are back to what they were. `/major-upgrades` shows the checks of each server beforehand."
+      "description": "Package or agent updates sent to many servers of one customer, in batches (`waves`), inside maintenance windows, stopping when a batch fails more than its failure threshold. Targets are frozen when the campaign is made; nothing is sent before it is started. A campaign is edited at any time: fully before its first batch, only its name, windows and failure threshold while a run is under way, and fully once finished, for its next run. A finished campaign runs again, all its servers or only those that failed, and keeps each past run under `/campaigns/{id}/runs`. It is deleted as a draft or once finished. Every server gets a signed command of its own, `apply_updates` (or `self_update` for an agent update campaign, or `software` for a software campaign), queued behind any other command of that server and checked by its agent, which runs package updates only when its administrator allowed them. On Windows servers an update approves Windows Update classifications (`classifications`) and holds updates (`hold`) and apps (`third_party[].hold`). Packages, Windows updates and apps are left alone by the exclusions of each server and its site (`/sites/{id}/update-exclusions`, `/servers/{id}/update-exclusions`) and by the campaign's own (`exclude`, the same rules), read when the server's batch is queued (ADR-0237); a server whose agent does not apply them gets no update while one concerns it, with why. A software campaign (`software`) installs or removes software of the catalogue (`/software`): each server gets the packages of its own manager (winget on Windows, apt on Debian and Ubuntu, dnf on RHEL and its derivatives), where its administrator allowed it (`monitorflow-agent software on`); the others are skipped with why. Packages that install from a mirror of the central server get it added to the servers' sources first and removed after (`sources` in `add` mode, pinned to the mirror's newest published snapshot when the campaign is saved). A `recurring` campaign runs again by itself at the first window that opens after each completed run, as \"run again\" does; a failed or stopped run ends the recurrence. With `retry_offline`, servers its commands never reached (offline for the whole window) are set aside, status `set_aside`, rather than counted as failed, tried again at each window that opens until one more window did not reach them either, and given up then as `expired` without failing the campaign (ADR-0200). Campaign commands are made by an administrator, not the AI: the risk rules and the approval queue do not apply to them. Reading needs a role on the customer as a whole (everything or the customer); creating and acting need an administrator role on it. Needs the key area \"updates\".\n\nA major upgrade campaign (`major_upgrade`, ADR-0182) moves servers to the next release of their distribution, one release at a time (Debian 12 to 13, Ubuntu LTS to the next LTS, RHEL and AlmaLinux 8 to 9 and 9 to 10, Rocky Linux 8 to 9): each server gets a Proxmox or local snapshot first (or none, only with `accept_limited_rollback`), then a signed `major_upgrade` command, which its agent runs only where the server allowed major upgrades from the web interface. A server is `upgrading` until it rebooted, its agent reports the new release and its checks are back to what they were. `/major-upgrades` shows the checks of each server beforehand."
     },
     {
       "name": "software",

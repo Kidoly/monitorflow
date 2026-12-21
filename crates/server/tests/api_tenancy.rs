@@ -1363,6 +1363,28 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                     .unwrap();
             assert_eq!(queued, 1, "only B's own fixture command");
         }
+        // Package exclusions (ADR-0237): B's site and server do not exist
+        // for A, and a PUT on them stores nothing.
+        ("GET", "/api/sites/{id}/update-exclusions")
+        | ("PUT", "/api/sites/{id}/update-exclusions")
+        | ("GET", "/api/servers/{id}/update-exclusions")
+        | ("PUT", "/api/servers/{id}/update-exclusions") => {
+            let id = if path.starts_with("/api/sites") {
+                b.site
+            } else {
+                b.server
+            };
+            let uri = path.replace("{id}", &id.to_string());
+            let body = method.eq("PUT").then(
+                || json!({ "exclusions": [{ "manager": "os", "pattern": "linux-image-*" }] }),
+            );
+            assert_eq!(ctx.status(method, &uri, body).await, not_found, "{uri}");
+            let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM package_exclusions")
+                .fetch_one(&ctx.pool)
+                .await
+                .unwrap();
+            assert_eq!(stored, 0, "{uri}");
+        }
         ("GET", "/api/commands/{id}") => {
             let uri = format!("/api/commands/{}", b.command);
             assert_eq!(ctx.status(method, &uri, None).await, not_found);
