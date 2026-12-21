@@ -180,6 +180,8 @@ export const CATALOGUE: CatalogueEntry[] = [
   plainKind({ id: "borg", purposes: ["backups"], systems: LINUX, keywords: ["backup", "backups", "borgbackup", "archive", "archives", "repository", "sauvegarde", "ssh", "borgmatic", "vorta", "borgbase", "hetzner storage box"] }, "application", "borg"),
   plainKind({ id: "pbs", purposes: ["backups"], systems: ["linux", "proxmox"], keywords: ["backup", "backups", "proxmox backup server", "pbs", "datastore", "snapshot", "verify", "sync", "sauvegarde", "vm", "ct"] }, "application", "pbs"),
   plainKind({ id: "windows-backup", purposes: ["backups"], systems: ["windows"], keywords: ["backup", "backups", "windows server backup", "wbadmin", "wsb", "sauvegarde", "bare metal", "system state"] }, "application", "windows_backup"),
+  plainKind({ id: "veeam", purposes: ["backups"], systems: ["windows"], keywords: ["backup", "backups", "veeam", "vbr", "veeam backup & replication", "veeam agent", "backup copy", "replica", "sauvegarde", "vm", "rest api"] }, "application", "veeam"),
+  plainKind({ id: "veeam-agent", purposes: ["backups"], systems: LINUX, keywords: ["backup", "backups", "veeam", "veeam agent", "veeam agent for linux", "veeamconfig", "file level", "volume level", "sauvegarde"] }, "application", "veeam_agent"),
 
   // Linux services.
   service({ id: "ssh-service", purposes: ["services", "availability"], systems: LINUX, keywords: ["sshd", "openssh", "remote access"] }, "ssh", true),

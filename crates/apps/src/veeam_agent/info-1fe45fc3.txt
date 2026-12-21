@@ -1,0 +1,16 @@
+Backup session
+   ID: {1fe45fc3-2b65-4d15-b5d8-c9b20987a956}
+   Job name: DocumentsBackup
+   Job ID: {021675c1-51b9-4375-a445-f0ff5ff483db}
+   OIB ID: {875be69f-ee58-4f5e-b561-224f05067dd2}
+   State: Success
+   Creation time: 2026-12-21 19:38:56
+   Start time: 2026-12-21 19:38:56
+   End time: 2026-12-21 19:39:11
+   Progress details: 
+      Processed: 382.3 MB
+      Transferred: 495.6 MB
+   Retries details: 
+      Attempt: #1 from 1
+      Is last attempt: true
+
