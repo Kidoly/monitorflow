@@ -10,7 +10,6 @@ use std::time::Instant;
 
 use monitorflow_sensors::{Sample, Sensor, SensorError};
 use tokio::io::{AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
 
 use crate::rates::{Rates, Round};
 use crate::resp::{self, Reply, RespError};
@@ -43,10 +42,7 @@ impl Redis {
     async fn read(&self, round: &mut Round) -> Result<Vec<Sample>, Failure> {
         let started = Instant::now();
         let t = &self.target;
-        let stream = TcpStream::connect((t.host.as_str(), t.port))
-            .await
-            .map_err(|e| Failure::new(Reason::Connect, e.to_string()))?;
-        let mut stream = BufReader::new(stream);
+        let mut stream = BufReader::new(t.connect_tcp().await?);
         let io = |e: RespError| match e {
             RespError::Io(e) => Failure::new(Reason::Connect, e.to_string()),
             RespError::Protocol(e) => Failure::new(Reason::Protocol, e),
