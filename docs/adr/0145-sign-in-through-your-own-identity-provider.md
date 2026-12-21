@@ -1,7 +1,7 @@
 # ADR-0145: Signing in through your own identity provider
 
 Date: 2026-11-17
-Status: accepted; amends ADR-0059, ADR-0101 and ADR-0141
+Status: accepted; amends ADR-0059, ADR-0101 and ADR-0141; the public API part is withdrawn by ADR-0245
 
 ## Context
 

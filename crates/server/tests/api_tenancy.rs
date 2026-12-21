@@ -1673,7 +1673,8 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let body = json!({ "role": "agent", "peer_id": "intruder", "site_id": b.site });
             assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
             // An ID removed from B's site cannot enroll in A's, and the
-            // refusal does not name B's site (ADR-0062).
+            // refusal says neither where it was nor that it was removed:
+            // it is just taken (ADR-0062).
             sqlx::query(
                 "INSERT INTO servers (peer_id, site_id, hostname, os_family, revoked_at)
                  VALUES ('gone-from-b', $1, 'gone', 'debian', now())",
@@ -1692,7 +1693,9 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
                 .unwrap();
             let text = body["error"].as_str().unwrap();
             assert!(
-                text.contains("removed from another site") && !text.contains(&b_site),
+                text.contains("already taken")
+                    && !text.contains("removed")
+                    && !text.contains(&b_site),
                 "{text}"
             );
             sqlx::query("DELETE FROM servers WHERE peer_id = 'gone-from-b'")

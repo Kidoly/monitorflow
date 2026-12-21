@@ -28,6 +28,9 @@ const MAX_BODY: usize = 512 * 1024;
 const KEEP: Duration = Duration::from_secs(60 * 60);
 /// The least time between two fetches of the keys for an unknown `kid`.
 const REFETCH_EVERY: Duration = Duration::from_secs(30);
+/// How long a provider that could not be fetched is not tried again: its
+/// outage is not made worse by every visitor of the login page.
+const FAILED_FOR: Duration = Duration::from_secs(8);
 /// Leeway on `exp` and `iat`.
 pub const LEEWAY_S: i64 = 60;
 /// The code the connection test trades, which no provider issued.
@@ -230,7 +233,12 @@ async fn keys(http: &reqwest::Client, discovery: &Discovery) -> Result<JwkSet, O
 pub struct Cache {
     entries: Arc<Mutex<HashMap<Uuid, Arc<EntryView>>>>,
     forced: Arc<Mutex<HashMap<Uuid, Instant>>>,
+    /// The last failed fetch per provider, for settings of one `version`.
+    failed: Arc<Mutex<HashMap<Uuid, FailedFetch>>>,
 }
+
+/// A failed fetch: the settings' `version`, when, and why.
+type FailedFetch = (String, Instant, OidcError);
 
 /// What [`Cache::get`] hands out.
 pub struct EntryView {
@@ -258,6 +266,19 @@ impl Cache {
         http: &reqwest::Client,
         settings: &OidcSettings,
     ) -> Result<Arc<EntryView>, OidcError> {
+        self.get_with(id, settings, || Ok(http.clone())).await
+    }
+
+    /// As [`Self::get`], building the HTTP client only when something is to
+    /// be fetched: a hit costs no client, and a fetch that failed a few
+    /// seconds ago for the same settings is not made again, it fails again
+    /// at once.
+    pub async fn get_with(
+        &self,
+        id: Uuid,
+        settings: &OidcSettings,
+        http: impl FnOnce() -> Result<reqwest::Client, OidcError>,
+    ) -> Result<Arc<EntryView>, OidcError> {
         let version = version(settings);
         let cached = self.entries.lock().expect("oidc cache").get(&id).cloned();
         if let Some(entry) = cached {
@@ -265,7 +286,27 @@ impl Cache {
                 return Ok(entry);
             }
         }
-        self.fetch(id, http, settings, version).await
+        if let Some((failed_version, at, error)) =
+            self.failed.lock().expect("oidc cache").get(&id).cloned()
+        {
+            if failed_version == version && at.elapsed() < FAILED_FOR {
+                return Err(error);
+            }
+        }
+        let fetched = match http() {
+            Ok(http) => self.fetch(id, &http, settings, version.clone()).await,
+            Err(error) => Err(error),
+        };
+        let mut failed = self.failed.lock().expect("oidc cache");
+        match &fetched {
+            Ok(_) => {
+                failed.remove(&id);
+            }
+            Err(error) => {
+                failed.insert(id, (version, Instant::now(), error.clone()));
+            }
+        }
+        fetched
     }
 
     async fn fetch(
@@ -317,6 +358,7 @@ impl Cache {
     pub fn forget(&self, id: Uuid) {
         self.entries.lock().expect("oidc cache").remove(&id);
         self.forced.lock().expect("oidc cache").remove(&id);
+        self.failed.lock().expect("oidc cache").remove(&id);
     }
 }
 

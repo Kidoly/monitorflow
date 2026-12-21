@@ -2,12 +2,13 @@
 //! request with a key's value runs and its answer is kept 24 hours; the
 //! same request again gets that answer back instead of running twice.
 
-use axum::body::{to_bytes, Body};
+use axum::body::{to_bytes, Body, Bytes};
 use axum::extract::Request;
-use axum::http::header::CONTENT_TYPE;
+use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
+use futures_util::stream::{self, StreamExt};
 use ring::digest::{Context, SHA256};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -46,6 +47,35 @@ fn hands_out_a_secret(method: &Method, path: &str) -> bool {
     }
 }
 
+/// Writes whose body limit is their own, larger than [`BODY_LIMIT`]
+/// (uploads, packages, imports): they never go through the store, which
+/// holds a body in memory to fingerprint it. `path` is an `/api/…` path.
+fn has_its_own_body_limit(method: &Method, path: &str) -> bool {
+    let segments: Vec<&str> = path.trim_start_matches("/api/").split('/').collect();
+    match *method {
+        Method::POST => matches!(
+            segments.as_slice(),
+            ["software", "files"]
+                | ["plugins"]
+                | ["plugins", "inspect"]
+                | ["imports"]
+                | ["snmp-mibs"]
+                | ["agent-releases", "import"]
+        ),
+        _ => false,
+    }
+}
+
+/// Whether the request announces a body past [`BODY_LIMIT`].
+fn announces_a_large_body(request: &Request) -> bool {
+    request
+        .headers()
+        .get(CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .is_some_and(|length| length > BODY_LIMIT as u64)
+}
+
 /// A valid header value: 1 to 255 visible ASCII characters.
 fn parse(value: &HeaderValue) -> Option<String> {
     let bytes = value.as_bytes();
@@ -70,7 +100,14 @@ pub(super) async fn run(state: ApiState, inner: Router, request: Request) -> Res
     // A file sent to a server streams through (ADR-0198): its body is not
     // kept, and a retry without `overwrite` answers `exists`.
     let file = *request.method() == Method::PUT && request.uri().path().ends_with("/files/content");
-    let (Some(value), Some(secret), true, false) = (value, secret, write, multipart || file) else {
+    // A body past what the store reads is the handler's to accept or refuse,
+    // as without a key: reading it here would answer 400 for what the
+    // route allows.
+    let large = has_its_own_body_limit(request.method(), request.uri().path())
+        || announces_a_large_body(&request);
+    let (Some(value), Some(secret), true, false) =
+        (value, secret, write, multipart || file || large)
+    else {
         return call(inner, request).await;
     };
     let Some(value) = parse(value) else {
@@ -164,18 +201,24 @@ async fn idempotent(
     let response = call(inner, Request::from_parts(parts, Body::from(body))).await;
     let status = response.status();
     let (parts, body) = response.into_parts();
-    let body = match to_bytes(body, usize::MAX).await {
-        Ok(body) => body,
-        Err(error) => return Err(ApiError::Internal(format!("reading an answer: {error}"))),
+    let answer = read_answer(body)
+        .await
+        .map_err(|error| ApiError::Internal(format!("reading an answer: {error}")))?;
+    let (body, keep) = match answer {
+        Answer::Whole(body) => {
+            let keep = !status.is_server_error();
+            (Body::from(body.clone()), keep.then_some(body))
+        }
+        // Too large to keep: it goes on to the client as it comes.
+        Answer::TooLarge(body) => (body, None),
     };
-    let keep = !status.is_server_error() && body.len() <= MAX_ANSWER;
     let content_type = parts
         .headers
         .get(CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
-    let stored = if keep {
-        let kept = (!(secret_answer && status.is_success())).then(|| body.to_vec());
+    let stored = if let Some(whole) = keep {
+        let kept = (!(secret_answer && status.is_success())).then(|| whole.to_vec());
         sqlx::query(
             "UPDATE api_idempotency SET status = $3, content_type = $4, body = $5
              WHERE key_id = $1 AND value = $2",
@@ -197,7 +240,32 @@ async fn idempotent(
     if let Err(error) = stored {
         tracing::warn!(%error, key = %key, "could not keep an idempotent answer");
     }
-    Ok(Response::from_parts(parts, Body::from(body)))
+    Ok(Response::from_parts(parts, body))
+}
+
+/// An answer read for the store.
+enum Answer {
+    Whole(Bytes),
+    /// Past [`MAX_ANSWER`]: what was read, then the rest, as one body.
+    TooLarge(Body),
+}
+
+/// Reads at most [`MAX_ANSWER`] bytes of `body` into memory. A longer one
+/// is given back whole, as a stream, for the client.
+async fn read_answer(body: Body) -> Result<Answer, axum::Error> {
+    let mut rest = body.into_data_stream();
+    let mut chunks: Vec<Bytes> = Vec::new();
+    let mut length = 0;
+    while let Some(chunk) = rest.next().await {
+        let chunk = chunk?;
+        length += chunk.len();
+        chunks.push(chunk);
+        if length > MAX_ANSWER {
+            let head = stream::iter(chunks.into_iter().map(Ok::<Bytes, axum::Error>));
+            return Ok(Answer::TooLarge(Body::from_stream(head.chain(rest))));
+        }
+    }
+    Ok(Answer::Whole(chunks.concat().into()))
 }
 
 async fn claim(
@@ -322,5 +390,65 @@ mod tests {
         }
         assert!(!hands_out_a_secret(&Method::PUT, "/api/silences/x"));
         assert!(!hands_out_a_secret(&Method::DELETE, "/api/integrations/x"));
+    }
+
+    #[test]
+    fn uploads_and_imports_have_their_own_body_limit() {
+        for path in [
+            "/api/software/files",
+            "/api/plugins",
+            "/api/plugins/inspect",
+            "/api/imports",
+            "/api/snmp-mibs",
+            "/api/agent-releases/import",
+        ] {
+            assert!(has_its_own_body_limit(&Method::POST, path), "{path}");
+        }
+        for path in ["/api/silences", "/api/imports/x/confirm", "/api/software"] {
+            assert!(!has_its_own_body_limit(&Method::POST, path), "{path}");
+        }
+        assert!(!has_its_own_body_limit(&Method::DELETE, "/api/plugins/x"));
+    }
+
+    #[test]
+    fn a_large_announced_body_is_not_read() {
+        let with = |length: Option<usize>| {
+            let mut builder = Request::builder().method(Method::POST).uri("/api/x");
+            if let Some(length) = length {
+                builder = builder.header(CONTENT_LENGTH, length);
+            }
+            builder.body(Body::empty()).unwrap()
+        };
+        assert!(!announces_a_large_body(&with(None)));
+        assert!(!announces_a_large_body(&with(Some(BODY_LIMIT))));
+        assert!(announces_a_large_body(&with(Some(BODY_LIMIT + 1))));
+    }
+
+    #[tokio::test]
+    async fn a_small_answer_is_read_whole() {
+        let Ok(Answer::Whole(body)) = read_answer(Body::from("{\"ok\":true}")).await else {
+            panic!("a small answer is kept");
+        };
+        assert_eq!(&body[..], b"{\"ok\":true}");
+    }
+
+    #[tokio::test]
+    async fn a_large_answer_still_reaches_the_client_whole() {
+        let chunk = vec![7u8; MAX_ANSWER / 2 + 1];
+        let chunks: Vec<Result<Bytes, axum::Error>> =
+            (0..4).map(|_| Ok(Bytes::from(chunk.clone()))).collect();
+        let body = Body::from_stream(stream::iter(chunks));
+        let Ok(Answer::TooLarge(body)) = read_answer(body).await else {
+            panic!("a large answer is not kept");
+        };
+        let all = to_bytes(body, usize::MAX).await.unwrap();
+        assert_eq!(all.len(), 4 * chunk.len());
+        assert!(all.iter().all(|b| *b == 7));
+    }
+
+    #[tokio::test]
+    async fn an_answer_of_the_limit_is_kept() {
+        let body = Body::from(vec![1u8; MAX_ANSWER]);
+        assert!(matches!(read_answer(body).await, Ok(Answer::Whole(b)) if b.len() == MAX_ANSWER));
     }
 }

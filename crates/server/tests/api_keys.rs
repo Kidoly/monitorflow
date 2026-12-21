@@ -336,7 +336,11 @@ db_tests! {
         for (method, uri) in [("GET", "/api/v1/auth/me"), ("POST", "/api/v1/auth/logout"),
                               ("GET", "/api/v1/setup"), ("GET", "/api/v1/api-keys"),
                               ("POST", "/api/v1/api-keys"), ("GET", "/api/v1/display"),
-                              ("POST", "/api/v1/password-link/use")] {
+                              ("POST", "/api/v1/password-link/use"),
+                              ("GET", "/api/v1/identity-providers"),
+                              ("POST", "/api/v1/identity-providers"),
+                              ("PUT", "/api/v1/identity-providers/00000000-0000-0000-0000-000000000001/groups"),
+                              ("POST", "/api/v1/identity-providers/test")] {
             let (status, error) = w.key(method, uri, &everything, Some(json!({}))).await;
             assert_eq!((status, error["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")), "{method} {uri}");
         }
@@ -437,6 +441,39 @@ db_tests! {
         for _ in 0..3 {
             assert_eq!(w.session("GET", "/api/v1/sites", &w.root, None).await.0, StatusCode::OK);
         }
+    }
+
+    #[sqlx::test]
+    async fn a_large_body_with_an_idempotency_key_is_the_handlers_to_refuse(pool: PgPool) {
+        let w = world(&pool).await;
+        let (_, key) = w.make(&w.root, json!({ "name": "Deploy", "role": "administrator" })).await;
+        let big = format!("{{\"reason\":\"{}\"}}", "x".repeat(70 * 1024));
+        let build = |idempotency: Option<&'static str>| {
+            let mut request = Request::builder()
+                .method("POST")
+                .uri("/api/v1/silences")
+                .header("authorization", format!("Bearer {key}"))
+                .header("content-type", "application/json")
+                .header("content-length", big.len());
+            if let Some(value) = idempotency {
+                request = request.header("idempotency-key", value);
+            }
+            request.body(Body::from(big.clone())).unwrap()
+        };
+        let without = w.app.clone().oneshot(build(None)).await.unwrap();
+        let response = w.app.clone().oneshot(build(Some("big-1"))).await.unwrap();
+        // The route's own limit answers, as without the header; nothing is stored.
+        assert_eq!(response.status(), without.status());
+        assert!(response.status().is_client_error());
+        assert!(response.headers().get("idempotent-replayed").is_none());
+        let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM api_idempotency")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stored, 0);
+        // And every answer of the API is marked.
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(response.headers()["cache-control"], "no-store");
     }
 
     #[sqlx::test]
