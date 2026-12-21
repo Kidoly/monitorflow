@@ -760,14 +760,54 @@ message ToolCall {
     // `service_change` or `registry_change` command whose payload says
     // what to do. The privileged side checks it again (ADR-0108).
     Command change = 1;
+    // The Processes tab's list, read as the agent's account.
+    ListProcesses list_processes = 2;
   }
 }
+
+message ListProcesses {}
 
 message ToolAnswer {
   oneof body {
     ToolChanged changed = 1;
     ToolError error = 2;
+    ProcessList processes = 3;
   }
+}
+
+// Every process the agent's account sees, the busiest first.
+message ProcessList {
+  // At most `common::remote_tools::MAX_PROCESSES`.
+  repeated ProcessInfo processes = 1;
+  // There were more: the least busy are left out.
+  bool truncated = 2;
+  // The machine's processors and memory, for the processor and memory
+  // columns.
+  uint32 processors = 3;
+  uint64 memory_total_bytes = 4;
+  // Linux: `/proc` is mounted with `hidepid`, so only the agent's own
+  // processes are listed.
+  bool hidden = 5;
+  // The account the list was read as.
+  string account = 6;
+}
+
+message ProcessInfo {
+  uint32 pid = 1;
+  uint32 parent_pid = 2;
+  string name = 3;
+  // Empty where the agent's account may not see it.
+  string user = 4;
+  // The share of all the machine's processors used since the session's
+  // previous list, 0 to 100.
+  float cpu_percent = 5;
+  // Resident memory on Linux, the working set on Windows.
+  uint64 memory_bytes = 6;
+  // Cut at `common::remote_tools::MAX_COMMAND_LINE` bytes; empty where
+  // the agent's account may not read it.
+  string command_line = 7;
+  // With `pid`, names the process: an ID is used again once it ends.
+  int64 started_at_ms = 8;
 }
 
 // A change done.

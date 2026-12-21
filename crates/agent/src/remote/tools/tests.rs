@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use monitorflow_common::command::{PROCESS_CHANGE, REMOTE_PROCESSES, SERVICE_CHANGE};
-use monitorflow_common::proto::v1::{tool_answer, ToolChanged};
+use monitorflow_common::proto::v1::{tool_answer, ListProcesses, ToolChanged};
 
 use super::*;
 
@@ -36,6 +36,7 @@ fn code_of(answer: &ToolAnswer) -> &str {
     match &answer.body {
         Some(tool_answer::Body::Error(error)) => &error.code,
         Some(tool_answer::Body::Changed(_)) => "changed",
+        Some(tool_answer::Body::Processes(_)) => "processes",
         None => "none",
     }
 }
@@ -43,10 +44,15 @@ fn code_of(answer: &ToolAnswer) -> &str {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_reaches_the_privileged_side_only_of_its_tool_and_when_allowed() {
     let seen = Arc::default();
-    let done = Done(Arc::clone(&seen));
+    let done: Arc<dyn Privileged> = Arc::new(Done(Arc::clone(&seen)));
     let runtime = tokio::runtime::Handle::current();
     let answers = tokio::task::spawn_blocking(move || {
-        let ask = |tool, changes, call| answer(tool, changes, &done, &runtime, call);
+        let ask = |tool, changes, call| {
+            answer(
+                &Session::new(tool, changes, done.clone(), runtime.clone()),
+                call,
+            )
+        };
         [
             ask(Tool::Processes, true, change(PROCESS_CHANGE)),
             // Another tool's kind, or a kind of no change.
@@ -388,4 +394,32 @@ mod sudo {
             );
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_processes_session_lists_processes() {
+    let runtime = tokio::runtime::Handle::current();
+    let (processes, services) = tokio::task::spawn_blocking(move || {
+        let list = ToolCall {
+            op: Some(tool_call::Op::ListProcesses(ListProcesses {})),
+        };
+        let ask = |tool| {
+            let session = Session::new(tool, false, Arc::new(Done::default()), runtime.clone());
+            answer(&session, list.clone())
+        };
+        (ask(Tool::Processes), ask(Tool::Services))
+    })
+    .await
+    .unwrap();
+    assert_eq!(code_of(&services), code::INVALID);
+    #[cfg(target_os = "linux")]
+    {
+        let Some(tool_answer::Body::Processes(list)) = &processes.body else {
+            panic!("{processes:?}")
+        };
+        let me = list.processes.iter().find(|p| p.pid == std::process::id());
+        assert!(me.is_some_and(|me| !me.command_line.is_empty()), "{me:?}");
+    }
+    #[cfg(not(target_os = "linux"))]
+    assert_eq!(code_of(&processes), code::FAILED);
 }
