@@ -1910,6 +1910,11 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let uri = path.replace("{name}", "monitorflow-backup-20261029T030000Z-daily.tar.gz");
             assert_eq!(ctx.status(method, &uri, None).await, StatusCode::FORBIDDEN);
         }
+        // The audit log spans every customer: global administrators only
+        // (ADR-0236).
+        ("GET", "/api/audit-log/chain") => {
+            assert_eq!(ctx.status(method, path, None).await, StatusCode::FORBIDDEN);
+        }
         // The license covers the central server itself: global
         // administrators only (ADR-0100).
         ("GET", "/api/license")

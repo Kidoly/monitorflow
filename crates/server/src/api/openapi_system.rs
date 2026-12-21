@@ -1,5 +1,6 @@
 //! The public API's description of the central server itself: health,
-//! updates of the server, backups and the certificate authority.
+//! updates of the server, backups, the certificate authority and the
+//! audit log's hash chain.
 //! Merged into the document by [`super::openapi::build`].
 
 #![allow(dead_code)] // The functions exist for their `#[utoipa::path]`.
@@ -10,15 +11,16 @@ use utoipa::{Modify, OpenApi, ToSchema};
 
 use super::openapi::{Common, ErrorBody};
 use super::{backups, certificate_authority, health, server_update};
+use crate::audit_chain::{BrokenEntry, ChainBreak, ChainReport};
 
 #[derive(OpenApi)]
 #[openapi(
     paths(
         live, ready, update_status, check_update, start_update, update_history, list_backups,
         start_backup,
-        download_backup, ca, start_ca_change, next_ca_step,
+        download_backup, ca, start_ca_change, next_ca_step, audit_chain,
     ),
-    components(schemas(BackupArchive)),
+    components(schemas(BackupArchive, ChainReport, ChainBreak, BrokenEntry)),
     modifiers(&Common, &Unauthenticated),
     tags(
         (name = "health", description = "Probes for load balancers and monitoring: whether the \
@@ -39,6 +41,11 @@ certificates of the central server, relays and agents for mTLS. These operations
 expires and change it, planned or after a suspected compromise; they never hand out a key or a \
 certificate. A global administrator's; with a key, access \"Administer\", reach \"Everything\" and \
 the \"administration\" area."),
+        (name = "audit-log", description = "The audit log is hash-chained (ADR-0236): each entry \
+carries the hash of the one before it and its own, so an entry changed, added or removed from the \
+middle by someone who can switch the database's protections off breaks the chain. This says \
+whether it holds. The log spans every customer, so it is a global administrator's; with a key, \
+access \"Administer\", reach \"Everything\" and the \"administration\" area."),
     )
 )]
 pub(super) struct SystemDoc;
@@ -446,3 +453,37 @@ fn start_ca_change() {}
         (status = 409, body = ErrorBody, description = "No change under way, several instances, or no CA: `conflict`"),
     ))]
 fn next_ca_step() {}
+
+/// Verify the audit log's hash chain
+///
+/// Recomputes every hash of the audit log and says whether the chain is
+/// intact, or gives the first break: `anchor` (an entry from before the
+/// chain began was changed, removed or added), `gap` (entries removed
+/// before `broken_at`), `prev_hash` (`broken_at` does not follow the entry
+/// before it), `hash` (`broken_at` was changed) or `unchained`
+/// (`broken_at` was written with the chain switched off). Removing the
+/// newest entries leaves a shorter chain that verifies: compare
+/// `head_hash` with one kept from an earlier answer.
+///
+/// A check reads every entry, so each central server checks at most once
+/// a minute and gives the same answer meanwhile; `checked_at` says when it
+/// read the log. Changes nothing, and is not audited.
+#[utoipa::path(get, path = "/api/v1/audit-log/chain", tag = "audit-log",
+    responses(
+        (status = 200, description = "Whether the chain holds", body = ChainReport, example = json!({
+            "valid": false,
+            "entries": 1840,
+            "anchored": 412,
+            "anchored_at": "2027-01-13T17:00:00Z",
+            "reason": "hash",
+            "broken_at": {
+                "id": 2257,
+                "seq": 1841,
+                "occurred_at": "2027-01-20T09:14:03.120Z",
+                "action": "user.grant"
+            },
+            "head_hash": "5f1d0c3be2a94c7781f6e0d2b8a31c4e9d07f6a2b5c8e1d4f7a0b3c6d9e2f5a8",
+            "checked_at": "2027-01-21T08:00:00Z"
+        })),
+    ))]
+fn audit_chain() {}

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
+  type AuditChain,
   type RemediationEvent,
   type RemediationIncidentDetail,
   type Server,
@@ -17,6 +18,7 @@ import {
   type AuditFilters,
   actorKindOptions,
   actorLabel,
+  auditChainSummary,
   auditFiltersFromQuery,
   auditQuery,
   chainSummary,
@@ -26,7 +28,7 @@ import {
 } from "@/lib/remediation";
 import { t } from "@/i18n";
 import { auditHref, incidentsHref, serverHref } from "@/lib/routes";
-import { useMultiSite } from "@/lib/me";
+import { administersEverything, useMe, useMultiSite } from "@/lib/me";
 import { scopedHref, useScope } from "@/lib/scope";
 import { seriesTitle } from "@/lib/sensors";
 import { usePolledData } from "@/lib/usePolledData";
@@ -72,6 +74,27 @@ export function RemediationAuditView() {
   const filters = useMemo(() => auditFiltersFromQuery(new URLSearchParams(search)), [search]);
   // New filters start from the first page instead of extending the old list.
   return <RemediationAudit key={search} filters={filters} />;
+}
+
+/**
+ * Whether the whole audit log's hash chain holds (ADR-0236), for global
+ * administrators, who alone may read it. Read once: a check reads every
+ * entry, unlike the list's refresh.
+ */
+function AuditChainBanner() {
+  const global = administersEverything(useMe());
+  const [chain, setChain] = useState<AuditChain | "failed" | null>(null);
+  useEffect(() => {
+    if (!global) return;
+    const controller = new AbortController();
+    api.auditChain(controller.signal).then(setChain, (e: unknown) => {
+      if (!isAbortError(e)) setChain("failed");
+    });
+    return () => controller.abort();
+  }, [global]);
+  if (!global || chain === null) return null;
+  if (chain === "failed") return <Banner tone="warn">{t("remediation.auditChain.unverified")}</Banner>;
+  return <Banner tone={chain.valid ? "ok" : "bad"}>{auditChainSummary(chain, new Date())}</Banner>;
 }
 
 interface Loaded {
@@ -184,6 +207,7 @@ export function RemediationAudit({ filters }: { filters: AuditFilters }) {
           { name: "server", label: t("remediation.audit.server"), options: serverChoices.map((s) => ({ value: s.id, label: s.hostname })) },
         ]}
       />
+      {!filters.incident && <AuditChainBanner />}
       {filters.incident ? (
         incident ? (
           <Banner tone={incident.chain.valid ? "ok" : "bad"}>
