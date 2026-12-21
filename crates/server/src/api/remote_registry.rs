@@ -1,18 +1,33 @@
 //! The Registry tab of a Windows server's page (ADR-0241): browsing its
-//! keys and values. See [`super::remote_tools`] for who may.
+//! keys and values, setting and deleting values, creating and deleting
+//! keys. See [`super::remote_tools`] for who may.
+//!
+//! Each change is checked here as the update service checks it again
+//! ([`registry::checked`]), signed for the server's agent, and audited
+//! with what was there before and what was written, cut at 1 KiB and
+//! redacted as AI context is (ADR-0040); a value whose name says it
+//! holds a secret is written `[redacted]`.
 
-use axum::extract::rejection::QueryRejection;
+use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use monitorflow_common::proto::v1::{tool_answer, tool_call, ListKey, RegistryValue, ToolCall};
-use monitorflow_common::remote_tools::registry::{protected_change, unreadable, KeyPath, MAX_DATA};
+use monitorflow_common::proto::v1::{
+    tool_answer, tool_call, ListKey, RegistryChange, RegistryValue, ToolCall, ToolChanged,
+};
+use monitorflow_common::remote_tools::registry::{
+    self, op, protected_change, unreadable, KeyPath, Refused, MAX_DATA,
+};
 use monitorflow_common::remote_tools::Tool;
+use prost::Message;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use super::auth::CurrentUser;
 use super::remote_tools::{checked, coded, open, tools_error};
+use super::sensors::body;
 use super::{ApiError, ApiState};
+use crate::remediation::redact::Redactor;
 
 /// Query of `GET /api/servers/{id}/registry`.
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
@@ -94,9 +109,7 @@ pub async fn read(
     Path(id): Path<String>,
     params: Result<Query<KeyParams>, QueryRejection>,
 ) -> Result<Json<Key>, ApiError> {
-    let params = params
-        .map(|Query(p)| p)
-        .map_err(|e| ApiError::Invalid(e.body_text()))?;
+    let params = query(params)?;
     let path = if params.key.trim().is_empty() {
         None
     } else {
@@ -162,6 +175,286 @@ fn shown(
         can_change,
         protected: path.is_none_or(|p| protected_change(p, false)),
     }
+}
+
+/// Bytes of a value's data in the audit log.
+const AUDIT_DATA: usize = 1024;
+
+/// Body of `PUT /api/servers/{id}/registry/values`.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetValue {
+    /// The key, which exists: `HKLM\SOFTWARE\Example`.
+    pub key: String,
+    /// The value's name; `""` for the key's default value.
+    #[serde(default)]
+    pub name: String,
+    /// `REG_SZ`, `REG_EXPAND_SZ`, `REG_MULTI_SZ`, `REG_DWORD`, `REG_QWORD`
+    /// or `REG_BINARY`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// As the key's list shows it: strings as they are, one line per
+    /// string of a `REG_MULTI_SZ`, numbers in decimal or `0x` hex, bytes as
+    /// hex pairs (`01 0a ff`); at most 64 KiB once stored.
+    pub data: String,
+}
+
+/// Query of `DELETE /api/servers/{id}/registry/values`.
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[serde(deny_unknown_fields)]
+pub struct ValueParams {
+    pub key: String,
+    /// `""` or left out for the default value.
+    #[serde(default)]
+    pub name: String,
+}
+
+/// Body of `POST /api/servers/{id}/registry/keys`.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateKey {
+    /// The new key, whose parent exists: `HKLM\SOFTWARE\Example\New`.
+    pub key: String,
+}
+
+/// Query of `DELETE /api/servers/{id}/registry/keys`.
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[serde(deny_unknown_fields)]
+pub struct KeyDeleteParams {
+    pub key: String,
+    /// Also delete what it holds; without, a key that holds anything is
+    /// refused with `invalid`.
+    #[serde(default)]
+    pub recursive: bool,
+}
+
+/// A value's type and data.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct ValueData {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub data: String,
+}
+
+/// What a change of the registry did.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct RegistryChanged {
+    /// In a sentence: "Set Level in HKLM\SOFTWARE\Example".
+    pub message: String,
+    /// The value before (`null` when there was none) and after (`null`
+    /// once deleted); `null` for keys.
+    pub before: Option<ValueData>,
+    pub after: Option<ValueData>,
+    /// A key deleted with what it held: how many subkeys and values went.
+    pub deleted: u32,
+}
+
+fn some_value(kind: String, data: String) -> Option<ValueData> {
+    (!kind.is_empty()).then_some(ValueData { kind, data })
+}
+
+/// Whether a value's name says it holds a secret (ADR-0241): `password`,
+/// `passwd`, `secret`, `token`, `credential` or `passphrase` in it, or
+/// `key` as a word of its own (`API_KEY`, `ProductKey`, not `Keyboard`).
+pub fn secret_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    if [
+        "password",
+        "passwd",
+        "secret",
+        "token",
+        "credential",
+        "passphrase",
+    ]
+    .iter()
+    .any(|w| lower.contains(w))
+    {
+        return true;
+    }
+    // Words split at anything but a letter or digit, and where a lower
+    // case letter meets an upper case one.
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut previous_lower = false;
+    for c in name.chars() {
+        if !c.is_alphanumeric() {
+            words.push(std::mem::take(&mut word));
+            previous_lower = false;
+            continue;
+        }
+        if c.is_uppercase() && previous_lower {
+            words.push(std::mem::take(&mut word));
+        }
+        previous_lower = c.is_lowercase();
+        word.extend(c.to_lowercase());
+    }
+    words.push(word);
+    words.iter().any(|w| w == "key")
+}
+
+/// A value's type and data as the audit log keeps them: cut at 1 KiB,
+/// redacted, or `[redacted]` whole when the value's name says it holds a
+/// secret; `null` for no value.
+pub fn audited(name: &str, kind: &str, data: &str) -> serde_json::Value {
+    if kind.is_empty() {
+        return serde_json::Value::Null;
+    }
+    let data = if secret_name(name) {
+        "[redacted]".to_owned()
+    } else {
+        let mut end = data.len().min(AUDIT_DATA);
+        while !data.is_char_boundary(end) {
+            end -= 1;
+        }
+        let cut = if end < data.len() {
+            format!("{}…", &data[..end])
+        } else {
+            data.to_owned()
+        };
+        Redactor::new().redact(&cut).to_string()
+    };
+    json!({ "type": kind, "data": data })
+}
+
+/// Runs a change: checks it as the update service will, then the role and
+/// the host's consent, then protection, signs it, sends it and audits it.
+async fn run(
+    state: &ApiState,
+    user: &CurrentUser,
+    id: &str,
+    request: RegistryChange,
+) -> Result<Json<RegistryChanged>, ApiError> {
+    let check = registry::checked(&request);
+    if let Err(refused @ (Refused::Op(_) | Refused::Invalid(_))) = &check {
+        return Err(ApiError::Invalid(refused.to_string()));
+    }
+    let (_, opener) = checked(state, user, id, Tool::Registry, true).await?;
+    let change =
+        check.map_err(|refused| coded(StatusCode::CONFLICT, "protected", refused.to_string()))?;
+    let session = open(state, opener).await?;
+    let result = session.change(request.encode_to_vec()).await;
+    let mut details = json!({ "key": change.key.to_string() });
+    if change.op == op::SET_VALUE || change.op == op::DELETE_VALUE {
+        details["name"] = json!(change.name);
+    }
+    if change.op == op::SET_VALUE {
+        details["asked"] = audited(&change.name, &request.kind, &request.data);
+    }
+    if change.op == op::DELETE_KEY {
+        details["recursive"] = json!(change.recursive);
+    }
+    if let Ok(done) = &result {
+        if change.op == op::DELETE_KEY {
+            details["deleted"] = json!(done.count);
+        } else if change.op != op::CREATE_KEY {
+            details["before"] = audited(&change.name, &done.before_kind, &done.before);
+            details["after"] = audited(&change.name, &done.after_kind, &done.after);
+        }
+    }
+    session
+        .record(&format!("remote_registry.{}", change.op), details, &result)
+        .await
+        .map_err(tools_error)?;
+    let ToolChanged {
+        message,
+        count,
+        before,
+        after,
+        before_kind,
+        after_kind,
+        ..
+    } = result.map_err(tools_error)?;
+    let values = change.op == op::SET_VALUE || change.op == op::DELETE_VALUE;
+    Ok(Json(RegistryChanged {
+        message,
+        before: values.then(|| some_value(before_kind, before)).flatten(),
+        after: values.then(|| some_value(after_kind, after)).flatten(),
+        deleted: if change.op == op::DELETE_KEY {
+            count
+        } else {
+            0
+        },
+    }))
+}
+
+fn query<T>(params: Result<Query<T>, QueryRejection>) -> Result<T, ApiError> {
+    params
+        .map(|Query(p)| p)
+        .map_err(|e| ApiError::Invalid(e.body_text()))
+}
+
+/// `PUT /api/servers/{id}/registry/values`.
+pub async fn set_value(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    request: Result<Json<SetValue>, JsonRejection>,
+) -> Result<Json<RegistryChanged>, ApiError> {
+    let SetValue {
+        key,
+        name,
+        kind,
+        data,
+    } = body(request)?;
+    let request = RegistryChange {
+        op: op::SET_VALUE.into(),
+        key,
+        name,
+        kind,
+        data,
+        recursive: false,
+    };
+    run(&state, &user, &id, request).await
+}
+
+/// `DELETE /api/servers/{id}/registry/values`.
+pub async fn delete_value(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    params: Result<Query<ValueParams>, QueryRejection>,
+) -> Result<Json<RegistryChanged>, ApiError> {
+    let ValueParams { key, name } = query(params)?;
+    let request = RegistryChange {
+        op: op::DELETE_VALUE.into(),
+        key,
+        name,
+        ..RegistryChange::default()
+    };
+    run(&state, &user, &id, request).await
+}
+
+/// `POST /api/servers/{id}/registry/keys`.
+pub async fn create_key(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    request: Result<Json<CreateKey>, JsonRejection>,
+) -> Result<Json<RegistryChanged>, ApiError> {
+    let CreateKey { key } = body(request)?;
+    let request = RegistryChange {
+        op: op::CREATE_KEY.into(),
+        key,
+        ..RegistryChange::default()
+    };
+    run(&state, &user, &id, request).await
+}
+
+/// `DELETE /api/servers/{id}/registry/keys`.
+pub async fn delete_key(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    params: Result<Query<KeyDeleteParams>, QueryRejection>,
+) -> Result<Json<RegistryChanged>, ApiError> {
+    let KeyDeleteParams { key, recursive } = query(params)?;
+    let request = RegistryChange {
+        op: op::DELETE_KEY.into(),
+        key,
+        recursive,
+        ..RegistryChange::default()
+    };
+    run(&state, &user, &id, request).await
 }
 
 #[cfg(test)]
@@ -247,5 +540,49 @@ mod tests {
         assert!(key.values[1].cut);
         let json = serde_json::to_value(&key.values[0]).unwrap();
         assert_eq!(json["type"], "REG_DWORD");
+    }
+
+    #[test]
+    fn secret_names_are_known_by_their_words() {
+        for name in [
+            "DefaultPassword",
+            "db_passwd",
+            "ClientSecret",
+            "AccessToken",
+            "StoredCredentials",
+            "Passphrase",
+            "API_KEY",
+            "ProductKey",
+            "key",
+            "License Key",
+        ] {
+            assert!(secret_name(name), "{name}");
+        }
+        for name in ["Keyboard Layout", "Monkey", "DisplayName", "", "Hotkeys"] {
+            assert!(!secret_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_audit_keeps_values_short_and_without_secrets() {
+        assert_eq!(audited("Level", "", ""), serde_json::Value::Null);
+        assert_eq!(
+            audited("Level", "REG_DWORD", "3"),
+            json!({"type": "REG_DWORD", "data": "3"})
+        );
+        // A secret's name hides its data whole, whatever it is.
+        assert_eq!(
+            audited("DefaultPassword", "REG_SZ", "hunter2"),
+            json!({"type": "REG_SZ", "data": "[redacted]"})
+        );
+        // What looks like a secret is redacted as in AI context.
+        let shown = audited("Url", "REG_SZ", "https://alice:s3cr3tP4ss@example.com/");
+        assert!(!shown.to_string().contains("s3cr3tP4ss"), "{shown}");
+        // Cut at 1 KiB, on a character's boundary.
+        let long = "é".repeat(1_000);
+        let shown = audited("Notes", "REG_SZ", &long);
+        let data = shown["data"].as_str().unwrap();
+        assert!(data.ends_with('…'));
+        assert_eq!(data.len(), 1024 + '…'.len_utf8());
     }
 }
