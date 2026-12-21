@@ -27,7 +27,12 @@ export function fromLocalInput(value: string): Date | null {
 }
 
 /** "web-1", "site paris", "customer acme" ("all sites" for a single company, ADR-0104), "everything". */
-export function silenceTitle(silence: Pick<Silence, "scope" | "target_name">, multiCustomer = true): string {
+export function silenceTitle(silence: Pick<Silence, "scope" | "target_name" | "tag_id" | "tag_name">, multiCustomer = true): string {
+  const what = scopeTitle(silence, multiCustomer);
+  return silence.tag_id ? t("silences.title.tagged", { what, tag: silence.tag_name ?? t("silences.title.tagGone") }) : what;
+}
+
+function scopeTitle(silence: Pick<Silence, "scope" | "target_name">, multiCustomer: boolean): string {
   const name = silence.target_name ?? "";
   switch (silence.scope) {
     case "server":

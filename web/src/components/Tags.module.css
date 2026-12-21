@@ -1,0 +1,45 @@
+/* A tag's badge with its description under it. */
+/* A tag's name after its colour dot: in the list and as the title of its page. */
+.pageTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The rules of a tag page, one per line, inside the section's padding. */
+.ruleList {
+  margin: 0;
+  padding: 0 20px 16px 40px;
+  display: grid;
+  gap: 6px;
+}
+
+.priority {
+  max-width: 120px;
+}
+
+/* One rule of a tag: its fields in two rows of three, in a sunken box. */
+.rule {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-box);
+  background: var(--sunken);
+}
+
+.ruleActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.preview {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.problem {
+  margin: 0;
+  font-size: 13px;
+  color: var(--bad);
+}

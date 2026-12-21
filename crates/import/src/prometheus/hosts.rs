@@ -11,7 +11,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::args;
-use crate::model::{App, AppKind, Check, Fidelity, Host, Inventory, Origin, Os, Unmovable, Watch};
+use crate::model::{
+    App, AppKind, Check, Fidelity, Host, HostTag, Inventory, Origin, Os, Unmovable, Watch,
+};
 use crate::notes::Note;
 use crate::text::{host_of, port_of};
 
@@ -197,6 +199,17 @@ impl Fleet {
                 groups.push(format!("{label}={value}"));
             }
         }
+        // Each of its labels but `instance` is a tag, `env:prod` (ADR-0240);
+        // those starting with `__` are gone already.
+        let tags: Vec<HostTag> = target
+            .labels
+            .iter()
+            .filter(|(name, _)| labels && name.as_str() != "instance")
+            .map(|(name, value)| {
+                let tag = format!("{name}:{value}");
+                HostTag::new(&tag, Origin::new("label", &tag))
+            })
+            .collect();
         let address = host_of(address);
         match self.by_key.get(&key).copied() {
             Some(at) => {
@@ -211,6 +224,9 @@ impl Fleet {
                     if !host.groups.contains(&group) {
                         host.groups.push(group);
                     }
+                }
+                for tag in tags {
+                    HostTag::add(&mut host.tags, tag);
                 }
             }
             None => {
@@ -231,6 +247,7 @@ impl Fleet {
                     },
                     os,
                     groups,
+                    tags,
                     origin: Origin::new("scrape_target", shown)
                         .with_detail(format!("job: {}", target.job)),
                     agentless: false,

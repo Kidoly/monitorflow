@@ -631,6 +631,10 @@ function panelServers(panel: Panel): DemoServer[] {
       const ids = panel.servers.ids;
       return SERVERS.filter((s) => ids.includes(s.id));
     }
+    case "tag": {
+      const id = panel.servers.id;
+      return SERVERS.filter((s) => s.tags?.some((g) => g.id === id));
+    }
   }
 }
 
