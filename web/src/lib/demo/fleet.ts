@@ -167,12 +167,17 @@ export const SERVERS: DemoServer[] = SPECS.map((spec, i) => {
     package_updates: true,
     command_kinds: {
       ...(windows ? COMMAND_KINDS_WINDOWS : COMMAND_KINDS_LINUX),
-      // Two servers allow terminals, files and processes, so their tabs can be seen (ADR-0190, ADR-0198, ADR-0241).
+      // Two servers allow terminals, files, processes, services and, on Windows, the registry, so their tabs can be seen (ADR-0190, ADR-0198, ADR-0241).
       ...(FILES_HOSTS.has(spec.hostname) && {
         remote_session: "accepted",
         remote_files: "accepted",
         remote_processes: "accepted",
         process_change: "accepted",
+        remote_services: "accepted",
+        service_change: "accepted",
+        // The registry is Windows', so only files-01 shows its tab.
+        remote_registry: windows ? "accepted" : "unsupported",
+        registry_change: windows ? "accepted" : "unsupported",
       }),
     },
     // The offline one missed the last update: it gets it once back.
