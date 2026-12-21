@@ -1772,6 +1772,12 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             });
             assert_eq!(ctx.status(method, path, Some(body)).await, not_found);
         }
+        // Templates are the same for everyone.
+        ("GET", "/api/repositories/templates") => {
+            let (status, body) = ctx.call(method, path, None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(!Ctx::mentions(&body, b.customer));
+        }
         // Reading a key touches no customer's data.
         ("POST", "/api/repositories/key") => {
             let (armored, fingerprint) = monitorflow_common::openpgp::testing::key(1);
