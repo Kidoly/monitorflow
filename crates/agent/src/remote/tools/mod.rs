@@ -16,6 +16,8 @@
 #[cfg(unix)]
 pub mod helper;
 pub mod processes;
+pub mod registry;
+pub mod services;
 #[cfg(test)]
 mod tests;
 
@@ -138,6 +140,18 @@ pub fn answer(session: &Session, call: ToolCall) -> ToolAnswer {
                 Err(e) => error(code::FAILED, format!("cannot list the processes: {e}")),
             }
         }
+        Some(tool_call::Op::ListServices(_)) => {
+            if tool != Tool::Services {
+                return not_this_tool(tool);
+            }
+            services::list(&session.runtime)
+        }
+        Some(tool_call::Op::ListKey(request)) => {
+            if tool != Tool::Registry {
+                return not_this_tool(tool);
+            }
+            registry::list(&request)
+        }
         None => error(
             code::UNSUPPORTED,
             "this agent does not know this request; it updates by itself",
@@ -149,14 +163,43 @@ pub fn answer(session: &Session, call: ToolCall) -> ToolAnswer {
 /// command's, once the privileged side checked the command and the
 /// host's consent: the `remote-change` helper as root on Linux, the
 /// update service as LocalSystem on Windows.
-pub fn apply(tool: Tool, _payload: &[u8]) -> ToolAnswer {
-    error(
-        code::UNSUPPORTED,
-        format!(
-            "this agent cannot change {} yet; it updates by itself",
-            tool.name()
-        ),
-    )
+pub fn apply(tool: Tool, payload: &[u8]) -> ToolAnswer {
+    match tool {
+        #[cfg(target_os = "linux")]
+        Tool::Processes => match monitorflow_common::proto::v1::ProcessEnd::decode(payload) {
+            Ok(request) => processes::end_linux::end_at(std::path::Path::new("/proc"), &request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        #[cfg(windows)]
+        Tool::Processes => match monitorflow_common::proto::v1::ProcessEnd::decode(payload) {
+            Ok(request) => processes::end_windows::end(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        #[cfg(target_os = "linux")]
+        Tool::Services => match monitorflow_common::proto::v1::ServiceChange::decode(payload) {
+            Ok(request) => services::change_linux::change(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        #[cfg(windows)]
+        Tool::Services => match monitorflow_common::proto::v1::ServiceChange::decode(payload) {
+            Ok(request) => services::change_windows::change(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        #[cfg(windows)]
+        Tool::Registry => match monitorflow_common::proto::v1::RegistryChange::decode(payload) {
+            Ok(request) => registry::change_windows::change(&request),
+            Err(_) => error(code::INVALID, "the request does not decode"),
+        },
+        // Linux has no registry; other systems change nothing.
+        #[cfg(not(windows))]
+        _ => {
+            let _ = payload;
+            error(
+                code::UNSUPPORTED,
+                format!("this agent cannot change {} on this system", tool.name()),
+            )
+        }
+    }
 }
 
 /// A call or an answer between the session and its worker: the call's
