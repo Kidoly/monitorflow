@@ -272,13 +272,19 @@ fn check_usage() {}
     summary = "List the ready-made application checks",
     description = "The templates of the ready-made application checks (ADR-0183): PostgreSQL \
 (`postgresql`), MySQL and MariaDB (`mysql`), SQL Server (`mssql`), Redis (`redis`), Java virtual machines \
-through Jolokia (`jmx`), Docker containers (`docker`), Kubernetes clusters (`kubernetes`) and Proxmox VE \
-nodes and clusters (`proxmox`, ADR-0233). Each says who \
+through Jolokia (`jmx`), Docker containers (`docker`), Kubernetes clusters (`kubernetes`), Proxmox VE \
+nodes and clusters (`proxmox`, ADR-0233) and the backup \
+jobs of a restic repository (`restic`), a Borg repository (`borg`), a Proxmox Backup Server (`pbs`), \
+Windows Server Backup (`windows_backup`), a Veeam Backup & Replication server (`veeam`) or Veeam Agent for \
+Linux (`veeam_agent`, ADR-0242). Each says who \
 runs it (`agent_or_probe`: the server's agent against `127.0.0.1`, or the central server or a relay against \
 the server's or device's address; `agent`: the server's agent only; `probe`: the central server or a relay \
 only), its parameters with their defaults, the \
-metrics it writes, the alerts that come with it, and its `primary`: the metric that stands for it in a \
-server's sensor list, one row per container or node when that metric is `per` one (ADR-0235). Metrics are named \
+metrics it writes, the alerts that come with it (`kind` `value` on the metric's value, or `nodata` when an \
+instance has written nothing for `warning` seconds, ADR-0153), how often it runs when not at the site's \
+interval (`interval_ms` and `timeout_ms`, every 10 minutes for backups), and its `primary`: the metric that \
+stands for it in a server's sensor list, one row per container, node or backup job when that metric is `per` \
+one (ADR-0235). Metrics are named \
 after the check: \
 `monitorflow_<check name>_<suffix>`, shown here for a check of the default name, its kind.\n\n\
 A check is added with `POST /api/v1/servers/{id}/sensor_configs` (or a site's), with its `kind`, its \
@@ -306,11 +312,12 @@ should be read-only: the guides list the least privileges per application.\n\n\
                 ],
                 "alerts": [
                     {"metric": "monitorflow_redis_up", "comparison": "<", "warning": null, "critical": 1.0,
-                     "duration_s": 120},
+                     "duration_s": 120, "kind": "value"},
                     {"metric": "monitorflow_redis_memory_usage_ratio", "comparison": ">", "warning": 0.8,
-                     "critical": 0.95, "duration_s": 300}
+                     "critical": 0.95, "duration_s": 300, "kind": "value"}
                 ],
-                "primary": "monitorflow_redis_memory_used_bytes"
+                "primary": "monitorflow_redis_memory_used_bytes",
+                "interval_ms": null, "timeout_ms": null
             }]})),
         (status = 403, description = "Outside the key's areas: `api_key_scope`", body = ErrorBody),
     ))]

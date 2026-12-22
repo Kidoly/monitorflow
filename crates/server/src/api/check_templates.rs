@@ -2,9 +2,11 @@
 //! alerts a check gets when it is added with them.
 //!
 //! The checks themselves are ordinary rows of `sensor_configs` of kinds
-//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `docker`, `kubernetes`
-//! and `proxmox`, made with the routes of [`super::sensors`]; a template
-//! only says what such a check measures and which thresholds come with it.
+//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `docker`, `kubernetes`,
+//! `proxmox`, and the backup kinds `restic`, `borg`, `pbs`,
+//! `windows_backup`, `veeam` and `veeam_agent` (ADR-0242), made with the
+//! routes of [`super::sensors`]; a template only says what such a check
+//! measures and which thresholds come with it.
 
 use axum::Json;
 use monitorflow_apps::templates::{self, Template};
@@ -39,6 +41,12 @@ pub struct TemplateView {
     /// sensor list (ADR-0235), one of `metrics`; when it is `per` container
     /// or node, the list has a row for each.
     pub primary: String,
+    /// How often the kind's checks should run, in milliseconds, when not
+    /// as often as others: every 10 minutes for backups (ADR-0242).
+    /// `null`: the site's interval.
+    pub interval_ms: Option<u64>,
+    /// How long one run may take, in milliseconds, with `interval_ms`.
+    pub timeout_ms: Option<u64>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -72,6 +80,9 @@ pub struct AlertView {
     pub critical: Option<f64>,
     /// Seconds the condition must hold; 0 alerts at once.
     pub duration_s: i32,
+    /// `value`, on the metric's value, or `nodata`, when an instance has
+    /// written nothing for `warning` seconds (ADR-0153).
+    pub kind: &'static str,
 }
 
 fn view(t: &Template) -> TemplateView {
@@ -109,9 +120,12 @@ fn view(t: &Template) -> TemplateView {
                 warning: a.warning,
                 critical: a.critical,
                 duration_s: a.minutes * 60,
+                kind: a.kind,
             })
             .collect(),
         primary: templates::metric_name(t.kind, t.primary),
+        interval_ms: t.schedule.map(|(interval, _)| u64::from(interval) * 1000),
+        timeout_ms: t.schedule.map(|(_, timeout)| u64::from(timeout) * 1000),
     }
 }
 
@@ -124,7 +138,8 @@ pub async fn list(_user: CurrentUser) -> Result<Json<CheckTemplates>, ApiError> 
 
 /// Adds the alerts of `kind`'s template for the check named `check` to a
 /// site or a server (exactly one of them), where it has no threshold on
-/// that metric for every instance yet. Returns the metrics added.
+/// that metric and kind for every instance yet. Returns the metrics
+/// added, a no-data rule's followed by ` (nodata)`.
 pub async fn add_alerts(
     db: &mut PgConnection,
     site: Option<Uuid>,
@@ -139,12 +154,13 @@ pub async fn add_alerts(
     for alert in template.alerts {
         let metric = templates::metric_name(check, alert.suffix);
         let inserted = sqlx::query(
-            "INSERT INTO thresholds (site_id, server_id, metric, comparison, warning, critical, duration_s)
-             SELECT $1, $2, $3, $4, $5, $6, $7
+            "INSERT INTO thresholds
+                 (site_id, server_id, metric, comparison, warning, critical, duration_s, kind)
+             SELECT $1, $2, $3, $4, $5, $6, $7, $8
              WHERE NOT EXISTS (SELECT 1 FROM thresholds
                                WHERE site_id IS NOT DISTINCT FROM $1
                                  AND server_id IS NOT DISTINCT FROM $2
-                                 AND metric = $3 AND instance IS NULL)",
+                                 AND metric = $3 AND instance IS NULL AND kind = $8)",
         )
         .bind(site)
         .bind(server)
@@ -153,11 +169,17 @@ pub async fn add_alerts(
         .bind(alert.warning)
         .bind(alert.critical)
         .bind(alert.minutes * 60)
+        .bind(alert.kind)
         .execute(&mut *db)
         .await?
         .rows_affected();
         if inserted > 0 {
-            added.push(metric);
+            // A metric's no-data rule comes with its value rule: the
+            // audit says which was added.
+            added.push(match alert.kind {
+                "value" => metric,
+                kind => format!("{metric} ({kind})"),
+            });
         }
     }
     Ok(added)
@@ -170,7 +192,7 @@ mod tests {
     #[test]
     fn views_name_full_metrics() {
         let views: Vec<_> = templates::TEMPLATES.iter().map(view).collect();
-        assert_eq!(views.len(), 8);
+        assert_eq!(views.len(), 14);
         assert_eq!(views[4].kind, "jmx");
         let k8s = views.iter().find(|v| v.kind == "kubernetes").unwrap();
         assert_eq!((k8s.runs, k8s.default_port), ("probe", Some(6443)));
@@ -215,5 +237,44 @@ mod tests {
             );
         }
         assert_eq!(views[4].runs, "agent_or_probe");
+        assert_eq!((pg.interval_ms, pg.timeout_ms), (None, None));
+        let restic = views.iter().find(|v| v.kind == "restic").unwrap();
+        assert_eq!(restic.runs, "agent");
+        assert_eq!(
+            (restic.interval_ms, restic.timeout_ms),
+            (Some(600_000), Some(120_000))
+        );
+        assert_eq!(restic.primary, "monitorflow_restic_job_success_age_seconds");
+        let kinds: Vec<_> = restic
+            .alerts
+            .iter()
+            .filter(|a| a.metric == "monitorflow_restic_job_status")
+            .map(|a| a.kind)
+            .collect();
+        assert_eq!(kinds, ["value", "nodata"]);
+        let borg = views.iter().find(|v| v.kind == "borg").unwrap();
+        assert_eq!(borg.runs, "agent");
+        assert_eq!(borg.primary, "monitorflow_borg_job_success_age_seconds");
+        assert_eq!(borg.interval_ms, Some(600_000));
+        let pbs = views.iter().find(|v| v.kind == "pbs").unwrap();
+        assert_eq!((pbs.runs, pbs.default_port), ("probe", Some(8007)));
+        assert_eq!(pbs.primary, "monitorflow_pbs_job_success_age_seconds");
+        let windows = views.iter().find(|v| v.kind == "windows_backup").unwrap();
+        assert_eq!((windows.runs, windows.params.len()), ("agent", 0));
+        assert_eq!(
+            windows.primary,
+            "monitorflow_windows_backup_job_success_age_seconds"
+        );
+        let veeam = views.iter().find(|v| v.kind == "veeam").unwrap();
+        assert_eq!(
+            (veeam.runs, veeam.default_port),
+            ("agent_or_probe", Some(9419))
+        );
+        let agent = views.iter().find(|v| v.kind == "veeam_agent").unwrap();
+        assert_eq!((agent.runs, agent.params.len()), ("agent", 0));
+        assert_eq!(
+            agent.primary,
+            "monitorflow_veeam_agent_job_success_age_seconds"
+        );
     }
 }

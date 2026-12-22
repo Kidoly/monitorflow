@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Ready-made application checks: PostgreSQL, MySQL and MariaDB, SQL Server, Redis, JMX, Docker, Kubernetes (ADR-0183)"
+description = "Ready-made application checks: PostgreSQL, MySQL and MariaDB, SQL Server, Redis, JMX, Docker, Kubernetes (ADR-0183), backup jobs (ADR-0242)"
 
 # Sensors of `monitorflow-sensors` kept apart, as they speak the
 # applications' own protocols: database clients and HTTP over the Docker
@@ -22,6 +22,7 @@ regex.workspace = true
 # Jolokia's HTTP bridge to JMX, over rustls on ring, the machine's roots
 # for `tls` `verify`.
 reqwest = { workspace = true, features = ["rustls-tls-native-roots"] }
+serde.workspace = true
 serde_json.workspace = true
 # PostgreSQL and MySQL clients, over rustls like the rest of the workspace.
 sqlx = { workspace = true, features = ["mysql", "postgres"] }
@@ -33,6 +34,10 @@ tokio.workspace = true
 tracing.workspace = true
 x509-parser.workspace = true
 
+# Stopping a backup tool's whole process group at the timeout (ADR-0242).
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process"] }
+
 # SSPI, for signing in to SQL Server with a Windows account.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
@@ -42,9 +47,12 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+# Writes the fake backup programs without ETXTBSY.
+monitorflow-sensors = { workspace = true, features = ["testing"] }
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["server"] }
 hyper-util = { workspace = true, features = ["server", "http1"] }
 rcgen.workspace = true
+tempfile.workspace = true
 tokio-rustls.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

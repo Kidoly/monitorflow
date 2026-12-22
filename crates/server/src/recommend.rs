@@ -191,6 +191,9 @@ fn proposed(proposal: Proposal) -> Proposed {
             .map(|t| t.alerts)
             .unwrap_or_default()
             .iter()
+            // A proposed alert is on the metric's value: a backup job's
+            // no-data rule (ADR-0242) is not one.
+            .filter(|a| a.kind == "value")
             .map(|a| ProposedAlert {
                 metric: a.suffix.to_owned(),
                 comparison: a.comparison.to_owned(),

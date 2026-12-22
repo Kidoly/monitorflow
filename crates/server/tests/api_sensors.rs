@@ -974,7 +974,7 @@ db_tests! {
         assert_eq!(status, StatusCode::OK);
         let kinds: Vec<&str> = body["templates"].as_array().unwrap().iter()
             .map(|t| t["kind"].as_str().unwrap()).collect();
-        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes", "proxmox"]);
+        assert_eq!(kinds, ["postgresql", "mysql", "mssql", "redis", "jmx", "docker", "kubernetes", "proxmox", "restic", "borg", "pbs", "windows_backup", "veeam", "veeam_agent"]);
 
         // Bad parameters are refused as the agent would.
         let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
@@ -1135,6 +1135,289 @@ db_tests! {
 
         for (_, _, details) in audit(&pool).await {
             assert!(!details.to_string().contains("jmx-s3cret"), "{details}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn restic_checks_seal_both_secrets_and_watch_each_job(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let f = fleet(&pool).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
+        let repository = "s3:s3.example.com/backups";
+
+        // A repository is read by the server's own agent.
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
+            "kind": "restic", "interval_ms": 600_000, "probe": "central",
+            "params": {"repository": repository, "password": "rest1c-pw"}
+        }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(json!({
+            "kind": "restic", "interval_ms": 600_000, "timeout_ms": 120_000,
+            "default_alerts": true,
+            "params": {"repository": repository, "password": "rest1c-pw",
+                "storage_user": "AKIAEXAMPLE", "storage_key": "s3-s3cret"}
+        }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["secret_set"], true);
+        let text = body.to_string();
+        assert!(!text.contains("rest1c-pw") && !text.contains("s3-s3cret"), "{text}");
+        let id = body["id"].as_str().unwrap().to_owned();
+
+        // Failures, a last success too old, and a job gone silent.
+        let rules: Vec<(String, String, Option<f64>, Option<f64>)> = sqlx::query_as(
+            "SELECT metric, kind, warning, critical FROM thresholds
+             WHERE server_id = $1 ORDER BY metric, kind DESC")
+            .bind(f.paris_server).fetch_all(&pool).await.unwrap();
+        let day = 86_400.0;
+        assert_eq!(rules, [
+            ("monitorflow_restic_job_status".into(), "value".into(), Some(1.0), Some(2.0)),
+            ("monitorflow_restic_job_status".into(), "nodata".into(), Some(day), None),
+            ("monitorflow_restic_job_success_age_seconds".into(), "value".into(),
+                Some(26.0 * 3600.0), Some(50.0 * 3600.0)),
+            ("monitorflow_restic_up".into(), "value".into(), None, Some(1.0)),
+        ]);
+
+        // The agent gets both secrets over its stream.
+        let store = SensorConfigStore::new(pool.clone());
+        let config = store.load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "restic").unwrap();
+        assert_eq!(check.params["password"], "rest1c-pw");
+        assert_eq!(check.params["storage_key"], "s3-s3cret");
+
+        // Kept for the same repository, given again for another one, and
+        // never a storage key without the password.
+        let row = |params: Value| json!({"kind": "restic", "interval_ms": 600_000, "params": params});
+        let put = format!("/api/sensor_configs/{id}");
+        let same = row(json!({"repository": repository, "storage_user": "AKIAEXAMPLE", "group_by": "host"}));
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(same)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let config = store.load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "restic").unwrap();
+        assert_eq!(check.params["storage_key"], "s3-s3cret");
+        let moved = row(json!({"repository": "s3:s3.example.com/other"}));
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(moved)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("password"), "{body}");
+        let key_alone = row(json!({"repository": repository, "storage_key": "other"}));
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(key_alone)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        let created = audit(&pool).await.into_iter()
+            .find(|(action, _, _)| action == "sensor_config.create").unwrap().2;
+        assert!(created["alerts_added"].to_string().contains("monitorflow_restic_job_status (nodata)"),
+            "{created}");
+        for (_, _, details) in audit(&pool).await {
+            let text = details.to_string();
+            assert!(!text.contains("rest1c-pw") && !text.contains("s3-s3cret"), "{text}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn borg_checks_seal_the_passphrase_for_their_repository(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let f = fleet(&pool).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
+        let repository = "ssh://backup@nas.lan/./web-1";
+        let row = |params: Value| json!({"kind": "borg", "interval_ms": 600_000, "params": params});
+
+        let mut probed = row(json!({"repository": repository, "password": "b0rg-pass"}));
+        probed["probe"] = json!("central");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(probed)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        let mut created = row(json!({"repository": repository, "password": "b0rg-pass", "glob": "web-1-*"}));
+        created["default_alerts"] = json!(true);
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(created)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["secret_set"], true);
+        assert!(!body.to_string().contains("b0rg-pass"), "{body}");
+        let id = body["id"].as_str().unwrap().to_owned();
+        let store = SensorConfigStore::new(pool.clone());
+        let config = store.load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "borg").unwrap();
+        assert_eq!(check.params["password"], "b0rg-pass");
+
+        // Kept for the same repository, given again for another one.
+        let put = format!("/api/sensor_configs/{id}");
+        let same = row(json!({"repository": repository, "glob": "web-2-*"}));
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(same)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let config = store.load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "borg").unwrap();
+        assert_eq!(check.params["password"], "b0rg-pass");
+        let moved = row(json!({"repository": "ssh://backup@other.lan/./web-1"}));
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(moved)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        // An unencrypted repository has no passphrase. A second check on
+        // the server has a name of its own.
+        let mut plain = row(json!({"repository": "/srv/borg"}));
+        plain["name"] = json!("borg_local");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(plain)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["secret_set"], false);
+
+        for (_, _, details) in audit(&pool).await {
+            assert!(!details.to_string().contains("b0rg-pass"), "{details}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn windows_backup_checks_take_nothing_and_run_on_the_agent(pool: PgPool) {
+        let f = fleet(&pool).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
+        let row = |params: Value| json!({"kind": "windows_backup", "interval_ms": 600_000, "params": params});
+
+        let mut probed = row(json!({}));
+        probed["probe"] = json!("central");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(probed)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(row(json!({"host": "10.0.0.5"})))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        let mut created = row(json!({}));
+        created["default_alerts"] = json!(true);
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(created)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["name"], "windows_backup");
+        assert_eq!(body["secret_set"], false);
+        let config = SensorConfigStore::new(pool.clone()).load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "windows_backup").unwrap();
+        assert!(check.params.is_empty(), "{:?}", check.params);
+
+        let created = audit(&pool).await.into_iter()
+            .find(|(action, _, _)| action == "sensor_config.create").unwrap().2;
+        let added = created["alerts_added"].to_string();
+        assert!(added.contains("monitorflow_windows_backup_job_status (nodata)"), "{created}");
+        assert!(added.contains("monitorflow_windows_backup_job_success_age_seconds"), "{created}");
+    }
+
+    #[sqlx::test]
+    async fn pbs_checks_seal_their_token_and_run_from_a_probe(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let f = fleet(&pool).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let (status, device) = send(&pool, "POST", "/api/devices", &operator, Some(json!({
+            "site_id": f.paris, "name": "pbs-1", "address": "192.0.2.70"
+        }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{device}");
+        let device = device["id"].as_str().unwrap().to_owned();
+        let uri = format!("/api/servers/{device}/sensor_configs");
+        let token = "pbs-s3cret-token-0f4e";
+        let row = |params: Value| json!({"kind": "pbs", "interval_ms": 600_000, "probe": "central", "params": params});
+
+        // Never by an agent.
+        let agent = json!({"kind": "pbs", "interval_ms": 600_000, "params": {"host": "192.0.2.71", "token": token}});
+        let (status, body) = send(&pool, "POST", &format!("/api/servers/{}/sensor_configs", f.paris_server), &operator, Some(agent)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("set `probe`"), "{body}");
+
+        let mut created = row(json!({"token": token}));
+        created["default_alerts"] = json!(true);
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(created)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["secret_set"], true);
+        assert!(!body.to_string().contains("pbs-s3cret"), "{body}");
+        let id = body["id"].as_str().unwrap().to_owned();
+        let alerts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM thresholds WHERE server_id = $1::uuid AND metric LIKE 'monitorflow_pbs_%'")
+            .bind(&device).fetch_one(&pool).await.unwrap();
+        assert_eq!(alerts, monitorflow_apps::templates::PBS_TEMPLATE.alerts.len() as i64);
+
+        // The probe gets the token, at the device's address.
+        let probe_params = || async {
+            let sets = ProbeStore::new(pool.clone()).load().await.unwrap();
+            sets["central"].checks.iter().find(|c| c.kind == "pbs").unwrap().config.params.clone()
+        };
+        let sent = probe_params().await;
+        assert_eq!(sent["token"], token);
+        assert_eq!(sent["host"], "192.0.2.70");
+
+        // Kept for the same address, given again for another one.
+        let put = format!("/api/sensor_configs/{id}");
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(row(json!({"token_id": "monitorflow@pbs!probe"})))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(probe_params().await["token"], token);
+        let (status, body) = send(&pool, "PUT", &put, &operator, Some(row(json!({"host": "192.0.2.99"})))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("`token`"), "{body}");
+
+        for (_, _, details) in audit(&pool).await {
+            assert!(!details.to_string().contains("pbs-s3cret"), "{details}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn veeam_agent_checks_take_nothing_and_run_on_the_agent(pool: PgPool) {
+        let f = fleet(&pool).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
+        let row = |params: Value| json!({"kind": "veeam_agent", "interval_ms": 600_000, "params": params});
+
+        let mut probed = row(json!({}));
+        probed["probe"] = json!("central");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(probed)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(row(json!({"host": "10.0.0.5"})))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        let mut created = row(json!({}));
+        created["default_alerts"] = json!(true);
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(created)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["name"], "veeam_agent");
+        assert_eq!(body["secret_set"], false);
+        let config = SensorConfigStore::new(pool.clone()).load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "veeam_agent").unwrap();
+        assert!(check.params.is_empty(), "{:?}", check.params);
+
+        let created = audit(&pool).await.into_iter()
+            .find(|(action, _, _)| action == "sensor_config.create").unwrap().2;
+        let added = created["alerts_added"].to_string();
+        assert!(added.contains("monitorflow_veeam_agent_job_status (nodata)"), "{created}");
+        assert!(added.contains("monitorflow_veeam_agent_job_success_age_seconds"), "{created}");
+        assert!(added.contains("monitorflow_veeam_agent_up"), "{created}");
+    }
+
+    #[sqlx::test]
+    async fn veeam_checks_seal_the_password_and_run_on_the_agent_or_a_probe(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let f = fleet(&pool).await;
+        let operator = login(&pool, "op", Role::Operator, GrantScope::Site(f.paris)).await;
+        let uri = format!("/api/servers/{}/sensor_configs", f.paris_server);
+        let row = |params: Value| json!({"kind": "veeam", "interval_ms": 600_000, "params": params});
+
+        // On the backup server's own agent, against 127.0.0.1.
+        let mut created = row(json!({"user": "VBR01\\monitor", "password": "v33am-pw"}));
+        created["default_alerts"] = json!(true);
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(created)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["secret_set"], true);
+        assert!(!body.to_string().contains("v33am-pw"), "{body}");
+        let config = SensorConfigStore::new(pool.clone()).load("agent-paris").await.unwrap().unwrap();
+        let check = config.sensors.iter().find(|s| s.kind == "veeam").unwrap();
+        assert_eq!(check.params["password"], "v33am-pw");
+        let alerts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM thresholds WHERE server_id = $1::uuid AND metric LIKE 'monitorflow_veeam_%'")
+            .bind(f.paris_server.to_string()).fetch_one(&pool).await.unwrap();
+        assert_eq!(alerts, monitorflow_apps::templates::VEEAM_TEMPLATE.alerts.len() as i64);
+
+        // Or from a probe, which needs the server's address.
+        let mut probed = row(json!({"user": "monitor", "password": "v33am-pw"}));
+        probed["probe"] = json!("central");
+        probed["name"] = json!("veeam_dr");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(probed.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        probed["params"]["host"] = json!("vbr-dr.example.lan");
+        let (status, body) = send(&pool, "POST", &uri, &operator, Some(probed)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+
+        for (_, _, details) in audit(&pool).await {
+            assert!(!details.to_string().contains("v33am-pw"), "{details}");
         }
     }
 }

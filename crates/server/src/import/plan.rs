@@ -1204,16 +1204,21 @@ impl Planner<'_> {
         let lower = server.peer_id.to_ascii_lowercase();
         for rule in template.alerts {
             let metric = monitorflow_apps::templates::metric_name(name, rule.suffix);
-            let key = format!("{lower}:{metric}:value");
+            // A metric's no-data rule is a rule of its own beside its
+            // value rule, as `default_alerts` adds them (ADR-0242).
+            let key = format!("{lower}:{metric}:{}", rule.kind);
             if self.alerts.contains_key(&key) {
                 continue;
             }
-            let id = self.unique_id(format!("threshold:{lower}:{metric}"));
+            let id = self.unique_id(match rule.kind {
+                "value" => format!("threshold:{lower}:{metric}"),
+                kind => format!("threshold:{lower}:{metric}:{kind}"),
+            });
             let present = self.existing.thresholds.contains(&(
                 lower.clone(),
                 metric.clone(),
                 None,
-                "value".to_owned(),
+                rule.kind.to_owned(),
             ));
             let mut needs = vec![check.to_owned()];
             needs.extend(Self::needs(server));
@@ -1238,7 +1243,10 @@ impl Planner<'_> {
                         .unwrap_or(0)
                         .min(thresholds::MAX_DURATION_S),
                     hysteresis: 0.0,
-                    richer: Richer::default(),
+                    richer: Richer {
+                        kind: (rule.kind != "value").then(|| rule.kind.to_owned()),
+                        ..Richer::default()
+                    },
                 }),
             });
         }

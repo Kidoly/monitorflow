@@ -1,15 +1,22 @@
 //! Ready-made application checks (ADR-0183): PostgreSQL, MySQL and
 //! MariaDB, SQL Server, Redis, Java virtual machines through Jolokia,
 //! Docker, Kubernetes and Proxmox VE (ADR-0233), as kinds of check with
-//! their metrics and default alerts ([`templates`]) instead of scripts.
+//! their metrics and default alerts ([`templates`]) instead of scripts;
+//! and backup jobs (ADR-0242), restic, borg, Proxmox Backup Server,
+//! Windows Server Backup, Veeam Backup & Replication and Veeam Agent for
+//! Linux first, which share one job model ([`backup`]).
 //!
-//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` connect over the network, so the
+//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `proxmox` and `veeam` connect over the network, so the
 //! server's agent runs them against `127.0.0.1` (within its
 //! `sensors.port_targets`, ADR-0111) and a probe, the central server or a
 //! relay (ADR-0148), against the server's or device's address. `docker`
 //! reads the Docker Engine API on the local socket: agents only, on Linux.
 //! `kubernetes` reads a cluster's API with a service account's token:
-//! probes only.
+//! probes only. `restic` and `borg` run the program installed on the
+//! server: agents only, on Linux. `pbs` reads a Proxmox Backup Server's
+//! API with a read-only token: probes only. `windows_backup` runs a
+//! script built into the agent: agents only, on Windows. `veeam_agent`
+//! runs `veeamconfig`: agents only, on Linux.
 //!
 //! Every kind reports `up`: 1 when the application answered and the login
 //! worked, 0 with labels `reason` (`connect`, `timeout`, `tls`, `login`,
@@ -20,6 +27,8 @@
 //! given only to whoever runs the check; it is never in a sample, a label
 //! or a log line.
 
+pub mod backup;
+pub mod borg;
 mod central;
 pub mod docker;
 pub mod jmx;
@@ -27,16 +36,21 @@ pub mod kubernetes;
 pub mod mssql;
 pub mod mysql;
 mod params;
+pub mod pbs;
 pub mod postgresql;
 pub mod proxmox;
 mod rates;
 pub mod redis;
 mod resp;
+pub mod restic;
 mod tds;
 pub mod templates;
 // Docker's socket exists on Unix only; Windows reports the check unsupported.
 #[cfg(unix)]
 mod unix_http;
+pub mod veeam;
+pub mod veeam_agent;
+pub mod windows_backup;
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv6Addr};
@@ -64,15 +78,44 @@ pub const DOCKER: &str = "docker";
 pub const KUBERNETES: &str = "kubernetes";
 /// A Proxmox VE node or cluster, through its API (ADR-0233).
 pub const PROXMOX: &str = "proxmox";
+/// The backup jobs of a restic repository (ADR-0242).
+pub const RESTIC: &str = "restic";
+/// A Borg repository, or one series of its archives, as a backup job
+/// (ADR-0242).
+pub const BORG: &str = "borg";
+/// The backup jobs of a Proxmox Backup Server, through its API (ADR-0242).
+pub const PBS: &str = "pbs";
+/// The backup of Windows Server Backup, as a backup job (ADR-0242).
+pub const WINDOWS_BACKUP: &str = "windows_backup";
+/// The jobs of a Veeam Backup & Replication server, through its API
+/// (ADR-0242).
+pub const VEEAM: &str = "veeam";
+/// The jobs of Veeam Agent for Linux, standalone (ADR-0242).
+pub const VEEAM_AGENT: &str = "veeam_agent";
 /// Every kind of this crate.
-pub const KINDS: [&str; 8] = [
-    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES, PROXMOX,
+pub const KINDS: [&str; 14] = [
+    POSTGRESQL,
+    MYSQL,
+    MSSQL,
+    REDIS,
+    JMX,
+    DOCKER,
+    KUBERNETES,
+    PROXMOX,
+    RESTIC,
+    BORG,
+    PBS,
+    WINDOWS_BACKUP,
+    VEEAM,
+    VEEAM_AGENT,
 ];
 /// The kinds a probe runs as well as an agent: those over the network.
-pub const NETWORK_KINDS: [&str; 6] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, PROXMOX];
-/// The kinds a probe runs: those over the network, and Kubernetes, which
-/// only a probe runs.
-pub const PROBE_KINDS: [&str; 7] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, KUBERNETES, PROXMOX];
+pub const NETWORK_KINDS: [&str; 7] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, PROXMOX, VEEAM];
+/// The kinds a probe runs: those over the network, and Kubernetes and
+/// Proxmox Backup Server, which only a probe runs.
+pub const PROBE_KINDS: [&str; 9] = [
+    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, PROXMOX, VEEAM, KUBERNETES, PBS,
+];
 /// The parameter holding the password: sealed by the server, never stored
 /// with the check's other parameters nor returned.
 pub const SECRET_PARAM: &str = "password";
@@ -95,6 +138,9 @@ pub fn secret_params(kind: &str) -> &'static [&'static str] {
     match kind {
         KUBERNETES => &[kubernetes::TOKEN_PARAM, kubernetes::CA_PARAM],
         PROXMOX => &[proxmox::TOKEN_PARAM],
+        RESTIC => &[SECRET_PARAM, restic::STORAGE_KEY_PARAM],
+        BORG => &[SECRET_PARAM],
+        PBS => &[pbs::TOKEN_PARAM],
         k if NETWORK_KINDS.contains(&k) => &[SECRET_PARAM],
         _ => &[],
     }
@@ -106,36 +152,51 @@ pub fn takes_secret(kind: &str) -> bool {
 }
 
 /// The one text the server seals from the secret parameters `given` of
-/// `kind`: the password or a Proxmox token's secret itself, or a
-/// Kubernetes cluster's token and CA as a JSON object.
+/// `kind`: the password or token itself (a Proxmox token's secret), or,
+/// for a kind with several (a Kubernetes cluster's token and CA, a
+/// repository's password and storage key), a JSON object of them.
 pub fn seal_form(kind: &str, given: &BTreeMap<String, String>) -> String {
-    if kind == KUBERNETES {
-        let field = |name: &str| given.get(name).cloned().unwrap_or_default();
-        return serde_json::json!({
-            kubernetes::TOKEN_PARAM: field(kubernetes::TOKEN_PARAM),
-            kubernetes::CA_PARAM: field(kubernetes::CA_PARAM),
-        })
-        .to_string();
+    let names = secret_params(kind);
+    if names.len() > 1 {
+        let fields: serde_json::Map<String, serde_json::Value> = names
+            .iter()
+            .map(|name| {
+                (
+                    (*name).to_owned(),
+                    given.get(*name).cloned().unwrap_or_default().into(),
+                )
+            })
+            .collect();
+        return serde_json::Value::Object(fields).to_string();
     }
-    given.get(main_secret(kind)).cloned().unwrap_or_default()
-}
-
-/// The one secret parameter of a kind other than Kubernetes.
-fn main_secret(kind: &str) -> &'static str {
-    secret_params(kind).first().copied().unwrap_or(SECRET_PARAM)
+    let main = names.first().copied().unwrap_or(SECRET_PARAM);
+    given.get(main).cloned().unwrap_or_default()
 }
 
 /// Puts what [`seal_form`] made back as the parameters the check reads.
 pub fn open_into(kind: &str, sealed: &str, params: &mut BTreeMap<String, String>) {
-    if kind != KUBERNETES {
-        params.insert(main_secret(kind).into(), sealed.to_owned());
+    let names = secret_params(kind);
+    if names.len() <= 1 {
+        let main = names.first().copied().unwrap_or(SECRET_PARAM);
+        params.insert(main.into(), sealed.to_owned());
         return;
     }
     let value: serde_json::Value = serde_json::from_str(sealed).unwrap_or_default();
-    for name in [kubernetes::TOKEN_PARAM, kubernetes::CA_PARAM] {
-        if let Some(text) = value[name].as_str().filter(|t| !t.is_empty()) {
-            params.insert(name.into(), text.to_owned());
+    for name in names {
+        if let Some(text) = value[*name].as_str().filter(|t| !t.is_empty()) {
+            params.insert((*name).into(), text.to_owned());
         }
+    }
+}
+
+/// The parameters that say where a kept secret goes: an update that
+/// changes one of them must give the secret again, so a kept password
+/// never follows a check to a new address or repository.
+pub fn destination_params(kind: &str) -> &'static [&'static str] {
+    match kind {
+        RESTIC => &[restic::REPOSITORY_PARAM],
+        BORG => &[borg::REPOSITORY_PARAM],
+        _ => &["host", "port"],
     }
 }
 
@@ -171,6 +232,12 @@ pub fn build(
         JMX => Arc::new(jmx::Jmx::from_params(&mut p, place)?),
         KUBERNETES => Arc::new(kubernetes::Kubernetes::from_params(&mut p, place)?),
         PROXMOX => Arc::new(proxmox::Proxmox::from_params(&mut p, place)?),
+        RESTIC => Arc::new(restic::Restic::from_params(&mut p, place)?),
+        BORG => Arc::new(borg::Borg::from_params(&mut p, place)?),
+        PBS => Arc::new(pbs::Pbs::from_params(&mut p, place)?),
+        WINDOWS_BACKUP => Arc::new(windows_backup::WindowsBackup::from_params(&mut p, place)?),
+        VEEAM => Arc::new(veeam::Veeam::from_params(&mut p, place)?),
+        VEEAM_AGENT => Arc::new(veeam_agent::VeeamAgent::from_params(&mut p, place)?),
         _ => Arc::new(docker::Docker::from_params(&mut p, place)?),
     };
     p.finish()?;
@@ -403,6 +470,9 @@ pub enum Reason {
     Login,
     Permission,
     Protocol,
+    /// The program or module that reads the application is not on the
+    /// host (ADR-0242).
+    NotInstalled,
 }
 
 impl Reason {
@@ -414,6 +484,7 @@ impl Reason {
             Self::Login => "login",
             Self::Permission => "permission",
             Self::Protocol => "protocol",
+            Self::NotInstalled => "not_installed",
         }
     }
 }
