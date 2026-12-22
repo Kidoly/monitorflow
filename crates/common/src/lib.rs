@@ -19,6 +19,7 @@ pub mod redact;
 pub mod release;
 pub mod remote;
 pub mod remote_files;
+pub mod remote_tools;
 pub mod root_action;
 #[cfg(all(unix, feature = "server-update"))]
 pub mod server_update;

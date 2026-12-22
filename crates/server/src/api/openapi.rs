@@ -74,6 +74,7 @@ pub fn build() -> Document {
     doc.merge(super::openapi_exclusions::Doc::openapi());
     doc.merge(super::openapi_auto_update::Doc::openapi());
     doc.merge(super::openapi_checks::Doc::openapi());
+    doc.merge(super::openapi_ai_suggestions::Doc::openapi());
     doc.merge(super::openapi_discovery::Doc::openapi());
     doc.merge(super::openapi_imports::Doc::openapi());
     doc.merge(super::openapi_maintenance::Doc::openapi());
@@ -91,6 +92,9 @@ pub fn build() -> Document {
     doc.merge(super::openapi_scripts::Doc::openapi());
     doc.merge(super::openapi_remote::Doc::openapi());
     doc.merge(super::openapi_files::Doc::openapi());
+    doc.merge(super::openapi_processes::Doc::openapi());
+    doc.merge(super::openapi_registry::Doc::openapi());
+    doc.merge(super::openapi_services::Doc::openapi());
     doc
 }
 

@@ -12,7 +12,7 @@ Les serveurs changent : quelqu’un installe Redis, monte un partage de sauvega
 
 ## Ce que regarde l’agent
 
-Sous Linux, l’agent liste les services systemd actifs, les ports TCP en écoute et les systèmes de fichiers montés qui portent des données, partages réseau compris. Il envoie ce qu’il a vu au serveur central à son premier regard, quelques secondes après son démarrage, puis dès que cela change, et de nouveau toutes les heures même si rien n’a changé (à chaque regard quand l’intervalle du site est plus long). Un regard lance un seul `systemctl` et lit trois fichiers de `/proc` : son coût ne se remarque pas. Les agents Windows n’indiquent pas encore ce qui tourne.
+Sous Linux, l’agent liste les services systemd actifs, les ports TCP en écoute et les systèmes de fichiers montés qui portent des données, partages réseau compris. Il envoie ce qu’il a vu au serveur central à son premier regard, quelques secondes après son démarrage, puis dès que cela change, et de nouveau toutes les heures même si rien n’a changé (à chaque regard quand l’intervalle du site est plus long). Un regard lance un seul `systemctl`, lit trois fichiers de `/proc` et regarde si quelques sockets nommés par les règles de découverte existent, comme celui de Docker : son coût ne se remarque pas. Les agents Windows n’indiquent pas encore ce qui tourne.
 
 Le serveur central en tire des recommandations : « PostgreSQL is running » propose un contrôle de son service et du port 5432, un partage monté depuis `nas.example.com` propose de vérifier que le serveur de fichiers répond. Un logiciel qui a déjà ses contrôles n’est pas proposé.
 
@@ -21,6 +21,8 @@ Le serveur central en tire des recommandations : « PostgreSQL is running » 
 1. Ouvrez « Parc » et cliquez sur le serveur.
 2. Sur son onglet « Capteurs », « Contrôles recommandés » liste chaque recommandation avec ce que l’agent a vu et les contrôles qu’elle ajoute.
 3. « Ajouter 2 contrôles » (ou « Ajouter le contrôle ») ajoute ces contrôles avec leurs alertes, comme un ajout à la main. « Modifier… » les montre d’abord dans les champs de « Ajouter un contrôle », pour changer un service, une adresse, la fréquence ou une alerte. « Écarter » masque une recommandation pour ce serveur ; « Afficher les écartés » la montre de nouveau avec « Rétablir ».
+
+Un contrôle qui a besoin de ce que vous seul avez, comme le mot de passe d’une base de données ou un jeton Proxmox VE, ne s’ajoute pas en un clic : son bouton indique « Ajouter le contrôle… » et ouvre ces champs, et rien n’est ajouté avant qu’ils soient remplis. Une recommandation peut aussi dire ce qu’il faut faire à la main, comme créer ce jeton ou permettre à l’agent d’utiliser le socket de Docker.
 
 Les lecteurs voient les recommandations ; les opérateurs et les administrateurs du site les ajoutent et les écartent.
 

@@ -72,6 +72,16 @@
 #                    delete files on this host from its page, as the account
 #                    terminals run as (remote.files, ADR-0198), also on a host
 #                    already installed; 0 takes that back.
+#   MF_REMOTE_PROCESSES=read|change  agent only: let people of the roles
+#                    the central server allows see the processes of this
+#                    host from its page, command lines included (read), and
+#                    also end them (change) (remote.processes, ADR-0241),
+#                    also on a host already installed; off (or 0) takes that
+#                    back.
+#   MF_REMOTE_SERVICES=read|change  agent only: the same for the services
+#                    of this host: see them (read), and also start, stop,
+#                    restart them and set their start at boot (change)
+#                    (remote.services, ADR-0241); off (or 0) takes that back.
 #   MF_REMOTE_TERMINAL_USER=name  agent only: the local account remote
 #                    terminals run as (remote.terminal_user), through a root
 #                    helper that checks each signed command; never root unless
@@ -137,6 +147,8 @@ MF_SOFTWARE_FROM_WEB=${MF_SOFTWARE_FROM_WEB:-}
 MF_REMOTE_TERMINAL=${MF_REMOTE_TERMINAL:-}
 MF_REMOTE_TERMINAL_USER=${MF_REMOTE_TERMINAL_USER:-}
 MF_REMOTE_FILES=${MF_REMOTE_FILES:-}
+MF_REMOTE_PROCESSES=${MF_REMOTE_PROCESSES:-}
+MF_REMOTE_SERVICES=${MF_REMOTE_SERVICES:-}
 
 # Public keys that sign releases (ADR-0053), filled in from
 # deploy/release-keys.pem by deploy/release-files.sh.
@@ -251,6 +263,38 @@ check_flag() {
         *) die "$1 must be 1 or 0" ;;
     esac
     [ -z "$value" ] || [ "$MF_ROLE" = agent ] || die "$1 is for agents"
+}
+
+# Checks $1, the consent of one tool of the server's page (ADR-0241):
+# read, change, off or 0, or unset.
+check_tool() {
+    eval "value=\${$1}"
+    case $value in
+        '' | 0 | off | read | change) ;;
+        *) die "$1 must be read, change or off" ;;
+    esac
+    [ -z "$value" ] || [ "$MF_ROLE" = agent ] || die "$1 is for agents"
+}
+
+# Sets the consent of tool $2 to $1 (read, change, off or 0; nothing when
+# unset) with `remote-access`, and says what it allows; $3 names what the
+# tool shows, $4 what it changes and $5 is the variable.
+tool_access() {
+    case $1 in
+        '') return ;;
+        0 | off)
+            "$BIN" --config "$CONF" remote-access "$2" off >/dev/null
+            say "the $2 tab is refused on this machine"
+            ;;
+        read)
+            "$BIN" --config "$CONF" remote-access "$2" read >/dev/null
+            say "people allowed on the central server can see $3 on this machine from its page; $5=off takes that back"
+            ;;
+        change)
+            "$BIN" --config "$CONF" remote-access "$2" change >/dev/null
+            say "people allowed on the central server can see $3 on this machine from its page, and $4; $5=off takes that back"
+            ;;
+    esac
 }
 
 # With $1 = 1, writes the unit's drop-in $2, which sets $3=true, and says
@@ -476,6 +520,9 @@ main() {
         MF_MAJOR_UPGRADES_FROM_WEB MF_SOFTWARE_FROM_WEB MF_REMOTE_TERMINAL MF_REMOTE_FILES; do
         check_flag "$flag"
     done
+    for tool in MF_REMOTE_PROCESSES MF_REMOTE_SERVICES; do
+        check_tool "$tool"
+    done
     if [ -n "$MF_REMOTE_TERMINAL_USER" ]; then
         [ "$MF_ROLE" = agent ] || die "MF_REMOTE_TERMINAL_USER is for agents"
         case $MF_REMOTE_TERMINAL_USER in
@@ -588,6 +635,11 @@ main() {
     toml_switch "$MF_REMOTE_FILES" "remote-access files" \
         "people allowed on the central server can browse and transfer files on this machine from its page; MF_REMOTE_FILES=0 takes that back" \
         "file transfers are refused on this machine"
+    # ADR-0241.
+    tool_access "$MF_REMOTE_PROCESSES" processes "the processes" \
+        "end them as root" MF_REMOTE_PROCESSES
+    tool_access "$MF_REMOTE_SERVICES" services "the services" \
+        "start, stop and restart them as root" MF_REMOTE_SERVICES
     case $MF_REMOTE_TERMINAL_USER in
         '') ;;
         none)

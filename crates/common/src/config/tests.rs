@@ -1135,6 +1135,50 @@ fn agent_remote_terminals_are_off_unless_the_file_allows_them() {
 }
 
 #[test]
+fn agent_tools_are_off_unless_the_file_allows_each_one() {
+    let agent: AgentConfig = parse(AGENT_MIN).unwrap();
+    assert_eq!(agent.remote.processes, ToolAccess::Off);
+    assert_eq!(agent.remote.services, ToolAccess::Off);
+    assert_eq!(agent.remote.registry, ToolAccess::Off);
+    let text = format!(
+        "{AGENT_MIN}\n[remote]\nprocesses = \"read\"\nservices = \"change\"\nregistry = \"off\"\n"
+    );
+    let agent: AgentConfig = parse(&text).unwrap();
+    assert_eq!(agent.remote.processes, ToolAccess::Read);
+    assert_eq!(agent.remote.services, ToolAccess::Change);
+    assert_eq!(agent.remote.registry, ToolAccess::Off);
+    // Each tool apart, and none of the other consents.
+    assert!(!agent.remote.files && !agent.remote.terminal);
+    // Only the file says so: no environment variable sets them.
+    let vars = [
+        ("MONITORFLOW_REMOTE_PROCESSES", "change"),
+        ("MONITORFLOW_REMOTE_SERVICES", "change"),
+        ("MONITORFLOW_REMOTE_REGISTRY", "change"),
+    ];
+    let agent: AgentConfig = parse_with_env(AGENT_MIN, path(), &env(&vars)).unwrap();
+    assert_eq!(agent.remote.processes, ToolAccess::Off);
+    assert_eq!(agent.remote.services, ToolAccess::Off);
+    assert_eq!(agent.remote.registry, ToolAccess::Off);
+    // A boolean or another word is a mistake, not a consent.
+    for bad in ["true", "1", "\"on\"", "\"write\""] {
+        let text = format!("{AGENT_MIN}\n[remote]\nprocesses = {bad}\n");
+        assert!(parse::<AgentConfig>(&text).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn tool_access_orders_reading_below_changing() {
+    assert!(!ToolAccess::Off.reads() && !ToolAccess::Off.changes());
+    assert!(ToolAccess::Read.reads() && !ToolAccess::Read.changes());
+    assert!(ToolAccess::Change.reads() && ToolAccess::Change.changes());
+    for access in ToolAccess::ALL {
+        assert_eq!(ToolAccess::parse(access.as_str()), Some(access));
+    }
+    assert_eq!(ToolAccess::parse("on"), None);
+    assert_eq!(ToolAccess::parse("Read"), None);
+}
+
+#[test]
 fn agent_remote_desktops_have_their_own_consent_off_by_default() {
     let agent: AgentConfig = parse(AGENT_MIN).unwrap();
     assert!(!agent.remote.desktop);

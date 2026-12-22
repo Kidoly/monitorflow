@@ -1,6 +1,6 @@
 # MonitorFlow agent: the privileged commands it runs through `sudo -n`
 # (ADR-0031, ADR-0032, ADR-0035, ADR-0036, ADR-0053, ADR-0094, ADR-0181,
-# ADR-0182, ADR-0188, ADR-0190). Install as /etc/sudoers.d/monitorflow-agent, owner
+# ADR-0182, ADR-0188, ADR-0190, ADR-0241). Install as /etc/sudoers.d/monitorflow-agent, owner
 # root, mode 0440, and check with `visudo -cf`. See docs/deploy-agent.md.
 #
 # Exact command lines, no wildcards: sudo refuses any other argument.
@@ -56,4 +56,11 @@ Cmnd_Alias MONITORFLOW_REMOTE_SHELL = /usr/bin/monitorflow-agent remote-shell
 # runs the files worker as that account (ADR-0198).
 Cmnd_Alias MONITORFLOW_REMOTE_FILES = /usr/bin/monitorflow-agent remote-files
 
-monitorflow ALL=(root) NOPASSWD: MONITORFLOW_PACKAGES, MONITORFLOW_SOFTWARE, MONITORFLOW_REBOOT, MONITORFLOW_SOURCES, MONITORFLOW_SELF_UPDATE, MONITORFLOW_SNAPSHOTS, MONITORFLOW_MAJOR_UPGRADE, MONITORFLOW_ROOT_ACTIONS, MONITORFLOW_REMOTE_SHELL, MONITORFLOW_REMOTE_FILES
+# Changes of the Processes and Services tabs: the helper reads a signed
+# process_change or service_change command on stdin, checks it the same
+# way, refuses unless agent.toml sets that tool to `change`, and only
+# ends a process tree or acts on a service it checked, never one the
+# agent or the firewall needs (ADR-0241). Never a command line.
+Cmnd_Alias MONITORFLOW_REMOTE_CHANGE = /usr/bin/monitorflow-agent remote-change
+
+monitorflow ALL=(root) NOPASSWD: MONITORFLOW_PACKAGES, MONITORFLOW_SOFTWARE, MONITORFLOW_REBOOT, MONITORFLOW_SOURCES, MONITORFLOW_SELF_UPDATE, MONITORFLOW_SNAPSHOTS, MONITORFLOW_MAJOR_UPGRADE, MONITORFLOW_ROOT_ACTIONS, MONITORFLOW_REMOTE_SHELL, MONITORFLOW_REMOTE_FILES, MONITORFLOW_REMOTE_CHANGE

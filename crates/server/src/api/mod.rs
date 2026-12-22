@@ -84,6 +84,10 @@
 //! | POST | `/api/servers/{id}/recommendations/dismiss` | modify | body [`recommendations::KeyRequest`], a current recommendation; 204 |
 //! | POST | `/api/servers/{id}/recommendations/restore` | modify | body [`recommendations::KeyRequest`], a dismissed one; 204 |
 //! | POST | `/api/servers/{id}/recommendations/accept` | modify | body [`recommendation_accept::AcceptRequest`], current recommendations with changes to their checks; 201 [`recommendation_accept::AcceptResult`]: the checks and alerts added in one transaction; audited (ADR-0230) |
+//! | GET | `/api/servers/{id}/ai-suggestions` | read | [`ai_suggestions::SuggestionList`]: whether people may ask the AI for check suggestions, whether an ask runs, and the suggestions waiting for a person (ADR-0239) |
+//! | POST | `/api/servers/{id}/ai-suggestions` | modify | asks the AI for the checks the server lacks; 201 [`ai_suggestions::Asked`], replacing the suggestions still waiting; 409 while switched off, AI is off or an ask for the server runs; 400 in plain words when the AI fails; audited as `ai_check_suggestion.ask` |
+//! | POST | `/api/servers/{id}/ai-suggestions/{suggestion}/accept` | modify | body [`ai_suggestions::accept::AcceptRequest`], a person's changes or `{}`; adds the suggestion's check and alert, checked again as if added by hand; 201 [`ai_suggestions::accept::Accepted`]; 404 when none waits with this ID; 409 when its name is taken; audited as `ai_check_suggestion.accept` |
+//! | POST | `/api/servers/{id}/ai-suggestions/{suggestion}/refuse` | modify | refuses a suggestion waiting for a person, which the AI then sees as refused; 204; 404 when none waits with this ID; audited as `ai_check_suggestion.refuse` |
 //! | GET | `/api/servers/{id}/website-checks` | read | [`website_checks::WebsiteChecks`]: each website check with its last status, time, final URL and certificate (ADR-0150) |
 //! | GET | `/api/check-templates` | read | [`check_templates::CheckTemplates`]: what each ready-made application check measures and its default alerts (ADR-0183) |
 //! | GET | `/api/checks/usage` | read | [`checks::UsageList`]: servers running each check, over the sites read, for the catalogue's "Most used" |
@@ -889,6 +893,7 @@ pub mod offline_alerts;
 pub mod on_call;
 pub(crate) mod one_time;
 pub mod openapi;
+mod openapi_ai_suggestions;
 pub mod openapi_auto_update;
 pub mod openapi_campaigns;
 mod openapi_checks;
@@ -907,12 +912,15 @@ mod openapi_maintenance;
 mod openapi_maps;
 mod openapi_network_scans;
 mod openapi_plugins;
+mod openapi_processes;
 mod openapi_psa;
+mod openapi_registry;
 pub mod openapi_remediation;
 mod openapi_remote;
 mod openapi_reports;
 mod openapi_repositories;
 mod openapi_scripts;
+mod openapi_services;
 mod openapi_settings;
 mod openapi_snmp;
 mod openapi_software;
@@ -941,7 +949,11 @@ pub mod remediation_incidents;
 pub mod remediation_messages;
 pub mod remediation_runs;
 mod remote_files;
+mod remote_processes;
+mod remote_registry;
+mod remote_services;
 mod remote_sessions;
+mod remote_tools;
 pub mod report_schedules;
 pub mod repositories;
 pub mod revoke;
@@ -1696,6 +1708,18 @@ pub fn router(state: ApiState) -> Router {
             "/api/servers/{id}/recommendations/accept",
             post(recommendation_accept::accept),
         )
+        .route(
+            "/api/servers/{id}/ai-suggestions",
+            get(ai_suggestions::list).post(ai_suggestions::ask),
+        )
+        .route(
+            "/api/servers/{id}/ai-suggestions/{suggestion}/accept",
+            post(ai_suggestions::accept::accept),
+        )
+        .route(
+            "/api/servers/{id}/ai-suggestions/{suggestion}/refuse",
+            post(ai_suggestions::refuse),
+        )
         .route("/api/checks/usage", get(checks::usage))
         .route("/api/check-templates", get(check_templates::list))
         .route("/api/sites/{id}/sensors", get(sensors::effective_site))
@@ -1840,6 +1864,27 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/servers/{id}/files/folders",
             post(remote_files::create_folder),
+        )
+        // The Processes tab of a server (ADR-0241).
+        .route("/api/servers/{id}/processes", get(remote_processes::list))
+        .route(
+            "/api/servers/{id}/processes/end",
+            post(remote_processes::end),
+        )
+        // The Services tab of a server (ADR-0241).
+        .route("/api/servers/{id}/registry", get(remote_registry::read))
+        .route(
+            "/api/servers/{id}/registry/values",
+            put(remote_registry::set_value).delete(remote_registry::delete_value),
+        )
+        .route(
+            "/api/servers/{id}/registry/keys",
+            post(remote_registry::create_key).delete(remote_registry::delete_key),
+        )
+        .route("/api/servers/{id}/services", get(remote_services::list))
+        .route(
+            "/api/servers/{id}/services/actions",
+            post(remote_services::act),
         )
         .route("/api/remote-sessions/{id}", get(remote_sessions::detail))
         .route(

@@ -111,6 +111,8 @@ mod tests {
             rows: 0,
             request: Vec::new(),
             max_transfer_bytes: 0,
+            tool: None,
+            changes: false,
         }
     }
 

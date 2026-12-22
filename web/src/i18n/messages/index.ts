@@ -34,13 +34,16 @@ import * as monitoring from "./monitoring";
 import * as notifications from "./notifications";
 import * as onCall from "./onCall";
 import * as plugins from "./plugins";
+import * as processes from "./processes";
 import * as psa from "./psa";
 import * as relays from "./relays";
+import * as registry from "./registry";
 import * as remediation from "./remediation";
 import * as files from "./files";
 import * as remote from "./remote";
 import * as reports from "./reports";
 import * as rollback from "./rollback";
+import * as services from "./services";
 import * as rules from "./rules";
 import * as scripts from "./scripts";
 import * as sensors from "./sensors";
@@ -93,9 +96,12 @@ export const en = {
   notifications: notifications.en,
   onCall: onCall.en,
   plugins: plugins.en,
+  processes: processes.en,
   psa: psa.en,
   relays: relays.en,
+  registry: registry.en,
   remediation: remediation.en,
+  services: services.en,
   files: files.en,
   remote: remote.en,
   reports: reports.en,
@@ -151,9 +157,12 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   notifications: notifications.fr,
   onCall: onCall.fr,
   plugins: plugins.fr,
+  processes: processes.fr,
   psa: psa.fr,
   relays: relays.fr,
+  registry: registry.fr,
   remediation: remediation.fr,
+  services: services.fr,
   files: files.fr,
   remote: remote.fr,
   reports: reports.fr,

@@ -19,8 +19,8 @@ const postgres: CheckRecommendation = {
   title: "PostgreSQL is running",
   evidence: ["postgresql@16-main.service is running", "port 5432 is listening"],
   checks: [
-    { kind: "systemd", params: { units: "postgresql@16-main.service" }, interval_ms: null, alerts: [down("active")] },
-    { kind: "port", params: { port: "5432", host: "127.0.0.1" }, interval_ms: 30_000, alerts: [down("up")] },
+    { kind: "systemd", params: { units: "postgresql@16-main.service" }, interval_ms: null, alerts: [down("active")], asks: [] },
+    { kind: "port", params: { port: "5432", host: "127.0.0.1" }, interval_ms: 30_000, alerts: [down("up")], asks: [] },
   ],
   note: null,
   dismissed_by: null,
@@ -30,7 +30,7 @@ const share: CheckRecommendation = {
   key: "share:/mnt/backup",
   title: "/mnt/backup is a share on nas.lan",
   evidence: ["/mnt/backup is mounted from nas.lan (nfs4)"],
-  checks: [{ kind: "port", params: { port: "2049", host: "nas.lan" }, interval_ms: null, alerts: [down("up")] }],
+  checks: [{ kind: "port", params: { port: "2049", host: "nas.lan" }, interval_ms: null, alerts: [down("up")], asks: [] }],
   note: null,
   dismissed_by: "alice",
   dismissed_at: new Date().toISOString(),
@@ -138,9 +138,9 @@ describe("CheckRecommendations", () => {
       title: "Proxmox VE is running",
       evidence: ["pveproxy.service is running", "port 8006 is listening"],
       checks: [
-        { kind: "systemd", params: { units: "pveproxy.service" }, interval_ms: null, alerts: [down("active")] },
-        { kind: "port", params: { port: "8006", host: "127.0.0.1" }, interval_ms: null, alerts: [down("up")] },
-        { kind: "proxmox", params: node, interval_ms: null, alerts: [down("quorate")] },
+        { kind: "systemd", params: { units: "pveproxy.service" }, interval_ms: null, alerts: [down("active")], asks: [] },
+        { kind: "port", params: { port: "8006", host: "127.0.0.1" }, interval_ms: null, alerts: [down("up")], asks: [] },
+        { kind: "proxmox", params: node, interval_ms: null, alerts: [down("quorate")], asks: ["token"] },
       ],
       note: { en: "Create a read-only token with pveum.", fr: "Créez un jeton en lecture seule avec pveum." },
       dismissed_by: null,
@@ -182,7 +182,7 @@ describe("CheckRecommendations", () => {
       ...postgres,
       key: "redis",
       title: "Redis is running",
-      checks: [{ kind: "port", params: { port: "6379", host: "127.0.0.1" }, interval_ms: null, alerts: [] }],
+      checks: [{ kind: "port", params: { port: "6379", host: "127.0.0.1" }, interval_ms: null, alerts: [], asks: [] }],
     };
     const fetchMock = stubFetch({
       [ROUTE]: { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [redis] } },
@@ -207,6 +207,58 @@ describe("CheckRecommendations", () => {
         { accept: [{ key: "redis", changes: [{ check: { kind: "port", params: port }, params: port, interval_ms: 60_000 }] }] },
       ]),
     );
+  });
+
+  it("shows a rule's note, its commands as code, in the interface's language", async () => {
+    const docker: CheckRecommendation = {
+      ...postgres,
+      key: "docker",
+      title: "Docker is running",
+      evidence: ["docker.service is running", "/var/run/docker.sock exists but the agent may not use it"],
+      checks: [{ kind: "docker", params: {}, interval_ms: null, alerts: [], asks: [] }],
+      note: { en: "Run `sudo usermod -aG docker monitorflow` to allow it.", fr: "Lancez `sudo usermod -aG docker monitorflow` pour le permettre." },
+    };
+    stubFetch({ [ROUTE]: { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [docker] } } });
+    const { unmount } = render(<CheckRecommendations {...props} canEdit />);
+    const command = await screen.findByText("sudo usermod -aG docker monitorflow");
+    expect(command.tagName).toBe("CODE");
+    expect(command.parentElement).toHaveTextContent("Run sudo usermod -aG docker monitorflow to allow it.");
+    unmount();
+
+    setActiveLocale("fr");
+    render(<CheckRecommendations {...props} canEdit />);
+    expect((await screen.findByText("sudo usermod -aG docker monitorflow")).parentElement).toHaveTextContent(
+      "Lancez sudo usermod -aG docker monitorflow pour le permettre.",
+    );
+  });
+
+  it("asks for what a check needs before adding it", async () => {
+    const user = userEvent.setup();
+    const database: CheckRecommendation = {
+      ...postgres,
+      checks: [{ kind: "postgresql", params: { host: "127.0.0.1" }, interval_ms: null, alerts: [], asks: ["password"] }],
+    };
+    const fetchMock = stubFetch({
+      [ROUTE]: { status: 200, body: { reported_at: new Date().toISOString(), recommendations: [database] } },
+      [ACCEPT]: { status: 201, body: { added: [] } },
+    });
+    render(<CheckRecommendations {...props} canEdit />);
+
+    // No Add in one click: it opens the form, and Edit would be the same.
+    const add = await screen.findByRole("button", { name: "Add the check for PostgreSQL is running…" });
+    expect(add).toHaveTextContent("Add check…");
+    expect(screen.queryByRole("button", { name: "Edit before adding: PostgreSQL is running" })).not.toBeInTheDocument();
+    await user.click(add);
+    const form = screen.getByRole("form", { name: "Checks to add for PostgreSQL is running" });
+    await user.click(within(form).getByRole("button", { name: "Add check" }));
+    expect(form).toHaveTextContent("Enter the password.");
+    expect(sentBodies(fetchMock, ACCEPT)).toEqual([]);
+
+    await user.type(within(form).getByLabelText("Password"), "s3cret");
+    await user.click(within(form).getByRole("button", { name: "Add check" }));
+    await vi.waitFor(() => expect(sentBodies(fetchMock, ACCEPT)).toHaveLength(1));
+    const [body] = sentBodies(fetchMock, ACCEPT) as { accept: { changes: { params: Record<string, string> }[] }[] }[];
+    expect(body!.accept[0]!.changes[0]!.params).toMatchObject({ host: "127.0.0.1", password: "s3cret" });
   });
 
   it("speaks French, leaving the agent's findings as they came", async () => {
