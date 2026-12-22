@@ -999,6 +999,35 @@ mod signed {
     }
 
     #[test]
+    fn tool_changes_take_their_step_and_payload_from_the_signed_command() {
+        use monitorflow_common::command::PROCESS_CHANGE;
+
+        let ca = Ca::new();
+        let host = Host::pinned(&ca);
+        let check = |request: &Request| authorized(request, &host.place, &configured(), unix_ms());
+        let end = command(&ca, "t-1", PROCESS_CHANGE, &[1, 2, 3]);
+        let tool_change = Request::ToolChange {
+            kind: PROCESS_CHANGE.into(),
+            payload: "AQID".into(),
+        };
+        // Another tool's step does not take this command.
+        assert!(check(&Request::signed(&end, Step::ServiceChange, None)).is_err());
+        assert_eq!(
+            check(&Request::signed(&end, Step::ProcessChange, None)),
+            Ok(tool_change.clone())
+        );
+        // Once only, and never straight from the pipe.
+        assert!(check(&Request::signed(&end, Step::ProcessChange, None)).is_err());
+        assert!(check(&tool_change).is_err());
+        let wire =
+            serde_json::to_string(&Request::signed(&end, Step::RegistryChange, None)).unwrap();
+        assert!(wire.contains(r#""step":"registry_change""#), "{wire}");
+        let reply: Reply = serde_json::from_str(r#"{"tool":"CgA="}"#).unwrap();
+        assert_eq!(reply, Reply::Tool("CgA=".into()));
+        assert!(Step::ProcessChange.tool_change() && !Step::Software.tool_change());
+    }
+
+    #[test]
     fn signed_requests_keep_their_wire_format_both_ways() {
         // An older agent sends its data directory; a newer one too, for an
         // older service. Both still parse.

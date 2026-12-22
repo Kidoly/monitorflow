@@ -321,7 +321,7 @@ export interface RemoteSession {
   id: string;
   server_id: string;
   hostname: string;
-  kind: "terminal" | "desktop" | "files";
+  kind: "terminal" | "desktop" | "files" | "processes" | "services" | "registry";
   /** The username of who opened it. */
   requested_by: string;
   created_at: string;
@@ -436,6 +436,135 @@ export interface FilePreview {
 export interface FilesDone {
   size: number;
   entries: number;
+}
+
+/** `GET /api/servers/{id}/processes` (ADR-0241): what runs on a server. */
+export interface ProcessList {
+  processes: ProcessEntry[];
+  /** More than 5,000 processes: the least busy are left out. */
+  truncated: boolean;
+  processors: number;
+  memory_total_bytes: number;
+  /** Linux `/proc` is mounted with `hidepid`: only the agent's own processes are listed. */
+  hidden: boolean;
+  /** The account the list is read as: `monitorflow`, `NT SERVICE\MonitorFlowAgent`. */
+  account: string;
+  /** The server allows ending processes, and its agent can. */
+  can_end: boolean;
+}
+
+/** One process (ADR-0241). */
+export interface ProcessEntry {
+  pid: number;
+  parent_pid: number;
+  name: string;
+  /** Null where the agent's account may not see it. */
+  user: string | null;
+  /** Share of all the machine's processors since this person's previous list, 0 to 100. */
+  cpu_percent: number;
+  /** Resident memory on Linux, the working set on Windows. */
+  memory_bytes: number;
+  /** Cut at 4 KiB; null where the agent's account may not read it. */
+  command_line: string | null;
+  /** With `pid`, names the process: an ID is used again once its process ends. */
+  started_at_ms: number;
+}
+
+/** `GET /api/servers/{id}/services` (ADR-0241): a server's services, by name. */
+export interface ServiceList {
+  services: ServiceEntry[];
+  /** More than 5,000 services: the last by name are left out. */
+  truncated: boolean;
+  /** The account the list is read as. */
+  account: string;
+  /** The server allows changing services, and its agent can. */
+  can_change: boolean;
+}
+
+/** One service (ADR-0241): the same words on Linux and Windows. */
+export interface ServiceEntry {
+  /** The unit (`nginx.service`) or the Windows service's name: what an action names. */
+  name: string;
+  /** The unit's description, the Windows display name. */
+  description: string;
+  state: "running" | "stopped" | "failed" | "starting" | "stopping" | "paused" | "other";
+  /** systemd's own words, `active (exited)`; null on Windows. */
+  detail: string | null;
+  /** Null where the agent's account may not read it. */
+  start: "automatic" | "delayed" | "manual" | "disabled" | "static" | null;
+  /** The unit file's state, `enabled`, `indirect`; null on Windows. */
+  start_detail: string | null;
+  /** Windows: the account it runs as, and its process ID while it runs. */
+  account: string | null;
+  pid: number | null;
+  /** The agent, its update service, Defender or the firewall: never stopped, restarted or kept from starting at boot. */
+  protected: boolean;
+}
+
+/** `start`, `stop`, `restart`, `enable` (start at boot) or `disable` (not at boot). */
+export type ServiceAction = "start" | "stop" | "restart" | "enable" | "disable";
+
+/** What a change of a service did. */
+export interface ServiceChanged {
+  message: string;
+  /** What it was before and is after: `active (running), enabled`, `running, automatic`. */
+  before: string;
+  after: string;
+}
+
+/** `GET /api/servers/{id}/registry` (ADR-0241): a key's subkeys and values; the roots for the empty path. */
+export interface RegistryKey {
+  /** `HKLM\SOFTWARE\Example`; empty for the roots, which are then its subkeys. */
+  path: string;
+  /** The key above, null at the roots ("" for a root: the roots). */
+  parent: string | null;
+  subkeys: RegistrySubkey[];
+  values: RegistryValue[];
+  /** Too many entries or too much data: the last values, then the last keys, are left out. */
+  truncated: boolean;
+  /** The account the key is read as. */
+  account: string;
+  /** The server allows changing the registry, and its agent and update service can. */
+  can_change: boolean;
+  /** Defender's, the firewall's, a protected service's key, or under one: never changed. */
+  protected: boolean;
+}
+
+export interface RegistrySubkey {
+  name: string;
+  path: string;
+  /** It is, or holds, a protected key, or is a first-level key: never deleted. */
+  protected: boolean;
+}
+
+/** One value; its data as the tab shows it (strings, lines, decimal numbers, hex bytes). */
+export interface RegistryValue {
+  /** "" for the key's default value. */
+  name: string;
+  type: string;
+  data: string;
+  size: number;
+  /** Larger than 64 KiB: only its start is shown. */
+  cut: boolean;
+}
+
+/** The types the tab writes. */
+export type RegistryType = "REG_SZ" | "REG_EXPAND_SZ" | "REG_MULTI_SZ" | "REG_DWORD" | "REG_QWORD" | "REG_BINARY";
+
+/** What a change of the registry did. */
+export interface RegistryChanged {
+  message: string;
+  before: { type: string; data: string } | null;
+  after: { type: string; data: string } | null;
+  /** A key deleted with what it held: how many keys and values went. */
+  deleted: number;
+}
+
+/** What ending a process did. */
+export interface ProcessEnded {
+  message: string;
+  /** Processes ended: the one asked for and what it started. */
+  count: number;
 }
 
 /** An `ai_commands` command: who asked to turn AI commands on or off, and what came of it (ADR-0098). */
@@ -7110,6 +7239,54 @@ export const api = {
   deleteFile: (serverId: string, path: string, recursive: boolean) =>
     request<FilesDone>(withQuery(`/api/servers/${encodeURIComponent(serverId)}/files`, { path, recursive }), {
       method: "DELETE",
+    }),
+
+  /** A server's processes (ADR-0241); reading is not audited. */
+  processes: (serverId: string, signal?: AbortSignal) =>
+    request<ProcessList>(`/api/servers/${encodeURIComponent(serverId)}/processes`, { signal }),
+
+  /** A server's services (ADR-0241); reading is not audited. */
+  services: (serverId: string, signal?: AbortSignal) =>
+    request<ServiceList>(`/api/servers/${encodeURIComponent(serverId)}/services`, { signal }),
+
+  /** Starts, stops, restarts a service or changes whether it starts at boot; audited. */
+  serviceAction: (serverId: string, name: string, action: ServiceAction) =>
+    request<ServiceChanged>(`/api/servers/${encodeURIComponent(serverId)}/services/actions`, {
+      method: "POST",
+      body: { name, action },
+    }),
+
+  /** A registry key of a Windows server, or the roots for "" (ADR-0241). */
+  registry: (serverId: string, key: string, signal?: AbortSignal) =>
+    request<RegistryKey>(`/api/servers/${encodeURIComponent(serverId)}/registry?key=${encodeURIComponent(key)}`, { signal }),
+
+  /** Creates or replaces a value; audited with what was there. */
+  setRegistryValue: (serverId: string, body: { key: string; name: string; type: RegistryType; data: string }) =>
+    request<RegistryChanged>(`/api/servers/${encodeURIComponent(serverId)}/registry/values`, { method: "PUT", body }),
+
+  /** Deletes a value ("" for the default value); audited. */
+  deleteRegistryValue: (serverId: string, key: string, name: string) =>
+    request<RegistryChanged>(
+      `/api/servers/${encodeURIComponent(serverId)}/registry/values?key=${encodeURIComponent(key)}&name=${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    ),
+
+  /** Creates a key under one that exists; audited. */
+  createRegistryKey: (serverId: string, key: string) =>
+    request<RegistryChanged>(`/api/servers/${encodeURIComponent(serverId)}/registry/keys`, { method: "POST", body: { key } }),
+
+  /** Deletes a key, with what it holds when `recursive`; audited. */
+  deleteRegistryKey: (serverId: string, key: string, recursive: boolean) =>
+    request<RegistryChanged>(
+      `/api/servers/${encodeURIComponent(serverId)}/registry/keys?key=${encodeURIComponent(key)}&recursive=${recursive}`,
+      { method: "DELETE" },
+    ),
+
+  /** Ends a process and what it started, named by its ID and start; audited. */
+  endProcess: (serverId: string, pid: number, startedAtMs: number) =>
+    request<ProcessEnded>(`/api/servers/${encodeURIComponent(serverId)}/processes/end`, {
+      method: "POST",
+      body: { pid, started_at_ms: startedAtMs },
     }),
 
   remoteAccessSettings: (signal?: AbortSignal) =>

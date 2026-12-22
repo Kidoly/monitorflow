@@ -912,12 +912,15 @@ mod openapi_maintenance;
 mod openapi_maps;
 mod openapi_network_scans;
 mod openapi_plugins;
+mod openapi_processes;
 mod openapi_psa;
+mod openapi_registry;
 pub mod openapi_remediation;
 mod openapi_remote;
 mod openapi_reports;
 mod openapi_repositories;
 mod openapi_scripts;
+mod openapi_services;
 mod openapi_settings;
 mod openapi_snmp;
 mod openapi_software;
@@ -946,7 +949,11 @@ pub mod remediation_incidents;
 pub mod remediation_messages;
 pub mod remediation_runs;
 mod remote_files;
+mod remote_processes;
+mod remote_registry;
+mod remote_services;
 mod remote_sessions;
+mod remote_tools;
 pub mod report_schedules;
 pub mod repositories;
 pub mod revoke;
@@ -1857,6 +1864,27 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/servers/{id}/files/folders",
             post(remote_files::create_folder),
+        )
+        // The Processes tab of a server (ADR-0241).
+        .route("/api/servers/{id}/processes", get(remote_processes::list))
+        .route(
+            "/api/servers/{id}/processes/end",
+            post(remote_processes::end),
+        )
+        // The Services tab of a server (ADR-0241).
+        .route("/api/servers/{id}/registry", get(remote_registry::read))
+        .route(
+            "/api/servers/{id}/registry/values",
+            put(remote_registry::set_value).delete(remote_registry::delete_value),
+        )
+        .route(
+            "/api/servers/{id}/registry/keys",
+            post(remote_registry::create_key).delete(remote_registry::delete_key),
+        )
+        .route("/api/servers/{id}/services", get(remote_services::list))
+        .route(
+            "/api/servers/{id}/services/actions",
+            post(remote_services::act),
         )
         .route("/api/remote-sessions/{id}", get(remote_sessions::detail))
         .route(

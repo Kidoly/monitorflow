@@ -266,7 +266,8 @@ pub struct RemoteSession {
     pub id: Uuid,
     pub server_id: Uuid,
     pub hostname: String,
-    /// `terminal`, `desktop` or `files` (ADR-0198).
+    /// `terminal`, `desktop`, `files` (ADR-0198), or `processes`,
+    /// `services` or `registry` (ADR-0241).
     pub kind: String,
     /// The username of who opened it, kept when the account goes.
     pub requested_by: String,

@@ -639,6 +639,12 @@ message RemoteData {
     FileRequest file_request = 6;
     // Agent to server, files sessions only: its answer, or a part of it.
     FileResponse file_response = 7;
+    // Server to agent, tool sessions only (ADR-0241): a part of an
+    // encoded `ToolCall`.
+    ToolPart tool_request = 8;
+    // Agent to server, tool sessions only: a part of an encoded
+    // `ToolAnswer`.
+    ToolPart tool_response = 9;
   }
 }
 
@@ -789,6 +795,215 @@ message FileDone {
 
 message FileError {
   // `common::remote_files` codes: `not_found`, `exists`, ...
+  string code = 1;
+  string message = 2;
+}
+
+// A part of a tool session's call or answer (ADR-0241). Lists of
+// thousands of processes cross in parts, so that each sealed frame fits
+// in a PostgreSQL notification between central server instances.
+message ToolPart {
+  // Chosen by the server, unique among the session's open calls; the
+  // parts of the answer carry it too.
+  uint32 id = 1;
+  // At most `common::remote::MAX_CHUNK` bytes.
+  bytes part = 2;
+  // The message is whole with this part.
+  bool last = 3;
+}
+
+// What the Processes, Services or Registry tab asks of the agent. Each
+// session answers only the calls of its own tool.
+message ToolCall {
+  oneof op {
+    // A change the central server signed: a `process_change`,
+    // `service_change` or `registry_change` command whose payload says
+    // what to do. The privileged side checks it again (ADR-0108).
+    Command change = 1;
+    // The Processes tab's list, read as the agent's account.
+    ListProcesses list_processes = 2;
+    // The Services tab's list, read as the agent's account.
+    ListServices list_services = 3;
+    // A key of the Registry tab, read as the agent's account.
+    ListKey list_key = 4;
+  }
+}
+
+message ListProcesses {}
+
+message ListServices {}
+
+message ListKey {
+  // `HKLM\SOFTWARE\Example`, read by
+  // `common::remote_tools::registry::KeyPath`; empty for the roots.
+  string key = 1;
+}
+
+message ToolAnswer {
+  oneof body {
+    ToolChanged changed = 1;
+    ToolError error = 2;
+    ProcessList processes = 3;
+    ServiceList services = 4;
+    RegistryKey key = 5;
+  }
+}
+
+// Every process the agent's account sees, the busiest first.
+message ProcessList {
+  // At most `common::remote_tools::MAX_PROCESSES`.
+  repeated ProcessInfo processes = 1;
+  // There were more: the least busy are left out.
+  bool truncated = 2;
+  // The machine's processors and memory, for the processor and memory
+  // columns.
+  uint32 processors = 3;
+  uint64 memory_total_bytes = 4;
+  // Linux: `/proc` is mounted with `hidepid`, so only the agent's own
+  // processes are listed.
+  bool hidden = 5;
+  // The account the list was read as.
+  string account = 6;
+}
+
+message ProcessInfo {
+  uint32 pid = 1;
+  uint32 parent_pid = 2;
+  string name = 3;
+  // Empty where the agent's account may not see it.
+  string user = 4;
+  // The share of all the machine's processors used since the session's
+  // previous list, 0 to 100.
+  float cpu_percent = 5;
+  // Resident memory on Linux, the working set on Windows.
+  uint64 memory_bytes = 6;
+  // Cut at `common::remote_tools::MAX_COMMAND_LINE` bytes; empty where
+  // the agent's account may not read it.
+  string command_line = 7;
+  // With `pid`, names the process: an ID is used again once it ends.
+  int64 started_at_ms = 8;
+}
+
+// Every service of the machine, by name: systemd's on Linux, the Win32
+// services of the Service Control Manager on Windows (not drivers).
+message ServiceList {
+  // At most `common::remote_tools::MAX_SERVICES`.
+  repeated ServiceInfo services = 1;
+  // There were more: the last by name are left out.
+  bool truncated = 2;
+  // The account the list was read as.
+  string account = 3;
+}
+
+message ServiceInfo {
+  // The unit (`nginx.service`) or the Windows service's name (`Spooler`).
+  string name = 1;
+  // The unit's description, the Windows service's display name.
+  string description = 2;
+  // `common::remote_tools::service::state`: `running`, `stopped`,
+  // `failed`, `starting`, `stopping`, `paused` or `other`.
+  string state = 3;
+  // systemd's own words, `active (exited)`; empty on Windows.
+  string detail = 4;
+  // `common::remote_tools::service::start`: `automatic`, `delayed`,
+  // `manual`, `disabled` or `static` (systemd units `enable` cannot change).
+  string start = 5;
+  // The unit file's state, `enabled`, `indirect`; empty on Windows.
+  string start_detail = 6;
+  // Windows: the account it runs as, and its process ID while it runs.
+  string account = 7;
+  uint32 pid = 8;
+}
+
+// A change done.
+// A key's subkeys and values, each by name without case.
+message RegistryKey {
+  // The key as `KeyPath` writes it (`HKLM\SOFTWARE\Example`); empty for
+  // the roots, which are then its subkeys (`HKLM`, `HKU`).
+  string path = 1;
+  repeated string subkeys = 2;
+  repeated RegistryValue values = 3;
+  // More than `common::remote_tools::registry::MAX_ENTRIES` subkeys and
+  // values together: the last values, then the last subkeys, are left out.
+  bool truncated = 4;
+  // The account the key was read as.
+  string account = 5;
+}
+
+message RegistryValue {
+  // Empty for the key's default value.
+  string name = 1;
+  // `REG_SZ`, `REG_DWORD`, ... (`registry::kind`).
+  string kind = 2;
+  // As `registry::data_text` shows it, from at most `registry::MAX_DATA`
+  // bytes.
+  string data = 3;
+  // The data's whole size in bytes: above `MAX_DATA`, `data` shows only
+  // its start.
+  uint32 size = 4;
+}
+
+message ToolChanged {
+  // What was done, in a sentence.
+  string message = 1;
+  // Processes: how many ended, the one asked for and what it started.
+  uint32 count = 2;
+  // Processes: the name and user of the one asked for, as the
+  // privileged side found them, for the audit log. Services: the service.
+  string name = 3;
+  string user = 4;
+  // Services: what it was before the change and is after,
+  // `active (running), enabled` or `running, automatic`, for the audit log.
+  string before = 5;
+  string after = 6;
+  // Registry: the value's type before (empty when there was none) and
+  // after (empty when deleted), its data in `before` and `after`. A key
+  // deleted says what it held in `before`, and `count` how many subkeys
+  // and values went.
+  string before_kind = 7;
+  string after_kind = 8;
+}
+
+// The payload of a signed `process_change` command: end this process and
+// what it started.
+message ProcessEnd {
+  uint32 pid = 1;
+  // When it started, as the list said: refused with `changed` when the ID
+  // now names a process started at another time.
+  int64 started_at_ms = 2;
+}
+
+// The payload of a signed `service_change` command.
+message ServiceChange {
+  // The unit or the Windows service's name, as the list gave it.
+  string name = 1;
+  // `common::remote_tools::service::action`: `start`, `stop`, `restart`,
+  // `enable` (start at boot) or `disable` (not at boot).
+  string action = 2;
+}
+
+// The payload of a signed `registry_change` command.
+message RegistryChange {
+  // `common::remote_tools::registry::op`: `set_value`, `delete_value`,
+  // `create_key` or `delete_key`.
+  string op = 1;
+  // The key, as `registry::KeyPath` reads it; for `create_key` the new
+  // key, whose parent exists.
+  string key = 2;
+  // `set_value` and `delete_value`: the value's name, empty for the
+  // key's default value.
+  string name = 3;
+  // `set_value`: one of `registry::kind::WRITABLE`, and the data as
+  // `registry::data_text` shows it.
+  string kind = 4;
+  string data = 5;
+  // `delete_key`: with what it holds; without, a key that holds
+  // anything is refused.
+  bool recursive = 6;
+}
+
+message ToolError {
+  // `common::remote_tools::code`: `invalid`, `protected`, `busy`, ...
   string code = 1;
   string message = 2;
 }

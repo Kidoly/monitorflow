@@ -83,7 +83,7 @@ function Random-Part {
 $token = "mfe1.$(Random-Part).$(Random-Part)"
 
 Write-Host "== install"
-$log = Msiexec "install" @("/i", "`"$Msi`"", "UPSTREAM_URL=https://127.0.0.1:7443", "ENROLLMENT_TOKEN=$token", "AI_COMMANDS_FROM_WEB=1", "REMOTE_TERMINAL=1", "REMOTE_DESKTOP=1", "REMOTE_FILES=1", "SOFTWARE_FROM_WEB=1")
+$log = Msiexec "install" @("/i", "`"$Msi`"", "UPSTREAM_URL=https://127.0.0.1:7443", "ENROLLMENT_TOKEN=$token", "AI_COMMANDS_FROM_WEB=1", "REMOTE_TERMINAL=1", "REMOTE_DESKTOP=1", "REMOTE_FILES=1", "REMOTE_PROCESSES=read", "REMOTE_SERVICES=change", "REMOTE_REGISTRY=read", "SOFTWARE_FROM_WEB=1")
 Check (-not (Select-String -Path $log -SimpleMatch $token -Quiet)) "the MSI log does not contain the token"
 Check (Test-Path "$bin\monitorflow-agent.exe") "the binary is in $bin"
 Check (Test-Path "$bin\agent.windows.example.toml") "the example configuration is in $bin"
@@ -119,6 +119,9 @@ Check ($config -match '(?m)^from_web = true') "AI_COMMANDS_FROM_WEB=1 lets the w
 Check ($config -match '(?m)^terminal = true') "REMOTE_TERMINAL=1 allows remote terminals (ADR-0190)"
 Check ($config -match '(?m)^desktop = true') "REMOTE_DESKTOP=1 allows remote desktops (ADR-0190)"
 Check ($config -match '(?m)^files = true') "REMOTE_FILES=1 allows file transfers (ADR-0198)"
+Check ($config -match '(?m)^processes = "read"') "REMOTE_PROCESSES=read lets people see processes (ADR-0241)"
+Check ($config -match '(?m)^services = "change"') "REMOTE_SERVICES=change lets people change services (ADR-0241)"
+Check ($config -match '(?m)^registry = "read"') "REMOTE_REGISTRY=read lets people browse the registry (ADR-0241)"
 Check ($config -match '(?m)^software = true') "SOFTWARE_FROM_WEB=1 lets the central server install software (ADR-0188)"
 $source = "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\$service"
 Check (Test-Path $source) "the Event Log source is registered"
