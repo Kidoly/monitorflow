@@ -475,7 +475,8 @@ impl Connection {
         result.map_err(|error| self.explain(&error))
     }
 
-    fn explain(&self, error: &AiError) -> String {
+    /// What went wrong with these settings, in plain words.
+    pub fn explain(&self, error: &AiError) -> String {
         match self.kind {
             AiProviderKind::Anthropic => claude::explain(error),
             AiProviderKind::OpenAi => {

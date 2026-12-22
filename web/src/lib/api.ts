@@ -1687,6 +1687,43 @@ export interface AcceptedRecommendation {
   changes?: RecommendedCheckChange[];
 }
 
+/** A check the AI suggested for a server, waiting for a person (ADR-0239). */
+export interface AiCheckSuggestion {
+  id: string;
+  kind: string;
+  name: string;
+  params: Record<string, string>;
+  interval_ms: number;
+  /** Its alert: `monitorflow_<name>_<suffix>`. */
+  metric: string;
+  comparison: Comparison;
+  warning: number | null;
+  critical: number | null;
+  duration_s: number;
+  /** The AI's words: untrusted, shown as plain text only. */
+  justification: string;
+  /** `provider/model`. */
+  source: string;
+  asked_by: string | null;
+  asked_at: string;
+}
+
+/** `GET /api/servers/{id}/ai-suggestions`. */
+export interface AiCheckSuggestionList {
+  /** AI is set up and a global administrator switched check suggestions on. */
+  available: boolean;
+  /** An ask for this server runs. */
+  asking: boolean;
+  suggestions: AiCheckSuggestion[];
+}
+
+/** What a person changed in a suggestion before adding it. */
+export interface AiCheckSuggestionChanges {
+  params?: Record<string, string>;
+  interval_ms?: number;
+  levels?: { warning: number | null; critical: number | null };
+}
+
 export type ConfigOwner = { kind: "sites" | "servers"; id: string };
 
 /** Body of a sensor row create or update (ADR-0016); an update replaces every field. */
@@ -4980,6 +5017,8 @@ export interface AiSettings {
   language?: "en" | "fr" | null;
   /** The language of the next diagnosis. */
   effective_language?: "en" | "fr";
+  /** Whether people may ask the AI for the checks a server lacks (ADR-0239); off by default. Absent from older servers. */
+  check_suggestions?: boolean;
 }
 
 /** What the AI form holds; an empty key or address uses the stored one of the same provider. */
@@ -5930,6 +5969,9 @@ export const api = {
   setAiLanguage: (language: "en" | "fr" | null) =>
     request<AiSettings>("/api/settings/ai/language", { method: "PUT", body: { language } }),
 
+  setAiCheckSuggestions: (enabled: boolean) =>
+    request<AiSettings>("/api/settings/ai/check-suggestions", { method: "PUT", body: { enabled } }),
+
   /** Tests a key and model without saving; an empty key tests the stored one. */
   testAiSettings: (body: AiForm) =>
     request<ChannelTestResult>("/api/settings/ai/test", {
@@ -6525,6 +6567,29 @@ export const api = {
   /** Adds the checks of `accept` with their alerts, in one transaction (ADR-0230). */
   acceptRecommendations: (serverId: string, accept: AcceptedRecommendation[]) =>
     request<unknown>(`/api/servers/${encodeURIComponent(serverId)}/recommendations/accept`, { method: "POST", body: { accept } }),
+
+  aiSuggestions: (serverId: string, signal?: AbortSignal) =>
+    request<AiCheckSuggestionList>(`/api/servers/${encodeURIComponent(serverId)}/ai-suggestions`, { signal }),
+
+  /** One paid request to the AI provider; the new suggestions replace those still waiting. */
+  askAiSuggestions: (serverId: string) =>
+    request<{ suggestions: AiCheckSuggestion[]; left_out: number }>(
+      `/api/servers/${encodeURIComponent(serverId)}/ai-suggestions`,
+      { method: "POST" },
+    ),
+
+  /** Adds the suggestion's check and alert, as written (`{}`) or changed. */
+  acceptAiSuggestion: (serverId: string, id: string, changes: AiCheckSuggestionChanges) =>
+    request<unknown>(
+      `/api/servers/${encodeURIComponent(serverId)}/ai-suggestions/${encodeURIComponent(id)}/accept`,
+      { method: "POST", body: changes },
+    ),
+
+  refuseAiSuggestion: (serverId: string, id: string) =>
+    request<void>(
+      `/api/servers/${encodeURIComponent(serverId)}/ai-suggestions/${encodeURIComponent(id)}/refuse`,
+      { method: "POST" },
+    ),
 
   deleteSensor: (id: string) =>
     request<void>(`/api/sensor_configs/${encodeURIComponent(id)}`, {

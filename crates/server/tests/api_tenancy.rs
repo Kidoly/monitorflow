@@ -1120,6 +1120,27 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             assert_eq!(status, StatusCode::OK, "{body}");
             assert_eq!(body["servers"], json!([]), "{body}");
         }
+        // Check suggestions by the AI (ADR-0239): B's server does not
+        // exist for A, and nothing is asked for it.
+        ("GET", "/api/servers/{id}/ai-suggestions") => {
+            let uri = path.replace("{id}", &b.server.to_string());
+            assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+            let uri = path.replace("{id}", &a.server.to_string());
+            let (status, body) = ctx.call(method, &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["suggestions"], json!([]), "{body}");
+        }
+        ("POST", "/api/servers/{id}/ai-suggestions") => {
+            let uri = path.replace("{id}", &b.server.to_string());
+            assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+        }
+        ("POST", "/api/servers/{id}/ai-suggestions/{suggestion}/accept")
+        | ("POST", "/api/servers/{id}/ai-suggestions/{suggestion}/refuse") => {
+            let uri = path
+                .replace("{id}", &b.server.to_string())
+                .replace("{suggestion}", &Uuid::new_v4().to_string());
+            assert_eq!(ctx.status(method, &uri, None).await, not_found, "{uri}");
+        }
         // Recommendations: B's server does not exist for A.
         ("GET", "/api/servers/{id}/recommendations") => {
             let uri = path.replace("{id}", &b.server.to_string());

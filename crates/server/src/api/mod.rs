@@ -84,6 +84,10 @@
 //! | POST | `/api/servers/{id}/recommendations/dismiss` | modify | body [`recommendations::KeyRequest`], a current recommendation; 204 |
 //! | POST | `/api/servers/{id}/recommendations/restore` | modify | body [`recommendations::KeyRequest`], a dismissed one; 204 |
 //! | POST | `/api/servers/{id}/recommendations/accept` | modify | body [`recommendation_accept::AcceptRequest`], current recommendations with changes to their checks; 201 [`recommendation_accept::AcceptResult`]: the checks and alerts added in one transaction; audited (ADR-0230) |
+//! | GET | `/api/servers/{id}/ai-suggestions` | read | [`ai_suggestions::SuggestionList`]: whether people may ask the AI for check suggestions, whether an ask runs, and the suggestions waiting for a person (ADR-0239) |
+//! | POST | `/api/servers/{id}/ai-suggestions` | modify | asks the AI for the checks the server lacks; 201 [`ai_suggestions::Asked`], replacing the suggestions still waiting; 409 while switched off, AI is off or an ask for the server runs; 400 in plain words when the AI fails; audited as `ai_check_suggestion.ask` |
+//! | POST | `/api/servers/{id}/ai-suggestions/{suggestion}/accept` | modify | body [`ai_suggestions::accept::AcceptRequest`], a person's changes or `{}`; adds the suggestion's check and alert, checked again as if added by hand; 201 [`ai_suggestions::accept::Accepted`]; 404 when none waits with this ID; 409 when its name is taken; audited as `ai_check_suggestion.accept` |
+//! | POST | `/api/servers/{id}/ai-suggestions/{suggestion}/refuse` | modify | refuses a suggestion waiting for a person, which the AI then sees as refused; 204; 404 when none waits with this ID; audited as `ai_check_suggestion.refuse` |
 //! | GET | `/api/servers/{id}/website-checks` | read | [`website_checks::WebsiteChecks`]: each website check with its last status, time, final URL and certificate (ADR-0150) |
 //! | GET | `/api/check-templates` | read | [`check_templates::CheckTemplates`]: what each ready-made application check measures and its default alerts (ADR-0183) |
 //! | GET | `/api/checks/usage` | read | [`checks::UsageList`]: servers running each check, over the sites read, for the catalogue's "Most used" |
@@ -879,6 +883,7 @@ pub mod offline_alerts;
 pub mod on_call;
 pub(crate) mod one_time;
 pub mod openapi;
+mod openapi_ai_suggestions;
 pub mod openapi_auto_update;
 pub mod openapi_campaigns;
 mod openapi_checks;
@@ -1658,6 +1663,18 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/servers/{id}/recommendations/accept",
             post(recommendation_accept::accept),
+        )
+        .route(
+            "/api/servers/{id}/ai-suggestions",
+            get(ai_suggestions::list).post(ai_suggestions::ask),
+        )
+        .route(
+            "/api/servers/{id}/ai-suggestions/{suggestion}/accept",
+            post(ai_suggestions::accept::accept),
+        )
+        .route(
+            "/api/servers/{id}/ai-suggestions/{suggestion}/refuse",
+            post(ai_suggestions::refuse),
         )
         .route("/api/checks/usage", get(checks::usage))
         .route("/api/check-templates", get(check_templates::list))

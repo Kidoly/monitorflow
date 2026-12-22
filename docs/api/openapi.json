@@ -44072,6 +44072,626 @@
         }
       }
     },
+    "/api/v1/servers/{id}/ai-suggestions": {
+      "get": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "List the checks the AI suggested for a server",
+        "description": "The checks the AI suggested for the server that wait for a person, from the latest ask: each a check, as `POST /api/v1/servers/{id}/sensor_configs` takes it, and the alert on one of its metrics, as `POST /api/v1/servers/{id}/thresholds` takes it. `justification` is the AI's words: untrusted text, to show as text only. `available` says whether people may ask now: AI is set up and a global administrator switched check suggestions on (`PUT /api/v1/settings/ai/check-suggestions`). `asking` says whether an ask for this server runs.\n\n**Who**: any role on the server's site. **Area**: `alerts`.",
+        "operationId": "list_ai_suggestions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The suggestions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCheckSuggestionList"
+                },
+                "example": {
+                  "asking": false,
+                  "available": true,
+                  "suggestions": [
+                    {
+                      "asked_at": "2027-01-13T09:30:00Z",
+                      "asked_by": "alice",
+                      "comparison": "<",
+                      "critical": 1,
+                      "duration_s": 120,
+                      "id": "0b6f1c6e-8d1a-4c35-9a52-3f1d2e7c4b10",
+                      "interval_ms": 60000,
+                      "justification": "nginx serves the web site and no check watches it.",
+                      "kind": "systemd",
+                      "metric": "monitorflow_service_nginx_active",
+                      "name": "service_nginx",
+                      "params": {
+                        "units": "nginx.service"
+                      },
+                      "source": "anthropic/claude-opus-5-5",
+                      "warning": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Ask the AI for the checks a server lacks",
+        "description": "Sends the AI what the server's agent found running, its checks and alerts, its incidents of the last 30 days, the checks recommended without AI and what the AI suggested before, redacted, and keeps the checks it suggests that are valid as if added by hand and that the server does not have. They replace the suggestions still waiting; nothing is added to the server. Each ask is one paid request to the AI provider, made only when asked: never on a schedule. One ask per server at a time; it can take a minute. Audited as `ai_check_suggestion.ask`, with the AI, the names kept and how many were left out. Not safe to repeat: each call asks again.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+        "operationId": "ask_ai_suggestions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "What the AI suggested",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCheckSuggestionsAsked"
+                },
+                "example": {
+                  "left_out": 1,
+                  "suggestions": [
+                    {
+                      "asked_at": "2027-01-13T09:30:00Z",
+                      "asked_by": "alice",
+                      "comparison": "<",
+                      "critical": 1,
+                      "duration_s": 120,
+                      "id": "0b6f1c6e-8d1a-4c35-9a52-3f1d2e7c4b10",
+                      "interval_ms": 60000,
+                      "justification": "nginx serves the web site and no check watches it.",
+                      "kind": "systemd",
+                      "metric": "monitorflow_service_nginx_active",
+                      "name": "service_nginx",
+                      "params": {
+                        "units": "nginx.service"
+                      },
+                      "source": "anthropic/claude-opus-5-5",
+                      "warning": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The AI failed or did not answer; the message says why in plain words: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the server's site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Check suggestions are switched off, AI is off, or an ask for this server runs: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/ai-suggestions/{suggestion}/accept": {
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Add a check the AI suggested",
+        "description": "Adds a suggestion waiting for a person to the server, with its alert, as the AI wrote it (an empty body `{}`) or with what a person changed: its `params`, which replace all of them and may hold a password or a token, its `interval_ms`, or the `levels` of its alert. The kind, the metric, the comparison and the duration stay. The check is checked again as if added by hand (`POST /api/v1/servers/{id}/sensor_configs`), runs on the server's agent and is named after what it watches; a name the server or its site has already is 409. Its alert is the server's own, on `monitorflow_<name>_<metric>`; an alert the server had on that metric is replaced. Audited as `ai_check_suggestion.accept`, with whether a person changed it and what was added. Repeating it is 404: it no longer waits.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+        "operationId": "accept_ai_suggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "suggestion",
+            "in": "path",
+            "description": "The suggestion",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptAiCheckSuggestion"
+              },
+              "example": {
+                "interval_ms": 300000,
+                "levels": {
+                  "critical": 1,
+                  "warning": null
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The check and alert added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCheckAdded"
+                },
+                "example": {
+                  "alerts": [
+                    {
+                      "comparison": "<",
+                      "conditions": [],
+                      "created_at": "2027-01-13T09:31:00Z",
+                      "critical": 1.0,
+                      "duration_s": 120,
+                      "enabled": true,
+                      "function": null,
+                      "hysteresis": 0.0,
+                      "id": "5d2e8a10-7c4b-4f3e-8d21-9b6a0c1e2f34",
+                      "instance": null,
+                      "kind": "value",
+                      "metric": "monitorflow_service_nginx_active",
+                      "offset_s": null,
+                      "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                      "site_id": null,
+                      "target": null,
+                      "updated_at": "2027-01-13T09:31:00Z",
+                      "warning": null,
+                      "window_s": null
+                    }
+                  ],
+                  "check": {
+                    "created_at": "2027-01-13T09:31:00Z",
+                    "enabled": true,
+                    "id": "0b8f3c52-6a1e-4d9b-9a40-3f0d2c7e5b11",
+                    "instance": "",
+                    "interval_ms": 300000,
+                    "kind": "systemd",
+                    "name": "service_nginx",
+                    "params": {
+                      "units": "nginx.service"
+                    },
+                    "probe": null,
+                    "probe_relay_id": null,
+                    "secret_set": false,
+                    "server_id": "6f1c2a52-3b5e-4c43-9a51-0e7f6d1f1a01",
+                    "site_id": null,
+                    "timeout_ms": null,
+                    "updated_at": "2027-01-13T09:31:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not the expected JSON, or the check or its alert refused, with the reason: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the server's site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, outside the key's reach, or no suggestion waiting with this ID: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A check of that name exists already on the server or its site: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/servers/{id}/ai-suggestions/{suggestion}/refuse": {
+      "post": {
+        "tags": [
+          "sensors"
+        ],
+        "summary": "Refuse a check the AI suggested",
+        "description": "Refuses a suggestion waiting for a person: it leaves the list, and the AI sees it as refused at the next ask, so it does not suggest it again. Nothing is added to the server. Audited as `ai_check_suggestion.refuse`. Repeating it is 404: it no longer waits.\n\n**Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
+        "operationId": "refuse_ai_suggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "suggestion",
+            "in": "path",
+            "description": "The suggestion",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Refused"
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key may only read the server's site: `forbidden`; or outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server, outside the key's reach, or no suggestion waiting with this ID: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this `Idempotency-Key` is still running: `idempotency_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/servers/{id}/commands": {
       "get": {
         "tags": [
@@ -61944,6 +62564,46 @@
   },
   "components": {
     "schemas": {
+      "AcceptAiCheckSuggestion": {
+        "type": "object",
+        "description": "Body of `POST /api/servers/{id}/ai-suggestions/{suggestion}/accept`:\nwhat a person changed, nothing to add the check as suggested.",
+        "properties": {
+          "interval_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How often it runs, in milliseconds: 10000 to 86400000.",
+            "minimum": 0
+          },
+          "levels": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AiCheckSuggestionLevels",
+                "description": "New levels of its alert, in the metric's unit; at least one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Replace the parameters, checked as for any check of the kind; the\nkind stays. A person may give a password or a token here.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AcceptRecommendations": {
         "type": "object",
         "description": "Body of `POST /api/servers/{id}/recommendations/accept`.",
@@ -62265,6 +62925,175 @@
           "sum",
           "count"
         ]
+      },
+      "AiCheckAdded": {
+        "type": "object",
+        "description": "Body of the answer: the check added and its alert.",
+        "required": [
+          "check",
+          "alerts"
+        ],
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Threshold"
+            },
+            "description": "The server's own thresholds on its metric."
+          },
+          "check": {
+            "$ref": "#/components/schemas/SensorConfig"
+          }
+        }
+      },
+      "AiCheckSuggestion": {
+        "type": "object",
+        "description": "A suggestion waiting for a person.",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "params",
+          "interval_ms",
+          "metric",
+          "comparison",
+          "duration_s",
+          "justification",
+          "source",
+          "asked_at"
+        ],
+        "properties": {
+          "asked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "asked_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked; null once the user is removed."
+          },
+          "comparison": {
+            "type": "string"
+          },
+          "critical": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "duration_s": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "interval_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "justification": {
+            "type": "string",
+            "description": "Why, in the AI's words: untrusted text, to show as text only."
+          },
+          "kind": {
+            "type": "string",
+            "description": "The check, as `POST /api/v1/servers/{id}/sensor_configs` takes it."
+          },
+          "metric": {
+            "type": "string",
+            "description": "The alert, as `POST /api/v1/servers/{id}/thresholds` takes it."
+          },
+          "name": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object"
+          },
+          "source": {
+            "type": "string",
+            "description": "The AI that suggested it, `provider/model`."
+          },
+          "warning": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "AiCheckSuggestionLevels": {
+        "type": "object",
+        "description": "Levels of an alert.",
+        "properties": {
+          "critical": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "warning": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AiCheckSuggestionList": {
+        "type": "object",
+        "description": "Body of `GET /api/servers/{id}/ai-suggestions`.",
+        "required": [
+          "available",
+          "asking",
+          "suggestions"
+        ],
+        "properties": {
+          "asking": {
+            "type": "boolean",
+            "description": "Whether an ask for this server is running."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether people may ask: AI is set up and a global administrator\nswitched check suggestions on."
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiCheckSuggestion"
+            },
+            "description": "What waits for a person, the latest ask's."
+          }
+        }
+      },
+      "AiCheckSuggestionsAsked": {
+        "type": "object",
+        "description": "Body of the answer to `POST /api/servers/{id}/ai-suggestions`.",
+        "required": [
+          "suggestions",
+          "left_out"
+        ],
+        "properties": {
+          "left_out": {
+            "type": "integer",
+            "description": "Suggestions left out: not the expected shape, not a valid check,\nor a check the server has.",
+            "minimum": 0
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiCheckSuggestion"
+            }
+          }
+        }
       },
       "AiCheckSuggestionsRequest": {
         "type": "object",
