@@ -31,6 +31,8 @@ toml.workspace = true
 toml_edit.workspace = true
 thiserror.workspace = true
 monitorflow-sensors.workspace = true
+# What the discovery rules ask the agent to look at (ADR-0229).
+monitorflow-discovery-rules.workspace = true
 # Website checks (ADR-0150).
 monitorflow-webcheck.workspace = true
 # Ready-made application checks (ADR-0183).

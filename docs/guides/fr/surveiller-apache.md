@@ -30,6 +30,8 @@ Pour voir venir les erreurs, ajoutez « Une ligne dans un fichier journal » s
 
 ## Mise en place
 
+Sur un serveur Linux, l’agent a peut-être déjà vu Apache : en haut de l’onglet « Capteurs » du serveur, « Contrôles recommandés » indique alors « Apache is running » et ajoute en un clic le contrôle du service, un contrôle de port par port écouté et un contrôle de site web sur `http://127.0.0.1/`, chacun avec son alerte. Un site servi seulement sous son nom peut répondre une autre page à cette adresse : remplacez ensuite l’adresse du contrôle de site web par celle du site. Sinon :
+
 1. Ouvrez « Parc » et cliquez sur le serveur.
 2. Dans l’onglet « Capteurs », choisissez « Ajouter un contrôle ».
 3. Dans « Trouver un contrôle », tapez `apache` et choisissez « Apache actif ».
