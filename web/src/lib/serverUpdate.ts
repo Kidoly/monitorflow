@@ -41,6 +41,11 @@ export function isFinal(state: ServerUpdateState): boolean {
   return state === "succeeded" || state === "failed" || state === "rolled_back";
 }
 
+/** Who asked, as the API names it: the server itself reads "automatic update" (ADR-0246). */
+export function requester(name: string): string {
+  return name === "automatic-update" ? t("serverUpdate.automatic.requester") : name;
+}
+
 /** An update is under way: asked for, or not finished. */
 export function inProgress(run: ServerUpdateRun | null, requested: boolean): boolean {
   return requested || (run !== null && !isFinal(run.state));

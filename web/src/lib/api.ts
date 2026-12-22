@@ -2881,6 +2881,18 @@ export interface ServerUpdateView {
     release_notes_url: string | null;
     first_seen_at: string;
   } | null;
+  /** Whether and when the server installs new releases by itself (ADR-0246). */
+  automatic: ServerAutomaticUpdate;
+}
+
+/** The daily time the server installs new releases at. */
+export interface ServerAutomaticUpdate {
+  enabled: boolean;
+  /** "HH:MM" in `time_zone`. */
+  time: string;
+  time_zone: string;
+  /** The next time it looks for a release; null while off. */
+  next_at: string | null;
 }
 
 /** A tool an import reads (ADR-0146), from `GET /api/imports/sources`. */
@@ -7250,6 +7262,10 @@ export const api = {
   /** Server updates; global administrators only (ADR-0056). */
   serverUpdate: (signal?: AbortSignal) =>
     request<ServerUpdateView>("/api/server-update", { signal }),
+
+  /** When the server updates itself; audited (ADR-0246). */
+  setServerAutomaticUpdate: (body: Omit<ServerAutomaticUpdate, "next_at">) =>
+    request<ServerAutomaticUpdate>("/api/server-update/automatic", { method: "PUT", body }),
 
   /** The server's updates, newest first (ADR-0172). */
   serverUpdateHistory: (signal?: AbortSignal) =>

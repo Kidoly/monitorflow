@@ -130,6 +130,8 @@ In **Settings › Server update** (global administrators):
 
 The update is audited (`server.update`). The page follows it, keeps the last status while the server and the web interface restart, and shows the result; reload the page afterwards to get the new web interface. Agents and relays reconnect by themselves.
 
+**Automatic update**, on the same page, does this by itself every day at the time you choose, in the time zone you choose[^0246]. It is off until you turn it on. When there is a new release, the server installs it as above, backup and rollback included, and restarts for a few minutes. If the release source or the updater does not answer, it tries again for an hour, then the next day. A version that was rolled back is not tried again by itself: use **Update to …**, or wait for the next release. The history shows these updates as asked by "automatic update". Leave it off with several central servers: each added one needs the installer after every update.
+
 A deployment built from a checkout ([below](#from-a-checkout)) updates the same way: the first update switches it to the published images.
 
 The compose file follows the release, data kept; local changes belong in `deploy/docker-compose.override.yml`. Compose reads that file only when a command names it, and the installer names only its own files: start the stack with `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.override.yml up -d --wait`, which updates from the web interface then keep, and run that again after each run of the installer. A checkout keeps its own: `git pull`, then `docker compose -f deploy/docker-compose.yml up -d --wait`.
@@ -287,6 +289,7 @@ Every other server setting has a `MONITORFLOW_*` variable (see `deploy/config/se
 [^0053]: [ADR-0053: Signed releases and agent self-update](adr/0053-agent-self-update.md)
 [^0087]: [ADR-0087: TLS to the metric and log stores](adr/0087-tls-to-the-metric-and-log-stores.md)
 [^0054]: [ADR-0054: Agent install sources](adr/0054-agent-install-sources.md)
+[^0246]: [ADR-0246: The server updates itself at a chosen time](adr/0246-the-server-updates-itself-at-a-chosen-time.md)
 [^0056]: [ADR-0056: Updating the central server from the web interface](adr/0056-server-update.md)
 [^0058]: [ADR-0058: Daily backups and restore](adr/0058-backups.md)
 [^0068]: [ADR-0068: Browser certificate without a terminal](adr/0068-browser-certificate.md)

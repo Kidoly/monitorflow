@@ -23,6 +23,7 @@ use monitorflow_server::api::users::{self, GrantScope};
 use monitorflow_server::api::{self, ApiSettings, ApiState, Role};
 use monitorflow_server::grpc::Registry;
 use monitorflow_server::release_check;
+use monitorflow_server::server_auto_update::{self, Outcome};
 use ring::rand::SystemRandom;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::{json, Value};
@@ -329,6 +330,7 @@ db_tests! {
             ("GET", "/api/server-update"),
             ("POST", "/api/server-update/check"),
             ("POST", "/api/server-update"),
+            ("PUT", "/api/server-update/automatic"),
         ] {
             let body = (method == "POST").then(|| json!({ "version": NEWER }));
             let (status, _) = h.call(method, uri, &viewer, body).await;
@@ -565,6 +567,102 @@ db_tests! {
         let (status, v1) = h.call("GET", "/api/v1/server-update/history", &admin, None).await;
         assert_eq!(status, StatusCode::OK, "{v1}");
         assert_eq!(v1, history().await.1);
+    }
+
+    #[sqlx::test]
+    async fn the_server_updates_itself_at_the_time_chosen(pool: PgPool) {
+        let (files, key) = release(NEWER);
+        let url = serve(files.path().to_owned()).await;
+        let h = Harness::new(&pool, &url, vec![key]);
+        let admin = h.user("root", Role::Administrator).await;
+        let uri = "/api/v1/server-update/automatic";
+        let set = |enabled: bool, time: &str, zone: &str| json!({ "enabled": enabled, "time": time, "time_zone": zone });
+        let (_, body) = h.call("GET", "/api/server-update", &admin, None).await;
+        assert_eq!(body["automatic"], json!({ "enabled": false, "time": "03:00", "time_zone": "UTC", "next_at": null }));
+
+        for (time, zone) in [("25:00", "UTC"), ("3h", "UTC"), ("03:00", "Mars/Olympus")] {
+            let (status, _) = h.call("PUT", uri, &admin, Some(set(true, time, zone))).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{time} {zone}");
+        }
+        let mut off = Harness::new(&pool, &url, vec![]);
+        off.settings.server_update.dir = None;
+        let (status, _) = off.call("PUT", uri, &admin, Some(set(true, "03:00", "UTC"))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "no updater");
+
+        let (status, body) = h.call("PUT", uri, &admin, Some(set(true, "04:30", "UTC"))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!((&body["enabled"], &body["time"], &body["time_zone"]), (&json!(true), &json!("04:30"), &json!("UTC")));
+        let next: Timestamp = body["next_at"].as_str().unwrap().parse().unwrap();
+
+        let running = release_check::running_version();
+        let settings = &h.settings.server_update;
+        let tick = |now: Timestamp| server_auto_update::tick(&pool, settings, &running, now);
+        let minutes = SignedDuration::from_mins;
+        let request = h.dir().join("inbox/request.json");
+
+        // Not the time yet.
+        h.write_status(5, None);
+        assert_eq!(tick(next - minutes(1)).await.unwrap(), Outcome::Idle);
+        // The updater does not answer: later in the hour, not lost.
+        h.write_status(3600, None);
+        assert_eq!(tick(next).await.unwrap(), Outcome::Retry("the updater is not running".into()));
+        assert!(!request.exists());
+        h.write_status(5, None);
+        let newer: monitorflow_common::release::Version = NEWER.parse().unwrap();
+        assert_eq!(tick(next + minutes(5)).await.unwrap(), Outcome::Requested(newer.clone()));
+        let written: Value = serde_json::from_slice(&std::fs::read(&request).unwrap()).unwrap();
+        assert_eq!((&written["version"], &written["requested_by"]), (&json!(NEWER), &json!("automatic-update")));
+        let audited: Vec<(String, String)> = sqlx::query_as(
+            "SELECT actor_kind, action FROM audit_log WHERE action LIKE 'server.%update' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audited, [
+            ("user".to_owned(), "server.automatic_update".to_owned()),
+            ("system".to_owned(), "server.update".to_owned()),
+        ]);
+        let (_, body) = h.call("GET", "/api/server-update/history", &admin, None).await;
+        assert_eq!(body["updates"][0]["requested_by"], "automatic-update");
+        // Once a day.
+        std::fs::remove_file(&request).unwrap();
+        assert_eq!(tick(next + minutes(6)).await.unwrap(), Outcome::Idle);
+
+        // It was rolled back: the next night leaves it to a person.
+        let mut undone = run(UpdateState::RolledBack);
+        undone.id = written["id"].as_str().unwrap().into();
+        undone.to = NEWER.into();
+        h.write_status(5, Some(undone));
+        let tomorrow = next + minutes(24 * 60);
+        assert_eq!(tick(tomorrow).await.unwrap(), Outcome::RolledBackBefore(newer));
+        assert!(!request.exists());
+
+        // Off: never.
+        let (_, body) = h.call("PUT", uri, &admin, Some(set(false, "04:30", "UTC"))).await;
+        assert_eq!(body["next_at"], Value::Null);
+        assert_eq!(tick(tomorrow + minutes(24 * 60)).await.unwrap(), Outcome::Idle);
+    }
+
+    #[sqlx::test]
+    async fn an_up_to_date_server_is_left_alone(pool: PgPool) {
+        let (files, key) = release(monitorflow_common::VERSION);
+        let url = serve(files.path().to_owned()).await;
+        let h = Harness::new(&pool, &url, vec![key.clone()]);
+        let admin = h.user("root", Role::Administrator).await;
+        let body = json!({ "enabled": true, "time": "04:30", "time_zone": "Europe/Paris" });
+        let (_, body) = h.call("PUT", "/api/server-update/automatic", &admin, Some(body)).await;
+        let next: Timestamp = body["next_at"].as_str().unwrap().parse().unwrap();
+        h.write_status(5, None);
+        let running = release_check::running_version();
+        // The release source is down: tried again within the hour.
+        let down = Harness::new(&pool, "http://127.0.0.1:9/mf", vec![key]);
+        let outcome = server_auto_update::tick(&pool, &down.settings.server_update, &running, next).await.unwrap();
+        assert!(matches!(outcome, Outcome::Retry(_)), "{outcome:?}");
+        let settings = &h.settings.server_update;
+        for expected in [Outcome::UpToDate, Outcome::Idle] {
+            assert_eq!(server_auto_update::tick(&pool, settings, &running, next).await.unwrap(), expected);
+        }
+        assert!(!h.dir().join("inbox/request.json").exists());
     }
 
     #[sqlx::test]

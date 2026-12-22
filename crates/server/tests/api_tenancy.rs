@@ -2026,6 +2026,10 @@ async fn check(ctx: &Ctx, method: &str, path: &str) {
             let body = method.eq("POST").then(|| json!({ "version": "99.0.0" }));
             assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
         }
+        ("PUT", "/api/server-update/automatic") => {
+            let body = Some(json!({ "enabled": true, "time": "03:00", "time_zone": "UTC" }));
+            assert_eq!(ctx.status(method, path, body).await, StatusCode::FORBIDDEN);
+        }
         // The release cache is shared too.
         ("POST", "/api/agent-releases/import") | ("POST", "/api/agent-releases/import-url") => {
             let body = Some(json!({ "url": "http://files.example/" }));

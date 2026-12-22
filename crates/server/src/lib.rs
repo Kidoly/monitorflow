@@ -44,6 +44,7 @@ pub mod repositories;
 pub mod scripts;
 pub mod secrets;
 pub mod sensor_config;
+pub mod server_auto_update;
 pub mod server_history;
 pub mod server_inventory;
 pub mod snmp;

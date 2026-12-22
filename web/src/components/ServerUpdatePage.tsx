@@ -27,6 +27,7 @@ import {
   type MilestoneMark,
   milestoneMarks,
   milestoneWord,
+  requester,
   restoreCommand,
   STATE_TONES,
   stateWord,
@@ -34,6 +35,7 @@ import {
 import { usePolledData } from "@/lib/usePolledData";
 
 import { ReleaseImport } from "./ReleaseImport";
+import { ServerAutomaticUpdateCard } from "./ServerAutomaticUpdateCard";
 import styles from "./ServerUpdate.module.css";
 import sys from "./settings/System.module.css";
 import { Button } from "./ui/Button";
@@ -125,6 +127,7 @@ function ServerUpdate() {
       ) : (
         <CheckResult view={data} check={check} busy={busy} onStarted={refresh} />
       )}
+      {data.enabled && <ServerAutomaticUpdateCard automatic={data.automatic} onSaved={refresh} />}
       {data.update && <LastUpdate run={data.update} view={data} loadedAt={loadedAt} />}
       {data.database && <DatabaseMove move={data.database} />}
       {!data.update && data.requested && <Banner tone="info">{t("serverUpdate.waiting")}</Banner>}
@@ -315,7 +318,7 @@ function LastUpdate({ run, view, loadedAt }: { run: ServerUpdateRun; view: Serve
         {rich("serverUpdate.last.askedBy", {
           from: run.from ?? "?",
           to: run.to,
-          who: run.requested_by || t("serverUpdate.last.theUpdater"),
+          who: requester(run.requested_by) || t("serverUpdate.last.theUpdater"),
           when: <RelativeTime value={run.started_at} now={now} />,
         })}
         {run.backup && (
@@ -523,7 +526,7 @@ function UpdateHistory() {
         key: "who",
         header: t("serverUpdate.history.column.who"),
         // Null for an update from the command line, or a user since removed.
-        cell: (u) => u.requested_by ?? <Missing word="unknown" className={styles.dim} />,
+        cell: (u) => (u.requested_by ? requester(u.requested_by) : <Missing word="unknown" className={styles.dim} />),
       },
       {
         key: "result",

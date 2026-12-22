@@ -47,6 +47,7 @@ use monitorflow_server::remediation::snapshot::{
 use monitorflow_server::remediation::switch;
 use monitorflow_server::renew::Renewer;
 use monitorflow_server::sensor_config::{SensorConfigStore, SensorConfigs, WatcherSettings};
+use monitorflow_server::server_auto_update;
 use monitorflow_server::storage_tls::{self, StorageAuth};
 use monitorflow_server::tty;
 use monitorflow_server::vm_query::{VmQuery, QUERY_TIMEOUT};
@@ -700,6 +701,7 @@ async fn main() -> anyhow::Result<()> {
     let psa_web = config.web_base_url();
     // The daily look for a newer release (ADR-0061).
     let check_pool = pool.clone();
+    let auto_update_pool = pool.clone();
     let maintenance_pool = pool.clone();
     let renewer = Renewer::new(pool.clone(), ca.clone());
     let enroller = Enroller::new(pool, ca, FailureLimiter::default());
@@ -978,6 +980,13 @@ async fn main() -> anyhow::Result<()> {
                 )
             })
             .await;
+            Ok(())
+        },
+        async {
+            // On each central server, not the leader: only the one with an
+            // updater next to it can update (ADR-0246).
+            let settings = ServerUpdateSettings::from_config(&config);
+            server_auto_update::run(auto_update_pool, settings, until_stopped()).await;
             Ok(())
         },
         async {
