@@ -1,6 +1,6 @@
 ---
 title: "How to see which checks a server is missing"
-description: "Let the MonitorFlow agent find the software each Linux server runs, see the checks it needs on the server's page, and choose how often agents look."
+description: "Let the MonitorFlow agent find the software each server runs, see the checks it needs on the server's page, and choose how often agents look."
 slug: recommended-checks
 lang: en
 translation: controles-recommandes
@@ -12,7 +12,9 @@ Servers change: someone installs Redis, mounts a backup share, starts nginx on a
 
 ## What the agent looks at
 
-On Linux, the agent lists the running systemd services, the TCP ports that listen, and the mounted file systems that hold data, network shares included. It sends what it saw to the central server at its first look, a few seconds after it starts, then whenever it changes, and again every hour even when nothing changed (at each look when the site's interval is longer). A look runs one `systemctl`, reads three files of `/proc` and checks whether a few sockets the discovery rules name exist, like Docker's, so it costs nothing you would notice. Windows agents do not report what runs yet.
+On Linux, the agent lists the running systemd services, the TCP ports that listen, and the mounted file systems that hold data, network shares included. It sends what it saw to the central server at its first look, a few seconds after it starts, then whenever it changes, and again every hour even when nothing changed (at each look when the site's interval is longer). A look runs one `systemctl`, reads three files of `/proc` and checks whether a few sockets the discovery rules name exist, like Docker's, so it costs nothing you would notice.
+
+On Windows, the agent lists the running Windows services, the TCP ports that listen, and the fixed and network drives it can see, and sends them at the same times. A look runs one read-only PowerShell script built into the agent, which costs a little more than a look on Linux. The recommendations cover IIS, SQL Server, Hyper-V, Active Directory and DNS. An agent that is not up to date reports nothing on Windows until it is updated.
 
 The central server turns what it saw into recommendations: "PostgreSQL is running" proposes a check of its service and of port 5432, a share mounted from `nas.example.com` proposes a check that the file server answers. Software that already has its checks is left out.
 
@@ -66,7 +68,7 @@ Checks suggested by the AI need an API key whose areas include `alerts`:
 
 ## Troubleshooting
 
-**"The agent has not reported what runs on this server yet."** The agent sends its first report a few seconds after it connects. If the message stays, check that the server is connected on its page, and on the server that the `monitorflow-agent` service runs.
+**"The agent has not reported what runs on this server yet."** The agent sends its first report a few seconds after it connects. If the message stays, check that the server is connected on its page, and on the server that the agent's service runs: `monitorflow-agent` on Linux, `MonitorFlowAgent` on Windows. A Windows agent that is not up to date reports nothing: update it.
 
 **A service you just installed is not listed.** The agent sees it at its next look: within the site's interval. Until then, add the check by hand from **"Add a check"**.
 

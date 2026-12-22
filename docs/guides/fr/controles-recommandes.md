@@ -1,6 +1,6 @@
 ---
 title: "Comment voir quels contrôles manquent à un serveur"
-description: "Laissez l’agent MonitorFlow trouver les logiciels de chaque serveur Linux, voyez sur la page du serveur les contrôles qu’il leur faut, et choisissez à quelle fréquence les agents regardent."
+description: "Laissez l’agent MonitorFlow trouver les logiciels de chaque serveur, voyez sur la page du serveur les contrôles qu’il leur faut, et choisissez à quelle fréquence les agents regardent."
 slug: controles-recommandes
 lang: fr
 translation: recommended-checks
@@ -12,7 +12,9 @@ Les serveurs changent : quelqu’un installe Redis, monte un partage de sauvega
 
 ## Ce que regarde l’agent
 
-Sous Linux, l’agent liste les services systemd actifs, les ports TCP en écoute et les systèmes de fichiers montés qui portent des données, partages réseau compris. Il envoie ce qu’il a vu au serveur central à son premier regard, quelques secondes après son démarrage, puis dès que cela change, et de nouveau toutes les heures même si rien n’a changé (à chaque regard quand l’intervalle du site est plus long). Un regard lance un seul `systemctl`, lit trois fichiers de `/proc` et regarde si quelques sockets nommés par les règles de découverte existent, comme celui de Docker : son coût ne se remarque pas. Les agents Windows n’indiquent pas encore ce qui tourne.
+Sous Linux, l’agent liste les services systemd actifs, les ports TCP en écoute et les systèmes de fichiers montés qui portent des données, partages réseau compris. Il envoie ce qu’il a vu au serveur central à son premier regard, quelques secondes après son démarrage, puis dès que cela change, et de nouveau toutes les heures même si rien n’a changé (à chaque regard quand l’intervalle du site est plus long). Un regard lance un seul `systemctl`, lit trois fichiers de `/proc` et regarde si quelques sockets nommés par les règles de découverte existent, comme celui de Docker : son coût ne se remarque pas.
+
+Sous Windows, l’agent liste les services Windows actifs, les ports TCP en écoute, et les lecteurs fixes et réseau qu’il peut voir, et les envoie aux mêmes moments. Un regard lance un seul script PowerShell intégré à l’agent, en lecture seule, un peu plus coûteux qu’un regard sous Linux. Les recommandations couvrent IIS, SQL Server, Hyper-V, Active Directory et DNS. Sous Windows, un agent qui n’est pas à jour n’indique rien tant qu’il n’est pas mis à jour.
 
 Le serveur central en tire des recommandations : « PostgreSQL is running » propose un contrôle de son service et du port 5432, un partage monté depuis `nas.example.com` propose de vérifier que le serveur de fichiers répond. Un logiciel qui a déjà ses contrôles n’est pas proposé.
 
@@ -66,7 +68,7 @@ Les contrôles suggérés par l’IA demandent une clé d’API dont les domaine
 
 ## En cas de problème
 
-**« L’agent n’a pas encore indiqué ce qui tourne sur ce serveur. »** L’agent envoie son premier rapport quelques secondes après sa connexion. Si le message reste, vérifiez sur sa page que le serveur est connecté, et sur le serveur que le service `monitorflow-agent` tourne.
+**« L’agent n’a pas encore indiqué ce qui tourne sur ce serveur. »** L’agent envoie son premier rapport quelques secondes après sa connexion. Si le message reste, vérifiez sur sa page que le serveur est connecté, et sur le serveur que le service de l’agent tourne : `monitorflow-agent` sous Linux, `MonitorFlowAgent` sous Windows. Un agent Windows qui n’est pas à jour n’indique rien : mettez-le à jour.
 
 **Un service que vous venez d’installer n’apparaît pas.** L’agent le voit à son prochain regard, dans l’intervalle du site. D’ici là, ajoutez le contrôle à la main avec « Ajouter un contrôle ».
 
