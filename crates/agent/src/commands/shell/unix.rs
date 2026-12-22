@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::{not_started, tail, timed_out};
 use crate::commands::Output;
+use crate::process_group::KillGroup;
 
 /// The shell ADR-0041's risk rules are written for.
 const SHELL: &str = "/bin/sh";
@@ -38,7 +39,9 @@ pub(crate) async fn run_with(line: &str, env: &[(String, String)], timeout: Dura
         Ok(child) => child,
         Err(error) => return not_started(SHELL, error),
     };
-    let pid = child.id();
+    // Kills the group if this future is dropped before the command ends:
+    // the dispatcher's own timeout may fire first, or together with ours.
+    let mut group = KillGroup::new(child.id());
     let stdout = child.stdout.take().expect("piped");
     let stderr = child.stderr.take().expect("piped");
     let finished = tokio::time::timeout(timeout, async {
@@ -46,24 +49,26 @@ pub(crate) async fn run_with(line: &str, env: &[(String, String)], timeout: Dura
     })
     .await;
     match finished {
-        Ok(Ok((stdout, stderr, status))) => Output {
-            // -1 when killed by a signal.
-            exit_code: status.code().unwrap_or(-1),
-            stdout,
-            stderr,
-            error: None,
-            rejected: false,
-        },
+        Ok(Ok((stdout, stderr, status))) => {
+            // Waited for: its pid may be reused, so leave the group alone.
+            group.disarm();
+            Output {
+                // -1 when killed by a signal.
+                exit_code: status.code().unwrap_or(-1),
+                stdout,
+                stderr,
+                error: None,
+                rejected: false,
+            }
+        }
         Ok(Err(error)) => Output {
             exit_code: -1,
             error: Some(format!("reading the command's output: {error}")),
             ..Output::default()
         },
         Err(_) => {
-            if let Some(pid) = pid.and_then(|p| rustix::process::Pid::from_raw(p as i32)) {
-                // The group may be gone already.
-                let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
-            }
+            // The whole group, then the shell is reaped.
+            drop(group);
             let _ = child.kill().await;
             timed_out(timeout)
         }
@@ -106,6 +111,19 @@ mod tests {
         assert_eq!(output.error.as_deref(), Some("timed out after 1 s"));
         tokio::time::sleep(Duration::from_secs(3)).await;
         assert!(!marker.exists(), "the shell survived its timeout");
+    }
+
+    /// The dispatcher may drop the command at its own timeout, the same
+    /// one as ours: the group must not survive that either.
+    #[tokio::test]
+    async fn dropping_the_command_kills_the_whole_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("late");
+        let line = format!("(sleep 2; touch {}) & wait", marker.display());
+        let run = run_with(&line, &[], Duration::from_secs(60));
+        let _ = tokio::time::timeout(Duration::from_millis(300), run).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(!marker.exists(), "the shell's job survived the drop");
     }
 
     #[tokio::test]

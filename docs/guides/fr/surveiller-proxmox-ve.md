@@ -80,6 +80,8 @@ Un nœud dont le certificat vient d’une autorité publique (ACME, réglé dans
 7. Sous « Ajouter à », gardez « Ce serveur seulement » : un nœud lit le cluster.
 8. Laissez « Ajouter les alertes recommandées » activé, puis cliquez sur « Ajouter le contrôle ».
 
+Une fois l’agent lancé, l’onglet « Capteurs » du nœud peut déjà indiquer « Proxmox VE is running » sous « Contrôles recommandés », avec la façon de créer le jeton. « Ajouter 3 contrôles… » ouvre les trois contrôles proposés, déjà remplis : le service `pveproxy`, le port 8006 et ce contrôle, chacun avec ses alertes. Sous « Proxmox VE », collez le secret et l’empreinte comme à l’étape 5, puis cliquez sur « Ajouter 3 contrôles ». Rien n’est ajouté tant que le secret manque.
+
 Le secret est gardé scellé sur le serveur central, jamais réaffiché, jamais écrit dans le journal d’audit, et remis seulement à l’agent ou au relais qui fait le contrôle, par son lien chiffré.
 
 **Depuis l’extérieur du cluster.** Quand le nœud qui fait le contrôle est arrêté, plus rien ne lit le cluster jusqu’à son retour (son alerte hors ligne se déclenche quand même). Pour continuer à surveiller, faites plutôt le contrôle depuis un relais du site : dans « Vérifié depuis », choisissez le relais, et dans « Adresse » l’adresse d’un nœud, ou son nom s’il a un certificat public. Un cluster sans agent peut aussi être un équipement (« Parc › Ajouter › Ajouter un équipement », avec l’adresse d’un nœud), dont le contrôle « Proxmox VE » se fait depuis le serveur central ou un relais.
@@ -103,6 +105,8 @@ L’API publique ajoute le même contrôle : `POST /api/v1/servers/{id}/sensor_
 ```
 
 La réponse indique `"secret_set": true` et ne renvoie jamais le jeton. Une mise à jour sans `token` le garde, tant que `host` et `port` ne changent pas : un jeton gardé ne suit jamais le contrôle vers une autre adresse. Une mise à jour avec une nouvelle `fingerprint` le garde aussi : c’est ainsi qu’on reconnaît un certificat renouvelé sans retaper le jeton.
+
+Un contrôle sans `token` est refusé (400). Pour accepter plutôt la recommandation (`POST /api/v1/servers/{id}/recommendations/accept`), donnez au changement du contrôle Proxmox ses `params` avec `token`.
 
 ## Instantanés avant les changements
 

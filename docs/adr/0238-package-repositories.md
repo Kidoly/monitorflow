@@ -16,14 +16,14 @@ Before this decision, MonitorFlow knew two kinds of package source. The interfac
 A **repository** is one apt source (URL, suite, components, optional architectures) or one dnf repository (URL), with a name to show and a short **slug** that names its files on servers (`monitorflow-<slug>`). It has:
 
 - **Its signing key**, one OpenPGP primary key, pasted or fetched from a URL by the central server, armored or binary as vendors publish them. Its fingerprint is always shown with its user IDs, and the person confirms it: the API takes the key with the fingerprint the person confirmed and refuses them when they differ. The key is stored re-armored from the checked packets (`common::openpgp`, the parser of ADR-0032 moved where the server can use it). Secret key material is refused.
-- **Optional credentials**, a login and a password (Proxmox Enterprise, a vendor's subscription), sealed like the other secrets (ADR-0125, column `package_repositories.secret`). No answer ever returns them, only whether there are some. They never appear in a URL, a log, the audit log, a command row or the AI's context.
+- **Optional credentials**, a login and a password (Proxmox Enterprise, a vendor's subscription), sealed like the other secrets (ADR-0125, column `package_repositories.secret`). No answer ever returns them, only whether there are some. They never appear in a URL, a log, the audit log, a command row or the AI's context. A repository with credentials needs an https URL, so they never travel in clear.
 
 Checks are technical only: a valid http or https URL without userinfo, query or fragment, words apt and dnf accept, a key that reads and the confirmed fingerprint. A dnf URL may use `$releasever`, `$basearch` and `$arch`, so one repository serves several releases. Anything else is the administrator's call.
 
 ### Two ways to deliver it
 
 - **Direct**: servers download from the upstream themselves. A direct repository belongs to one customer and is managed by that customer's administrators, since it reaches only their servers (owner's decision 7).
-- **Through the mirror**: the central server copies it as a mirror (ADR-0030), on demand by default (ADR-0142), with snapshots for campaigns and copies on relays. Such a repository is shared by every customer, like every mirror, so only global administrators manage it. Its credentials are used by the central server's own downloads only. A mirror in full mode runs `aptly` and `reposync`, which would keep a login in their own files, so a repository with credentials is mirrored on demand only.
+- **Through the mirror**: the central server copies it as a mirror (ADR-0030), on demand by default (ADR-0142), with snapshots for campaigns and copies on relays. Such a repository is shared by every customer, like every mirror, so only global administrators manage it. Its credentials are used by the central server's own downloads only: the index sync and each package fetched on demand read them from the database, so a renewed subscription applies at the next download, and send them to the upstream alone, never to a distribution's historical archives nor into `.origin` or a snapshot, which relays copy. A mirror in full mode runs `aptly` and `reposync`, which would keep a login in their own files, so a repository with credentials is mirrored on demand only.
 
 ### A keyring per mirror
 

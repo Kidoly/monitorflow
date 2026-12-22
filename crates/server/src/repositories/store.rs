@@ -3,13 +3,17 @@
 //! code that sends them on; every change is audited, with the key's
 //! fingerprint and never the credentials.
 
+use monitorflow_common::mirror::demand::{LoginFuture, Logins};
 use monitorflow_common::openpgp::PublicKey;
 use monitorflow_common::time::Timestamp;
 use serde_json::{json, Value};
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
-use super::model::{validate_name, validate_slug, Credentials, Delivery, Family, Invalid, Source};
+use super::model::{
+    validate_login_url, validate_name, validate_slug, Credentials, Delivery, Family, Invalid,
+    Source,
+};
 use crate::api::audit;
 use crate::secrets::{self, Column, SecretsError};
 
@@ -89,6 +93,7 @@ impl New {
         if let Some(credentials) = &self.credentials {
             credentials.validate()?;
         }
+        validate_login_url(&self.source.url, self.credentials.is_some())?;
         match (self.delivery, self.customer_id) {
             (Delivery::Direct, None) => Err(Invalid(
                 "a direct repository belongs to a customer: give customer_id".into(),
@@ -239,6 +244,11 @@ pub async fn update(
     if let Some(Some(credentials)) = &changes.credentials {
         credentials.validate()?;
     }
+    let login = match &changes.credentials {
+        Some(credentials) => credentials.is_some(),
+        None => current.credentials,
+    };
+    validate_login_url(&source.url, login)?;
     let (fingerprint, armored) = match &changes.key {
         Some(key) => (key.fingerprint.clone(), key.armored.clone()),
         None => (current.key_fingerprint.clone(), current.key_armored.clone()),
@@ -359,11 +369,52 @@ pub async fn credentials(
             .bind(id)
             .fetch_optional(db)
             .await?;
-    let Some(sealed) = stored.flatten() else {
-        return Ok(None);
-    };
-    let opened = secrets::open(Column::PackageRepositories, &sealed)?;
-    let credentials = serde_json::from_str(opened.expose())
-        .map_err(|_| StoreError::Secrets(SecretsError::Corrupted))?;
-    Ok(Some(credentials))
+    stored.flatten().map(|sealed| opened(&sealed)).transpose()
+}
+
+/// The login of the repository the mirror named `mirror` copies, opened;
+/// `None` without one, or for a mirror copying no repository. Only for
+/// the central server's own downloads from that upstream (ADR-0238).
+pub async fn mirror_login(
+    db: impl PgExecutor<'_>,
+    mirror: &str,
+) -> Result<Option<Credentials>, StoreError> {
+    let stored: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT r.secret FROM package_repositories r JOIN mirrors m ON m.id = r.mirror_id
+         WHERE m.name = $1",
+    )
+    .bind(mirror)
+    .fetch_optional(db)
+    .await?;
+    stored.flatten().map(|sealed| opened(&sealed)).transpose()
+}
+
+/// Whether the repository the mirror `mirror` copies has a login.
+pub async fn mirror_has_login(db: impl PgExecutor<'_>, mirror: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM package_repositories WHERE mirror_id = $1 AND secret IS NOT NULL)",
+    )
+    .bind(mirror)
+    .fetch_one(db)
+    .await
+}
+
+fn opened(sealed: &str) -> Result<Credentials, StoreError> {
+    let opened = secrets::open(Column::PackageRepositories, sealed)?;
+    serde_json::from_str(opened.expose()).map_err(|_| StoreError::Secrets(SecretsError::Corrupted))
+}
+
+/// The logins on-demand mirrors send their upstream: each download asks
+/// the database, so a changed login applies at once.
+pub struct MirrorLogins(pub sqlx::PgPool);
+
+impl Logins for MirrorLogins {
+    fn login<'a>(&'a self, mirror: &'a str) -> LoginFuture<'a> {
+        Box::pin(async move {
+            mirror_login(&self.0, mirror)
+                .await
+                .map(|login| login.map(Credentials::into_login))
+                .map_err(|e| e.to_string())
+        })
+    }
 }

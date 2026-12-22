@@ -232,6 +232,8 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/servers\/([^/]+)\/inventory\/changes$/, () => ({ changes: [], next_cursor: null })],
   [/^\/api\/inventory$/, () => ({ hits: [], truncated: false })],
   [/^\/api\/servers\/([^/]+)\/third-party$/, () => ({ reported: false, managers: [], packages: [], next_cursor: null })],
+  [/^\/api\/servers\/([^/]+)\/update-exclusions$/, () => ({ exclusions: [], site_exclusions: [] })],
+  [/^\/api\/sites\/([^/]+)\/update-exclusions$/, () => ({ exclusions: [] })],
   [/^\/api\/servers\/([^/]+)\/proxmox$/, ([id]) => ({
     server_id: server(id!).id, mapping: null, snapshots: { available: false, reason: "disabled" }, clusters: [], candidates: [],
   })],
@@ -273,6 +275,10 @@ const ROUTES: [RegExp, Handler][] = [
       ? { available: false, reason: "not_mapped", detail: "Windows servers take no local snapshot" }
       : { available: true, reason: null, method: "lvm", detail: "an LVM snapshot of every system volume, kept 3 days" },
     not_covered: [], local_snapshots: [], reported_at: ago(HOUR),
+  })],
+  [/^\/api\/sites\/([^/]+)\/discovery-interval$/, ([id]) => (site(id!), { interval_s: 300 })],
+  [/^\/api\/servers\/([^/]+)\/discovery$/, ([id]) => ({
+    interval_s: 300, takes_settings: !isWindows(server(id!)), scan: null,
   })],
   [/^\/api\/servers\/([^/]+)\/sources$/, ([id]) => sourcesOf(server(id!))],
   [/^\/api\/servers\/([^/]+)\/commands$/, ([id]) => ({ commands: commandsOf(server(id!)), next_cursor: null })],
@@ -422,6 +428,11 @@ const ROUTES: [RegExp, Handler][] = [
     );
     return { events, next_cursor: null };
   }],
+  // The whole audit log's hash chain (ADR-0236), intact.
+  [/^\/api\/audit-log\/chain$/, () => ({
+    valid: true, entries: 1840, anchored: 0, anchored_at: ago(90 * DAY), reason: null, broken_at: null,
+    head_hash: "5f1d0c3a9e2b47d86c1f0a3e5b7d9c2e4f6a8b0c1d3e5f7a9b2c4d6e8f0a1b3c", checked_at: ago(0),
+  })],
   [/^\/api\/commands\/([^/]+)$/, ([id]) => {
     const command = SERVERS.flatMap(commandsOf).find((c) => c.id === id);
     return { ...found(command), stdout: command?.state === "succeeded" ? "Done.\n" : null, stderr: null };

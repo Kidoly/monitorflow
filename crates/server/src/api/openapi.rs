@@ -59,7 +59,6 @@ pub fn build() -> Document {
     doc.merge(super::openapi_system::SystemDoc::openapi());
     doc.merge(super::openapi_settings::SettingsDoc::openapi());
     doc.merge(super::openapi_users::UsersDoc::openapi());
-    doc.merge(super::openapi_sso::SsoDoc::openapi());
     doc.merge(super::openapi_dashboards::DashboardsDoc::openapi());
     doc.merge(super::openapi_plugins::PluginsDoc::openapi());
     doc.merge(openapi_core::Doc::openapi());
@@ -72,8 +71,10 @@ pub fn build() -> Document {
     doc.merge(super::openapi_campaigns::Doc::openapi());
     doc.merge(super::openapi_software::Doc::openapi());
     doc.merge(super::openapi_repositories::Doc::openapi());
+    doc.merge(super::openapi_exclusions::Doc::openapi());
     doc.merge(super::openapi_auto_update::Doc::openapi());
     doc.merge(super::openapi_checks::Doc::openapi());
+    doc.merge(super::openapi_discovery::Doc::openapi());
     doc.merge(super::openapi_imports::Doc::openapi());
     doc.merge(super::openapi_maintenance::Doc::openapi());
     doc.merge(super::openapi_reports::Doc::openapi());
@@ -680,7 +681,10 @@ with `-`; on Windows servers, KB numbers (`KB5034441`) or update IDs. On Windows
 `Critical Updates`, `Definition Updates`, `Update Rollups`, `Updates`, `Feature Packs`, `Service Packs`, \
 `Tools`, `Upgrades`; empty: every one but `Upgrades`), `hold` lists updates never installed, and each \
 `third_party` entry may `hold` apps. An agent too old for them gets a 400 rather than an update that \
-ignores them.\n\
+ignores them. The exclusions of the server and its site (`/servers/{id}/update-exclusions`, ADR-0237) \
+go with the command: what they match is never updated, and a package or app named that they match \
+is left out (400 when that leaves nothing). A Linux server whose agent does not apply exclusions \
+yet gets a 400 while one concerns the update.\n\
 - `software` installs or removes software from the catalogue (`/software`) on a Windows server whose \
 administrator allowed it (`monitorflow-agent.exe software on`): `software` is `{\"action\": \"install\" | \
 \"remove\", \"catalog_ids\": [id]}`, with `allow_reboot`.\n\
@@ -714,7 +718,8 @@ Audited as `command.create`. **Not safe to repeat**: each request queues a comma
                 "exit_code": null, "stdout": null, "stderr": null
             })))),
         (status = 400, description = "An unknown kind, a bad package name or version, a field of the \
-other kind, or `ttl_s` or `health_timeout_s` out of range: `invalid`", body = ErrorBody),
+other kind, `ttl_s` or `health_timeout_s` out of range, an agent too old for the holds or \
+exclusions of the update, or every package named excluded: `invalid`", body = ErrorBody),
         (status = 403, description = "The key may not administer the server's customer: `forbidden`; or \
 outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 404, description = "No such server, or outside the key's reach: `not_found`",

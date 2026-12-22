@@ -79,9 +79,9 @@ critical = 1                                   # warning, critical or both
 duration_s = 60                                # how long it must hold, in seconds
 ```
 
-A check with `asks` is not added as proposed: the person gives those parameters first (a password is kept sealed, ADR-0183).
+A check with `asks` is not added as proposed: the recommendation's button opens its form prefilled, and the person gives those parameters first, like the token of `proxmox.toml`'s check (a password or a token is kept sealed, ADR-0183). The rule's `note` says where to find them.
 
-What the server checks already is left out, and so is a check an earlier recommendation proposes (nginx and Apache on one machine propose one website check); a recommendation with nothing left is not shown. A check of the same kind covers a proposed one when it watches the same thing: the same service, the same port, or for other kinds the same `host` (any name of the machine counts as 127.0.0.1), `port`, `instance`, `engine` and `url`, with the kind's defaults when absent.
+What the server checks already is left out, and so is a check an earlier recommendation proposes (nginx and Apache on one machine propose one website check); a recommendation with nothing left is not shown. A check of the same kind covers a proposed one when it watches the same thing: the same service, the same port, or for other kinds the same `host` (`localhost` and `::1` count as 127.0.0.1), `port`, `instance`, `engine` and `url`, with the kind's defaults when absent.
 
 Rules are looked at in the order of their keys, those with `fallback` last. A port goes to the first rule that finds it, so one port gets one check: on a machine running Apache and nginx, ports 80 and 443 go to `apache`.
 

@@ -21,7 +21,7 @@ use crate::recommend;
 #[openapi(
     paths(sensor_values, website_checks, recommendations, dismiss_recommendation, restore_recommendation,
         accept_recommendations, check_usage, list_check_templates, test_jmx),
-    components(schemas(recommend::Recommendation, recommend::Proposed, recommend::ProposedAlert, recommend::Note,
+    components(schemas(recommend::Recommendation, recommend::Proposed, recommend::ProposedAlert, recommend::RecommendationNote,
         recommendation_accept::Accepted, recommendation_accept::CheckChange,
         recommendation_accept::ProposedRef, recommendation_accept::AlertChange,
         recommendation_accept::AddedView,
@@ -128,10 +128,10 @@ fn website_checks() {}
 none of its enabled checks covers yet, one recommendation per thing seen, each with the checks that would \
 cover it: a kind and its `params`, as `POST /api/v1/servers/{id}/sensor_configs` takes them, how often it runs \
 (`interval_ms`, null for the site's interval) and the `alerts` that come with it, each a threshold on one of its \
-metrics by suffix, and the parameters a person gives before it works (`asks`, like `password`). `note` is a step \
-a person takes by hand, in English and French, or null: letting the agent use Docker's socket, for example, \
-which MonitorFlow never does by itself. MonitorFlow's discovery rules decide what is recognised \
-(ADR-0229). `reported_at` is \
+metrics by suffix, and the parameters a person gives before it works, which its `params` leave out (`asks`: a \
+`password`, the `token` of a `proxmox` check). `note` is a step a person takes by hand, from the rule, in English \
+and French, or null: making that Proxmox VE token, or letting the agent use Docker's socket, which MonitorFlow \
+never does by itself. MonitorFlow's discovery rules decide what is recognised (ADR-0229). `reported_at` is \
 when the agent last reported; it is null before its first report and for agents that do not report (Windows, \
 older ones), and the list is then empty. A dismissed recommendation stays listed with `dismissed_by` and \
 `dismissed_at` until it is restored or no longer applies.\n\n\
@@ -207,7 +207,8 @@ replaced.\n\n\
 A change names its check as listed (`kind` and `params`, in any order; the check may be sent whole, its other \
 fields are ignored) and replaces its `params`, checked as `POST /api/v1/servers/{id}/sensor_configs` checks \
 them, its `interval_ms`, or the levels of some of its `alerts`, named by `metric`. A check that `asks` for \
-parameters (a `password`, a `token`) needs a change that gives them, or the request is 400. Audited as \
+parameters (a `password`, the `token` of a `proxmox` check) needs a change whose `params` give them, or the \
+request is 400: it is never created without them. Audited as \
 `check_recommendation.accept`, one row per recommendation with the checks and alerts added.\n\n\
 **Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.",
     params(("id" = uuid::Uuid, Path, description = "The server")),

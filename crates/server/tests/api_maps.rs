@@ -415,6 +415,35 @@ db_tests! {
         assert_eq!(read, json!({"devices": 0, "neighbors": 0, "failed": []}));
     }
 
+    /// Neighbours are not read again within 30 seconds: each read sends
+    /// the device's credentials to its probe.
+    #[sqlx::test]
+    async fn neighbours_are_not_read_again_at_once(pool: PgPool) {
+        let f = fleet(&pool).await;
+        let admin = session(&pool, "alice", Role::Administrator, GrantScope::Global).await;
+        let body = json!({"name": "Floor", "place": {"kind": "site", "id": f.site}});
+        let (_, map) = call(&pool, &admin, "POST", "/api/maps", Some(body)).await;
+        let uri = format!("/api/maps/{}/neighbors", map["id"].as_str().unwrap());
+        sqlx::query(
+            "INSERT INTO snmp_credentials (server_id, version, secret) VALUES ($1, 'v2c', 'sealed')",
+        )
+        .bind(f.switch)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO network_neighbor_reads (server_id, read_at) VALUES ($1, now())
+             ON CONFLICT (server_id) DO UPDATE SET read_at = now()",
+        )
+            .bind(f.switch)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (status, error) = call(&pool, &admin, "POST", &uri, None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert!(error["error"].as_str().unwrap().contains("30 seconds"), "{error}");
+    }
+
     #[sqlx::test]
     async fn a_background_is_a_picture(pool: PgPool) {
         let f = fleet(&pool).await;

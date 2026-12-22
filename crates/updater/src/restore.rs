@@ -23,6 +23,9 @@ pub async fn restore(
     work: &Path,
     say: &mut dyn FnMut(&str),
 ) -> Result<Manifest, String> {
+    // Before anything is extracted, even the manifest and the dump: root
+    // would write what a crafted archive holds (ADR-0058).
+    let listed = check_serverdata(archive, owner).await?;
     let manifest = extract_database(archive, work).await?;
     say(&format!(
         "backup of {} ({} backup), server {}",
@@ -51,13 +54,9 @@ pub async fn restore(
             serverdata_dir.display()
         ));
     }
-    // Before anything stops: a refused backup leaves the deployment as
-    // it was.
-    let checked = if manifest.serverdata {
-        Some(check_serverdata(archive, owner).await?)
-    } else {
-        None
-    };
+    // Checked above, before anything stops: a refused backup leaves the
+    // deployment as it was.
+    let checked = manifest.serverdata.then_some(listed);
 
     say("stopping the server and the web interface");
     host.stop_server().await.map_err(|e| e.to_string())?;

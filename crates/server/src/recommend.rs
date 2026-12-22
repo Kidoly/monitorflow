@@ -27,8 +27,8 @@ pub struct Proposed {
     pub interval_ms: Option<u64>,
     /// The alerts that come with it.
     pub alerts: Vec<ProposedAlert>,
-    /// Parameters a person gives before it works, like `password`; empty
-    /// when it works as proposed.
+    /// Parameters a person gives before it works, like `password` or the
+    /// `token` of a Proxmox VE check; empty when it works as proposed.
     pub asks: Vec<String>,
 }
 
@@ -58,15 +58,15 @@ pub struct Recommendation {
     /// What the agent saw: "postgresql@16-main.service is running".
     pub evidence: Vec<String>,
     pub checks: Vec<Proposed>,
-    /// A step a person takes by hand, like creating the account a check
-    /// signs in with; null when there is none.
-    pub note: Option<Note>,
+    /// A step a person takes by hand, from the rule: making the token a
+    /// Proxmox VE check asks for, letting the agent use Docker's socket.
+    /// Null when there is none.
+    pub note: Option<RecommendationNote>,
 }
 
-/// A text in English and in French, for the interface's language.
+/// A rule's note in each language of the interface.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
-#[schema(as = RecommendationNote)]
-pub struct Note {
+pub struct RecommendationNote {
     pub en: String,
     pub fr: String,
 }
@@ -174,6 +174,8 @@ impl Covered {
             },
             "windows_service" => param("services")
                 .is_some_and(|name| self.windows_services.contains(&name.to_ascii_lowercase())),
+            // A check of the same kind that watches the same thing, its
+            // host and port possibly left to the kind's defaults.
             kind => self
                 .others
                 .contains(&(kind.to_owned(), identity(kind, |key| param(key).cloned()))),
@@ -311,7 +313,7 @@ pub fn recommend(found: &Discovered, system: System, covered: &Covered) -> Vec<R
             title: format!("{} is {state}", finding.rule.name.en),
             evidence,
             checks,
-            note: finding.note().map(|note| Note {
+            note: finding.note().map(|note| RecommendationNote {
                 en: note.en.clone(),
                 fr: note.fr.clone(),
             }),
@@ -542,6 +544,55 @@ mod tests {
             &[("services", "MSSQL$SQLEXPRESS")]
         )));
         assert!(!covered.has(&proposal("windows_service", &[("services", "Spooler")])));
+    }
+
+    #[test]
+    fn a_proxmox_node_gets_its_check_with_the_token_left_to_paste() {
+        let node = found(
+            &["pveproxy.service", "pve-cluster.service"],
+            &[(8006, true)],
+        );
+        let r = linux(&node, &Covered::default());
+        assert_eq!(keys(&r), ["proxmox", "proxmox-cluster"]);
+        let check = &r[0].checks[2];
+        assert_eq!(check.kind, "proxmox");
+        assert_eq!(
+            check.params,
+            BTreeMap::from([
+                ("host".to_owned(), "127.0.0.1".to_owned()),
+                ("port".to_owned(), "8006".to_owned()),
+                (
+                    "token_id".to_owned(),
+                    "monitorflow@pve!monitorflow".to_owned()
+                ),
+            ])
+        );
+        // The token is the person's to give, never prefilled.
+        assert_eq!(check.asks, ["token"]);
+        assert!(r[0].checks[..2].iter().all(|c| c.asks.is_empty()));
+        let template = monitorflow_apps::templates::of("proxmox").unwrap();
+        assert_eq!(check.alerts.len(), template.alerts.len());
+        // The note says how to make the token; only that rule has one.
+        let note = r[0].note.as_ref().unwrap();
+        assert!(note.en.contains("PVEAuditor") && note.fr.contains("PVEAuditor"));
+        assert_eq!(r[1].note, None);
+
+        // A Proxmox check the server has, here left to its defaults,
+        // covers it; the service and port are proposed still.
+        let mut covered = Covered::default();
+        covered.add("proxmox", |_| None);
+        let r = linux(&node, &covered);
+        assert_eq!(r[0].checks.len(), 2);
+        assert!(r[0].checks.iter().all(|c| c.kind != "proxmox"));
+        // So does one on localhost; one of another node does not, nor a
+        // check of another kind.
+        let mut covered = Covered::default();
+        covered.add("proxmox", |k| (k == "host").then(|| "localhost".into()));
+        assert_eq!(linux(&node, &covered)[0].checks.len(), 2);
+        let mut covered = Covered::default();
+        covered.add("proxmox", |k| (k == "host").then(|| "192.0.2.10".into()));
+        covered.add("http", |_| None);
+        assert_eq!(linux(&node, &covered)[0].checks.len(), 3);
     }
 
     #[test]

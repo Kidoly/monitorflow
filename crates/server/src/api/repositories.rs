@@ -165,7 +165,8 @@ pub struct CreateRequest {
     #[serde(default)]
     pub architectures: Vec<String>,
     pub key: KeyRequest,
-    /// A login, for a repository that needs one.
+    /// A login, for a repository that needs one: https only, and for a
+    /// mirror on demand only.
     pub credentials: Option<Credentials>,
     /// The template it is filled from, as `GET /api/repositories/templates`
     /// lists them: the key must then be the one its vendor documents.
@@ -301,13 +302,18 @@ pub async fn detail(
     Ok(Json(visible(&state, &user, &id).await?.into()))
 }
 
+/// Why a mirror in full mode takes no login (ADR-0238).
+pub(super) const FULL_WITH_LOGIN: &str =
+    "a mirror in full mode cannot use a login, which aptly and reposync would keep in their own \
+     files: copy it on demand";
+
 /// The mirror copying `new`, named after it, trusting its key alone
-/// (ADR-0238). A mirror copies one tree: no dnf variables, no flat apt
-/// repository, and no login yet.
+/// (ADR-0238). A mirror copies one tree: no dnf variables and no flat apt
+/// repository; with a login, on demand only.
 fn mirrored(new: &New, mode: Mode) -> Result<MirrorSpec, ApiError> {
     let source = &new.source;
-    let refused = if new.credentials.is_some() {
-        Some("a mirror cannot use a repository's login yet: deliver it directly")
+    let refused = if new.credentials.is_some() && mode == Mode::Full {
+        Some(FULL_WITH_LOGIN)
     } else if source.url.contains('$') {
         Some("a mirror copies one tree: write the URL without dnf variables, one repository per release")
     } else if source.suite.ends_with('/') {
@@ -473,12 +479,24 @@ pub async fn update(
         key,
         credentials: request.credentials,
     };
-    let copied = changes.source.is_some() || changes.key.is_some() || changes.credentials.is_some();
-    if current.delivery == Delivery::Mirror && copied {
-        return Err(ApiError::Invalid(
-            "the source, key and login of a repository copied by a mirror stay: add another one"
-                .into(),
-        ));
+    if let Some(mirror) = current.mirror_id {
+        if changes.source.is_some() || changes.key.is_some() {
+            return Err(ApiError::Invalid(
+                "the source and key of a repository copied by a mirror stay: add another one"
+                    .into(),
+            ));
+        }
+        // A new login, such as a renewed subscription, applies to the next
+        // download: each one reads it.
+        if matches!(changes.credentials, Some(Some(_))) {
+            let mode: Option<Mode> = sqlx::query_scalar("SELECT mode FROM mirrors WHERE id = $1")
+                .bind(mirror)
+                .fetch_optional(&state.pool)
+                .await?;
+            if mode == Some(Mode::Full) {
+                return Err(ApiError::Invalid(FULL_WITH_LOGIN.into()));
+            }
+        }
     }
     let mut tx = state.pool.begin().await?;
     let updated = store::update(&mut tx, &current, &changes, user.id).await?;

@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/Switch";
 
 import { IntervalSelect } from "./IntervalSelect";
 import { FormField, SlowNote } from "./MonitoringSettings";
+import { ScanNow, looksEvery, useDiscovery } from "./ScanNow";
 
 import admin from "./AdminPages.module.css";
 import styles from "./CheckRecommendations.module.css";
@@ -32,7 +33,10 @@ function Note({ text }: { text: string }) {
   );
 }
 
-/** Whether a check of `recommendation` needs something only a person knows, like a password. */
+/**
+ * Whether a check of `recommendation` needs something only a person has,
+ * like a password or a Proxmox VE token (ADR-0233): Add then opens the form.
+ */
 const asks = (recommendation: CheckRecommendation) => recommendation.checks.some((c) => c.asks.length > 0);
 
 /**
@@ -58,6 +62,7 @@ export function CheckRecommendations({
   const titleId = useId();
   const fetcher = useCallback((signal: AbortSignal) => api.recommendations(serverId, signal), [serverId]);
   const data = usePolledData(fetcher, { intervalMs: 60_000 });
+  const discovery = useDiscovery(serverId, data.refresh);
   const [showDismissed, setShowDismissed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ key: string; text: string } | null>(null);
@@ -98,7 +103,10 @@ export function CheckRecommendations({
         t("checks.rec.notYet")
       )
     ) : (
-      rich("checks.rec.source", { when: <RelativeTime value={reported_at} now={data.updatedAt ?? new Date()} /> })
+      rich("checks.rec.source", {
+        when: <RelativeTime value={reported_at} now={data.updatedAt ?? new Date()} />,
+        every: looksEvery(discovery.data),
+      })
     );
 
   return (
@@ -108,6 +116,7 @@ export function CheckRecommendations({
           {t("checks.rec.title")}
         </h3>
         <span className={admin.dim}>{source}</span>
+        {canEdit && <ScanNow serverId={serverId} osFamily={osFamily} discovery={discovery} />}
       </div>
       {reported_at !== null && open.length === 0 && (
         <p className={styles.none}>{t("checks.rec.none")}</p>
@@ -116,7 +125,7 @@ export function CheckRecommendations({
         {(showDismissed ? recommendations : open).map((r) => {
           const isDismissed = r.dismissed_at !== null;
           const count = r.checks.length;
-          // A password or token to give first: Add opens the form.
+          // A password or token to give first: Add opens the form, and its label says so (DESIGN.md).
           const opensForm = asks(r);
           const keepEditButton = (el: HTMLButtonElement | null) => {
             if (el) editButtons.current.set(r.key, el);
@@ -134,7 +143,7 @@ export function CheckRecommendations({
                       : t("checks.rec.dismissed")
                     : t("checks.rec.adds", { count, checks: r.checks.map(proposedTitle).join(", ") })}
                 </span>
-                {r.note && <Note text={activeLocale() === "fr" ? r.note.fr : r.note.en} />}
+                {r.note && !isDismissed && <Note text={activeLocale() === "fr" ? r.note.fr : r.note.en} />}
                 {failure?.key === r.key && (
                   <span role="alert" className={admin.hintError}>
                     {failure.text}
@@ -159,7 +168,7 @@ export function CheckRecommendations({
                           size="small"
                           disabled={busy !== null}
                           ref={keepEditButton}
-                          aria-label={t("checks.rec.addLabel", { count, title: r.title })}
+                          aria-label={t("checks.rec.addLabelForm", { count, title: r.title })}
                           onClick={() => setEditing(r.key)}
                         >
                           {t("checks.rec.addForm", { count })}

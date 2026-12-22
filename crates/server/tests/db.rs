@@ -130,6 +130,7 @@ db_tests! {
             [
                 "acknowledge_links",
                 "agent_auto_updates",
+                "ai_check_suggestions",
                 "alert_states",
                 "api_idempotency",
                 "api_keys",
@@ -198,6 +199,7 @@ db_tests! {
                 "on_call_members",
                 "on_call_overrides",
                 "on_call_schedules",
+                "package_exclusions",
                 "package_repositories",
                 "password_links",
                 "peer_streams",

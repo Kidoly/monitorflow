@@ -65,7 +65,8 @@ pub struct BrokenEntry {
     pub action: String,
 }
 
-/// What [`verify`] found. Field names are part of the API contract.
+/// What a check of the audit log's hash chain found. Field names are part of
+/// the API contract.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[schema(as = AuditChain)]
 pub struct ChainReport {

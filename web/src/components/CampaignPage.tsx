@@ -25,6 +25,7 @@ import {
   canRelaunch,
   describeSources,
   classificationName,
+  MANAGER_NAMES,
   describeUpdate,
   upgradeStepText,
   failedServers,
@@ -801,7 +802,7 @@ function Wave({ wave, current, several }: { wave: CampaignWave; current: boolean
 
 /**
  * The software of a software campaign, or the approved classifications and held updates and apps
- * of an update (ADR-0188), each only when set.
+ * of an update (ADR-0188) and its exclusions (ADR-0237), each only when set.
  */
 function approvalFacts(campaign: CampaignDetail): { label: string; value: string }[] {
   const { spec, software } = campaign;
@@ -820,5 +821,15 @@ function approvalFacts(campaign: CampaignDetail): { label: string; value: string
       : []),
     ...(spec.hold?.length ? [{ label: t("campaigns.fact.hold"), value: spec.hold.join(", ") }] : []),
     ...(appHold.length > 0 ? [{ label: t("campaigns.fact.appHold"), value: appHold.join(", ") }] : []),
+    ...(spec.exclude?.length
+      ? [
+          {
+            label: t("campaigns.fact.exclude"),
+            value: spec.exclude
+              .map((r) => (r.manager === "os" ? r.pattern : `${r.pattern} (${MANAGER_NAMES[r.manager]})`))
+              .join(", "),
+          },
+        ]
+      : []),
   ];
 }

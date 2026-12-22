@@ -20,6 +20,7 @@ pub mod discovery;
 pub mod discovery_settings;
 pub mod edition;
 pub mod enroll;
+pub mod exclusions;
 pub mod flows;
 pub mod grpc;
 pub mod import;

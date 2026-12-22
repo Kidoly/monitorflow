@@ -4,9 +4,12 @@
 //! says (ADR-0232), that is cheap (one `systemctl` and three files of
 //! `/proc`), sent only when it changed, and at least every
 //! [`REFRESH_EVERY`] so the server can say how fresh it is.
-//! The server treats all of it as untrusted and bounds it again.
-//! The discovery rules may ask for more: files, sockets and read-only
-//! commands ([`probes`], ADR-0229).
+//! On Windows, [`windows`] looks with a PowerShell script built into the
+//! agent (ADR-0231). The server treats all of it as untrusted and bounds
+//! it again. The discovery rules may ask for more on Linux: files, sockets
+//! and read-only commands (`probes`, ADR-0229).
+
+pub mod windows;
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -17,7 +20,9 @@ use std::time::Duration;
 use crate::discovery_settings::Schedule;
 use crate::shutdown::Shutdown;
 use crate::unix_ms;
-use monitorflow_common::proto::v1::{DiscoveredMount, DiscoveredPort, DiscoveryReport};
+use monitorflow_common::proto::v1::{
+    DiscoveredMount, DiscoveredPort, DiscoveryProbes, DiscoveryReport,
+};
 use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -89,8 +94,7 @@ pub fn valid_unit(unit: &str) -> bool {
 /// Listening TCP ports from `/proc/net/tcp` and `/proc/net/tcp6`, merged:
 /// a port is loopback only when every socket on it listens on loopback.
 pub fn parse_listening(tables: &[&str]) -> Vec<DiscoveredPort> {
-    // Per port: every socket on loopback, some socket reachable on 127.0.0.1.
-    let mut ports: BTreeMap<u32, (bool, bool)> = BTreeMap::new();
+    let mut sockets = Vec::new();
     for table in tables {
         for line in table.lines().skip(1) {
             let mut fields = line.split_whitespace();
@@ -112,19 +116,31 @@ pub fn parse_listening(tables: &[&str]) -> Vec<DiscoveredPort> {
             let Some(address) = address_of(address) else {
                 continue;
             };
-            if port == 0 || port > 65_535 {
-                continue;
-            }
-            let loopback = is_loopback(address);
-            let reachable = loopback || address.is_unspecified();
-            ports
-                .entry(port)
-                .and_modify(|(all, any)| {
-                    *all &= loopback;
-                    *any |= reachable;
-                })
-                .or_insert((loopback, reachable));
+            sockets.push((address, port));
         }
+    }
+    ports_of(sockets)
+}
+
+/// The ports of listening sockets, at most [`MAX_PORTS`]: loopback only
+/// when every socket on the port listens on loopback, local when one
+/// listens on a loopback or wildcard address.
+fn ports_of(sockets: impl IntoIterator<Item = (IpAddr, u32)>) -> Vec<DiscoveredPort> {
+    // Per port: every socket on loopback, some socket reachable on 127.0.0.1.
+    let mut ports: BTreeMap<u32, (bool, bool)> = BTreeMap::new();
+    for (address, port) in sockets {
+        if port == 0 || port > 65_535 {
+            continue;
+        }
+        let loopback = is_loopback(address);
+        let reachable = loopback || address.is_unspecified();
+        ports
+            .entry(port)
+            .and_modify(|(all, any)| {
+                *all &= loopback;
+                *any |= reachable;
+            })
+            .or_insert((loopback, reachable));
     }
     ports
         .into_iter()
@@ -286,6 +302,18 @@ async fn running_services() -> Vec<String> {
     }
 }
 
+/// What the discovery rules for Linux ask to look at (ADR-0229).
+#[cfg(unix)]
+async fn rule_probes() -> Option<DiscoveryProbes> {
+    Some(probes::run().await)
+}
+
+/// None elsewhere: the rules' files, sockets and commands are Linux's.
+#[cfg(not(unix))]
+async fn rule_probes() -> Option<DiscoveryProbes> {
+    None
+}
+
 /// One look at the machine.
 pub async fn scan() -> DiscoveryReport {
     let read = |path: &'static str| async move {
@@ -296,7 +324,7 @@ pub async fn scan() -> DiscoveryReport {
         read("/proc/net/tcp"),
         read("/proc/net/tcp6"),
         read("/proc/self/mounts"),
-        probes::run(),
+        rule_probes(),
     );
     DiscoveryReport {
         collected_at_unix_ms: 0,
@@ -305,11 +333,23 @@ pub async fn scan() -> DiscoveryReport {
         ports: parse_listening(&[&tcp, &tcp6]),
         mounts: parse_mounts(&mounts),
         windows_services: Vec::new(),
-        probes: Some(probes),
+        probes,
     }
 }
 
-/// Publishes what [`scan`] finds: when it changed, and at least every
+/// One look with this platform's means; `None` when the Windows script
+/// failed, so a passing failure does not read as everything stopped.
+#[cfg(windows)]
+async fn look() -> Option<DiscoveryReport> {
+    windows::scan().await
+}
+
+#[cfg(not(windows))]
+async fn look() -> Option<DiscoveryReport> {
+    Some(scan().await)
+}
+
+/// Publishes what [`look`] finds: when it changed, and at least every
 /// [`REFRESH_EVERY`]. The stream sends what is published.
 pub struct Discovery {
     latest: watch::Sender<Option<DiscoveryReport>>,
@@ -370,7 +410,7 @@ impl Discovery {
     /// settings say, until `shutdown`.
     pub async fn run(self, shutdown: Shutdown) {
         let asked = self.schedule.subscribe();
-        crate::discovery_settings::run(&self, asked, shutdown, scan).await;
+        crate::discovery_settings::run(&self, asked, shutdown, look).await;
     }
 }
 

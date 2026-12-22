@@ -295,7 +295,8 @@ account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows a
 `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` \
 `strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE \
 node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token \
-(`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password; \
+(`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, \
+required on a create; \
 `fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the \
 template's alerts, named after the check, where none exists on that metric.\n\n\
 Audited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the \
@@ -1068,7 +1069,9 @@ fn sources_status() -> serde_json::Value {
     description = "The packages of the server's latest report, by name and architecture, with the version \
 an upgrade would install. `upgradable=true` keeps those with an upgrade. On Windows servers, the entries are \
 updates: `name` is the KB number or update ID, with `title`, `classification`, `severity` and `size_bytes`. \
-`reported_at` and `reboot_required` are `null` until the agent sent a report.\n\n\
+`reported_at` and `reboot_required` are `null` until the agent sent a report. `held`: the host holds the \
+package itself (`apt-mark hold`, `dnf versionlock`); `excluded`: an exclusion of the server or its site leaves \
+it alone (`/servers/{id}/update-exclusions`). Both are still listed.\n\n\
 **Pages**: `limit` packages per page, 1 to 5000, 500 by default; pass `next_cursor` as `cursor` for the next \
 page, `null` on the last one. Unknown parameters are 400.\n\n\
 **Who**: any role on the server's site. **Area**: `updates`.",
@@ -1080,10 +1083,12 @@ page, `null` on the last one. Unknown parameters are 400.\n\n\
                 "packages": [
                     {"name": "libssl3", "arch": "amd64", "version": "3.0.14-1~deb12u2",
                      "upgradable_version": "3.0.15-1~deb12u1", "title": null, "classification": null,
-                     "severity": null, "size_bytes": null, "reboot_required": false},
-                    {"name": "openssl", "arch": "amd64", "version": "3.0.14-1~deb12u2",
-                     "upgradable_version": "3.0.15-1~deb12u1", "title": null, "classification": null,
-                     "severity": null, "size_bytes": null, "reboot_required": false}
+                     "severity": null, "size_bytes": null, "reboot_required": false, "held": false,
+                     "excluded": false},
+                    {"name": "linux-image-amd64", "arch": "amd64", "version": "6.1.112-1",
+                     "upgradable_version": "6.1.115-1", "title": null, "classification": null,
+                     "severity": null, "size_bytes": null, "reboot_required": false, "held": false,
+                     "excluded": true}
                 ],
                 "next_cursor": null
             })),
@@ -1100,7 +1105,8 @@ fn server_packages() {}
 Windows, Flatpak and Snap on Linux, each `available`, `absent` or `unusable` with its counts, and the apps \
 they list as installed, by manager, ID and scope, with the version an update would install. `pending=true` \
 keeps those with an update, `manager` one manager's. `reported` is false, with nothing listed, until the agent \
-reports third-party managers. OS packages stay in `/servers/{id}/packages`.\n\n\
+reports third-party managers. OS packages stay in `/servers/{id}/packages`. `excluded`: an exclusion of the \
+server or its site leaves the app alone (`/servers/{id}/update-exclusions`).\n\n\
 **Pages**: `limit` apps per page, 1 to 5000, 500 by default; pass `next_cursor` as `cursor` for the next \
 page, `null` on the last one. `managers` is complete on every page. Unknown parameters are 400.\n\n\
 **Who**: any role on the server's site. **Area**: `updates`.",
@@ -1118,10 +1124,10 @@ page, `null` on the last one. `managers` is complete on every page. Unknown para
                 "packages": [
                     {"manager": "flatpak", "id": "app/org.mozilla.firefox/x86_64/stable",
                      "name": "Firefox", "version": "131.0", "available_version": "132.0",
-                     "scope": "machine", "origin": "flathub"},
+                     "scope": "machine", "origin": "flathub", "excluded": true},
                     {"manager": "flatpak", "id": "runtime/org.freedesktop.Platform/x86_64/23.08",
                      "name": "Freedesktop Platform", "version": "23.08.24", "available_version": null,
-                     "scope": "machine", "origin": "flathub"}
+                     "scope": "machine", "origin": "flathub", "excluded": false}
                 ],
                 "next_cursor": null
             })),

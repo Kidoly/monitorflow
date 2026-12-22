@@ -1,4 +1,6 @@
-# A Proxmox VE node, by its web interface's service or its port.
+# A Proxmox VE node, by its web interface's service or its port. Its API
+# check comes prefilled for the node itself and asks for the token's
+# secret, made on the node and shown once (ADR-0233).
 key = "proxmox"
 name = { en = "Proxmox VE", fr = "Proxmox VE" }
 systems = ["linux"]
@@ -8,11 +10,30 @@ units = ["pveproxy"]
 ports = [8006]
 port_alone = true
 
+# Its recommended alerts: quorum, nodes offline, memory, storage, HA errors
+# and VMs or containers that should run.
+[[check]]
+kind = "proxmox"
+params = { host = "127.0.0.1", port = 8006, token_id = "monitorflow@pve!monitorflow" }
+asks = ["token"]
+
+[note]
+en = "The Proxmox VE check needs a read-only token: on the node, create the user monitorflow@pve and its token monitorflow with pveum, give both the PVEAuditor role on /, then paste the token's secret on the check. The guide \"How to monitor Proxmox VE\" gives the commands. Without the secret, the check is not added."
+fr = "Le contrôle Proxmox VE a besoin d’un jeton en lecture seule : sur le nœud, créez avec pveum l’utilisateur monitorflow@pve et son jeton monitorflow, donnez-leur à tous deux le rôle PVEAuditor sur /, puis collez le secret du jeton dans le contrôle. Le guide « Comment surveiller Proxmox VE » donne les commandes. Sans ce secret, le contrôle n’est pas ajouté."
+
 [[example]]
 units = ["pveproxy.service"]
 ports = [8006]
-proposes = ["systemd units=pveproxy.service", "port host=127.0.0.1 port=8006"]
+proposes = [
+    "systemd units=pveproxy.service",
+    "port host=127.0.0.1 port=8006",
+    "proxmox host=127.0.0.1 port=8006 token_id=monitorflow@pve!monitorflow",
+]
 
 [[example]]
 ports = [8006]
-proposes = ["port host=127.0.0.1 port=8006"]
+proposes = ["port host=127.0.0.1 port=8006", "proxmox host=127.0.0.1 port=8006 token_id=monitorflow@pve!monitorflow"]
+
+[[example]]
+units = ["pve-cluster.service"]
+proposes = []

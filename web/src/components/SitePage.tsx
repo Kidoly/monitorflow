@@ -17,7 +17,9 @@ import { ErrorState, LoadingBlock, NotFound, PageHeader } from "@/components/ui/
 import { MonitoringSettings } from "./MonitoringSettings";
 import { SiteSources } from "./PackageSources";
 import { SiteAiCommands } from "./SiteAiCommands";
+import { SiteDiscovery } from "./SiteDiscovery";
 import { SilenceBar } from "./Silences";
+import { SiteUpdateExclusions } from "./UpdateExclusions";
 
 /** The site page for the `id` query parameter. */
 export function SiteView() {
@@ -68,7 +70,9 @@ export function SitePage({ id }: { id: string | null }) {
       />
       <SilenceBar target={{ scope: "site", id: site.id, name: site.name, customerId: site.customer_id, siteId: site.id }} />
       <MonitoringSettings target={target} canEdit={modifiesSite(me, site.customer_id, site.id)} />
+      <SiteDiscovery site={site} />
       <SiteSources site={site} />
+      <SiteUpdateExclusions site={site} />
       <SiteAiCommands site={site} />
     </Page>
   );

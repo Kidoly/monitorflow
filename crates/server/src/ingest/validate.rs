@@ -9,11 +9,21 @@
 use std::time::Duration;
 
 use monitorflow_common::proto::v1::{Sample, SampleBatch};
+use monitorflow_common::rate::TokenBucket;
 
 /// Prefix of every metric name written by the server.
 pub const METRIC_PREFIX: &str = "monitorflow_";
 /// Samples in one `SampleBatch`; a larger batch is dropped whole.
 pub const MAX_SAMPLES_PER_BATCH: usize = 10_000;
+/// Samples per second one agent stream may send after [`SAMPLE_BURST`].
+/// An agent sends a few hundred every collection interval, so this is
+/// far above any fleet's real rate.
+pub const SAMPLE_RATE_PER_SECOND: f64 = 20_000.0;
+/// Samples a stream may send at once: twenty full batches.
+pub const SAMPLE_BURST: f64 = 20.0 * MAX_SAMPLES_PER_BATCH as f64;
+/// A relay forwards the samples of all its agents, and replays its buffer
+/// after an outage: its limit is this many times an agent's.
+pub const RELAY_SAMPLE_FACTOR: f64 = 10.0;
 /// Labels a sample may carry in its `labels` map.
 pub const MAX_LABELS: usize = 16;
 /// Bytes in a sensor or label name.
@@ -151,6 +161,35 @@ pub fn series(identity: &Identity, sample: Sample, now_ms: i64) -> Result<Series
     })
 }
 
+/// Per-stream limit on samples, over the server clock. Batches are capped
+/// by [`MAX_SAMPLES_PER_BATCH`], but not how often they come.
+#[derive(Debug)]
+pub struct SampleLimit(TokenBucket);
+
+impl SampleLimit {
+    pub fn new(rate_per_second: f64, burst: f64) -> Self {
+        Self(TokenBucket::new(rate_per_second, burst))
+    }
+
+    /// The limit of an agent stream, or of a relay's when `relay`.
+    pub fn for_peer(relay: bool) -> Self {
+        let factor = if relay { RELAY_SAMPLE_FACTOR } else { 1.0 };
+        Self::new(SAMPLE_RATE_PER_SECOND * factor, SAMPLE_BURST * factor)
+    }
+
+    /// Keeps the samples of `batch` that pass and returns how many were
+    /// over the limit. A batch over [`MAX_SAMPLES_PER_BATCH`] is left to
+    /// [`check_batch`] to drop whole, without using tokens.
+    pub fn apply(&mut self, batch: &mut SampleBatch, now_ms: i64) -> u64 {
+        if batch.samples.len() > MAX_SAMPLES_PER_BATCH {
+            return 0;
+        }
+        let before = batch.samples.len();
+        batch.samples.retain(|_| self.0.allow(now_ms));
+        (before - batch.samples.len()) as u64
+    }
+}
+
 /// The valid series of a batch and what was dropped.
 #[derive(Debug, Default, PartialEq)]
 pub struct Checked {
@@ -202,6 +241,50 @@ mod tests {
             value: 0.25,
             labels: Default::default(),
         }
+    }
+
+    #[test]
+    fn sample_limit_keeps_the_burst_and_drops_the_rest() {
+        let mut limit = SampleLimit::new(1.0, 3.0);
+        let mut batch = SampleBatch {
+            samples: (0..5).map(|_| sample("cpu")).collect(),
+        };
+        assert_eq!(limit.apply(&mut batch, NOW), 2);
+        assert_eq!(batch.samples.len(), 3);
+        let mut later = SampleBatch {
+            samples: (0..5).map(|_| sample("cpu")).collect(),
+        };
+        // Two seconds refill two tokens.
+        assert_eq!(limit.apply(&mut later, NOW + 2_000), 3);
+        assert_eq!(later.samples.len(), 2);
+    }
+
+    #[test]
+    fn sample_limit_leaves_an_oversized_batch_to_the_check() {
+        let mut limit = SampleLimit::new(1.0, 1.0);
+        let mut batch = SampleBatch {
+            samples: (0..=MAX_SAMPLES_PER_BATCH).map(|_| sample("cpu")).collect(),
+        };
+        assert_eq!(limit.apply(&mut batch, NOW), 0);
+        assert_eq!(batch.samples.len(), MAX_SAMPLES_PER_BATCH + 1);
+        let checked = check_batch(&identity(), batch, NOW);
+        assert_eq!(checked.first_error, Some(Invalid::BatchTooLarge));
+    }
+
+    #[test]
+    fn a_relay_may_send_more_than_an_agent() {
+        let mut agent = SampleLimit::for_peer(false);
+        let mut relay = SampleLimit::for_peer(true);
+        let mk = || SampleBatch {
+            samples: (0..MAX_SAMPLES_PER_BATCH).map(|_| sample("cpu")).collect(),
+        };
+        let (mut a, mut r) = (0, 0);
+        for _ in 0..30 {
+            a += agent.apply(&mut mk(), NOW);
+            r += relay.apply(&mut mk(), NOW);
+        }
+        assert!(a > 0);
+        assert_eq!(r, 0);
     }
 
     fn labels(pairs: &[(&str, &str)]) -> Vec<(String, String)> {

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use monitorflow_common::mirror::demand::{OnDemand, Source};
 use monitorflow_common::mirror::evict::Outcome;
+use monitorflow_common::mirror::repo::fetch::Login;
 use monitorflow_common::time::Timestamp;
 use sqlx::PgPool;
 use tokio::sync::Notify;
@@ -20,6 +21,8 @@ use super::model::{self, Family, Invalid, Mirror, Mode, Run, RunKind, Trigger};
 use super::runner::{keep_tail, Invocation, Runner, OUTPUT_TAIL};
 use super::store::{self, MirrorLock, StoreError};
 use super::{apt, dnf, ondemand, signing};
+use crate::repositories::model::Credentials;
+use crate::repositories::store::{self as repositories, MirrorLogins};
 
 /// How often a running tool looks for its mirror being deleted.
 const WATCH: Duration = Duration::from_secs(5);
@@ -78,10 +81,11 @@ impl Mirrors {
     pub fn new(pool: PgPool, runner: Arc<dyn Runner>, layout: Layout) -> Self {
         let grew = Arc::new(Notify::new());
         let told = grew.clone();
-        let ondemand = OnDemand::with_hook(
+        let ondemand = OnDemand::with_logins(
             layout.store(),
             Source::Origin(ondemand::client()),
             Some(Box::new(move |_| told.notify_one())),
+            Some(Arc::new(MirrorLogins(pool.clone()))),
         );
         Self {
             pool,
@@ -296,8 +300,17 @@ impl Job {
         let prepared = layout.clone();
         Self::blocking(move || prepared.prepare()).await?;
         let keyring = keyring::prepare(&self.mirrors.pool, &layout, &self.mirror).await?;
+        let login = repositories::mirror_login(&self.mirrors.pool, &self.mirror.name).await?;
         if self.mirror.mode == Mode::OnDemand {
-            return self.sync_on_demand(&layout, &keyring).await;
+            let login = login.map(Credentials::into_login);
+            return self.sync_on_demand(&layout, &keyring, login).await;
+        }
+        if login.is_some() {
+            return Err(Failed(
+                "a mirror in full mode cannot use a login, which aptly and reposync would keep in \
+                 their own files: switch it to on demand (ADR-0238)"
+                    .into(),
+            ));
         }
         match self.mirror.family {
             Family::Apt => {
@@ -334,10 +347,15 @@ impl Job {
 
     /// Downloads the indexes only (ADR-0142), the upstream's `Release`
     /// verified with gpg before anything it lists is read.
-    async fn sync_on_demand(&mut self, layout: &Layout, keyring: &Keyring) -> Result<(), Failed> {
+    async fn sync_on_demand(
+        &mut self,
+        layout: &Layout,
+        keyring: &Keyring,
+        login: Option<Login>,
+    ) -> Result<(), Failed> {
         self.log
             .push_str(&format!("# indexes of {}\n", self.mirror.upstream_url));
-        let mut staging = ondemand::Staging::start(layout, &self.mirror).await?;
+        let mut staging = ondemand::Staging::start(layout, &self.mirror, login).await?;
         match self.mirror.family {
             Family::Apt => {
                 let (release, signature) = staging.apt_roots().await?;

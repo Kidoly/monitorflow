@@ -290,6 +290,16 @@ fn refine(kind: Kind, matched: &str) -> Kind {
     }
 }
 
+/// A value that is only a reference to a variable: `$NAME` or `${NAME}`.
+/// A `$` inside a longer value (`$uper$ecret1`) does not make a reference.
+fn is_variable_reference(value: &str) -> bool {
+    static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$")
+            .expect("valid reference pattern")
+    });
+    REFERENCE.is_match(value)
+}
+
 /// Values that are not secrets themselves: empty, masked, placeholders and
 /// references to variables (`$DB_PASSWORD`, `${X}`, `%(pw)s`).
 fn is_secret_value(value: &str) -> bool {
@@ -297,7 +307,7 @@ fn is_secret_value(value: &str) -> bool {
     let lower = bare.to_ascii_lowercase();
     !(bare.is_empty()
         || bare.starts_with("[REDACTED:")
-        || bare.starts_with('$')
+        || is_variable_reference(bare)
         || bare.starts_with("%(")
         || bare.chars().all(|c| c == '*' || c == 'x' || c == 'X')
         || matches!(
@@ -397,10 +407,19 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             r"(?i)(\bbearer\s+)([A-Za-z0-9._~+/-]{16,}=*)()",
             bearer_kind,
         ),
-        // `Server=db;User Id=sa;Password=p a s s;`: the value runs to the
-        // next `;`, spaces included.
+        // When the value ends the line: `Password=ab;cd`. It runs first, or
+        // the rule below would stop at the first `;`. At least one `;` is
+        // needed, or `password=a token=b` would be one value.
         Rule::value(
-            r#"(?i)((?:^|[;\s"'])(?:password|pwd|accountkey|sharedaccesskey|sharedaccesssignature)\s*=\s*)([^;"'\r\n]+)(;)"#,
+            r#"(?im)((?:^|[;\s"'])(?:password|pwd|accountkey|sharedaccesskey|sharedaccesssignature)\s*=\s*)([^;"'\r\n]+(?:;[^;=\r\n"']+)+)(\r?)$"#,
+            connection_kind,
+        ),
+        // `Server=db;User Id=sa;Password=p a s s;`: the value runs to the
+        // next `;`, spaces included. A `;` inside the value (`ab;cd`) is
+        // told from a separator by what follows: a segment with an `=` is
+        // the next key, one without belongs to the value.
+        Rule::value(
+            r#"(?i)((?:^|[;\s"'])(?:password|pwd|accountkey|sharedaccesskey|sharedaccesssignature)\s*=\s*)([^;"'\r\n]+(?:;[^;=\r\n"']+)*)(;)"#,
             connection_kind,
         ),
         // `Authorization: Token x`, and the whole value of a cookie
@@ -427,6 +446,24 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         ),
         Rule::value(
             r"(\bsshpass\s(?:[^\r\n|;&]*?\s)?-p\s*)(\S+)()",
+            password_kind,
+        ),
+        // Other secrets on command lines: `--token x`, `--api-key x`,
+        // `--client-secret=x`. A value that starts with `-` is the next
+        // option.
+        Rule::value(
+            r#"(?i)((?:^|\s)--(?:token|secret|api[-_]?key|client[-_]?secret|access[-_]?token|auth)(?:\s+|=))("[^"\r\n]*"|'[^'\r\n]*'|[^\s"'-][^\s"']*)()"#,
+            key_kind,
+        ),
+        // `curl -u user:password`, `curl --user user:password`. Case
+        // sensitive: `-U` is something else.
+        Rule::value(
+            r#"(\bcurl\s(?:[^\r\n|;&]*?\s)?(?:-u\s*|--user[\s=]+)["']?[^\s:"']+:)([^\s"']+)()"#,
+            basic_kind,
+        ),
+        // `redis-cli -h host -a password`.
+        Rule::value(
+            r"(\bredis-cli\s(?:[^\r\n|;&]*?\s)?-a\s+)(\S+)()",
             password_kind,
         ),
         // `.netrc`: `machine host login user password x`.
@@ -571,6 +608,122 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 40, "corpus has {checked} cases");
+    }
+
+    fn redact(text: &str) -> String {
+        Redactor::new().redact(text).as_str().to_owned()
+    }
+
+    #[test]
+    fn secrets_given_as_command_line_options_are_redacted() {
+        assert_eq!(
+            redact("app --api-key abc123def456"),
+            "app --api-key [REDACTED:api_key]"
+        );
+        assert_eq!(
+            redact("agent --token s3cr3t-value --verbose"),
+            "agent --token [REDACTED:token] --verbose"
+        );
+        assert_eq!(
+            redact("mytool --client-secret hunter2hunter2"),
+            "mytool --client-secret [REDACTED:secret]"
+        );
+        assert_eq!(
+            redact("mytool --access-token 'two words'"),
+            "mytool --access-token [REDACTED:token]"
+        );
+        assert_eq!(redact("cli --auth s3cr3t"), "cli --auth [REDACTED:api_key]");
+    }
+
+    #[test]
+    fn command_line_options_keep_what_is_not_a_value() {
+        // The next option is not a value, a file is not a secret.
+        for text in [
+            "agent --token --verbose",
+            "agent --token $TOKEN",
+            "agent --token ${TOKEN}",
+            "agent --token-file /run/secrets/token",
+            "agent --secret",
+        ] {
+            assert_eq!(redact(text), text);
+        }
+    }
+
+    #[test]
+    fn curl_and_redis_credentials_are_redacted() {
+        assert_eq!(
+            redact("curl -u admin:s3cr3t https://x"),
+            "curl -u admin:[REDACTED:basic_auth] https://x"
+        );
+        assert_eq!(
+            redact("curl -fsSL --user 'admin:s3cr3t' https://x"),
+            "curl -fsSL --user 'admin:[REDACTED:basic_auth]' https://x"
+        );
+        assert_eq!(
+            redact("redis-cli -a s3cr3t"),
+            "redis-cli -a [REDACTED:password]"
+        );
+        assert_eq!(
+            redact("redis-cli -h cache -p 6379 -a s3cr3t ping"),
+            "redis-cli -h cache -p 6379 -a [REDACTED:password] ping"
+        );
+        // A user without a password, a variable and `-U` stay readable.
+        for text in [
+            "curl -u admin https://x",
+            "curl -u admin:$PASSWORD https://x",
+            "curl -U file.txt https://x",
+            "redis-cli -a $REDIS_PASSWORD",
+            "redis-cli -h cache ping",
+        ] {
+            assert_eq!(redact(text), text);
+        }
+    }
+
+    #[test]
+    fn a_dollar_inside_a_value_is_not_a_variable_reference() {
+        assert_eq!(
+            redact("DB_PASSWORD=$uper$ecret1"),
+            "DB_PASSWORD=[REDACTED:password]"
+        );
+        assert_eq!(redact("password=pa$$word"), "password=[REDACTED:password]");
+        assert_eq!(redact("password=$DB_PASSWORD"), "password=$DB_PASSWORD");
+        assert_eq!(
+            redact("DB_PASSWORD=${DB_PASSWORD}"),
+            "DB_PASSWORD=${DB_PASSWORD}"
+        );
+        assert_eq!(
+            redact(r#"password="${DB_PASSWORD}""#),
+            r#"password="${DB_PASSWORD}""#
+        );
+        assert!(is_variable_reference("$_x1"));
+        assert!(!is_variable_reference("$"));
+        assert!(!is_variable_reference("$a b"));
+        assert!(!is_variable_reference("${a}b"));
+    }
+
+    #[test]
+    fn a_semicolon_inside_a_connection_password_is_masked_whole() {
+        assert_eq!(
+            redact("Server=db;Password=ab;cd"),
+            "Server=db;Password=[REDACTED:connection_string]"
+        );
+        assert_eq!(
+            redact("password=ab;cd"),
+            "password=[REDACTED:connection_string]"
+        );
+        assert_eq!(
+            redact("Password=ab;cd;Database=app;"),
+            "Password=[REDACTED:connection_string];Database=app;"
+        );
+        assert_eq!(
+            redact("Server=db;Password=ab;cd\nnext line"),
+            "Server=db;Password=[REDACTED:connection_string]\nnext line"
+        );
+        // The next key is not part of the value.
+        assert_eq!(
+            redact("Password=ab;User Id=sa;"),
+            "Password=[REDACTED:connection_string];User Id=sa;"
+        );
     }
 
     #[test]
