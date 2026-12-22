@@ -39,6 +39,17 @@ Connected agents follow the new interval within seconds, counted from their last
 
 Operators and administrators of the site change it; the change is written to the audit log as `site.discovery_interval`.
 
+## Ask the AI for more
+
+The recommendations come from rules that know common software. When AI is set up, people can also ask it, server by server, for the checks those rules miss. It is optional, off by default even with AI on, and costs nothing until someone asks.
+
+1. A global administrator opens **Settings › AI** and turns on **"Check suggestions"**.
+2. On a server's **Sensors** tab, under the recommended checks, **"Checks suggested by the AI"** has an **"Ask the AI"** button. Each press is one paid request to your AI provider, made then and never on a schedule.
+3. The AI reads what the agent found, the server's checks and alerts, its incidents of the last 30 days and its recommendations, with passwords and tokens removed. It suggests up to 10 checks that none of these cover. Each one is checked like a check added by hand, and the others are left out.
+4. Each suggestion shows the check, how often it runs, its alert, and **"The AI says:"** followed by its reason, shown as plain text. **"Add"** adds it with its alert. **"Change…"** first lets you change its parameters, how often it runs or its levels. **"Refuse"** sets it aside: at the next ask, the AI sees what was refused and does not suggest it again.
+
+Nothing is added until someone clicks. Operators and administrators of the site ask, add and refuse; viewers see the suggestions. Each ask, addition and refusal is written to the audit log as `ai_check_suggestion.ask`, `ai_check_suggestion.accept` or `ai_check_suggestion.refuse`.
+
 ## Through the API
 
 The public API does the same with an API key whose areas include `servers`:
@@ -48,6 +59,11 @@ The public API does the same with an API key whose areas include `servers`:
 - `GET /api/v1/servers/{id}/discovery` says whether the server's agent follows it, and how the last Scan now went.
 - `POST /api/v1/servers/{id}/discovery/scan` is Scan now. It answers 202, or 409 when the agent is too old or not connected.
 
+Checks suggested by the AI need an API key whose areas include `alerts`:
+
+- `GET /api/v1/servers/{id}/ai-suggestions` lists the suggestions waiting, and `POST` on the same path asks the AI. It answers 409 while AI or check suggestions are off, or while another ask for the server runs.
+- `POST /api/v1/servers/{id}/ai-suggestions/{suggestion}/accept` adds one, with `{}` or with changed `params`, `interval_ms` or `levels`; `POST /api/v1/servers/{id}/ai-suggestions/{suggestion}/refuse` refuses it.
+
 ## Troubleshooting
 
 **"The agent has not reported what runs on this server yet."** The agent sends its first report a few seconds after it connects. If the message stays, check that the server is connected on its page, and on the server that the `monitorflow-agent` service runs.
@@ -55,3 +71,5 @@ The public API does the same with an API key whose areas include `servers`:
 **A service you just installed is not listed.** The agent sees it at its next look: within the site's interval. Until then, add the check by hand from **"Add a check"**.
 
 **Software is running but not recommended.** MonitorFlow recommends checks for the software it knows by its service names and usual ports. A program on an unusual port only is not recommended: add a port check for it by hand.
+
+**"Ask the AI" is not there.** AI is not set up, or a global administrator has not turned on **"Check suggestions"** under **Settings › AI**. Viewers see the suggestions without the button.
