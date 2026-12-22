@@ -1,6 +1,6 @@
 ---
 title: "Comment voir quels contrôles manquent à un serveur"
-description: "Laissez l’agent MonitorFlow trouver les logiciels de chaque serveur Linux, voyez sur la page du serveur les contrôles qu’il leur faut, et choisissez à quelle fréquence les agents regardent."
+description: "Laissez l’agent MonitorFlow trouver les logiciels de chaque serveur, voyez sur la page du serveur les contrôles qu’il leur faut, et choisissez à quelle fréquence les agents regardent."
 slug: controles-recommandes
 lang: fr
 translation: recommended-checks
@@ -12,7 +12,9 @@ Les serveurs changent : quelqu’un installe Redis, monte un partage de sauvega
 
 ## Ce que regarde l’agent
 
-Sous Linux, l’agent liste les services systemd actifs, les ports TCP en écoute et les systèmes de fichiers montés qui portent des données, partages réseau compris. Il envoie ce qu’il a vu au serveur central à son premier regard, quelques secondes après son démarrage, puis dès que cela change, et de nouveau toutes les heures même si rien n’a changé (à chaque regard quand l’intervalle du site est plus long). Un regard lance un seul `systemctl`, lit trois fichiers de `/proc` et regarde si quelques sockets nommés par les règles de découverte existent, comme celui de Docker : son coût ne se remarque pas. Les agents Windows n’indiquent pas encore ce qui tourne.
+Sous Linux, l’agent liste les services systemd actifs, les ports TCP en écoute et les systèmes de fichiers montés qui portent des données, partages réseau compris. Il envoie ce qu’il a vu au serveur central à son premier regard, quelques secondes après son démarrage, puis dès que cela change, et de nouveau toutes les heures même si rien n’a changé (à chaque regard quand l’intervalle du site est plus long). Un regard lance un seul `systemctl`, lit trois fichiers de `/proc` et regarde si quelques sockets nommés par les règles de découverte existent, comme celui de Docker : son coût ne se remarque pas.
+
+Sous Windows, l’agent liste les services Windows actifs, les ports TCP en écoute, et les lecteurs fixes et réseau qu’il peut voir, et les envoie aux mêmes moments. Un regard lance un seul script PowerShell intégré à l’agent, en lecture seule, un peu plus coûteux qu’un regard sous Linux. Les recommandations couvrent IIS, SQL Server, Hyper-V, Active Directory et DNS. Sous Windows, un agent qui n’est pas à jour n’indique rien tant qu’il n’est pas mis à jour.
 
 Le serveur central en tire des recommandations : « PostgreSQL is running » propose un contrôle de son service et du port 5432, un partage monté depuis `nas.example.com` propose de vérifier que le serveur de fichiers répond. Un logiciel qui a déjà ses contrôles n’est pas proposé.
 
@@ -39,6 +41,17 @@ Les agents connectés suivent le nouvel intervalle en quelques secondes, compté
 
 Les opérateurs et les administrateurs du site le modifient ; le changement est inscrit au journal d’audit sous `site.discovery_interval`.
 
+## Demander d’autres contrôles à l’IA
+
+Les recommandations viennent de règles qui connaissent les logiciels courants. Quand l’IA est configurée, on peut aussi lui demander, serveur par serveur, les contrôles que ces règles ne proposent pas. C’est facultatif, désactivé par défaut même quand l’IA est active, et cela ne coûte rien tant que personne ne demande.
+
+1. Un administrateur global ouvre « Paramètres › IA » et active « Suggestions de contrôles ».
+2. Sur l’onglet « Capteurs » d’un serveur, sous les contrôles recommandés, « Contrôles suggérés par l’IA » propose le bouton « Demander à l’IA ». Chaque clic est une requête payante auprès de votre fournisseur d’IA, faite à ce moment-là et jamais de façon planifiée.
+3. L’IA lit ce que l’agent a trouvé, les contrôles et les alertes du serveur, ses incidents des 30 derniers jours et ses recommandations, sans les mots de passe ni les jetons. Elle suggère au plus 10 contrôles qu’aucun d’eux ne couvre. Chacun est vérifié comme un contrôle ajouté à la main, et les autres sont laissés de côté.
+4. Chaque suggestion montre le contrôle, sa fréquence, son alerte et « L’IA dit : » suivi de sa raison, affichée en texte brut. « Ajouter » l’ajoute avec son alerte. « Modifier… » permet d’abord de changer ses paramètres, sa fréquence ou ses seuils. « Refuser » la met de côté : à la demande suivante, l’IA voit ce qui a été refusé et ne le suggère plus.
+
+Rien n’est ajouté tant que personne ne clique. Les opérateurs et les administrateurs du site demandent, ajoutent et refusent ; les lecteurs voient les suggestions. Chaque demande, ajout et refus est inscrit au journal d’audit sous `ai_check_suggestion.ask`, `ai_check_suggestion.accept` ou `ai_check_suggestion.refuse`.
+
 ## Par l’API
 
 L’API publique fait de même avec une clé d’API dont les domaines comprennent `servers` :
@@ -48,10 +61,17 @@ L’API publique fait de même avec une clé d’API dont les domaines comprenne
 - `GET /api/v1/servers/{id}/discovery` indique si l’agent du serveur le suit, et où en est la dernière demande « Analyser maintenant ».
 - `POST /api/v1/servers/{id}/discovery/scan` correspond à « Analyser maintenant ». Il répond 202, ou 409 si l’agent est trop ancien ou pas connecté.
 
+Les contrôles suggérés par l’IA demandent une clé d’API dont les domaines comprennent `alerts` :
+
+- `GET /api/v1/servers/{id}/ai-suggestions` liste les suggestions en attente, et `POST` sur le même chemin interroge l’IA. Il répond 409 tant que l’IA ou les suggestions de contrôles sont désactivées, ou qu’une autre demande pour le serveur est en cours.
+- `POST /api/v1/servers/{id}/ai-suggestions/{suggestion}/accept` en ajoute une, avec `{}` ou avec `params`, `interval_ms` ou `levels` modifiés ; `POST /api/v1/servers/{id}/ai-suggestions/{suggestion}/refuse` la refuse.
+
 ## En cas de problème
 
-**« L’agent n’a pas encore indiqué ce qui tourne sur ce serveur. »** L’agent envoie son premier rapport quelques secondes après sa connexion. Si le message reste, vérifiez sur sa page que le serveur est connecté, et sur le serveur que le service `monitorflow-agent` tourne.
+**« L’agent n’a pas encore indiqué ce qui tourne sur ce serveur. »** L’agent envoie son premier rapport quelques secondes après sa connexion. Si le message reste, vérifiez sur sa page que le serveur est connecté, et sur le serveur que le service de l’agent tourne : `monitorflow-agent` sous Linux, `MonitorFlowAgent` sous Windows. Un agent Windows qui n’est pas à jour n’indique rien : mettez-le à jour.
 
 **Un service que vous venez d’installer n’apparaît pas.** L’agent le voit à son prochain regard, dans l’intervalle du site. D’ici là, ajoutez le contrôle à la main avec « Ajouter un contrôle ».
 
 **Un logiciel tourne mais n’est pas recommandé.** MonitorFlow recommande des contrôles pour les logiciels qu’il reconnaît à leurs noms de service et à leurs ports habituels. Un programme qui n’a qu’un port inhabituel n’est pas recommandé : ajoutez-lui un contrôle de port à la main.
+
+**« Demander à l’IA » n’apparaît pas.** L’IA n’est pas configurée, ou un administrateur global n’a pas activé « Suggestions de contrôles » dans « Paramètres › IA ». Les lecteurs voient les suggestions sans le bouton.
