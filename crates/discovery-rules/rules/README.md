@@ -46,7 +46,7 @@ proposes = []
 | Field | What it matches |
 | --- | --- |
 | `units` | Running systemd services, by name without `.service`. `postgresql` matches `postgresql.service` and the template instance `postgresql@16-main.service`, never `postgresql-backup.service`. Needs `"linux"` in `systems`. |
-| `windows_services` | Running Windows services, by service name (not the display name), regardless of case. Needs `"windows"` in `systems`. |
+| `windows_services` | Running Windows services, by service name (not the display name), regardless of case. A name ending in `$` matches every instance: `MSSQL$` matches `MSSQL$SQLEXPRESS`, never `MSSQLSERVER`. Needs `"windows"` in `systems`. |
 | `ports` | Listening TCP ports that a check on 127.0.0.1 reaches. |
 | `port_alone` | `true` when one of `ports` listening is enough without a service: only for a port nothing else uses, like a database's in a container. Ports 80 and 443 are not: any web server has them. |
 
@@ -71,7 +71,7 @@ critical = 1                                   # warning, critical or both
 duration_s = 60                                # how long it must hold, in seconds
 ```
 
-What the server checks already is left out, and a recommendation with nothing left is not shown.
+What the server checks already is left out, and a recommendation with nothing left is not shown. For a `[[check]]`, a check of the same kind on the server is enough. A check missing a value only a person has, like the token of `proxmox.toml`'s check, is not added by the recommendation's button: its form opens prefilled instead, and `note` says where to find the value.
 
 Rules are looked at in the order of their keys, those with `fallback` last. A port goes to the first rule that finds it, so one port gets one check: on a machine running Apache and nginx, ports 80 and 443 go to `apache`.
 

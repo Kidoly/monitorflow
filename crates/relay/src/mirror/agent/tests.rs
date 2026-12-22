@@ -130,3 +130,27 @@ async fn refuses_releases_that_do_not_verify() {
     // Nothing half-copied is served.
     assert!(std::fs::read_dir(&dir).map_or(0, |d| d.count()) <= 1);
 }
+
+#[tokio::test]
+async fn a_release_without_a_binary_or_with_a_bad_one_leaves_nothing_behind() {
+    let up = Upstream::start().await;
+    up.publish("0.2.0", b"agent");
+    let relay = TempDir::new().unwrap();
+    let dir = relay.path().join("agent");
+    std::fs::remove_file(up.root.path().join("agent/0.2.0").join(LINUX)).unwrap();
+    let error = sync(&up.fetcher, &dir, &listed(&["0.2.0"]), &[up.key()])
+        .await
+        .unwrap_err();
+    assert!(error.contains("no binary"), "{error}");
+    // The binary is streamed to disk and refused before the release is
+    // renamed into place: no staging directory stays either.
+    std::fs::write(up.root.path().join("agent/0.2.0").join(LINUX), b"evil").unwrap();
+    assert!(sync(&up.fetcher, &dir, &listed(&["0.2.0"]), &[up.key()])
+        .await
+        .is_err());
+    let names: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert!(names.is_empty(), "{names:?}");
+}

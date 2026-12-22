@@ -351,7 +351,8 @@ pub(super) async fn restore(
 
 /// The command putting `server`'s sources back as they were before any
 /// campaign: its last source command that succeeded outside campaigns,
-/// or a revert when that was a revert or there was none.
+/// or a revert when that was a revert or there was none. A payload made
+/// before ADR-0228 gets the addresses its mirrors stand in for.
 pub(super) async fn previous(
     conn: &mut PgConnection,
     server: Uuid,
@@ -366,10 +367,12 @@ pub(super) async fn previous(
     .bind(server)
     .bind(CONFIGURE_SOURCES)
     .bind(REVERT_SOURCES)
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await?;
     Ok(match last {
-        Some((kind, payload)) if kind == CONFIGURE_SOURCES => (kind, payload),
+        Some((kind, payload)) if kind == CONFIGURE_SOURCES => {
+            (kind, sources::with_replaces(conn, payload).await?)
+        }
         _ => (REVERT_SOURCES.into(), RevertSources {}.encode_to_vec()),
     })
 }

@@ -1,7 +1,7 @@
 # ADR-0134: Check recommendations from what the agent sees
 
 Date: 2026-11-14
-Status: accepted; the rules are files compiled in since ADR-0229
+Status: accepted; the rules are files compiled in since ADR-0229; a recommendation is accepted in one call, its checks and alerts added by the server in one transaction, since ADR-0230
 
 ## Context
 

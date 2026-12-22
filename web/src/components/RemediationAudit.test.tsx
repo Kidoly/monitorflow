@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { REFRESH_MS } from "@/lib/usePolledData";
-import { As, oneSite, viewer } from "@/test/admin";
+import { As, me, oneSite, viewer } from "@/test/admin";
 import { stubFetch } from "@/test/fetch";
 import { SERVER_ID, SITE_ID } from "@/test/incidents";
 import { setUrl } from "@/test/navigation";
@@ -62,6 +62,42 @@ describe("RemediationAudit", () => {
     setUrl("/remediation/audit/");
   });
   afterEach(() => vi.useRealTimers());
+
+  it("tells global administrators whether the whole audit log's chain holds", async () => {
+    const chain = (valid: boolean) => ({
+      status: 200,
+      body: {
+        valid,
+        entries: 40,
+        anchored: 3,
+        anchored_at: "2026-10-01T08:00:00Z",
+        reason: valid ? null : "hash",
+        broken_at: valid ? null : { id: 57, seq: 41, occurred_at: "2026-10-18T09:14:00Z", action: "user.grant" },
+        head_hash: "ab12",
+        checked_at: "2026-10-19T12:00:00Z",
+      },
+    });
+    const globalAdmin = oneSite(me({ role: "administrator", customer_id: null, site_id: null }));
+    const routes = { ...SERVERS, [`GET /api/remediation/events?limit=${PAGE_SIZE}`]: events([approval]) };
+    stubFetch({ ...routes, "GET /api/audit-log/chain": chain(true) });
+    const { unmount } = render(
+      <As user={globalAdmin}>
+        <RemediationAuditView />
+      </As>,
+    );
+    expect(await screen.findByText("Audit log intact: 43 entries verified.")).toBeInTheDocument();
+    unmount();
+
+    stubFetch({ ...routes, "GET /api/audit-log/chain": chain(false) });
+    render(
+      <As user={globalAdmin}>
+        <RemediationAuditView />
+      </As>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /breaks at entry 57 \(.*, user\.grant\): it was changed after it was written\./,
+    );
+  });
 
   it("lists events newest first with who did what", async () => {
     stubFetch({ ...SERVERS, [`GET /api/remediation/events?limit=${PAGE_SIZE}`]: events([result, approval]) });

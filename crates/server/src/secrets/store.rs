@@ -19,6 +19,7 @@ pub const SEALED: &[Column] = &[
     Column::PsaConnections,
     Column::WebPushKeys,
     Column::CloudCredentials,
+    Column::PackageRepositories,
 ];
 
 #[derive(Debug, thiserror::Error)]

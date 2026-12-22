@@ -15,7 +15,8 @@
 //! reconnects with it at once.
 //!
 //! Sensor configurations from the upstream go to the sensors task, and its
-//! acknowledgements go up on the current stream (ADR-0016). Samples go up
+//! acknowledgements go up on the current stream (ADR-0016). Discovery
+//! settings go to discovery (ADR-0232). Samples go up
 //! in `SampleBatch` envelopes taken from the [`Uplink`] when a batch is
 //! full or at each flush interval; while disconnected they stay there.
 //! Journal lines go the same way in `LogBatch` envelopes, with the count
@@ -119,6 +120,8 @@ pub struct Agent {
     reporting_again: bool,
     reports: Option<watch::Receiver<Option<PackageReport>>>,
     discovery: Option<watch::Receiver<Option<DiscoveryReport>>>,
+    /// Takes the server's discovery settings; `Hello` says so (ADR-0232).
+    discovery_settings: Option<crate::discovery_settings::Schedule>,
     remote: Option<remote::StreamEnd>,
     inventory: Option<crate::inventory::Link>,
     on_open: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -143,6 +146,7 @@ impl Agent {
             reporting_again: false,
             reports: None,
             discovery: None,
+            discovery_settings: None,
             remote: None,
             inventory: None,
             on_open: None,
@@ -208,6 +212,16 @@ impl Agent {
     /// once when connected, else on the next connection.
     pub fn with_discovery(mut self, reports: watch::Receiver<Option<DiscoveryReport>>) -> Self {
         self.discovery = Some(reports);
+        self
+    }
+
+    /// Passes the server's discovery settings to `schedule` (ADR-0232),
+    /// and says in `Hello` that this agent applies them.
+    pub fn with_discovery_settings(
+        mut self,
+        schedule: crate::discovery_settings::Schedule,
+    ) -> Self {
+        self.discovery_settings = Some(schedule);
         self
     }
 
@@ -516,8 +530,12 @@ impl Agent {
                 Some((handlers, _)) => handlers.report(),
                 None => self.command_kinds.clone(),
             },
+            discovery_settings: self.discovery_settings.is_some(),
             system_uuid: self.host.hardware.system_uuid.clone().unwrap_or_default(),
             mac_addresses: self.host.hardware.mac_addresses.clone(),
+            // The Linux update helper applies `ApplyUpdates.exclude`;
+            // Windows gets exclusions as holds instead (ADR-0237).
+            applies_exclusions: !cfg!(windows),
         }
     }
 
@@ -547,6 +565,18 @@ impl Agent {
                     }
                 }
                 None => tracing::warn!(sequence, "ignoring command: no command dispatcher"),
+            },
+            Some(Payload::DiscoverySettings(settings)) => match &self.discovery_settings {
+                Some(schedule) => {
+                    tracing::debug!(
+                        sequence,
+                        interval_seconds = settings.interval_seconds,
+                        scan = !settings.scan_id.is_empty(),
+                        "discovery settings received"
+                    );
+                    schedule.apply(&settings);
+                }
+                None => tracing::debug!(sequence, "ignoring discovery settings"),
             },
             Some(Payload::Remote(frame)) => match &self.remote {
                 Some(remote) => remote.deliver(frame),
@@ -588,6 +618,7 @@ fn kind(payload: &Payload) -> &'static str {
         Payload::Remote(_) => "remote",
         Payload::Inventory(_) => "inventory",
         Payload::InventoryRequest(_) => "inventory_request",
+        Payload::DiscoverySettings(_) => "discovery_settings",
     }
 }
 

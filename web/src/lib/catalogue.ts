@@ -175,6 +175,7 @@ export const CATALOGUE: CatalogueEntry[] = [
   plainKind({ id: "redis", purposes: ["databases", "performance", "availability"], systems: ANY, keywords: ["cache", "key value", "memory", "evictions", "valkey", "keydb"] }, "application", "redis"),
   plainKind({ id: "jmx", purposes: ["performance", "availability"], systems: ANY, keywords: ["java", "jvm", "jmx", "jolokia", "heap", "garbage collection", "gc", "threads", "tomcat", "kafka", "spring boot"] }, "application", "jmx"),
   plainKind({ id: "docker", purposes: ["containers", "availability", "performance"], systems: LINUX, keywords: ["container", "containers", "restarts", "health", "podman", "compose"] }, "application", "docker"),
+  plainKind({ id: "proxmox", purposes: ["availability", "performance", "disk"], systems: ["proxmox"], keywords: ["pve", "proxmox ve", "cluster", "quorum", "node", "hypervisor", "virtualization", "storage", "ceph", "zfs", "high availability", "ha", "vm", "lxc", "onboot"] }, "application", "proxmox"),
   // Backup jobs, read from the backup tool itself (ADR-0242).
   plainKind({ id: "restic", purposes: ["backups"], systems: LINUX, keywords: ["backup", "backups", "snapshot", "snapshots", "repository", "sauvegarde", "s3", "sftp", "rest-server", "backblaze", "b2", "autorestic", "resticprofile"] }, "application", "restic"),
   plainKind({ id: "borg", purposes: ["backups"], systems: LINUX, keywords: ["backup", "backups", "borgbackup", "archive", "archives", "repository", "sauvegarde", "ssh", "borgmatic", "vorta", "borgbase", "hetzner storage box"] }, "application", "borg"),

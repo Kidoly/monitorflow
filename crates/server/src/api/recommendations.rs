@@ -1,7 +1,8 @@
 //! Check recommendations of a server (ADR-0134): what its agent saw
 //! running, as checks it does not have yet. Readers see them; operators
-//! of the site dismiss one for the server, or bring it back. Adding one
-//! goes through the routes of checks and alerts, like adding by hand.
+//! of the site dismiss one for the server, or bring it back. Accepting
+//! one adds its checks and alerts in one call (ADR-0230), in
+//! [`super::recommendation_accept`].
 
 use std::collections::BTreeMap;
 
@@ -39,7 +40,7 @@ pub struct RecommendationView {
 #[schema(as = CheckRecommendationList)]
 pub struct RecommendationList {
     /// When the agent last reported what runs; null before its first
-    /// report, or for an agent that does not report (Windows, older).
+    /// report, or for an agent too old to report it.
     pub reported_at: Option<Timestamp>,
     pub recommendations: Vec<RecommendationView>,
 }
@@ -87,7 +88,7 @@ async fn covered(pool: &PgPool, server: Uuid, site: Uuid) -> Result<Covered, sql
 }
 
 /// The recommendations of `server` and when its agent reported.
-async fn compute(
+pub(super) async fn compute(
     pool: &PgPool,
     server: Uuid,
     site: Uuid,

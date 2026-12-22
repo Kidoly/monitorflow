@@ -102,6 +102,7 @@ pub const PROBE_RUNS: &[&str] = &[
     monitorflow_apps::VEEAM,
     monitorflow_apps::KUBERNETES,
     monitorflow_apps::PBS,
+    monitorflow_apps::PROXMOX,
 ];
 
 /// One check of a probe.

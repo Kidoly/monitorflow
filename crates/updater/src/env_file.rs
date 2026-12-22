@@ -8,7 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use monitorflow_common::server_update::retention::{Kept, DEFAULT_LOGS, DEFAULT_METRICS};
-use monitorflow_common::server_update::{write_atomic, Images};
+use monitorflow_common::server_update::Images;
 use serde::{Deserialize, Serialize};
 
 pub const SERVER: &str = "SERVER_IMAGE";
@@ -167,8 +167,7 @@ impl EnvFile {
     pub fn write(&self, text: &str) -> io::Result<()> {
         let metadata = std::fs::metadata(&self.path)?;
         let (dir, name) = self.dir_and_name()?;
-        write_atomic(dir, name, text.as_bytes(), metadata.mode() & 0o7777)?;
-        std::os::unix::fs::chown(&self.path, Some(metadata.uid()), Some(metadata.gid()))
+        write_owned(dir, name, text.as_bytes(), &metadata)
     }
 
     fn dir_and_name(&self) -> io::Result<(&Path, &str)> {
@@ -180,6 +179,39 @@ impl EnvFile {
             .ok_or_else(|| io::Error::other("invalid .env path"))?;
         Ok((dir, name))
     }
+}
+
+/// Like [`monitorflow_common::server_update::write_atomic`], but the
+/// temporary file takes the mode and owner of `like` before it replaces
+/// the target: the `.env` is never visible with another owner, as it would
+/// be if it were changed after the rename.
+fn write_owned(dir: &Path, name: &str, bytes: &[u8], like: &std::fs::Metadata) -> io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut random = [0u8; 8];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut random)
+        .map_err(|_| io::Error::other("no random numbers"))?;
+    let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let temp = dir.join(format!(".{name}.{suffix}.tmp"));
+    let result = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temp)?;
+        file.write_all(bytes)?;
+        // Owner first: changing it clears setuid and setgid bits, and the
+        // mode is exact whatever the umask.
+        std::os::unix::fs::fchown(&file, Some(like.uid()), Some(like.gid()))?;
+        file.set_permissions(std::fs::Permissions::from_mode(like.mode() & 0o7777))?;
+        file.sync_all()?;
+        std::fs::rename(&temp, dir.join(name))?;
+        std::fs::File::open(dir)?.sync_all()
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
 }
 
 fn new_secret() -> io::Result<String> {
@@ -442,5 +474,23 @@ mod tests {
         assert_eq!(env.pins().unwrap(), pins(Some("s@1"), Some("w@1"), None));
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn the_replacement_has_the_mode_and_owner_before_it_takes_the_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(".env");
+        std::fs::write(&path, "A=1\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let like = std::fs::metadata(&path).unwrap();
+        write_owned(dir.path(), ".env", b"A=2\n", &like).unwrap();
+        let after = std::fs::metadata(&path).unwrap();
+        assert_eq!(after.mode() & 0o7777, 0o640);
+        assert_eq!((after.uid(), after.gid()), (like.uid(), like.gid()));
+        assert_ne!(after.ino(), like.ino(), "replaced, not rewritten");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "A=2\n");
+        // No temporary file is left.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

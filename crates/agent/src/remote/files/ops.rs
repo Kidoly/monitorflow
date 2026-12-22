@@ -340,11 +340,29 @@ fn copy_across(from: &str, to: &str, overwrite: bool) -> Result<()> {
     Ok(())
 }
 
-/// `.<name>.mf-upload-<random>` beside `path`.
+/// Most bytes of the target's name kept in a temporary one: with the dot
+/// and the suffix it stays under the 255 a file name may have, whatever
+/// the target's name is.
+const MAX_TEMPORARY_NAME: usize = 200;
+
+/// `name` cut to at most `max` bytes, at a character boundary.
+pub(super) fn truncated(name: &str, max: usize) -> &str {
+    let mut end = name.len().min(max);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    &name[..end]
+}
+
+/// `.<name>.mf-upload-<random>` beside `path`, with a long `name` cut so
+/// the file can be created.
 pub fn temporary(path: &str) -> String {
     let system = System::current();
     let dir = monitorflow_common::remote_files::parent(path, system).unwrap_or(path);
-    let name = monitorflow_common::remote_files::file_name(path, system);
+    let name = truncated(
+        monitorflow_common::remote_files::file_name(path, system),
+        MAX_TEMPORARY_NAME,
+    );
     let mut random = [0u8; 6];
     let _ = ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut random);
     let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();

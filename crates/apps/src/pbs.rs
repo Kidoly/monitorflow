@@ -401,7 +401,12 @@ impl Pbs {
         let config = verifier
             .config()
             .map_err(|e| p.refused(format!("cannot prepare its TLS client: {e}")))?;
-        let http = reqwest::Client::builder()
+        let mut http = reqwest::Client::builder();
+        if matches!(place, Place::Central) {
+            // A name is checked as it resolves: never link-local (ADR-0150).
+            http = http.dns_resolver(crate::central::resolver());
+        }
+        let http = http
             .use_preconfigured_tls(config)
             // A proxy of the environment would see the token, and a
             // redirect would take it elsewhere.

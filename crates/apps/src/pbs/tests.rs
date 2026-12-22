@@ -257,6 +257,11 @@ fn parameters_are_checked() {
     .is_ok());
     assert!(error(&[("token", "t"), ("fingerprint", "ab")], Place::Relay).contains("SHA-256"));
     assert!(error(&[("token", "t")], Place::Agent(None)).contains("not by an agent"));
+    // The central server never reaches a link-local address (ADR-0150);
+    // a name is checked as it resolves.
+    let metadata = [("token", "t"), ("host", "169.254.169.254")];
+    assert!(error(&metadata, Place::Central).contains("link-local"));
+    assert!(build(&metadata, Place::Relay).is_ok());
     assert!(error(&[("token", "t"), ("port", "0")], Place::Relay).contains("port"));
 }
 

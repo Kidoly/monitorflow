@@ -178,6 +178,12 @@ fn parameters_are_checked() {
         pairs.push(extra);
         pairs
     };
+    // The central server never reaches a link-local address (ADR-0150);
+    // a name is checked as it resolves.
+    let metadata = with(("host", "fd00:ec2::254"));
+    let refused = build(&metadata, Place::Central).err().unwrap().to_string();
+    assert!(refused.contains("link-local"), "{refused}");
+    assert!(build(&metadata, Place::Relay).is_ok());
     let ipv6 = build(&with(("host", "fd00::5")), Place::Check).unwrap();
     assert_eq!(ipv6.base, "https://[fd00::5]:9419");
     // Without its account, as an imported check: it says so when run.

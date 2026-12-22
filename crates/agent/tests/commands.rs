@@ -328,6 +328,7 @@ db_tests! {
             third_party: Vec::new(),
             managers: Vec::new(),
             major_upgrade: None,
+            held: Vec::new(),
         }));
         let deadline = tokio::time::Instant::now() + TIMEOUT;
         loop {

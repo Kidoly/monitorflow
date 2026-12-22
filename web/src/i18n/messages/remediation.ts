@@ -219,6 +219,17 @@ export const en = {
   "audit.on": "{title} on {hostname}",
   "audit.showAll": "Show every incident",
   "audit.unverified": "This incident's chain could not be verified.",
+  "auditChain.intact": {
+    one: "Audit log intact: {count} entry verified.",
+    other: "Audit log intact: {count} entries verified.",
+  },
+  "auditChain.broken": "The audit log's hash chain breaks at entry {id} ({when}, {action}): {why}. The log was changed outside MonitorFlow.",
+  "auditChain.anchor": "The audit log's hash chain breaks among the entries written before it began: one of them was changed, removed or added outside MonitorFlow.",
+  "auditChain.gap": "entries before it were removed",
+  "auditChain.prevHash": "it does not follow the entry before it",
+  "auditChain.hash": "it was changed after it was written",
+  "auditChain.unchained": "it was written with the chain switched off",
+  "auditChain.unverified": "The audit log's hash chain could not be verified.",
   "audit.intro": "What the AI, the rules, approvers and agents did, newest first. Each incident's history is hash-chained: choose an incident in the Target column to verify its chain.",
   "audit.what": "the audit log",
   "audit.noMatch": "No events match these filters.",
@@ -451,6 +462,19 @@ export const fr: Translation<typeof en> = {
   "audit.on": "{title} sur {hostname}",
   "audit.showAll": "Afficher tous les incidents",
   "audit.unverified": "La chaîne de cet incident n’a pas pu être vérifiée.",
+  "auditChain.intact": {
+    one: "Journal d’audit intact : {count} entrée vérifiée.",
+    other: "Journal d’audit intact : {count} entrées vérifiées.",
+  },
+  "auditChain.broken":
+    "La chaîne de hachage du journal d’audit est rompue à l’entrée {id} ({when}, {action}) : {why}. Le journal a été modifié en dehors de MonitorFlow.",
+  "auditChain.anchor":
+    "La chaîne de hachage du journal d’audit est rompue parmi les entrées écrites avant sa mise en place : l’une d’elles a été modifiée, supprimée ou ajoutée en dehors de MonitorFlow.",
+  "auditChain.gap": "des entrées ont été supprimées avant elle",
+  "auditChain.prevHash": "elle ne suit pas l’entrée précédente",
+  "auditChain.hash": "elle a été modifiée après son écriture",
+  "auditChain.unchained": "elle a été écrite avec la chaîne désactivée",
+  "auditChain.unverified": "La chaîne de hachage du journal d’audit n’a pas pu être vérifiée.",
   "audit.intro":
     "Ce qu’ont fait l’IA, les règles, les approbateurs et les agents, du plus récent au plus ancien. L’historique de chaque incident est chaîné par hachage : choisissez un incident dans la colonne Cible pour vérifier sa chaîne.",
   "audit.what": "le journal d’audit",

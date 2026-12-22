@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use monitorflow_common::command::valid_package_name;
+use monitorflow_common::exclusion::Kind;
 use monitorflow_common::major_upgrade;
 use monitorflow_common::proto::v1::configure_sources::Mode;
 use monitorflow_common::proto::v1::{
@@ -18,6 +19,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
 
 use crate::commands::sources::{CURRENT, MAX_MIRRORS};
+use crate::exclusions::{self, Rule};
 
 /// Most servers in one campaign.
 pub const MAX_TARGETS: usize = 10_000;
@@ -426,6 +428,11 @@ pub struct UpdateSpec {
     /// (ADR-0188). Windows servers only, like `classifications`.
     #[serde(default)]
     pub hold: Vec<String>,
+    /// Packages, Windows updates and apps the campaign never updates, on
+    /// top of the exclusions of each server and its site (ADR-0237): at
+    /// most 200, none that matches a package or app the campaign names.
+    #[serde(default)]
+    pub exclude: Vec<Rule>,
 }
 
 fn yes() -> bool {
@@ -442,6 +449,7 @@ impl Default for UpdateSpec {
             third_party: Vec::new(),
             classifications: Vec::new(),
             hold: Vec::new(),
+            exclude: Vec::new(),
         }
     }
 }
@@ -490,7 +498,32 @@ impl UpdateSpec {
         {
             return Err("held apps are for winget only for now".into());
         }
+        exclusions::check(&self.exclude)?;
+        if let Some(both) = self.named_and_excluded() {
+            return Err(format!(
+                "`{}` is both named and excluded",
+                both.escape_debug()
+            ));
+        }
         Ok(())
+    }
+
+    /// A package or app the update names that one of its own exclusions
+    /// matches.
+    fn named_and_excluded(&self) -> Option<&str> {
+        let os = self.packages.iter().find(|name| {
+            self.exclude
+                .iter()
+                .any(|r| r.kind() == Some(Kind::Os) && r.matches(name))
+        });
+        let apps = self.third_party.iter().flat_map(|s| {
+            s.packages.iter().filter(|id| {
+                self.exclude
+                    .iter()
+                    .any(|r| r.manager == s.manager && r.matches(id))
+            })
+        });
+        os.into_iter().chain(apps).next().map(String::as_str)
     }
 
     /// Whether it approves classifications or holds anything.
@@ -528,6 +561,7 @@ impl UpdateSpec {
                 .collect(),
             classifications: self.classifications.clone(),
             hold: self.hold.clone(),
+            exclude: Vec::new(),
         }
     }
 
@@ -861,8 +895,9 @@ pub fn software_refusal(state: Option<&str>, os_family: &str) -> Option<&'static
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum SourcesMode {
-    /// The pinned mirrors are the server's only package sources during
-    /// its update.
+    /// The pinned mirrors stand in for the server's sources of their
+    /// distribution during its update; third-party repositories stay
+    /// (ADR-0228).
     Replace,
     /// They are added to the server's own sources.
     Add,
@@ -1154,7 +1189,8 @@ mod tests {
         assert_eq!(
             serde_json::to_value(UpdateSpec::default()).unwrap(),
             json!({"packages": [], "security_only": false, "allow_reboot": false,
-                   "include_os": true, "third_party": [], "classifications": [], "hold": []})
+                   "include_os": true, "third_party": [], "classifications": [], "hold": [],
+                   "exclude": []})
         );
     }
 
@@ -1380,6 +1416,42 @@ mod tests {
             let spec: UpdateSpec = serde_json::from_value(bad.clone()).unwrap();
             assert!(spec.validate().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_campaign_excludes_nothing_it_names() {
+        let spec: UpdateSpec = serde_json::from_value(json!({
+            "packages": ["nginx"],
+            "third_party": [{"manager": "snap", "packages": ["lxd"]}],
+            "exclude": [{"manager": "os", "pattern": "linux-image-*"},
+                        {"manager": "snap", "pattern": "core*"}]
+        }))
+        .unwrap();
+        spec.validate().unwrap();
+        for (bad, error) in [
+            (
+                json!({"packages": ["linux-image-amd64"],
+                       "exclude": [{"manager": "os", "pattern": "linux-*"}]}),
+                "`linux-image-amd64` is both named and excluded",
+            ),
+            (
+                json!({"third_party": [{"manager": "winget", "packages": ["Mozilla.Firefox"]}],
+                       "exclude": [{"manager": "winget", "pattern": "mozilla.firefox"}]}),
+                "`Mozilla.Firefox` is both named and excluded",
+            ),
+            (
+                json!({"exclude": [{"manager": "os", "pattern": "*"}]}),
+                "`*` matches every package",
+            ),
+        ] {
+            let spec: UpdateSpec = serde_json::from_value(bad).unwrap();
+            assert_eq!(spec.validate(), Err(error.into()));
+        }
+        // An unknown field of a rule is refused.
+        assert!(serde_json::from_value::<UpdateSpec>(
+            json!({"exclude": [{"manager": "os", "pattern": "x", "extra": 1}]})
+        )
+        .is_err());
     }
 
     #[test]

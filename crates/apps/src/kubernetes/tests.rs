@@ -23,6 +23,8 @@ const TOKEN: &str = "eyJhbGciOiJSUzI1NiJ9.fake-service-account-token.sig";
 /// What the fake cluster holds; tests change it between collections.
 #[derive(Clone)]
 struct Cluster {
+    /// Answers pods with empty pages and a `continue` token, forever.
+    endless: bool,
     pods: Value,
     /// Paths answered 403.
     forbidden: Vec<&'static str>,
@@ -108,6 +110,7 @@ fn job(name: &str, cron: Option<&str>, created: &str, failed: Option<&str>) -> V
 
 fn initial() -> Cluster {
     Cluster {
+        endless: false,
         pods: json!([
             web_pod(),
             crashing("shop", "api-1", 4),
@@ -136,6 +139,9 @@ fn answer_for(cluster: &mut Cluster, path: &str, query: &str) -> (u16, Value) {
             node("cp-1", "True", "False", "control-plane"),
             node("worker-1", "Unknown", "True", "worker"),
         ])),
+        "/api/v1/pods" if cluster.endless => {
+            json!({"metadata": {"continue": "again"}, "items": []})
+        }
         // Two pages: the first stops after two pods.
         "/api/v1/pods" => {
             let pods = cluster.pods.as_array().unwrap().clone();
@@ -469,6 +475,31 @@ async fn namespaces_narrow_pods_workloads_and_claims() {
 }
 
 #[tokio::test]
+async fn a_list_of_empty_pages_without_end_stops() {
+    let fake = serve().await;
+    fake.cluster.lock().unwrap().endless = true;
+    let sensor = build(KUBERNETES, &params(&fake, &[]), Place::Relay).unwrap();
+    let samples = collect(&sensor).await;
+    let up = up(&samples);
+    assert_eq!(up.value, 0.0, "{samples:#?}");
+    assert_eq!(up.labels["reason"], "protocol");
+    assert!(
+        up.labels["error"].contains("pages"),
+        "{}",
+        up.labels["error"]
+    );
+    let asked = fake
+        .cluster
+        .lock()
+        .unwrap()
+        .seen
+        .iter()
+        .filter(|s| s.starts_with("/api/v1/pods"))
+        .count();
+    assert_eq!(asked, MAX_PAGES);
+}
+
+#[tokio::test]
 async fn failures_are_samples_with_their_reason() {
     let fake = serve().await;
     let reason = |samples: &[Sample]| {
@@ -705,6 +736,7 @@ fn parameters_and_places() {
     };
     assert!(error(&[], Place::Agent(None)).contains("not by an agent"));
     assert!(error(&[("host", "169.254.169.254")], Place::Central).contains("link-local"));
+    assert!(error(&[("host", "fd00:ec2::254")], Place::Central).contains("link-local"));
     assert!(error(&[("port", "0")], Place::Check).contains("between 1 and 65535"));
     assert!(error(&[(TOKEN_PARAM, "a b")], Place::Check).contains("without spaces"));
     assert!(error(&[(CA_PARAM, "not a certificate")], Place::Check)

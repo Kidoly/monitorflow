@@ -19,6 +19,7 @@ use monitorflow_server::grpc::Registry;
 use monitorflow_server::mirror::{
     store, Family, Invocation, Layout, MirrorSpec, Mirrors, Output, RunError, Runner,
 };
+use monitorflow_server::repositories::store as repositories;
 use prost::Message;
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -337,6 +338,125 @@ db_tests! {
         }
         assert!(store::runs(&pool, mirror.id, 10).await.unwrap().is_empty());
         assert!(store::get(&pool, mirror.id).await.unwrap().unwrap().deleting_at.is_none());
+    }
+
+    #[sqlx::test]
+    async fn any_vendor_repository_is_mirrored_with_its_own_key(pool: PgPool) {
+        let h = Harness::new(&pool);
+        let admin = h.user("root", Role::Administrator, GrantScope::Global).await;
+        let customer: Uuid = sqlx::query_scalar("INSERT INTO customers (name) VALUES ('acme') RETURNING id")
+            .fetch_one(&pool).await.unwrap();
+        let local = h.user("local", Role::Administrator, GrantScope::Customer(customer)).await;
+        let (armored, fingerprint) = monitorflow_common::openpgp::testing::key(1);
+        let grafana = json!({
+            "delivery": "mirror", "name": "Grafana", "family": "apt",
+            "url": "https://apt.grafana.com", "suite": "stable", "components": ["main"],
+            "key": { "armored": armored, "fingerprint": fingerprint },
+        });
+
+        // Shared by every customer: global administrators only, and one
+        // tree a mirror can copy.
+        let h = &h;
+        let add = |cookie: String, body: Value| async move {
+            h.call("POST", "/api/repositories", &cookie, Some(body)).await
+        };
+        assert_eq!(add(local.clone(), grafana.clone()).await.0, StatusCode::FORBIDDEN);
+        let mut owned = grafana.clone();
+        owned["customer_id"] = json!(customer);
+        assert_eq!(add(admin.clone(), owned).await.0, StatusCode::BAD_REQUEST);
+        let docker = json!({
+            "delivery": "mirror", "name": "Docker", "family": "dnf",
+            "url": "https://download.docker.com/linux/rhel/$releasever/$basearch/stable",
+            "key": { "armored": armored, "fingerprint": fingerprint },
+        });
+        let (status, error) = add(admin.clone(), docker).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error["error"].as_str().unwrap().contains("dnf variables"), "{error}");
+
+        let (status, created) = add(admin.clone(), grafana).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!((created["delivery"].as_str(), &created["customer_id"]), (Some("mirror"), &Value::Null));
+        let mirror = format!("/api/mirrors/{}", created["mirror_id"].as_str().unwrap());
+        let (status, detail) = h.call("GET", &mirror, &admin, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!((detail["name"].as_str(), detail["mode"].as_str()), (Some("grafana"), Some("on_demand")));
+        assert_eq!(detail["upstream_keys"], json!([fingerprint]));
+        let audited: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log WHERE action IN ('mirror.create', 'repository.create') ORDER BY id")
+            .fetch_all(&pool).await.unwrap();
+        assert_eq!(audited, ["mirror.create", "repository.create"]);
+
+        // Every customer sees it; only global administrators change it,
+        // and its source stays.
+        let (_, list) = h.call("GET", "/api/repositories", &local, None).await;
+        assert_eq!(list["repositories"][0]["slug"], "grafana");
+        let path = format!("/api/repositories/{}", created["id"].as_str().unwrap());
+        let rename = json!({ "name": "Grafana Labs" });
+        assert_eq!(h.call("PATCH", &path, &local, Some(rename.clone())).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(h.call("PATCH", &path, &admin, Some(rename)).await.0, StatusCode::OK);
+        let beta = json!({ "suite": "beta" });
+        assert_eq!(h.call("PATCH", &path, &admin, Some(beta)).await.0, StatusCode::BAD_REQUEST);
+
+        // Removing it removes its mirror.
+        assert_eq!(h.call("DELETE", &path, &admin, None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(h.call("GET", &path, &admin, None).await.0, StatusCode::NOT_FOUND);
+        for _ in 0..500 {
+            if h.call("GET", &mirror, &admin, None).await.0 == StatusCode::NOT_FOUND {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(h.call("GET", &mirror, &admin, None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test]
+    async fn a_mirrored_repository_with_a_login_is_copied_on_demand_only(pool: PgPool) {
+        monitorflow_server::secrets::install_for_tests();
+        let h = Harness::new(&pool);
+        let admin = h.user("root", Role::Administrator, GrantScope::Global).await;
+        let (armored, fingerprint) = monitorflow_common::openpgp::testing::key(1);
+        let pve = json!({
+            "delivery": "mirror", "name": "Proxmox VE Enterprise", "slug": "pve-enterprise",
+            "family": "apt", "url": "https://enterprise.proxmox.com/debian/pve",
+            "suite": "trixie", "components": ["pve-enterprise"],
+            "key": { "armored": armored, "fingerprint": fingerprint },
+            "credentials": { "username": "pve1c-0123", "password": "s3cr3t" },
+        });
+        let h = &h;
+        let send = |method: &'static str, path: String, body: Value| {
+            let admin = admin.clone();
+            async move { h.call(method, &path, &admin, Some(body)).await }
+        };
+
+        let mut full = pve.clone();
+        full["mode"] = json!("full");
+        let (status, error) = send("POST", "/api/repositories".into(), full).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error["error"].as_str().unwrap().contains("full mode"), "{error}");
+        let mut clear = pve.clone();
+        clear["url"] = json!("http://enterprise.proxmox.com/debian/pve");
+        let (status, error) = send("POST", "/api/repositories".into(), clear).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error["error"].as_str().unwrap().contains("https"), "{error}");
+
+        let (status, created) = send("POST", "/api/repositories".into(), pve).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!(created["credentials"], true);
+        let mirror = format!("/api/mirrors/{}", created["mirror_id"].as_str().unwrap());
+        let (status, _) = send("PATCH", mirror.clone(), json!({ "mode": "full" })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // A renewed subscription: the next download reads it.
+        let path = format!("/api/repositories/{}", created["id"].as_str().unwrap());
+        let renewed = json!({ "credentials": { "username": "pve1c-4567", "password": "n3w" } });
+        assert_eq!(send("PATCH", path.clone(), renewed).await.0, StatusCode::OK);
+        let login = repositories::mirror_login(&pool, "pve-enterprise").await.unwrap().unwrap();
+        assert_eq!((login.username.as_str(), login.password.as_str()), ("pve1c-4567", "n3w"));
+
+        // Without a login, full mode is allowed again.
+        assert_eq!(send("PATCH", path, json!({ "credentials": null })).await.0, StatusCode::OK);
+        assert!(repositories::mirror_login(&pool, "pve-enterprise").await.unwrap().is_none());
+        let (status, switched) = send("PATCH", mirror, json!({ "mode": "full" })).await;
+        assert_eq!(status, StatusCode::OK, "{switched}");
     }
 
     #[sqlx::test]

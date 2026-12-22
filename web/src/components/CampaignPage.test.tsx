@@ -245,6 +245,19 @@ describe("CampaignPage", () => {
     expect(await screen.findByText("debian-12/s1 (other sources set aside)")).toBeInTheDocument();
   });
 
+  it("lists the campaign's own exclusions", async () => {
+    const spec = {
+      ...detail().spec,
+      exclude: [
+        { manager: "os" as const, pattern: "linux-image-*" },
+        { manager: "snap" as const, pattern: "lxd" },
+      ],
+    };
+    stubFetch({ [`GET ${PATH}`]: { status: 200, body: detail({ spec }) } });
+    render(<CampaignPage id={CAMPAIGN_ID} me={customerAdmin} />);
+    expect(await screen.findByText("linux-image-*, lxd (Snap)")).toBeInTheDocument();
+  });
+
   it("edits and copies a campaign that queued nothing, and deletes a draft after confirmation", async () => {
     const fetchMock = stubFetch({
       [`GET ${PATH}`]: { status: 200, body: detail({ state: "draft", current_wave: null, started_at: null }) },

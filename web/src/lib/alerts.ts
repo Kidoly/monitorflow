@@ -14,7 +14,7 @@ import {
 } from "./api";
 import { formatNumber, formatPercent, formatSeconds } from "./format";
 import { METRIC_PREFIX, metricTitle, shortMetric } from "./metrics";
-import { sensorOf } from "./sensors";
+import { perWords, sensorOf, stateOf } from "./sensors";
 import { websiteHost, websiteLabel } from "./website";
 import { SEVERITY_LABELS, type Severity } from "./thresholds";
 
@@ -27,7 +27,7 @@ export type Shape =
   | { type: "percent" | "number"; noun: string; suffix: string; unit?: string }
   | { type: "event"; noun: string; text: string; brief: string; comparison: Comparison; value: number };
 
-type EventWords = "port" | "ping" | "snmp" | "service" | "log" | "eventlog" | "script" | "website" | "certificate";
+type EventWords = "port" | "ping" | "snmp" | "service" | "log" | "eventlog" | "script" | "website" | "certificate" | "ready";
 
 /**
  * The fixed trigger of an event, by sensor kind and metric suffix; its
@@ -107,6 +107,14 @@ export function shapeOf(sensors: EffectiveSensor[], metric: string, instance: st
     if (short === `${sensor.name}_response_seconds`) {
       return { type: "number", noun: t("checks.noun.responseTime", { host: websiteLabel(sensor.params.url) || sensor.name }), suffix: "", unit: t("format.unit.second") };
     }
+  }
+  // A container's or node's state (ADR-0235) reads as a service's: critical when it stops.
+  const per = sensor?.primary?.per;
+  const state = sensor && per && short === `${sensor.name}_${sensor.primary!.suffix}` ? stateOf(short) : null;
+  if (per && state) {
+    const words = state === "running" ? "service" : state;
+    const noun = instance ? perWords(per).named(instance) : perWords(per).any;
+    return { type: "event", noun, text: t(`checks.event.${words}.text`), brief: t(`checks.event.${words}.brief`), comparison: "<", value: 1 };
   }
   if (sensor && event) {
     const { words, comparison, value } = event;
@@ -432,6 +440,13 @@ export const CHECK_TYPES: CheckType[] = [
   ...appTypes(false),
 ];
 
+/** A SHA-256 fingerprint, with or without colons. */
+const fingerprint = (v: string) => (/^[0-9a-f]{64}$/i.test(v.replace(/[:\s-]/g, "")) ? null : t("checks.error.fingerprint"));
+
+/** A Proxmox API token's full ID, `user@realm!tokenid` (ADR-0233). */
+const proxmoxTokenId = (v: string) =>
+  /^[^@!=\s]+@[A-Za-z][\w.-]*![A-Za-z][\w.-]*$/.test(v) ? null : t("checks.error.proxmoxTokenId");
+
 const hostField = (): CheckField => ({
   key: "host",
   label: t("devices.check.host"),
@@ -458,10 +473,6 @@ function connectionFields(port: number, user: string | null, device: boolean): C
     { key: "password", label: t("checks.field.password"), placeholder: "", hint: t("checks.field.appPasswordHint"), optional: true, input: "password" },
   ];
 }
-
-/** A certificate's SHA-256, as hex with or without separators. */
-const fingerprint = (v: string): string | null =>
-  /^[0-9a-f]{64}$/i.test(v.replace(/[:\s-]/g, "")) ? null : t("checks.error.fingerprint");
 
 const tlsField = (): CheckField => ({
   key: "tls",
@@ -618,6 +629,32 @@ function appTypes(device: boolean): CheckType[] {
             advanced: true,
             check: fingerprint,
           },
+        ];
+      },
+    },
+    {
+      ...common,
+      kind: "proxmox",
+      get label() {
+        return t("checks.type.proxmox");
+      },
+      // A node or cluster through its API (ADR-0233), over HTTPS only: the
+      // node's own certificate is trusted by its fingerprint.
+      get fields(): CheckField[] {
+        const [host] = connectionFields(8006, null, device);
+        return [
+          host!,
+          { key: "token_id", label: t("checks.field.proxmoxTokenId"), placeholder: "monitorflow@pve!monitorflow", initial: "monitorflow@pve!monitorflow", hint: t("checks.field.proxmoxTokenIdHint"), check: proxmoxTokenId },
+          { key: "token", label: t("checks.field.proxmoxToken"), placeholder: "", hint: t("checks.field.proxmoxTokenHint"), input: "password" },
+          {
+            key: "fingerprint",
+            label: t("checks.field.fingerprint"),
+            placeholder: "AB:CD:…",
+            hint: t("checks.field.proxmoxFingerprintHint"),
+            optional: true,
+            check: fingerprint,
+          },
+          { key: "port", label: t("checks.field.port"), placeholder: "8006", initial: "8006", check: portNumber, advanced: true },
         ];
       },
     },
@@ -826,12 +863,13 @@ function appTypes(device: boolean): CheckType[] {
 }
 
 /** The names of the application checks that connect to an address. */
-const APP_TITLES: Record<"postgresql" | "mysql" | "mssql" | "redis" | "jmx" | "veeam", PlainKey> = {
+const APP_TITLES: Record<"postgresql" | "mysql" | "mssql" | "redis" | "jmx" | "proxmox" | "veeam", PlainKey> = {
   postgresql: "checks.type.postgresql",
   mysql: "checks.type.mysql",
   mssql: "checks.type.mssql",
   redis: "checks.type.redis",
   jmx: "checks.type.jmx",
+  proxmox: "checks.type.proxmox",
   veeam: "checks.type.veeam",
 };
 
@@ -1180,6 +1218,7 @@ function ownTitle(sensor: EffectiveSensor): string {
     case "mssql":
     case "redis":
     case "jmx":
+    case "proxmox":
     case "veeam": {
       const app = t(APP_TITLES[sensor.kind]);
       const host = remoteHost(params);

@@ -118,11 +118,16 @@ pub struct Limits {
     pub refuse_link_local: bool,
 }
 
-/// Link-local addresses (169.254.0.0/16, fe80::/10, also inside IPv6) and
-/// the IPv6 instance metadata address of AWS, `fd00:ec2::254`.
+/// Link-local addresses (169.254.0.0/16, fe80::/10, also inside IPv6),
+/// the shared address space of RFC 6598 (100.64.0.0/10), where Alibaba
+/// Cloud serves its metadata at `100.100.100.200`, and the IPv6 instance
+/// metadata address of AWS, `fd00:ec2::254`. Loopback and private ranges
+/// stay allowed (ADR-0150).
 pub fn is_link_local(ip: IpAddr) -> bool {
     match ip.to_canonical() {
-        IpAddr::V4(ip) => ip.is_link_local(),
+        IpAddr::V4(ip) => {
+            ip.is_link_local() || (ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64)
+        }
         IpAddr::V6(ip) => {
             (ip.segments()[0] & 0xffc0) == 0xfe80
                 || ip == std::net::Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254)
@@ -545,12 +550,26 @@ mod tests {
             "fe80::1",
             "fd00:ec2::254",
             "::ffff:169.254.0.1",
+            "100.100.100.200",
+            "100.64.0.1",
+            "100.127.255.254",
+            "::ffff:100.100.100.200",
         ] {
             let addr = SocketAddr::new(ip.parse().unwrap(), 443);
             assert!(!central.allows(&url, addr), "{ip}");
             assert!(Limits::default().allows(&url, addr), "{ip}");
         }
-        for ip in ["10.0.0.1", "127.0.0.1", "192.0.2.1", "fd00::1"] {
+        // Just outside 100.64.0.0/10, and the ranges that stay allowed.
+        for ip in [
+            "10.0.0.1",
+            "127.0.0.1",
+            "192.0.2.1",
+            "fd00::1",
+            "100.63.255.255",
+            "100.128.0.0",
+            "172.16.0.1",
+            "192.168.1.1",
+        ] {
             let addr = SocketAddr::new(ip.parse().unwrap(), 443);
             assert!(central.allows(&url, addr), "{ip}");
         }
@@ -560,6 +579,12 @@ mod tests {
         assert!(central
             .check(&Url::parse("http://[fe80::1]/").unwrap())
             .is_err());
+        assert!(central
+            .check(&Url::parse("http://100.100.100.200/latest/meta-data/").unwrap())
+            .is_err());
+        assert!(central
+            .check(&Url::parse("http://100.63.0.1/").unwrap())
+            .is_ok());
     }
 
     #[test]

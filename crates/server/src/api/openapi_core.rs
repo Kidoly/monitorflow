@@ -267,7 +267,7 @@ check plugin turned on for the site in `params.plugin`. The answer to a bad row 
 wrong. A second row with the same `name` and `instance` for the same site or server is 409.\n\n\
 A server's own row may name a `probe` (ADR-0148): `central` for the central server, or the ID of a relay of the \
 server's site, which then runs it instead of the agent. Probes run `ping`, `port` (TCP or UDP), `http`, \
-`postgresql`, `mysql`, `mssql`, `redis` and `jmx` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe \
+`postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` checks; a device's rows always have one, and default to the relay of its site, else the central server. A probe \
 check of a server with an agent names its `host`; a device's checks default to its address. A website check \
 names its `url` and takes no address. Its `instance` \
 defaults to the probe's key (`central` or the relay's name), so two probes watching one address keep \
@@ -285,7 +285,7 @@ up to 10 channels, `oidN` (a numeric OID) with optional `nameN`, `keyN` (the met
 `lookupN_map` are refused: they are added when the check is sent to its probe. \
 `/api/v1/devices/{id}/snmp-checks` reads and writes the same rows with their thresholds.\n\n\
 The ready-made application checks (ADR-0183) are kinds `postgresql`, `mysql` (MySQL and MariaDB), `mssql` (SQL \
-Server), `redis`, `jmx` (a Java virtual machine through Jolokia) and `docker`; `GET /api/v1/check-templates` lists \
+Server), `redis`, `jmx` (a Java virtual machine through Jolokia), `proxmox` (Proxmox VE) and `docker`; `GET /api/v1/check-templates` lists \
 their parameters, metrics and default alerts. All but `docker` run on the agent (against `127.0.0.1` by default, \
 within its `sensors.port_targets`) or from a probe, and take a `password` kept sealed like a website check's: \
 an update without it keeps it only while `host` and `port` stay the same. A `jmx` password is sent over HTTPS \
@@ -293,7 +293,11 @@ only (`tls` `verify`), or to the loopback. An `mssql` check names a named instan
 asked from SQL Server Browser on UDP 1434 at each collection, unless `port` is given), signs in with a Windows \
 account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows agent only, never with `probe`; \
 `user` empty for the account the agent runs as, or `DOMAIN\\name` with its `password`), and takes `tls` \
-`strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `docker` runs on the server's agent only. \
+`strict` for TDS 8.0 (TLS before anything else, the certificate and name verified). `proxmox` reads a Proxmox VE \
+node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token \
+(`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, \
+required on a create; \
+`fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. \
 `restic` (ADR-0242) reads the backup jobs of a restic repository with the `restic` program of the server's \
 Linux agent, never from a probe: `repository` (a local path, `sftp:`, `rest:`, `s3:`, `b2:` or `azure:`), \
 `password`, `storage_user` and `storage_key` (the storage's read-only credentials) and `group_by` \
@@ -1088,7 +1092,9 @@ fn sources_status() -> serde_json::Value {
     description = "The packages of the server's latest report, by name and architecture, with the version \
 an upgrade would install. `upgradable=true` keeps those with an upgrade. On Windows servers, the entries are \
 updates: `name` is the KB number or update ID, with `title`, `classification`, `severity` and `size_bytes`. \
-`reported_at` and `reboot_required` are `null` until the agent sent a report.\n\n\
+`reported_at` and `reboot_required` are `null` until the agent sent a report. `held`: the host holds the \
+package itself (`apt-mark hold`, `dnf versionlock`); `excluded`: an exclusion of the server or its site leaves \
+it alone (`/servers/{id}/update-exclusions`). Both are still listed.\n\n\
 **Pages**: `limit` packages per page, 1 to 5000, 500 by default; pass `next_cursor` as `cursor` for the next \
 page, `null` on the last one. Unknown parameters are 400.\n\n\
 **Who**: any role on the server's site. **Area**: `updates`.",
@@ -1100,10 +1106,12 @@ page, `null` on the last one. Unknown parameters are 400.\n\n\
                 "packages": [
                     {"name": "libssl3", "arch": "amd64", "version": "3.0.14-1~deb12u2",
                      "upgradable_version": "3.0.15-1~deb12u1", "title": null, "classification": null,
-                     "severity": null, "size_bytes": null, "reboot_required": false},
-                    {"name": "openssl", "arch": "amd64", "version": "3.0.14-1~deb12u2",
-                     "upgradable_version": "3.0.15-1~deb12u1", "title": null, "classification": null,
-                     "severity": null, "size_bytes": null, "reboot_required": false}
+                     "severity": null, "size_bytes": null, "reboot_required": false, "held": false,
+                     "excluded": false},
+                    {"name": "linux-image-amd64", "arch": "amd64", "version": "6.1.112-1",
+                     "upgradable_version": "6.1.115-1", "title": null, "classification": null,
+                     "severity": null, "size_bytes": null, "reboot_required": false, "held": false,
+                     "excluded": true}
                 ],
                 "next_cursor": null
             })),
@@ -1120,7 +1128,8 @@ fn server_packages() {}
 Windows, Flatpak and Snap on Linux, each `available`, `absent` or `unusable` with its counts, and the apps \
 they list as installed, by manager, ID and scope, with the version an update would install. `pending=true` \
 keeps those with an update, `manager` one manager's. `reported` is false, with nothing listed, until the agent \
-reports third-party managers. OS packages stay in `/servers/{id}/packages`.\n\n\
+reports third-party managers. OS packages stay in `/servers/{id}/packages`. `excluded`: an exclusion of the \
+server or its site leaves the app alone (`/servers/{id}/update-exclusions`).\n\n\
 **Pages**: `limit` apps per page, 1 to 5000, 500 by default; pass `next_cursor` as `cursor` for the next \
 page, `null` on the last one. `managers` is complete on every page. Unknown parameters are 400.\n\n\
 **Who**: any role on the server's site. **Area**: `updates`.",
@@ -1138,10 +1147,10 @@ page, `null` on the last one. `managers` is complete on every page. Unknown para
                 "packages": [
                     {"manager": "flatpak", "id": "app/org.mozilla.firefox/x86_64/stable",
                      "name": "Firefox", "version": "131.0", "available_version": "132.0",
-                     "scope": "machine", "origin": "flathub"},
+                     "scope": "machine", "origin": "flathub", "excluded": true},
                     {"manager": "flatpak", "id": "runtime/org.freedesktop.Platform/x86_64/23.08",
                      "name": "Freedesktop Platform", "version": "23.08.24", "available_version": null,
-                     "scope": "machine", "origin": "flathub"}
+                     "scope": "machine", "origin": "flathub", "excluded": false}
                 ],
                 "next_cursor": null
             })),
@@ -1203,7 +1212,8 @@ fn server_sources() {}
     summary = "Point a server at chosen mirrors",
     description = concat!("Queues a `configure_sources` command pointing the server's package manager at \
 the mirrors named, of its distribution, each at its newest snapshot (`current`) or a published one. `replace` \
-sets the server's other sources aside; `add` keeps them. `POST .../sources/use-mirror` does the same with \
+switches off the server's entries of the distribution the mirrors replace, recognised by address, and keeps \
+third-party repositories; `add` keeps every source. `POST .../sources/use-mirror` does the same with \
 the mirrors MonitorFlow picks. Audited as `command.create`. **Not safe to repeat**: send \
 `Idempotency-Key` to retry.\n\n\
 **Who**: ", "an administrator of the server's customer as a whole: a global administrator or one of that \
@@ -1220,7 +1230,8 @@ customer. A site administrator may not, and neither may a key that reaches one s
                 "mode": "MODE_REPLACE",
                 "repositories": [{"mirror": "debian-12", "snapshot": "current"},
                                  {"mirror": "debian-12-security", "snapshot": "current"}],
-                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"]
+                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"],
+                "replaces": ["cdrom:", "https://*.debian.org/debian", "https://deb.debian.org/debian"]
             })))),
         (status = 400, description = "No mirror or too many, an unknown mirror or snapshot, a mirror \
 of another distribution, a Windows server, or `ttl_s` out of range: `invalid`", body = ErrorBody),
@@ -1258,7 +1269,7 @@ fn revert_server_sources() {}
 #[utoipa::path(post, path = "/api/v1/servers/{id}/sources/use-mirror", tag = "updates",
     summary = "Point a server at the mirrors of its distribution",
     description = concat!("Queues a `configure_sources` command pointing the server at the mirrors \
-MonitorFlow has for its distribution, replacing its own sources. 409 says why not when it cannot: it uses a \
+MonitorFlow has for its distribution, in place of its distribution's own sources (third-party repositories stay). 409 says why not when it cannot: it uses a \
 mirror already, a change is on its way, a campaign holds its sources, or no mirror fits its distribution. \
 Audited as `command.create`.\n\n\
 **Who**: ", "an administrator of the server's customer as a whole: a global administrator or one of that \
@@ -1270,7 +1281,8 @@ customer. A site administrator may not, and neither may a key that reaches one s
                 "mirror_base_url": "http://monitorflow.example.com:8081", "family": "FAMILY_APT",
                 "mode": "MODE_REPLACE",
                 "repositories": [{"mirror": "debian-12", "snapshot": "current"}],
-                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"]
+                "key_fingerprints": ["0123456789ABCDEF0123456789ABCDEF01234567"],
+                "replaces": ["cdrom:", "https://*.debian.org/debian", "https://deb.debian.org/debian"]
             })))),
         (status = 403, description = "The key may not administer the server's customer: \
 `forbidden`; or outside the key's areas: `api_key_scope`", body = ErrorBody),
