@@ -1,6 +1,6 @@
 //! Thresholds, incidents and alert states in PostgreSQL (ADR-0017).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::PeerRole;
@@ -190,14 +190,17 @@ pub struct Step<'a> {
     pub state: Option<&'a SeriesState>,
 }
 
-/// One line of [`AlertStore::load_rules`]: the server, and one of its
-/// threshold rows when it has any.
+/// One line of [`AlertStore::load_rules`]: the server, and one of the
+/// threshold rows of its site, its tags or itself when it has any.
 #[derive(sqlx::FromRow)]
 struct RuleLine {
     id: Uuid,
     revision: i64,
     site: String,
     server_row: Option<bool>,
+    tag_id: Option<Uuid>,
+    tag_priority: Option<i16>,
+    tag_name: Option<String>,
     metric: Option<String>,
     instance: Option<String>,
     comparison: Option<String>,
@@ -215,19 +218,16 @@ struct RuleLine {
 }
 
 impl RuleLine {
-    /// The row, or `None` without one or for one this version cannot read.
-    fn row(self) -> Option<Row> {
+    /// The row, or `None` without one or for one this version cannot read;
+    /// a tag's ranked with `ranks`.
+    fn row(self, ranks: &HashMap<Uuid, u32>) -> Option<Row> {
         let seconds = |v: Option<i32>| v.and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
         let conditions: Vec<Condition> = match self.conditions {
             Some(value) => serde_json::from_value(value).ok()?,
             None => Vec::new(),
         };
         Some(Row {
-            layer: if self.server_row? {
-                Layer::Server
-            } else {
-                Layer::Site
-            },
+            layer: Layer::of(self.server_row?, self.tag_id, ranks),
             rule: Rule {
                 metric: self.metric?,
                 instance: self.instance,
@@ -251,16 +251,22 @@ impl RuleLine {
     }
 }
 
-/// The threshold rows of servers, one line per row and one without a row
-/// for a server that has none; the caller adds which servers.
+/// The threshold rows of servers, of their sites, their tags and
+/// themselves, one line per row and one without a row for a server that
+/// has none; the caller adds which servers. A tag's thresholds apply to
+/// devices too (ADR-0240).
 const RULE_LINES: &str = "SELECT s.id, si.threshold_revision + s.threshold_revision
                           + si.sensor_revision + s.sensor_revision AS revision,
-                    si.name AS site, t.server_id IS NOT NULL AS server_row, t.metric, t.instance, t.comparison,
-                    t.warning, t.critical, t.duration_s, t.hysteresis, t.enabled, t.kind,
-                    t.function, t.window_s, t.offset_s, t.target, t.conditions
+                    si.name AS site, t.server_id IS NOT NULL AS server_row, t.tag_id,
+                    tg.priority AS tag_priority, tg.name AS tag_name, t.metric, t.instance,
+                    t.comparison, t.warning, t.critical, t.duration_s, t.hysteresis, t.enabled,
+                    t.kind, t.function, t.window_s, t.offset_s, t.target, t.conditions
              FROM servers s
              JOIN sites si ON si.id = s.site_id
-             LEFT JOIN thresholds t ON t.site_id = s.site_id OR t.server_id = s.id";
+             LEFT JOIN thresholds t
+                  ON t.site_id = s.site_id OR t.server_id = s.id
+                  OR t.tag_id IN (SELECT st.tag_id FROM server_tags st WHERE st.server_id = s.id)
+             LEFT JOIN tags tg ON tg.id = t.tag_id";
 
 /// The lines of one server read with [`RULE_LINES`], resolved.
 struct Resolved {
@@ -275,7 +281,12 @@ impl Resolved {
     fn of(lines: Vec<RuleLine>) -> Option<Self> {
         let first = lines.first()?;
         let (server_id, revision, site) = (first.id, first.revision, first.site.clone());
-        let rows = lines.into_iter().filter_map(RuleLine::row).collect();
+        let ranks = crate::tags::ranks(
+            lines
+                .iter()
+                .filter_map(|l| Some((l.tag_id?, l.tag_priority?, l.tag_name.as_deref()?))),
+        );
+        let rows = lines.into_iter().filter_map(|l| l.row(&ranks)).collect();
         Some(Self {
             server_id,
             revision,

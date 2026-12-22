@@ -51,6 +51,7 @@ pub mod snmp_custom;
 pub mod software_files;
 pub mod sso;
 pub mod storage_tls;
+pub mod tags;
 pub mod tty;
 pub mod virt;
 pub mod vm_query;

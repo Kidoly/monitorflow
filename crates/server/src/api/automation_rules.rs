@@ -63,6 +63,10 @@ pub struct RuleRequest {
     /// The one site it covers.
     #[serde(default)]
     pub site_id: Option<Uuid>,
+    /// Only the servers of its place with this tag (ADR-0240), as they are
+    /// at each event: a global tag, or one of the customer it covers.
+    #[serde(default)]
+    pub tag_id: Option<Uuid>,
     pub event: EventKind,
     /// The incident's metric: required for `check_failed`, optional for
     /// `incident_opened` (any but `offline` when absent), none for
@@ -94,6 +98,8 @@ pub struct RuleView {
     pub name: String,
     pub customer_id: Option<Uuid>,
     pub site_id: Option<Uuid>,
+    /// Only servers with this tag; `null` for all of its place.
+    pub tag_id: Option<Uuid>,
     #[sqlx(try_from = "String")]
     #[schema(value_type = EventKind)]
     pub event: EventName,
@@ -209,6 +215,14 @@ async fn checked(
     if !manages(user, place) {
         return Err(ApiError::Forbidden);
     }
+    if let Some(tag) = request.tag_id {
+        let owner = super::tags::reach(db, user, tag, false).await?;
+        if owner.is_some() && owner != place.customer() {
+            return Err(ApiError::Invalid(
+                "A rule's tag is a global tag or one of the customer it covers.".into(),
+            ));
+        }
+    }
     match (request.event, request.metric.as_deref()) {
         (EventKind::CheckFailed, None) => {
             return Err(ApiError::Invalid("Name the check that fails.".into()))
@@ -246,7 +260,7 @@ async fn checked(
     Ok(place)
 }
 
-const SELECT: &str = "SELECT r.id, r.name, r.customer_id, r.site_id, r.event, r.metric,
+const SELECT: &str = "SELECT r.id, r.name, r.customer_id, r.site_id, r.tag_id, r.event, r.metric,
         r.script_id, s.name AS script_name, r.parameters, r.enabled, r.cooldown_minutes,
         r.created_at, r.updated_at
     FROM automation_rules r JOIN scripts s ON s.id = r.script_id";
@@ -351,11 +365,11 @@ async fn write(
     // A new rule gets a new ID; $1 is the row to change otherwise.
     sqlx::query_scalar(
         "INSERT INTO automation_rules (id, name, customer_id, site_id, event, metric, script_id,
-                                       parameters, enabled, cooldown_minutes, created_by)
-         VALUES (coalesce($1, gen_random_uuid()), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                                       parameters, enabled, cooldown_minutes, created_by, tag_id)
+         VALUES (coalesce($1, gen_random_uuid()), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          ON CONFLICT (id) DO UPDATE SET name = $2, customer_id = $3, site_id = $4, event = $5,
                 metric = $6, script_id = $7, parameters = $8, enabled = $9,
-                cooldown_minutes = $10, updated_at = now()
+                cooldown_minutes = $10, tag_id = $12, updated_at = now()
          RETURNING id",
     )
     .bind(id)
@@ -369,6 +383,7 @@ async fn write(
     .bind(request.enabled)
     .bind(cooldown)
     .bind(user)
+    .bind(request.tag_id)
     .fetch_one(&mut *tx)
     .await
 }
@@ -376,7 +391,8 @@ async fn write(
 fn details(request: &RuleRequest) -> serde_json::Value {
     json!({
         "name": request.name.trim(), "customer_id": request.customer_id,
-        "site_id": request.site_id, "event": request.event, "metric": request.metric,
+        "site_id": request.site_id, "tag_id": request.tag_id, "event": request.event,
+        "metric": request.metric,
         "script_id": request.script_id, "enabled": request.enabled,
         "cooldown_minutes": request.cooldown_minutes.unwrap_or(60),
     })
@@ -481,7 +497,7 @@ mod tests {
         }))
         .unwrap();
         assert!(request.enabled);
-        assert_eq!(request.cooldown_minutes, None);
+        assert_eq!((request.cooldown_minutes, request.tag_id), (None, None));
         assert!(serde_json::from_value::<RuleRequest>(json!({
             "name": "x", "event": "incident.opened", "script_id": Uuid::nil(),
         }))

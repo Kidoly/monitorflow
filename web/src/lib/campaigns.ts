@@ -205,6 +205,8 @@ export interface CampaignDraft {
   name: string;
   /** Empty: no site, only `serverIds`. */
   siteId: string;
+  /** The tag whose servers it plans from, or empty (ADR-0240). */
+  tagId: string;
   serverIds: string[];
   waves: WaveDraft[];
   update: UpdateKind;
@@ -302,6 +304,7 @@ export function emptyDraft(customerId = ""): CampaignDraft {
     customerId,
     name: "",
     siteId: "",
+    tagId: "",
     serverIds: [],
     waves: [],
     update: "all",
@@ -347,6 +350,7 @@ export function toRequest(draft: CampaignDraft): CampaignRequest {
     customer_id: draft.customerId,
     name: draft.name,
     ...(draft.siteId && { site_id: draft.siteId }),
+    ...(draft.tagId && { tag_id: draft.tagId }),
     server_ids: draft.serverIds,
     waves,
   };
@@ -490,6 +494,7 @@ export function requestFromCampaign(campaign: CampaignDetail, draft: CampaignDra
     customer_id: campaign.customer_id,
     name: campaign.name,
     ...(campaign.site_id && { site_id: campaign.site_id }),
+    ...(campaign.tag_id && { tag_id: campaign.tag_id }),
     server_ids: campaign.server_ids ?? fallback.server_ids,
     waves: campaign.wave_specs ?? fallback.waves,
     packages: spec.packages,
@@ -546,6 +551,7 @@ export function draftFromCampaign(campaign: CampaignDetail): CampaignDraft {
     customerId: campaign.customer_id,
     name: campaign.name,
     siteId: campaign.site_id ?? "",
+    tagId: campaign.tag_id ?? "",
     serverIds,
     waves: specs.map((w): WaveDraft =>
       "servers" in w
@@ -625,6 +631,7 @@ export function campaignTargets(
   agentUpdate = false,
   appsOnly: ThirdPartyManagerName[] | null = null,
   software: boolean | readonly string[] = false,
+  tagId = "",
 ): Server[] {
   const families = software === true ? SOFTWARE_FAMILIES : software || null;
   const named = new Set(serverIds);
@@ -638,7 +645,7 @@ export function campaignTargets(
           : appsOnly
           ? appsOnly.some((m) => managerFits(m, s.os_family))
           : agentUpdate || s.package_updates !== false) &&
-        ((siteId && s.site_id === siteId) || named.has(s.id)),
+        ((siteId && s.site_id === siteId) || (tagId && s.tags?.some((g) => g.id === tagId)) || named.has(s.id)),
     )
     .sort((a, b) => cmp(a.hostname, b.hostname) || cmp(a.peer_id, b.peer_id));
 }
@@ -848,7 +855,7 @@ export function validateCampaign(request: CampaignRequest, targets: string[]): s
       errors.push(t("campaigns.check.endAfter", { window: windowName }));
     }
   });
-  if (!request.site_id && request.server_ids.length === 0) {
+  if (!request.site_id && !request.tag_id && request.server_ids.length === 0) {
     errors.push(t("campaigns.check.target"));
   } else if (targets.length === 0) {
     errors.push(t("campaigns.check.noTarget"));

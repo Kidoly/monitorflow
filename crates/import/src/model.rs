@@ -168,12 +168,44 @@ pub struct Host {
     pub os: Os,
     /// Groups, folders or jobs it belongs to there.
     pub groups: Vec<String>,
+    /// Tags to put on it by hand (ADR-0240): its host groups and linked
+    /// templates in Zabbix, its tags in PRTG, its labels in Prometheus.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<HostTag>,
     pub origin: Origin,
     /// No agent can run on it, like a switch or a printer the source
     /// watches by ping or SNMP: it becomes a device, watched from a probe
     /// (ADR-0148).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agentless: bool,
+}
+
+/// A tag to put on a host, and what in the source it comes from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HostTag {
+    pub name: String,
+    pub origin: Origin,
+}
+
+impl HostTag {
+    pub fn new(name: &str, origin: Origin) -> Self {
+        Self {
+            name: name.trim().to_owned(),
+            origin,
+        }
+    }
+
+    /// Adds `tag` to `tags` unless it is empty or there already, whatever
+    /// the case.
+    pub fn add(tags: &mut Vec<HostTag>, tag: HostTag) {
+        if !tag.name.is_empty()
+            && !tags
+                .iter()
+                .any(|t| t.name.to_lowercase() == tag.name.to_lowercase())
+        {
+            tags.push(tag);
+        }
+    }
 }
 
 /// Alert severity.
@@ -1096,3 +1128,28 @@ pub struct Dependency {
 
 /// Arguments of a [`Note`], built with [`args!`](crate::args).
 pub type Args = BTreeMap<String, String>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tag_is_added_once_whatever_the_case() {
+        let mut tags = Vec::new();
+        HostTag::add(
+            &mut tags,
+            HostTag::new(" Web ", Origin::new("group", "Web")),
+        );
+        HostTag::add(
+            &mut tags,
+            HostTag::new("web", Origin::new("template", "web")),
+        );
+        HostTag::add(&mut tags, HostTag::new("  ", Origin::new("group", "  ")));
+        HostTag::add(&mut tags, HostTag::new("db", Origin::new("group", "db")));
+        let names: Vec<_> = tags
+            .iter()
+            .map(|t| (t.name.as_str(), t.origin.kind.as_str()))
+            .collect();
+        assert_eq!(names, [("Web", "group"), ("db", "group")]);
+    }
+}

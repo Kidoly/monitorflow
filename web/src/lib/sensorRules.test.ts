@@ -9,7 +9,9 @@ import {
   applyToChoices,
   applyToFor,
   ownOverrides,
+  levelLabel,
   perInstance,
+  ruleLabel,
   ruleLevel,
   ruleOf,
   ruleCompact,
@@ -89,6 +91,22 @@ describe("sensor rules", () => {
     expect(ruleLevel(disk, rule({ origin: "server", instance: "/var" }), true)).toBe("sensor");
     expect(ruleLevel(cpu, rule({ origin: "server", instance: "total" }), false)).toBe("server");
     expect(ruleLevel(port, undefined, false)).toBe("server");
+  });
+
+  it("puts a tag's value between the site's and the server's, and names the tag", () => {
+    const databases = { id: "g1", name: "databases" };
+    const fromTag = rule({ origin: "tag", threshold_id: "t1", tag: databases });
+    expect(ruleLevel(disk, fromTag, true)).toBe("tag");
+    expect(ruleLevel(sensor({ origin: "site" }), fromTag, true)).toBe("tag");
+    expect(ruleLevel(sensor({ origin: "server" }), fromTag, true)).toBe("server");
+    expect(ruleLabel(disk, fromTag, true)).toBe("Tag databases");
+    // The check's timing from a tag, its alert built in: the sensor's tag is named.
+    expect(ruleLabel(sensor({ origin: "tag", tag: { id: "g2", name: "linux" } }), rule({}), true)).toBe("Tag linux");
+    expect(levelLabel("tag", undefined)).toBe("A tag");
+    expect(levelLabel("site", databases)).toBe("Site default");
+    setActiveLocale("fr");
+    expect(ruleLabel(disk, fromTag, true)).toBe("Étiquette databases");
+    setActiveLocale("en");
   });
 
   it("sums a rule up in plain words", () => {

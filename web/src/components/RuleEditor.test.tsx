@@ -152,6 +152,35 @@ describe("the richer rule editor", () => {
     await waitFor(() => expect(sentBodies(fetchMock, "POST /api/sites/site-1/thresholds").at(-1)).toEqual(forecastRule));
   });
 
+  it("names the tag a value comes from and the tags it won over", async () => {
+    const tagged: EffectiveThreshold = {
+      ...disk,
+      origin: "tag",
+      threshold_id: "t9",
+      warning: 0.75,
+      tag: { id: "g1", name: "databases" },
+      also_set_by: [{ id: "g2", name: "linux" }, { id: "g3", name: "web" }],
+    };
+    const muted: EffectiveThreshold = { ...disk, metric: "monitorflow_memory_used_ratio", origin: "tag", threshold_id: "t8", enabled: false, tag: { id: "g2", name: "linux" } };
+    const base = routes();
+    stubFetch({
+      ...base,
+      "GET /api/servers/srv-1/thresholds/effective": {
+        status: 200,
+        body: { server_id: "srv-1", site_id: "site-1", revision: 1, thresholds: [tagged, muted], recommended: [] },
+      },
+    });
+    render(<MonitoringSettings target={SERVER} canEdit />);
+    const row = (await screen.findByText("Tag databases")).closest("li")!;
+    expect(within(row).getByText("also set by tags linux and web")).toBeInTheDocument();
+    expect(within(row).getByRole("img", { name: "Why this tag" })).toBeInTheDocument();
+    expect(screen.getByText("Turned off by tag linux")).toBeInTheDocument();
+    // Setting the site's value leaves this server on its tag's.
+    await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    await userEvent.click(within(row).getByRole("radio", { name: "Every server of paris" }));
+    expect(within(row).getByText("(this server keeps the value of tag databases)")).toBeInTheDocument();
+  });
+
   it("hides the buttons of a suggestion from readers", async () => {
     stubFetch(routes([{ key: "disk_forecast", rule: forecastRule }]));
     render(<MonitoringSettings target={SERVER} canEdit={false} />);

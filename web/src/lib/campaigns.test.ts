@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { t } from "@/i18n";
 import { setActiveLocale } from "@/i18n/locale";
 import { WEB1, WEB2, campaign, detail, server } from "@/test/campaigns";
 
@@ -171,6 +172,16 @@ describe("toRequest", () => {
     expect(campaignTargets(servers, "c1", "site-1", []).map((s) => s.id)).toEqual(["a", "b"]);
     expect(campaignTargets(servers, "c1", "site-1", ["o", "x"]).map((s) => s.id)).toEqual(["o", "a", "b"]);
     expect(campaignTargets(servers, "c1", "", ["b"]).map((s) => s.id)).toEqual(["b"]);
+  });
+
+  it("targets the customer's servers with its tag, and the request names the tag", () => {
+    const tag = { id: "t1", name: "databases", color: "teal" as const, by_hand: true, by_rule: false };
+    const servers = [server({ id: "a", hostname: "db-1", tags: [tag] }), server({ id: "b", hostname: "web-1" }), server({ id: "x", customer_id: "c2", tags: [tag] })];
+    expect(campaignTargets(servers, "c1", "", [], false, null, false, "t1").map((s) => s.id)).toEqual(["a"]);
+    expect(campaignTargets(servers, "c1", "", ["b"], false, null, false, "t1").map((s) => s.id)).toEqual(["a", "b"]);
+    const request = toRequest({ ...emptyDraft("c1"), name: "Databases", tagId: "t1" });
+    expect(request).toMatchObject({ tag_id: "t1", server_ids: [] });
+    expect(validateCampaign(request, ["a"])).not.toContain(t("campaigns.check.target"));
   });
 
   it("leaves out hosts without package updates, unless it updates agents", () => {

@@ -8,8 +8,8 @@ use serde_json::json;
 use utoipa::OpenApi;
 
 use super::super::{
-    commands, install_keys, mirrors, package_sources, relays, release_import, revoke, servers,
-    sources, tokens,
+    commands, install_keys, mirrors, package_sources, relays, release_import, revoke, sources,
+    tokens,
 };
 use super::{Common, ErrorBody};
 use crate::relay_commands;
@@ -453,7 +453,7 @@ fn relay() -> serde_json::Value {
 ///
 /// Any role reads it. Any API key may list relays within its reach,
 /// whatever its areas, to turn names into IDs.
-#[utoipa::path(get, path = "/api/v1/relays", tag = "relays", params(servers::ListParams),
+#[utoipa::path(get, path = "/api/v1/relays", tag = "relays", params(relays::ListParams),
     responses(
         (status = 200, description = "The relays", body = relays::RelayList, example = json!({
             "relays": [relay()],

@@ -259,9 +259,14 @@ fn list_campaigns() {}
 /// Create a campaign
 ///
 /// Makes a `draft` campaign: nothing is sent to any server until it is
-/// started. Its servers are frozen now: those of `server_ids` and the
-/// unrevoked servers of `site_id`, all of the customer, sorted by host
-/// name. A server added to the site later is not added to the campaign.
+/// started. Its servers are frozen now: those of `server_ids`, the
+/// unrevoked servers of `site_id` and those with the tag `tag_id` (a
+/// global tag or the customer's, ADR-0240), all of the customer, sorted by
+/// host name. A server added to the site or given the tag later is not
+/// added to this run; editing the campaign or running it again plans its
+/// servers again from the site and the tag as they are then. A tag never
+/// overrides a server's consent: one that refuses software is still left
+/// out when its batch is queued.
 /// They are split into batches by `waves`, in order: explicit server
 /// lists first, then `{"size": n}` and `{"percent": p}` (of all servers,
 /// rounded up) take the next servers by host name; the servers left form
@@ -293,7 +298,7 @@ fn list_campaigns() {}
 /// `once` between two times.
 ///
 /// To copy a campaign, read it and send its `name`, `customer_id`,
-/// `site_id`, `server_ids`, `wave_specs` (as `waves`), the fields of
+/// `site_id`, `tag_id`, `server_ids`, `wave_specs` (as `waves`), the fields of
 /// `spec`, `command_ttl_s`, `failure_threshold`, `windows`, `sources` and
 /// `agent_version` here: the copy is a new draft, with the servers of the
 /// site as they are now.
@@ -317,7 +322,7 @@ fn list_campaigns() {}
         (status = 201, description = "The draft, with its batches and servers",
             body = campaigns::CampaignDetail, example = draft),
         (status = 400, body = ErrorBody, description = "`invalid`, with `error` saying why: not the \
-expected JSON, no `site_id` nor `server_ids`, `unknown site <id>` or \
+expected JSON, no `site_id`, `tag_id` nor `server_ids`, `unknown site <id>`, `unknown tag <id>` or \
 `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` \
 outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned \
 snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an \
@@ -541,7 +546,8 @@ fn stop_campaign() {}
 /// is `scheduled`, queued at the next maintenance window. With
 /// `{"servers": "failed"}`, only the servers whose update failed, expired
 /// or was cancelled in the last run, still there, run again, in one batch;
-/// the campaign's own targets stay as they are for later runs.
+/// the campaign's own targets stay as they are for later runs. Otherwise
+/// the servers of its site and tag are taken as they are now.
 ///
 /// Refused while some of its commands are in flight or package sources
 /// are still to be put back, as a deletion. To change the settings first,

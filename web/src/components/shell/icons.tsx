@@ -62,6 +62,7 @@ const PATHS = {
   maps: <path d="M8 2.5v4M8 6.5L3.5 11M8 6.5l4.5 4.5M3.5 13h9M8 1a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM3.5 11.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM12.5 11.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z" />,
   backups: <path d="M3 4h10v3H3zM4 7v6h8V7M7 10h2" />,
   plugin: <path d="M6 2v3M10 2v3M4 5h8v3a4 4 0 0 1-8 0zM8 12v2" />,
+  tag: <path d="M2 2.5h5.5L14 9l-5 5-6.5-6.5V2.5zM5 5h.01" />,
   authority: <path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4zM6 8l1.5 1.5L10.5 6.5" />,
   integrations: <path d="M6 2v3M10 2v3M4 5h8v2a4 4 0 0 1-8 0zM8 11v3" />,
   license: <path d="M3 3h10v10H3zM5.5 6h5M5.5 8.5h5M8 11h2.5" />,

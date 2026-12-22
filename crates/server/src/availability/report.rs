@@ -173,6 +173,10 @@ pub struct Report {
     /// The customer it is for; `null` for everything the reader sees.
     pub customer_id: Option<Uuid>,
     pub customer_name: Option<String>,
+    /// Only the servers with this tag now, without business services
+    /// (ADR-0240); `null` for all.
+    pub tag_id: Option<Uuid>,
+    pub tag_name: Option<String>,
     pub from: Timestamp,
     pub to: Timestamp,
     pub generated_at: Timestamp,
@@ -204,6 +208,10 @@ pub fn check_of(metric: &str, names: &[String]) -> String {
 /// Whether `silence` covers all of `machine`.
 fn whole(silence: &Silence, machine: &Machine) -> bool {
     silence.checks.is_none()
+        && silence
+            .tagged
+            .as_ref()
+            .is_none_or(|servers| servers.contains(&machine.id))
         && match (
             silence.server_id,
             silence.relay_id,
@@ -584,6 +592,8 @@ pub fn build(data: &Data, period: Span, now: Timestamp) -> Report {
     Report {
         customer_id: None,
         customer_name: None,
+        tag_id: None,
+        tag_name: None,
         from: period.0,
         to: period.1,
         generated_at: now,

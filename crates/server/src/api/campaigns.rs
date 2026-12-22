@@ -38,8 +38,8 @@ use crate::commands::sources::{self, KeyLookupError};
 use crate::exclusions::Rule;
 
 /// Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`. Only
-/// `customer_id`, `name` and a target (`site_id` and/or `server_ids`) are
-/// required.
+/// `customer_id`, `name` and a target (`site_id`, `tag_id` and/or
+/// `server_ids`) are required.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[schema(as = CampaignRequest)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +48,11 @@ pub struct CreateRequest {
     pub name: String,
     /// Every unrevoked server of this site of the customer.
     pub site_id: Option<Uuid>,
+    /// Every unrevoked server of the customer with this tag, global or the
+    /// customer's (ADR-0240), as they are when the campaign is saved,
+    /// edited or runs again.
+    #[serde(default)]
+    pub tag_id: Option<Uuid>,
     /// These servers of the customer, besides those of `site_id`.
     #[serde(default)]
     pub server_ids: Vec<Uuid>,
@@ -178,6 +183,9 @@ pub struct CampaignView {
     pub name: String,
     /// The site named at creation; `null` when only `server_ids` were.
     pub site_id: Option<Uuid>,
+    /// The tag it plans from (ADR-0240); absent without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tag_id: Option<Uuid>,
     pub state: CampaignState,
     /// Why it stopped or failed; `null` otherwise.
     pub error: Option<String>,
@@ -413,6 +421,7 @@ async fn views(state: &ApiState, rows: Vec<Listed>) -> Result<Vec<CampaignView>,
                     customer_name,
                     name: c.name,
                     site_id: c.site_id,
+                    tag_id: c.tag_id,
                     state: c.state,
                     error: c.error,
                     command_ttl_s: c.command_ttl_s,
@@ -545,8 +554,10 @@ async fn new_campaign(
             "command_ttl_s must be between {MIN_TTL_S} and {MAX_TTL_S}"
         )));
     }
-    if request.site_id.is_none() && request.server_ids.is_empty() {
-        return Err(ApiError::Invalid("give a site_id or server_ids".into()));
+    if request.site_id.is_none() && request.tag_id.is_none() && request.server_ids.is_empty() {
+        return Err(ApiError::Invalid(
+            "give a site_id, a tag_id or server_ids".into(),
+        ));
     }
     let software = match &request.software {
         Some(software) => Some(resolve(&state.pool, request.customer_id, software).await?),
@@ -569,6 +580,7 @@ async fn new_campaign(
         customer_id: request.customer_id,
         name: request.name,
         site_id: request.site_id,
+        tag_id: request.tag_id,
         server_ids: request.server_ids,
         waves: request.waves,
         spec: UpdateSpec {

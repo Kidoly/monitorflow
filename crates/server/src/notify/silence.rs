@@ -75,6 +75,12 @@ pub struct Silence {
     pub checks: Option<sqlx::types::Json<Vec<CheckRef>>>,
     /// The maintenance window it is an occurrence of.
     pub window_id: Option<Uuid>,
+    /// Only the servers with this tag, within its customer or everything
+    /// (ADR-0240).
+    pub tag_id: Option<Uuid>,
+    /// The servers with `tag_id` now, loaded with it.
+    #[sqlx(skip)]
+    pub tagged: Arc<HashSet<Uuid>>,
     /// Every check name the central server knows, to tell which check
     /// wrote a metric; loaded only when a silence has checks.
     #[sqlx(skip)]
@@ -88,12 +94,18 @@ fn id_at(details: &Value, key: &str) -> Option<Uuid> {
 
 impl Silence {
     /// Whether `event` is about this silence's scope. An event of the whole
-    /// server, like a failed backup, is only about everything.
+    /// server, like a failed backup, is only about everything. A silence of
+    /// a tag is only about servers with the tag.
     pub fn concerns(&self, event: &Event) -> bool {
         if let Some(checks) = &self.checks {
             if !self.covers_check(&checks.0, event) {
                 return false;
             }
+        }
+        if self.tag_id.is_some()
+            && !id_at(&event.details, "server").is_some_and(|s| self.tagged.contains(&s))
+        {
+            return false;
         }
         match (
             self.server_id,
@@ -150,7 +162,7 @@ pub async fn load(
 ) -> Result<Vec<Silence>, sqlx::Error> {
     let mut silences: Vec<Silence> = sqlx::query_as(
         "SELECT id, server_id, relay_id, site_id, customer_id, starts_at,
-                coalesce(ended_at, ends_at) AS ends_at, checks, window_id
+                coalesce(ended_at, ends_at) AS ends_at, checks, window_id, tag_id
          FROM silences
          WHERE starts_at <= $1 AND coalesce(ended_at, ends_at) > GREATEST(starts_at, $2)",
     )
@@ -166,6 +178,25 @@ pub async fn load(
         let names = Arc::new(names);
         for silence in &mut silences {
             silence.names = names.clone();
+        }
+    }
+    let tags: Vec<Uuid> = silences.iter().filter_map(|s| s.tag_id).collect();
+    if !tags.is_empty() {
+        let rows: Vec<(Uuid, Uuid)> =
+            sqlx::query_as("SELECT tag_id, server_id FROM server_tags WHERE tag_id = ANY($1)")
+                .bind(&tags)
+                .fetch_all(&mut *db)
+                .await?;
+        let mut tagged: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
+        for (tag, server) in rows {
+            tagged.entry(tag).or_default().insert(server);
+        }
+        let tagged: HashMap<Uuid, Arc<HashSet<Uuid>>> =
+            tagged.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
+        for silence in &mut silences {
+            if let Some(servers) = silence.tag_id.and_then(|t| tagged.get(&t)) {
+                silence.tagged = servers.clone();
+            }
         }
     }
     Ok(silences)
@@ -517,6 +548,8 @@ mod tests {
             ends_at: at(60),
             checks: None,
             window_id: None,
+            tag_id: None,
+            tagged: Arc::default(),
             names: Arc::default(),
         }
     }
@@ -605,6 +638,28 @@ mod tests {
         assert!(silence().concerns(&backup));
         assert!(!scoped(None, None, Some(SITE), None).concerns(&backup));
         assert!(!scoped(None, None, None, Some(CUSTOMER)).concerns(&backup));
+    }
+
+    #[test]
+    fn a_silence_of_a_tag_covers_only_the_servers_with_it() {
+        let opened = event(1, "incident.opened");
+        let tagged = |servers: &[Uuid], customer| Silence {
+            customer_id: customer,
+            tag_id: Some(Uuid::from_u128(50)),
+            tagged: Arc::new(servers.iter().copied().collect()),
+            ..silence()
+        };
+        assert!(tagged(&[SERVER], None).concerns(&opened));
+        assert!(tagged(&[SERVER], Some(CUSTOMER)).concerns(&opened));
+        assert!(!tagged(&[SERVER], Some(Uuid::from_u128(99))).concerns(&opened));
+        // The server lost the tag: its events go out again.
+        assert!(!tagged(&[], None).concerns(&opened));
+        // A relay or a whole-server event has no server with the tag.
+        let relay = Event {
+            details: json!({"server": null, "relay": {"id": RELAY, "name": "gw"}}),
+            ..opened.clone()
+        };
+        assert!(!tagged(&[SERVER], None).concerns(&relay));
     }
 
     fn check(name: &str, instance: &str) -> CheckRef {

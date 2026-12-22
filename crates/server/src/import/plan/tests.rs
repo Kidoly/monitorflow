@@ -20,6 +20,7 @@ fn host(key: &str, name: &str, os: Os) -> Host {
         addresses: vec!["10.0.0.5".into()],
         os,
         groups: vec!["Linux servers".into()],
+        tags: vec![],
         origin: Origin::new("host", name),
         agentless: false,
     }
@@ -2565,4 +2566,107 @@ fn kubernetes_checks_run_from_a_probe() {
             .alerts
             .len()
     );
+}
+
+/// A host's tags (ADR-0240): one item per name, whatever its case, on the
+/// servers the person may change; present when every server carries it by
+/// hand already.
+#[test]
+fn tags_go_on_the_servers_of_the_import() {
+    use monitorflow_import::model::HostTag;
+    let tagged = |key: &str, tags: &[&str]| Host {
+        tags: tags
+            .iter()
+            .map(|t| HostTag::new(t, Origin::new("group", *t)))
+            .collect(),
+        ..host(key, key, Os::Debian)
+    };
+    let existing = Existing {
+        servers: vec![
+            ExistingServer {
+                peer_id: "db".into(),
+                hostname: "db".into(),
+                site_id: site(),
+                may_change: true,
+                device: false,
+            },
+            ExistingServer {
+                peer_id: "victim".into(),
+                hostname: "victim".into(),
+                site_id: Uuid::from_u128(2),
+                may_change: false,
+                device: false,
+            },
+        ],
+        tags: ["web", "databases"].map(String::from).into(),
+        tagged: [("db".to_owned(), "databases".to_owned())].into(),
+        make_tags: true,
+        ..Existing::default()
+    };
+    let inventory = Inventory {
+        hosts: vec![
+            tagged("web-1", &["Web", "Paris"]),
+            tagged("web-2", &["web"]),
+            tagged("db", &["databases"]),
+            tagged("victim", &["web", "Elsewhere"]),
+        ],
+        ..Inventory::default()
+    };
+    let planned = run(&inventory, &existing);
+    let web = by_id(&planned, "tag:web");
+    assert_eq!(web.list, List::Exact);
+    assert_eq!(web.origin.name, "Web");
+    assert!(web.needs.is_empty());
+    assert!(!web.present);
+    assert_eq!(
+        web.create,
+        Some(Create::Tag {
+            name: "Web".into(),
+            servers: vec!["web-1".into(), "web-2".into()],
+        })
+    );
+    assert!(!by_id(&planned, "tag:paris").present);
+    assert!(by_id(&planned, "tag:databases").present);
+    // Not on a server of a site the person does not administer.
+    assert!(!planned.items.iter().any(|i| i.origin.name == "Elsewhere"));
+}
+
+/// A name the tags refuse, and a tag that is not there for someone who may
+/// not make one, cannot be moved.
+#[test]
+fn tags_that_cannot_be_made() {
+    use monitorflow_import::model::HostTag;
+    let long = "x".repeat(65);
+    let host = Host {
+        tags: [long.as_str(), "known", "unknown"]
+            .iter()
+            .map(|t| HostTag::new(t, Origin::new("label", *t)))
+            .collect(),
+        ..host("1", "web", Os::Debian)
+    };
+    let existing = Existing {
+        tags: ["known".to_owned()].into(),
+        make_tags: false,
+        ..Existing::default()
+    };
+    let planned = run(
+        &Inventory {
+            hosts: vec![host],
+            ..Inventory::default()
+        },
+        &existing,
+    );
+    let refused = |name: &str| {
+        let item = planned
+            .items
+            .iter()
+            .find(|i| i.kind == "tag" && i.origin.name == name)
+            .unwrap();
+        assert_eq!(item.list, List::NotMovable);
+        assert!(item.create.is_none());
+        item.note.as_ref().unwrap().code.clone()
+    };
+    assert_eq!(refused(&long), "tag_name");
+    assert_eq!(refused("unknown"), "tag_not_made");
+    assert!(by_id(&planned, "tag:known").create.is_some());
 }

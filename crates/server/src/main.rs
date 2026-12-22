@@ -632,6 +632,7 @@ async fn main() -> anyhow::Result<()> {
         },
     );
     let flows_pool = pool.clone();
+    let tags_pool = pool.clone();
     let service = service.with_probes(probes.clone());
     let probe_registry = registry.clone();
     // Network scans run on the instance that reaches their probe
@@ -878,6 +879,14 @@ async fn main() -> anyhow::Result<()> {
         async {
             cluster::lead(cluster.leadership(), stopped.clone(), |until| {
                 monitorflow_server::flows::maintain(flows_pool.clone(), until)
+            })
+            .await;
+            Ok(())
+        },
+        // Tags put on servers by their rules (ADR-0240).
+        async {
+            cluster::lead(cluster.leadership(), stopped.clone(), |until| {
+                monitorflow_server::tags::run(tags_pool.clone(), until)
             })
             .await;
             Ok(())

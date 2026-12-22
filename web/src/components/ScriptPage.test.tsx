@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ScriptDetail } from "@/lib/api";
@@ -39,6 +40,36 @@ describe("ScriptPage", () => {
   it("offers Run to those who hold the script's role", async () => {
     page(me({ role: "operator", customer_id: "c1", site_id: null }));
     expect(await screen.findByRole("button", { name: "Run…" })).toBeInTheDocument();
+  });
+
+  it("runs on the servers with a tag, a global one on the script's customer (ADR-0240)", async () => {
+    const tag = {
+      id: "t1", customer_id: null, customer_name: null, name: "databases", color: "teal", description: "", priority: 50,
+      rules: null, server_count: 2, can_change: false, created_at: "2026-12-01T09:00:00Z", updated_at: "2026-12-01T09:00:00Z",
+    };
+    const fetchMock = stubFetch({
+      [`GET /api/remediation/scripts/${ID}`]: { status: 200, body: detail },
+      [`GET /api/remediation/script-runs?script_id=${ID}&limit=50`]: { status: 200, body: { runs: [] } },
+      "GET /api/servers": { status: 200, body: { servers: [], next_cursor: null } },
+      "GET /api/sites": { status: 200, body: { sites: [] } },
+      "GET /api/business-services": { status: 200, body: { services: [] } },
+      "GET /api/tags": { status: 200, body: { tags: [tag] } },
+      [`POST /api/remediation/scripts/${ID}/runs`]: { status: 400, body: { error: "stop here" } },
+    });
+    render(
+      <As user={me({ role: "operator", customer_id: "c1", site_id: null })}>
+        <ScriptPage id={ID} />
+      </As>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Servers with a tag" }));
+    expect(screen.getByText(/a server tagged later is not added/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Run now" }));
+    expect(await screen.findByText("Choose a tag.")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText(/^Tag/), "t1");
+    await userEvent.click(screen.getByRole("button", { name: "Run now" }));
+    const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ target: { kind: "tag", tag_id: "t1", customer_id: "c1" } });
   });
 
   it("does not offer Run to a viewer, or on another customer", async () => {

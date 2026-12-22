@@ -371,6 +371,7 @@ const ROUTES: [RegExp, Handler][] = [
     };
   }],
   [/^\/api\/business-services$/, () => ({ services: [] })],
+  [/^\/api\/tags$/, () => ({ tags: [] })],
   [/^\/api\/silences$/, (_, q) => {
     const target = q.get("server_id") ?? q.get("relay_id") ?? q.get("site_id");
     return { silences: SILENCES.filter((s) => !target || s.target_id === target || s.site_id === target) };
@@ -659,6 +660,10 @@ function panelServers(panel: Panel): DemoServer[] {
     case "list": {
       const ids = panel.servers.ids;
       return SERVERS.filter((s) => ids.includes(s.id));
+    }
+    case "tag": {
+      const id = panel.servers.id;
+      return SERVERS.filter((s) => s.tags?.some((g) => g.id === id));
     }
   }
 }

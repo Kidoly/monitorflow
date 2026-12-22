@@ -21,6 +21,7 @@ Switching monitoring tools usually means typing everything again: hundreds of ho
 | Maintenances, silences, mute time intervals | Silences for one-time periods, maintenance windows for recurring ones |
 | Network discovery rules | Network scans of the site |
 | Services and SLAs | Business services, with the SLA's target |
+| Host groups and templates, labels of targets | Tags, put by hand on the servers: Zabbix host groups and templates by their name, Prometheus labels as `name:value`, like `env:prod` |
 | Media types and user media, receivers | Email, webhook, Slack, Teams and Discord notification channels |
 
 Every line of the preview is in one of three lists:
@@ -87,7 +88,7 @@ What maps how:
 1. Read the three lists. Untick anything you do not want: what depends on it (the checks of a server you unticked) is left out too.
 2. Choose **Create** (the button says how many items). Everything is created in one step and written to the audit log.
 3. Importing the same configuration again creates nothing twice: lines MonitorFlow has already show **Already there**.
-4. Changed your mind? Open the import under **Earlier imports** and choose **Undo this import…**. It removes what the import created, except servers whose agent has already arrived, which keep their checks.
+4. Changed your mind? Open the import under **Earlier imports** and choose **Undo this import…**. It removes what the import created. Servers whose agent has already arrived stay, with their checks and tags, and so does a tag something uses by then, like a rule or another server.
 
 Everything here is also in the public API, under `/api/v1/imports`: list the sources, read files or connect, read the preview, confirm with the items to leave out, and undo.
 

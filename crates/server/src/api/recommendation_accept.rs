@@ -20,7 +20,7 @@ use super::access::authorize;
 use super::audit;
 use super::auth::CurrentUser;
 use super::recommendations::compute;
-use super::sensors::{self, body, parse_id, site_of_server, Owner};
+use super::sensors::{self, body, parse_id, site_of_server, Owner, Place};
 use super::thresholds;
 use super::{ApiError, ApiState};
 use crate::recommend::{ProposedAlert, Recommendation};
@@ -249,8 +249,16 @@ pub async fn add_named_checks(
             probe: None,
             default_alerts: false,
         };
-        let (entry, mut details) =
-            sensors::insert(&mut *tx, Owner::Server(server), Some(site), request).await?;
+        let (entry, mut details) = sensors::insert(
+            &mut *tx,
+            Owner::Server(server),
+            Place {
+                site: Some(site),
+                customer: None,
+            },
+            request,
+        )
+        .await?;
         details["id"] = json!(entry.id);
         let mut alerts = Vec::new();
         let mut alert_details = Vec::new();

@@ -68,6 +68,15 @@ pub struct Existing {
     pub probe: String,
     /// Business services of the site's customer, by lowercase name.
     pub services: HashSet<String>,
+    /// Tags the site's servers may carry, the customer's and the global
+    /// ones (ADR-0240), by lowercase name.
+    pub tags: HashSet<String>,
+    /// Tags put by hand on servers, by (lowercase peer ID, lowercase tag
+    /// name).
+    pub tagged: HashSet<(String, String)>,
+    /// Whether the person importing manages the tags of the site's
+    /// customer, and so may make the tags it does not have.
+    pub make_tags: bool,
     /// Whether the person importing may change the whole customer of the
     /// site, which a business service belongs to (not a single site).
     pub may_change_customer: bool,
@@ -192,6 +201,7 @@ pub fn plan_in(
     planner.scans();
     planner.channels();
     planner.services();
+    planner.tags();
     planner.dependencies();
     planner.unmovable();
     planner.out
@@ -2039,6 +2049,72 @@ impl Planner<'_> {
                         .filter(|&n| n < count),
                     target: service.target.filter(|t| (50.0..=100.0).contains(t)),
                     members,
+                }),
+            });
+        }
+    }
+
+    /// The tags of the hosts (ADR-0240), one item per name, on the servers
+    /// the person may change.
+    fn tags(&mut self) {
+        // By lowercase name, in the order met: the name and origin first
+        // met, and the servers.
+        let mut order: Vec<String> = Vec::new();
+        let mut tags: HashMap<String, (String, OriginView, Vec<Server>)> = HashMap::new();
+        for host in &self.inventory.hosts {
+            let Some(server) = self.server_of(&host.key).filter(|s| s.may_change) else {
+                continue;
+            };
+            for tag in &host.tags {
+                let lower = tag.name.to_lowercase();
+                let (_, _, servers) = tags.entry(lower.clone()).or_insert_with(|| {
+                    order.push(lower);
+                    (tag.name.clone(), (&tag.origin).into(), Vec::new())
+                });
+                if !servers
+                    .iter()
+                    .any(|s| s.peer_id.eq_ignore_ascii_case(&server.peer_id))
+                {
+                    servers.push(server.clone());
+                }
+            }
+        }
+        for lower in order {
+            let Some((name, origin, servers)) = tags.remove(&lower) else {
+                continue;
+            };
+            let hosts: Vec<String> = servers.iter().map(|s| s.name.clone()).collect();
+            if name.chars().count() > 64 || name.chars().any(char::is_control) {
+                self.not_movable("tag", origin, hosts, note("tag_name", args! {}));
+                continue;
+            }
+            let exists = self.existing.tags.contains(&lower);
+            if !exists && !self.existing.make_tags {
+                self.not_movable("tag", origin, hosts, note("tag_not_made", args! {}));
+                continue;
+            }
+            let present = exists
+                && servers.iter().all(|s| {
+                    s.item.is_none()
+                        && self
+                            .existing
+                            .tagged
+                            .contains(&(s.peer_id.to_ascii_lowercase(), lower.clone()))
+                });
+            let id = self.unique_id(format!("tag:{lower}"));
+            // No needs: a server left out is left out of the tag only.
+            self.push(Item {
+                id,
+                kind: "tag".into(),
+                list: List::Exact,
+                note: None,
+                origin,
+                hosts,
+                present,
+                needs: vec![],
+                create: Some(Create::Tag {
+                    name,
+                    servers: servers.into_iter().map(|s| s.peer_id).collect(),
                 }),
             });
         }

@@ -14,9 +14,9 @@ use monitorflow_common::time::Timestamp;
 
 use crate::args;
 use crate::model::{
-    Alert, App, AppKind, Check, Dependency, DependencyEnd, Fidelity, Host, Inventory, Measure,
-    Origin, Os, Repeat, Rule, Severity, Silence, SilenceScope, Threshold, Unmovable, Watch,
-    Watches, Window, EVERY_MONTH, MAX_WINDOW_MINUTES,
+    Alert, App, AppKind, Check, Dependency, DependencyEnd, Fidelity, Host, HostTag, Inventory,
+    Measure, Origin, Os, Repeat, Rule, Severity, Silence, SilenceScope, Threshold, Unmovable,
+    Watch, Watches, Window, EVERY_MONTH, MAX_WINDOW_MINUTES,
 };
 use crate::notes::Note;
 
@@ -326,6 +326,21 @@ struct Pending {
     keys: Vec<String>,
 }
 
+/// Its host groups and the templates linked to it, as tags (ADR-0240).
+fn tags_of(host: &config::Host) -> Vec<HostTag> {
+    let mut tags = Vec::new();
+    for group in &host.groups {
+        HostTag::add(&mut tags, HostTag::new(group, Origin::new("group", group)));
+    }
+    for template in &host.templates {
+        HostTag::add(
+            &mut tags,
+            HostTag::new(template, Origin::new("template", template)),
+        );
+    }
+    tags
+}
+
 fn map_host(
     host: &config::Host,
     view: &View,
@@ -397,6 +412,7 @@ fn map_host(
         addresses,
         os,
         groups: host.groups.clone(),
+        tags: tags_of(host),
         origin: Origin::new("host", &host.host),
         // No agent interface and no agent item: a device Zabbix pings or
         // polls over SNMP (ADR-0148).

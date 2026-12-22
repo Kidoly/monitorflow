@@ -417,7 +417,7 @@ pub async fn preview(
     }
     let administered = user.sites_with(Role::Administrator);
     let modifiable = user.modifiable_customers();
-    let existing = store::existing(
+    let mut existing = store::existing(
         &state.pool,
         &inventory,
         site,
@@ -425,6 +425,7 @@ pub async fn preview(
         |c| modifiable.contains(c),
     )
     .await?;
+    existing.make_tags = makes_tags(&state, &user, site).await?;
     let hosts = inventory.hosts.len();
     let everywhere = is_global_admin(&user);
     // Seconds of work for a large file: not on the server's runtime.
@@ -469,6 +470,16 @@ pub async fn preview(
         .await?
         .ok_or(ApiError::NotFound)?;
     Ok((StatusCode::CREATED, Json(view(&state, run, true).await?)))
+}
+
+/// Whether `user` manages the tags of the customer of `site`, and so may
+/// make the tags an import brings (ADR-0240).
+async fn makes_tags(state: &ApiState, user: &CurrentUser, site: Uuid) -> Result<bool, ApiError> {
+    let customer: Option<Uuid> = sqlx::query_scalar("SELECT customer_id FROM sites WHERE id = $1")
+        .bind(site)
+        .fetch_optional(&state.pool)
+        .await?;
+    Ok(customer.is_some_and(|c| super::tags::manages(user, Some(c))))
 }
 
 fn read_error(error: ReadError) -> ApiError {
@@ -533,6 +544,7 @@ pub async fn confirm(
     };
     let skip: HashSet<String> = request.skip.into_iter().collect();
     let administered = user.sites_with(Role::Administrator);
+    let make_tags = makes_tags(&state, &user, run.site_id).await?;
     let modifiable = user.modifiable_customers();
     let (run, outcome) = store::confirm(
         &state.pool,
@@ -540,6 +552,7 @@ pub async fn confirm(
         &skip,
         user.id,
         !is_global_admin(&user),
+        make_tags,
         Timestamp::now(),
         |site| administered.contains(site),
         |customer| modifiable.contains(customer),

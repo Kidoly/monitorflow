@@ -69,6 +69,7 @@ fn campaign(customer: Uuid, site: Uuid, spec: UpdateSpec) -> NewCampaign {
         customer_id: customer,
         name: "december".into(),
         site_id: Some(site),
+        tag_id: None,
         server_ids: Vec::new(),
         waves: Vec::new(),
         spec,

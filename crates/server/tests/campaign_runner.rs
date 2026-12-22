@@ -90,6 +90,7 @@ impl Fleet {
     fn campaign(&self, waves: Vec<WaveSpec>) -> NewCampaign {
         NewCampaign {
             customer_id: self.customer,
+            tag_id: None,
             name: "october".into(),
             site_id: Some(self.site),
             server_ids: Vec::new(),
