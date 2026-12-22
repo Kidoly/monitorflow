@@ -68,6 +68,8 @@ pub fn parse(json: &str) -> Option<DiscoveryReport> {
         ports: listening(&doc),
         mounts: drives(&doc),
         windows_services,
+        // The rules' files, sockets and commands are Linux's (ADR-0229).
+        probes: None,
     })
 }
 

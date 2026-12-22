@@ -6,7 +6,8 @@
 //! [`REFRESH_EVERY`] so the server can say how fresh it is.
 //! On Windows, [`windows`] looks with a PowerShell script built into the
 //! agent (ADR-0231). The server treats all of it as untrusted and bounds
-//! it again.
+//! it again. The discovery rules may ask for more on Linux: files, sockets
+//! and read-only commands (`probes`, ADR-0229).
 
 pub mod windows;
 
@@ -19,7 +20,9 @@ use std::time::Duration;
 use crate::discovery_settings::Schedule;
 use crate::shutdown::Shutdown;
 use crate::unix_ms;
-use monitorflow_common::proto::v1::{DiscoveredMount, DiscoveredPort, DiscoveryReport};
+use monitorflow_common::proto::v1::{
+    DiscoveredMount, DiscoveredPort, DiscoveryProbes, DiscoveryReport,
+};
 use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -248,30 +251,38 @@ fn share_host(fs_type: &str, source: &str) -> Option<String> {
     (!host.is_empty() && host.len() <= 253).then(|| host.to_owned())
 }
 
+/// Where the commands the agent runs to look are found.
+const SEARCH_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// `program` as the agent runs a command to look (ADR-0021): without a
+/// shell, with nothing of its environment but `PATH` (`search`) and
+/// `LC_ALL=C`, no input, no error output, killed when dropped.
+fn read_only(program: &str, search: &str) -> Command {
+    let mut command = Command::new(program);
+    command
+        .env_clear()
+        .env("PATH", search)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    command
+}
+
 /// Running services, or none on a machine without systemd.
 async fn running_services() -> Vec<String> {
     if !Path::new("/run/systemd/system").exists() {
         return Vec::new();
     }
-    let mut command = Command::new("systemctl");
-    command
-        .args([
-            "list-units",
-            "--type=service",
-            "--state=running",
-            "--no-legend",
-            "--plain",
-            "--no-pager",
-        ])
-        .env_clear()
-        .env(
-            "PATH",
-            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-        )
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
+    let mut command = read_only("systemctl", SEARCH_PATH);
+    command.args([
+        "list-units",
+        "--type=service",
+        "--state=running",
+        "--no-legend",
+        "--plain",
+        "--no-pager",
+    ]);
     match tokio::time::timeout(SYSTEMCTL_TIMEOUT, command.output()).await {
         Ok(Ok(output)) if output.status.success() => {
             parse_units(&String::from_utf8_lossy(&output.stdout))
@@ -291,16 +302,29 @@ async fn running_services() -> Vec<String> {
     }
 }
 
+/// What the discovery rules for Linux ask to look at (ADR-0229).
+#[cfg(unix)]
+async fn rule_probes() -> Option<DiscoveryProbes> {
+    Some(probes::run().await)
+}
+
+/// None elsewhere: the rules' files, sockets and commands are Linux's.
+#[cfg(not(unix))]
+async fn rule_probes() -> Option<DiscoveryProbes> {
+    None
+}
+
 /// One look at the machine.
 pub async fn scan() -> DiscoveryReport {
     let read = |path: &'static str| async move {
         tokio::fs::read_to_string(path).await.unwrap_or_default()
     };
-    let (services, tcp, tcp6, mounts) = tokio::join!(
+    let (services, tcp, tcp6, mounts, probes) = tokio::join!(
         running_services(),
         read("/proc/net/tcp"),
         read("/proc/net/tcp6"),
         read("/proc/self/mounts"),
+        rule_probes(),
     );
     DiscoveryReport {
         collected_at_unix_ms: 0,
@@ -309,6 +333,7 @@ pub async fn scan() -> DiscoveryReport {
         ports: parse_listening(&[&tcp, &tcp6]),
         mounts: parse_mounts(&mounts),
         windows_services: Vec::new(),
+        probes,
     }
 }
 
@@ -389,5 +414,8 @@ impl Discovery {
     }
 }
 
+// The rules' probes of Linux paths and commands.
+#[cfg(unix)]
+mod probes;
 #[cfg(test)]
 mod tests;

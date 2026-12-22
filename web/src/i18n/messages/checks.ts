@@ -121,6 +121,8 @@ export const en = {
   "rec.edit": "Edit…",
   "rec.editLabel": "Edit before adding: {title}",
   "rec.editForm": "Checks to add for {title}",
+  "rec.addForm": { one: "Add check…", other: "Add {count} checks…" },
+  "rec.addLabelForm": { one: "Add the check for {title}…", other: "Add {count} checks for {title}…" },
   "purpose.availability": "Availability",
   "purpose.performance": "Performance",
   "purpose.disk": "Disk",
@@ -396,8 +398,6 @@ export const en = {
   "entry.proxmox.description": "A Proxmox VE node or cluster through its API: quorum, nodes online, each node's processor and memory, each storage's use, high availability errors, and VMs and containers that should run, with their alerts.",
   "event.online.text": "is offline",
   "event.online.brief": "when it goes offline",
-  "rec.addForm": { one: "Add check…", other: "Add {count} checks…" },
-  "rec.addLabelForm": { one: "Add the check for {title}…", other: "Add {count} checks for {title}…" },
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -520,6 +520,8 @@ export const fr: Translation<typeof en> = {
   "rec.edit": "Modifier…",
   "rec.editLabel": "Modifier avant d’ajouter : {title}",
   "rec.editForm": "Contrôles à ajouter pour {title}",
+  "rec.addForm": { one: "Ajouter le contrôle…", other: "Ajouter {count} contrôles…" },
+  "rec.addLabelForm": { one: "Ajouter le contrôle pour {title}…", other: "Ajouter {count} contrôles pour {title}…" },
   "purpose.availability": "Disponibilité",
   "purpose.performance": "Performances",
   "purpose.disk": "Disque",
@@ -795,6 +797,4 @@ export const fr: Translation<typeof en> = {
   "entry.proxmox.description": "Un nœud ou un cluster Proxmox VE via son API : quorum, nœuds en ligne, processeur et mémoire de chaque nœud, occupation de chaque stockage, erreurs de haute disponibilité, et VM et conteneurs censés tourner, avec leurs alertes.",
   "event.online.text": "est hors ligne",
   "event.online.brief": "quand il passe hors ligne",
-  "rec.addForm": { one: "Ajouter le contrôle…", other: "Ajouter {count} contrôles…" },
-  "rec.addLabelForm": { one: "Ajouter le contrôle pour {title}…", other: "Ajouter {count} contrôles pour {title}…" },
 };

@@ -1642,6 +1642,8 @@ export interface ProposedCheck {
   /** How often it runs; null for the site's interval. */
   interval_ms: number | null;
   alerts: RecommendedAlert[];
+  /** Parameters a person gives before it works, like `password` or a Proxmox VE `token`. */
+  asks: string[];
 }
 
 /** An alert a proposed check comes with, on one of its metrics by suffix (`active`, `up`). */
@@ -1653,14 +1655,20 @@ export interface RecommendedAlert {
   duration_s: number;
 }
 
+/** A step a person takes by hand, from the rule, in each language of the interface. */
+export interface RecommendationNote {
+  en: string;
+  fr: string;
+}
+
 /** What the agent saw that nothing checks yet (`GET /api/servers/{id}/recommendations`). */
 export interface CheckRecommendation {
   key: string;
   title: string;
   evidence: string[];
   checks: ProposedCheck[];
-  /** A step a person takes by hand, from the rule (making a token), in each language; null when there is none. */
-  note: { en: string; fr: string } | null;
+  /** A step a person takes by hand, like making a token or giving the agent access; null when there is none. */
+  note: RecommendationNote | null;
   dismissed_by: string | null;
   dismissed_at: string | null;
 }

@@ -9,14 +9,10 @@ pub(crate) fn check_file(file: &str) {
         .expect("build.rs lists every file");
     let rule = parse(file, text).unwrap_or_else(|e| panic!("{e}"));
     for (i, example) in rule.examples.iter().enumerate() {
-        let facts = Facts {
-            system: example.system.unwrap_or(rule.systems[0]),
-            units: &example.units,
-            windows_services: &example.windows_services,
-            ports: &example.ports,
-        };
-        let proposed: Vec<String> = rule
-            .detect_in(&facts, &BTreeSet::new())
+        let facts = example.facts(&rule);
+        let found = rule.detect_in(&facts, &BTreeSet::new());
+        let proposed: Vec<String> = found
+            .as_ref()
             .map(|found| found.proposals().iter().map(Proposal::render).collect())
             .unwrap_or_default();
         assert_eq!(
@@ -26,6 +22,16 @@ pub(crate) fn check_file(file: &str) {
             i + 1,
             example.proposes
         );
+        if let Some(note) = example.note {
+            let shown = found.as_ref().and_then(|f| f.note()).is_some();
+            assert_eq!(
+                shown,
+                note,
+                "rules/{file}, example {}: the note {}, the example says note = {note}",
+                i + 1,
+                if shown { "shows" } else { "does not show" }
+            );
+        }
     }
 }
 
@@ -111,15 +117,34 @@ fn checks_are_parsed_with_their_alerts_and_checked() {
         problem(&with_check.replace("kind = \"redis\"", "kind = \"Redis\""))
             .contains("kind `Redis`")
     );
+    let asking = with_check.replace("interval_s = 60", "interval_s = 60\nasks = [\"password\"]");
+    assert_eq!(
+        parse("thing.toml", &asking).unwrap().checks[0].asks,
+        ["password"]
+    );
+    assert!(problem(&asking.replace("[\"password\"]", "[\"port\"]")).contains("asks `port`"));
+}
+
+#[test]
+fn ports_can_be_evidence_only() {
+    let text = MINIMAL
+        .replace("units = [\"thing\"]", "units = [\"thing\"]\nports = [7000]")
+        .replace(
+            "systems = [\"linux\"]",
+            "systems = [\"linux\"]\nport_checks = false",
+        );
+    let rule = parse("thing.toml", &text).unwrap();
+    let units = strings(&["thing.service"]);
+    let found = rule
+        .detect_in(&facts(&units, &[7000]), &BTreeSet::new())
+        .unwrap();
+    assert_eq!(found.ports, [7000]);
+    let proposed: Vec<String> = found.proposals().iter().map(Proposal::render).collect();
+    assert_eq!(proposed, ["systemd units=thing.service"]);
 }
 
 fn facts<'a>(units: &'a [String], ports: &'a [u16]) -> Facts<'a> {
-    Facts {
-        system: System::Linux,
-        units,
-        windows_services: &[],
-        ports,
-    }
+    Facts::new(System::Linux, units, ports)
 }
 
 fn strings(items: &[&str]) -> Vec<String> {
@@ -173,17 +198,9 @@ fn windows_services_match_regardless_of_case() {
         );
     let rule = parse("thing.toml", &text).unwrap();
     let services = strings(&["THING"]);
-    let found = rule
-        .detect_in(
-            &Facts {
-                system: System::Windows,
-                units: &[],
-                windows_services: &services,
-                ports: &[],
-            },
-            &BTreeSet::new(),
-        )
-        .unwrap();
+    let mut facts = Facts::new(System::Windows, &[], &[]);
+    facts.windows_services = &services;
+    let found = rule.detect_in(&facts, &BTreeSet::new()).unwrap();
     assert_eq!(
         found.proposals()[0].render(),
         "windows_service services=THING"
@@ -202,4 +219,137 @@ fn a_windows_service_ending_in_a_dollar_matches_its_instances() {
     // Without the `$`, the name alone.
     assert!(windows_service_matches("w3svc", "W3SVC"));
     assert!(!windows_service_matches("W3SVC2", "W3SVC"));
+}
+
+#[test]
+fn files_sockets_and_commands_are_found_when_the_agent_saw_them() {
+    let text = MINIMAL
+        .replace(
+            "units = [\"thing\"]",
+            "files = [\"/etc/thing\"]\nsockets = [\"/run/thing.sock\"]\ncommands = [[\"docker\", \"ps\", \"--quiet\"]]",
+        )
+        .replace("units = [\"thing.service\"]", "files = [\"/etc/thing\"]")
+        .replace("proposes = [\"systemd units=thing.service\"]", "proposes = []");
+    // An example proposes nothing here: the rule has no check of its own.
+    let text = format!("{text}\n[[check]]\nkind = \"thing\"\n");
+    let text = text.replace("proposes = []", "proposes = [\"thing\"]");
+    let rule = parse("thing.toml", &text).unwrap();
+    let linux = probes(std::slice::from_ref(&rule), Some(System::Linux));
+    assert_eq!(linux.files, BTreeSet::from(["/etc/thing".to_owned()]));
+    assert_eq!(
+        linux.sockets,
+        BTreeSet::from(["/run/thing.sock".to_owned()])
+    );
+    assert!(linux
+        .commands
+        .contains(&strings(&["docker", "ps", "--quiet"])));
+    assert_eq!(
+        probes(std::slice::from_ref(&rule), Some(System::Windows)),
+        Probes::default()
+    );
+
+    let nothing = Facts::new(System::Linux, &[], &[]);
+    assert!(rule.detect_in(&nothing, &BTreeSet::new()).is_none());
+    let sockets = strings(&["/run/thing.sock"]);
+    let mut seen = nothing;
+    seen.sockets = &sockets;
+    let found = rule.detect_in(&seen, &BTreeSet::new()).unwrap();
+    assert!(found.installed() && !found.running());
+    assert_eq!(found.sockets, sockets);
+    let commands = strings(&["docker ps --quiet"]);
+    let mut seen = nothing;
+    seen.commands = &commands;
+    assert_eq!(
+        rule.detect_in(&seen, &BTreeSet::new()).unwrap().commands,
+        commands
+    );
+}
+
+#[test]
+fn a_note_can_be_for_sockets_the_agent_may_not_use() {
+    let text = MINIMAL.replace(
+        "units = [\"thing\"]",
+        "units = [\"thing\"]\nsockets = [\"/run/thing.sock\"]",
+    );
+    let note = "[note]\nen = \"Let the agent in.\"\nfr = \"Laissez entrer l’agent.\"\n";
+    let always = parse("thing.toml", &format!("{text}\n{note}")).unwrap();
+    let rule = parse(
+        "thing.toml",
+        &format!("{text}\n{note}if_unusable = [\"/run/thing.sock\"]\n"),
+    )
+    .unwrap();
+    let units = strings(&["thing.service"]);
+    let sockets = strings(&["/run/thing.sock"]);
+    let mut facts = Facts::new(System::Linux, &units, &[]);
+    // Without the socket, or with one the agent may use: no note.
+    let shown = |rule: &Rule, facts: &Facts| {
+        let found = rule.detect_in(facts, &BTreeSet::new()).unwrap();
+        found.note().map(|n| n.en.clone())
+    };
+    assert_eq!(shown(&rule, &facts), None);
+    assert_eq!(shown(&always, &facts).as_deref(), Some("Let the agent in."));
+    facts.sockets = &sockets;
+    facts.usable_sockets = &sockets;
+    assert_eq!(shown(&rule, &facts), None);
+    facts.usable_sockets = &[];
+    assert_eq!(shown(&rule, &facts).as_deref(), Some("Let the agent in."));
+    let found = rule.detect_in(&facts, &BTreeSet::new()).unwrap();
+    assert_eq!(found.unusable_sockets, sockets);
+
+    // A socket the rule does not look for cannot be the note's.
+    let other = format!("{text}\n{note}if_unusable = [\"/run/other.sock\"]\n");
+    assert!(problem(&other)
+        .contains("note.if_unusable: `/run/other.sock` must be one of detect.sockets"));
+}
+
+#[test]
+fn only_the_listed_commands_and_clean_paths_are_allowed() {
+    let with = |detect: &str| {
+        MINIMAL.replace(
+            "units = [\"thing\"]",
+            &format!("units = [\"thing\"]\n{detect}"),
+        )
+    };
+    assert!(
+        problem(&with("commands = [[\"docker\", \"rm\", \"-f\", \"web\"]]"))
+            .contains("`docker rm -f web` is not one of the commands a rule may run")
+    );
+    assert!(problem(&with("commands = [[\"docker\", \"ps\"]]")).contains("`docker ps` is not one"));
+    for bad in ["etc/thing", "/etc/../shadow", "/etc/thing/", "/etc//thing"] {
+        assert!(
+            problem(&with(&format!("files = [\"{bad}\"]"))).contains("is not an absolute path"),
+            "{bad}"
+        );
+    }
+    assert!(problem(&with("sockets = [\"/run/./x.sock\"]")).contains("detect.sockets"));
+    assert!(valid_path("/run/docker.sock") && valid_path("/etc/pve/.version"));
+}
+
+/// No rule runs a command outside [`COMMANDS`], and each listed command is
+/// read-only by its words: no subcommand that changes anything.
+#[test]
+fn every_rule_runs_listed_commands_only() {
+    for rule in rules() {
+        for words in &rule.detect.commands {
+            assert!(
+                COMMANDS.iter().any(|c| c == words),
+                "rules/{}.toml runs {words:?}",
+                rule.key
+            );
+        }
+    }
+    for command in COMMANDS {
+        assert!(
+            matches!(
+                command,
+                ["docker" | "podman", "ps" | "version" | "info", ..]
+                    | [
+                        "systemctl",
+                        "is-active" | "is-enabled" | "show" | "list-units",
+                        ..
+                    ]
+            ),
+            "{command:?} is not a read-only command"
+        );
+    }
 }
