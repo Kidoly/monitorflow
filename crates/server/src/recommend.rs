@@ -394,26 +394,20 @@ mod tests {
     fn a_running_service_and_its_port_make_one_recommendation() {
         let r = linux(
             &found(
-                &["postgresql@16-main.service", "cron.service"],
-                &[(5432, true), (22, true)],
+                &["memcached.service", "cron.service"],
+                &[(11211, true), (22, true)],
             ),
             &Covered::default(),
         );
-        assert_eq!(keys(&r), ["postgresql", "ssh"]);
-        assert_eq!(r[0].title, "PostgreSQL is running");
+        assert_eq!(keys(&r), ["memcached", "ssh"]);
+        assert_eq!(r[0].title, "Memcached is running");
         assert_eq!(
             r[0].evidence,
-            [
-                "postgresql@16-main.service is running",
-                "port 5432 is listening"
-            ]
+            ["memcached.service is running", "port 11211 is listening"]
         );
         assert_eq!(
             r[0].checks,
-            [
-                service("postgresql@16-main.service"),
-                port(5432, "127.0.0.1")
-            ]
+            [service("memcached.service"), port(11211, "127.0.0.1")]
         );
         // Each with its alert: critical once down for a minute.
         let alert = &r[0].checks[0].alerts[0];
@@ -496,21 +490,47 @@ mod tests {
             (k == "units").then(|| "nginx, redis-server".to_owned())
         });
         covered.add("port", |k| match k {
-            "port" => Some("6379".into()),
+            "port" => Some("80".into()),
             "host" => Some("localhost".into()),
             _ => None,
         });
-        let r = linux(
-            &found(
-                &["nginx.service", "redis-server.service"],
-                &[(6379, true), (80, true)],
-            ),
-            &covered,
+        let found = found(
+            &["nginx.service", "redis-server.service"],
+            &[(6379, true), (80, true)],
         );
-        // nginx keeps its port and website check; Redis has nothing left.
-        assert_eq!(keys(&r), ["nginx"]);
-        assert_eq!(r[0].checks[0], port(80, "127.0.0.1"));
-        assert_eq!(r[0].checks[1].kind, "http");
+        // nginx keeps its website check; Redis its own check.
+        let r = linux(&found, &covered);
+        assert_eq!(keys(&r), ["nginx", "redis"]);
+        assert_eq!(r[0].checks.len(), 1);
+        assert_eq!(r[0].checks[0].kind, "http");
+        assert_eq!(r[1].checks.len(), 1);
+        assert_eq!(r[1].checks[0].kind, "redis");
+        // A Redis check on localhost and its default port covers that.
+        covered.add("redis", |k| (k == "host").then(|| "localhost".into()));
+        assert_eq!(keys(&linux(&found, &covered)), ["nginx"]);
+    }
+
+    #[test]
+    fn databases_get_their_own_check_with_the_password_to_give() {
+        let r = linux(
+            &found(&["postgresql@16-main.service"], &[(5432, true)]),
+            &Covered::default(),
+        );
+        // The port is evidence: the PostgreSQL check connects to it.
+        assert_eq!(r[0].evidence[1], "port 5432 is listening");
+        assert_eq!(r[0].checks.len(), 2);
+        let check = &r[0].checks[1];
+        assert_eq!(check.kind, "postgresql");
+        assert_eq!(check.params["user"], "monitorflow");
+        assert_eq!(check.asks, ["password"]);
+        let template = monitorflow_apps::templates::of("postgresql").unwrap();
+        assert_eq!(check.alerts.len(), template.alerts.len());
+        let note = r[0].note.as_ref().unwrap();
+        assert!(note.en.contains("pg_monitor") && note.fr.contains("pg_monitor"));
+        // Redis needs no account by default: nothing to ask.
+        let r = linux(&found(&[], &[(6379, true)]), &Covered::default());
+        assert_eq!(r[0].checks[0].kind, "redis");
+        assert!(r[0].checks[0].asks.is_empty());
     }
 
     #[test]
@@ -732,7 +752,11 @@ mod tests {
                 let Some(finding) = rule.detect_in(&example.facts(rule), &BTreeSet::new()) else {
                     continue;
                 };
-                for check in finding.proposals().into_iter().map(proposed) {
+                for mut check in finding.proposals().into_iter().map(proposed) {
+                    // What it asks, as a person gives it.
+                    for asked in &check.asks {
+                        check.params.insert(asked.clone(), "example-secret".into());
+                    }
                     let request = crate::api::sensors::EntryRequest {
                         kind: check.kind.clone(),
                         name: None,

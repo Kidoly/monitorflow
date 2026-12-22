@@ -99,6 +99,8 @@ A Windows sign-in runs only on the agent of a Windows server: the central server
 
 ## Set it up
 
+On Linux, the agent may have seen SQL Server already: **"Recommended checks"**, at the top of the server's **Sensors** tab, then says "SQL Server is running", with the statements above. **"Add 2 checks…"** (**"Add check…"** when only the port was seen) opens what it proposes, filled in: the check of its service and this check on `127.0.0.1`, port 1433, as `monitorflow`, each with its alerts. Enter the login's password in **"Password"**, then click **"Add 2 checks"**: nothing is added until the password is there.
+
 On Windows, the agent may have seen SQL Server already: **"Recommended checks"**, at the top of the server's **Sensors** tab, then says "SQL Server is running" for the default instance, and adds in one click the check of its service, a port check of 1433 when it listens, and the SQL Server check signed in as the agent's account (**"A Windows account"**, no user name), each with its alerts. Create that account's login first, as [Or sign in with a Windows account](#or-sign-in-with-a-windows-account) shows; the recommendation says so too. A named instance shows as "A named SQL Server instance is running", with the check of its service only: add its SQL Server check as below, with its name in **"Named instance"**. Otherwise:
 
 1. Open **Fleet**, click the SQL Server machine, and stay on its **Sensors** tab.

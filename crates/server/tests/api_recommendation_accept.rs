@@ -86,26 +86,26 @@ db_tests! {
     #[sqlx::test]
     async fn accepts_what_the_server_recommends_with_the_changes(pool: PgPool) {
         let (paris, lyon, server) = fleet(&pool).await;
-        report(&pool, server, &["postgresql@16-main.service"], &[5432], true).await;
+        report(&pool, server, &["memcached.service"], &[11211], true).await;
         let uri = format!("/api/servers/{server}/recommendations");
         let accept = format!("{uri}/accept");
         let viewer = login(&pool, "viewer", Role::Viewer, GrantScope::Site(paris)).await;
         let operator = login(&pool, "alice", Role::Operator, GrantScope::Site(paris)).await;
         let stranger = login(&pool, "lyon-op", Role::Operator, GrantScope::Site(lyon)).await;
-        let postgres = json!({ "accept": [{ "key": "postgresql" }] });
+        let memcached = json!({ "accept": [{ "key": "memcached" }] });
 
-        let (status, _) = send(&pool, "POST", &accept, &viewer, Some(postgres.clone())).await;
+        let (status, _) = send(&pool, "POST", &accept, &viewer, Some(memcached.clone())).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
-        let (status, _) = send(&pool, "POST", &accept, &stranger, Some(postgres)).await;
+        let (status, _) = send(&pool, "POST", &accept, &stranger, Some(memcached)).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, body) =
             send(&pool, "POST", &accept, &operator, Some(json!({ "accept": [{ "key": "redis" }] }))).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
 
         let body = json!({ "accept": [
-            { "key": "postgresql", "changes": [{
+            { "key": "memcached", "changes": [{
                 // The parameters in another order than listed name the same check.
-                "check": { "kind": "port", "params": { "host": "127.0.0.1", "port": "5432" } },
+                "check": { "kind": "port", "params": { "host": "127.0.0.1", "port": "11211" } },
                 "interval_ms": 300_000,
                 "alerts": [{ "metric": "up", "warning": 1, "critical": null }],
             }] },
@@ -130,31 +130,31 @@ db_tests! {
         assert_eq!(
             added,
             [
-                ("postgresql", "service_postgresql_16_main", 1),
-                ("postgresql", "port_5432", 1),
+                ("memcached", "service_memcached", 1),
+                ("memcached", "port_11211", 1),
                 ("share:/mnt/backup", "port_2049_nas_example_com", 0),
             ]
         );
         assert_eq!(
             checks(&pool, server).await,
             [
+                ("port_11211".into(), 300_000, json!({ "port": "11211", "host": "127.0.0.1" })),
                 ("port_2049_nas_example_com".into(), 120_000, json!({ "port": "2049", "host": "nas.example.com" })),
-                ("port_5432".into(), 300_000, json!({ "port": "5432", "host": "127.0.0.1" })),
-                ("service_postgresql_16_main".into(), 120_000, json!({ "units": "postgresql@16-main.service" })),
+                ("service_memcached".into(), 120_000, json!({ "units": "memcached.service" })),
             ]
         );
         assert_eq!(
             alerts(&pool, server).await,
             [
-                ("monitorflow_port_5432_up".into(), Some(1.0), None, 60),
-                ("monitorflow_service_postgresql_16_main_active".into(), None, Some(1.0), 60),
+                ("monitorflow_port_11211_up".into(), Some(1.0), None, 60),
+                ("monitorflow_service_memcached_active".into(), None, Some(1.0), 60),
             ]
         );
 
         // Covered now: nothing left to recommend, and accepting again is refused.
         let (_, list) = send(&pool, "GET", &uri, &viewer, None).await;
         assert_eq!(list["recommendations"], json!([]));
-        let again = json!({ "accept": [{ "key": "postgresql" }] });
+        let again = json!({ "accept": [{ "key": "memcached" }] });
         let (status, _) = send(&pool, "POST", &accept, &operator, Some(again)).await;
         assert_eq!(status, StatusCode::CONFLICT);
 
@@ -179,42 +179,42 @@ db_tests! {
         assert_eq!(
             summary,
             [
-                ("check_recommendation.accept", Some(target.as_str()), "postgresql", 2),
+                ("check_recommendation.accept", Some(target.as_str()), "memcached", 2),
                 ("check_recommendation.accept", Some(target.as_str()), "share:/mnt/backup", 1),
             ]
         );
         let first = &rows[0].2["checks"][0];
-        assert_eq!(first["check"]["name"], "service_postgresql_16_main");
-        assert_eq!(first["alerts"][0]["metric"], "monitorflow_service_postgresql_16_main_active");
+        assert_eq!(first["check"]["name"], "service_memcached");
+        assert_eq!(first["alerts"][0]["metric"], "monitorflow_service_memcached_active");
     }
 
     #[sqlx::test]
     async fn adds_all_or_nothing(pool: PgPool) {
         let (paris, _, server) = fleet(&pool).await;
-        report(&pool, server, &["redis-server.service"], &[6379], false).await;
+        report(&pool, server, &["memcached.service"], &[11211], false).await;
         let accept = format!("/api/servers/{server}/recommendations/accept");
         let operator = login(&pool, "alice", Role::Operator, GrantScope::Site(paris)).await;
-        let redis = json!({ "accept": [{ "key": "redis" }] });
+        let memcached = json!({ "accept": [{ "key": "memcached" }] });
 
-        // The site checks another host's port 6379 under the name the new check takes.
+        // The site checks another host's port 11211 under the name the new check takes.
         let (status, body) = send(
             &pool,
             "POST",
             &format!("/api/sites/{paris}/sensor_configs"),
             &operator,
-            Some(json!({ "kind": "port", "name": "port_6379", "interval_ms": 60_000,
-                         "params": { "port": "6379", "host": "192.0.2.7" } })),
+            Some(json!({ "kind": "port", "name": "port_11211", "interval_ms": 60_000,
+                         "params": { "port": "11211", "host": "192.0.2.7" } })),
         )
         .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        let (status, body) = send(&pool, "POST", &accept, &operator, Some(redis.clone())).await;
+        let (status, body) = send(&pool, "POST", &accept, &operator, Some(memcached.clone())).await;
         assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("conflict")), "{body}");
-        assert!(body["error"].as_str().unwrap().contains("`port_6379` exists already"), "{body}");
+        assert!(body["error"].as_str().unwrap().contains("`port_11211` exists already"), "{body}");
         assert_eq!(checks(&pool, server).await, []);
 
         // A change refused by the checks' validation leaves nothing either.
-        let bad_port = json!({ "accept": [{ "key": "redis", "changes": [{
-            "check": { "kind": "port", "params": { "port": "6379", "host": "127.0.0.1" } },
+        let bad_port = json!({ "accept": [{ "key": "memcached", "changes": [{
+            "check": { "kind": "port", "params": { "port": "11211", "host": "127.0.0.1" } },
             "params": { "port": "99999", "host": "127.0.0.1" },
         }] }] });
         let (status, _) = send(&pool, "POST", &accept, &operator, Some(bad_port)).await;
@@ -222,14 +222,14 @@ db_tests! {
         assert_eq!(checks(&pool, server).await, []);
 
         // A change to a check the recommendation does not propose.
-        let other = json!({ "accept": [{ "key": "redis", "changes": [{
-            "check": { "kind": "port", "params": { "port": "6380", "host": "127.0.0.1" } },
+        let other = json!({ "accept": [{ "key": "memcached", "changes": [{
+            "check": { "kind": "port", "params": { "port": "11212", "host": "127.0.0.1" } },
         }] }] });
         let (status, _) = send(&pool, "POST", &accept, &operator, Some(other)).await;
         assert_eq!(status, StatusCode::CONFLICT);
         // Or to an alert it does not propose.
-        let latency = json!({ "accept": [{ "key": "redis", "changes": [{
-            "check": { "kind": "port", "params": { "port": "6379", "host": "127.0.0.1" } },
+        let latency = json!({ "accept": [{ "key": "memcached", "changes": [{
+            "check": { "kind": "port", "params": { "port": "11211", "host": "127.0.0.1" } },
             "alerts": [{ "metric": "latency", "warning": 1, "critical": null }],
         }] }] });
         let (status, body) = send(&pool, "POST", &accept, &operator, Some(latency)).await;
@@ -238,25 +238,25 @@ db_tests! {
         // Renamed by a change, the port check fits; the service's old alert is replaced.
         sqlx::query(
             "INSERT INTO thresholds (server_id, metric, comparison, critical, duration_s)
-             VALUES ($1, 'monitorflow_service_redis_server_active', '<', 1, 600)",
+             VALUES ($1, 'monitorflow_service_memcached_active', '<', 1, 600)",
         )
         .bind(server)
         .execute(&pool)
         .await
         .unwrap();
-        let moved = json!({ "accept": [{ "key": "redis", "changes": [{
-            "check": { "kind": "port", "params": { "port": "6379", "host": "127.0.0.1" } },
-            "params": { "port": "6380", "host": "127.0.0.1" },
+        let moved = json!({ "accept": [{ "key": "memcached", "changes": [{
+            "check": { "kind": "port", "params": { "port": "11211", "host": "127.0.0.1" } },
+            "params": { "port": "11212", "host": "127.0.0.1" },
         }] }] });
         let (status, body) = send(&pool, "POST", &accept, &operator, Some(moved)).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         let names: Vec<String> = checks(&pool, server).await.into_iter().map(|(n, ..)| n).collect();
-        assert_eq!(names, ["port_6380", "service_redis_server"]);
+        assert_eq!(names, ["port_11212", "service_memcached"]);
         assert_eq!(
             alerts(&pool, server).await,
             [
-                ("monitorflow_port_6380_up".into(), None, Some(1.0), 60),
-                ("monitorflow_service_redis_server_active".into(), None, Some(1.0), 60),
+                ("monitorflow_port_11212_up".into(), None, Some(1.0), 60),
+                ("monitorflow_service_memcached_active".into(), None, Some(1.0), 60),
             ]
         );
     }

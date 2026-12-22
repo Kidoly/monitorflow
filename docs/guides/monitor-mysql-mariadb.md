@@ -78,6 +78,8 @@ Schema sizes cover the schemas the account can see. To include a schema, you may
 
 ## Set it up
 
+On Linux, the agent may have seen MySQL or MariaDB already: **"Recommended checks"**, at the top of the server's **Sensors** tab, then says "MySQL or MariaDB is running", with the statements above. **"Add 2 checks…"** (**"Add check…"** when only the port was seen) opens what it proposes, filled in: the check of its service and this check on `127.0.0.1`, port 3306, as `monitorflow`, each with its alerts. Enter the account's password in **"Password"**, then click **"Add 2 checks"**: nothing is added until the password is there. Otherwise:
+
 1. Open **Fleet**, click the database server, and stay on its **Sensors** tab.
 2. Click **"Add a check"** and type `MariaDB` or `MySQL` in **"Find a check"**.
 3. Pick **"MySQL or MariaDB"**, the **"Application check"**.

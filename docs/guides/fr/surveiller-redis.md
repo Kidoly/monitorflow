@@ -76,6 +76,8 @@ Sous un Redis plus ancien, ou sans utilisateurs ACL, laissez « Nom d’utilisa
 
 ## Mise en place
 
+Sous Linux, l’agent a peut-être déjà vu Redis : en haut de l’onglet « Capteurs » du serveur, « Contrôles recommandés » indique alors « Redis is running » et ajoute en un clic le contrôle de son service et ce contrôle sur `127.0.0.1`, port 6379, chacun avec ses alertes. Si Redis demande un mot de passe, cliquez d’abord sur « Modifier… » et saisissez-le, avec l’utilisateur ACL ci-dessus dans « Nom d’utilisateur » si vous l’avez créé. Sinon :
+
 1. Ouvrez « Parc », cliquez sur le serveur et restez sur l’onglet « Capteurs ».
 2. Cliquez sur « Ajouter un contrôle » et tapez `Redis` dans « Trouver un contrôle ».
 3. Choisissez « Redis », le « Contrôle d’application ».

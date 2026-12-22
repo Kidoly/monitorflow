@@ -41,11 +41,19 @@ fn recommendation() -> serde_json::Value {
             {"kind": "systemd", "params": {"units": "postgresql@16-main.service"}, "interval_ms": null,
              "alerts": [{"metric": "active", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}],
              "asks": []},
-            {"kind": "port", "params": {"host": "127.0.0.1", "port": "5432"}, "interval_ms": null,
-             "alerts": [{"metric": "up", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60}],
-             "asks": []}
+            {"kind": "postgresql", "params": {"host": "127.0.0.1", "port": "5432", "user": "monitorflow"},
+             "interval_ms": null,
+             "alerts": [{"metric": "up", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 120},
+                        {"metric": "connections_ratio", "comparison": ">", "warning": 0.8, "critical": 0.95,
+                         "duration_s": 300}],
+             "asks": ["password"]}
         ],
-        "note": null,
+        "note": {"en": "The PostgreSQL check signs in with a read-only account. Create it as a superuser with \
+    `CREATE ROLE monitorflow LOGIN PASSWORD 'choose-a-long-password';` and `GRANT pg_monitor TO monitorflow;`, then \
+    give its password in the form.",
+                 "fr": "Le contrôle PostgreSQL se connecte avec un compte en lecture seule. Créez-le en \
+    superutilisateur avec `CREATE ROLE monitorflow LOGIN PASSWORD 'un-long-mot-de-passe';` et \
+    `GRANT pg_monitor TO monitorflow;`, puis donnez son mot de passe dans le formulaire."},
         "dismissed_by": null,
         "dismissed_at": null
     })
