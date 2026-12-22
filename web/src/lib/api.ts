@@ -1724,6 +1724,24 @@ export interface AiCheckSuggestionChanges {
   levels?: { warning: number | null; critical: number | null };
 }
 
+/** A server's last "Scan now" (ADR-0232). */
+export interface DiscoveryScan {
+  requested_at: string;
+  /** When the agent's report for it came; null while it waits. */
+  answered_at: string | null;
+  /** Sent and not answered yet, for at most 10 minutes. */
+  waiting: boolean;
+}
+
+/** How a server's agent looks at what runs (`GET /api/servers/{id}/discovery`). */
+export interface DiscoveryState {
+  /** Seconds between two looks: the interval of the server's site. */
+  interval_s: number;
+  /** The agent follows the interval and takes "Scan now"; false for older agents. */
+  takes_settings: boolean;
+  scan: DiscoveryScan | null;
+}
+
 export type ConfigOwner = { kind: "sites" | "servers"; id: string };
 
 /** Body of a sensor row create or update (ADR-0016); an update replaces every field. */
@@ -3606,6 +3624,8 @@ export interface UpdateSpec {
   classifications?: string[];
   /** Windows updates never installed: KB numbers or update IDs (ADR-0188). Absent from older servers. */
   hold?: string[];
+  /** Packages and apps left out of the update (ADR-0237), with the site's and server's own. Absent from older servers. */
+  exclude?: PackageExclusion[];
 }
 
 /** A third-party package manager (ADR-0138): winget on Windows, Flatpak and Snap on Linux. */
@@ -3952,6 +3972,8 @@ export interface CampaignRequest {
   classifications?: string[];
   /** Windows updates never installed: KB numbers or update IDs (ADR-0188). */
   hold?: string[];
+  /** Packages and apps left out of the update (ADR-0237), on top of the site's and server's exclusions. */
+  exclude?: PackageExclusion[];
   /** A software campaign (ADR-0188): each server takes the entries of its manager; no packages nor apps. */
   software?: SoftwareSelection;
   /** Run again by itself at each window (ADR-0188): needs a weekly, monthly or yearly window. */
@@ -3974,6 +3996,10 @@ export interface Package {
   size_bytes: number | null;
   /** A Windows update that may need a restart, or waits for one. */
   reboot_required: boolean;
+  /** Held by the host itself (`apt-mark hold`, a dnf version lock): never upgraded (ADR-0237). */
+  held: boolean;
+  /** An exclusion of the server or its site leaves it alone (ADR-0237). */
+  excluded: boolean;
 }
 
 /** `GET /api/servers/{id}/packages`: the latest report, by name and architecture. */
@@ -4009,6 +4035,31 @@ export interface ThirdPartyPackage {
   /** Updates touch `machine` installs only. */
   scope: "machine" | "user";
   origin: string | null;
+  /** An exclusion of the server or its site leaves it alone (ADR-0237). */
+  excluded: boolean;
+}
+
+/**
+ * What updates leave alone (ADR-0237). `os`: a distribution's package, by name or with `*`
+ * (`linux-image-*`), or a Windows update by KB number; `winget`, `flatpak`, `snap`: an app ID,
+ * `*` allowed for Flatpak and snap.
+ */
+export type ExclusionManager = "os" | ThirdPartyManagerName;
+
+export interface PackageExclusion {
+  manager: ExclusionManager;
+  pattern: string;
+}
+
+/** `GET /api/sites/{id}/update-exclusions`. */
+export interface SiteUpdateExclusions {
+  exclusions: PackageExclusion[];
+}
+
+/** `GET /api/servers/{id}/update-exclusions`: its own, and its site's, which apply too. */
+export interface ServerUpdateExclusions {
+  exclusions: PackageExclusion[];
+  site_exclusions: PackageExclusion[];
 }
 
 /** `GET /api/servers/{id}/third-party`. */
@@ -5676,6 +5727,28 @@ export const api = {
   serverThirdParty: (serverId: string, signal?: AbortSignal) =>
     allPages<ThirdPartyList>(`/api/servers/${encodeURIComponent(serverId)}/third-party?limit=5000`, "packages", signal),
 
+  /** What updates leave alone on every server of the site (ADR-0237). */
+  siteUpdateExclusions: (siteId: string, signal?: AbortSignal) =>
+    request<SiteUpdateExclusions>(`/api/sites/${encodeURIComponent(siteId)}/update-exclusions`, { signal }),
+
+  /** Replaces the site's exclusions; customer administrators only. */
+  setSiteUpdateExclusions: (siteId: string, exclusions: PackageExclusion[]) =>
+    request<SiteUpdateExclusions>(`/api/sites/${encodeURIComponent(siteId)}/update-exclusions`, {
+      method: "PUT",
+      body: { exclusions },
+    }),
+
+  /** What updates leave alone on the server: its own exclusions and its site's. */
+  serverUpdateExclusions: (serverId: string, signal?: AbortSignal) =>
+    request<ServerUpdateExclusions>(`/api/servers/${encodeURIComponent(serverId)}/update-exclusions`, { signal }),
+
+  /** Replaces the server's own exclusions; customer administrators only. */
+  setServerUpdateExclusions: (serverId: string, exclusions: PackageExclusion[]) =>
+    request<ServerUpdateExclusions>(`/api/servers/${encodeURIComponent(serverId)}/update-exclusions`, {
+      method: "PUT",
+      body: { exclusions },
+    }),
+
   sites: (signal?: AbortSignal) => request<SiteList>("/api/sites", { signal }),
 
   customers: (signal?: AbortSignal) =>
@@ -6554,6 +6627,23 @@ export const api = {
       method: "PUT",
       body: { interval_ms },
     }),
+
+  /** How often the site's agents look at what runs, in seconds (ADR-0232). */
+  discoveryInterval: (siteId: string, signal?: AbortSignal) =>
+    request<{ interval_s: number }>(`/api/sites/${encodeURIComponent(siteId)}/discovery-interval`, { signal }),
+
+  setDiscoveryInterval: (siteId: string, interval_s: number) =>
+    request<{ interval_s: number }>(`/api/sites/${encodeURIComponent(siteId)}/discovery-interval`, {
+      method: "PUT",
+      body: { interval_s },
+    }),
+
+  serverDiscovery: (serverId: string, signal?: AbortSignal) =>
+    request<DiscoveryState>(`/api/servers/${encodeURIComponent(serverId)}/discovery`, { signal }),
+
+  /** Asks the agent to look now ("Scan now"); 409 when it cannot. */
+  scanNow: (serverId: string) =>
+    request<DiscoveryState>(`/api/servers/${encodeURIComponent(serverId)}/discovery/scan`, { method: "POST" }),
 
   recommendations: (serverId: string, signal?: AbortSignal) =>
     request<RecommendationList>(`/api/servers/${encodeURIComponent(serverId)}/recommendations`, { signal }),

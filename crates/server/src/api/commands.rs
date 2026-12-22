@@ -35,6 +35,7 @@ use super::software::{resolve, SoftwareRequest};
 use super::{ApiError, ApiState};
 use crate::campaign::{software_refusal, MsiSources, ThirdPartySpec, UpdateSpec, MSI_TOO_OLD};
 use crate::commands::{CommandRow, CommandStore, NewCommand, State as CommandState};
+use crate::exclusions;
 
 pub const DEFAULT_TTL_S: u64 = 3600;
 pub const MIN_TTL_S: u64 = 60;
@@ -105,7 +106,9 @@ pub struct CommandView {
     pub kind: String,
     /// What it asks, as JSON, by kind: `{"packages", "security_only",
     /// "allow_reboot", "include_os", "third_party", "classifications",
-    /// "hold"}` for `apply_updates`, `{"action", "manager", "packages":
+    /// "hold", "exclude": [{"manager", "pattern"}]}` for `apply_updates`
+    /// (`exclude` is what the agent leaves alone: `apt`, `dnf`, `flatpak`
+    /// or `snap`, ADR-0237), `{"action", "manager", "packages":
     /// [{"id", "source"}], "allow_reboot"}` for `software`, `{"version", "base_urls",
     /// "allow_downgrade", "health_timeout_seconds"}` for `self_update`,
     /// `{"mirror_base_url", "family", "mode", "repositories",
@@ -186,6 +189,10 @@ pub(crate) fn parameters(kind: &str, payload: &[u8]) -> Value {
                 })).collect::<Vec<_>>(),
                 "classifications": p.classifications,
                 "hold": p.hold,
+                "exclude": p.exclude.iter().map(|e| json!({
+                    "manager": third_party::key(e.manager()),
+                    "pattern": e.pattern,
+                })).collect::<Vec<_>>(),
             }),
             Err(_) => Value::Null,
         },
@@ -321,6 +328,7 @@ fn check(request: &CreateRequest) -> Result<(UpdateSpec, Duration), ApiError> {
         third_party: request.third_party.clone(),
         classifications: request.classifications.clone(),
         hold: request.hold.clone(),
+        exclude: Vec::new(),
     };
     spec.validate().map_err(ApiError::Invalid)?;
     Ok((spec, ttl(request.ttl_s)?))
@@ -391,10 +399,19 @@ pub async fn create(
             "this agent does not report third-party apps yet".into(),
         ));
     }
-    let payload = spec
-        .for_server(&target.os_family, reports, approvals)
-        .map_err(ApiError::Invalid)?
-        .encode_to_vec();
+    let mut conn = state.pool.acquire().await?;
+    let payload = exclusions::command_for(
+        &mut conn,
+        target.id,
+        &target.os_family,
+        &spec,
+        reports,
+        approvals,
+    )
+    .await?
+    .map_err(ApiError::Invalid)?
+    .encode_to_vec();
+    drop(conn);
     queue(&state, &user, &target, &request.kind, payload, ttl).await
 }
 
@@ -712,6 +729,7 @@ pub async fn detail(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use monitorflow_common::proto::v1::{PackageExclusion, PackageManager};
 
     fn request(value: Value) -> CreateRequest {
         serde_json::from_value(value).unwrap()
@@ -723,7 +741,12 @@ mod tests {
             "kind": "apply_updates", "packages": ["libc6", "g++"], "security_only": true
         })))
         .unwrap();
-        let payload = spec.payload();
+        let mut apply = spec.apply();
+        apply.exclude.push(PackageExclusion {
+            manager: PackageManager::Apt.into(),
+            pattern: "linux-image-*".into(),
+        });
+        let payload = apply.encode_to_vec();
         assert_eq!(ttl, Duration::from_secs(DEFAULT_TTL_S));
         let decoded = ApplyUpdates::decode(payload.as_slice()).unwrap();
         assert_eq!(decoded.packages, ["libc6", "g++"]);
@@ -731,7 +754,8 @@ mod tests {
         assert_eq!(
             parameters("apply_updates", &payload),
             json!({"packages": ["libc6", "g++"], "security_only": true, "allow_reboot": false,
-                   "include_os": true, "third_party": [], "classifications": [], "hold": []})
+                   "include_os": true, "third_party": [], "classifications": [], "hold": [],
+                   "exclude": [{"manager": "apt", "pattern": "linux-image-*"}]})
         );
         let change = SoftwareChange {
             action: monitorflow_common::proto::v1::software_change::Action::Remove.into(),

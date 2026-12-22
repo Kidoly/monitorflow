@@ -463,6 +463,7 @@ pub async fn upload(
     State(state): State<ApiState>,
     user: CurrentUser,
     params: Result<Query<UploadParams>, QueryRejection>,
+    headers: axum::http::HeaderMap,
     file: axum::body::Body,
 ) -> Result<(StatusCode, Json<SoftwareFile>), ApiError> {
     let administers_some = match user.administered_customers() {
@@ -475,10 +476,23 @@ pub async fn upload(
     let Query(params) = params.map_err(|e| ApiError::Invalid(e.body_text()))?;
     let file_name = clean_file_name(params.file_name.as_deref().unwrap_or_default());
     let store = state.settings.software_files.clone();
-    let received = store.receive(file).await.map_err(|e| match e {
-        UploadError::Io(error) => ApiError::Internal(format!("storing an MSI file: {error}")),
-        other => ApiError::Invalid(other.to_string()),
-    })?;
+    // Few uploads at once: each writes to disk before the total is checked.
+    let Some(_slot) = crate::software_files::upload_slot() else {
+        return Err(ApiError::TooManyRequests(
+            "Other MSI files are being uploaded. Try again in a few minutes.".into(),
+        ));
+    };
+    let stored_total: i64 =
+        sqlx::query_scalar("SELECT coalesce(sum(size), 0)::bigint FROM software_files")
+            .fetch_one(&state.pool)
+            .await?;
+    let remaining = MAX_TOTAL_BYTES.saturating_sub(u64::try_from(stored_total).unwrap_or(0));
+    let declared = headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    crate::software_files::check_declared(declared, remaining).map_err(upload_error)?;
+    let received = store.receive(file, remaining).await.map_err(upload_error)?;
     let temp = received.temp.clone();
     let product = tokio::task::spawn_blocking(move || read_product(&temp))
         .await
@@ -494,6 +508,14 @@ pub async fn upload(
     // Kept by `store_file`, or not wanted: either way the temporary file goes.
     let _ = tokio::fs::remove_file(&received.temp).await;
     stored.map(|file| (StatusCode::CREATED, Json(file)))
+}
+
+fn upload_error(error: UploadError) -> ApiError {
+    match error {
+        UploadError::Io(error) => ApiError::Internal(format!("storing an MSI file: {error}")),
+        UploadError::Quota => ApiError::Conflict(error.to_string()),
+        other => ApiError::Invalid(other.to_string()),
+    }
 }
 
 /// Records `received` and moves it into place, within the store's bound.

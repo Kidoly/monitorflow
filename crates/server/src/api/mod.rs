@@ -92,6 +92,9 @@
 //! | GET | `/api/check-templates` | read | [`check_templates::CheckTemplates`]: what each ready-made application check measures and its default alerts (ADR-0183) |
 //! | GET | `/api/checks/usage` | read | [`checks::UsageList`]: servers running each check, over the sites read, for the catalogue's "Most used" |
 //! | GET | `/api/sites/{id}/sensors` | read | [`sensors::SiteEffective`]: built-in defaults overlaid with the site's rows |
+//! | GET, PUT | `/api/sites/{id}/discovery-interval` | read, modify | body and answer [`discovery_settings::DiscoveryInterval`] `{"interval_s"}`, 60 to 86400: how often the site's agents look at what runs; audited (ADR-0232) |
+//! | GET | `/api/servers/{id}/discovery` | read | [`discovery_settings::DiscoveryState`]: the interval, whether the agent takes it, the last "Scan now" |
+//! | POST | `/api/servers/{id}/discovery/scan` | modify | 202 [`discovery_settings::DiscoveryState`]: the agent looks now; 409 when it cannot or is not connected; audited |
 //! | PUT | `/api/sites/{id}/check-interval` | modify | body and answer [`check_interval::CheckInterval`] `{"interval_ms"}`, 10 s to 24 h or `null` for the built-in one: how often the site's built-in checks run; audited (ADR-0097) |
 //! | GET | `/api/sites/{id}/sensor_configs` | read | [`sensors::EntryList`] of the site's rows |
 //! | POST | `/api/sites/{id}/sensor_configs` | modify | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`] |
@@ -258,6 +261,10 @@
 //! | PUT | `/api/servers/{id}/warranty` | operator | body [`inventory::Warranty`]; both `null` removes it; audited |
 //! | GET | `/api/inventory` | any role | [`inventory::SearchResult`]: the fleet search by kind, text and version, or `format=csv` |
 //! | GET | `/api/servers/{id}/third-party` | read | [`third_party::List`]: third-party package managers and their apps (ADR-0138); `manager`, `pending`, paginated |
+//! | GET | `/api/servers/{id}/update-exclusions` | read | [`update_exclusions::ServerView`]: the server's package exclusions and its site's (ADR-0237) |
+//! | PUT | `/api/servers/{id}/update-exclusions` | administrator of the customer | body [`update_exclusions::Request`], the whole list; [`update_exclusions::ServerView`]; audited `server.update_exclusions` with what it added and removed |
+//! | GET | `/api/sites/{id}/update-exclusions` | read | [`update_exclusions::SiteView`]: the site's package exclusions (ADR-0237) |
+//! | PUT | `/api/sites/{id}/update-exclusions` | administrator of the customer | body [`update_exclusions::Request`], the whole list; [`update_exclusions::SiteView`]; audited `site.update_exclusions` with what it added and removed |
 //! | GET | `/api/servers/{id}/commands` | read | [`commands::CommandList`], newest first, paginated |
 //! | POST | `/api/servers/{id}/commands` | customer administrator | body [`commands::CreateRequest`]; 201 [`commands::CommandDetail`] |
 //! | POST | `/api/servers/{id}/ai-commands` | site administrator | body `{"on": bool}`; 201 [`commands::CommandDetail`] of the `ai_commands` command; 409 saying why the agent would refuse; audited and notified (ADR-0098) |
@@ -663,12 +670,14 @@
 //! `GET /api/servers/{id}/packages` returns `{"reboot_required",
 //! "reported_at", "packages": [{"name", "arch", "version",
 //! "upgradable_version", "title", "classification", "severity",
-//! "size_bytes", "reboot_required"}], "next_cursor"}` from the latest
+//! "size_bytes", "reboot_required", "held", "excluded"}], "next_cursor"}` from the latest
 //! report, by name and architecture; the four fields after
 //! `upgradable_version` are `null` and `reboot_required` false except for
 //! Windows updates (ADR-0049); `upgradable=true` keeps packages with an upgrade,
 //! `limit` is 1 to 5000 (default 500). `reboot_required` and
-//! `reported_at` are `null` until the agent reported.
+//! `reported_at` are `null` until the agent reported. `held`: the host
+//! holds the package; `excluded`: an exclusion of the server or its site
+//! leaves it alone (ADR-0237).
 //!
 //! # Campaigns
 //!
@@ -856,6 +865,7 @@ pub mod dashboard_data;
 pub mod dashboards;
 pub mod dependencies;
 pub mod devices;
+pub mod discovery_settings;
 pub mod display;
 mod error;
 pub mod flows;
@@ -892,6 +902,8 @@ pub mod openapi_core;
 mod openapi_dashboards;
 mod openapi_dependencies;
 mod openapi_devices;
+mod openapi_discovery;
+mod openapi_exclusions;
 mod openapi_files;
 mod openapi_flows;
 mod openapi_imports;
@@ -909,7 +921,6 @@ mod openapi_scripts;
 mod openapi_settings;
 mod openapi_snmp;
 mod openapi_software;
-mod openapi_sso;
 mod openapi_system;
 mod openapi_users;
 mod openapi_virtualization;
@@ -962,6 +973,7 @@ pub mod third_party;
 pub mod threshold_preview;
 pub mod thresholds;
 pub mod tokens;
+pub mod update_exclusions;
 pub mod user_admin;
 pub mod users;
 pub mod v1;
@@ -971,8 +983,11 @@ pub mod website_checks;
 use std::future::Future;
 use std::sync::Arc;
 
-use axum::extract::DefaultBodyLimit;
-use axum::middleware;
+use axum::extract::{DefaultBodyLimit, Request};
+use axum::http::header::{CACHE_CONTROL, X_CONTENT_TYPE_OPTIONS};
+use axum::http::HeaderValue;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{delete, get, post, put};
 use axum::Router;
 use monitorflow_common::config::ServerConfig;
@@ -1146,6 +1161,9 @@ pub struct ApiState {
     pub probes: Option<crate::probes::Probes>,
     /// Runs remote terminals (ADR-0190); `None` refuses to start them.
     pub remote: Option<crate::remote::RemoteHub>,
+    /// Sends agents a new discovery interval or scan at once (ADR-0232);
+    /// `None` leaves them to the task's next poll.
+    pub discovery_settings: Option<crate::discovery_settings::Push>,
 }
 
 impl ApiState {
@@ -1173,6 +1191,7 @@ impl ApiState {
             oidc: crate::sso::oidc::Cache::default(),
             probes: None,
             remote: None,
+            discovery_settings: None,
         }
     }
 
@@ -1210,6 +1229,12 @@ impl ApiState {
     /// Wakes `commands` when a command is queued.
     pub fn with_commands(mut self, commands: Commands) -> Self {
         self.commands = Some(commands);
+        self
+    }
+
+    /// Wakes the task that sends discovery settings (ADR-0232).
+    pub fn with_discovery_settings(mut self, push: crate::discovery_settings::Push) -> Self {
+        self.discovery_settings = Some(push);
         self
     }
 
@@ -1394,6 +1419,18 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/sites/{id}/offline-alerts", put(offline_alerts::site))
         .route("/api/sites/{id}/check-interval", put(check_interval::site))
+        .route(
+            "/api/sites/{id}/discovery-interval",
+            get(discovery_settings::site).put(discovery_settings::set_site),
+        )
+        .route(
+            "/api/servers/{id}/discovery",
+            get(discovery_settings::server),
+        )
+        .route(
+            "/api/servers/{id}/discovery/scan",
+            post(discovery_settings::scan),
+        )
         .route(
             "/api/servers/{id}/offline-alerts",
             put(offline_alerts::server),
@@ -1774,6 +1811,14 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/servers/{id}/warranty", put(inventory::set_warranty))
         .route("/api/inventory", get(inventory::search))
         .route("/api/servers/{id}/third-party", get(third_party::list))
+        .route(
+            "/api/servers/{id}/update-exclusions",
+            get(update_exclusions::server).put(update_exclusions::set_server),
+        )
+        .route(
+            "/api/sites/{id}/update-exclusions",
+            get(update_exclusions::site).put(update_exclusions::set_site),
+        )
         .route("/api/servers/{id}/rollback", get(rollback::get))
         .route("/api/major-upgrades", get(major_upgrades::list))
         .route(
@@ -2091,7 +2136,23 @@ pub fn router(state: ApiState) -> Router {
         .fallback(not_found)
         .layer(middleware::from_fn(auth::csrf_guard))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        // Outermost, so that the answers of the layers above carry them too.
+        .layer(middleware::from_fn(response_headers))
         .with_state(state)
+}
+
+/// `X-Content-Type-Options: nosniff` on every answer, and `Cache-Control:
+/// no-store` on those whose handler set no cache policy of its own: what
+/// the API answers is for the person or the key that asked, and no cache
+/// between keeps it for another.
+async fn response_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if !headers.contains_key(CACHE_CONTROL) {
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
 }
 
 /// Serves [`router`] on `listener` until `shutdown` resolves, then lets
@@ -2118,6 +2179,57 @@ pub async fn serve(
 
 async fn not_found() -> ApiError {
     ApiError::NotFound
+}
+
+#[cfg(test)]
+mod header_tests {
+    use axum::body::Body;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    /// One fallback that answers by path: `routes()` of the OpenAPI tests
+    /// reads this file for route registrations, so none is written here.
+    async fn answer(path: &str) -> Response {
+        let app = Router::new()
+            .fallback(|request: Request| async move {
+                if request.uri().path() == "/cached" {
+                    ([(CACHE_CONTROL, "private, max-age=60")], "cached").into_response()
+                } else {
+                    "plain".into_response()
+                }
+            })
+            .layer(middleware::from_fn(response_headers));
+        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        app.oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn answers_are_not_sniffed_or_cached_by_default() {
+        let response = answer("/plain").await;
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+    }
+
+    #[tokio::test]
+    async fn a_handler_keeps_its_own_cache_policy() {
+        let response = answer("/cached").await;
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(response.headers()[CACHE_CONTROL], "private, max-age=60");
+    }
+
+    #[tokio::test]
+    async fn the_error_of_a_missing_route_has_them_too() {
+        let app = Router::new()
+            .fallback(|| async { StatusCode::NOT_FOUND })
+            .layer(middleware::from_fn(response_headers));
+        let request = Request::builder().uri("/x").body(Body::empty()).unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+    }
 }
 
 #[cfg(test)]

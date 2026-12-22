@@ -374,3 +374,24 @@ fn checksums_are_crc32c() {
     // A record of `record(1)` written at `NOW` by an earlier release.
     assert_eq!(checksum(NOW, &record(1)), 0x2A3F_FFD1);
 }
+
+#[cfg(unix)]
+#[test]
+fn the_buffer_is_private_to_the_relay_user() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("buffer");
+    let mut store = Store::open(&root, limits(1 << 20, 3)).unwrap();
+    store.set_hello("web-01", b"hello").unwrap();
+    store.confirm("web-01").unwrap();
+    store.append("web-01", NOW, &record(1)).unwrap();
+    assert_eq!(mode(&root), 0o700);
+    let agent = root.join("agent-web-01");
+    assert_eq!(mode(&agent), 0o700);
+    for entry in fs::read_dir(&agent).unwrap() {
+        let path = entry.unwrap().path();
+        assert_eq!(mode(&path), 0o600, "{}", path.display());
+    }
+    assert_eq!(segments(&root, "web-01").len(), 1);
+}

@@ -108,7 +108,21 @@ fn to_login(settings: &ApiSettings, reason: &str) -> Response {
 }
 
 /// `GET /api/auth/oidc/{id}/start`: off to the provider.
-pub async fn start(State(state): State<ApiState>, Path(id): Path<String>) -> Response {
+///
+/// Counted per source address apart from the returns, which a person
+/// signing in makes once each: a flood of starts is bounded without
+/// using up the limit of a sign-in on a shared address.
+pub async fn start(
+    State(state): State<ApiState>,
+    peer: Peer,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let source = state.settings.trusted_proxies.source(&peer, &headers).await;
+    if !state.login_limits.begin_start(source) {
+        tracing::debug!(%source, "sign-in start refused: too many attempts");
+        return to_login(&state.settings, "provider_error");
+    }
     let Ok(id) = id.parse::<Uuid>() else {
         return to_login(&state.settings, "unavailable");
     };
@@ -123,10 +137,12 @@ pub async fn start(State(state): State<ApiState>, Path(id): Path<String>) -> Res
     let Settings::Oidc(settings) = &provider.settings else {
         return to_login(&state.settings, "unavailable");
     };
-    let entry = match oidc::http(settings) {
-        Ok(http) => state.oidc.get(id, &http, settings).await,
-        Err(error) => Err(error),
-    };
+    // The HTTP client is built only when the provider is to be fetched,
+    // and a provider that just failed is not asked again (ADR-0145).
+    let entry = state
+        .oidc
+        .get_with(id, settings, || oidc::http(settings))
+        .await;
     let entry = match entry {
         Ok(entry) => entry,
         Err(error) => {
@@ -164,6 +180,24 @@ pub async fn start(State(state): State<ApiState>, Path(id): Path<String>) -> Res
         &url,
         vec![PENDING.set(&state.settings, &sealed, PENDING_S.unsigned_abs())],
     )
+}
+
+/// Longest provider error written to the log.
+const MAX_LOGGED_ERROR: usize = 200;
+
+/// What a provider's `error` parameter, which anyone can put in a link,
+/// is logged as: at most [`MAX_LOGGED_ERROR`] characters and none that
+/// writes a line or a terminal escape.
+fn loggable(error: &str) -> String {
+    let mut text: String = error
+        .chars()
+        .take(MAX_LOGGED_ERROR)
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    if error.chars().nth(MAX_LOGGED_ERROR).is_some() {
+        text.push('…');
+    }
+    text
 }
 
 /// The query of the provider's return.
@@ -265,6 +299,7 @@ pub async fn callback(
         } else {
             "provider_error"
         };
+        let error = loggable(&error);
         tracing::info!(provider = %provider.id, %error, "the provider ended the sign-in");
         return to_login(settings, reason);
     }
@@ -477,4 +512,26 @@ pub(super) async fn ldap_login(
         );
     }
     Ok(LdapAttempt::Failed { reason })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_logged_error_is_short_and_on_one_line() {
+        assert_eq!(loggable("access_denied"), "access_denied");
+        assert_eq!(
+            loggable("a\nINFO fake line\r\x1b[31mred"),
+            "a INFO fake line  [31mred"
+        );
+        let long = "x".repeat(MAX_LOGGED_ERROR + 50);
+        let logged = loggable(&long);
+        assert_eq!(logged.chars().count(), MAX_LOGGED_ERROR + 1);
+        assert!(logged.ends_with('…'));
+        assert_eq!(
+            loggable(&"y".repeat(MAX_LOGGED_ERROR)).chars().count(),
+            MAX_LOGGED_ERROR
+        );
+    }
 }

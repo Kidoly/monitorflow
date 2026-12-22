@@ -80,6 +80,10 @@ const UP_QUEUE: usize = 64;
 /// Frames from the server waiting for one session. More close it: the
 /// server sends keystrokes far slower than a shell reads them.
 const INBOX: usize = 256;
+/// Chunks of input waiting for a terminal's writer. A session whose
+/// program stops reading its input closes when this fills, instead of
+/// the agent holding what the server keeps sending.
+pub const INPUT_QUEUE: usize = 1024;
 
 /// Why `remote_session` is refused while `remote.terminal` is off, with
 /// the way to allow it on this platform.
@@ -209,7 +213,9 @@ pub struct Spec {
 pub struct Terminal {
     /// Chunks of at most [`MAX_CHUNK`] bytes; closed when the shell exits.
     pub output: mpsc::Receiver<Vec<u8>>,
-    pub input: std::sync::mpsc::Sender<Vec<u8>>,
+    /// At most [`INPUT_QUEUE`] chunks waiting: send with `try_send`, as the
+    /// session runs on the async runtime and must not block.
+    pub input: std::sync::mpsc::SyncSender<Vec<u8>>,
     pub control: Box<dyn Control>,
 }
 
@@ -527,7 +533,7 @@ impl Remote {
              interface{recorded}.",
             kind.what()
         ));
-        let session = Session {
+        let mut session = Session {
             kind,
             window: (kind == Kind::Desktop).then_some(Window::default()),
             id: open.session_id.clone(),
@@ -540,6 +546,9 @@ impl Remote {
         };
         if self.shared.up.send(opened).await.is_err() {
             self.shared.sessions().remove(&open.session_id);
+            // The shell or worker is running already: end it, as a session
+            // that closes does.
+            session.terminal.control.kill();
             return Err(Failed("the agent is shutting down".into()));
         }
         tracing::info!(session_id = %open.session_id, requested_by = %requested_by, kind = kind.name(), "remote session opened");
@@ -664,6 +673,16 @@ impl Session {
         tracing::info!(session_id = %self.id, %reason, kind = self.kind.name(), minutes = started.elapsed().as_secs() / 60, "remote session closed");
     }
 
+    /// Queues `bytes` for the program, or says why the session must end:
+    /// it exited, or it does not read what it is sent.
+    fn send_input(&self, bytes: Vec<u8>) -> Result<(), String> {
+        use std::sync::mpsc::TrySendError;
+        self.terminal.input.try_send(bytes).map_err(|e| match e {
+            TrySendError::Disconnected(_) => self.kind.ended().to_owned(),
+            TrySendError::Full(_) => "closed: the program does not read its input".to_owned(),
+        })
+    }
+
     /// Applies a frame from the server: `Ok(true)` for input, `Err` with
     /// why the session must end.
     fn receive(&mut self, frame: RemoteFrame) -> Result<bool, String> {
@@ -685,17 +704,13 @@ impl Session {
             Some(remote_data::Body::FileRequest(request)) if self.kind == Kind::Files => {
                 let mut framed = Vec::new();
                 files::pipe::write(&mut framed, &request).map_err(|e| e.to_string())?;
-                if self.terminal.input.send(framed).is_err() {
-                    return Err(self.kind.ended().into());
-                }
+                self.send_input(framed)?;
                 Ok(true)
             }
             Some(remote_data::Body::Input(_)) if self.kind == Kind::Files => Ok(false),
             Some(remote_data::Body::Input(bytes)) => {
                 for chunk in bytes.chunks(MAX_CHUNK) {
-                    if self.terminal.input.send(chunk.to_vec()).is_err() {
-                        return Err(self.kind.ended().into());
-                    }
+                    self.send_input(chunk.to_vec())?;
                 }
                 Ok(true)
             }

@@ -232,6 +232,8 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/servers\/([^/]+)\/inventory\/changes$/, () => ({ changes: [], next_cursor: null })],
   [/^\/api\/inventory$/, () => ({ hits: [], truncated: false })],
   [/^\/api\/servers\/([^/]+)\/third-party$/, () => ({ reported: false, managers: [], packages: [], next_cursor: null })],
+  [/^\/api\/servers\/([^/]+)\/update-exclusions$/, () => ({ exclusions: [], site_exclusions: [] })],
+  [/^\/api\/sites\/([^/]+)\/update-exclusions$/, () => ({ exclusions: [] })],
   [/^\/api\/servers\/([^/]+)\/proxmox$/, ([id]) => ({
     server_id: server(id!).id, mapping: null, snapshots: { available: false, reason: "disabled" }, clusters: [], candidates: [],
   })],
@@ -273,6 +275,10 @@ const ROUTES: [RegExp, Handler][] = [
       ? { available: false, reason: "not_mapped", detail: "Windows servers take no local snapshot" }
       : { available: true, reason: null, method: "lvm", detail: "an LVM snapshot of every system volume, kept 3 days" },
     not_covered: [], local_snapshots: [], reported_at: ago(HOUR),
+  })],
+  [/^\/api\/sites\/([^/]+)\/discovery-interval$/, ([id]) => (site(id!), { interval_s: 300 })],
+  [/^\/api\/servers\/([^/]+)\/discovery$/, ([id]) => ({
+    interval_s: 300, takes_settings: !isWindows(server(id!)), scan: null,
   })],
   [/^\/api\/servers\/([^/]+)\/sources$/, ([id]) => sourcesOf(server(id!))],
   [/^\/api\/servers\/([^/]+)\/commands$/, ([id]) => ({ commands: commandsOf(server(id!)), next_cursor: null })],

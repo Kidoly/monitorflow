@@ -54,6 +54,7 @@ use crate::agent_releases;
 use crate::api::audit::{self, Event};
 use crate::commands::major_upgrade::{self as upgrade, Progress};
 use crate::commands::{CommandStore, Commands, NewCommand};
+use crate::exclusions;
 use crate::live_settings::Live;
 use crate::mirror::{relays, Mirrors};
 use crate::remediation::snapshot::{
@@ -706,13 +707,18 @@ async fn queue(
                         }
                     }
                 }
-                (None, None) => spec
-                    .for_server(
-                        &target.os_family,
-                        target.reports_third_party,
-                        target.software_state.is_some(),
-                    )
-                    .map(|apply| (APPLY_UPDATES, apply.encode_to_vec())),
+                // Exclusions are read now, so a rule added during the
+                // campaign reaches the servers not sent yet (ADR-0237).
+                (None, None) => exclusions::command_for(
+                    &mut *conn,
+                    target.server_id,
+                    &target.os_family,
+                    &spec,
+                    target.reports_third_party,
+                    target.software_state.is_some(),
+                )
+                .await?
+                .map(|apply| (APPLY_UPDATES, apply.encode_to_vec())),
                 (Some(Ok(version)), _) => {
                     let relay = relays::url_for_server(&mut *conn, target.server_id).await?;
                     Ok((

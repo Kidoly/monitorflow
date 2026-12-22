@@ -227,9 +227,12 @@ pub fn install(
         installed_at_unix_ms: unix_ms(),
         reason: None,
     };
-    status
-        .write(&paths.status())
-        .map_err(io_error(paths.status()))?;
+    if let Err(error) = status.write(&paths.status()) {
+        // No status, so no watchdog: the new binary must not stay
+        // unwatched. Put the old one back before reporting.
+        copy_atomic(&paths.previous(), &paths.bin, 0o755)?;
+        return Err(io_error(paths.status())(error));
+    }
     if let Err(error) = services.start_watch(&paths.previous()) {
         copy_atomic(&paths.previous(), &paths.bin, 0o755)?;
         status.phase = Phase::Failed;

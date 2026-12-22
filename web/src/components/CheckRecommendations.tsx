@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/Switch";
 
 import { IntervalSelect } from "./IntervalSelect";
 import { FormField, SlowNote } from "./MonitoringSettings";
+import { ScanNow, looksEvery, useDiscovery } from "./ScanNow";
 
 import admin from "./AdminPages.module.css";
 import styles from "./CheckRecommendations.module.css";
@@ -52,6 +53,7 @@ export function CheckRecommendations({
   const titleId = useId();
   const fetcher = useCallback((signal: AbortSignal) => api.recommendations(serverId, signal), [serverId]);
   const data = usePolledData(fetcher, { intervalMs: 60_000 });
+  const discovery = useDiscovery(serverId, data.refresh);
   const [showDismissed, setShowDismissed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ key: string; text: string } | null>(null);
@@ -92,7 +94,10 @@ export function CheckRecommendations({
         t("checks.rec.notYet")
       )
     ) : (
-      rich("checks.rec.source", { when: <RelativeTime value={reported_at} now={data.updatedAt ?? new Date()} /> })
+      rich("checks.rec.source", {
+        when: <RelativeTime value={reported_at} now={data.updatedAt ?? new Date()} />,
+        every: looksEvery(discovery.data),
+      })
     );
 
   return (
@@ -102,6 +107,7 @@ export function CheckRecommendations({
           {t("checks.rec.title")}
         </h3>
         <span className={admin.dim}>{source}</span>
+        {canEdit && <ScanNow serverId={serverId} osFamily={osFamily} discovery={discovery} />}
       </div>
       {reported_at !== null && open.length === 0 && (
         <p className={styles.none}>{t("checks.rec.none")}</p>

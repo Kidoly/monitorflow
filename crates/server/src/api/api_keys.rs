@@ -107,10 +107,19 @@ impl Area {
                 // Accepting adds checks and alerts (ADR-0230).
                 "recommendations" if segments.get(3) == Some(&"accept") => Self::Alerts,
                 "commands" | "packages" | "sources" | "rollback" | "update"
-                | "agent-auto-update" | "software" | "major-upgrade" => Self::Updates,
+                | "agent-auto-update" | "software" | "major-upgrade" | "update-exclusions" => {
+                    Self::Updates
+                }
                 "ai-commands" => Self::Remediation,
-                "probes" | "networks" => Self::Servers,
+                "probes" | "networks" | "discovery-interval" => Self::Servers,
                 _ if first == "sites" => Self::Administration,
+                // Also `remote-sessions`, `files` and `virtualization`: a
+                // terminal or a file on a server is in the "servers" area
+                // as the public API documents it (ADR-0190, ADR-0198), and
+                // a key still acts within its maker's roles on the site
+                // and its access, which the role of those routes
+                // (`remote_access`) checks on top. A key that must not
+                // reach a shell takes the areas it needs, not this one.
                 _ => Self::Servers,
             },
             (
@@ -790,6 +799,7 @@ mod tests {
     fn routes_fall_in_areas() {
         let get = Method::GET;
         let post = Method::POST;
+        let put = Method::PUT;
         let cases = [
             (&get, "/api/servers", None),
             (&get, "/api/relays", None),
@@ -809,6 +819,15 @@ mod tests {
             (&post, "/api/servers/{id}/revoke", Some(Area::Servers)),
             (&get, "/api/servers/{id}/logs", Some(Area::Servers)),
             (&get, "/api/metrics/query", Some(Area::Servers)),
+            // Documented in the "servers" area on purpose (see `Area::of`).
+            (
+                &post,
+                "/api/servers/{id}/remote-sessions",
+                Some(Area::Servers),
+            ),
+            (&get, "/api/servers/{id}/files", Some(Area::Servers)),
+            (&put, "/api/servers/{id}/files/content", Some(Area::Servers)),
+            (&get, "/api/remote-sessions/{id}", Some(Area::Servers)),
             (&get, "/api/incidents", Some(Area::Alerts)),
             (&post, "/api/incidents/acknowledge", Some(Area::Alerts)),
             (&post, "/api/silences", Some(Area::Alerts)),
@@ -843,6 +862,16 @@ mod tests {
             ),
             (
                 &post,
+                "/api/servers/{id}/discovery/scan",
+                Some(Area::Servers),
+            ),
+            (
+                &get,
+                "/api/sites/{id}/discovery-interval",
+                Some(Area::Servers),
+            ),
+            (
+                &post,
                 "/api/servers/{id}/recommendations/dismiss",
                 Some(Area::Servers),
             ),
@@ -854,6 +883,16 @@ mod tests {
             (&post, "/api/relays/{id}/update", Some(Area::Updates)),
             (&post, "/api/servers/{id}/commands", Some(Area::Updates)),
             (&post, "/api/servers/{id}/software", Some(Area::Updates)),
+            (
+                &post,
+                "/api/sites/{id}/update-exclusions",
+                Some(Area::Updates),
+            ),
+            (
+                &get,
+                "/api/servers/{id}/update-exclusions",
+                Some(Area::Updates),
+            ),
             (&get, "/api/commands/{id}", Some(Area::Updates)),
             (&post, "/api/campaigns/{id}/start", Some(Area::Updates)),
             (&get, "/api/software", Some(Area::Updates)),

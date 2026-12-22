@@ -95,6 +95,7 @@ pub async fn existing(
     inventory: &Inventory,
     site_id: Uuid,
     may_change: impl Fn(Uuid) -> bool,
+    may_change_customer: impl Fn(Uuid) -> bool,
 ) -> Result<Existing, StoreError> {
     let ids: Vec<String> = inventory
         .hosts
@@ -166,6 +167,9 @@ pub async fn existing(
         .map(|(id, ends, reason)| (id.and_then(|id| peer_of.get(&id).cloned()), ends, reason))
         .collect();
     let mut conn = pool.acquire().await?;
+    existing.may_change_customer = site_customer(&mut conn, site_id)
+        .await?
+        .is_some_and(may_change_customer);
     existing.windows = existing_windows(&mut conn, site_id).await?;
     existing.scans = existing_scans(&mut conn, site_id).await?;
     existing.probe = crate::api::sensors::default_probe(&mut *conn, site_id)
@@ -188,6 +192,14 @@ pub async fn existing(
             .filter_map(|(kind, settings, sealed)| stored_key(&kind, &settings, sealed)),
     );
     Ok(existing)
+}
+
+/// The customer of `site_id`.
+async fn site_customer(db: &mut PgConnection, site_id: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT customer_id FROM sites WHERE id = $1")
+        .bind(site_id)
+        .fetch_optional(db)
+        .await
 }
 
 /// Stores a preview; returns its ID. Old previews nobody confirmed go.
@@ -290,6 +302,7 @@ pub fn chosen(items: &[Item], skip: &HashSet<String>) -> (Vec<Item>, u32, u32) {
 /// which sites the person who confirms administers: a server already
 /// there is used only in one of them, whoever made the preview and
 /// whatever moved since.
+#[allow(clippy::too_many_arguments)]
 pub async fn confirm(
     pool: &PgPool,
     id: Uuid,
@@ -298,6 +311,7 @@ pub async fn confirm(
     channel_public_only: bool,
     now: Timestamp,
     may_change: impl Fn(Uuid) -> bool + Sync,
+    may_change_customer: impl Fn(Uuid) -> bool,
 ) -> Result<(Run, Outcome), StoreError> {
     let mut tx = pool.begin().await?;
     let run = get(&mut tx, id, true)
@@ -328,8 +342,22 @@ pub async fn confirm(
         ..Outcome::default()
     };
     let mut servers: HashMap<String, Uuid> = HashMap::new();
+    // A business service is its customer's, not the site's (the preview
+    // may be a global administrator's, confirmed by a site administrator).
+    let customer_changes = site_customer(&mut tx, run.site_id)
+        .await?
+        .is_some_and(may_change_customer);
     for item in &items {
         let create = item.create.as_ref().expect("chosen items create");
+        if matches!(create, Create::Service { .. }) && !customer_changes {
+            outcome.failed.push(Failure {
+                item: item.id.clone(),
+                error:
+                    "Business services belong to the whole customer, which you do not administer."
+                        .into(),
+            });
+            continue;
+        }
         let mut savepoint = sqlx::Acquire::begin(&mut *tx).await?;
         let result = create_one(
             &mut savepoint,
@@ -1211,13 +1239,15 @@ fn stored_key(kind: &str, settings: &Value, sealed: Option<String>) -> Option<St
 /// person administers goes (`sites`, or every one with `all`): a run a
 /// global administrator confirmed may have added checks to servers of
 /// other sites, or a channel of everything, which an administrator of the
-/// run's site may not remove.
+/// run's site may not remove; a business service goes only when the person
+/// may change its whole customer (`customers`).
 pub async fn undo(
     pool: &PgPool,
     id: Uuid,
     user: Uuid,
     all: bool,
     sites: &[Uuid],
+    customers: &crate::api::access::Scope,
 ) -> Result<(Run, Outcome), StoreError> {
     let mut tx = pool.begin().await?;
     let run = get(&mut tx, id, true)
@@ -1244,6 +1274,7 @@ pub async fn undo(
     .await?;
     let kept_ids: Vec<Uuid> = kept.iter().map(|k| k.0).collect();
     outcome.kept_servers = kept.into_iter().map(|k| k.1).collect();
+    let (all_customers, customers) = customers.bind();
     let mut removed = BTreeMap::new();
     // Rows made by the run, of `object`.
     const MADE: &str = "SELECT object_id FROM import_created WHERE run_id = $1 AND object = ";
@@ -1296,7 +1327,10 @@ pub async fn undo(
         ),
         (
             "service",
-            format!("DELETE FROM business_services WHERE id IN ({MADE}'service')"),
+            format!(
+                "DELETE FROM business_services WHERE id IN ({MADE}'service')
+                   AND ($5 OR customer_id = ANY($6))"
+            ),
         ),
         (
             "channel",
@@ -1319,6 +1353,8 @@ pub async fn undo(
             .bind(&kept_ids)
             .bind(all)
             .bind(sites)
+            .bind(all_customers)
+            .bind(&customers)
             .execute(&mut *tx)
             .await?;
         removed.insert(

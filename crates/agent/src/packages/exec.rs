@@ -7,11 +7,20 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use tokio::io::{AsyncRead, AsyncReadExt};
+
 use super::PackageError;
 use crate::os::OsFamily;
 
 /// Time allowed to an unprivileged read like `dpkg-query`.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
+/// Most of a tool's stdout kept: an inventory of a large host is a few
+/// megabytes. The rest is read and dropped, so the tool never blocks on a
+/// full pipe.
+const MAX_STDOUT: u64 = 64 * 1024 * 1024;
+/// Most of a tool's stderr kept.
+const MAX_STDERR: u64 = 4 * 1024 * 1024;
 
 /// Where the tools are. [`Default`] is the real system; tests point them at
 /// fakes.
@@ -106,6 +115,19 @@ impl Tools {
         program: &Path,
         args: &[&str],
         input: Option<&[u8]>,
+    ) -> Result<Run, PackageError> {
+        self.privileged_with_parts(env, program, args, input.as_ref().map(std::slice::from_ref))
+            .await
+    }
+
+    /// [`Self::privileged_with_input`] with the input in `parts`, written
+    /// one after the other, so a large one is not copied next to a header.
+    pub async fn privileged_with_parts(
+        &self,
+        env: &[(&str, &str)],
+        program: &Path,
+        args: &[&str],
+        input: Option<&[&[u8]]>,
     ) -> Result<Run, PackageError> {
         let mut argv: Vec<String> = vec!["-n".into()];
         argv.extend(env.iter().map(|(k, v)| format!("{k}={v}")));
@@ -217,7 +239,7 @@ async fn run(
     env: &[(&str, &str)],
     line: String,
     limit: Option<Duration>,
-    input: Option<&[u8]>,
+    input: Option<&[&[u8]]>,
 ) -> Result<Run, PackageError> {
     run_with(program, args, env, line, limit, input, false).await
 }
@@ -230,7 +252,7 @@ async fn run_with(
     env: &[(&str, &str)],
     line: String,
     limit: Option<Duration>,
-    input: Option<&[u8]>,
+    input: Option<&[&[u8]]>,
     clean: bool,
 ) -> Result<Run, PackageError> {
     let mut command = tokio::process::Command::new(program);
@@ -248,18 +270,41 @@ async fn run_with(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    // Its own process group, so a timeout or a dropped command ends what
+    // the tool started too, not only the tool.
+    #[cfg(unix)]
+    command.process_group(0);
     let mut child = command
         .spawn()
         .map_err(|e| PackageError::Spawn(program.display().to_string(), e.to_string()))?;
+    #[cfg(unix)]
+    let mut group = crate::process_group::KillGroup::new(child.id());
     let stdin = child.stdin.take();
+    let stdout = child.stdout.take().expect("piped");
+    let stderr = child.stderr.take().expect("piped");
     let feed = async move {
         if let (Some(mut stdin), Some(input)) = (stdin, input) {
             // A program exiting without reading all of it is not an error
             // here: its exit code says what happened.
-            let _ = tokio::io::AsyncWriteExt::write_all(&mut stdin, input).await;
+            for part in input {
+                if tokio::io::AsyncWriteExt::write_all(&mut stdin, part)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
         }
     };
-    let output = async move { tokio::join!(feed, child.wait_with_output()).1 };
+    let output = async move {
+        let (_, stdout, stderr, status) = tokio::join!(
+            feed,
+            capture(stdout, MAX_STDOUT),
+            capture(stderr, MAX_STDERR),
+            child.wait()
+        );
+        Ok::<_, std::io::Error>((status?, stdout?, stderr?))
+    };
     let output = match limit {
         Some(limit) => tokio::time::timeout(limit, output)
             .await
@@ -267,10 +312,89 @@ async fn run_with(
         None => output.await,
     }
     .map_err(|e| PackageError::Spawn(program.display().to_string(), e.to_string()))?;
+    // Waited for: its pid is free to be reused, so the group is left alone.
+    #[cfg(unix)]
+    group.disarm();
+    let (status, stdout, stderr) = output;
     Ok(Run {
         line,
-        code: output.status.code().unwrap_or(-1),
-        stdout: output.stdout,
-        stderr: output.stderr,
+        code: status.code().unwrap_or(-1),
+        stdout,
+        stderr,
     })
+}
+
+/// Reads `reader` to its end, keeping at most `limit` bytes and dropping
+/// the rest.
+async fn capture(mut reader: impl AsyncRead + Unpin, limit: u64) -> std::io::Result<Vec<u8>> {
+    let mut kept = Vec::new();
+    (&mut reader).take(limit).read_to_end(&mut kept).await?;
+    tokio::io::copy(&mut reader, &mut tokio::io::sink()).await?;
+    Ok(kept)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn sh(script: &str) -> Vec<String> {
+        vec!["-c".into(), script.into()]
+    }
+
+    #[tokio::test]
+    async fn capture_keeps_the_start_and_drains_the_rest() {
+        let data = vec![7u8; 10_000];
+        let kept = capture(data.as_slice(), 100).await.unwrap();
+        assert_eq!(kept, vec![7u8; 100]);
+        let kept = capture(data.as_slice(), 20_000).await.unwrap();
+        assert_eq!(kept.len(), 10_000);
+    }
+
+    #[tokio::test]
+    async fn returns_the_output_and_the_exit_code() {
+        let run = run(
+            Path::new("/bin/sh"),
+            &sh("echo out; echo err >&2; exit 3"),
+            &[],
+            "sh".into(),
+            Some(Duration::from_secs(30)),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(run.code, 3);
+        assert_eq!(run.stdout, b"out\n");
+        assert_eq!(run.stderr, b"err\n");
+    }
+
+    #[tokio::test]
+    async fn a_timeout_kills_what_the_tool_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("late");
+        let script = format!("(sleep 2; touch {}) & wait", marker.display());
+        let result = run(
+            Path::new("/bin/sh"),
+            &sh(&script),
+            &[],
+            "sh".into(),
+            Some(Duration::from_millis(300)),
+            None,
+        )
+        .await;
+        assert!(matches!(result, Err(PackageError::Timeout(_))));
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(!marker.exists(), "the tool's child survived the timeout");
+    }
+
+    #[tokio::test]
+    async fn dropping_the_future_kills_the_group_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("late");
+        let script = format!("(sleep 2; touch {}) & wait", marker.display());
+        let args = sh(&script);
+        let future = run(Path::new("/bin/sh"), &args, &[], "sh".into(), None, None);
+        let _ = tokio::time::timeout(Duration::from_millis(300), future).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(!marker.exists(), "the tool's child survived the drop");
+    }
 }
