@@ -10,7 +10,6 @@ pub mod ai_commands;
 pub mod commands;
 #[cfg(windows)]
 pub mod data_folder;
-#[cfg(unix)]
 pub mod discovery;
 pub mod discovery_settings;
 pub mod enroll;

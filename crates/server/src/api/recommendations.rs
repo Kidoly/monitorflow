@@ -40,7 +40,7 @@ pub struct RecommendationView {
 #[schema(as = CheckRecommendationList)]
 pub struct RecommendationList {
     /// When the agent last reported what runs; null before its first
-    /// report, or for an agent that does not report (Windows, older).
+    /// report, or for an agent too old to report it.
     pub reported_at: Option<Timestamp>,
     pub recommendations: Vec<RecommendationView>,
 }
