@@ -7,13 +7,16 @@ use super::*;
 use crate::rates::Rates;
 
 /// The passphrase of a test binary's fake backup programs: drawn at
-/// random once, so that none is written in the tests.
+/// random once, so that none is written in the tests. The fakes are shell
+/// scripts, so only Unix runs them.
+#[cfg(unix)]
 pub(crate) fn password() -> &'static str {
     static PASSWORD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     PASSWORD.get_or_init(another_password)
 }
 
 /// A random passphrase, different from [`password`]: a wrong one.
+#[cfg(unix)]
 pub(crate) fn another_password() -> String {
     use std::hash::BuildHasher;
     let state = std::collections::hash_map::RandomState::new();
