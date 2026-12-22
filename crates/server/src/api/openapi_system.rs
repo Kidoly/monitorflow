@@ -16,7 +16,7 @@ use crate::audit_chain::{BrokenEntry, ChainBreak, ChainReport};
 #[derive(OpenApi)]
 #[openapi(
     paths(
-        live, ready, update_status, check_update, start_update, update_history, list_backups,
+        live, ready, update_status, check_update, start_update, update_history, set_automatic_update, list_backups,
         start_backup,
         download_backup, ca, start_ca_change, next_ca_step, audit_chain,
     ),
@@ -113,6 +113,8 @@ fn ready() {}
 /// previous version's volume, `previous_volume`, is kept until
 /// `previous_kept_until` and until a backup of the new database succeeds,
 /// then removed. `null` when no move ever ran.
+/// `automatic` says whether and when the server installs new releases by
+/// itself, as `PUT /api/v1/server-update/automatic` sets it.
 /// `enabled` is false when the deployment has no updater (a package
 /// install, for one): updates are then done by hand. Changes nothing.
 #[utoipa::path(get, path = "/api/v1/server-update", tag = "server-update",
@@ -176,7 +178,13 @@ fn ready() {}
             "finished_at": "2026-11-12T20:06:12Z"
         },
         "available": null,
-        "channel": "regular"
+        "channel": "regular",
+        "automatic": {
+            "enabled": true,
+            "time": "03:00",
+            "time_zone": "Europe/Paris",
+            "next_at": "2026-11-15T02:00:00Z"
+        }
     }))))]
 fn update_status() {}
 
@@ -236,10 +244,40 @@ fn check_update() {}
     ))]
 fn start_update() {}
 
+/// Set when the server updates itself
+///
+/// With `enabled`, the central server looks for a new release every day at
+/// `time` in `time_zone` and installs it, as `POST /api/v1/server-update`
+/// does: release verified, backup first, rolled back when the new version
+/// does not start. The server and the web interface restart meanwhile.
+/// When the release source or the updater does not answer, it tries again
+/// for an hour, then the next day. It never installs by itself a version
+/// that was rolled back before; ask for that one with
+/// `POST /api/v1/server-update`. It installs the releases of the server's
+/// `channel`. A time already past today counts from tomorrow. Replaces the
+/// whole setting; safe to repeat. Audited as `server.automatic_update`,
+/// and each update as `server.update` by the system.
+///
+/// Errors: 400 `invalid` for a time not `HH:MM` or an unknown time zone;
+/// 409 `conflict` when turning it on in a deployment without an updater.
+#[utoipa::path(put, path = "/api/v1/server-update/automatic", tag = "server-update",
+    request_body(content = server_update::AutomaticRequest,
+        example = json!({ "enabled": true, "time": "03:00", "time_zone": "Europe/Paris" })),
+    responses(
+        (status = 200, description = "The setting saved", body = server_update::AutomaticView, example = json!({
+            "enabled": true,
+            "time": "03:00",
+            "time_zone": "Europe/Paris",
+            "next_at": "2026-11-15T02:00:00Z"
+        })),
+        (status = 409, body = ErrorBody, description = "Turned on without an updater: `conflict`"),
+    ))]
+fn set_automatic_update() {}
+
 /// List the server's updates
 ///
 /// The central server's updates, newest first: the versions from and to,
-/// who asked (`null` when the updater started it from the command line, or
+/// who asked (`automatic-update` for the server itself, `null` when the updater started it from the command line, or
 /// it is not known), when it started and ended, and its `result`:
 /// `in_progress`, `succeeded`, `failed` (nothing changed), `rolled_back`
 /// (the previous version runs again, `error` says why) or `unknown`.

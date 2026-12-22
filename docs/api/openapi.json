@@ -41662,7 +41662,7 @@
           "server-update"
         ],
         "summary": "Read the server's update status",
-        "description": "The running version, what the updater service last reported, the last\nupdate with its steps (the updater's own words), its `milestones` in\norder (`verified`, `images_pulled`, `backed_up`, `database_migrated`,\n`server_restarted`, `agents_ready`) each with when it was reached, and\na newer release the daily check saw.\n`updater.running.database` is PostgreSQL's version. `database` is the\nlast move of the database to another PostgreSQL major version, which an\nupdate makes when the release's compose file changes that version: the\nserver stops, a backup is taken and loaded into the new version on a\nvolume of its own, and every table is counted on both sides. `state` is\n`running`, `succeeded`, `failed` (refused before anything stopped,\nnothing changed) or `rolled_back` (undone: the previous version runs\nagain on its data, which was never written). After a success the\nprevious version's volume, `previous_volume`, is kept until\n`previous_kept_until` and until a backup of the new database succeeds,\nthen removed. `null` when no move ever ran.\n`enabled` is false when the deployment has no updater (a package\ninstall, for one): updates are then done by hand. Changes nothing.",
+        "description": "The running version, what the updater service last reported, the last\nupdate with its steps (the updater's own words), its `milestones` in\norder (`verified`, `images_pulled`, `backed_up`, `database_migrated`,\n`server_restarted`, `agents_ready`) each with when it was reached, and\na newer release the daily check saw.\n`updater.running.database` is PostgreSQL's version. `database` is the\nlast move of the database to another PostgreSQL major version, which an\nupdate makes when the release's compose file changes that version: the\nserver stops, a backup is taken and loaded into the new version on a\nvolume of its own, and every table is counted on both sides. `state` is\n`running`, `succeeded`, `failed` (refused before anything stopped,\nnothing changed) or `rolled_back` (undone: the previous version runs\nagain on its data, which was never written). After a success the\nprevious version's volume, `previous_volume`, is kept until\n`previous_kept_until` and until a backup of the new database succeeds,\nthen removed. `null` when no move ever ran.\n`automatic` says whether and when the server installs new releases by\nitself, as `PUT /api/v1/server-update/automatic` sets it.\n`enabled` is false when the deployment has no updater (a package\ninstall, for one): updates are then done by hand. Changes nothing.",
         "operationId": "update_status",
         "responses": {
           "200": {
@@ -41673,6 +41673,12 @@
                   "$ref": "#/components/schemas/UpdateView"
                 },
                 "example": {
+                  "automatic": {
+                    "enabled": true,
+                    "next_at": "2026-11-15T02:00:00Z",
+                    "time": "03:00",
+                    "time_zone": "Europe/Paris"
+                  },
                   "available": null,
                   "channel": "regular",
                   "database": {
@@ -41995,6 +42001,161 @@
         }
       }
     },
+    "/api/v1/server-update/automatic": {
+      "put": {
+        "tags": [
+          "server-update"
+        ],
+        "summary": "Set when the server updates itself",
+        "description": "With `enabled`, the central server looks for a new release every day at\n`time` in `time_zone` and installs it, as `POST /api/v1/server-update`\ndoes: release verified, backup first, rolled back when the new version\ndoes not start. The server and the web interface restart meanwhile.\nWhen the release source or the updater does not answer, it tries again\nfor an hour, then the next day. It never installs by itself a version\nthat was rolled back before; ask for that one with\n`POST /api/v1/server-update`. It installs the releases of the server's\n`channel`. A time already past today counts from tomorrow. Replaces the\nwhole setting; safe to repeat. Audited as `server.automatic_update`,\nand each update as `server.update` by the system.\n\nErrors: 400 `invalid` for a time not `HH:MM` or an unknown time zone;\n409 `conflict` when turning it on in a deployment without an updater.",
+        "operationId": "set_automatic_update",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 visible ASCII characters, a UUID usually. The same request again within 24 hours gets the first answer, with `Idempotent-Replayed: true`, instead of running twice.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerAutomaticUpdateRequest"
+              },
+              "example": {
+                "enabled": true,
+                "time": "03:00",
+                "time_zone": "Europe/Paris"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The setting saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerAutomaticUpdate"
+                },
+                "example": {
+                  "enabled": true,
+                  "next_at": "2026-11-15T02:00:00Z",
+                  "time": "03:00",
+                  "time_zone": "Europe/Paris"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter or the body is wrong: `invalid`, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or a key that is unknown, expired or turned off, or whose maker is disabled: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's access or its maker's roles do not allow it: `forbidden`; the route is outside the key's areas: `api_key_scope`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or outside the key's reach: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Turned on without an updater: `conflict`; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running; or `idempotency_in_progress` while the first request with this `Idempotency-Key` is still running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This `Idempotency-Key` was used for another request: `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over the key's rate limit: `rate_limited`; `Retry-After` says in how many seconds to try again",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Seconds until the key's window ends."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed on the central server: `internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/server-update/check": {
       "post": {
         "tags": [
@@ -42156,7 +42317,7 @@
           "server-update"
         ],
         "summary": "List the server's updates",
-        "description": "The central server's updates, newest first: the versions from and to,\nwho asked (`null` when the updater started it from the command line, or\nit is not known), when it started and ended, and its `result`:\n`in_progress`, `succeeded`, `failed` (nothing changed), `rolled_back`\n(the previous version runs again, `error` says why) or `unknown`.\nUpdates asked for before this history are copied from the audit log\nwithout their end; for those, and for one whose end the server did not\nsee, `result` is `succeeded` with `inferred` when a later update started\nfrom the version it installed or the server runs it (ADR-0172).\nChanges nothing.",
+        "description": "The central server's updates, newest first: the versions from and to,\nwho asked (`automatic-update` for the server itself, `null` when the updater started it from the command line, or\nit is not known), when it started and ended, and its `result`:\n`in_progress`, `succeeded`, `failed` (nothing changed), `rolled_back`\n(the previous version runs again, `error` says why) or `unknown`.\nUpdates asked for before this history are copied from the audit log\nwithout their end; for those, and for one whose end the server did not\nsee, `result` is `succeeded` with `inferred` when a later update started\nfrom the version it installed or the server runs it (ADR-0172).\nChanges nothing.",
         "operationId": "update_history",
         "parameters": [
           {
@@ -87885,6 +88046,60 @@
           }
         }
       },
+      "ServerAutomaticUpdate": {
+        "type": "object",
+        "description": "When the server updates itself, in `GET /api/server-update` and as the\nanswer of `PUT /api/server-update/automatic`.",
+        "required": [
+          "enabled",
+          "time",
+          "time_zone"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Off until a global administrator turns it on."
+          },
+          "next_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The next time it looks for a release to install; `null` while off."
+          },
+          "time": {
+            "type": "string",
+            "description": "`HH:MM`, local."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "IANA time zone `time` is in."
+          }
+        }
+      },
+      "ServerAutomaticUpdateRequest": {
+        "type": "object",
+        "description": "Body of `PUT /api/server-update/automatic`.",
+        "required": [
+          "enabled",
+          "time",
+          "time_zone"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "Local time to update at, every day, `HH:MM`."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "IANA time zone `time` is in, like `Europe/Paris`; daylight saving\nis followed."
+          }
+        },
+        "additionalProperties": false
+      },
       "ServerDetail": {
         "allOf": [
           {
@@ -88353,7 +88568,7 @@
               "string",
               "null"
             ],
-            "description": "The user name of who asked; `null` when the updater started it\n(from the command line) or it is not known."
+            "description": "The user name of who asked, `automatic-update` for the server itself\nat the time chosen (ADR-0246); `null` when the updater started it\n(from the command line) or it is not known."
           },
           "result": {
             "$ref": "#/components/schemas/ServerUpdateResult"
@@ -92999,9 +93214,14 @@
           "source",
           "milestones",
           "requested",
-          "channel"
+          "channel",
+          "automatic"
         ],
         "properties": {
+          "automatic": {
+            "$ref": "#/components/schemas/ServerAutomaticUpdate",
+            "description": "Whether and when the server installs new releases by itself."
+          },
           "available": {
             "oneOf": [
               {

@@ -74,6 +74,17 @@ pub async fn record(pool: &PgPool, run: &UpdateRun) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// Whether an update to `version` was undone before.
+pub async fn rolled_back(pool: &PgPool, version: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM server_updates WHERE to_version = $1 AND state = $2)",
+    )
+    .bind(version)
+    .bind(state_text(UpdateState::RolledBack))
+    .fetch_one(pool)
+    .await
+}
+
 /// How an update of the history ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[schema(as = ServerUpdateResult)]
@@ -100,7 +111,8 @@ pub struct Entry {
     /// `null` when not known.
     pub from: Option<String>,
     pub to: String,
-    /// The user name of who asked; `null` when the updater started it
+    /// The user name of who asked, `automatic-update` for the server itself
+    /// at the time chosen (ADR-0246); `null` when the updater started it
     /// (from the command line) or it is not known.
     pub requested_by: Option<String>,
     pub started_at: Timestamp,

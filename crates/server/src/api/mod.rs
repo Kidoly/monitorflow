@@ -313,6 +313,7 @@
 //! | POST | `/api/server-update/check` | global administrator | [`server_update::CheckResult`]: the latest release, verified, and what it changes |
 //! | GET | `/api/server-update/history` | global administrator | `limit`; [`server_update::History`]: the server's updates, newest first (ADR-0172) |
 //! | POST | `/api/server-update` | global administrator | body `{"version"}`; 202 `{"id"}`; 400 unless newer, 409 without a running updater or while busy; audited |
+//! | PUT | `/api/server-update/automatic` | global administrator | body `{"enabled","time","time_zone"}`; [`server_update::AutomaticView`]: when the server installs new releases by itself (ADR-0246); 409 when turned on without an updater; audited `server.automatic_update` |
 //! | GET | `/api/backups` | global administrator | [`backups::BackupsView`]: last backup, next one and the files kept (ADR-0058) |
 //! | GET | `/api/audit-log/chain` | global administrator | [`crate::audit_chain::ChainReport`]: whether the audit log's hash chain is intact, or its first break; checked at most once a minute per central server (ADR-0236) |
 //! | POST | `/api/backups` | global administrator | "Back up now"; 202 `{"id"}`; 409 without a running updater or while one runs; audited |
@@ -1955,6 +1956,10 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/server-update/check", post(server_update::check))
         .route("/api/server-update/history", get(server_update::history))
+        .route(
+            "/api/server-update/automatic",
+            put(server_update::set_automatic),
+        )
         .route(
             "/api/agent-releases/import",
             post(release_import::upload).layer(DefaultBodyLimit::max(release_import::MAX_RELEASE)),

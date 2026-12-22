@@ -1,6 +1,7 @@
 //! Updating the server from the web interface (ADR-0056): the status the
 //! updater container reports, a check of the latest release, what the daily
-//! check saw (ADR-0061), and the request that starts an update. Every route needs a global administrator
+//! check saw (ADR-0061), the request that starts an update, and when the
+//! server updates by itself (ADR-0246). Every route needs a global administrator
 //! role: the server is shared by every customer.
 
 use std::path::{Path, PathBuf};
@@ -10,6 +11,7 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::Json;
+use jiff::civil;
 use monitorflow_common::config::ServerConfig;
 use monitorflow_common::release::{self, PublicKey, Version};
 use monitorflow_common::server_update::channel::{fetch_channel, Channel};
@@ -18,9 +20,10 @@ use monitorflow_common::server_update::{
     self as update, read_small, write_atomic, Images, Milestone, Request, Running, Status,
     UpdateError, UpdateRun, HEARTBEAT, MAX_STATE_FILE, REQUEST_FILE, STATUS_FILE,
 };
-use monitorflow_common::time::Timestamp;
+use monitorflow_common::time::{time_zone, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 pub(super) use super::access::require_global_admin;
@@ -30,6 +33,7 @@ use super::sensors::body;
 use super::servers::page_limit;
 use super::{ApiError, ApiState};
 use crate::release_check::{self, running_version};
+use crate::server_auto_update::{self, Schedule};
 use crate::server_history;
 
 /// The subdirectory of the update volume the server writes requests in.
@@ -69,7 +73,27 @@ impl ServerUpdateSettings {
                 .expect("a reqwest client with rustls builds"),
         }
     }
+
+    /// The updater's directory when it can take an update now, else a
+    /// [`ApiError::Conflict`] saying why not.
+    pub(crate) async fn ready_to_update(&self) -> Result<PathBuf, ApiError> {
+        let Some(dir) = self.dir.clone() else {
+            return Err(ApiError::Conflict(NOT_SET_UP.into()));
+        };
+        let (status, requested) = read_state(Some(dir.clone())).await?;
+        let Some(status) = status.filter(alive) else {
+            return Err(ApiError::Conflict("the updater is not running".into()));
+        };
+        if requested || status.update.is_some_and(|u| !u.state.is_final()) {
+            return Err(ApiError::Conflict(
+                "an update is already in progress".into(),
+            ));
+        }
+        Ok(dir)
+    }
 }
+
+const NOT_SET_UP: &str = "this server is not set up for updates from the web interface";
 
 /// Body of `GET /api/server-update`.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -99,6 +123,8 @@ pub struct UpdateView {
     /// The releases this server is offered: `tested` while a license key
     /// is valid, `regular` otherwise (ADR-0147).
     pub channel: Channel,
+    /// Whether and when the server installs new releases by itself.
+    pub automatic: AutomaticView,
 }
 
 /// The updater service, as it last reported.
@@ -168,7 +194,7 @@ pub struct Started {
 }
 
 /// `status.json` and whether a request waits, read off the runtime.
-pub(super) async fn read_state(dir: Option<PathBuf>) -> Result<(Option<Status>, bool), ApiError> {
+pub(crate) async fn read_state(dir: Option<PathBuf>) -> Result<(Option<Status>, bool), ApiError> {
     let Some(dir) = dir else {
         return Ok((None, false));
     };
@@ -231,6 +257,7 @@ pub async fn get(
         database,
         available,
         channel,
+        automatic: server_auto_update::load(&state.pool).await?.into(),
     }))
 }
 
@@ -329,53 +356,151 @@ pub async fn start(
             "{target} is not newer than the running {current}"
         )));
     }
-    let Some(dir) = state.settings.server_update.dir.clone() else {
-        return Err(ApiError::Conflict(
-            "this server is not set up for updates from the web interface".into(),
-        ));
-    };
-    let (status, requested) = read_state(Some(dir.clone())).await?;
-    let Some(status) = status.filter(alive) else {
-        return Err(ApiError::Conflict("the updater is not running".into()));
-    };
-    let busy = status.update.is_some_and(|u| !u.state.is_final());
-    if busy || requested {
-        return Err(ApiError::Conflict(
-            "an update is already in progress".into(),
-        ));
-    }
+    let id = request_update(
+        &state.pool,
+        &state.settings.server_update,
+        &current,
+        &target,
+        Requester::User(&user),
+    )
+    .await?;
+    Ok((StatusCode::ACCEPTED, Json(Started { id })))
+}
 
+/// Who asks for an update.
+pub(crate) enum Requester<'a> {
+    User(&'a CurrentUser),
+    /// The server itself, at the time chosen (ADR-0246).
+    Automatic,
+}
+
+/// Asks the updater to replace `current` with `target`, and records it in
+/// the history and the audit log; returns the request's ID.
+pub(crate) async fn request_update(
+    pool: &PgPool,
+    settings: &ServerUpdateSettings,
+    current: &Version,
+    target: &Version,
+    by: Requester<'_>,
+) -> Result<String, ApiError> {
+    let dir = settings.ready_to_update().await?;
+    let user_id;
+    let (actor_kind, actor_id, name) = match by {
+        Requester::User(user) => {
+            user_id = user.id.to_string();
+            ("user", user_id.as_str(), user.username.as_str())
+        }
+        Requester::Automatic => (
+            "system",
+            server_auto_update::REQUESTED_BY,
+            server_auto_update::REQUESTED_BY,
+        ),
+    };
     let id = Uuid::new_v4().to_string();
     let file = Request {
         id: id.clone(),
         version: target.to_string(),
-        requested_by: user.username.clone(),
+        requested_by: name.to_owned(),
         requested_at: Timestamp::now(),
     };
     send_to_updater(&dir, REQUEST_FILE, &file, "update request").await?;
     // The request is out: a failure here only leaves the history to the
     // updater's run.
-    if let Err(error) = server_history::requested(
-        &state.pool,
-        &id,
-        &current.to_string(),
-        &target.to_string(),
-        &user.username,
-    )
-    .await
+    if let Err(error) =
+        server_history::requested(pool, &id, &current.to_string(), &target.to_string(), name).await
     {
         tracing::warn!(%error, %id, "could not record the update request in the history");
     }
-    audit::by_user(
-        &state.pool,
-        user.id,
-        "server.update",
-        None,
-        json!({ "request_id": id, "from": current.to_string(), "to": target.to_string() }),
+    audit::record(
+        pool,
+        audit::Event {
+            actor_kind,
+            actor_id,
+            action: "server.update",
+            target: None,
+            details: json!({ "request_id": id, "from": current.to_string(), "to": target.to_string() }),
+        },
     )
     .await?;
-    tracing::info!(%id, from = %current, to = %target, by = %user.username, "server update requested");
-    Ok((StatusCode::ACCEPTED, Json(Started { id })))
+    tracing::info!(%id, from = %current, to = %target, by = %name, "server update requested");
+    Ok(id)
+}
+
+/// When the server updates itself, in `GET /api/server-update` and as the
+/// answer of `PUT /api/server-update/automatic`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = ServerAutomaticUpdate)]
+pub struct AutomaticView {
+    /// Off until a global administrator turns it on.
+    pub enabled: bool,
+    /// `HH:MM`, local.
+    pub time: String,
+    /// IANA time zone `time` is in.
+    pub time_zone: String,
+    /// The next time it looks for a release to install; `null` while off.
+    pub next_at: Option<Timestamp>,
+}
+
+impl From<Schedule> for AutomaticView {
+    fn from(schedule: Schedule) -> Self {
+        Self {
+            enabled: schedule.enabled,
+            time: schedule.start_time.strftime("%H:%M").to_string(),
+            next_at: schedule.next_at(Timestamp::now()),
+            time_zone: schedule.time_zone,
+        }
+    }
+}
+
+/// Body of `PUT /api/server-update/automatic`.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[schema(as = ServerAutomaticUpdateRequest)]
+#[serde(deny_unknown_fields)]
+pub struct AutomaticRequest {
+    pub enabled: bool,
+    /// Local time to update at, every day, `HH:MM`.
+    pub time: String,
+    /// IANA time zone `time` is in, like `Europe/Paris`; daylight saving
+    /// is followed.
+    pub time_zone: String,
+}
+
+/// `PUT /api/server-update/automatic`: whether and when the server installs
+/// new releases by itself (ADR-0246).
+pub async fn set_automatic(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    request: Result<Json<AutomaticRequest>, JsonRejection>,
+) -> Result<Json<AutomaticView>, ApiError> {
+    require_global_admin(&user)?;
+    let request = body(request)?;
+    let time = civil::Time::strptime("%H:%M", request.time.trim())
+        .map_err(|_| ApiError::Invalid("Give the time as HH:MM, like 03:00.".into()))?;
+    if time_zone(&request.time_zone).is_none() {
+        return Err(ApiError::Invalid(format!(
+            "`{}` is not a time zone; choose one like Europe/Paris.",
+            request.time_zone
+        )));
+    }
+    if request.enabled && state.settings.server_update.dir.is_none() {
+        return Err(ApiError::Conflict(NOT_SET_UP.into()));
+    }
+    let mut tx = state.pool.begin().await?;
+    server_auto_update::save(&mut *tx, request.enabled, time.into(), &request.time_zone).await?;
+    audit::by_user(
+        &mut *tx,
+        user.id,
+        "server.automatic_update",
+        None,
+        json!({
+            "enabled": request.enabled,
+            "time": time.strftime("%H:%M").to_string(),
+            "time_zone": request.time_zone,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(server_auto_update::load(&state.pool).await?.into()))
 }
 
 /// Query string of `GET /api/server-update/history`.
