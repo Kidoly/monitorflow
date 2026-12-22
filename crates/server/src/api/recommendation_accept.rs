@@ -206,10 +206,24 @@ pub async fn add_checks(
     site: Uuid,
     checks: Vec<NewCheck>,
 ) -> Result<Vec<Added>, ApiError> {
+    let named = checks
+        .into_iter()
+        .map(|check| (check_name(&check.kind, &check.params), check))
+        .collect();
+    add_named_checks(tx, server, site, named).await
+}
+
+/// [`add_checks`], each check under the name given with it, for checks
+/// named before a person accepts them.
+pub async fn add_named_checks(
+    tx: &mut PgConnection,
+    server: Uuid,
+    site: Uuid,
+    checks: Vec<(String, NewCheck)>,
+) -> Result<Vec<Added>, ApiError> {
     let mut names = BTreeSet::new();
     let mut out = Vec::with_capacity(checks.len());
-    for check in checks {
-        let name = check_name(&check.kind, &check.params);
+    for (name, check) in checks {
         let taken: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM sensor_configs
                             WHERE (site_id = $1 OR server_id = $2) AND name = $3 AND instance = '')",
