@@ -2,10 +2,11 @@
 //! host on its behalf, to the hosts its manifest lists. A request is
 //! checked here before any connection; [`Http`] sends it.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use reqwest::{Method, Url};
 use serde::{Deserialize, Serialize};
@@ -213,6 +214,55 @@ pub trait Destinations: Send + Sync {
     fn allows(&self, url: &Url, addr: SocketAddr) -> bool;
 }
 
+/// Time a client built for one destination is reused. Short: a client
+/// holds idle connections, and the host name is resolved again meanwhile.
+const CLIENT_TTL: Duration = Duration::from_secs(60);
+/// Most clients kept at once, whatever hosts the plugins ask for.
+const MAX_CLIENTS: usize = 32;
+
+/// What a bounded client is built for: the host name, the port, and the
+/// addresses allowed for the name, sorted. Another answer from the
+/// resolver is another key, so a reused client never reaches an address
+/// the destinations do not allow now.
+type ClientKey = (String, u16, Vec<SocketAddr>);
+
+/// Bounded clients by destination, so a plugin polling every few seconds
+/// does not build a client, and its connection pool, for each request.
+#[derive(Default)]
+struct ClientCache(HashMap<ClientKey, (reqwest::Client, Instant)>);
+
+impl ClientCache {
+    /// The client for `key` built less than [`CLIENT_TTL`] before `now`,
+    /// or the one `build` makes, kept in its place.
+    fn get(
+        &mut self,
+        key: ClientKey,
+        now: Instant,
+        build: impl FnOnce() -> Result<reqwest::Client, String>,
+    ) -> Result<reqwest::Client, String> {
+        if let Some((client, built)) = self.0.get(&key) {
+            if now.saturating_duration_since(*built) < CLIENT_TTL {
+                return Ok(client.clone());
+            }
+        }
+        let client = build()?;
+        self.0
+            .retain(|_, (_, built)| now.saturating_duration_since(*built) < CLIENT_TTL);
+        if self.0.len() >= MAX_CLIENTS {
+            let oldest = self
+                .0
+                .iter()
+                .min_by_key(|(_, (_, built))| *built)
+                .map(|(key, _)| key.clone());
+            if let Some(oldest) = oldest {
+                self.0.remove(&oldest);
+            }
+        }
+        self.0.insert(key, (client.clone(), now));
+        Ok(client)
+    }
+}
+
 /// [`Http`] on a reqwest client, run on a tokio runtime. The client must
 /// follow no redirects: a redirect would reach a host nobody checked.
 #[derive(Clone)]
@@ -220,6 +270,7 @@ pub struct ReqwestHttp {
     client: reqwest::Client,
     runtime: tokio::runtime::Handle,
     destinations: Option<Arc<dyn Destinations>>,
+    clients: Arc<Mutex<ClientCache>>,
 }
 
 impl fmt::Debug for ReqwestHttp {
@@ -237,6 +288,7 @@ impl ReqwestHttp {
             client,
             runtime,
             destinations: None,
+            clients: Arc::default(),
         }
     }
 
@@ -273,24 +325,43 @@ impl ReqwestHttp {
         let port = url.port_or_known_default().ok_or("no port")?;
         let name = match url.host() {
             Some(url::Host::Domain(name)) => name,
-            // An address: `check` decided.
-            _ => return Self::builder().no_proxy().build().map_err(error_text),
+            // An address: `check` decided, and one client serves them all.
+            _ => {
+                return self.cached((String::new(), 0, Vec::new()), || {
+                    Self::builder().no_proxy().build().map_err(error_text)
+                })
+            }
         };
         let found = tokio::time::timeout(timeout, tokio::net::lookup_host((name, port)))
             .await
             .map_err(|_| "timed out".to_owned())?
             .map_err(|e| format!("could not resolve {name}: {e}"))?;
-        let allowed: Vec<SocketAddr> = found.filter(|a| destinations.allows(url, *a)).collect();
+        let mut allowed: Vec<SocketAddr> = found.filter(|a| destinations.allows(url, *a)).collect();
+        allowed.sort_unstable();
+        allowed.dedup();
         if allowed.is_empty() {
             return Err(format!(
                 "{name} resolves only to addresses outside this agent's sensors.port_targets"
             ));
         }
-        Self::builder()
-            .no_proxy()
-            .resolve_to_addrs(name, &allowed)
-            .build()
-            .map_err(error_text)
+        self.cached((name.to_owned(), port, allowed.clone()), || {
+            Self::builder()
+                .no_proxy()
+                .resolve_to_addrs(name, &allowed)
+                .build()
+                .map_err(error_text)
+        })
+    }
+
+    fn cached(
+        &self,
+        key: ClientKey,
+        build: impl FnOnce() -> Result<reqwest::Client, String>,
+    ) -> Result<reqwest::Client, String> {
+        self.clients
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key, Instant::now(), build)
     }
 
     async fn send_async(&self, request: Checked, timeout: Duration) -> Result<Response, String> {
@@ -467,6 +538,66 @@ mod tests {
         }
         assert!(with(|r| r.headers.push(("X-A".into(), "a\r\nHost: b".into()))).is_err());
         assert!(with(|r| r.body = "x".repeat(limits::HTTP_REQUEST_BYTES + 1)).is_err());
+    }
+
+    fn key(name: &str) -> ClientKey {
+        (name.to_owned(), 80, vec!["192.0.2.1:80".parse().unwrap()])
+    }
+
+    #[test]
+    fn clients_are_reused_per_destination_until_they_expire() {
+        use std::cell::Cell;
+        let built = Cell::new(0);
+        let build = || {
+            built.set(built.get() + 1);
+            Ok(reqwest::Client::new())
+        };
+        let mut cache = ClientCache::default();
+        let start = Instant::now();
+        cache.get(key("a.example"), start, build).unwrap();
+        cache.get(key("a.example"), start, build).unwrap();
+        assert_eq!(built.get(), 1);
+        cache.get(key("b.example"), start, build).unwrap();
+        assert_eq!(built.get(), 2);
+        // Other addresses for the same name: another client.
+        let mut other = key("a.example");
+        other.2 = vec!["192.0.2.2:80".parse().unwrap()];
+        cache.get(other, start, build).unwrap();
+        assert_eq!(built.get(), 3);
+        cache
+            .get(key("a.example"), start + CLIENT_TTL, build)
+            .unwrap();
+        assert_eq!(built.get(), 4);
+        assert_eq!(cache.0.len(), 1, "expired entries are dropped");
+    }
+
+    #[test]
+    fn the_client_table_is_bounded() {
+        let mut cache = ClientCache::default();
+        let start = Instant::now();
+        for n in 0..3 * MAX_CLIENTS {
+            let now = start + Duration::from_millis(n as u64);
+            cache
+                .get(key(&format!("h{n}.example")), now, || {
+                    Ok(reqwest::Client::new())
+                })
+                .unwrap();
+        }
+        assert_eq!(cache.0.len(), MAX_CLIENTS);
+        // The newest are kept.
+        let last = format!("h{}.example", 3 * MAX_CLIENTS - 1);
+        assert!(cache.0.contains_key(&key(&last)));
+        assert!(!cache.0.contains_key(&key("h0.example")));
+    }
+
+    #[test]
+    fn a_failed_build_is_not_kept() {
+        let mut cache = ClientCache::default();
+        let error = cache
+            .get(key("a.example"), Instant::now(), || Err("boom".into()))
+            .unwrap_err();
+        assert_eq!(error, "boom");
+        assert!(cache.0.is_empty());
     }
 
     /// Allows one address, and any host name until it resolves.

@@ -10,6 +10,10 @@
 //! PostgreSQL notifications on [`CHANNEL`]: sealed frames only, so a
 //! notification carries nothing a relay could not already see.
 //!
+//! Files sessions (ADR-0198, [`files`]) and the sessions of the
+//! Processes, Services and Registry tabs (ADR-0241, [`tools`]) have no
+//! browser: the instance a request reaches runs them for the API.
+//!
 //! The instance running a session moves `remote_sessions.seen_at` on
 //! while it lives; any instance closes a session whose instance stopped,
 //! and one whose browser never came ([`RemoteHub::tidy`]).
@@ -18,6 +22,7 @@ pub mod desktop;
 pub mod files;
 pub mod rdp;
 mod session;
+pub mod tools;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -26,6 +31,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::RemoteFrame;
+use monitorflow_common::remote_tools::Tool;
 use monitorflow_common::tls::PeerRole;
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -38,6 +44,8 @@ use crate::ca::CertificateAuthority;
 use crate::commands::Commands;
 use crate::grpc::Registry;
 
+/// Most bytes of output recorded for one terminal session.
+pub use session::MAX_RECORDING as MAX_RECORDING_BYTES;
 pub use session::{token_hash, AttachError, Attached, FromBrowser, ToBrowser};
 
 /// Notifications between instances; payload: a [`Bridged`] in JSON.
@@ -51,10 +59,49 @@ pub const COMMAND_TTL: Duration = Duration::from_secs(120);
 const INBOX: usize = 256;
 /// How long a session-to-agent check is believed.
 const KNOWN_FOR: Duration = Duration::from_secs(30);
+/// How long a session found closed or missing is believed to be so: frames
+/// for an unknown session ID cost no query meanwhile.
+const MISSING_FOR: Duration = Duration::from_secs(10);
+/// Most session IDs [`Misses`] remembers.
+const MISSING_MAX: usize = 1024;
 /// A session whose instance did not move `seen_at` for this long is closed.
 const STALE: Duration = Duration::from_secs(120);
 /// Time between two passes of [`RemoteHub::tidy`].
 const TIDY_EVERY: Duration = Duration::from_secs(60);
+
+/// Session IDs recently found closed or missing: a bounded negative cache
+/// for [`RemoteHub::belongs`]. A session ID is random and its row exists
+/// before any frame can, so a miss does not turn into a hit.
+#[derive(Debug, Default)]
+struct Misses(HashMap<Uuid, Instant>);
+
+impl Misses {
+    fn contains(&mut self, session: Uuid, now: Instant) -> bool {
+        match self.0.get(&session) {
+            Some(at) if now.saturating_duration_since(*at) < MISSING_FOR => true,
+            Some(_) => {
+                self.0.remove(&session);
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// Remembers `session`; when full of live entries, the oldest makes
+    /// room, so a flood of IDs cannot grow it.
+    fn insert(&mut self, session: Uuid, now: Instant) {
+        if self.0.len() >= MISSING_MAX {
+            self.0
+                .retain(|_, at| now.saturating_duration_since(*at) < MISSING_FOR);
+        }
+        if self.0.len() >= MISSING_MAX {
+            if let Some(oldest) = self.0.iter().min_by_key(|(_, at)| **at).map(|(id, _)| *id) {
+                self.0.remove(&oldest);
+            }
+        }
+        self.0.insert(session, now);
+    }
+}
 
 /// What reaches a session run on this instance.
 #[derive(Debug)]
@@ -98,8 +145,14 @@ struct Inner {
     /// Sessions known to belong to an agent and be open, with when it was
     /// checked: frames for them from that agent are passed on.
     known: Mutex<HashMap<Uuid, (String, Instant)>>,
+    /// Session IDs found closed or missing, so a stream of frames for one
+    /// is not a query a frame.
+    missing: Mutex<Misses>,
     /// Files sessions of this instance, by server and person (ADR-0198).
     files: tokio::sync::Mutex<HashMap<(Uuid, Uuid), Arc<files::FilesSession>>>,
+    /// Tool sessions of this instance, by server, person and tool
+    /// (ADR-0241).
+    tools: tokio::sync::Mutex<HashMap<(Uuid, Uuid, Tool), Arc<tools::ToolSession>>>,
 }
 
 /// The remote sessions of this instance; clones share them.
@@ -124,7 +177,9 @@ impl RemoteHub {
                 commands,
                 local: Mutex::new(HashMap::new()),
                 known: Mutex::new(HashMap::new()),
+                missing: Mutex::new(Misses::default()),
                 files: tokio::sync::Mutex::new(HashMap::new()),
+                tools: tokio::sync::Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -234,6 +289,15 @@ impl RemoteHub {
                 return Ok(owner == agent);
             }
         }
+        if self
+            .inner
+            .missing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(session, Instant::now())
+        {
+            return Ok(false);
+        }
         let owner: Option<String> = sqlx::query_scalar(
             "SELECT s.peer_id FROM remote_sessions r JOIN servers s ON s.id = r.server_id
              WHERE r.id = $1 AND r.closed_at IS NULL",
@@ -242,6 +306,11 @@ impl RemoteHub {
         .fetch_optional(&self.inner.pool)
         .await?;
         let Some(owner) = owner else {
+            self.inner
+                .missing
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(session, Instant::now());
             return Ok(false);
         };
         let belongs = owner == agent;
@@ -414,6 +483,36 @@ impl RemoteHub {
             tracing::info!(closed = closed.len(), "closed remote sessions nobody runs");
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod misses_tests {
+    use super::*;
+
+    #[test]
+    fn a_miss_is_believed_for_a_while_then_forgotten() {
+        let mut misses = Misses::default();
+        let (id, now) = (Uuid::new_v4(), Instant::now());
+        assert!(!misses.contains(id, now));
+        misses.insert(id, now);
+        assert!(misses.contains(id, now + MISSING_FOR - Duration::from_secs(1)));
+        assert!(!misses.contains(id, now + MISSING_FOR));
+        assert!(misses.0.is_empty());
+    }
+
+    #[test]
+    fn it_never_holds_more_than_its_cap() {
+        let mut misses = Misses::default();
+        let now = Instant::now();
+        let first = Uuid::new_v4();
+        misses.insert(first, now);
+        for _ in 0..MISSING_MAX * 2 {
+            misses.insert(Uuid::new_v4(), now + Duration::from_millis(1));
+        }
+        assert_eq!(misses.0.len(), MISSING_MAX);
+        // The oldest made room.
+        assert!(!misses.contains(first, now));
     }
 }
 

@@ -184,6 +184,15 @@ impl Lock {
         rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive)?;
         Ok(Self(file))
     }
+
+    /// [`Self::acquire`] on the blocking pool: waiting for a long update
+    /// or backup of another process must not stop the async runtime.
+    pub async fn acquire_async(state_dir: &Path) -> std::io::Result<Self> {
+        let state_dir = state_dir.to_owned();
+        tokio::task::spawn_blocking(move || Self::acquire(&state_dir))
+            .await
+            .map_err(std::io::Error::other)?
+    }
 }
 
 /// Takes the file `name` out of the inbox, if it is there, and parses it.
@@ -244,7 +253,7 @@ pub async fn serve(
 ) {
     tokio::pin!(stop);
     {
-        let _lock = Lock::acquire(&settings.state_dir);
+        let _lock = Lock::acquire_async(&settings.state_dir).await;
         if let Some(state) = updater.recover().await {
             tracing::info!(?state, "interrupted update finished");
         }
@@ -268,7 +277,7 @@ pub async fn serve(
             None => {}
             Some(Err(error)) => tracing::warn!(%error, "request refused"),
             Some(Ok((request, version))) => {
-                match Lock::acquire(&settings.state_dir) {
+                match Lock::acquire_async(&settings.state_dir).await {
                     Ok(_lock) => {
                         updater.update(&request, &version).await;
                     }
@@ -288,7 +297,7 @@ pub async fn serve(
         match take_retention_request(&settings.update_dir) {
             None => {}
             Some(Err(error)) => tracing::warn!(%error, "retention request refused"),
-            Some(Ok(request)) => match Lock::acquire(&settings.state_dir) {
+            Some(Ok(request)) => match Lock::acquire_async(&settings.state_dir).await {
                 Ok(_lock) => updater.set_retention(&request).await,
                 Err(e) => tracing::error!(error = %e, "cannot lock the state volume"),
             },
@@ -302,7 +311,7 @@ pub async fn serve(
             })
         });
         if let Some((kind, id, by)) = job {
-            match Lock::acquire(&settings.state_dir) {
+            match Lock::acquire_async(&settings.state_dir).await {
                 Ok(_lock) => {
                     let _ = updater.backup(kind, id, &by).await;
                     updater.reporter.status.backups.next_at = Some(updater.next_backup(started));
@@ -312,7 +321,7 @@ pub async fn serve(
             }
         }
         if last_running.elapsed() >= RUNNING_REFRESH {
-            if let Ok(_lock) = Lock::acquire(&settings.state_dir) {
+            if let Ok(_lock) = Lock::acquire_async(&settings.state_dir).await {
                 updater.remove_previous_database().await;
             }
             updater.read_retention();
@@ -333,6 +342,19 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn waiting_for_the_lock_does_not_stop_the_runtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = Lock::acquire_async(dir.path()).await.unwrap();
+        let path = dir.path().to_owned();
+        let second = tokio::spawn(async move { Lock::acquire_async(&path).await.map(drop) });
+        // The only thread of the runtime still runs timers meanwhile.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!second.is_finished(), "the lock is still held");
+        drop(first);
+        second.await.unwrap().unwrap();
+    }
 
     #[test]
     fn a_volume_is_shared_with_the_servers_group() {

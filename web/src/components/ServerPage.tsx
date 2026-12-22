@@ -26,6 +26,9 @@ import { formatOs, formatSeconds } from "@/lib/format";
 import { OFFLINE_AFTER_S } from "@/lib/incidents";
 import { administersCustomer, administersSite, modifiesSite, multiCustomer, useMe } from "@/lib/me";
 import { hasFilesTab } from "@/lib/files";
+import { hasProcessesTab } from "@/lib/processes";
+import { hasRegistryTab } from "@/lib/registry";
+import { hasServicesTab } from "@/lib/services";
 import { hasDesktopTab } from "@/lib/remote";
 import { serverHref } from "@/lib/routes";
 import { scopedHref, useScope } from "@/lib/scope";
@@ -51,6 +54,7 @@ import { formatAgo, formatClock, formatDate, formatDay, formatShortDate } from "
 import { AllowCommandsLine } from "./AllowCommands";
 import { DependenciesTab, UnreachableBanner } from "./Dependencies";
 import { DeviceFacts, EditDevice } from "./DeviceDetails";
+import { EditServerTags, ServerTagBadges } from "./ServerTags";
 import { VirtualizationSection } from "./Virtualization";
 import { serverSiblings } from "./breadcrumbSiblings";
 import { WholeSiteOff, useOfflineAlerts } from "./OfflineAlerts";
@@ -63,6 +67,9 @@ import { ServerLogsTab } from "./ServerLogsTab";
 import { type SensorRules, ServerSensorsTab } from "./ServerSensorsTab";
 import { ServerDesktopTab } from "./ServerDesktopTab";
 import { ServerFilesTab } from "./ServerFilesTab";
+import { ServerProcessesTab } from "./ServerProcessesTab";
+import { ServerRegistryTab } from "./ServerRegistryTab";
+import { ServerServicesTab } from "./ServerServicesTab";
 import { ServerTerminalTab } from "./ServerTerminalTab";
 import { ServerUpdatesTab } from "./ServerUpdatesTab";
 import styles from "./ServerPage.module.css";
@@ -73,7 +80,7 @@ export const COMMANDS_PAGE = 50;
 /** The API's largest page, which caps what a refresh reloads. */
 const MAX_LIMIT = 500;
 
-const TABS = ["sensors", "dependencies", "flows", "logs", "updates", "commands", "terminal", "files", "desktop", "inventory"] as const;
+const TABS = ["sensors", "dependencies", "flows", "logs", "updates", "commands", "terminal", "files", "processes", "services", "registry", "desktop", "inventory"] as const;
 type ServerTab = (typeof TABS)[number];
 
 /** The server page for the `id` query parameter. */
@@ -211,11 +218,18 @@ export function ServerPage({ id }: { id: string | null }) {
   const desktop = hasDesktopTab(server);
   // Files (ADR-0198): only where the agent accepts them and the role may use them.
   const files = !device && hasFilesTab(server);
+  // Processes (ADR-0241): the same people, where the host allowed the tab.
+  const processes = !device && hasProcessesTab(server);
+  const services = !device && hasServicesTab(server);
+  // Registry (ADR-0241): Windows servers only.
+  const registry = !device && hasRegistryTab(server);
   const shown: ServerTab = device
     ? tab === "dependencies" || tab === "flows"
       ? tab
       : "sensors"
-    : tab === "flows" || (tab === "terminal" && !terminal) || (tab === "desktop" && !desktop) || (tab === "files" && !files)
+    : tab === "flows" || (tab === "terminal" && !terminal) || (tab === "desktop" && !desktop) || (tab === "files" && !files) || (tab === "processes" && !processes) ||
+      (tab === "services" && !services) ||
+      (tab === "registry" && !registry)
       ? "sensors"
       : tab;
   const active = "commands" in commands ? commands.commands.filter(isActive).length : 0;
@@ -289,6 +303,9 @@ export function ServerPage({ id }: { id: string | null }) {
                 },
                 ...(terminal ? [{ id: "terminal" as const, label: t("remote.tab") }] : []),
                 ...(files ? [{ id: "files" as const, label: t("files.tab") }] : []),
+                ...(processes ? [{ id: "processes" as const, label: t("processes.tab") }] : []),
+                ...(services ? [{ id: "services" as const, label: t("services.tab") }] : []),
+                ...(registry ? [{ id: "registry" as const, label: t("registry.tab") }] : []),
                 ...(desktop ? [{ id: "desktop" as const, label: t("remote.desktop.tab") }] : []),
                 { id: "inventory" as const, label: t("inventory.tab") },
               ]),
@@ -330,6 +347,9 @@ export function ServerPage({ id }: { id: string | null }) {
         )}
         {shown === "terminal" && <ServerTerminalTab server={server} />}
         {shown === "files" && <ServerFilesTab server={server} />}
+        {shown === "processes" && <ServerProcessesTab server={server} />}
+        {shown === "services" && <ServerServicesTab server={server} />}
+        {shown === "registry" && <ServerRegistryTab server={server} />}
         {shown === "desktop" && <ServerDesktopTab server={server} />}
       </TabPanel>
     </Page>
@@ -372,6 +392,9 @@ function ServerHeader({
   const device = server.kind === "device";
   const canEditDevice = device && live && modifiesSite(me, server.customer_id, server.site_id);
   const [editing, setEditing] = useState(false);
+  // Operators and above of its site put tags on it by hand (ADR-0240).
+  const canTag = live && modifiesSite(me, server.customer_id, server.site_id);
+  const [tagging, setTagging] = useState(false);
   const facts = device
     ? [server.address, t("server.line.site", { site: server.site_name })]
     : [
@@ -403,10 +426,11 @@ function ServerHeader({
             {details ? t("server.details.hide") : t("ui.details")}
           </Button>
           {live && silences.menu}
-          {(canRemove || canEditDevice) && (
+          {(canRemove || canEditDevice || canTag) && (
             <RowMenu
               label={t("server.more", { name: server.hostname })}
               items={[
+                ...(canTag ? [{ label: t("tags.server.edit"), onSelect: () => setTagging(true) }] : []),
                 ...(canEditDevice ? [{ label: t("devices.edit.trigger"), onSelect: () => setEditing(true) }] : []),
                 ...(canRemove
                   ? [{ label: t("server.remove.trigger", { name: server.hostname }), onSelect: () => setRemoving(true), danger: true }]
@@ -418,10 +442,21 @@ function ServerHeader({
         <div className={styles.infoLine}>
           <span>{facts.join(" · ")}</span>
           {live && !server.awaiting_agent && !device && <ServerBadges server={server} now={now} />}
+          <ServerTagBadges tags={server.tags ?? []} />
         </div>
       </div>
       {removing && canRemove && (
         <RemovePeer kind="servers" id={server.id} name={server.hostname} device={device} onRemoved={onChanged} onClose={() => setRemoving(false)} />
+      )}
+      {tagging && canTag && (
+        <EditServerTags
+          server={server}
+          onClose={() => setTagging(false)}
+          onSaved={() => {
+            setTagging(false);
+            onChanged();
+          }}
+        />
       )}
       {editing && canEditDevice && (
         <EditDevice

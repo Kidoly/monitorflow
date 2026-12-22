@@ -125,6 +125,11 @@ impl Inventory for DbInventory {
             _ => {
                 let site = agent_hello(&mut tx, hello).await?;
                 crate::discovery_settings::record_hello(&mut tx, hello.hello).await?;
+                let (id, applies) = (
+                    hello.hello.agent_id.as_str(),
+                    hello.hello.applies_exclusions,
+                );
+                crate::exclusions::store_hello(&mut *tx, id, applies).await?;
                 site
             }
         };

@@ -30,6 +30,8 @@ Guides are also available [in French](fr/README.md).
 - [How to draw a live map of your network](draw-network-maps.md): Get a map of a site or a customer drawn from your relays, dependencies and switches' LLDP and CDP neighbours, coloured by incidents, arranged by hand on your floor plan, and shown on a wall screen.
 - [How to see which addresses and applications use your bandwidth (NetFlow, sFlow, IPFIX)](monitor-traffic-flows.md): Receive NetFlow, sFlow or IPFIX from your routers, firewalls and switches on a relay or the central server, see the largest addresses, applications and interfaces over time, and get alerted when one address uses too much.
 - [How to know what each server is made of and what it runs](hardware-and-software-inventory.md): See the model, serial number, processors, memory, disks, network cards, BIOS, installed software, services, Windows features and licences of every server, find which servers have an old OpenSSL, follow changes over time and export them as CSV.
+- [How to keep packages out of updates](exclude-packages-from-updates.md): Leave a kernel, a database or an app at its version when MonitorFlow updates your Linux and Windows servers: exclusions per site, per server and per campaign, with nothing written on the servers.
+- [How to see which checks a server is missing](recommended-checks.md): Let the agent find the services, ports and network shares each Linux server runs, add the checks they need in one click from the server's page, and choose how often agents look.
 
 ## Databases
 
@@ -38,6 +40,15 @@ Guides are also available [in French](fr/README.md).
 - [How to monitor Redis](monitor-redis.md): Watch Redis memory, evictions, clients, snapshots and replication, and get alerted when it stops answering, with MonitorFlow's ready-made Redis check.
 - [How to monitor MongoDB](monitor-mongodb.md): Get alerted when MongoDB stops or stops accepting connections on a Linux server, with the mongod service and port 27017 checks of MonitorFlow.
 - [How to monitor SQL Server](monitor-sql-server.md): Watch SQL Server's connections, batch requests, page life expectancy, blocking, database and log sizes and Always On replicas, and get alerted when it stops answering, with MonitorFlow's ready-made check.
+
+## Backups
+
+- [How to monitor restic backups](monitor-restic.md): Know for each restic backup job when it last succeeded, how long it took and what it added, and get alerted when a backup is too old or stops, with MonitorFlow's ready-made restic check.
+- [How to monitor Borg backups](monitor-borg.md): Know whether the last Borg backup finished, when it last succeeded, how long it took and what it added, and get alerted when a backup stops halfway or is too old, with MonitorFlow's ready-made borg check.
+- [How to monitor Proxmox Backup Server](monitor-proxmox-backup-server.md): Know for each VM, container and host backed up to Proxmox Backup Server whether its last backup succeeded, when it last succeeded, how long it took and its size, and follow its sync and verify jobs, with MonitorFlow's ready-made pbs check.
+- [How to monitor Windows Server Backup](monitor-windows-server-backup.md): Know whether the last Windows Server Backup run succeeded, when the server was last backed up and how long it took, and get alerted when a backup fails or is too old, with MonitorFlow's ready-made windows_backup check.
+- [How to monitor Veeam Backup & Replication](monitor-veeam-backup-replication.md): Know for each Veeam job whether its last run succeeded, when it last succeeded, how long it took and how much it wrote, and get alerted when a job fails or is too old, with MonitorFlow's ready-made veeam check.
+- [How to monitor Veeam Agent for Linux](monitor-veeam-agent-for-linux.md): Know for each Veeam Agent for Linux job whether its last backup succeeded, when it last succeeded, how long it took and how much it transferred, and get alerted when a backup fails or is too old, with MonitorFlow's ready-made veeam_agent check.
 
 ## Web and virtualisation
 

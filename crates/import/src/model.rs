@@ -168,12 +168,44 @@ pub struct Host {
     pub os: Os,
     /// Groups, folders or jobs it belongs to there.
     pub groups: Vec<String>,
+    /// Tags to put on it by hand (ADR-0240): its host groups and linked
+    /// templates in Zabbix, its tags in PRTG, its labels in Prometheus.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<HostTag>,
     pub origin: Origin,
     /// No agent can run on it, like a switch or a printer the source
     /// watches by ping or SNMP: it becomes a device, watched from a probe
     /// (ADR-0148).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agentless: bool,
+}
+
+/// A tag to put on a host, and what in the source it comes from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HostTag {
+    pub name: String,
+    pub origin: Origin,
+}
+
+impl HostTag {
+    pub fn new(name: &str, origin: Origin) -> Self {
+        Self {
+            name: name.trim().to_owned(),
+            origin,
+        }
+    }
+
+    /// Adds `tag` to `tags` unless it is empty or there already, whatever
+    /// the case.
+    pub fn add(tags: &mut Vec<HostTag>, tag: HostTag) {
+        if !tag.name.is_empty()
+            && !tags
+                .iter()
+                .any(|t| t.name.to_lowercase() == tag.name.to_lowercase())
+        {
+            tags.push(tag);
+        }
+    }
 }
 
 /// Alert severity.
@@ -269,6 +301,9 @@ impl Watch {
 /// The port of a Kubernetes API server, the check's default.
 pub const KUBERNETES_PORT: u16 = 6443;
 
+/// The port of a Veeam backup server's REST API, the check's default.
+pub const VEEAM_PORT: u16 = 9419;
+
 /// The kinds of ready-made application checks (ADR-0183).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -286,6 +321,9 @@ pub enum AppKind {
     Docker,
     /// A Kubernetes cluster through its API, read from a probe.
     Kubernetes,
+    /// The jobs of a Veeam Backup & Replication server, through its REST
+    /// API, from its agent or a probe (ADR-0242).
+    Veeam,
 }
 
 impl AppKind {
@@ -299,6 +337,7 @@ impl AppKind {
             Self::Jmx => "jmx",
             Self::Docker => "docker",
             Self::Kubernetes => "kubernetes",
+            Self::Veeam => "veeam",
         }
     }
 }
@@ -1089,3 +1128,28 @@ pub struct Dependency {
 
 /// Arguments of a [`Note`], built with [`args!`](crate::args).
 pub type Args = BTreeMap<String, String>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tag_is_added_once_whatever_the_case() {
+        let mut tags = Vec::new();
+        HostTag::add(
+            &mut tags,
+            HostTag::new(" Web ", Origin::new("group", "Web")),
+        );
+        HostTag::add(
+            &mut tags,
+            HostTag::new("web", Origin::new("template", "web")),
+        );
+        HostTag::add(&mut tags, HostTag::new("  ", Origin::new("group", "  ")));
+        HostTag::add(&mut tags, HostTag::new("db", Origin::new("group", "db")));
+        let names: Vec<_> = tags
+            .iter()
+            .map(|t| (t.name.as_str(), t.origin.kind.as_str()))
+            .collect();
+        assert_eq!(names, [("Web", "group"), ("db", "group")]);
+    }
+}

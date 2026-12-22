@@ -6,6 +6,23 @@ use serde_json::{json, Value};
 use super::*;
 use crate::rates::Rates;
 
+/// The passphrase of a test binary's fake backup programs: drawn at
+/// random once, so that none is written in the tests. The fakes are shell
+/// scripts, so only Unix runs them.
+#[cfg(unix)]
+pub(crate) fn password() -> &'static str {
+    static PASSWORD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PASSWORD.get_or_init(another_password)
+}
+
+/// A random passphrase, different from [`password`]: a wrong one.
+#[cfg(unix)]
+pub(crate) fn another_password() -> String {
+    use std::hash::BuildHasher;
+    let state = std::collections::hash_map::RandomState::new();
+    format!("{:016x}{:016x}", state.hash_one(1u8), state.hash_one(2u8))
+}
+
 fn params(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs
         .iter()
@@ -23,10 +40,16 @@ fn error(kind: &str, pairs: &[(&str, &str)], place: Place<'_>) -> String {
 #[test]
 fn kinds_build_with_their_defaults() {
     for kind in KINDS {
-        assert!(
-            build(kind, &BTreeMap::new(), Place::Check).is_ok(),
-            "{kind}"
-        );
+        // A backup repository has no default: where it is, and restic's
+        // password, are always given.
+        let given = match kind {
+            RESTIC => params(&[("repository", "/srv/restic"), ("password", "secret")]),
+            BORG => params(&[("repository", "/srv/borg")]),
+            PBS => params(&[("token", "secret")]),
+            VEEAM => params(&[("user", "monitor"), ("password", "secret")]),
+            _ => BTreeMap::new(),
+        };
+        assert!(build(kind, &given, Place::Check).is_ok(), "{kind}");
         assert!(is_kind(kind));
     }
     assert!(!is_kind("cpu"));
@@ -89,6 +112,12 @@ fn places_bound_where_checks_connect() {
     // The central server never reaches link-local addresses.
     assert!(error(REDIS, &[("host", "169.254.169.254")], Place::Central).contains("link-local"));
     assert!(error(REDIS, &[("host", "fe80::1")], Place::Central).contains("link-local"));
+    // AWS's IPv6 metadata address, and an IPv4-mapped link-local one.
+    assert!(error(REDIS, &[("host", "fd00:ec2::254")], Place::Central).contains("link-local"));
+    assert!(
+        error(REDIS, &[("host", "::ffff:169.254.169.254")], Place::Central).contains("link-local")
+    );
+    assert!(build(REDIS, &params(&[("host", "fd00:ec2::254")]), Place::Relay).is_ok());
     assert!(build(REDIS, &params(&[("host", "169.254.169.254")]), Place::Relay).is_ok());
     // An agent stays within its port targets.
     let targets = PortTargets::parse(&["127.0.0.1", "db.internal:5432"]).unwrap();
@@ -109,6 +138,7 @@ fn the_password_never_shows() {
         user: Some("monitorflow".into()),
         password: Some("hunter22".into()),
         tls: Tls::Prefer,
+        central: false,
     };
     assert!(!format!("{target:?}").contains("hunter22"));
     let sample = down(
@@ -145,7 +175,12 @@ async fn a_closed_port_reports_up_zero() {
     let port = listener.local_addr().unwrap().port().to_string();
     drop(listener);
     for kind in NETWORK_KINDS {
-        let sensor = build(kind, &params(&[("port", &port)]), Place::Relay).unwrap();
+        let mut given = params(&[("port", &port)]);
+        // A Veeam check signs in, so it is built with its account.
+        if kind == VEEAM {
+            given.extend(params(&[("user", "monitor"), ("password", "secret")]));
+        }
+        let sensor = build(kind, &given, Place::Relay).unwrap();
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         let samples = sensor.collect(deadline).await.unwrap();
         assert_eq!(samples.len(), 1, "{kind}: {samples:?}");
@@ -869,4 +904,91 @@ async fn jmx_reads_a_jolokia_agent() {
         .unwrap();
     assert_eq!(samples[0].labels["reason"], "protocol");
     assert!(samples[0].labels["error"].contains("no Jolokia"));
+}
+
+#[test]
+fn link_local_addresses() {
+    for text in [
+        "169.254.169.254",
+        "fe80::1",
+        "febf::1",
+        "fd00:ec2::254",
+        "::ffff:169.254.0.1",
+    ] {
+        assert!(link_local(text.parse().unwrap()), "{text}");
+    }
+    // Private and shared ranges are not link-local: monitored hosts live there.
+    for text in [
+        "10.0.0.1",
+        "100.64.0.1",
+        "192.0.2.1",
+        "fd00:ec2::255",
+        "2001:db8::1",
+    ] {
+        assert!(!link_local(text.parse().unwrap()), "{text}");
+    }
+}
+
+#[tokio::test]
+async fn the_central_server_checks_what_a_name_resolves_to() {
+    // `lookup_host` takes a literal as it is: no DNS, so the refusal of a
+    // resolved link-local address is tested without a resolver.
+    let refused = central::lookup("169.254.169.254", 80).await.unwrap_err();
+    assert_eq!(refused.reason, Reason::Connect);
+    assert!(refused.error.contains("link-local"));
+    assert!(central::lookup("fd00:ec2::254", 80).await.is_err());
+    let loopback = central::lookup("127.0.0.1", 80).await.unwrap();
+    assert_eq!(loopback.len(), 1);
+    assert!(central::lookup("no-such-name.invalid", 80).await.is_err());
+}
+
+#[tokio::test]
+async fn a_central_connection_goes_to_the_checked_addresses() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let target = |host: &str, central| Target {
+        host: host.into(),
+        port,
+        user: None,
+        password: None,
+        tls: Tls::Off,
+        central,
+    };
+    assert!(target("localhost", true).guard().await.is_ok());
+    assert!(target("127.0.0.1", true).connect_tcp().await.is_ok());
+    let missing = target("no-such-name.invalid", true).connect_tcp().await;
+    assert_eq!(missing.unwrap_err().reason, Reason::Connect);
+}
+
+#[test]
+fn a_password_does_not_cross_a_network_in_clear() {
+    for kind in [POSTGRESQL, MYSQL, MSSQL] {
+        fn off(host: &str) -> [(&str, &str); 3] {
+            [("host", host), ("password", "secret"), ("tls", "off")]
+        }
+        let message = error(kind, &off("192.0.2.7"), Place::Check);
+        assert!(message.contains("loopback"), "{kind}: {message}");
+        assert!(build(kind, &params(&off("db.example.com")), Place::Relay).is_err());
+        for host in ["127.0.0.1", "::1", "localhost"] {
+            assert!(
+                build(kind, &params(&off(host)), Place::Check).is_ok(),
+                "{kind} {host}"
+            );
+        }
+        // Encrypted, or verified, it goes anywhere.
+        for tls in ["prefer", "verify"] {
+            let pairs = [("host", "192.0.2.7"), ("password", "secret"), ("tls", tls)];
+            assert!(
+                build(kind, &params(&pairs), Place::Check).is_ok(),
+                "{kind} {tls}"
+            );
+        }
+        // No password, no secret to protect.
+        let pairs = [("host", "192.0.2.7"), ("tls", "off")];
+        assert!(build(kind, &params(&pairs), Place::Check).is_ok(), "{kind}");
+    }
+    // Redis has no TLS here: `tls` takes `off` only, so its `AUTH` stays
+    // allowed to another machine (ADR-0183).
+    let pairs = [("host", "192.0.2.7"), ("password", "secret")];
+    assert!(build(REDIS, &params(&pairs), Place::Check).is_ok());
 }

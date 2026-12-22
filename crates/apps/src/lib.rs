@@ -1,15 +1,22 @@
 //! Ready-made application checks (ADR-0183): PostgreSQL, MySQL and
 //! MariaDB, SQL Server, Redis, Java virtual machines through Jolokia,
 //! Docker, Kubernetes and Proxmox VE (ADR-0233), as kinds of check with
-//! their metrics and default alerts ([`templates`]) instead of scripts.
+//! their metrics and default alerts ([`templates`]) instead of scripts;
+//! and backup jobs (ADR-0242), restic, borg, Proxmox Backup Server,
+//! Windows Server Backup, Veeam Backup & Replication and Veeam Agent for
+//! Linux first, which share one job model ([`backup`]).
 //!
-//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx` and `proxmox` connect over the network, so the
+//! `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `proxmox` and `veeam` connect over the network, so the
 //! server's agent runs them against `127.0.0.1` (within its
 //! `sensors.port_targets`, ADR-0111) and a probe, the central server or a
 //! relay (ADR-0148), against the server's or device's address. `docker`
 //! reads the Docker Engine API on the local socket: agents only, on Linux.
 //! `kubernetes` reads a cluster's API with a service account's token:
-//! probes only.
+//! probes only. `restic` and `borg` run the program installed on the
+//! server: agents only, on Linux. `pbs` reads a Proxmox Backup Server's
+//! API with a read-only token: probes only. `windows_backup` runs a
+//! script built into the agent: agents only, on Windows. `veeam_agent`
+//! runs `veeamconfig`: agents only, on Linux.
 //!
 //! Every kind reports `up`: 1 when the application answered and the login
 //! worked, 0 with labels `reason` (`connect`, `timeout`, `tls`, `login`,
@@ -20,25 +27,33 @@
 //! given only to whoever runs the check; it is never in a sample, a label
 //! or a log line.
 
+pub mod backup;
+pub mod borg;
+mod central;
 pub mod docker;
 pub mod jmx;
 pub mod kubernetes;
 pub mod mssql;
 pub mod mysql;
 mod params;
+pub mod pbs;
 pub mod postgresql;
 pub mod proxmox;
 mod rates;
 pub mod redis;
 mod resp;
+pub mod restic;
 mod tds;
 pub mod templates;
 // Docker's socket exists on Unix only; Windows reports the check unsupported.
 #[cfg(unix)]
 mod unix_http;
+pub mod veeam;
+pub mod veeam_agent;
+pub mod windows_backup;
 
 use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -63,15 +78,44 @@ pub const DOCKER: &str = "docker";
 pub const KUBERNETES: &str = "kubernetes";
 /// A Proxmox VE node or cluster, through its API (ADR-0233).
 pub const PROXMOX: &str = "proxmox";
+/// The backup jobs of a restic repository (ADR-0242).
+pub const RESTIC: &str = "restic";
+/// A Borg repository, or one series of its archives, as a backup job
+/// (ADR-0242).
+pub const BORG: &str = "borg";
+/// The backup jobs of a Proxmox Backup Server, through its API (ADR-0242).
+pub const PBS: &str = "pbs";
+/// The backup of Windows Server Backup, as a backup job (ADR-0242).
+pub const WINDOWS_BACKUP: &str = "windows_backup";
+/// The jobs of a Veeam Backup & Replication server, through its API
+/// (ADR-0242).
+pub const VEEAM: &str = "veeam";
+/// The jobs of Veeam Agent for Linux, standalone (ADR-0242).
+pub const VEEAM_AGENT: &str = "veeam_agent";
 /// Every kind of this crate.
-pub const KINDS: [&str; 8] = [
-    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, DOCKER, KUBERNETES, PROXMOX,
+pub const KINDS: [&str; 14] = [
+    POSTGRESQL,
+    MYSQL,
+    MSSQL,
+    REDIS,
+    JMX,
+    DOCKER,
+    KUBERNETES,
+    PROXMOX,
+    RESTIC,
+    BORG,
+    PBS,
+    WINDOWS_BACKUP,
+    VEEAM,
+    VEEAM_AGENT,
 ];
 /// The kinds a probe runs as well as an agent: those over the network.
-pub const NETWORK_KINDS: [&str; 6] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, PROXMOX];
-/// The kinds a probe runs: those over the network, and Kubernetes, which
-/// only a probe runs.
-pub const PROBE_KINDS: [&str; 7] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, KUBERNETES, PROXMOX];
+pub const NETWORK_KINDS: [&str; 7] = [POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, PROXMOX, VEEAM];
+/// The kinds a probe runs: those over the network, and Kubernetes and
+/// Proxmox Backup Server, which only a probe runs.
+pub const PROBE_KINDS: [&str; 9] = [
+    POSTGRESQL, MYSQL, MSSQL, REDIS, JMX, PROXMOX, VEEAM, KUBERNETES, PBS,
+];
 /// The parameter holding the password: sealed by the server, never stored
 /// with the check's other parameters nor returned.
 pub const SECRET_PARAM: &str = "password";
@@ -94,6 +138,9 @@ pub fn secret_params(kind: &str) -> &'static [&'static str] {
     match kind {
         KUBERNETES => &[kubernetes::TOKEN_PARAM, kubernetes::CA_PARAM],
         PROXMOX => &[proxmox::TOKEN_PARAM],
+        RESTIC => &[SECRET_PARAM, restic::STORAGE_KEY_PARAM],
+        BORG => &[SECRET_PARAM],
+        PBS => &[pbs::TOKEN_PARAM],
         k if NETWORK_KINDS.contains(&k) => &[SECRET_PARAM],
         _ => &[],
     }
@@ -105,36 +152,51 @@ pub fn takes_secret(kind: &str) -> bool {
 }
 
 /// The one text the server seals from the secret parameters `given` of
-/// `kind`: the password or a Proxmox token's secret itself, or a
-/// Kubernetes cluster's token and CA as a JSON object.
+/// `kind`: the password or token itself (a Proxmox token's secret), or,
+/// for a kind with several (a Kubernetes cluster's token and CA, a
+/// repository's password and storage key), a JSON object of them.
 pub fn seal_form(kind: &str, given: &BTreeMap<String, String>) -> String {
-    if kind == KUBERNETES {
-        let field = |name: &str| given.get(name).cloned().unwrap_or_default();
-        return serde_json::json!({
-            kubernetes::TOKEN_PARAM: field(kubernetes::TOKEN_PARAM),
-            kubernetes::CA_PARAM: field(kubernetes::CA_PARAM),
-        })
-        .to_string();
+    let names = secret_params(kind);
+    if names.len() > 1 {
+        let fields: serde_json::Map<String, serde_json::Value> = names
+            .iter()
+            .map(|name| {
+                (
+                    (*name).to_owned(),
+                    given.get(*name).cloned().unwrap_or_default().into(),
+                )
+            })
+            .collect();
+        return serde_json::Value::Object(fields).to_string();
     }
-    given.get(main_secret(kind)).cloned().unwrap_or_default()
-}
-
-/// The one secret parameter of a kind other than Kubernetes.
-fn main_secret(kind: &str) -> &'static str {
-    secret_params(kind).first().copied().unwrap_or(SECRET_PARAM)
+    let main = names.first().copied().unwrap_or(SECRET_PARAM);
+    given.get(main).cloned().unwrap_or_default()
 }
 
 /// Puts what [`seal_form`] made back as the parameters the check reads.
 pub fn open_into(kind: &str, sealed: &str, params: &mut BTreeMap<String, String>) {
-    if kind != KUBERNETES {
-        params.insert(main_secret(kind).into(), sealed.to_owned());
+    let names = secret_params(kind);
+    if names.len() <= 1 {
+        let main = names.first().copied().unwrap_or(SECRET_PARAM);
+        params.insert(main.into(), sealed.to_owned());
         return;
     }
     let value: serde_json::Value = serde_json::from_str(sealed).unwrap_or_default();
-    for name in [kubernetes::TOKEN_PARAM, kubernetes::CA_PARAM] {
-        if let Some(text) = value[name].as_str().filter(|t| !t.is_empty()) {
-            params.insert(name.into(), text.to_owned());
+    for name in names {
+        if let Some(text) = value[*name].as_str().filter(|t| !t.is_empty()) {
+            params.insert((*name).into(), text.to_owned());
         }
+    }
+}
+
+/// The parameters that say where a kept secret goes: an update that
+/// changes one of them must give the secret again, so a kept password
+/// never follows a check to a new address or repository.
+pub fn destination_params(kind: &str) -> &'static [&'static str] {
+    match kind {
+        RESTIC => &[restic::REPOSITORY_PARAM],
+        BORG => &[borg::REPOSITORY_PARAM],
+        _ => &["host", "port"],
     }
 }
 
@@ -170,6 +232,12 @@ pub fn build(
         JMX => Arc::new(jmx::Jmx::from_params(&mut p, place)?),
         KUBERNETES => Arc::new(kubernetes::Kubernetes::from_params(&mut p, place)?),
         PROXMOX => Arc::new(proxmox::Proxmox::from_params(&mut p, place)?),
+        RESTIC => Arc::new(restic::Restic::from_params(&mut p, place)?),
+        BORG => Arc::new(borg::Borg::from_params(&mut p, place)?),
+        PBS => Arc::new(pbs::Pbs::from_params(&mut p, place)?),
+        WINDOWS_BACKUP => Arc::new(windows_backup::WindowsBackup::from_params(&mut p, place)?),
+        VEEAM => Arc::new(veeam::Veeam::from_params(&mut p, place)?),
+        VEEAM_AGENT => Arc::new(veeam_agent::VeeamAgent::from_params(&mut p, place)?),
         _ => Arc::new(docker::Docker::from_params(&mut p, place)?),
     };
     p.finish()?;
@@ -217,6 +285,9 @@ pub struct Target {
     pub user: Option<String>,
     pub password: Option<String>,
     pub tls: Tls,
+    /// Built for the central server: a name is resolved at every
+    /// connection and may not lead to a link-local address.
+    central: bool,
 }
 
 impl std::fmt::Debug for Target {
@@ -275,6 +346,22 @@ impl Target {
             ));
         }
         let tls = Tls::parse(p, default_tls)?;
+        // Over `prefer` the password stays protected (PostgreSQL's SCRAM,
+        // MySQL's `caching_sha2_password`, TDS never in clear: ADR-0183);
+        // without TLS, outside this machine, it would cross the network
+        // readable or barely obfuscated. Redis speaks no TLS here, so its
+        // `AUTH` is what it is, and Jolokia has its own rule.
+        if password.is_some()
+            && tls == Tls::Off
+            && !matches!(p.kind(), REDIS | JMX)
+            && !matches!(&host, Host::Name(name) if loopback(name))
+            && !matches!(&host, Host::Ip(ip) if ip.is_loopback())
+        {
+            return Err(p.bad(
+                SECRET_PARAM,
+                "is sent encrypted only (`tls` `prefer` or `verify`), or to this machine's loopback",
+            ));
+        }
         check_place(p, place, &host, port)?;
         let host = match host {
             Host::Ip(ip) => ip.to_string(),
@@ -286,7 +373,32 @@ impl Target {
             user,
             password: password.map(str::to_owned),
             tls,
+            central: matches!(place, Place::Central),
         })
+    }
+
+    /// For the central server, a name must not resolve to a link-local
+    /// address. Called before a client that resolves the name itself
+    /// connects: the client's own lookup is a second one, which a hostile
+    /// DNS could answer differently; [`Self::connect_tcp`] and the HTTP
+    /// clients connect to the checked addresses instead.
+    async fn guard(&self) -> Result<(), Failure> {
+        if self.central && self.host.parse::<IpAddr>().is_err() {
+            central::lookup(&self.host, self.port).await?;
+        }
+        Ok(())
+    }
+
+    /// A TCP connection to the target; from the central server, to the
+    /// addresses checked as not link-local.
+    async fn connect_tcp(&self) -> Result<tokio::net::TcpStream, Failure> {
+        let connected = if self.central && self.host.parse::<IpAddr>().is_err() {
+            let found = central::lookup(&self.host, self.port).await?;
+            tokio::net::TcpStream::connect(found.as_slice()).await
+        } else {
+            tokio::net::TcpStream::connect((self.host.as_str(), self.port)).await
+        };
+        connected.map_err(|e| Failure::new(Reason::Connect, e.to_string()))
     }
 
     /// `text` without the password, should an error ever quote it.
@@ -330,14 +442,23 @@ fn check_place(p: &Params<'_>, place: Place<'_>, host: &Host, port: u16) -> Resu
     }
 }
 
+/// Link-local addresses (169.254.0.0/16, fe80::/10, also inside IPv6) and
+/// the IPv6 instance metadata address of AWS, `fd00:ec2::254`: what
+/// website checks refuse as well (`monitorflow-webcheck`'s `is_link_local`).
 fn link_local(ip: IpAddr) -> bool {
-    match ip {
+    match ip.to_canonical() {
         IpAddr::V4(ip) => ip.is_link_local(),
         IpAddr::V6(ip) => {
-            ip.to_ipv4_mapped().is_some_and(|v4| v4.is_link_local())
-                || (ip.segments()[0] & 0xffc0) == 0xfe80
+            (ip.segments()[0] & 0xffc0) == 0xfe80
+                || ip == Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254)
         }
     }
+}
+
+/// Whether `host` is this machine's loopback.
+fn loopback(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Why a collection did not reach the application, as `up`'s `reason`.
@@ -349,6 +470,9 @@ pub enum Reason {
     Login,
     Permission,
     Protocol,
+    /// The program or module that reads the application is not on the
+    /// host (ADR-0242).
+    NotInstalled,
 }
 
 impl Reason {
@@ -360,6 +484,7 @@ impl Reason {
             Self::Login => "login",
             Self::Permission => "permission",
             Self::Protocol => "protocol",
+            Self::NotInstalled => "not_installed",
         }
     }
 }

@@ -295,18 +295,26 @@ impl FilesSession {
         }
     }
 
-    /// Audits a change with its outcome, whatever the agent answered.
+    /// Audits a change with its outcome, whatever the agent answered. Once
+    /// the request is queued for the agent, a session that ends before an
+    /// answer comes back is audited too, with the outcome `unknown`: the
+    /// agent may have carried the change out, and a deletion must not
+    /// leave the log without a trace.
     async fn change(
         self: &Arc<Self>,
         action: &str,
         mut details: serde_json::Value,
         op: file_request::Op,
     ) -> Result<FileDone, FilesError> {
-        let result = match self.once(op).await {
+        // Nothing reached the agent if the request cannot start: the
+        // session's own entries say why.
+        let mut request = self.begin(op).await?;
+        let result = match request.next().await {
             Ok(file_response::Body::Done(done)) => Ok(done),
             Ok(other) => Err(unexpected(&other)),
             Err(error) => Err(error),
         };
+        request.done = true;
         let fields = details.as_object_mut().expect("an object");
         match &result {
             Ok(done) => {
@@ -318,9 +326,10 @@ impl FilesSession {
                 fields.insert("outcome".into(), json!(error.code));
                 fields.insert("error".into(), json!(error.message));
             }
-            // Nothing reached the agent, or no answer came back: the
-            // session's own entries say why.
-            Err(_) => return result,
+            Err(error) => {
+                fields.insert("outcome".into(), json!("unknown"));
+                fields.insert("error".into(), json!(error.to_string()));
+            }
         }
         self.audit(action, details).await?;
         result
@@ -585,16 +594,27 @@ impl RemoteHub {
     /// is none on this instance.
     pub async fn files(&self, opener: Opener) -> Result<Arc<FilesSession>, FilesError> {
         let key = (opener.server_id, opener.user_id);
-        let mut sessions = self.inner.files.lock().await;
-        if let Some(session) = sessions.get(&key) {
-            if !session.closed() {
-                return Ok(session.clone());
-            }
+        if let Some(session) = self.open_files(key).await {
+            return Ok(session);
         }
+        // The lock is not held across the database transaction: it would
+        // stall every other person's files request behind it.
         let session = self.start_files(opener).await?;
+        let mut sessions = self.inner.files.lock().await;
+        if let Some(existing) = sessions.get(&key).filter(|s| !s.closed()) {
+            // Another request opened one meanwhile. Dropping ours drops
+            // its call channel, which ends it.
+            return Ok(existing.clone());
+        }
         sessions.insert(key, session.clone());
         sessions.retain(|_, s| !s.closed());
         Ok(session)
+    }
+
+    /// The open files session of `key` on this instance, if any.
+    async fn open_files(&self, key: (Uuid, Uuid)) -> Option<Arc<FilesSession>> {
+        let sessions = self.inner.files.lock().await;
+        sessions.get(&key).filter(|s| !s.closed()).cloned()
     }
 
     async fn start_files(&self, opener: Opener) -> Result<Arc<FilesSession>, FilesError> {
@@ -704,7 +724,7 @@ impl RemoteHub {
         };
         self.to_agent(&attached.peer_id, frame).await;
         if let Err(error) = self
-            .finish_files(&attached, &reason, started.elapsed(), &totals)
+            .finish_unattended(&attached, &reason, started.elapsed(), &totals)
             .await
         {
             tracing::error!(session = %attached.id, %error, "cannot record the end of a files session");
@@ -812,7 +832,9 @@ impl RemoteHub {
         }
     }
 
-    async fn finish_files(
+    /// Records the end of a session without a browser: files, or a
+    /// tool's (ADR-0241).
+    pub(super) async fn finish_unattended(
         &self,
         attached: &Attached,
         reason: &str,
@@ -847,7 +869,7 @@ impl RemoteHub {
             .await?;
         }
         tx.commit().await?;
-        tracing::info!(session = %attached.id, agent_id = %attached.peer_id, %reason, seconds = lasted.as_secs(), "files session closed");
+        tracing::info!(session = %attached.id, agent_id = %attached.peer_id, kind = %attached.kind, %reason, seconds = lasted.as_secs(), "remote session closed");
         Ok(())
     }
 }

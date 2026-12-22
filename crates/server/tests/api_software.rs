@@ -599,9 +599,10 @@ db_tests! {
         }
         let (status, body) = h.upload(settings(), uri, &admin, msi_package(&[("ProductName", "Other")])).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        // The same file again is no new storage.
-        let (status, _) = h.upload(settings(), uri, &admin, file.clone()).await;
-        assert_eq!(status, StatusCode::CREATED);
+        // The same file again is refused too: the server writes a file
+        // before it knows its digest, so it needs the room first.
+        let (status, body) = h.upload(settings(), uri, &admin, file.clone()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
 
         // Named, it stays; once nothing names it, it goes 8 days later.
         let store = monitorflow_server::software_files::Store::in_mirror_dir(dir.path());

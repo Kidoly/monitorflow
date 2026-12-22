@@ -59,7 +59,6 @@ pub fn build() -> Document {
     doc.merge(super::openapi_system::SystemDoc::openapi());
     doc.merge(super::openapi_settings::SettingsDoc::openapi());
     doc.merge(super::openapi_users::UsersDoc::openapi());
-    doc.merge(super::openapi_sso::SsoDoc::openapi());
     doc.merge(super::openapi_dashboards::DashboardsDoc::openapi());
     doc.merge(super::openapi_plugins::PluginsDoc::openapi());
     doc.merge(openapi_core::Doc::openapi());
@@ -72,9 +71,11 @@ pub fn build() -> Document {
     doc.merge(super::openapi_campaigns::Doc::openapi());
     doc.merge(super::openapi_software::Doc::openapi());
     doc.merge(super::openapi_repositories::Doc::openapi());
+    doc.merge(super::openapi_exclusions::Doc::openapi());
     doc.merge(super::openapi_auto_update::Doc::openapi());
     doc.merge(super::openapi_checks::Doc::openapi());
     doc.merge(super::openapi_ai_suggestions::Doc::openapi());
+    doc.merge(super::openapi_discovery::Doc::openapi());
     doc.merge(super::openapi_imports::Doc::openapi());
     doc.merge(super::openapi_maintenance::Doc::openapi());
     doc.merge(super::openapi_reports::Doc::openapi());
@@ -91,6 +92,10 @@ pub fn build() -> Document {
     doc.merge(super::openapi_scripts::Doc::openapi());
     doc.merge(super::openapi_remote::Doc::openapi());
     doc.merge(super::openapi_files::Doc::openapi());
+    doc.merge(super::openapi_tags::Doc::openapi());
+    doc.merge(super::openapi_processes::Doc::openapi());
+    doc.merge(super::openapi_registry::Doc::openapi());
+    doc.merge(super::openapi_services::Doc::openapi());
     doc
 }
 
@@ -585,7 +590,8 @@ are in `GET /api/v1/maintenance-windows`.\n\n\
 **Who**: any role. **Area**: `alerts`. The key sees the silences of the sites it reaches, of their \
 customers, and those covering everything.\n\n\
 **Filter**: at most one of `server_id`, `relay_id` and `site_id`, for the silences covering it: its own, \
-its site's, its customer's and those covering everything. Unknown parameters are 400.",
+its site's, its customer's and those covering everything. A silence with a `tag_id` covers only a server \
+with the tag now, never a relay or a whole site. Unknown parameters are 400.",
     params(silences::ListParams),
     responses(
         (status = 200, description = "Active and upcoming silences", body = silences::SilenceList,
@@ -604,11 +610,15 @@ fn list_silences() {}
 or maintenance. With `checks` (1 to 20, a server or a site only), only the incidents those checks write \
 are held: the server going offline and its other checks still notify, and the server is not shown as \
 silenced. Each check must run there: built in, or set on the server, its site, or a server of the site.\n\n\
+With `tag_id` (a `customer` or `all` only), only the servers with the tag are silenced: a global tag, or \
+one of the customer. It follows the tag: a server that gets the tag later is silenced from then on, one \
+that loses it notifies again. A relay is never covered. The tag cannot be removed while the silence has not \
+ended.\n\n\
 **Who**, by `scope`: for `server`, `relay` or `site`, operator or above on its site; for `customer`, \
 operator or above on the customer as a whole; for `all`, a global administrator. **Area**: `alerts`. \
 `target_id` is required, except for `all`, which takes none.\n\n\
 `reason` (1 to 200 characters) shows to others, so they know what the silence is for. Audited as \
-`silence.create`. The same request again while its silence runs or waits (same target, `ends_at` and \
+`silence.create`. The same request again while its silence runs or waits (same target, tag, `ends_at` and \
 `reason`) answers that silence with 200 and makes no second one. Otherwise **not safe to repeat**: each \
 request makes a silence; send `Idempotency-Key` to retry.",
     request_body(content = silences::CreateRequest, example = json!({
@@ -623,11 +633,11 @@ request makes a silence; send `Idempotency-Key` to retry.",
             body = silences::SilenceView, example = json!(ex::silence())),
         (status = 400, description = "No `target_id` (or one for `all`), no reason or a reason over 200 \
 characters, an end not after the start, or longer than 30 days, checks for another scope, unknown checks \
-or over 20: `invalid`", body = ErrorBody),
+or over 20, a tag for another scope or of another customer: `invalid`", body = ErrorBody),
         (status = 403, description = "The key may only read the target, or may not silence \
 everything: `forbidden`; or outside the key's areas: `api_key_scope`", body = ErrorBody),
-        (status = 404, description = "The target does not exist or is outside the key's reach: \
-`not_found`", body = ErrorBody),
+        (status = 404, description = "The target or the tag does not exist or is outside the key's \
+reach: `not_found`", body = ErrorBody),
     ))]
 fn create_silence() {}
 
@@ -681,7 +691,10 @@ with `-`; on Windows servers, KB numbers (`KB5034441`) or update IDs. On Windows
 `Critical Updates`, `Definition Updates`, `Update Rollups`, `Updates`, `Feature Packs`, `Service Packs`, \
 `Tools`, `Upgrades`; empty: every one but `Upgrades`), `hold` lists updates never installed, and each \
 `third_party` entry may `hold` apps. An agent too old for them gets a 400 rather than an update that \
-ignores them.\n\
+ignores them. The exclusions of the server and its site (`/servers/{id}/update-exclusions`, ADR-0237) \
+go with the command: what they match is never updated, and a package or app named that they match \
+is left out (400 when that leaves nothing). A Linux server whose agent does not apply exclusions \
+yet gets a 400 while one concerns the update.\n\
 - `software` installs or removes software from the catalogue (`/software`) on a Windows server whose \
 administrator allowed it (`monitorflow-agent.exe software on`): `software` is `{\"action\": \"install\" | \
 \"remove\", \"catalog_ids\": [id]}`, with `allow_reboot`.\n\
@@ -715,7 +728,8 @@ Audited as `command.create`. **Not safe to repeat**: each request queues a comma
                 "exit_code": null, "stdout": null, "stderr": null
             })))),
         (status = 400, description = "An unknown kind, a bad package name or version, a field of the \
-other kind, or `ttl_s` or `health_timeout_s` out of range: `invalid`", body = ErrorBody),
+other kind, `ttl_s` or `health_timeout_s` out of range, an agent too old for the holds or \
+exclusions of the update, or every package named excluded: `invalid`", body = ErrorBody),
         (status = 403, description = "The key may not administer the server's customer: `forbidden`; or \
 outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 404, description = "No such server, or outside the key's reach: `not_found`",

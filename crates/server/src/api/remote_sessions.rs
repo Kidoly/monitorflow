@@ -266,7 +266,8 @@ pub struct RemoteSession {
     pub id: Uuid,
     pub server_id: Uuid,
     pub hostname: String,
-    /// `terminal`, `desktop` or `files` (ADR-0198).
+    /// `terminal`, `desktop`, `files` (ADR-0198), or `processes`,
+    /// `services` or `registry` (ADR-0241).
     pub kind: String,
     /// The username of who opened it, kept when the account goes.
     pub requested_by: String,
@@ -698,6 +699,8 @@ pub async fn recording(
     .bind(session.id)
     .fetch_all(&state.pool)
     .await?;
+    // Read whole, but bounded: a terminal's recording stops at
+    // `remote::MAX_RECORDING_BYTES` (64 MiB) of output.
     let chunks = rows
         .into_iter()
         .map(|(at_ms, output)| RecordingChunk {

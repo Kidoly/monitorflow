@@ -667,7 +667,7 @@ export function packagesOf(server: DemoServer): Package[] {
     const done = allServers.some((s) => s.server_id === server.id && s.status === "succeeded");
     return WINDOWS_UPDATES.slice(0, done ? 1 : 3).map(([name, title, classification, severity]) => ({
       name, arch: "x64", version: "", upgradable_version: "pending", title, classification, severity,
-      size_bytes: 300_000_000, reboot_required: classification === "Security Updates",
+      size_bytes: 300_000_000, reboot_required: classification === "Security Updates", held: false, excluded: false,
     }));
   }
   const list = server.os_family === "rhel" ? RHEL_PACKAGES : DEBIAN_PACKAGES;
@@ -675,7 +675,7 @@ export function packagesOf(server: DemoServer): Package[] {
   return list.map(([name, version, upgrade]) => ({
     name, arch: "amd64", version: updated && upgrade ? upgrade : version,
     upgradable_version: updated ? null : upgrade,
-    title: null, classification: null, severity: null, size_bytes: null, reboot_required: false,
+    title: null, classification: null, severity: null, size_bytes: null, reboot_required: false, held: false, excluded: false,
   }));
 }
 

@@ -67,7 +67,7 @@ fn connect(address: SocketAddr) -> std::io::Result<Terminal> {
                 }
             }
         })?;
-    let (input, input_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let (input, input_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(super::INPUT_QUEUE);
     std::thread::Builder::new()
         .name("rdp-write".into())
         .spawn(move || {
@@ -111,6 +111,8 @@ mod tests {
             rows: 0,
             request: Vec::new(),
             max_transfer_bytes: 0,
+            tool: None,
+            changes: false,
         }
     }
 

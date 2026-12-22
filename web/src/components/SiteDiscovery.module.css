@@ -1,0 +1,5 @@
+/* How often a site's agents look (ADR-0232): a field as wide as its choices need. */
+
+.often {
+  max-width: 320px;
+}

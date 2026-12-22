@@ -182,6 +182,25 @@ describe("install commands", () => {
     expect(text(windowsInstallCommand(target(), "github", ORIGIN))).not.toContain("REMOTE_FILES");
   });
 
+  it("sets each tool of the server's page only when asked (ADR-0241)", () => {
+    const tools = { processes: "read", services: "change", registry: "change" } as const;
+    const linux = text(linuxInstallCommand(target(), "github", ORIGIN, "", false, false, false, false, false, false, tools));
+    expect(linux).toContain("sudo MF_REMOTE_PROCESSES=read MF_REMOTE_SERVICES=change MF_SERVER");
+    // The registry is Windows only.
+    expect(linux).not.toContain("REGISTRY");
+    const windows = text(
+      windowsInstallCommand(target(), "github", ORIGIN, "", false, false, false, false, false, false, tools),
+    );
+    expect(windows).toContain(
+      `ENROLLMENT_TOKEN=${SECRET} REMOTE_PROCESSES=read REMOTE_SERVICES=change REMOTE_REGISTRY=change`,
+    );
+    const none = { processes: "off", services: "off", registry: "off" } as const;
+    expect(text(linuxInstallCommand(target(), "github", ORIGIN, "", false, false, false, false, false, false, none))).not.toContain(
+      "PROCESSES",
+    );
+    expect(text(windowsInstallCommand(target(), "github", ORIGIN))).not.toContain("REMOTE_");
+  });
+
   it("allows a remote desktop only when asked, apart from terminals (ADR-0190)", () => {
     const desktop = text(windowsInstallCommand(target(), "github", ORIGIN, "", false, false, false, false, true));
     expect(desktop).toContain(`ENROLLMENT_TOKEN=${SECRET} REMOTE_DESKTOP=1`);

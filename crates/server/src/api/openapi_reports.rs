@@ -143,7 +143,7 @@ fn report() -> Value {
         "maintenance_seconds": 7200.0, "outages": 1, "longest_seconds": 2520.0
     });
     json!({
-        "customer_id": null, "customer_name": null,
+        "customer_id": null, "customer_name": null, "tag_id": null, "tag_name": null,
         "from": "2026-10-01T00:00:00Z", "to": "2026-11-01T00:00:00Z",
         "generated_at": "2026-11-01T06:00:00Z",
         "summary": {"services": 1, "services_met": 1, "services_missed": 0, "machines": 1,
@@ -186,15 +186,17 @@ allowed minus the down time there was, negative once exceeded. `checks` lists on
 outages. Computed from the incident history on each request, so a past period gives the same numbers \
 later, unless something was removed since.\n\n\
 **Who**: any role. With `customer_id`, only that customer's sites the key reads; business services only \
-of customers the key is granted as a whole. **Area**: `alerts`.",
+of customers the key is granted as a whole. With `tag_id`, a global tag or one of that customer, only the \
+servers and devices with the tag now and their checks, without business services (ADR-0240). **Area**: \
+`alerts`.",
     params(availability::Params),
     responses(
         (status = 200, description = "The report", body = crate::availability::report::Report,
             example = json!(report())),
         (status = 400, description = "A period shorter than an hour, longer than 13 months, starting \
-in the future or before 2000, or an unknown parameter: `invalid`", body = ErrorBody),
-        (status = 404, description = "The customer does not exist or is outside the key's reach: \
-`not_found`", body = ErrorBody),
+in the future or before 2000, another customer's tag, or an unknown parameter: `invalid`", body = ErrorBody),
+        (status = 404, description = "The customer or the tag does not exist or is outside the key's \
+reach: `not_found`", body = ErrorBody),
     ))]
 fn availability_report() {}
 
@@ -215,8 +217,8 @@ CSV numbers are plain (seconds, dot decimals); words are in `language`; times ar
         )),
         (status = 400, description = "An unknown format, language or time zone, or a period as above: \
 `invalid`", body = ErrorBody),
-        (status = 404, description = "The customer does not exist or is outside the key's reach: \
-`not_found`", body = ErrorBody),
+        (status = 404, description = "The customer or the tag does not exist or is outside the key's \
+reach: `not_found`", body = ErrorBody),
     ))]
 fn availability_file() {}
 
@@ -248,15 +250,17 @@ report, so the numbers match it. `null` means nothing was counted: before the th
 it under planned maintenance.\n\n\
 `at` moves the end of the windows to a past instant, to see the uptime as it was then.\n\n\
 **Who**: any role. With `customer_id`, only that customer's sites the key reads; business services only \
-of customers the key is granted as a whole. **Area**: `alerts`.",
+of customers the key is granted as a whole. With `tag_id`, a global tag or one of that customer, only the \
+servers and devices with the tag now and their checks, without business services (ADR-0240). **Area**: \
+`alerts`.",
     params(availability::UptimeParams),
     responses(
         (status = 200, description = "The uptime", body = crate::availability::uptime::Uptime,
             example = json!(uptime())),
         (status = 400, description = "An unknown time zone, an `at` that is not RFC 3339 or is before \
 2000, or an unknown parameter: `invalid`", body = ErrorBody),
-        (status = 404, description = "The customer does not exist or is outside the key's reach: \
-`not_found`", body = ErrorBody),
+        (status = 404, description = "The customer or the tag does not exist or is outside the key's \
+reach: `not_found`", body = ErrorBody),
     ))]
 fn availability_uptime() {}
 
@@ -280,7 +284,8 @@ fn schedule() -> Value {
         "enabled": true, "last_period_end": "2026-10-31T23:00:00Z",
         "last_sent_at": "2026-11-01T05:00:12Z", "last_error": null, "last_error_at": null,
         "next_from": "2026-10-31T23:00:00Z", "next_to": "2026-11-30T23:00:00Z",
-        "next_send_at": "2026-12-01T05:00:00Z", "created_at": "2026-10-20T09:30:00Z"
+        "next_send_at": "2026-12-01T05:00:00Z", "created_at": "2026-10-20T09:30:00Z",
+        "tag_id": null, "tag_name": null
     })
 }
 
@@ -303,7 +308,9 @@ fn list_schedules() {}
     description = "Sends the availability report (see `GET /api/v1/availability`) by email: `monthly` \
 on the first day of each month for the month before, or `weekly` on Monday for the week before, at 06:00 \
 in `time_zone`, in `language`, with the PDF, the CSV or both attached. One customer's report with \
-`customer_id`, built from that customer's sites and services only; everything without it. A report due \
+`customer_id`, built from that customer's sites and services only; everything without it. With `tag_id`, \
+a global tag or one of that customer, only the servers and devices with the tag at each sending, without \
+business services (ADR-0240); the tag cannot be removed while a schedule names it. A report due \
 while the server was down is sent when it is back, once: only the latest period is ever sent. A new \
 schedule starts with the next period; use `send` for the one that ended.\n\n\
 It goes through `channel_id`, an email channel of the notifications covering that customer as a whole, \
@@ -315,12 +322,12 @@ Audited as `report_schedule.create`. **Not safe to repeat**: send `Idempotency-K
         (status = 201, description = "The new schedule", body = report_schedules::ScheduleView,
             example = json!(schedule())),
         (status = 400, description = "An unknown frequency, time zone or language, no file attached, a \
-recipient that is not an address or over 20, or a channel that is not email, not managed by the key or \
-not covering the customer: `invalid`", body = ErrorBody),
+recipient that is not an address or over 20, a channel that is not email, not managed by the key or \
+not covering the customer, or another customer's tag: `invalid`", body = ErrorBody),
         (status = 403, description = "The key does not administer the customer, or everything: \
 `forbidden`; or outside the key's areas: `api_key_scope`", body = ErrorBody),
-        (status = 404, description = "The customer does not exist or is outside the key's reach: \
-`not_found`", body = ErrorBody),
+        (status = 404, description = "The customer or the tag does not exist or is outside the key's \
+reach: `not_found`", body = ErrorBody),
     ))]
 fn create_schedule() {}
 

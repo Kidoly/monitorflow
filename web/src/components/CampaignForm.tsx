@@ -53,6 +53,7 @@ import {
   runsRelease,
   shortWindow,
   softwareFamilies,
+  splitNames,
 } from "@/lib/campaigns";
 import { formatDuration, formatOs } from "@/lib/format";
 import { shortTime } from "@/lib/mirrors";
@@ -271,6 +272,7 @@ export function CampaignForm({
     agentUpdate,
     appsOnly,
     softwareUpdate && families,
+    draft.tagId,
   ).filter((s) => !major || runsRelease(s.os_version, draft.majorFrom));
   const noPackages = (s: Server) =>
     major
@@ -283,8 +285,13 @@ export function CampaignForm({
   const what = whatOf(draft);
   // OS updates of Windows servers take approved classifications and held updates (ADR-0188).
   const osUpdate = !wholeSystem && !softwareUpdate && includesOs(draft.sources);
-  const wingetApps = !wholeSystem && !softwareUpdate && includesApps(draft.sources) && draft.managers.includes("winget");
-  const leftOut = servers.filter((s) => noPackages(s) && (s.site_id === draft.siteId || draft.serverIds.includes(s.id))).length;
+  const appsUpdate = !wholeSystem && !softwareUpdate && includesApps(draft.sources);
+  const wingetApps = appsUpdate && draft.managers.includes("winget");
+  const flatpakApps = appsUpdate && draft.managers.includes("flatpak");
+  const snapApps = appsUpdate && draft.managers.includes("snap");
+  const leftOut = servers.filter(
+    (s) => noPackages(s) && (s.site_id === draft.siteId || draft.serverIds.includes(s.id) || s.tags?.some((g) => g.id === draft.tagId)),
+  ).length;
   const request =
     locked && source
       ? {
@@ -402,7 +409,7 @@ export function CampaignForm({
                     className={fieldClass}
                     value={draft.customerId}
                     disabled={locked}
-                    onChange={(e) => set({ customerId: e.target.value, siteId: "", serverIds: [], waves: [], softwareIds: [] })}
+                    onChange={(e) => set({ customerId: e.target.value, siteId: "", tagId: "", serverIds: [], waves: [], softwareIds: [] })}
                   >
                     {inventory.customers.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -550,6 +557,16 @@ export function CampaignForm({
                   servers={targets.filter((s) => s.os_family === "windows").length}
                   os={osUpdate}
                   apps={wingetApps}
+                />
+              )}
+              {(osUpdate || flatpakApps || snapApps) && (
+                <LinuxSettings
+                  draft={draft}
+                  set={set}
+                  servers={targets.filter((s) => s.os_family !== "windows").length}
+                  os={osUpdate}
+                  flatpak={flatpakApps}
+                  snap={snapApps}
                 />
               )}
             </Locked>
@@ -752,8 +769,8 @@ function Locked({ locked, quiet = false, children }: { locked: boolean; quiet?: 
 }
 
 /**
- * The servers targeted: a whole site, with servers of other sites if wanted, or chosen
- * servers; how many by system, and their list on request.
+ * The servers targeted: a whole site or the servers with a tag (ADR-0240), with other
+ * servers if wanted, or chosen servers; how many by system, and their list on request.
  */
 function TargetChoice({
   draft,
@@ -774,8 +791,13 @@ function TargetChoice({
   showSite: boolean;
   leftOut: string | null;
 }) {
-  const [bySite, setBySite] = useState(draft.siteId !== "" || draft.serverIds.length === 0);
-  const [others, setOthers] = useState(draft.siteId !== "" && draft.serverIds.length > 0);
+  const [mode, setMode] = useState<"site" | "tag" | "servers">(
+    draft.tagId ? "tag" : draft.siteId !== "" || draft.serverIds.length === 0 ? "site" : "servers",
+  );
+  const bySite = mode === "site";
+  const [others, setOthers] = useState((draft.siteId !== "" || draft.tagId !== "") && draft.serverIds.length > 0);
+  // The tags its servers carry: the campaign plans from the servers that have one now.
+  const tags = [...new Map(servers.flatMap((s) => s.tags ?? []).map((g) => [g.id, g])).values()].sort((a, b) => a.name.localeCompare(b.name));
   const [list, setList] = useState(false);
   const families = new Map<string, number>();
   for (const s of targets) {
@@ -786,6 +808,7 @@ function TargetChoice({
     <CampaignServerPicker
       servers={servers}
       siteId={bySite ? draft.siteId : ""}
+      tagId={mode === "tag" ? draft.tagId : ""}
       selected={draft.serverIds}
       onChange={(serverIds) => set({ serverIds })}
       unavailable={unavailable}
@@ -803,16 +826,18 @@ function TargetChoice({
           labelledBy="campaign-target-mode"
           options={[
             { value: "site" as const, label: t("campaigns.form.wholeSite") },
+            ...(tags.length > 0 || mode === "tag" ? [{ value: "tag" as const, label: t("campaigns.form.tagged") }] : []),
             { value: "servers" as const, label: t("campaigns.form.chosenServers") },
           ]}
-          value={bySite ? "site" : "servers"}
-          onChange={(mode) => {
-            setBySite(mode === "site");
-            if (mode === "servers") set({ siteId: "" });
-            else if (!draft.siteId && sites[0]) set({ siteId: sites[0].id });
+          value={mode}
+          onChange={(next) => {
+            setMode(next);
+            if (next === "servers") set({ siteId: "", tagId: "" });
+            else if (next === "tag") set({ siteId: "", tagId: draft.tagId || (tags[0]?.id ?? "") });
+            else set({ tagId: "", siteId: draft.siteId || (sites[0]?.id ?? "") });
           }}
         />
-        {!bySite && picker}
+        {mode === "servers" && picker}
         {/* The site, how many servers it gives by system, and their list: one line. */}
         <div className={own.targetRow}>
           {bySite && (
@@ -826,6 +851,16 @@ function TargetChoice({
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {mode === "tag" && (
+            <select className={fieldClass} aria-label={t("campaigns.form.tagLabel")} value={draft.tagId} onChange={(e) => set({ tagId: e.target.value })}>
+              {!tags.some((g) => g.id === draft.tagId) && <option value={draft.tagId}>{t("campaigns.form.tagGone")}</option>}
+              {tags.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
                 </option>
               ))}
             </select>
@@ -845,7 +880,7 @@ function TargetChoice({
       </div>
       {list && <p className={own.note}>{targets.map((s) => s.hostname).join(", ")}</p>}
       {leftOut && <p className={own.note}>{leftOut}</p>}
-      {bySite &&
+      {mode !== "servers" &&
         (others ? (
           <>
             <p className={own.note}>{t("campaigns.form.alsoServers")}</p>
@@ -1178,6 +1213,59 @@ function WindowsSettings({
             />
           </label>
         )}
+      </div>
+    </details>
+  );
+}
+
+/** The draft fields of a campaign's exclusions (ADR-0237), as typed. */
+type ExcludeField = "exclude" | "flatpakExclude" | "snapExclude";
+
+/** The Linux packages, Flatpak apps and snaps the campaign leaves out, next to the Windows settings. */
+function LinuxSettings({
+  draft,
+  set,
+  servers,
+  os,
+  flatpak,
+  snap,
+}: {
+  draft: CampaignDraft;
+  set: (patch: Partial<CampaignDraft>) => void;
+  servers: number;
+  os: boolean;
+  flatpak: boolean;
+  snap: boolean;
+}) {
+  const fields = ([os && "exclude", flatpak && "flatpakExclude", snap && "snapExclude"] as const).filter(
+    (f): f is ExcludeField => f !== false,
+  );
+  const count = fields.reduce((n, f) => n + splitNames(draft[f]).length, 0);
+  return (
+    <details className={own.windowsSettings}>
+      <summary>
+        <strong>{t("campaigns.what.linux")}</strong>
+        <span className={own.dim}>
+          {" · "}
+          {t("campaigns.what.windowsServers", { count: servers })}
+          {count > 0 && ` · ${t("campaigns.what.exclusions", { count })}`}
+        </span>
+      </summary>
+      <div className={own.windowsBody}>
+        {fields.map((f) => (
+          <label key={f} className={own.fld}>
+            {t(`campaigns.form.${f}`)}
+            <textarea
+              className={own.textarea}
+              value={draft[f]}
+              onChange={(e) => set({ [f]: e.target.value })}
+              rows={1}
+              placeholder={t(`campaigns.form.${f}Placeholder`)}
+              spellCheck={false}
+            />
+          </label>
+        ))}
+        <span className={own.note}>{t("campaigns.form.excludeNote")}</span>
       </div>
     </details>
   );

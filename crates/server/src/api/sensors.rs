@@ -23,10 +23,11 @@ use uuid::Uuid;
 use super::access::authorize;
 use super::audit::{self, Event};
 use super::auth::CurrentUser;
+use super::tag_layers::{ServerTags, Setter, TagRef};
 use super::{ApiError, ApiState};
 use crate::plugins;
 use crate::secrets::{self, Column};
-use crate::sensor_config::{self, Layer, Row, Spec};
+use crate::sensor_config::{self, Row, Spec};
 
 /// Most parameters on one row.
 pub const MAX_PARAMS: usize = 32;
@@ -98,7 +99,27 @@ pub struct EntryRequest {
     /// or a kubeconfig's `certificate-authority-data`), sealed together
     /// and never returned (an update without `token` keeps both; one
     /// with it replaces both), and `namespaces` (a regular expression).
-    /// `GET /api/check-templates` lists what each measures.
+    /// `restic` (ADR-0242), run by the server's Linux agent only, takes
+    /// `repository` (a local path, `sftp:`, `rest:`, `s3:`, `b2:` or
+    /// `azure:`), `password`, `storage_user` and `storage_key` (the
+    /// storage's read-only credentials, for `rest:`, `s3:`, `b2:` and
+    /// `azure:`), sealed together like a cluster's (an update without
+    /// `password` keeps both while `repository` stays the same), and
+    /// `group_by` (`host,paths`). `borg` (ADR-0242), run by the server's
+    /// Linux agent only, takes `repository` (a local path,
+    /// `ssh://user@host:port/path` or `user@host:path`), `password` (the
+    /// passphrase, empty for an unencrypted repository; kept by an update
+    /// without it while `repository` stays the same) and `glob` (the
+    /// archives that make the job, `--glob-archives`). `pbs`, run from a
+    /// probe only, takes `host` (the device's address by default), `port`
+    /// (8007), `token_id` (`monitorflow@pbs!monitorflow`), `token` (its
+    /// secret, sealed like a password) and `fingerprint`.
+    /// `windows_backup`, run by the server's Windows agent only, takes
+    /// none. `veeam`, run by the backup server's agent or a probe, takes
+    /// `host`, `port` (9419), `user` (an account with the Backup Viewer
+    /// role), `password` and `fingerprint`. `veeam_agent`, run by the
+    /// server's Linux agent only, takes none. `GET /api/check-templates`
+    /// lists what each measures.
     #[serde(default)]
     #[schema(value_type = Object)]
     pub params: Map<String, Value>,
@@ -179,7 +200,8 @@ impl ValidEntry {
 
 /// Whether a kept password still goes where it was meant for: the same
 /// kind, and the same scheme, host and port of a website check's `url`,
-/// or the same `host` and `port` of an application check.
+/// or the same `host` and `port` of an application check (the same
+/// `repository` of a backup check, ADR-0242).
 fn same_destination(kind_before: &str, before: &Value, after: &ValidEntry) -> bool {
     if kind_before != after.kind {
         return false;
@@ -190,7 +212,7 @@ fn same_destination(kind_before: &str, before: &Value, after: &ValidEntry) -> bo
             Value::Null => None,
             other => Some(other.to_string()),
         };
-        return ["host", "port"]
+        return monitorflow_apps::destination_params(&after.kind)
             .iter()
             .all(|key| text(before, key) == text(&after.params, key));
     }
@@ -470,8 +492,8 @@ pub fn check_interval(interval_ms: u64) -> Result<(), String> {
     }
 }
 
-/// One row of `sensor_configs`. Exactly one of `site_id` and `server_id`
-/// is set.
+/// One row of `sensor_configs`. Exactly one of `site_id`, `server_id` and
+/// `tag_id` is set.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 #[schema(as = SensorConfig)]
 pub struct Entry {
@@ -480,6 +502,9 @@ pub struct Entry {
     pub site_id: Option<Uuid>,
     /// Set for one server's row.
     pub server_id: Option<Uuid>,
+    /// Set for a tag's row, which the servers carrying it inherit over
+    /// their site's (ADR-0240).
+    pub tag_id: Option<Uuid>,
     pub kind: String,
     pub name: String,
     pub instance: String,
@@ -519,6 +544,8 @@ pub enum Origin {
     Default,
     /// A row of the site.
     Site,
+    /// A row of one of the server's tags (ADR-0240).
+    Tag,
     /// A row of the server itself.
     Server,
 }
@@ -529,6 +556,13 @@ pub struct EffectiveSensor {
     pub origin: Origin,
     /// The row it comes from; `null` for a built-in default.
     pub entry_id: Option<Uuid>,
+    /// The tag it comes from when `origin` is `tag` (ADR-0240).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tag: Option<TagRef>,
+    /// The server's other tags that set it too and lost, the strongest
+    /// first; absent when none did.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub also_set_by: Vec<TagRef>,
     pub kind: String,
     pub name: String,
     pub instance: String,
@@ -629,8 +663,20 @@ pub struct SiteEffective {
     pub sensors: Vec<EffectiveSensor>,
 }
 
+/// Body of `GET /api/tags/{id}/sensors`: what a tag brings (ADR-0240).
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = TagSensors)]
+pub struct TagEffective {
+    pub tag_id: Uuid,
+    /// Interval of the built-in checks where the site sets none, in
+    /// milliseconds; a tag does not change it, each server keeps its site's.
+    pub check_interval_ms: u64,
+    /// By name and instance; those from the tag have `origin` `tag`.
+    pub sensors: Vec<EffectiveSensor>,
+}
+
 pub(super) const ENTRY_COLUMNS: &str =
-    "id, site_id, server_id, kind, name, instance, interval_ms, \
+    "id, site_id, server_id, tag_id, kind, name, instance, interval_ms, \
                              timeout_ms, params, enabled, probe, probe_relay_id, \
                              secret IS NOT NULL AS secret_set, created_at, updated_at";
 
@@ -667,13 +713,6 @@ pub(super) async fn audit_by(
     .await
 }
 
-async fn site_exists(pool: &PgPool, site: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar("SELECT id FROM sites WHERE id = $1")
-        .bind(site)
-        .fetch_optional(pool)
-        .await
-}
-
 pub(super) async fn site_of_server(
     pool: &PgPool,
     server: Uuid,
@@ -684,43 +723,104 @@ pub(super) async fn site_of_server(
         .await
 }
 
-/// Who owns a row: the site it applies to, or one server of a site.
+/// Who owns a row: the site it applies to, one server of a site, or a tag
+/// its servers carry (ADR-0240).
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Owner {
     Site(Uuid),
     Server(Uuid),
+    Tag(Uuid),
+}
+
+/// Where a row's owner is: the site of a site or a server, the customer
+/// of a tag (`None` for a global one).
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Place {
+    pub site: Option<Uuid>,
+    pub customer: Option<Uuid>,
 }
 
 impl Owner {
-    pub(super) fn columns(self) -> (Option<Uuid>, Option<Uuid>) {
-        match self {
-            Self::Site(id) => (Some(id), None),
-            Self::Server(id) => (None, Some(id)),
+    /// The owner of a row with these columns; `site` for a site's row.
+    pub(super) fn of(server: Option<Uuid>, tag: Option<Uuid>, site: Option<Uuid>) -> Self {
+        match (server, tag) {
+            (Some(server), _) => Self::Server(server),
+            (None, Some(tag)) => Self::Tag(tag),
+            (None, None) => Self::Site(site.unwrap_or_default()),
         }
     }
 
-    /// The site whose roles decide access, if the owner exists.
-    pub(super) async fn site(self, pool: &PgPool) -> Result<Option<Uuid>, sqlx::Error> {
+    /// `site_id`, `server_id` and `tag_id` of its rows.
+    pub(super) fn columns(self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
         match self {
-            Self::Site(id) => site_exists(pool, id).await,
-            Self::Server(id) => site_of_server(pool, id).await,
+            Self::Site(id) => (Some(id), None, None),
+            Self::Server(id) => (None, Some(id), None),
+            Self::Tag(id) => (None, None, Some(id)),
         }
+    }
+
+    /// Checks `user` may read the owner's rows, or change them with
+    /// `modify`: by the roles of the site for a site or a server, by
+    /// managing the tag for a tag. 404 for an owner that does not exist.
+    pub(super) async fn authorize(
+        self,
+        db: &mut PgConnection,
+        user: &CurrentUser,
+        modify: bool,
+    ) -> Result<Place, ApiError> {
+        let site = match self {
+            Self::Tag(id) => {
+                let customer = super::tags::reach(db, user, id, modify).await?;
+                return Ok(Place {
+                    site: None,
+                    customer,
+                });
+            }
+            Self::Site(id) => {
+                sqlx::query_scalar("SELECT id FROM sites WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(&mut *db)
+                    .await?
+            }
+            Self::Server(id) => {
+                sqlx::query_scalar("SELECT site_id FROM servers WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(&mut *db)
+                    .await?
+            }
+        };
+        Ok(Place {
+            site: Some(authorize(user, site, modify)?),
+            customer: None,
+        })
     }
 }
 
 async fn list(state: &ApiState, user: &CurrentUser, owner: Owner) -> Result<EntryList, ApiError> {
-    authorize(user, owner.site(&state.pool).await?, false)?;
-    let (site_id, server_id) = owner.columns();
+    let mut conn = state.pool.acquire().await?;
+    owner.authorize(&mut conn, user, false).await?;
+    let (site_id, server_id, tag_id) = owner.columns();
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
     let entries = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ENTRY_COLUMNS} FROM sensor_configs
-         WHERE site_id = $1 OR server_id = $2 ORDER BY name, instance"
+         WHERE site_id = $1 OR server_id = $2 OR tag_id = $3 ORDER BY name, instance"
     )))
     .bind(site_id)
     .bind(server_id)
-    .fetch_all(&state.pool)
+    .bind(tag_id)
+    .fetch_all(&mut *conn)
     .await?;
     Ok(EntryList { entries })
+}
+
+/// `GET /api/tags/{id}/sensor_configs`: the checks a tag brings
+/// (ADR-0240), for those who see it.
+pub async fn list_tag(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<Json<EntryList>, ApiError> {
+    Ok(Json(list(&state, &user, Owner::Tag(parse_id(&id)?)).await?))
 }
 
 /// `GET /api/sites/{id}/sensor_configs`.
@@ -756,6 +856,7 @@ pub(super) fn audit_summary(entry: &Entry) -> Value {
     json!({
         "site_id": entry.site_id,
         "server_id": entry.server_id,
+        "tag_id": entry.tag_id,
         "kind": entry.kind,
         "name": entry.name,
         "instance": entry.instance,
@@ -804,20 +905,21 @@ fn write_error(error: sqlx::Error, entry: &ValidEntry) -> ApiError {
     }
 }
 
-/// A check plugin's row: the plugin must be a check turned on for `site`
-/// (ADR-0103), and the other params its settings. Disabled rows only
-/// remove a sensor, so they pass.
+/// A check plugin's row: the plugin must be a check turned on for the
+/// site, or for a tag's customer (everywhere for a global tag) (ADR-0103),
+/// and the other params its settings. Disabled rows only remove a sensor,
+/// so they pass.
 async fn check_plugin(
     db: impl sqlx::PgExecutor<'_>,
     valid: &ValidEntry,
-    site: Option<Uuid>,
+    place: Place,
 ) -> Result<(), ApiError> {
     if valid.kind != CHECK_KIND || !valid.enabled {
         return Ok(());
     }
     let mut values = sensor_config::params(valid.params.clone());
     let name = values.remove(PLUGIN_PARAM).unwrap_or_default();
-    let installed = plugins::usable(db, &name, None, site)
+    let installed = plugins::usable(db, &name, place.customer, place.site)
         .await?
         .filter(|p| p.manifest.kind == monitorflow_plugin::Kind::Check)
         .ok_or_else(|| {
@@ -884,7 +986,8 @@ pub(super) async fn run_by(
         return match wanted {
             None => Ok(RunBy::default()),
             Some(_) => Err(ApiError::Invalid(
-                "`probe` is for a server's own check: a site's checks run on its agents".into(),
+                "`probe` is for a server's own check: the checks of a site or a tag run on agents"
+                    .into(),
             )),
         };
     };
@@ -939,6 +1042,7 @@ pub fn check_run_by(valid: &mut ValidEntry, by: &RunBy) -> Result<(), ApiError> 
         || valid.kind == monitorflow_snmp::CUSTOM_KIND
         || valid.kind == monitorflow_vmware::KIND
         || valid.kind == monitorflow_apps::KUBERNETES
+        || valid.kind == monitorflow_apps::PBS
         || crate::cloud::is_kind(&valid.kind)
         || udp;
     if by.probe.is_none() {
@@ -1025,7 +1129,7 @@ pub fn probe_kind(kind: &str) -> bool {
 }
 
 const PROBE_KINDS_TEXT: &str =
-    "`ping`, `port`, `snmp`, `snmp_custom`, `vmware`, `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `kubernetes`, `proxmox`, `aws`, `azure` and `gcp`";
+    "`ping`, `port`, `snmp`, `snmp_custom`, `vmware`, `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `veeam`, `kubernetes`, `proxmox`, `pbs`, `aws`, `azure` and `gcp`";
 
 async fn create(
     state: &ApiState,
@@ -1033,25 +1137,24 @@ async fn create(
     owner: Owner,
     request: Result<Json<EntryRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Entry>), ApiError> {
-    let site = owner.site(&state.pool).await?;
-    authorize(user, site, true)?;
     let request = body(request)?;
     let mut tx = state.pool.begin().await?;
-    let (entry, details) = insert(&mut tx, owner, site, request).await?;
+    let place = owner.authorize(&mut tx, user, true).await?;
+    let (entry, details) = insert(&mut tx, owner, place, request).await?;
     record(&mut tx, user, "sensor_config.create", &entry, details).await?;
     tx.commit().await?;
     tracing::info!(user = %user.id, entry = %entry.id, name = %entry.name, "sensor config created");
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
-/// Adds the row `request` to `owner` of `site` in `tx`, checked as the
+/// Adds the row `request` to `owner` at `place` in `tx`, checked as the
 /// create routes check it, with its template's alerts when it asks for
 /// them. Returns the row and what the audit log keeps of it; the caller
 /// records it.
 pub(super) async fn insert(
     tx: &mut PgConnection,
     owner: Owner,
-    site: Option<Uuid>,
+    place: Place,
     request: EntryRequest,
 ) -> Result<(Entry, Value), ApiError> {
     let default_alerts = request.default_alerts;
@@ -1059,8 +1162,8 @@ pub(super) async fn insert(
     let mut valid =
         validate_with_host(request, by.address.as_deref()).map_err(ApiError::Invalid)?;
     check_run_by(&mut valid, &by)?;
-    check_plugin(&mut *tx, &valid, site).await?;
-    check_lookups(&mut *tx, &valid, site).await?;
+    check_plugin(&mut *tx, &valid, place).await?;
+    check_lookups(&mut *tx, &valid, place.site).await?;
     // Without its token a Proxmox VE check can only fail, and nothing can
     // propose one: a recommended check is accepted with it (ADR-0233).
     if valid.kind == monitorflow_apps::PROXMOX && !matches!(valid.secret, SecretChange::Set(_)) {
@@ -1070,18 +1173,19 @@ pub(super) async fn insert(
                 .into(),
         ));
     }
-    let (site_id, server_id) = owner.columns();
+    let (site_id, server_id, tag_id) = owner.columns();
     let secret = valid.sealed_secret()?;
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
     let entry: Entry = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO sensor_configs
-             (site_id, server_id, kind, name, instance, interval_ms, timeout_ms, params, enabled,
-              probe, probe_relay_id, secret)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+             (site_id, server_id, tag_id, kind, name, instance, interval_ms, timeout_ms, params,
+              enabled, probe, probe_relay_id, secret)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING {ENTRY_COLUMNS}"
     )))
     .bind(site_id)
     .bind(server_id)
+    .bind(tag_id)
     .bind(&valid.kind)
     .bind(&valid.name)
     .bind(&valid.instance)
@@ -1100,8 +1204,7 @@ pub(super) async fn insert(
         // The template's alerts, in the same transaction (ADR-0183).
         let added = super::check_templates::add_alerts(
             &mut *tx,
-            site_id,
-            server_id,
+            (site_id, server_id, tag_id),
             &entry.kind,
             &entry.name,
         )
@@ -1131,13 +1234,24 @@ pub async fn create_server(
     create(&state, &user, Owner::Server(parse_id(&id)?), request).await
 }
 
+/// `POST /api/tags/{id}/sensor_configs`: 201 with the new [`Entry`], for
+/// those who manage the tag (ADR-0240).
+pub async fn create_tag(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    request: Result<Json<EntryRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<Entry>), ApiError> {
+    create(&state, &user, Owner::Tag(parse_id(&id)?), request).await
+}
+
 /// Locks the row `id` in `tx` after checking the user may change it;
-/// with the site it configures.
+/// with its owner and where that is.
 async fn lock_entry(
     tx: &mut PgConnection,
     user: &CurrentUser,
     id: Uuid,
-) -> Result<(Entry, Option<Uuid>), ApiError> {
+) -> Result<(Entry, Owner, Place), ApiError> {
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
     let entry: Option<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ENTRY_COLUMNS} FROM sensor_configs WHERE id = $1 FOR UPDATE"
@@ -1145,21 +1259,14 @@ async fn lock_entry(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let site = match &entry {
-        Some(Entry {
-            server_id: Some(server),
-            ..
-        }) => {
-            sqlx::query_scalar("SELECT site_id FROM servers WHERE id = $1")
-                .bind(server)
-                .fetch_optional(&mut *tx)
-                .await?
-        }
-        Some(entry) => entry.site_id,
-        None => None,
+    let Some(entry) = entry else {
+        // As for a row outside the user's sites.
+        authorize(user, None, true)?;
+        return Err(ApiError::NotFound);
     };
-    authorize(user, site, true)?;
-    Ok((entry.ok_or(ApiError::NotFound)?, site))
+    let owner = Owner::of(entry.server_id, entry.tag_id, entry.site_id);
+    let place = owner.authorize(tx, user, true).await?;
+    Ok((entry, owner, place))
 }
 
 /// `PUT /api/sensor_configs/{id}`: replaces the row; 200 with the
@@ -1172,12 +1279,8 @@ pub async fn update(
 ) -> Result<Json<Entry>, ApiError> {
     let id = parse_id(&id)?;
     let mut tx = state.pool.begin().await?;
-    let (before, site) = lock_entry(&mut tx, &user, id).await?;
+    let (before, owner, place) = lock_entry(&mut tx, &user, id).await?;
     let request = body(request)?;
-    let owner = match before.server_id {
-        Some(server) => Owner::Server(server),
-        None => Owner::Site(site.unwrap_or_default()),
-    };
     let by = run_by(&mut tx, owner, request.probe.as_deref()).await?;
     let mut valid = validate_full(request, by.address.as_deref(), before.secret_set)
         .map_err(ApiError::Invalid)?;
@@ -1191,8 +1294,8 @@ pub async fn update(
         )));
     }
     check_run_by(&mut valid, &by)?;
-    check_plugin(&mut *tx, &valid, site).await?;
-    check_lookups(&mut tx, &valid, site).await?;
+    check_plugin(&mut *tx, &valid, place).await?;
+    check_lookups(&mut tx, &valid, place.site).await?;
     let keep = valid.secret == SecretChange::Keep;
     let secret = valid.sealed_secret()?;
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
@@ -1234,7 +1337,7 @@ pub async fn delete(
 ) -> Result<StatusCode, ApiError> {
     let id = parse_id(&id)?;
     let mut tx = state.pool.begin().await?;
-    let (entry, _) = lock_entry(&mut tx, &user, id).await?;
+    let (entry, _, _) = lock_entry(&mut tx, &user, id).await?;
     sqlx::query("DELETE FROM sensor_configs WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
@@ -1280,14 +1383,8 @@ pub async fn effective(
     let (_, revision, applied_revision, applied_at, site_interval, device) =
         server.ok_or(ApiError::NotFound)?;
     let (check_interval_ms, check_interval_origin) = builtin_interval(site_interval);
-    // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
-    let entries: Vec<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {ENTRY_COLUMNS} FROM sensor_configs WHERE site_id = $1 OR server_id = $2"
-    )))
-    .bind(site_id)
-    .bind(server_id)
-    .fetch_all(&mut *tx)
-    .await?;
+    let entries = rows_of(&mut tx, site_id, server_id).await?;
+    let tags = ServerTags::of(&mut *tx, server_id).await?;
     tx.commit().await?;
     Ok(Json(Effective {
         server_id,
@@ -1298,7 +1395,7 @@ pub async fn effective(
         applied_revision,
         applied_at,
         in_sync: applied_revision == Some(revision),
-        sensors: effective_sensors_of(&entries, check_interval_ms, device),
+        sensors: effective_sensors_of(&entries, check_interval_ms, device, &tags),
     }))
 }
 
@@ -1332,6 +1429,35 @@ pub async fn effective_site(
     }))
 }
 
+/// `GET /api/tags/{id}/sensors`: the built-in defaults overlaid with the
+/// tag's rows (ADR-0240), as a server with only this tag, on a site
+/// without rows, runs them.
+pub async fn effective_tag(
+    State(state): State<ApiState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<Json<TagEffective>, ApiError> {
+    let tag_id = parse_id(&id)?;
+    let mut conn = state.pool.acquire().await?;
+    Owner::Tag(tag_id)
+        .authorize(&mut conn, &user, false)
+        .await?;
+    // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
+    let entries: Vec<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ENTRY_COLUMNS} FROM sensor_configs WHERE tag_id = $1"
+    )))
+    .bind(tag_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let tags = ServerTags::only(&mut *conn, tag_id).await?;
+    let (check_interval_ms, _) = builtin_interval(None);
+    Ok(Json(TagEffective {
+        tag_id,
+        check_interval_ms,
+        sensors: effective_sensors_of(&entries, check_interval_ms, false, &tags),
+    }))
+}
+
 /// The sensors `server_id` of `site_id` runs, as
 /// `GET /api/servers/{id}/sensors` lists them, for a site whose built-in
 /// checks run every `site_interval` milliseconds when set.
@@ -1341,14 +1467,9 @@ pub(super) async fn server_effective(
     site_id: Uuid,
     site_interval: Option<i32>,
 ) -> Result<Vec<EffectiveSensor>, sqlx::Error> {
-    // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
-    let entries: Vec<Entry> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {ENTRY_COLUMNS} FROM sensor_configs WHERE site_id = $1 OR server_id = $2"
-    )))
-    .bind(site_id)
-    .bind(server_id)
-    .fetch_all(pool)
-    .await?;
+    let mut conn = pool.acquire().await?;
+    let entries = rows_of(&mut conn, site_id, server_id).await?;
+    let tags = ServerTags::of(&mut *conn, server_id).await?;
     let device: bool = sqlx::query_scalar("SELECT kind = 'device' FROM servers WHERE id = $1")
         .bind(server_id)
         .fetch_optional(pool)
@@ -1358,15 +1479,36 @@ pub(super) async fn server_effective(
         &entries,
         builtin_interval(site_interval).0,
         device,
+        &tags,
     ))
+}
+
+/// The rows of `server_id` of `site_id`: its own, its site's and its
+/// tags'.
+async fn rows_of(
+    db: &mut PgConnection,
+    site_id: Uuid,
+    server_id: Uuid,
+) -> Result<Vec<Entry>, sqlx::Error> {
+    // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ENTRY_COLUMNS} FROM sensor_configs
+         WHERE site_id = $1 OR server_id = $2
+            OR tag_id IN (SELECT tag_id FROM server_tags WHERE server_id = $2)"
+    )))
+    .bind(site_id)
+    .bind(server_id)
+    .fetch_all(&mut *db)
+    .await
 }
 
 /// Resolves `entries` over the built-in checks every
 /// `builtin_interval_ms` with [`sensor_config::resolve`], the function the
 /// push uses, then names the row each sensor comes from: the server's
-/// row for its key if any, else the site's, else a built-in default.
+/// row for its key if any, else its strongest tag's, else the site's,
+/// else a built-in default.
 fn effective_sensors(entries: &[Entry], builtin_interval_ms: u64) -> Vec<EffectiveSensor> {
-    effective_sensors_of(entries, builtin_interval_ms, false)
+    effective_sensors_of(entries, builtin_interval_ms, false, &ServerTags::default())
 }
 
 /// [`effective_sensors`] of a server, or of a `device`, which runs no
@@ -1376,6 +1518,7 @@ fn effective_sensors_of(
     entries: &[Entry],
     builtin_interval_ms: u64,
     device: bool,
+    tags: &ServerTags,
 ) -> Vec<EffectiveSensor> {
     let mut probe: Vec<EffectiveSensor> = entries
         .iter()
@@ -1383,6 +1526,8 @@ fn effective_sensors_of(
         .map(|e| EffectiveSensor {
             origin: Origin::Server,
             entry_id: Some(e.id),
+            tag: None,
+            also_set_by: Vec::new(),
             kind: e.kind.clone(),
             name: e.name.clone(),
             instance: e.instance.clone(),
@@ -1399,20 +1544,20 @@ fn effective_sensors_of(
         return probe;
     }
     let entries: Vec<&Entry> = entries.iter().filter(|e| e.probe.is_none()).collect();
-    let mut sensors = agent_sensors(&entries, builtin_interval_ms);
+    let mut sensors = agent_sensors(&entries, builtin_interval_ms, tags);
     sensors.extend(probe);
     sensors
 }
 
-fn agent_sensors(entries: &[&Entry], builtin_interval_ms: u64) -> Vec<EffectiveSensor> {
+fn agent_sensors(
+    entries: &[&Entry],
+    builtin_interval_ms: u64,
+    tags: &ServerTags,
+) -> Vec<EffectiveSensor> {
     let rows = entries
         .iter()
         .map(|e| Row {
-            layer: if e.server_id.is_some() {
-                Layer::Server
-            } else {
-                Layer::Site
-            },
+            layer: tags.layer(e.server_id.is_some(), e.tag_id),
             spec: Spec {
                 kind: e.kind.clone(),
                 name: e.name.clone(),
@@ -1427,21 +1572,21 @@ fn agent_sensors(entries: &[&Entry], builtin_interval_ms: u64) -> Vec<EffectiveS
     sensor_config::resolve(rows, builtin_interval_ms)
         .into_iter()
         .map(|spec| {
-            let of = |server: bool| {
-                entries.iter().find(|e| {
-                    e.server_id.is_some() == server
-                        && e.name == spec.name
-                        && e.instance == spec.instance
+            let setters: Vec<Setter> = entries
+                .iter()
+                .filter(|e| e.name == spec.name && e.instance == spec.instance)
+                .map(|e| Setter {
+                    id: e.id,
+                    server: e.server_id.is_some(),
+                    tag: e.tag_id,
                 })
-            };
-            let (origin, entry_id) = match (of(true), of(false)) {
-                (Some(e), _) => (Origin::Server, Some(e.id)),
-                (None, Some(e)) => (Origin::Site, Some(e.id)),
-                (None, None) => (Origin::Default, None),
-            };
+                .collect();
+            let source = tags.source(&setters);
             EffectiveSensor {
-                origin,
-                entry_id,
+                origin: source.origin,
+                entry_id: source.entry_id,
+                tag: source.tag,
+                also_set_by: source.also_set_by,
                 primary: PrimaryMetric::of(&spec.kind),
                 kind: spec.kind,
                 name: spec.name,
@@ -1594,6 +1739,7 @@ mod tests {
             id: Uuid::new_v4(),
             site_id: owner.filter(|_| !server),
             server_id: owner.filter(|_| server),
+            tag_id: None,
             kind: name.into(),
             name: name.into(),
             instance: instance.into(),
@@ -1647,5 +1793,45 @@ mod tests {
             && s.entry_id.is_none()
             && s.interval_ms == 300_000));
         assert_eq!(defaults.len(), 5);
+    }
+
+    #[test]
+    fn tag_checks_come_between_the_site_and_the_server() {
+        let (linux, databases) = (Uuid::from_u128(10), Uuid::from_u128(11));
+        let tags = ServerTags::new(vec![
+            (linux, 0, "linux".into()),
+            (databases, 10, "databases".into()),
+        ]);
+        let of_tag = |tag, name, interval_ms| Entry {
+            site_id: None,
+            tag_id: Some(tag),
+            ..entry(false, name, "", interval_ms, true)
+        };
+        let entries = [
+            entry(false, "cpu", "", 30_000, true),
+            of_tag(linux, "cpu", 20_000),
+            of_tag(databases, "cpu", 10_000),
+            of_tag(linux, "memory", 15_000),
+            entry(true, "memory", "", 5_000, true),
+        ];
+        let sensors = effective_sensors_of(&entries, 60_000, false, &tags);
+        let of = |name: &str| sensors.iter().find(|s| s.name == name).unwrap();
+        let names = |tags: &[TagRef]| tags.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        let cpu = of("cpu");
+        assert_eq!(
+            (cpu.origin, cpu.entry_id, cpu.interval_ms),
+            (Origin::Tag, Some(entries[2].id), 10_000)
+        );
+        assert_eq!(cpu.tag.as_ref().map(|t| t.name.as_str()), Some("databases"));
+        assert_eq!(names(&cpu.also_set_by), ["linux"]);
+        let memory = of("memory");
+        assert_eq!(
+            (memory.origin, memory.entry_id, memory.interval_ms),
+            (Origin::Server, Some(entries[4].id), 5_000)
+        );
+        assert!(memory.tag.is_none());
+        assert_eq!(names(&memory.also_set_by), ["linux"]);
+        // A device gets no agent check, from a tag or else.
+        assert!(effective_sensors_of(&entries, 60_000, true, &tags).is_empty());
     }
 }

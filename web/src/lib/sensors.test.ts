@@ -160,6 +160,7 @@ describe("application checks (ADR-0235)", () => {
     expect(seriesTitle(storage, "monitorflow_docker_storage_used_ratio", "local")).toBe("Storage local");
     expect(perWords("storage").count(3)).toBe("storage: 3");
     expect(perWords("container").count(1)).toBe("1 container");
+    expect(perWords("job").count(2)).toBe("2 backup jobs");
     expect(formatSensorValue("monitorflow_docker_container_running", 0)).toBe("stopped");
     expect(formatSensorValue("monitorflow_k8s_node_ready", 1)).toBe("ready");
     // A Proxmox VE node (ADR-0233): its state in words, the cluster's count as a number.

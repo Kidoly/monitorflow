@@ -36,6 +36,20 @@ fn storable(package: &Package) -> bool {
         && i64::try_from(package.size_bytes).is_ok()
 }
 
+/// Most held names kept from one report.
+pub const MAX_HELD: usize = 10_000;
+
+/// The names `report` says the host holds, those that fit a package name.
+fn held(report: &PackageReport) -> Vec<&str> {
+    report
+        .held
+        .iter()
+        .filter(|name| !name.is_empty() && fits(name, 256))
+        .take(MAX_HELD)
+        .map(String::as_str)
+        .collect()
+}
+
 impl PackageStore {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
@@ -116,6 +130,15 @@ impl PackageStore {
         .bind(column(|p| &p.severity))
         .bind(sizes)
         .bind(reboots)
+        .execute(&mut *tx)
+        .await?;
+        // What the host holds itself (ADR-0237); names it reports but has
+        // not installed mark nothing.
+        sqlx::query(
+            "UPDATE server_packages SET held = true WHERE server_id = $1 AND name = ANY($2)",
+        )
+        .bind(server)
+        .bind(held(report))
         .execute(&mut *tx)
         .await?;
         sqlx::query(

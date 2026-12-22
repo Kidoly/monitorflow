@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { t } from "@/i18n";
 import { setActiveLocale } from "@/i18n/locale";
 import { WEB1, WEB2, campaign, detail, server } from "@/test/campaigns";
 
@@ -17,6 +18,7 @@ import {
   draftFromCampaign,
   editMode,
   emptyDraft,
+  excludes,
   failedServers,
   inGroup,
   MAJOR_UPGRADES,
@@ -170,6 +172,16 @@ describe("toRequest", () => {
     expect(campaignTargets(servers, "c1", "site-1", []).map((s) => s.id)).toEqual(["a", "b"]);
     expect(campaignTargets(servers, "c1", "site-1", ["o", "x"]).map((s) => s.id)).toEqual(["o", "a", "b"]);
     expect(campaignTargets(servers, "c1", "", ["b"]).map((s) => s.id)).toEqual(["b"]);
+  });
+
+  it("targets the customer's servers with its tag, and the request names the tag", () => {
+    const tag = { id: "t1", name: "databases", color: "teal" as const, by_hand: true, by_rule: false };
+    const servers = [server({ id: "a", hostname: "db-1", tags: [tag] }), server({ id: "b", hostname: "web-1" }), server({ id: "x", customer_id: "c2", tags: [tag] })];
+    expect(campaignTargets(servers, "c1", "", [], false, null, false, "t1").map((s) => s.id)).toEqual(["a"]);
+    expect(campaignTargets(servers, "c1", "", ["b"], false, null, false, "t1").map((s) => s.id)).toEqual(["a", "b"]);
+    const request = toRequest({ ...emptyDraft("c1"), name: "Databases", tagId: "t1" });
+    expect(request).toMatchObject({ tag_id: "t1", server_ids: [] });
+    expect(validateCampaign(request, ["a"])).not.toContain(t("campaigns.check.target"));
   });
 
   it("leaves out hosts without package updates, unless it updates agents", () => {
@@ -514,10 +526,11 @@ describe("software and update approvals (ADR-0188)", () => {
       sources: "both",
       classifications: ["Updates"],
       hold: "KB1",
+      exclude: "linux-image-*",
       allowReboot: true,
     });
     expect(request).toMatchObject({ packages: [], security_only: false, allow_reboot: true, software: { action: "remove", catalog_ids: [SEVEN] } });
-    for (const key of ["third_party", "include_os", "classifications", "hold", "sources", "agent_version"]) {
+    for (const key of ["third_party", "include_os", "classifications", "hold", "exclude", "sources", "agent_version"]) {
       expect(key in request, key).toBe(false);
     }
   });
@@ -540,6 +553,45 @@ describe("software and update approvals (ADR-0188)", () => {
     // Named packages take no classifications.
     expect("classifications" in toRequest({ ...emptyDraft("c1"), update: "packages", packages: "KB1", classifications: ["Updates"] })).toBe(false);
     expect("classifications" in toRequest(emptyDraft("c1")) || "hold" in toRequest(emptyDraft("c1"))).toBe(false);
+  });
+
+  it("sends the exclusions of what an update includes", () => {
+    const typed = { exclude: "linux-image-*, postgresql-16", flatpakExclude: "org.mozilla.firefox", snapExclude: "lxd" };
+    const both = toRequest({ ...emptyDraft("c1"), ...typed, sources: "both", managers: ["flatpak", "winget"] });
+    expect(both.exclude).toEqual([
+      { manager: "os", pattern: "linux-image-*" },
+      { manager: "os", pattern: "postgresql-16" },
+      { manager: "flatpak", pattern: "org.mozilla.firefox" },
+    ]);
+    expect(toRequest({ ...emptyDraft("c1"), ...typed, sources: "apps", managers: ["snap"] }).exclude).toEqual([
+      { manager: "snap", pattern: "lxd" },
+    ]);
+    for (const update of ["agent", "major"] as const) {
+      expect("exclude" in toRequest({ ...emptyDraft("c1"), ...typed, update, agentVersion: "0.3.0" }), update).toBe(false);
+    }
+    expect("exclude" in toRequest(emptyDraft("c1"))).toBe(false);
+  });
+
+  it("matches exclusions as the server does", () => {
+    expect(excludes("linux-image-*", "linux-image-amd64")).toBe(true);
+    expect(excludes("linux-image-*", "linux-headers-amd64")).toBe(false);
+    expect(excludes("kernel*", "kernel")).toBe(true);
+    expect(excludes("*-dev", "libssl-dev")).toBe(true);
+    expect(excludes("libc6.1", "libc6x1")).toBe(false);
+    expect(excludes("postgresql-16", "postgresql-16")).toBe(true);
+    expect(excludes("Postgresql-16", "postgresql-16")).toBe(false);
+    expect(excludes("kb5034441", "KB5034441")).toBe(true);
+  });
+
+  it("checks exclusions", () => {
+    const rule = (pattern: string) => ({ manager: "os" as const, pattern });
+    expect(validateCampaign(valid({ exclude: [rule("linux-image-*")] }), ["s1"])).toEqual([]);
+    expect(validateCampaign(valid({ exclude: [rule("**")] }), ["s1"])).toEqual(['"**" would exclude everything.']);
+    expect(validateCampaign(valid({ packages: ["linux-image-amd64"], exclude: [rule("linux-*")] }), ["s1"])).toEqual([
+      '"linux-image-amd64" is both named and excluded.',
+    ]);
+    const many = Array.from({ length: 201 }, (_, i) => rule(`p${i}`));
+    expect(validateCampaign(valid({ exclude: many }), ["s1"])).toEqual(["At most 200 exclusions."]);
   });
 
   it("checks holds, held apps and the software chosen", () => {
@@ -626,16 +678,33 @@ describe("software and update approvals (ADR-0188)", () => {
         classifications: ["Critical Updates"],
         hold: ["KB1"],
         third_party: [{ manager: "winget", packages: [], hold: ["7zip.7zip"] }],
+        exclude: [
+          { manager: "os", pattern: "linux-image-*" },
+          { manager: "snap", pattern: "lxd" },
+        ],
       },
     });
     const back = draftFromCampaign(approved);
-    expect(back).toMatchObject({ classifications: ["Critical Updates"], hold: "KB1", appHold: "7zip.7zip" });
+    expect(back).toMatchObject({
+      classifications: ["Critical Updates"],
+      hold: "KB1",
+      appHold: "7zip.7zip",
+      exclude: "linux-image-*",
+      snapExclude: "lxd",
+    });
     expect(toRequest(back)).toMatchObject({
       classifications: ["Critical Updates"],
       hold: ["KB1"],
       third_party: [{ manager: "winget", packages: [], hold: ["7zip.7zip"] }],
     });
-    expect(requestFromCampaign(approved, back)).toMatchObject({ classifications: ["Critical Updates"], hold: ["KB1"] });
+    expect(requestFromCampaign(approved, back)).toMatchObject({
+      classifications: ["Critical Updates"],
+      hold: ["KB1"],
+      exclude: approved.spec.exclude,
+    });
+    // A winget exclusion made through the API comes back as a held app.
+    const winget = detail({ spec: { ...approved.spec, third_party: [], exclude: [{ manager: "winget", pattern: "Mozilla.Firefox" }] } });
+    expect(draftFromCampaign(winget).appHold).toBe("Mozilla.Firefox");
   });
 });
 

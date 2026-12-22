@@ -39,12 +39,14 @@ use super::{
     tags(
         (name = "sensors", description = "What each server checks and how often. A server runs the built-in \
 checks (cpu, memory, disk and disk activity, every minute or at its site's interval), overlaid with its site's \
-rows, then its own: a row replaces the sensor of the same name and instance below it, and a disabled row removes \
-it. Agents pick up a change within seconds; the effective view says whether the agent runs the current \
+rows, then its tags' (ADR-0240), then its own: a row replaces the sensor of the same name and instance below it, \
+and a disabled row removes it. When two tags of a server set the same sensor, the one with the higher priority \
+wins; at the same priority, the first in alphabetical order. Agents pick up a change within seconds; the effective view says whether the agent runs the current \
 configuration. Offline alerts and the site's check interval are here too. Area `alerts`."),
         (name = "thresholds", description = "When a metric opens an incident. Every server is checked \
 against the built-in thresholds (CPU, memory, disk space, disk wait), overlaid with its site's rows, then its \
-own: a row replaces the threshold of the same metric and instance below it, and a disabled row turns it off. \
+tags' (ADR-0240), then its own: a row replaces the threshold of the same metric and instance below it, and a \
+disabled row turns it off. Between two tags, the higher priority wins, then the first in alphabetical order. \
 A threshold opens a warning or critical incident once the value has stayed past it for `duration_s`, and \
 resolves it once the value is back by more than the recovery margin (`hysteresis`). Area `alerts`."),
     )
@@ -103,7 +105,7 @@ pub mod ex {
     /// A site's row checking two services every 30 seconds.
     pub fn sensor_config() -> Value {
         json!({
-            "id": SENSOR_CONFIG, "site_id": SITE, "server_id": null,
+            "id": SENSOR_CONFIG, "site_id": SITE, "server_id": null, "tag_id": null,
             "kind": "systemd", "name": "services", "instance": "",
             "interval_ms": 30000, "timeout_ms": null,
             "params": {"units": "nginx.service,postgresql.service"},
@@ -134,7 +136,7 @@ pub mod ex {
     /// A site's row on available memory.
     pub fn threshold() -> Value {
         json!({
-            "id": THRESHOLD, "site_id": SITE, "server_id": null,
+            "id": THRESHOLD, "site_id": SITE, "server_id": null, "tag_id": null,
             "metric": "monitorflow_memory_available_ratio", "instance": null,
             "comparison": "<", "warning": 0.15, "critical": 0.05,
             "duration_s": 600, "hysteresis": 0.02, "enabled": true, "kind": "value",
@@ -230,7 +232,7 @@ pub mod ex {
             "starts_at": "2026-11-14T22:00:00Z", "ends_at": "2026-11-15T00:00:00Z",
             "active": false, "reason": "Kernel upgrade and reboot",
             "created_by_username": "alice", "created_at": "2026-11-14T09:30:00Z",
-            "checks": null, "window_id": null, "can_end": true
+            "checks": null, "window_id": null, "tag_id": null, "tag_name": null, "can_end": true
         })
     }
 }
@@ -297,8 +299,31 @@ account with `auth` `windows` (SSPI, NTLM or Kerberos: on the server's Windows a
 node or cluster through its API (ADR-0233), over HTTPS only: `token_id` names a read-only API token \
 (`monitorflow@pve!monitorflow` by default) and `token` is its secret, sealed and kept like a password, \
 required on a create; \
-`fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. On a create, `\"default_alerts\": true` also adds the \
-template's alerts, named after the check, where none exists on that metric.\n\n\
+`fingerprint` trusts the node's own certificate, which the machine's roots do not. `docker` runs on the server's agent only. \
+`restic` (ADR-0242) reads the backup jobs of a restic repository with the `restic` program of the server's \
+Linux agent, never from a probe: `repository` (a local path, `sftp:`, `rest:`, `s3:`, `b2:` or `azure:`), \
+`password`, `storage_user` and `storage_key` (the storage's read-only credentials) and `group_by` \
+(`host,paths`); `password` and `storage_key` are sealed together and never returned: an update without \
+`password` keeps both while `repository` stays the same. `borg` (ADR-0242) reads a Borg repository, or the \
+series of archives `glob` selects, as one backup job with the `borg` program of the server's Linux agent: \
+`repository` (a local path, `ssh://user@host:port/path` or `user@host:path`) and `password` (the \
+passphrase, empty for an unencrypted repository; sealed, never returned, kept by an update without it while \
+`repository` stays the same). `pbs` (ADR-0242) reads the backup groups, sync jobs and verify jobs of a \
+Proxmox Backup Server from a probe only: `host` (the device's address by default), `port` (8007), \
+`token_id` (`monitorflow@pbs!monitorflow`), `token` (its secret, sealed, never returned, kept by an update \
+without it while `host` and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the \
+probe's roots do not trust). `windows_backup` (ADR-0242) reads the backup of Windows Server Backup with \
+a script built into the server's Windows agent, and takes no parameter. `veeam` (ADR-0242) reads the jobs \
+of a Veeam Backup & Replication server through its REST API, from the backup server's agent or a probe: \
+`host` (`127.0.0.1` from the agent, the device's address from a probe), `port` (9419), `user` (an account \
+with the Backup Viewer role), `password` (sealed, never returned, kept by an update without it while `host` \
+and `port` stay the same) and `fingerprint` (the SHA-256 of a certificate the machine's roots do not \
+trust); without `user` and `password`, as an import creates it, it says `login` until they are given. \
+`veeam_agent` (ADR-0242) reads the jobs of Veeam Agent for Linux with its `veeamconfig` program, from the \
+server's Linux agent only, and takes no parameter; the agent's user must be in the `veeam` group. \
+Backup checks run every 10 minutes \
+(`interval_ms` and `timeout_ms` of their template). On a create, `\"default_alerts\": true` also adds the \
+template's alerts, named after the check, where none exists on that metric and kind.\n\n\
 Audited as `sensor_config.create`, `sensor_config.update` or `sensor_config.delete`, with the names of the \
 parameters but never their values. Connected agents get the change within seconds."
     };
@@ -307,7 +332,9 @@ parameters but never their values. Connected agents get the change within second
 #[utoipa::path(get, path = "/api/v1/servers/{id}/sensors", tag = "sensors",
     summary = "Get a server's effective sensors",
     description = "What the server's agent runs: the built-in checks overlaid with its site's rows, then its \
-own, each with where it comes from (`origin`, and the row's `entry_id`). A ready-made application check also \
+tags', then its own, each with where it comes from (`origin`, and the row's `entry_id`). A sensor from a tag \
+names it in `tag`; `also_set_by` lists the server's other tags that set the same sensor, which it won \
+over. A ready-made application check also \
 has `primary`, the metric that stands for it in the server's sensor list, with `per` when there is one row per \
 container or node (ADR-0235). `revision` is the configuration's; `in_sync` says whether the agent has applied \
 it.\n\n\
@@ -346,7 +373,7 @@ fn server_sensor_configs() {}
 #[utoipa::path(post, path = "/api/v1/servers/{id}/sensor_configs", tag = "sensors",
     summary = "Add a sensor row to a server",
     description = concat!("Adds a sensor to one server, or replaces for it the sensor of the same name and instance \
-that its site or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n\
+that its site, its tags or the built-in checks give; with `enabled: false`, removes that sensor from it.\n\n\
 **Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\n", sensor_config_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The server")),
     request_body(content = sensors::EntryRequest, examples(
@@ -429,7 +456,7 @@ fn site_sensor_configs() {}
 #[utoipa::path(post, path = "/api/v1/sites/{id}/sensor_configs", tag = "sensors",
     summary = "Add a sensor row to a site",
     description = concat!("Adds a sensor to every server of the site, or replaces the built-in sensor of the same name \
-and instance; with `enabled: false`, removes it. A server's own row still wins over the site's.\n\n\
+and instance; with `enabled: false`, removes it. A server's tags and its own rows still win over the site's.\n\n\
 **Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\n", sensor_config_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The site")),
     request_body(content = sensors::EntryRequest, example = json!({
@@ -452,9 +479,10 @@ fn create_site_sensor_config() {}
 
 #[utoipa::path(put, path = "/api/v1/sensor_configs/{id}", tag = "sensors",
     summary = "Replace a sensor row",
-    description = concat!("Replaces every field of a site's or a server's row; fields left out take their defaults. \
-The row stays on its site or server. Safe to repeat.\n\n\
-**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\n", sensor_config_rules!()),
+    description = concat!("Replaces every field of a site's, a tag's or a server's row; fields left out take their \
+defaults. The row stays where it is. Safe to repeat.\n\n\
+**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who \
+manage the tag. **Area**: `alerts`.\n\n", sensor_config_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The row")),
     request_body(content = sensors::EntryRequest, example = json!({
         "kind": "systemd", "name": "services", "interval_ms": 60000,
@@ -473,16 +501,17 @@ The row stays on its site or server. Safe to repeat.\n\n\
 outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 404, description = "No such row, or outside the key's reach: `not_found`",
             body = ErrorBody),
-        (status = 409, description = "Another row of the same site or server has this name and \
+        (status = 409, description = "Another row of the same site, tag or server has this name and \
 instance: `conflict`", body = ErrorBody),
     ))]
 fn update_sensor_config() {}
 
 #[utoipa::path(delete, path = "/api/v1/sensor_configs/{id}", tag = "sensors",
     summary = "Delete a sensor row",
-    description = "Deletes a site's or a server's row: what it replaced or removed below comes back. A second \
+    description = "Deletes a site's, a tag's or a server's row: what it replaced or removed below comes back. A second \
 request is 404.\n\n\
-**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.",
+**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who \
+manage the tag. **Area**: `alerts`.",
     params(("id" = uuid::Uuid, Path, description = "The row")),
     responses(
         (status = 204, description = "Deleted"),
@@ -596,7 +625,8 @@ within seconds; an open incident's `threshold` still shows the values it opened 
 #[utoipa::path(get, path = "/api/v1/servers/{id}/thresholds/effective", tag = "thresholds",
     summary = "Get a server's effective thresholds",
     description = "The thresholds MonitorFlow checks the server's metrics against: the built-in ones \
-overlaid with its site's rows, then its own, each with where it comes from. Muted ones are listed with \
+overlaid with its site's rows, then its tags', then its own, each with where it comes from. A threshold from \
+a tag names it in `tag`; `also_set_by` lists the server's other tags that set it, which it won over. Muted ones are listed with \
 `enabled: false`. One metric and instance can have one rule of each `kind`. `recommended` lists rules \
 MonitorFlow suggests for the site that nobody added or declined yet: post one to the site's thresholds to \
 add it, or the same with `enabled: false` to decline it.\n\n\
@@ -633,8 +663,8 @@ fn server_thresholds() {}
 #[utoipa::path(post, path = "/api/v1/servers/{id}/thresholds", tag = "thresholds",
     summary = "Add a threshold row to a server",
     description = concat!("Sets a threshold for one server, replacing for it the one of the same metric and \
-instance that its site or the built-in thresholds give; with `enabled: false`, turns that threshold off for \
-it.\n\n\
+instance that its site, its tags or the built-in thresholds give; with `enabled: false`, turns that threshold \
+off for it.\n\n\
 **Who**: operator or above (\"Read and change\") on the server's site. **Area**: `alerts`.\n\n",
         threshold_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The server")),
@@ -714,8 +744,8 @@ fn site_thresholds() {}
 #[utoipa::path(post, path = "/api/v1/sites/{id}/thresholds", tag = "thresholds",
     summary = "Add a threshold row to a site",
     description = concat!("Sets a threshold for every server of the site, replacing the built-in one of the \
-same metric and instance; with `enabled: false`, turns it off. A server's own row still wins over the \
-site's.\n\n\
+same metric and instance; with `enabled: false`, turns it off. A server's tags and its own rows still win \
+over the site's.\n\n\
 **Who**: operator or above (\"Read and change\") on the site. **Area**: `alerts`.\n\n",
         threshold_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The site")),
@@ -802,9 +832,10 @@ fn preview_site_threshold() {}
 
 #[utoipa::path(put, path = "/api/v1/thresholds/{id}", tag = "thresholds",
     summary = "Replace a threshold row",
-    description = concat!("Replaces every field of a site's or a server's row; fields left out take their \
-defaults. The row stays on its site or server. Safe to repeat.\n\n\
-**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.\n\n",
+    description = concat!("Replaces every field of a site's, a tag's or a server's row; fields left out take \
+their defaults. The row stays where it is. Safe to repeat.\n\n\
+**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who \
+manage the tag. **Area**: `alerts`.\n\n",
         threshold_rules!()),
     params(("id" = uuid::Uuid, Path, description = "The row")),
     request_body(content = thresholds::EntryRequest, example = json!({
@@ -822,16 +853,18 @@ defaults. The row stays on its site or server. Safe to repeat.\n\n\
 outside the key's areas: `api_key_scope`", body = ErrorBody),
         (status = 404, description = "No such row, or outside the key's reach: `not_found`",
             body = ErrorBody),
-        (status = 409, description = "Another row of the same site or server has this metric and \
-instance: `conflict`", body = ErrorBody),
+        (status = 409, description = "Another row of the same site, tag or server has this metric \
+and instance: `conflict`", body = ErrorBody),
     ))]
 fn update_threshold() {}
 
 #[utoipa::path(delete, path = "/api/v1/thresholds/{id}", tag = "thresholds",
     summary = "Delete a threshold row",
-    description = "Deletes a site's or a server's row: what it replaced or turned off below comes back. \
+    description = "Deletes a site's, a tag's or a server's row: what it replaced or turned off below comes \
+back. \
 Audited as `threshold.delete`. A second request is 404.\n\n\
-**Who**: operator or above (\"Read and change\") on the row's site. **Area**: `alerts`.",
+**Who**: operator or above (\"Read and change\") on the row's site; for a tag's row, those who \
+manage the tag. **Area**: `alerts`.",
     params(("id" = uuid::Uuid, Path, description = "The row")),
     responses(
         (status = 204, description = "Deleted"),
@@ -1069,7 +1102,9 @@ fn sources_status() -> serde_json::Value {
     description = "The packages of the server's latest report, by name and architecture, with the version \
 an upgrade would install. `upgradable=true` keeps those with an upgrade. On Windows servers, the entries are \
 updates: `name` is the KB number or update ID, with `title`, `classification`, `severity` and `size_bytes`. \
-`reported_at` and `reboot_required` are `null` until the agent sent a report.\n\n\
+`reported_at` and `reboot_required` are `null` until the agent sent a report. `held`: the host holds the \
+package itself (`apt-mark hold`, `dnf versionlock`); `excluded`: an exclusion of the server or its site leaves \
+it alone (`/servers/{id}/update-exclusions`). Both are still listed.\n\n\
 **Pages**: `limit` packages per page, 1 to 5000, 500 by default; pass `next_cursor` as `cursor` for the next \
 page, `null` on the last one. Unknown parameters are 400.\n\n\
 **Who**: any role on the server's site. **Area**: `updates`.",
@@ -1081,10 +1116,12 @@ page, `null` on the last one. Unknown parameters are 400.\n\n\
                 "packages": [
                     {"name": "libssl3", "arch": "amd64", "version": "3.0.14-1~deb12u2",
                      "upgradable_version": "3.0.15-1~deb12u1", "title": null, "classification": null,
-                     "severity": null, "size_bytes": null, "reboot_required": false},
-                    {"name": "openssl", "arch": "amd64", "version": "3.0.14-1~deb12u2",
-                     "upgradable_version": "3.0.15-1~deb12u1", "title": null, "classification": null,
-                     "severity": null, "size_bytes": null, "reboot_required": false}
+                     "severity": null, "size_bytes": null, "reboot_required": false, "held": false,
+                     "excluded": false},
+                    {"name": "linux-image-amd64", "arch": "amd64", "version": "6.1.112-1",
+                     "upgradable_version": "6.1.115-1", "title": null, "classification": null,
+                     "severity": null, "size_bytes": null, "reboot_required": false, "held": false,
+                     "excluded": true}
                 ],
                 "next_cursor": null
             })),
@@ -1101,7 +1138,8 @@ fn server_packages() {}
 Windows, Flatpak and Snap on Linux, each `available`, `absent` or `unusable` with its counts, and the apps \
 they list as installed, by manager, ID and scope, with the version an update would install. `pending=true` \
 keeps those with an update, `manager` one manager's. `reported` is false, with nothing listed, until the agent \
-reports third-party managers. OS packages stay in `/servers/{id}/packages`.\n\n\
+reports third-party managers. OS packages stay in `/servers/{id}/packages`. `excluded`: an exclusion of the \
+server or its site leaves the app alone (`/servers/{id}/update-exclusions`).\n\n\
 **Pages**: `limit` apps per page, 1 to 5000, 500 by default; pass `next_cursor` as `cursor` for the next \
 page, `null` on the last one. `managers` is complete on every page. Unknown parameters are 400.\n\n\
 **Who**: any role on the server's site. **Area**: `updates`.",
@@ -1119,10 +1157,10 @@ page, `null` on the last one. `managers` is complete on every page. Unknown para
                 "packages": [
                     {"manager": "flatpak", "id": "app/org.mozilla.firefox/x86_64/stable",
                      "name": "Firefox", "version": "131.0", "available_version": "132.0",
-                     "scope": "machine", "origin": "flathub"},
+                     "scope": "machine", "origin": "flathub", "excluded": true},
                     {"manager": "flatpak", "id": "runtime/org.freedesktop.Platform/x86_64/23.08",
                      "name": "Freedesktop Platform", "version": "23.08.24", "available_version": null,
-                     "scope": "machine", "origin": "flathub"}
+                     "scope": "machine", "origin": "flathub", "excluded": false}
                 ],
                 "next_cursor": null
             })),

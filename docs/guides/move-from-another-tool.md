@@ -15,12 +15,13 @@ Switching monitoring tools usually means typing everything again: hundreds of ho
 | In your current tool | In MonitorFlow |
 | --- | --- |
 | Hosts, targets | Servers waiting for their agent, with their name, addresses and system. A host with no agent, only pinged or polled over SNMP, becomes a device, checked from a relay of the site or the central server |
-| Items, scrape jobs, probes | Checks: services, TCP and UDP ports, pings, log patterns, websites, SNMP, databases, Docker, Java, Kubernetes and VMware; CPU, memory, disks and network traffic are measured on every server already |
+| Items, scrape jobs, probes | Checks: services, TCP and UDP ports, pings, log patterns, websites, SNMP, databases, Docker, Java, Kubernetes, Veeam and VMware; CPU, memory, disks and network traffic are measured on every server already |
 | Triggers, alerting rules | Alerts with warning and critical levels, how long a problem must last, and the recovery margin |
 | Trigger dependencies | Dependencies: what is behind what |
 | Maintenances, silences, mute time intervals | Silences for one-time periods, maintenance windows for recurring ones |
 | Network discovery rules | Network scans of the site |
 | Services and SLAs | Business services, with the SLA's target |
+| Host groups and templates, labels of targets | Tags, put by hand on the servers: Zabbix host groups and templates by their name, Prometheus labels as `name:value`, like `env:prod` |
 | Media types and user media, receivers | Email, webhook, Slack, Teams and Discord notification channels |
 
 Every line of the preview is in one of three lists:
@@ -57,6 +58,7 @@ What maps how:
 - A host linked to a PostgreSQL, MySQL, MariaDB, Redis or Docker template of the Zabbix agent or agent 2 gets MonitorFlow's ready-made check of that kind, with its default alerts, connecting where the template's macros say; the template's items and triggers are not listed again. Passwords are not imported: enter them on the check. ODBC templates cannot be moved, but for "MSSQL by ODBC", which becomes the SQL Server check at `{$MSSQL.PORT}`, as "MSSQL by Zabbix agent 2" does at `{$MSSQL.URI}`.
 - A host linked to a JMX template ("Generic Java JMX", "Apache Tomcat by JMX", "Apache Kafka by JMX") gets MonitorFlow's Java check instead, with its default alerts. It reads the JVM through the Jolokia agent at its port 8778, not through Zabbix's Java gateway: add Jolokia to the JVM as [How to monitor a Java application](monitor-java-jmx.md) shows.
 - A host linked to the "Kubernetes cluster state by HTTP" or "Kubernetes nodes by HTTP" template, or their siblings, gets one Kubernetes check of the cluster at the address of `{$KUBE.API.URL}`, run from the central server or a relay. The token is a secret macro, never exported: enter it and the cluster's CA on the check.
+- A host linked to the "Veeam Backup and Replication by HTTP" template gets the Veeam Backup & Replication check, at the address and port of `{$VEEAM.API.URL}` (the host itself when it says `localhost`) with the account of `{$VEEAM.USER}`, and its default alerts. One linked to "Veeam Backup Enterprise Manager by HTTP" gets the same check, at the address of `{$VEEAM.MANAGER.API.URL}` and the backup server's port 9419: that template read Enterprise Manager's totals, the check reads each job of the backup server. The password is a secret macro, never exported: enter it on the check, and, for Enterprise Manager's template, the user name of an account with the Veeam Backup Viewer role, as [How to monitor Veeam Backup & Replication](monitor-veeam-backup-replication.md) shows.
 - Trigger dependencies become dependencies of the checks the triggers became.
 - One-time maintenance periods become silences, daily, weekly and monthly ones maintenance windows, of the hosts and host groups they cover; with tags, of the checks made from the triggers with those tags.
 - Network discovery rules become network scans of the site, with their ranges, TCP ports, SNMP credentials and the nearest schedule (every hour, day or week). Discovery actions are not moved: MonitorFlow proposes what a scan finds, and you add it.
@@ -86,7 +88,7 @@ What maps how:
 1. Read the three lists. Untick anything you do not want: what depends on it (the checks of a server you unticked) is left out too.
 2. Choose **Create** (the button says how many items). Everything is created in one step and written to the audit log.
 3. Importing the same configuration again creates nothing twice: lines MonitorFlow has already show **Already there**.
-4. Changed your mind? Open the import under **Earlier imports** and choose **Undo this import…**. It removes what the import created, except servers whose agent has already arrived, which keep their checks.
+4. Changed your mind? Open the import under **Earlier imports** and choose **Undo this import…**. It removes what the import created. Servers whose agent has already arrived stay, with their checks and tags, and so does a tag something uses by then, like a rule or another server.
 
 Everything here is also in the public API, under `/api/v1/imports`: list the sources, read files or connect, read the preview, confirm with the items to leave out, and undo.
 

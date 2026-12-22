@@ -15,6 +15,7 @@ import * as dependencies from "./dependencies";
 import * as devices from "./devices";
 import * as discovery from "./discovery";
 import * as display from "./display";
+import * as exclusions from "./exclusions";
 import * as fleet from "./fleet";
 import * as flows from "./flows";
 import * as followUp from "./followUp";
@@ -33,13 +34,16 @@ import * as monitoring from "./monitoring";
 import * as notifications from "./notifications";
 import * as onCall from "./onCall";
 import * as plugins from "./plugins";
+import * as processes from "./processes";
 import * as psa from "./psa";
 import * as relays from "./relays";
+import * as registry from "./registry";
 import * as remediation from "./remediation";
 import * as files from "./files";
 import * as remote from "./remote";
 import * as reports from "./reports";
 import * as rollback from "./rollback";
+import * as services from "./services";
 import * as rules from "./rules";
 import * as scripts from "./scripts";
 import * as sensors from "./sensors";
@@ -50,6 +54,7 @@ import * as shell from "./shell";
 import * as signIn from "./signIn";
 import * as silences from "./silences";
 import * as sites from "./sites";
+import * as tags from "./tags";
 import * as snmp from "./snmp";
 import * as ui from "./ui";
 import * as users from "./users";
@@ -73,6 +78,7 @@ export const en = {
   devices: devices.en,
   discovery: discovery.en,
   display: display.en,
+  exclusions: exclusions.en,
   fleet: fleet.en,
   flows: flows.en,
   followUp: followUp.en,
@@ -91,9 +97,12 @@ export const en = {
   notifications: notifications.en,
   onCall: onCall.en,
   plugins: plugins.en,
+  processes: processes.en,
   psa: psa.en,
   relays: relays.en,
+  registry: registry.en,
   remediation: remediation.en,
+  services: services.en,
   files: files.en,
   remote: remote.en,
   reports: reports.en,
@@ -108,6 +117,7 @@ export const en = {
   signIn: signIn.en,
   silences: silences.en,
   sites: sites.en,
+  tags: tags.en,
   snmp: snmp.en,
   ui: ui.en,
   users: users.en,
@@ -130,6 +140,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   devices: devices.fr,
   discovery: discovery.fr,
   display: display.fr,
+  exclusions: exclusions.fr,
   fleet: fleet.fr,
   flows: flows.fr,
   followUp: followUp.fr,
@@ -148,9 +159,12 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   notifications: notifications.fr,
   onCall: onCall.fr,
   plugins: plugins.fr,
+  processes: processes.fr,
   psa: psa.fr,
   relays: relays.fr,
+  registry: registry.fr,
   remediation: remediation.fr,
+  services: services.fr,
   files: files.fr,
   remote: remote.fr,
   reports: reports.fr,
@@ -165,6 +179,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   signIn: signIn.fr,
   silences: silences.fr,
   sites: sites.fr,
+  tags: tags.fr,
   snmp: snmp.fr,
   ui: ui.fr,
   users: users.fr,

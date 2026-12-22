@@ -148,12 +148,15 @@ fn create_software() {}
     responses(
         (status = 201, description = "The file, stored or already there", body = software::SoftwareFile,
             example = file),
-        (status = 400, body = ErrorBody, description = "`invalid`: an empty file, or one that \
-is not a Windows Installer package"),
+        (status = 400, body = ErrorBody, description = "`invalid`: an empty file, one that \
+is not a Windows Installer package, or an upload that stalled for a minute"),
         (status = 403, body = ErrorBody, description = "`forbidden`: the caller administers no \
 customer. `api_key_scope`: the key lacks the area"),
         (status = 409, body = ErrorBody, description = "`conflict`: the central server keeps 20 \
-GiB of MSI files already"),
+GiB of MSI files already, or the file would pass that total. Checked from `Content-Length` \
+and while the body is read"),
+        (status = 429, body = ErrorBody, description = "Over the key's rate limit, or two \
+uploads are running already: `rate_limited`; try again in a few minutes"),
         (status = 413, description = "The file is over 2 GiB"),
     ))]
 fn upload_software_file() {}

@@ -90,6 +90,9 @@ import { baseKind } from "../dashboards";
 import { ALL_METRICS, instancesOf, rangeSeries, sensorValues, sensorsOf, valueAt } from "./series";
 import { DAY, HOUR, ago, later } from "./time";
 import { FILES_HOSTS, filesListing, filesPreview, filesRoots } from "./files";
+import { processesList } from "./processes";
+import { registryKey } from "./registry";
+import { servicesList } from "./services";
 
 /** Writes that only read, answered like a GET. */
 const READ_POSTS = new Set([
@@ -228,10 +231,18 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/api\/servers\/([^/]+)\/files\/roots$/, ([id]) => filesRoots(server(id!).hostname)],
   [/^\/api\/servers\/([^/]+)\/files$/, ([id], q) => filesListing(server(id!).hostname, q.get("path") ?? "/")],
   [/^\/api\/servers\/([^/]+)\/files\/preview$/, (_, q) => filesPreview(q.get("path") ?? "")],
+  // Processes (ADR-0241): listed; ending one is refused like every write.
+  [/^\/api\/servers\/([^/]+)\/processes$/, ([id]) => processesList(server(id!).hostname)],
+  // Services (ADR-0241): listed; every action is refused like every write.
+  [/^\/api\/servers\/([^/]+)\/services$/, ([id]) => servicesList(server(id!).hostname)],
+  // Registry (ADR-0241): files-01's made-up keys; every change is refused like every write.
+  [/^\/api\/servers\/([^/]+)\/registry$/, (_, q) => found(registryKey(q.get("key") ?? "") ?? undefined)],
   [/^\/api\/servers\/([^/]+)\/remote-sessions$/, () => []],
   [/^\/api\/servers\/([^/]+)\/inventory\/changes$/, () => ({ changes: [], next_cursor: null })],
   [/^\/api\/inventory$/, () => ({ hits: [], truncated: false })],
   [/^\/api\/servers\/([^/]+)\/third-party$/, () => ({ reported: false, managers: [], packages: [], next_cursor: null })],
+  [/^\/api\/servers\/([^/]+)\/update-exclusions$/, () => ({ exclusions: [], site_exclusions: [] })],
+  [/^\/api\/sites\/([^/]+)\/update-exclusions$/, () => ({ exclusions: [] })],
   [/^\/api\/servers\/([^/]+)\/proxmox$/, ([id]) => ({
     server_id: server(id!).id, mapping: null, snapshots: { available: false, reason: "disabled" }, clusters: [], candidates: [],
   })],
@@ -261,7 +272,7 @@ const ROUTES: [RegExp, Handler][] = [
           key: "port:5432", title: "PostgreSQL listens on port 5432", evidence: ["postgres listens on 0.0.0.0:5432"],
           checks: [{
             kind: "port", params: { port: "5432" }, interval_ms: null,
-            alerts: [{ metric: "up", comparison: "<", warning: null, critical: 1, duration_s: 60 }],
+            alerts: [{ metric: "up", comparison: "<", warning: null, critical: 1, duration_s: 60 }], asks: [],
           }],
           note: null, dismissed_by: null, dismissed_at: null,
         }]
@@ -273,6 +284,10 @@ const ROUTES: [RegExp, Handler][] = [
       ? { available: false, reason: "not_mapped", detail: "Windows servers take no local snapshot" }
       : { available: true, reason: null, method: "lvm", detail: "an LVM snapshot of every system volume, kept 3 days" },
     not_covered: [], local_snapshots: [], reported_at: ago(HOUR),
+  })],
+  [/^\/api\/sites\/([^/]+)\/discovery-interval$/, ([id]) => (site(id!), { interval_s: 300 })],
+  [/^\/api\/servers\/([^/]+)\/discovery$/, ([id]) => ({
+    interval_s: 300, takes_settings: !isWindows(server(id!)), scan: null,
   })],
   [/^\/api\/servers\/([^/]+)\/sources$/, ([id]) => sourcesOf(server(id!))],
   [/^\/api\/servers\/([^/]+)\/commands$/, ([id]) => ({ commands: commandsOf(server(id!)), next_cursor: null })],
@@ -356,6 +371,7 @@ const ROUTES: [RegExp, Handler][] = [
     };
   }],
   [/^\/api\/business-services$/, () => ({ services: [] })],
+  [/^\/api\/tags$/, () => ({ tags: [] })],
   [/^\/api\/silences$/, (_, q) => {
     const target = q.get("server_id") ?? q.get("relay_id") ?? q.get("site_id");
     return { silences: SILENCES.filter((s) => !target || s.target_id === target || s.site_id === target) };
@@ -644,6 +660,10 @@ function panelServers(panel: Panel): DemoServer[] {
     case "list": {
       const ids = panel.servers.ids;
       return SERVERS.filter((s) => ids.includes(s.id));
+    }
+    case "tag": {
+      const id = panel.servers.id;
+      return SERVERS.filter((s) => s.tags?.some((g) => g.id === id));
     }
   }
 }

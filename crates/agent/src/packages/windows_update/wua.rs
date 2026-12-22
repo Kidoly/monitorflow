@@ -99,6 +99,8 @@ pub fn handle(request: &Request) -> Reply {
         | Request::MsiRemove { .. } => {
             Err("winget and MSI requests are not Windows Update calls".into())
         }
+        // The service answers it before calling this (ADR-0241).
+        Request::ToolChange { .. } => Err("a tab's change is not a Windows Update call".into()),
         Request::Signed { .. } => Err("the signed command was not checked".into()),
     };
     result.unwrap_or_else(Reply::Error)

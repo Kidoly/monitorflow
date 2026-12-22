@@ -92,11 +92,14 @@
 //! | GET | `/api/check-templates` | read | [`check_templates::CheckTemplates`]: what each ready-made application check measures and its default alerts (ADR-0183) |
 //! | GET | `/api/checks/usage` | read | [`checks::UsageList`]: servers running each check, over the sites read, for the catalogue's "Most used" |
 //! | GET | `/api/sites/{id}/sensors` | read | [`sensors::SiteEffective`]: built-in defaults overlaid with the site's rows |
+//! | GET, PUT | `/api/sites/{id}/discovery-interval` | read, modify | body and answer [`discovery_settings::DiscoveryInterval`] `{"interval_s"}`, 60 to 86400: how often the site's agents look at what runs; audited (ADR-0232) |
+//! | GET | `/api/servers/{id}/discovery` | read | [`discovery_settings::DiscoveryState`]: the interval, whether the agent takes it, the last "Scan now" |
+//! | POST | `/api/servers/{id}/discovery/scan` | modify | 202 [`discovery_settings::DiscoveryState`]: the agent looks now; 409 when it cannot or is not connected; audited |
 //! | PUT | `/api/sites/{id}/check-interval` | modify | body and answer [`check_interval::CheckInterval`] `{"interval_ms"}`, 10 s to 24 h or `null` for the built-in one: how often the site's built-in checks run; audited (ADR-0097) |
 //! | GET | `/api/sites/{id}/sensor_configs` | read | [`sensors::EntryList`] of the site's rows |
 //! | POST | `/api/sites/{id}/sensor_configs` | modify | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`] |
-//! | PUT | `/api/sensor_configs/{id}` | modify | body [`sensors::EntryRequest`], replaces the row; 200 [`sensors::Entry`] |
-//! | DELETE | `/api/sensor_configs/{id}` | modify | 204 |
+//! | PUT | `/api/sensor_configs/{id}` | modify, or manage the tag of a tag's row | body [`sensors::EntryRequest`], replaces the row; 200 [`sensors::Entry`] |
+//! | DELETE | `/api/sensor_configs/{id}` | modify, or manage the tag of a tag's row | 204 |
 //! | GET | `/api/sites` | any role | [`sites::SiteList`]: `{"sites": [{"id", "name", "server_count", "relay_count", "customer_id", "customer_name"}]}`, readable sites by name |
 //! | GET | `/api/relays` | any role | [`relays::RelayList`], paginated like servers, see below |
 //! | GET | `/api/relays/{id}` | read | [`relays::RelayDetail`]: a listing row plus `certificate` and attached `servers` |
@@ -124,7 +127,7 @@
 //! | PUT | `/api/sites/{id}/agent-auto-update` | customer administrator | body `{"enabled": true, false or null}`; [`sites::SiteView`]; audited (ADR-0055) |
 //! | PUT | `/api/sites/{id}/offline-alerts`, `/api/servers/{id}/offline-alerts`, `/api/relays/{id}/offline-alerts` | modify | body and answer `{"enabled": bool}`: offline incidents on or muted; audited (ADR-0072) |
 //! | GET | `/api/silences` | any role | [`silences::SilenceList`]: active and upcoming silences of the user's scope, or with `server_id`, `relay_id` or `site_id` those covering it (ADR-0079) |
-//! | POST | `/api/silences` | modify the scope | body [`silences::CreateRequest`]; 201 [`silences::SilenceView`]; audited |
+//! | POST | `/api/silences` | modify the scope | body [`silences::CreateRequest`], a customer or everything narrowed to a tag's servers or not (ADR-0240); 201 [`silences::SilenceView`]; audited |
 //! | POST | `/api/silences/{id}/end` | modify the scope | 204: ended now, or called off before it started; 409 once over; audited |
 //! | GET | `/api/maintenance-windows` | any role | `site_id` or `server_id`; [`maintenance_windows::WindowList`]: silences that come back, with their next windows (ADR-0151) |
 //! | POST | `/api/maintenance-windows` | modify the site | body [`maintenance_windows::WindowRequest`]; 201 [`maintenance_windows::WindowView`]; audited |
@@ -140,12 +143,25 @@
 //! | POST | `/api/business-services` | modify the whole customer | body [`business_services::ServiceRequest`]; 201 [`business_services::ServiceView`]; 409 for a name in use; audited |
 //! | PUT | `/api/business-services/{id}` | modify the whole customer | the same body; [`business_services::ServiceView`]; audited |
 //! | DELETE | `/api/business-services/{id}` | modify the whole customer | 204; audited |
-//! | GET | `/api/availability` | any role | `from`, `to`, `customer_id`; [`crate::availability::report::Report`] of what the user reads (ADR-0155) |
+//! | GET | `/api/tags` | any role | `customer_id`; [`tags::TagList`]: global tags and those of the customers of readable sites (ADR-0240) |
+//! | POST | `/api/tags` | global administrator for a global tag, administrator of the whole customer for its own | body [`tags::TagRequest`]; 201 [`tags::TagView`], put on the servers its rules match; 409 for a name in use; audited |
+//! | GET | `/api/tags/{id}` | read | [`tags::TagView`]; its rules only for those who manage it |
+//! | PUT | `/api/tags/{id}` | manage the tag | the same body, its customer kept; [`tags::TagView`]; audited |
+//! | DELETE | `/api/tags/{id}` | manage the tag | 204; it comes off every server with its rules, checks and thresholds; 409 naming what follows it; audited |
+//! | POST | `/api/tags/preview` | as for making the tag | body [`tag_rules::PreviewRequest`]; [`tag_rules::Preview`]: the readable servers the rules match now; nothing saved |
+//! | GET | `/api/tags/{id}/sensor_configs` | read the tag | [`sensors::EntryList`] of the tag's rows, which its servers get over their site's |
+//! | POST | `/api/tags/{id}/sensor_configs` | manage the tag | body [`sensors::EntryRequest`]; 201 [`sensors::Entry`]; checks of agents only |
+//! | GET | `/api/tags/{id}/thresholds` | read the tag | [`thresholds::EntryList`] of the tag's rows |
+//! | POST | `/api/tags/{id}/thresholds` | manage the tag | body [`thresholds::EntryRequest`]; 201 [`thresholds::Entry`] |
+//! | GET | `/api/tags/{id}/sensors` | read the tag | [`sensors::TagEffective`]: built-in checks overlaid with the tag's rows |
+//! | GET | `/api/tags/{id}/thresholds/effective` | read the tag | [`thresholds::TagEffective`]: built-in thresholds overlaid with the tag's rows |
+//! | PUT | `/api/servers/{id}/tags` | modify | body [`server_tags::ServerTagsRequest`]; [`server_tags::ServerTagList`]: the tags put on it by hand, those of rules kept; audited as `server.tags` |
+//! | GET | `/api/availability` | any role | `from`, `to`, `customer_id`, `tag_id` (ADR-0240); [`crate::availability::report::Report`] of what the user reads (ADR-0155) |
 //! | GET, POST | `/api/report-schedules` | administrator of the whole customer, global for everything | body [`report_schedules::ScheduleRequest`]; [`report_schedules::ScheduleList`], 201 [`report_schedules::ScheduleView`]; audited (ADR-0155) |
 //! | PUT, DELETE | `/api/report-schedules/{id}` | the same | the same body; [`report_schedules::ScheduleView`], 204; audited |
 //! | POST | `/api/report-schedules/{id}/send` | the same | [`report_schedules::SentView`]: the latest period sent now; audited as `report.sent` |
 //! | GET | `/api/availability/report` | any role | the same and `format` (`csv` or `pdf`), `language`, `time_zone`; the report as a file |
-//! | GET | `/api/availability/uptime` | any role | `customer_id`, `at`, `time_zone`; [`crate::availability::uptime::Uptime`]: 24 h, 7, 30 and 90 days and 90 daily bars (ADR-0180) |
+//! | GET | `/api/availability/uptime` | any role | `customer_id`, `tag_id`, `at`, `time_zone`; [`crate::availability::uptime::Uptime`]: 24 h, 7, 30 and 90 days and 90 daily bars (ADR-0180) |
 //! | GET | `/api/dependencies` | any role | `server_id` or `relay_id`; [`dependencies::DependencyList`]: what is behind what (ADR-0152) |
 //! | POST | `/api/dependencies` | modify every end's site | body [`dependencies::DependencyRequest`]: children behind one parent, all or none; 201 [`dependencies::DependencyList`]; 409 on a loop or a duplicate; audited |
 //! | DELETE | `/api/dependencies/{id}` | modify both ends' sites | 204; audited |
@@ -222,8 +238,8 @@
 //! | GET | `/api/sites/{id}/thresholds/effective` | read | [`thresholds::SiteEffective`]: built-in defaults overlaid with the site's rows |
 //! | GET | `/api/sites/{id}/thresholds` | read | [`thresholds::EntryList`] of the site's rows |
 //! | POST | `/api/sites/{id}/thresholds` | modify | body [`thresholds::EntryRequest`]; 201 [`thresholds::Entry`] |
-//! | PUT | `/api/thresholds/{id}` | modify | body [`thresholds::EntryRequest`], replaces the row; 200 [`thresholds::Entry`] |
-//! | DELETE | `/api/thresholds/{id}` | modify | 204 |
+//! | PUT | `/api/thresholds/{id}` | modify, or manage the tag of a tag's row | body [`thresholds::EntryRequest`], replaces the row; 200 [`thresholds::Entry`] |
+//! | DELETE | `/api/thresholds/{id}` | modify, or manage the tag of a tag's row | 204 |
 //! | POST | `/api/servers/{id}/thresholds/preview` | read | body [`threshold_preview::PreviewRequest`]; [`threshold_preview::ServerPreview`]: the rule replayed on the last days, nothing written (ADR-0153) |
 //! | POST | `/api/sites/{id}/thresholds/preview` | read | body [`threshold_preview::PreviewRequest`]; [`threshold_preview::SitePreview`] over up to 20 servers |
 //! | GET | `/api/servers/{id}/metrics` | read | [`metrics::MetricList`]: metric names and instances of the last day |
@@ -258,6 +274,10 @@
 //! | PUT | `/api/servers/{id}/warranty` | operator | body [`inventory::Warranty`]; both `null` removes it; audited |
 //! | GET | `/api/inventory` | any role | [`inventory::SearchResult`]: the fleet search by kind, text and version, or `format=csv` |
 //! | GET | `/api/servers/{id}/third-party` | read | [`third_party::List`]: third-party package managers and their apps (ADR-0138); `manager`, `pending`, paginated |
+//! | GET | `/api/servers/{id}/update-exclusions` | read | [`update_exclusions::ServerView`]: the server's package exclusions and its site's (ADR-0237) |
+//! | PUT | `/api/servers/{id}/update-exclusions` | administrator of the customer | body [`update_exclusions::Request`], the whole list; [`update_exclusions::ServerView`]; audited `server.update_exclusions` with what it added and removed |
+//! | GET | `/api/sites/{id}/update-exclusions` | read | [`update_exclusions::SiteView`]: the site's package exclusions (ADR-0237) |
+//! | PUT | `/api/sites/{id}/update-exclusions` | administrator of the customer | body [`update_exclusions::Request`], the whole list; [`update_exclusions::SiteView`]; audited `site.update_exclusions` with what it added and removed |
 //! | GET | `/api/servers/{id}/commands` | read | [`commands::CommandList`], newest first, paginated |
 //! | POST | `/api/servers/{id}/commands` | customer administrator | body [`commands::CreateRequest`]; 201 [`commands::CommandDetail`] |
 //! | POST | `/api/servers/{id}/ai-commands` | site administrator | body `{"on": bool}`; 201 [`commands::CommandDetail`] of the `ai_commands` command; 409 saying why the agent would refuse; audited and notified (ADR-0098) |
@@ -327,7 +347,7 @@
 //! | GET | `/api/major-upgrades` | read | [`major_upgrades::MajorUpgradeList`]: per server, the next release, the checks before upgrading to it, the rollback and the last upgrade (ADR-0182); `customer_id`, `site_id`, `server_id` |
 //! | GET | `/api/servers/{id}/rollback` | read | [`rollback::RollbackView`]: what a change gets first, a Proxmox, LVM or ZFS snapshot or why none, and the local snapshots with when they are deleted (ADR-0094) |
 //! | GET | `/api/notifications/channels` | any administrator | [`notifications::ChannelList`]: the channels of what the user administers, without secrets, with `has_secret` and the last error (ADR-0060, ADR-0078) |
-//! | POST | `/api/notifications/channels` | administrator of what it covers | body [`notifications::ChannelRequest`]; 201 [`notifications::ChannelView`]; 403 for anything else; audited |
+//! | POST | `/api/notifications/channels` | administrator of what it covers | body [`notifications::ChannelRequest`], narrowed to a tag's servers or not (ADR-0240); 201 [`notifications::ChannelView`]; 403 for anything else; audited |
 //! | PUT | `/api/notifications/channels/{id}` | administrator of what it covers | body [`notifications::ChannelRequest`], an empty secret keeps the stored one unless the destination changes, an empty webhook URL keeps the stored one, whose path views never show (ADR-0123); 200 [`notifications::ChannelView`]; 404 for a channel the user does not manage, 403 for a coverage they do not; audited |
 //! | DELETE | `/api/notifications/channels/{id}` | administrator of what it covers | 204; 404 for a channel the user does not manage; audited |
 //! | POST | `/api/notifications/channels/{id}/test` | administrator of what it covers | sends a test now; 200 [`notifications::TestResult`] `{"ok", "error"}`; 404 for a channel the user does not manage |
@@ -513,23 +533,27 @@
 //!
 //! # Sensor configuration
 //!
-//! Site and server rows of `sensor_configs` (ADR-0016). A body is
-//! `{"kind", "name"?, "instance"?, "interval_ms", "timeout_ms"?, "params"?,
-//! "enabled"?}`: `name` defaults to the kind, `params` is a flat object of
-//! strings, numbers and booleans. Rows are checked with the agent's rules
+//! Site, tag (ADR-0240) and server rows of `sensor_configs` (ADR-0016). A
+//! body is `{"kind", "name"?, "instance"?, "interval_ms", "timeout_ms"?,
+//! "params"?, "enabled"?}`: `name` defaults to the kind, `params` is a
+//! flat object of strings, numbers and booleans. Rows are checked with the agent's rules
 //! and sensor registry; an invalid one is 400 with `{"error"}` saying why,
 //! a second row with the same name and instance for one owner 409. Every
 //! change is audited (`sensor_config.create`, `.update`, `.delete`,
 //! parameter names only) and bumps the revision, so agents get it at the
 //! next poll. `interval_ms` is 10 s to 24 h (ADR-0097); the effective
 //! views carry the interval of the built-in checks, `check_interval_ms`,
-//! and whether the site sets it, `check_interval_origin`.
+//! and whether the site sets it, `check_interval_origin`. A server's rows
+//! win over its tags', the tags' over its site's; between two tags, the
+//! higher priority wins, then the name first in alphabetical order. The
+//! effective views name the tag a value comes from, `tag`, and the other
+//! tags that set it, `also_set_by`.
 //!
 //! # Thresholds
 //!
-//! Site and server rows of `thresholds` (ADR-0017). A body is `{"metric",
-//! "instance"?, "comparison", "warning"?, "critical"?, "duration_s"?,
-//! "hysteresis"?, "enabled"?}`: `metric` is `monitorflow_` and a sensor
+//! Site, tag (ADR-0240) and server rows of `thresholds` (ADR-0017), in
+//! the layers of checks. A body is `{"metric", "instance"?, "comparison",
+//! "warning"?, "critical"?, "duration_s"?, "hysteresis"?, "enabled"?}`: `metric` is `monitorflow_` and a sensor
 //! metric name, a null or absent `instance` covers every instance,
 //! `comparison` is `>`, `>=`, `<` or `<=`. An enabled row needs a warning
 //! or a critical value, critical on the alarm side of warning; `duration_s`
@@ -663,12 +687,14 @@
 //! `GET /api/servers/{id}/packages` returns `{"reboot_required",
 //! "reported_at", "packages": [{"name", "arch", "version",
 //! "upgradable_version", "title", "classification", "severity",
-//! "size_bytes", "reboot_required"}], "next_cursor"}` from the latest
+//! "size_bytes", "reboot_required", "held", "excluded"}], "next_cursor"}` from the latest
 //! report, by name and architecture; the four fields after
 //! `upgradable_version` are `null` and `reboot_required` false except for
 //! Windows updates (ADR-0049); `upgradable=true` keeps packages with an upgrade,
 //! `limit` is 1 to 5000 (default 500). `reboot_required` and
-//! `reported_at` are `null` until the agent reported.
+//! `reported_at` are `null` until the agent reported. `held`: the host
+//! holds the package; `excluded`: an exclusion of the server or its site
+//! leaves it alone (ADR-0237).
 //!
 //! # Campaigns
 //!
@@ -856,6 +882,7 @@ pub mod dashboard_data;
 pub mod dashboards;
 pub mod dependencies;
 pub mod devices;
+pub mod discovery_settings;
 pub mod display;
 mod error;
 pub mod flows;
@@ -892,6 +919,8 @@ pub mod openapi_core;
 mod openapi_dashboards;
 mod openapi_dependencies;
 mod openapi_devices;
+mod openapi_discovery;
+mod openapi_exclusions;
 mod openapi_files;
 mod openapi_flows;
 mod openapi_imports;
@@ -900,17 +929,20 @@ mod openapi_maintenance;
 mod openapi_maps;
 mod openapi_network_scans;
 mod openapi_plugins;
+mod openapi_processes;
 mod openapi_psa;
+mod openapi_registry;
 pub mod openapi_remediation;
 mod openapi_remote;
 mod openapi_reports;
 mod openapi_repositories;
 mod openapi_scripts;
+mod openapi_services;
 mod openapi_settings;
 mod openapi_snmp;
 mod openapi_software;
-mod openapi_sso;
 mod openapi_system;
+mod openapi_tags;
 mod openapi_users;
 mod openapi_virtualization;
 pub mod own_password;
@@ -935,7 +967,11 @@ pub mod remediation_incidents;
 pub mod remediation_messages;
 pub mod remediation_runs;
 mod remote_files;
+mod remote_processes;
+mod remote_registry;
+mod remote_services;
 mod remote_sessions;
+mod remote_tools;
 pub mod report_schedules;
 pub mod repositories;
 pub mod revoke;
@@ -945,6 +981,7 @@ pub mod scripts;
 pub mod sensor_values;
 pub mod sensors;
 pub mod server_settings;
+pub mod server_tags;
 pub mod server_update;
 pub mod servers;
 pub mod session;
@@ -958,10 +995,14 @@ pub mod software;
 pub mod software_switch;
 pub mod sources;
 pub mod sso_login;
+pub mod tag_layers;
+pub mod tag_rules;
+pub mod tags;
 pub mod third_party;
 pub mod threshold_preview;
 pub mod thresholds;
 pub mod tokens;
+pub mod update_exclusions;
 pub mod user_admin;
 pub mod users;
 pub mod v1;
@@ -971,8 +1012,11 @@ pub mod website_checks;
 use std::future::Future;
 use std::sync::Arc;
 
-use axum::extract::DefaultBodyLimit;
-use axum::middleware;
+use axum::extract::{DefaultBodyLimit, Request};
+use axum::http::header::{CACHE_CONTROL, X_CONTENT_TYPE_OPTIONS};
+use axum::http::HeaderValue;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{delete, get, post, put};
 use axum::Router;
 use monitorflow_common::config::ServerConfig;
@@ -1146,6 +1190,9 @@ pub struct ApiState {
     pub probes: Option<crate::probes::Probes>,
     /// Runs remote terminals (ADR-0190); `None` refuses to start them.
     pub remote: Option<crate::remote::RemoteHub>,
+    /// Sends agents a new discovery interval or scan at once (ADR-0232);
+    /// `None` leaves them to the task's next poll.
+    pub discovery_settings: Option<crate::discovery_settings::Push>,
 }
 
 impl ApiState {
@@ -1173,6 +1220,7 @@ impl ApiState {
             oidc: crate::sso::oidc::Cache::default(),
             probes: None,
             remote: None,
+            discovery_settings: None,
         }
     }
 
@@ -1210,6 +1258,12 @@ impl ApiState {
     /// Wakes `commands` when a command is queued.
     pub fn with_commands(mut self, commands: Commands) -> Self {
         self.commands = Some(commands);
+        self
+    }
+
+    /// Wakes the task that sends discovery settings (ADR-0232).
+    pub fn with_discovery_settings(mut self, push: crate::discovery_settings::Push) -> Self {
+        self.discovery_settings = Some(push);
         self
     }
 
@@ -1379,6 +1433,26 @@ pub fn router(state: ApiState) -> Router {
             "/api/business-services/{id}",
             put(business_services::update).delete(business_services::remove),
         )
+        .route("/api/tags", get(tags::list).post(tags::create))
+        .route("/api/tags/preview", post(tag_rules::preview))
+        .route(
+            "/api/tags/{id}",
+            get(tags::get).put(tags::update).delete(tags::remove),
+        )
+        .route("/api/servers/{id}/tags", put(server_tags::set))
+        .route(
+            "/api/tags/{id}/sensor_configs",
+            get(sensors::list_tag).post(sensors::create_tag),
+        )
+        .route(
+            "/api/tags/{id}/thresholds",
+            get(thresholds::list_tag).post(thresholds::create_tag),
+        )
+        .route("/api/tags/{id}/sensors", get(sensors::effective_tag))
+        .route(
+            "/api/tags/{id}/thresholds/effective",
+            get(thresholds::effective_tag),
+        )
         .route(
             "/api/dependencies",
             get(dependencies::list).post(dependencies::create),
@@ -1394,6 +1468,18 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/sites/{id}/offline-alerts", put(offline_alerts::site))
         .route("/api/sites/{id}/check-interval", put(check_interval::site))
+        .route(
+            "/api/sites/{id}/discovery-interval",
+            get(discovery_settings::site).put(discovery_settings::set_site),
+        )
+        .route(
+            "/api/servers/{id}/discovery",
+            get(discovery_settings::server),
+        )
+        .route(
+            "/api/servers/{id}/discovery/scan",
+            post(discovery_settings::scan),
+        )
         .route(
             "/api/servers/{id}/offline-alerts",
             put(offline_alerts::server),
@@ -1774,6 +1860,14 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/servers/{id}/warranty", put(inventory::set_warranty))
         .route("/api/inventory", get(inventory::search))
         .route("/api/servers/{id}/third-party", get(third_party::list))
+        .route(
+            "/api/servers/{id}/update-exclusions",
+            get(update_exclusions::server).put(update_exclusions::set_server),
+        )
+        .route(
+            "/api/sites/{id}/update-exclusions",
+            get(update_exclusions::site).put(update_exclusions::set_site),
+        )
         .route("/api/servers/{id}/rollback", get(rollback::get))
         .route("/api/major-upgrades", get(major_upgrades::list))
         .route(
@@ -1812,6 +1906,27 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/servers/{id}/files/folders",
             post(remote_files::create_folder),
+        )
+        // The Processes tab of a server (ADR-0241).
+        .route("/api/servers/{id}/processes", get(remote_processes::list))
+        .route(
+            "/api/servers/{id}/processes/end",
+            post(remote_processes::end),
+        )
+        // The Services tab of a server (ADR-0241).
+        .route("/api/servers/{id}/registry", get(remote_registry::read))
+        .route(
+            "/api/servers/{id}/registry/values",
+            put(remote_registry::set_value).delete(remote_registry::delete_value),
+        )
+        .route(
+            "/api/servers/{id}/registry/keys",
+            post(remote_registry::create_key).delete(remote_registry::delete_key),
+        )
+        .route("/api/servers/{id}/services", get(remote_services::list))
+        .route(
+            "/api/servers/{id}/services/actions",
+            post(remote_services::act),
         )
         .route("/api/remote-sessions/{id}", get(remote_sessions::detail))
         .route(
@@ -2091,7 +2206,23 @@ pub fn router(state: ApiState) -> Router {
         .fallback(not_found)
         .layer(middleware::from_fn(auth::csrf_guard))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        // Outermost, so that the answers of the layers above carry them too.
+        .layer(middleware::from_fn(response_headers))
         .with_state(state)
+}
+
+/// `X-Content-Type-Options: nosniff` on every answer, and `Cache-Control:
+/// no-store` on those whose handler set no cache policy of its own: what
+/// the API answers is for the person or the key that asked, and no cache
+/// between keeps it for another.
+async fn response_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if !headers.contains_key(CACHE_CONTROL) {
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
 }
 
 /// Serves [`router`] on `listener` until `shutdown` resolves, then lets
@@ -2118,6 +2249,57 @@ pub async fn serve(
 
 async fn not_found() -> ApiError {
     ApiError::NotFound
+}
+
+#[cfg(test)]
+mod header_tests {
+    use axum::body::Body;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    /// One fallback that answers by path: `routes()` of the OpenAPI tests
+    /// reads this file for route registrations, so none is written here.
+    async fn answer(path: &str) -> Response {
+        let app = Router::new()
+            .fallback(|request: Request| async move {
+                if request.uri().path() == "/cached" {
+                    ([(CACHE_CONTROL, "private, max-age=60")], "cached").into_response()
+                } else {
+                    "plain".into_response()
+                }
+            })
+            .layer(middleware::from_fn(response_headers));
+        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        app.oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn answers_are_not_sniffed_or_cached_by_default() {
+        let response = answer("/plain").await;
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+    }
+
+    #[tokio::test]
+    async fn a_handler_keeps_its_own_cache_policy() {
+        let response = answer("/cached").await;
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(response.headers()[CACHE_CONTROL], "private, max-age=60");
+    }
+
+    #[tokio::test]
+    async fn the_error_of_a_missing_route_has_them_too() {
+        let app = Router::new()
+            .fallback(|| async { StatusCode::NOT_FOUND })
+            .layer(middleware::from_fn(response_headers));
+        let request = Request::builder().uri("/x").body(Body::empty()).unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+    }
 }
 
 #[cfg(test)]

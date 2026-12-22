@@ -52,8 +52,8 @@ const packages = {
   reported_at: NOW,
   next_cursor: null,
   packages: [
-    { name: "openssl", arch: "amd64", version: "3.0.14-1", upgradable_version: null, title: null, classification: null, severity: null, size_bytes: null, reboot_required: false },
-    { name: "curl", arch: "amd64", version: "7.88", upgradable_version: null, title: null, classification: null, severity: null, size_bytes: null, reboot_required: false },
+    { name: "openssl", arch: "amd64", version: "3.0.14-1", upgradable_version: null, title: null, classification: null, severity: null, size_bytes: null, reboot_required: false, held: false, excluded: false },
+    { name: "curl", arch: "amd64", version: "7.88", upgradable_version: null, title: null, classification: null, severity: null, size_bytes: null, reboot_required: false, held: false, excluded: false },
   ],
 };
 

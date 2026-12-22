@@ -398,6 +398,11 @@ impl Host for Compose {
 
     async fn restore_database(&self, dump: &Path) -> Result<(), HostError> {
         self.start_postgres().await?;
+        // Before the database is dropped: a dump pg_restore cannot read
+        // must not cost the current one.
+        self.exec_with_input(&pg_restore_list_args(), dump)
+            .await
+            .map_err(|e| HostError(format!("the dump cannot be read, nothing was changed: {e}")))?;
         let recreate = [
             "psql",
             "-U",
@@ -660,6 +665,12 @@ impl Host for Compose {
 }
 
 /// `PGDATA` in an environment, or the image's default.
+/// `pg_restore --list` of a dump on stdin: reads its table of contents
+/// and restores nothing.
+fn pg_restore_list_args() -> [&'static str; 2] {
+    ["pg_restore", "--list"]
+}
+
 fn pgdata_of(env: &[String]) -> String {
     env.iter()
         .find_map(|v| v.strip_prefix("PGDATA="))
@@ -863,6 +874,14 @@ mod tests {
             planned_service(r#"{"services": {"server": {}}}"#).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn a_dump_is_listed_without_restoring_anything() {
+        let args = pg_restore_list_args();
+        assert_eq!(args, ["pg_restore", "--list"]);
+        // Reading the table of contents needs no database.
+        assert!(!args.contains(&"-d"));
     }
 
     #[test]

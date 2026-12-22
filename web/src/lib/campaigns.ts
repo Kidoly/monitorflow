@@ -21,6 +21,7 @@ import type {
   FailureThreshold,
   MajorUpgradeSpec,
   NextWindow,
+  PackageExclusion,
   Server,
   SoftwareAction,
   SoftwareManager,
@@ -44,6 +45,8 @@ export const MIN_TTL_S = 60;
 export const MAX_TTL_S = 7 * 86_400;
 /** Of `crates/common/src/software.rs` (ADR-0188). */
 export const MAX_HOLDS = 1024;
+/** Of `crates/common/src/exclusion.rs` (ADR-0237): a campaign's own exclusions. */
+export const MAX_EXCLUSIONS = 200;
 export const MAX_SOFTWARE = 100;
 
 /** The Windows Update classifications an update can approve, by the names Windows reports (ADR-0188). */
@@ -202,6 +205,8 @@ export interface CampaignDraft {
   name: string;
   /** Empty: no site, only `serverIds`. */
   siteId: string;
+  /** The tag whose servers it plans from, or empty (ADR-0240). */
+  tagId: string;
   serverIds: string[];
   waves: WaveDraft[];
   update: UpdateKind;
@@ -226,6 +231,10 @@ export interface CampaignDraft {
   hold: string;
   /** winget apps held back, as typed. */
   appHold: string;
+  /** Linux packages, Flatpak apps and snaps left out of the update (ADR-0237): names or `*` patterns, as typed. */
+  exclude: string;
+  flatpakExclude: string;
+  snapExclude: string;
   allowReboot: boolean;
   ttl: number;
   thresholdValue: string;
@@ -295,6 +304,7 @@ export function emptyDraft(customerId = ""): CampaignDraft {
     customerId,
     name: "",
     siteId: "",
+    tagId: "",
     serverIds: [],
     waves: [],
     update: "all",
@@ -310,6 +320,9 @@ export function emptyDraft(customerId = ""): CampaignDraft {
     classifications: [],
     hold: "",
     appHold: "",
+    exclude: "",
+    flatpakExclude: "",
+    snapExclude: "",
     allowReboot: false,
     ttl: 3600,
     thresholdValue: "0",
@@ -337,6 +350,7 @@ export function toRequest(draft: CampaignDraft): CampaignRequest {
     customer_id: draft.customerId,
     name: draft.name,
     ...(draft.siteId && { site_id: draft.siteId }),
+    ...(draft.tagId && { tag_id: draft.tagId }),
     server_ids: draft.serverIds,
     waves,
   };
@@ -370,6 +384,14 @@ export function toRequest(draft: CampaignDraft): CampaignRequest {
     approvals && draft.update !== "packages" ? WINDOWS_CLASSIFICATIONS.filter((c) => draft.classifications.includes(c)) : [];
   const hold = approvals ? splitNames(draft.hold) : [];
   const appHold = splitNames(draft.appHold);
+  // Exclusions too are for updates only; the site's and servers' own apply as well (ADR-0237).
+  const rules = (manager: PackageExclusion["manager"], typed: string, on: boolean) =>
+    on ? splitNames(typed).map((pattern) => ({ manager, pattern })) : [];
+  const exclude = [
+    ...rules("os", draft.exclude, approvals),
+    ...rules("flatpak", draft.flatpakExclude, apps && draft.managers.includes("flatpak")),
+    ...rules("snap", draft.snapExclude, apps && draft.managers.includes("snap")),
+  ];
   return {
     ...common,
     packages: os && draft.update === "packages" ? splitNames(draft.packages) : [],
@@ -394,6 +416,7 @@ export function toRequest(draft: CampaignDraft): CampaignRequest {
     }),
     ...(classifications.length > 0 && { classifications }),
     ...(hold.length > 0 && { hold }),
+    ...(exclude.length > 0 && { exclude }),
     ...timing,
     ...(draft.pin && os && !agent && { sources: draft.pin }),
   };
@@ -471,6 +494,7 @@ export function requestFromCampaign(campaign: CampaignDetail, draft: CampaignDra
     customer_id: campaign.customer_id,
     name: campaign.name,
     ...(campaign.site_id && { site_id: campaign.site_id }),
+    ...(campaign.tag_id && { tag_id: campaign.tag_id }),
     server_ids: campaign.server_ids ?? fallback.server_ids,
     waves: campaign.wave_specs ?? fallback.waves,
     packages: spec.packages,
@@ -486,6 +510,7 @@ export function requestFromCampaign(campaign: CampaignDetail, draft: CampaignDra
     ...(campaign.sources && { sources: campaign.sources }),
     ...(spec.classifications?.length && { classifications: spec.classifications }),
     ...(spec.hold?.length && { hold: spec.hold }),
+    ...(spec.exclude?.length && { exclude: spec.exclude }),
     ...(campaign.software && { software: softwareSelection(campaign.software) }),
     ...(campaign.recurring && { recurring: true }),
     ...(campaign.retry_offline && { retry_offline: true }),
@@ -526,6 +551,7 @@ export function draftFromCampaign(campaign: CampaignDetail): CampaignDraft {
     customerId: campaign.customer_id,
     name: campaign.name,
     siteId: campaign.site_id ?? "",
+    tagId: campaign.tag_id ?? "",
     serverIds,
     waves: specs.map((w): WaveDraft =>
       "servers" in w
@@ -559,7 +585,11 @@ export function draftFromCampaign(campaign: CampaignDetail): CampaignDraft {
     softwareIds: software ? softwareSelection(software).catalog_ids : [],
     classifications: spec.classifications ?? [],
     hold: (spec.hold ?? []).join(" "),
-    appHold: (third.find((s) => s.manager === "winget")?.hold ?? []).join(" "),
+    // A winget exclusion, made through the API, holds the app as a held app does.
+    appHold: [...(third.find((s) => s.manager === "winget")?.hold ?? []), ...patterns(spec, "winget")].join(" "),
+    exclude: patterns(spec, "os").join(" "),
+    flatpakExclude: patterns(spec, "flatpak").join(" "),
+    snapExclude: patterns(spec, "snap").join(" "),
     allowReboot: spec.allow_reboot,
     ttl: campaign.command_ttl_s,
     thresholdValue: String(campaign.failure_threshold.value),
@@ -601,6 +631,7 @@ export function campaignTargets(
   agentUpdate = false,
   appsOnly: ThirdPartyManagerName[] | null = null,
   software: boolean | readonly string[] = false,
+  tagId = "",
 ): Server[] {
   const families = software === true ? SOFTWARE_FAMILIES : software || null;
   const named = new Set(serverIds);
@@ -614,7 +645,7 @@ export function campaignTargets(
           : appsOnly
           ? appsOnly.some((m) => managerFits(m, s.os_family))
           : agentUpdate || s.package_updates !== false) &&
-        ((siteId && s.site_id === siteId) || named.has(s.id)),
+        ((siteId && s.site_id === siteId) || (tagId && s.tags?.some((g) => g.id === tagId)) || named.has(s.id)),
     )
     .sort((a, b) => cmp(a.hostname, b.hostname) || cmp(a.peer_id, b.peer_id));
 }
@@ -674,6 +705,21 @@ const PACKAGE = /^[A-Za-z0-9](?:[A-Za-z0-9._+:-]*[A-Za-z0-9])?\+*$/;
 const WINDOWS_UPDATE = /^KB\d{1,10}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // As `valid_winget_id`: 2 to 8 segments joined by `.`, at most 128 bytes.
 const WINGET_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_+-]{0,31}$/;
+
+/** The patterns of `spec`'s exclusions for `manager`. */
+function patterns(spec: UpdateSpec, manager: PackageExclusion["manager"]): string[] {
+  return (spec.exclude ?? []).filter((r) => r.manager === manager).map((r) => r.pattern);
+}
+
+/**
+ * Whether the exclusion `pattern` matches the package `name`, as `exclusion::matches` on the
+ * server: `*` stands for any run of characters, and KB numbers and update IDs compare without case.
+ */
+export function excludes(pattern: string, name: string): boolean {
+  if (WINDOWS_UPDATE.test(pattern)) return pattern.toLowerCase() === name.toLowerCase();
+  const parts = pattern.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^${parts.join(".*")}$`, "s").test(name);
+}
 
 /** Whether `id` is a winget package ID the API takes. */
 export function validWingetId(id: string): boolean {
@@ -757,6 +803,12 @@ export function validateCampaign(request: CampaignRequest, targets: string[]): s
   const appHold = (request.third_party ?? []).flatMap((s) => s.hold ?? []);
   const badApp = appHold.find((id) => !validWingetId(id));
   if (badApp !== undefined) errors.push(t("campaigns.check.appHoldName", { name: badApp }));
+  const exclude = request.exclude ?? [];
+  if (exclude.length > MAX_EXCLUSIONS) errors.push(t("campaigns.check.excludeCount", { max: String(MAX_EXCLUSIONS) }));
+  const everything = exclude.find((r) => /^\**$/.test(r.pattern));
+  if (everything !== undefined) errors.push(t("campaigns.check.excludeEverything", { name: everything.pattern }));
+  const excludedAndNamed = request.packages.find((p) => exclude.some((r) => r.manager === "os" && excludes(r.pattern, p)));
+  if (excludedAndNamed !== undefined) errors.push(t("campaigns.check.excludedAndNamed", { name: excludedAndNamed }));
   if (request.recurring) {
     if (request.major_upgrade) errors.push(t("campaigns.check.recurringMajor"));
     else if (!request.windows.some((w) => w.kind !== "once")) errors.push(t("campaigns.check.recurring"));
@@ -803,7 +855,7 @@ export function validateCampaign(request: CampaignRequest, targets: string[]): s
       errors.push(t("campaigns.check.endAfter", { window: windowName }));
     }
   });
-  if (!request.site_id && request.server_ids.length === 0) {
+  if (!request.site_id && !request.tag_id && request.server_ids.length === 0) {
     errors.push(t("campaigns.check.target"));
   } else if (targets.length === 0) {
     errors.push(t("campaigns.check.noTarget"));

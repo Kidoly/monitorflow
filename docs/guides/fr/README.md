@@ -30,6 +30,8 @@ Les guides existent aussi [en anglais](../README.md).
 - [Comment dessiner une carte de votre réseau en direct](dessiner-des-cartes-reseau.md) : Obtenez la carte d’un site ou d’un client dessinée à partir de vos relais, de vos dépendances et des voisins LLDP et CDP de vos switchs, colorée par les incidents, arrangée à la main sur votre plan et affichée sur un écran mural.
 - [Comment voir quelles adresses et applications utilisent votre bande passante (NetFlow, sFlow, IPFIX)](surveiller-flux-reseau.md) : Recevez NetFlow, sFlow ou IPFIX de vos routeurs, pare-feu et switchs sur un relais ou le serveur central, voyez les plus grosses adresses, applications et interfaces dans le temps, et soyez alerté quand une adresse en utilise trop.
 - [Comment savoir de quoi est fait chaque serveur et ce qu’il fait tourner](inventaire-materiel-et-logiciel.md) : Voyez le modèle, le numéro de série, les processeurs, la mémoire, les disques, les cartes réseau, le BIOS, les logiciels installés, les services, les fonctionnalités Windows et les licences de chaque serveur, trouvez les serveurs qui ont un vieil OpenSSL, suivez les changements dans le temps et exportez-les en CSV.
+- [Exclure des paquets des mises à jour](exclure-des-paquets-des-mises-a-jour.md) : Laissez un noyau, une base de données ou une application à sa version quand MonitorFlow met à jour vos serveurs Linux et Windows : des exclusions par site, par serveur et par campagne, sans rien écrire sur les serveurs.
+- [Comment voir quels contrôles manquent à un serveur](controles-recommandes.md) : Laissez l’agent trouver les services, ports et partages réseau de chaque serveur Linux, ajoutez en un clic les contrôles qu’il leur faut depuis la page du serveur, et choisissez à quelle fréquence les agents regardent.
 
 ## Bases de données
 
@@ -38,6 +40,15 @@ Les guides existent aussi [en anglais](../README.md).
 - [Comment surveiller Redis](surveiller-redis.md) : Suivez la mémoire, les évictions, les clients, les instantanés et la réplication de Redis, et soyez alerté quand il ne répond plus, avec le contrôle Redis prêt à l’emploi de MonitorFlow.
 - [Comment surveiller MongoDB](surveiller-mongodb.md) : Soyez alerté quand MongoDB s’arrête ou n’accepte plus de connexions sur un serveur Linux, avec les contrôles du service mongod et du port 27017 de MonitorFlow.
 - [Comment surveiller SQL Server](surveiller-sql-server.md) : Suivez les connexions, lots de requêtes, la durée de vie des pages, les blocages, la taille des bases et des journaux et les réplicas Always On de SQL Server, et soyez alerté quand il ne répond plus, avec le contrôle prêt à l’emploi de MonitorFlow.
+
+## Sauvegardes
+
+- [Comment surveiller les sauvegardes restic](surveiller-restic.md) : Sachez pour chaque travail de sauvegarde restic quand date son dernier succès, combien de temps il a pris et ce qu’il a ajouté, et soyez alerté quand une sauvegarde est trop ancienne ou s’arrête, avec le contrôle restic prêt à l’emploi de MonitorFlow.
+- [Comment surveiller les sauvegardes Borg](surveiller-borg.md) : Sachez si la dernière sauvegarde Borg s’est terminée, quand date son dernier succès, combien de temps elle a pris et ce qu’elle a ajouté, et soyez alerté quand une sauvegarde s’arrête en route ou est trop ancienne, avec le contrôle borg prêt à l’emploi de MonitorFlow.
+- [Comment surveiller Proxmox Backup Server](surveiller-proxmox-backup-server.md) : Sachez pour chaque VM, conteneur et hôte sauvegardé sur Proxmox Backup Server si sa dernière sauvegarde a réussi, quand date son dernier succès, combien de temps elle a pris et sa taille, et suivez ses travaux de synchronisation et de vérification, avec le contrôle pbs prêt à l’emploi de MonitorFlow.
+- [Comment surveiller Windows Server Backup](surveiller-windows-server-backup.md) : Sachez si la dernière sauvegarde Windows Server Backup a réussi, quand le serveur a été sauvegardé pour la dernière fois et combien de temps cela a pris, et soyez alerté quand une sauvegarde échoue ou est trop ancienne, avec le contrôle windows_backup prêt à l’emploi de MonitorFlow.
+- [Comment surveiller Veeam Backup & Replication](surveiller-veeam-backup-replication.md) : Sachez pour chaque travail Veeam si sa dernière exécution a réussi, quand date son dernier succès, combien de temps il a pris et ce qu’il a écrit, et soyez alerté quand un travail échoue ou est trop ancien, avec le contrôle veeam prêt à l’emploi de MonitorFlow.
+- [Comment surveiller Veeam Agent pour Linux](surveiller-veeam-agent-pour-linux.md) : Sachez pour chaque travail Veeam Agent pour Linux si sa dernière sauvegarde a réussi, quand date son dernier succès, combien de temps elle a pris et ce qu’elle a transféré, et soyez alerté quand une sauvegarde échoue ou est trop ancienne, avec le contrôle veeam_agent prêt à l’emploi de MonitorFlow.
 
 ## Web et virtualisation
 

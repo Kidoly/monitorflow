@@ -265,3 +265,15 @@ What a first user meets in the first hour: what to watch on a server is proposed
 - [ ] Using a mirror keeps third-party repositories (Proxmox, Docker, PostgreSQL…): only the distribution's own entries are set aside (ADR-0228, amends ADR-0032).
 - [ ] Any package repository from the web interface, direct or through a mirror, with its signing key and optional credentials, ready-made for Proxmox, Ceph, Docker, PostgreSQL, EPEL, Grafana and Zabbix (ADR-0238).
 - [ ] Check suggestions by the AI, on demand and off by default: each one accepted, changed or refused by a person, and audited (ADR-0239).
+
+## Phase 22: Running a fleet day to day
+
+What administrators do on their servers every week, from MonitorFlow's pages rather than from a terminal.
+
+- [ ] Processes, services and the registry of a server from its page: processes (Linux and Windows) sorted, filtered, refreshed and ended with what they started; systemd and Windows services started, stopped, restarted and set to start at boot or not; the Windows registry browsed and changed. Each tool allowed apart at install, read only or read and change, off by default; changes as signed commands to a root helper or the update service, never to the agent, Defender or the firewall; audited, the registry with before and after (ADR-0241).
+- [ ] Backup jobs (ADR-0242): for each job of Veeam Backup & Replication and Veeam Agent, Windows Server Backup, Proxmox Backup Server, restic and borg, its last result, its last success, how long it ran and what it wrote, read from the tool itself with a read-only account, one row per job, and alerts when the last run failed, when the last success is older than a delay set per job, or when a job stops reporting. The importer maps the Veeam sensors of PRTG and Zabbix. One pull request per tool, each with its guide.
+- [ ] Tags on servers and devices, by hand or by rules on the system and its version, the site, the host name, and the software or services the inventory and discovery saw, also for machines that arrive later; a tag belongs to a customer or is global, and gives no right on a machine (ADR-0240).
+- [ ] A tag's checks and thresholds as a layer between the site and the server, the higher priority winning when two tags set the same value, and the "Alerts and checks" panel saying where each value comes from (ADR-0240).
+- [ ] Tags as targets of script runs, automation rules, campaigns and software deployment, silences, notification channels, reports and dashboard panels, frozen when saved or following the tags as ADR-0240 says.
+- [ ] Tags in the web interface: Settings › Tags, a tag's page, the server's page, and a quick filter per tag in the fleet (ADR-0240).
+- [ ] The importer turns Zabbix host groups and templates, PRTG tags and Prometheus labels into tags (ADR-0240, ADR-0146).

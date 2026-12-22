@@ -20,7 +20,7 @@ use super::access::authorize;
 use super::audit;
 use super::auth::CurrentUser;
 use super::recommendations::compute;
-use super::sensors::{self, body, parse_id, site_of_server, Owner};
+use super::sensors::{self, body, parse_id, site_of_server, Owner, Place};
 use super::thresholds;
 use super::{ApiError, ApiState};
 use crate::recommend::{ProposedAlert, Recommendation};
@@ -249,8 +249,16 @@ pub async fn add_named_checks(
             probe: None,
             default_alerts: false,
         };
-        let (entry, mut details) =
-            sensors::insert(&mut *tx, Owner::Server(server), Some(site), request).await?;
+        let (entry, mut details) = sensors::insert(
+            &mut *tx,
+            Owner::Server(server),
+            Place {
+                site: Some(site),
+                customer: None,
+            },
+            request,
+        )
+        .await?;
         details["id"] = json!(entry.id);
         let mut alerts = Vec::new();
         let mut alert_details = Vec::new();
@@ -406,6 +414,19 @@ fn plan(
                     alert.critical = levels.critical;
                 }
             }
+            // A password or token the rule cannot know: the person gives
+            // it, or the check would fail at once.
+            if let Some(asked) = proposed.asks.iter().find(|asked| {
+                check
+                    .params
+                    .get(asked.as_str())
+                    .is_none_or(|v| v.as_str().is_some_and(|s| s.trim().is_empty()))
+            }) {
+                return Err(ApiError::Invalid(format!(
+                    "the `{}` check of `{key}` needs `{asked}`: give it in the change's `params`",
+                    check.kind
+                )));
+            }
             checks.push(check);
         }
         if let Some(change) = changes.first() {
@@ -498,6 +519,7 @@ mod tests {
                 .collect::<BTreeMap<_, _>>(),
             interval_ms: None,
             alerts: vec![down(metric)],
+            asks: Vec::new(),
         }
     }
 
@@ -601,6 +623,48 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_check_that_asks_needs_what_it_asks() {
+        let mut current = postgres();
+        current.checks[1] = Proposed {
+            asks: vec!["password".into()],
+            ..proposed("postgresql", &[("host", "127.0.0.1")], "up")
+        };
+        let error = plan(
+            vec![accepted("postgresql", Vec::new())],
+            &[current.clone()],
+            60_000,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("the `postgresql` check of `postgresql` needs `password`"),
+            "{error}"
+        );
+        let with = |password: &str| CheckChange {
+            check: ProposedRef {
+                kind: "postgresql".into(),
+                params: params(json!({ "host": "127.0.0.1" })),
+            },
+            params: Some(params(json!({ "host": "127.0.0.1", "password": password }))),
+            interval_ms: None,
+            alerts: Vec::new(),
+        };
+        assert!(plan(
+            vec![accepted("postgresql", vec![with(" ")])],
+            &[current.clone()],
+            60_000
+        )
+        .is_err());
+        let plan = plan(
+            vec![accepted("postgresql", vec![with("secret")])],
+            &[current],
+            60_000,
+        )
+        .unwrap();
+        assert_eq!(plan[0].1[1].params["password"], "secret");
     }
 
     #[test]

@@ -38,7 +38,8 @@ pub enum StoreError {
 #[schema(as = ImportResult)]
 pub struct Outcome {
     /// Created, by object: `server`, `check`, `threshold`, `silence`,
-    /// `window`, `network_scan`, `channel`.
+    /// `window`, `network_scan`, `channel`, `service`, `dependency`, `tag`;
+    /// and `tagged`, the tags put on servers.
     #[serde(default)]
     pub created: BTreeMap<String, u32>,
     /// Items unticked, or that need an unticked one.
@@ -95,6 +96,7 @@ pub async fn existing(
     inventory: &Inventory,
     site_id: Uuid,
     may_change: impl Fn(Uuid) -> bool,
+    may_change_customer: impl Fn(Uuid) -> bool,
 ) -> Result<Existing, StoreError> {
     let ids: Vec<String> = inventory
         .hosts
@@ -166,6 +168,9 @@ pub async fn existing(
         .map(|(id, ends, reason)| (id.and_then(|id| peer_of.get(&id).cloned()), ends, reason))
         .collect();
     let mut conn = pool.acquire().await?;
+    existing.may_change_customer = site_customer(&mut conn, site_id)
+        .await?
+        .is_some_and(may_change_customer);
     existing.windows = existing_windows(&mut conn, site_id).await?;
     existing.scans = existing_scans(&mut conn, site_id).await?;
     existing.probe = crate::api::sensors::default_probe(&mut *conn, site_id)
@@ -180,6 +185,26 @@ pub async fn existing(
     .await?
     .into_iter()
     .collect();
+    existing.tags = sqlx::query_scalar::<_, String>(
+        "SELECT lower(t.name) FROM tags t, sites s
+         WHERE s.id = $1 AND (t.customer_id IS NULL OR t.customer_id = s.customer_id)",
+    )
+    .bind(site_id)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    let tagged: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT st.server_id, lower(t.name) FROM server_tags st JOIN tags t ON t.id = st.tag_id
+         WHERE st.server_id = ANY($1) AND st.by_hand",
+    )
+    .bind(&server_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    existing.tagged = tagged
+        .into_iter()
+        .filter_map(|(id, name)| Some((peer_of.get(&id)?.clone(), name)))
+        .collect();
     let channels = covering(&mut conn, site_id, None).await?;
     drop(conn);
     existing.channels.extend(
@@ -188,6 +213,14 @@ pub async fn existing(
             .filter_map(|(kind, settings, sealed)| stored_key(&kind, &settings, sealed)),
     );
     Ok(existing)
+}
+
+/// The customer of `site_id`.
+async fn site_customer(db: &mut PgConnection, site_id: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT customer_id FROM sites WHERE id = $1")
+        .bind(site_id)
+        .fetch_optional(db)
+        .await
 }
 
 /// Stores a preview; returns its ID. Old previews nobody confirmed go.
@@ -289,15 +322,19 @@ pub fn chosen(items: &[Item], skip: &HashSet<String>) -> (Vec<Item>, u32, u32) {
 /// for someone who is not a global administrator. `may_change` says
 /// which sites the person who confirms administers: a server already
 /// there is used only in one of them, whoever made the preview and
-/// whatever moved since.
+/// whatever moved since. `make_tags` says whether they manage the tags of
+/// the site's customer, and so may make the tags it does not have.
+#[allow(clippy::too_many_arguments)]
 pub async fn confirm(
     pool: &PgPool,
     id: Uuid,
     skip: &HashSet<String>,
     user: Uuid,
     channel_public_only: bool,
+    make_tags: bool,
     now: Timestamp,
     may_change: impl Fn(Uuid) -> bool + Sync,
+    may_change_customer: impl Fn(Uuid) -> bool,
 ) -> Result<(Run, Outcome), StoreError> {
     let mut tx = pool.begin().await?;
     let run = get(&mut tx, id, true)
@@ -328,9 +365,58 @@ pub async fn confirm(
         ..Outcome::default()
     };
     let mut servers: HashMap<String, Uuid> = HashMap::new();
+    // A business service is its customer's, not the site's (the preview
+    // may be a global administrator's, confirmed by a site administrator).
+    let customer_changes = site_customer(&mut tx, run.site_id)
+        .await?
+        .is_some_and(may_change_customer);
     for item in &items {
         let create = item.create.as_ref().expect("chosen items create");
+        if matches!(create, Create::Service { .. }) && !customer_changes {
+            outcome.failed.push(Failure {
+                item: item.id.clone(),
+                error:
+                    "Business services belong to the whole customer, which you do not administer."
+                        .into(),
+            });
+            continue;
+        }
         let mut savepoint = sqlx::Acquire::begin(&mut *tx).await?;
+        if let Create::Tag {
+            name,
+            servers: peers,
+        } = create
+        {
+            let tagged = Tagging {
+                run: run.id,
+                item: &item.id,
+                site_id: run.site_id,
+                user,
+                make_tags,
+            };
+            match tag(&mut savepoint, &tagged, name, peers, &servers, &may_change).await {
+                Ok((made, placed)) => {
+                    savepoint.commit().await?;
+                    if made {
+                        *outcome.created.entry("tag".into()).or_default() += 1;
+                    }
+                    if placed > 0 {
+                        *outcome.created.entry("tagged".into()).or_default() += placed;
+                    }
+                    if !made && placed == 0 {
+                        outcome.present += 1;
+                    }
+                }
+                Err(error) => {
+                    savepoint.rollback().await?;
+                    outcome.failed.push(Failure {
+                        item: item.id.clone(),
+                        error,
+                    });
+                }
+            }
+            continue;
+        }
         let result = create_one(
             &mut savepoint,
             run.site_id,
@@ -791,6 +877,7 @@ async fn create_one(
             }
             create_service(tx, site_id, name, *at_least, *target, members, &ids, user).await
         }
+        Create::Tag { .. } => Err("a tag is put on its servers by itself".into()),
         Create::Channel {
             kind,
             settings,
@@ -831,6 +918,115 @@ async fn create_one(
             .map_err(db_error)
         }
     }
+}
+
+/// What [`tag`] works for.
+struct Tagging<'a> {
+    run: Uuid,
+    item: &'a str,
+    site_id: Uuid,
+    user: Uuid,
+    make_tags: bool,
+}
+
+/// Puts the tag `name` by hand on the servers `peers` there are: the site's
+/// customer's tag of that name, else a global one, else a new one of the
+/// customer when `make_tags` (ADR-0240). Records what it made and where it
+/// put the tag, for the undo. Whether it made the tag, and on how many
+/// servers it put it.
+async fn tag(
+    tx: &mut Transaction<'_, Postgres>,
+    on: &Tagging<'_>,
+    name: &str,
+    peers: &[String],
+    servers: &HashMap<String, Uuid>,
+    may_change: &(dyn Fn(Uuid) -> bool + Sync),
+) -> Result<(bool, u32), String> {
+    let mut ids = Vec::new();
+    for peer in peers {
+        // A server left out of the import is left out of the tag.
+        if let Ok(id) = server_of(tx, peer, servers, may_change).await {
+            ids.push(id);
+        }
+    }
+    if ids.is_empty() {
+        return Err("none of its servers is there".into());
+    }
+    // As the tags API does: two tags of one name are not made at once.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('tag:' || lower($1)))")
+        .bind(name)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    let found: Option<Uuid> = sqlx::query_scalar(
+        "SELECT t.id FROM tags t, sites s
+         WHERE s.id = $1 AND lower(t.name) = lower($2)
+           AND (t.customer_id IS NULL OR t.customer_id = s.customer_id)
+         ORDER BY t.customer_id IS NULL LIMIT 1",
+    )
+    .bind(on.site_id)
+    .bind(name)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db_error)?;
+    let (id, made) = match found {
+        Some(id) => (id, false),
+        None if on.make_tags => {
+            let id: Uuid = sqlx::query_scalar(
+                "INSERT INTO tags (customer_id, name, created_by)
+                 SELECT customer_id, $2, $3 FROM sites WHERE id = $1 RETURNING id",
+            )
+            .bind(on.site_id)
+            .bind(name)
+            .bind(on.user)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(db_error)?;
+            sqlx::query(
+                "INSERT INTO import_created (run_id, item_id, object, object_id)
+                 VALUES ($1, $2, 'tag', $3)",
+            )
+            .bind(on.run)
+            .bind(on.item)
+            .bind(id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db_error)?;
+            (id, true)
+        }
+        None => {
+            return Err(format!(
+                "there is no tag named {name}, and making one needs the right to manage tags"
+            ))
+        }
+    };
+    // Only where it was not by hand already, and on servers that may
+    // carry it: a customer's tag goes on that customer's servers.
+    let placed: Vec<Uuid> = sqlx::query_scalar(
+        "WITH put AS (
+             INSERT INTO server_tags (server_id, tag_id, by_hand)
+             SELECT s.id, t.id, true
+             FROM servers s JOIN sites si ON si.id = s.site_id, tags t
+             WHERE s.id = ANY($1) AND t.id = $2
+               AND (t.customer_id IS NULL OR t.customer_id = si.customer_id)
+             ON CONFLICT (server_id, tag_id) DO UPDATE SET by_hand = true
+                 WHERE NOT server_tags.by_hand
+             RETURNING server_id
+         )
+         INSERT INTO import_tag_placements (run_id, server_id, tag_id)
+         SELECT $3, server_id, $2 FROM put
+         RETURNING server_id",
+    )
+    .bind(&ids)
+    .bind(id)
+    .bind(on.run)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db_error)?;
+    if made && placed.is_empty() {
+        return Err("none of its servers may carry it".into());
+    }
+    Ok((made, u32::try_from(placed.len()).unwrap_or(u32::MAX)))
 }
 
 /// A business service of the site's customer, with `members` as the
@@ -1211,13 +1407,15 @@ fn stored_key(kind: &str, settings: &Value, sealed: Option<String>) -> Option<St
 /// person administers goes (`sites`, or every one with `all`): a run a
 /// global administrator confirmed may have added checks to servers of
 /// other sites, or a channel of everything, which an administrator of the
-/// run's site may not remove.
+/// run's site may not remove; a business service goes only when the person
+/// may change its whole customer (`customers`).
 pub async fn undo(
     pool: &PgPool,
     id: Uuid,
     user: Uuid,
     all: bool,
     sites: &[Uuid],
+    customers: &crate::api::access::Scope,
 ) -> Result<(Run, Outcome), StoreError> {
     let mut tx = pool.begin().await?;
     let run = get(&mut tx, id, true)
@@ -1244,11 +1442,46 @@ pub async fn undo(
     .await?;
     let kept_ids: Vec<Uuid> = kept.iter().map(|k| k.0).collect();
     outcome.kept_servers = kept.into_iter().map(|k| k.1).collect();
+    let (all_customers, customers) = customers.bind();
     let mut removed = BTreeMap::new();
     // Rows made by the run, of `object`.
     const MADE: &str = "SELECT object_id FROM import_created WHERE run_id = $1 AND object = ";
     // Servers of the sites the person administers.
     const MINE: &str = "(SELECT id FROM servers WHERE $3 OR site_id = ANY($4))";
+    // Tags the run put on servers by hand come off; the row stays when a
+    // rule puts the tag there too.
+    // SQL-safe: interpolates only the constant MINE.
+    let untagged: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "WITH placed AS (
+             SELECT st.server_id, st.tag_id, st.by_rule FROM server_tags st
+             JOIN import_tag_placements p ON p.server_id = st.server_id AND p.tag_id = st.tag_id
+             WHERE p.run_id = $1 AND st.by_hand
+               AND NOT (st.server_id = ANY($2)) AND st.server_id IN {MINE}
+         ),
+         off AS (
+             UPDATE server_tags st SET by_hand = false FROM placed
+             WHERE st.server_id = placed.server_id AND st.tag_id = placed.tag_id
+               AND placed.by_rule
+             RETURNING 1
+         ),
+         gone AS (
+             DELETE FROM server_tags st USING placed
+             WHERE st.server_id = placed.server_id AND st.tag_id = placed.tag_id
+               AND NOT placed.by_rule
+             RETURNING 1
+         )
+         SELECT (SELECT count(*) FROM off) + (SELECT count(*) FROM gone)"
+    )))
+    .bind(run.id)
+    .bind(&kept_ids)
+    .bind(all)
+    .bind(sites)
+    .fetch_one(&mut *tx)
+    .await?;
+    removed.insert(
+        "tagged".to_owned(),
+        u32::try_from(untagged).unwrap_or(u32::MAX),
+    );
     for (object, sql) in [
         (
             "dependency",
@@ -1296,7 +1529,10 @@ pub async fn undo(
         ),
         (
             "service",
-            format!("DELETE FROM business_services WHERE id IN ({MADE}'service')"),
+            format!(
+                "DELETE FROM business_services WHERE id IN ({MADE}'service')
+                   AND ($5 OR customer_id = ANY($6))"
+            ),
         ),
         (
             "channel",
@@ -1312,6 +1548,24 @@ pub async fn undo(
                    AND (awaiting_agent OR kind = 'device') AND id IN {MINE}"
             ),
         ),
+        // A tag the run made goes once nothing uses it: no server carries
+        // it, and it has no rule, check, threshold or follower.
+        (
+            "tag",
+            format!(
+                "DELETE FROM tags t WHERE id IN ({MADE}'tag')
+                   AND NOT EXISTS (SELECT 1 FROM server_tags WHERE tag_id = t.id)
+                   AND NOT EXISTS (SELECT 1 FROM tag_rules WHERE tag_id = t.id)
+                   AND NOT EXISTS (SELECT 1 FROM sensor_configs WHERE tag_id = t.id)
+                   AND NOT EXISTS (SELECT 1 FROM thresholds WHERE tag_id = t.id)
+                   AND NOT EXISTS (SELECT 1 FROM automation_rules WHERE tag_id = t.id)
+                   AND NOT EXISTS (SELECT 1 FROM campaigns WHERE tag_id = t.id)
+                   AND NOT EXISTS (SELECT 1 FROM notification_channels WHERE tag_id = t.id)
+                   AND NOT EXISTS (SELECT 1 FROM report_schedules WHERE tag_id = t.id)
+                   AND NOT EXISTS (SELECT 1 FROM silences WHERE tag_id = t.id
+                                   AND ended_at IS NULL AND ends_at > now())"
+            ),
+        ),
     ] {
         // SQL-safe: interpolates only the constants above.
         let done = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -1319,6 +1573,8 @@ pub async fn undo(
             .bind(&kept_ids)
             .bind(all)
             .bind(sites)
+            .bind(all_customers)
+            .bind(&customers)
             .execute(&mut *tx)
             .await?;
         removed.insert(

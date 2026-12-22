@@ -114,6 +114,7 @@ fn inventory() -> Inventory {
         addresses: vec![],
         os: Os::Debian,
         groups: vec![],
+        tags: vec![],
         origin: origin("host", name),
         agentless: false,
     };
@@ -211,7 +212,7 @@ fn inventory() -> Inventory {
 /// Plans `inventory` into `site` as a global administrator would, and
 /// stores the preview.
 async fn preview(pool: &PgPool, site: Uuid, user: Uuid, inventory: &Inventory) -> Uuid {
-    let existing = store::existing(pool, inventory, site, |_| true)
+    let existing = store::existing(pool, inventory, site, |_| true, |_| true)
         .await
         .unwrap();
     let planned = import::plan(inventory, site, true, &existing, Timestamp::now());
@@ -405,6 +406,7 @@ db_tests! {
             addresses: vec!["192.0.2.2".into()],
             os: Os::Unknown,
             groups: vec![],
+            tags: vec![],
             origin: origin("host", "core-switch"),
             agentless: true,
         };
@@ -592,7 +594,7 @@ db_tests! {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(count(&pool, "SELECT count(*) FROM servers").await, 0);
         let skip: HashSet<String> = HashSet::new();
-        assert!(store::confirm(&pool, id, &skip, admin, false, Timestamp::now(), |_| true).await.is_err());
+        assert!(store::confirm(&pool, id, &skip, admin, false, true, Timestamp::now(), |_| true, |_| true).await.is_err());
     }
 
     #[sqlx::test]
@@ -614,6 +616,7 @@ db_tests! {
                 addresses: vec![],
                 os: Os::Debian,
                 groups: vec![],
+                tags: vec![],
                 origin: origin("host", "web-01"),
                 agentless: false,
             }],
@@ -1011,7 +1014,10 @@ db_tests! {
 
         monitorflow_server::secrets::install_for_tests();
         let paris = site(&pool, "paris").await;
-        let (cookie, user) = login(&pool, "bob", Role::Administrator, GrantScope::Site(paris)).await;
+        // Of the customer as a whole: a business service is the customer's.
+        let own: Uuid = sqlx::query_scalar("SELECT customer_id FROM sites WHERE id = $1")
+            .bind(paris).fetch_one(&pool).await.unwrap();
+        let (cookie, user) = login(&pool, "bob", Role::Administrator, GrantScope::Customer(own)).await;
         let other: Uuid = sqlx::query_scalar("INSERT INTO customers (name) VALUES ('other') RETURNING id")
             .fetch_one(&pool).await.unwrap();
         let lyon: Uuid = sqlx::query_scalar("INSERT INTO sites (name, customer_id) VALUES ('lyon', $1) RETURNING id")
@@ -1045,7 +1051,7 @@ db_tests! {
             origin: origin("service", "Shop"),
             fidelity: Fidelity::Exact,
         }];
-        let existing = store::existing(&pool, &inventory, paris, |s| s == paris).await.unwrap();
+        let existing = store::existing(&pool, &inventory, paris, |s| s == paris, |_| true).await.unwrap();
         let planned = import::plan(&inventory, paris, false, &existing, Timestamp::now());
         let channel = planned.items.iter().find(|i| i.kind == "channel").unwrap();
         assert!(!channel.present, "another customer's channel is not this site's");
@@ -1068,6 +1074,51 @@ db_tests! {
                 .await
                 .unwrap();
         assert_eq!(channels, [(Some(other), None), (None, Some(paris))]);
+    }
+
+    /// A business service belongs to the whole customer: an administrator
+    /// of one site neither makes one through a preview a global
+    /// administrator planned, nor removes one by undoing an import.
+    #[sqlx::test]
+    async fn a_site_administrator_does_not_make_or_remove_business_services(pool: PgPool) {
+        use monitorflow_import::model::{Member, Service};
+        monitorflow_server::secrets::install_for_tests();
+        let paris = site(&pool, "paris").await;
+        let (_, admin) = login(&pool, "alice", Role::Administrator, GrantScope::Global).await;
+        let (global, _) = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
+        let (bob, _) = login(&pool, "bob", Role::Administrator, GrantScope::Site(paris)).await;
+        let mut inventory = inventory();
+        inventory.services.push(Service {
+            name: "Shop".into(),
+            members: vec![Member { host: "1".into(), check: None }],
+            at_least: None,
+            target: None,
+            origin: origin("service", "Shop"),
+            fidelity: Fidelity::Exact,
+        });
+        // A site administrator's preview does not plan it.
+        let existing = store::existing(&pool, &inventory, paris, |s| s == paris, |_| false).await.unwrap();
+        let planned = import::plan(&inventory, paris, false, &existing, Timestamp::now());
+        let shop = planned.items.iter().find(|i| i.origin.name == "Shop").unwrap();
+        assert!(shop.create.is_none(), "{shop:?}");
+
+        // Nor does their confirmation make one a global administrator planned.
+        let id = preview(&pool, paris, admin, &inventory).await;
+        let (status, body) = call(&pool, "POST", &format!("/api/imports/{id}/confirm"), &bob, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let failed = body["result"]["failed"].to_string();
+        assert!(failed.contains("whole customer"), "{body}");
+        assert_eq!(count(&pool, "SELECT count(*) FROM business_services").await, 0);
+
+        // Nor does their undo remove one.
+        let id = preview(&pool, paris, admin, &inventory).await;
+        let (status, body) = call(&pool, "POST", &format!("/api/imports/{id}/confirm"), &global, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(count(&pool, "SELECT count(*) FROM business_services").await, 1);
+        let (status, body) = call(&pool, "POST", &format!("/api/imports/{id}/undo"), &bob, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["result"]["removed"]["service"], 0, "{body}");
+        assert_eq!(count(&pool, "SELECT count(*) FROM business_services").await, 1);
     }
 
     /// A preview a global administrator made, confirmed by an
@@ -1149,5 +1200,101 @@ db_tests! {
         assert_eq!(on_lyon().await, made_on_lyon);
         assert_eq!(count(&pool, "SELECT count(*) FROM notification_channels").await, 2);
         assert_eq!(count(&pool, "SELECT count(*) FROM servers WHERE peer_id = 'web-01'").await, 0);
+    }
+
+    /// Tags of the source (ADR-0240): a global tag of that name is taken,
+    /// another is made for the site's customer, each goes on its servers by
+    /// hand; a second import finds them there, and the undo takes off what
+    /// it put, keeps what a rule puts, and removes the tag it made.
+    #[sqlx::test]
+    async fn tags_import_once_and_undo(pool: PgPool) {
+        use monitorflow_import::model::HostTag;
+        monitorflow_server::secrets::install_for_tests();
+        let paris = site(&pool, "paris").await;
+        let (cookie, admin) = login(&pool, "alice", Role::Administrator, GrantScope::Global).await;
+        let linux: Uuid = sqlx::query_scalar("INSERT INTO tags (customer_id, name) VALUES (NULL, 'Linux') RETURNING id")
+            .fetch_one(&pool).await.unwrap();
+        let app: Uuid = sqlx::query_scalar(
+            "INSERT INTO servers (peer_id, site_id, hostname, os_family) VALUES ('app-01', $1, 'app-01', 'debian') RETURNING id",
+        )
+        .bind(paris).fetch_one(&pool).await.unwrap();
+        sqlx::query("INSERT INTO server_tags (server_id, tag_id, by_rule) VALUES ($1, $2, true)")
+            .bind(app).bind(linux).execute(&pool).await.unwrap();
+        let host = |key: &str, name: &str, tags: &[&str]| Host {
+            key: key.into(),
+            name: name.into(),
+            visible_name: None,
+            addresses: vec![],
+            os: Os::Debian,
+            groups: vec![],
+            tags: tags.iter().map(|t| HostTag::new(t, origin("group", t))).collect(),
+            origin: origin("host", name),
+            agentless: false,
+        };
+        let inventory = Inventory {
+            hosts: vec![
+                host("1", "web-01", &["Web", "linux"]),
+                host("2", "db-01", &["linux"]),
+                host("3", "app-01", &["linux", "web"]),
+            ],
+            ..Inventory::default()
+        };
+        let preview = |pool: PgPool, inventory: Inventory| async move {
+            let mut existing = store::existing(&pool, &inventory, paris, |_| true, |_| true).await.unwrap();
+            existing.make_tags = true;
+            let planned = import::plan(&inventory, paris, true, &existing, Timestamp::now());
+            store::create(&pool, "test", paris, "export.yaml", &planned.items, &planned.secrets, admin)
+                .await
+                .unwrap()
+        };
+        let id = preview(pool.clone(), inventory.clone()).await;
+        let (status, run) = call(&pool, "POST", &format!("/api/imports/{id}/confirm"), &cookie, None).await;
+        assert_eq!(status, StatusCode::OK, "{run}");
+        assert_eq!(run["result"]["failed"], json!([]), "{run}");
+        assert_eq!(run["result"]["created"]["tag"], 1, "{run}");
+        assert_eq!(run["result"]["created"]["tagged"], 5, "{run}");
+        let mine: bool = sqlx::query_scalar(
+            "SELECT t.customer_id = s.customer_id FROM tags t, sites s WHERE t.name = 'Web' AND s.id = $1",
+        )
+        .bind(paris).fetch_one(&pool).await.unwrap();
+        assert!(mine);
+        let placed = || async {
+            let rows: Vec<(String, String, bool, bool)> = sqlx::query_as(
+                "SELECT s.hostname, t.name, st.by_hand, st.by_rule FROM server_tags st
+                 JOIN servers s ON s.id = st.server_id JOIN tags t ON t.id = st.tag_id
+                 ORDER BY 1, 2",
+            )
+            .fetch_all(&pool).await.unwrap();
+            rows
+        };
+        let row = |s: &str, t: &str, hand: bool, rule: bool| (s.to_owned(), t.to_owned(), hand, rule);
+        assert_eq!(placed().await, [
+            row("app-01", "Linux", true, true), row("app-01", "Web", true, false),
+            row("db-01", "Linux", true, false),
+            row("web-01", "Linux", true, false), row("web-01", "Web", true, false),
+        ]);
+
+        // A second import finds them there.
+        let second = preview(pool.clone(), inventory.clone()).await;
+        let (_, run) = call(&pool, "GET", &format!("/api/imports/{second}"), &cookie, None).await;
+        assert_eq!(run["counts"]["to_create"], 0, "{run}");
+
+        let (status, run) = call(&pool, "POST", &format!("/api/imports/{id}/undo"), &cookie, None).await;
+        assert_eq!(status, StatusCode::OK, "{run}");
+        assert_eq!(run["result"]["removed"]["tagged"], 5, "{run}");
+        assert_eq!(run["result"]["removed"]["tag"], 1, "{run}");
+        assert_eq!(placed().await, [row("app-01", "Linux", false, true)]);
+        let names: Vec<String> = sqlx::query_scalar("SELECT name FROM tags").fetch_all(&pool).await.unwrap();
+        assert_eq!(names, ["Linux"]);
+
+        // Who does not manage the customer's tags cannot make one, even
+        // from a preview made by someone who does.
+        let id = preview(pool.clone(), inventory).await;
+        let (_, outcome) = store::confirm(&pool, id, &HashSet::new(), admin, false, false, Timestamp::now(), |_| true, |_| true)
+            .await
+            .unwrap();
+        let failed: Vec<&str> = outcome.failed.iter().map(|f| f.item.as_str()).collect();
+        assert_eq!(failed, ["tag:web"], "{outcome:?}");
+        assert_eq!(outcome.created.get("tagged"), Some(&3), "{outcome:?}");
     }
 }

@@ -63,6 +63,28 @@ impl std::fmt::Debug for SensorConfigStore {
     }
 }
 
+/// One line of [`SensorConfigStore::load`]: the server, and one of the
+/// rows of its site, its tags or itself when it has any.
+#[derive(sqlx::FromRow)]
+struct Line {
+    revision: i64,
+    site: Uuid,
+    check_interval_ms: Option<i32>,
+    device: bool,
+    server_row: Option<bool>,
+    tag_id: Option<Uuid>,
+    tag_priority: Option<i16>,
+    tag_name: Option<String>,
+    kind: Option<String>,
+    name: Option<String>,
+    instance: Option<String>,
+    interval_ms: Option<i64>,
+    timeout_ms: Option<i64>,
+    params: Option<serde_json::Value>,
+    enabled: Option<bool>,
+    secret: Option<String>,
+}
+
 /// Revisions, intervals and timeouts are never negative in the schema.
 fn non_negative(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
@@ -164,33 +186,22 @@ impl SensorConfigStore {
     /// without a `servers` row. One statement, so the revision and the
     /// rows come from the same snapshot.
     pub async fn load(&self, peer_id: &str) -> Result<Option<Resolved>, sqlx::Error> {
-        type Line = (
-            i64,
-            Uuid,
-            Option<i32>,
-            Option<bool>,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            Option<i64>,
-            Option<i64>,
-            Option<serde_json::Value>,
-            Option<bool>,
-            bool,
-            Option<String>,
-        );
         // Checks a probe runs are not the agent's (ADR-0148); a device
-        // runs none of the site's, nor the built-in ones.
+        // runs none of the site's or its tags', nor the built-in ones.
         let lines: Vec<Line> = sqlx::query_as(
-            "SELECT si.sensor_revision + s.sensor_revision, si.id, si.check_interval_ms,
-                    c.server_id IS NOT NULL, c.kind, c.name, c.instance,
-                    c.interval_ms, c.timeout_ms, c.params, c.enabled, s.kind = 'device',
-                    c.secret
+            "SELECT si.sensor_revision + s.sensor_revision AS revision, si.id AS site,
+                    si.check_interval_ms, s.kind = 'device' AS device,
+                    c.server_id IS NOT NULL AS server_row, c.tag_id, tg.priority AS tag_priority,
+                    tg.name AS tag_name, c.kind, c.name, c.instance, c.interval_ms, c.timeout_ms,
+                    c.params, c.enabled, c.secret
              FROM servers s
              JOIN sites si ON si.id = s.site_id
              LEFT JOIN sensor_configs c
                   ON c.probe IS NULL
-                 AND ((c.site_id = s.site_id AND s.kind = 'agent') OR c.server_id = s.id)
+                 AND (c.server_id = s.id
+                      OR (s.kind = 'agent' AND (c.site_id = s.site_id OR c.tag_id IN (
+                          SELECT st.tag_id FROM server_tags st WHERE st.server_id = s.id))))
+             LEFT JOIN tags tg ON tg.id = c.tag_id
              WHERE s.peer_id = $1",
         )
         .bind(peer_id)
@@ -199,42 +210,32 @@ impl SensorConfigStore {
         let Some(first) = lines.first() else {
             return Ok(None);
         };
-        let revision = non_negative(first.0);
-        let site = first.1;
-        let builtin_interval = site_interval(first.2.map(i64::from));
-        let device = first.11;
+        let revision = non_negative(first.revision);
+        let site = first.site;
+        let builtin_interval = site_interval(first.check_interval_ms.map(i64::from));
+        let device = first.device;
+        let ranks = crate::tags::ranks(
+            lines
+                .iter()
+                .filter_map(|l| Some((l.tag_id?, l.tag_priority?, l.tag_name.as_deref()?))),
+        );
         let rows = lines
             .into_iter()
             .filter_map(|line| {
-                let (
-                    _,
-                    _,
-                    _,
-                    server,
-                    kind,
-                    name,
-                    instance,
-                    interval,
-                    timeout,
-                    params_,
-                    enabled,
-                    _,
-                    secret,
-                ) = line;
-                let kind = kind?;
-                let mut params = params(params_?);
-                with_secret(&kind, &mut params, secret);
+                let kind = line.kind?;
+                let mut params = params(line.params?);
+                with_secret(&kind, &mut params, line.secret);
                 Some(Row {
-                    layer: if server? { Layer::Server } else { Layer::Site },
+                    layer: Layer::of(line.server_row?, line.tag_id, &ranks),
                     spec: Spec {
                         kind,
-                        name: name?,
-                        instance: instance?,
-                        interval_ms: non_negative(interval?),
-                        timeout_ms: timeout.map(non_negative),
+                        name: line.name?,
+                        instance: line.instance?,
+                        interval_ms: non_negative(line.interval_ms?),
+                        timeout_ms: line.timeout_ms.map(non_negative),
                         params,
                     },
-                    enabled: enabled?,
+                    enabled: line.enabled?,
                 })
             })
             .collect();

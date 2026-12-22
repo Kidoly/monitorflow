@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveLocale } from "@/i18n/locale";
-import type { AvailabilityReport, Uptime, UptimeRow } from "@/lib/api";
+import type { AvailabilityReport, Tag, Uptime, UptimeRow } from "@/lib/api";
 import { formatAvailability, formatTarget, periodOf } from "@/lib/reports";
 import { As, oneSite, viewer } from "@/test/admin";
 
@@ -77,18 +77,24 @@ function uptimeRow(overrides: Partial<UptimeRow>): UptimeRow {
 
 /**
  * Answers `GET /api/availability` with `body`, echoing the period asked
- * for, and `GET /api/availability/uptime` with `uptime` when given.
+ * for and naming the tag asked for, `GET /api/availability/uptime` with
+ * `uptime` when given, and `GET /api/tags` with `tags` when given.
  */
-function stubReport(body: AvailabilityReport, uptime?: Uptime) {
+function stubReport(body: AvailabilityReport, uptime?: Uptime, tags?: Tag[]) {
   const fetchMock = vi.fn<typeof fetch>(async (input) => {
     const url = new URL(String(input), "http://localhost");
+    if (tags && url.pathname === "/api/tags") {
+      return new Response(JSON.stringify({ tags }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
     if (uptime && url.pathname === "/api/availability/uptime") {
       return new Response(JSON.stringify(uptime), { status: 200, headers: { "Content-Type": "application/json" } });
     }
     if (url.pathname !== "/api/availability") throw new Error(`unexpected request ${String(input)}`);
     // As the server writes them: without milliseconds.
     const second = (iso: string | null) => (iso ?? "").replace(/\.\d{3}Z$/, "Z");
-    const answer = { ...body, from: second(url.searchParams.get("from")), to: second(url.searchParams.get("to")) };
+    const tagId = url.searchParams.get("tag_id");
+    const tagged = tagId ? { tag_id: tagId, tag_name: tags?.find((g) => g.id === tagId)?.name ?? null } : {};
+    const answer = { ...body, ...tagged, from: second(url.searchParams.get("from")), to: second(url.searchParams.get("to")) };
     return new Response(JSON.stringify(answer), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -176,6 +182,21 @@ describe("Reports page", () => {
     expect(screen.getByRole("region", { name: "Outages" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download PDF" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download CSV" })).toBeInTheDocument();
+  });
+
+  it("narrows to the servers with a tag, downloads included", async () => {
+    const fetchMock = stubReport(report(), undefined, [{ id: "g1", name: "production", customer_id: null } as Tag]);
+    render(
+      <As user={oneSite(viewer)}>
+        <ReportsPage />
+      </As>,
+    );
+    await screen.findByRole("region", { name: "Summary" });
+    await userEvent.selectOptions(await screen.findByLabelText("Servers"), "g1");
+    expect(await screen.findByText(/Servers tagged production/)).toBeInTheDocument();
+    const asked = fetchMock.mock.calls.map((c) => new URL(String(c[0]), "http://localhost")).filter((u) => u.pathname === "/api/availability");
+    expect(asked.at(-1)?.searchParams.get("tag_id")).toBe("g1");
+    expect(screen.getByRole("link", { name: "Download PDF" }).getAttribute("href")).toContain("tag_id=g1");
   });
 
   it("asks for chosen days and refuses impossible ones", async () => {

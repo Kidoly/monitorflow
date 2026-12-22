@@ -215,6 +215,17 @@ export interface Server {
   unreachable?: Unreachable | null;
   /** A device whose ping check has a critical incident open (ADR-0197); absent from older central servers. */
   ping_failing?: boolean;
+  /** Its tags by name, and how each came (ADR-0240); absent from older central servers. */
+  tags?: ServerTag[];
+}
+
+/** A tag on a server: put by a person, by one of the tag's rules, or both. */
+export interface ServerTag {
+  id: string;
+  name: string;
+  color: TagColor;
+  by_hand: boolean;
+  by_rule: boolean;
 }
 
 /** What a dependency's end is (ADR-0152). */
@@ -321,7 +332,7 @@ export interface RemoteSession {
   id: string;
   server_id: string;
   hostname: string;
-  kind: "terminal" | "desktop" | "files";
+  kind: "terminal" | "desktop" | "files" | "processes" | "services" | "registry";
   /** The username of who opened it. */
   requested_by: string;
   created_at: string;
@@ -438,6 +449,135 @@ export interface FilesDone {
   entries: number;
 }
 
+/** `GET /api/servers/{id}/processes` (ADR-0241): what runs on a server. */
+export interface ProcessList {
+  processes: ProcessEntry[];
+  /** More than 5,000 processes: the least busy are left out. */
+  truncated: boolean;
+  processors: number;
+  memory_total_bytes: number;
+  /** Linux `/proc` is mounted with `hidepid`: only the agent's own processes are listed. */
+  hidden: boolean;
+  /** The account the list is read as: `monitorflow`, `NT SERVICE\MonitorFlowAgent`. */
+  account: string;
+  /** The server allows ending processes, and its agent can. */
+  can_end: boolean;
+}
+
+/** One process (ADR-0241). */
+export interface ProcessEntry {
+  pid: number;
+  parent_pid: number;
+  name: string;
+  /** Null where the agent's account may not see it. */
+  user: string | null;
+  /** Share of all the machine's processors since this person's previous list, 0 to 100. */
+  cpu_percent: number;
+  /** Resident memory on Linux, the working set on Windows. */
+  memory_bytes: number;
+  /** Cut at 4 KiB; null where the agent's account may not read it. */
+  command_line: string | null;
+  /** With `pid`, names the process: an ID is used again once its process ends. */
+  started_at_ms: number;
+}
+
+/** `GET /api/servers/{id}/services` (ADR-0241): a server's services, by name. */
+export interface ServiceList {
+  services: ServiceEntry[];
+  /** More than 5,000 services: the last by name are left out. */
+  truncated: boolean;
+  /** The account the list is read as. */
+  account: string;
+  /** The server allows changing services, and its agent can. */
+  can_change: boolean;
+}
+
+/** One service (ADR-0241): the same words on Linux and Windows. */
+export interface ServiceEntry {
+  /** The unit (`nginx.service`) or the Windows service's name: what an action names. */
+  name: string;
+  /** The unit's description, the Windows display name. */
+  description: string;
+  state: "running" | "stopped" | "failed" | "starting" | "stopping" | "paused" | "other";
+  /** systemd's own words, `active (exited)`; null on Windows. */
+  detail: string | null;
+  /** Null where the agent's account may not read it. */
+  start: "automatic" | "delayed" | "manual" | "disabled" | "static" | null;
+  /** The unit file's state, `enabled`, `indirect`; null on Windows. */
+  start_detail: string | null;
+  /** Windows: the account it runs as, and its process ID while it runs. */
+  account: string | null;
+  pid: number | null;
+  /** The agent, its update service, Defender or the firewall: never stopped, restarted or kept from starting at boot. */
+  protected: boolean;
+}
+
+/** `start`, `stop`, `restart`, `enable` (start at boot) or `disable` (not at boot). */
+export type ServiceAction = "start" | "stop" | "restart" | "enable" | "disable";
+
+/** What a change of a service did. */
+export interface ServiceChanged {
+  message: string;
+  /** What it was before and is after: `active (running), enabled`, `running, automatic`. */
+  before: string;
+  after: string;
+}
+
+/** `GET /api/servers/{id}/registry` (ADR-0241): a key's subkeys and values; the roots for the empty path. */
+export interface RegistryKey {
+  /** `HKLM\SOFTWARE\Example`; empty for the roots, which are then its subkeys. */
+  path: string;
+  /** The key above, null at the roots ("" for a root: the roots). */
+  parent: string | null;
+  subkeys: RegistrySubkey[];
+  values: RegistryValue[];
+  /** Too many entries or too much data: the last values, then the last keys, are left out. */
+  truncated: boolean;
+  /** The account the key is read as. */
+  account: string;
+  /** The server allows changing the registry, and its agent and update service can. */
+  can_change: boolean;
+  /** Defender's, the firewall's, a protected service's key, or under one: never changed. */
+  protected: boolean;
+}
+
+export interface RegistrySubkey {
+  name: string;
+  path: string;
+  /** It is, or holds, a protected key, or is a first-level key: never deleted. */
+  protected: boolean;
+}
+
+/** One value; its data as the tab shows it (strings, lines, decimal numbers, hex bytes). */
+export interface RegistryValue {
+  /** "" for the key's default value. */
+  name: string;
+  type: string;
+  data: string;
+  size: number;
+  /** Larger than 64 KiB: only its start is shown. */
+  cut: boolean;
+}
+
+/** The types the tab writes. */
+export type RegistryType = "REG_SZ" | "REG_EXPAND_SZ" | "REG_MULTI_SZ" | "REG_DWORD" | "REG_QWORD" | "REG_BINARY";
+
+/** What a change of the registry did. */
+export interface RegistryChanged {
+  message: string;
+  before: { type: string; data: string } | null;
+  after: { type: string; data: string } | null;
+  /** A key deleted with what it held: how many keys and values went. */
+  deleted: number;
+}
+
+/** What ending a process did. */
+export interface ProcessEnded {
+  message: string;
+  /** Processes ended: the one asked for and what it started. */
+  count: number;
+}
+
 /** An `ai_commands` command: who asked to turn AI commands on or off, and what came of it (ADR-0098). */
 export interface AiCommandsChange extends SoftwareOffChange {
   on: boolean;
@@ -469,7 +609,9 @@ export type PanelServers =
   | { kind: "all" }
   | { kind: "site"; id: string }
   | { kind: "customer"; id: string }
-  | { kind: "list"; ids: string[] };
+  | { kind: "list"; ids: string[] }
+  /** The servers with the tag at each view (ADR-0240). */
+  | { kind: "tag"; id: string };
 
 /**
  * How a panel is drawn (ADR-0178). `area`, `columns` and `heatmap` draw
@@ -956,14 +1098,24 @@ export interface SensorValueList {
   sensors: SensorValue[];
 }
 
-/** Which layer an effective sensor comes from (ADR-0016). */
-export type SensorOrigin = "default" | "site" | "server";
+/** Which layer an effective sensor comes from (ADR-0016, ADR-0240). */
+export type SensorOrigin = "default" | "site" | "tag" | "server";
+
+/** A tag, by ID and name. */
+export interface TagRef {
+  id: string;
+  name: string;
+}
 
 /** One sensor as the agent receives it. */
 export interface EffectiveSensor {
   origin: SensorOrigin;
   /** The `sensor_configs` row; null for a built-in default. */
   entry_id: string | null;
+  /** The tag it comes from when `origin` is `tag`. */
+  tag?: TagRef;
+  /** The server's other tags that set it too and lost, the strongest first. */
+  also_set_by?: TagRef[];
   kind: string;
   /** Metric name prefix, like `disk_data`. */
   name: string;
@@ -1527,14 +1679,18 @@ export interface EffectiveSensors extends CheckIntervalOf {
 /** How a value is compared with a threshold: the alarm is `value <comparison> threshold`. */
 export type Comparison = ">" | ">=" | "<" | "<=";
 
-/** Which layer an effective threshold comes from (ADR-0017). */
-export type ThresholdOrigin = "default" | "site" | "server";
+/** Which layer an effective threshold comes from (ADR-0017, ADR-0240). */
+export type ThresholdOrigin = "default" | "site" | "tag" | "server";
 
 /** One threshold as the engine applies it, or a muted one (ADR-0019). */
 export interface EffectiveThreshold {
   origin: ThresholdOrigin;
   /** The `thresholds` row; null for a built-in default. */
   threshold_id: string | null;
+  /** The tag it comes from when `origin` is `tag`. */
+  tag?: TagRef;
+  /** The server's other tags that set it too and lost, the strongest first. */
+  also_set_by?: TagRef[];
   metric: string;
   /** Null covers every instance; `""` is the series without one. */
   instance: string | null;
@@ -1634,6 +1790,20 @@ export interface SiteThresholds {
   recommended?: RecommendedThreshold[];
 }
 
+/** `GET /api/tags/{id}/sensors`: the built-in checks overlaid with the tag's rows (ADR-0240). */
+export interface TagSensors {
+  tag_id: string;
+  /** The built-in checks' interval where a site sets none; a tag does not change it. */
+  check_interval_ms: number;
+  sensors: EffectiveSensor[];
+}
+
+/** `GET /api/tags/{id}/thresholds/effective`: the built-in thresholds overlaid with the tag's rows. */
+export interface TagThresholds {
+  tag_id: string;
+  thresholds: EffectiveThreshold[];
+}
+
 /** Where a sensor or threshold row applies: every server of a site, or one server. */
 /** A check a recommendation proposes (ADR-0134): a kind and its parameters. */
 export interface ProposedCheck {
@@ -1642,6 +1812,8 @@ export interface ProposedCheck {
   /** How often it runs; null for the site's interval. */
   interval_ms: number | null;
   alerts: RecommendedAlert[];
+  /** Parameters a person gives before it works, like `password` or a Proxmox VE `token`. */
+  asks: string[];
 }
 
 /** An alert a proposed check comes with, on one of its metrics by suffix (`active`, `up`). */
@@ -1653,14 +1825,20 @@ export interface RecommendedAlert {
   duration_s: number;
 }
 
+/** A step a person takes by hand, from the rule, in each language of the interface. */
+export interface RecommendationNote {
+  en: string;
+  fr: string;
+}
+
 /** What the agent saw that nothing checks yet (`GET /api/servers/{id}/recommendations`). */
 export interface CheckRecommendation {
   key: string;
   title: string;
   evidence: string[];
   checks: ProposedCheck[];
-  /** A step a person takes by hand, from the rule (making a token), in each language; null when there is none. */
-  note: { en: string; fr: string } | null;
+  /** A step a person takes by hand, like making a token or giving the agent access; null when there is none. */
+  note: RecommendationNote | null;
   dismissed_by: string | null;
   dismissed_at: string | null;
 }
@@ -1724,7 +1902,25 @@ export interface AiCheckSuggestionChanges {
   levels?: { warning: number | null; critical: number | null };
 }
 
-export type ConfigOwner = { kind: "sites" | "servers"; id: string };
+/** A server's last "Scan now" (ADR-0232). */
+export interface DiscoveryScan {
+  requested_at: string;
+  /** When the agent's report for it came; null while it waits. */
+  answered_at: string | null;
+  /** Sent and not answered yet, for at most 10 minutes. */
+  waiting: boolean;
+}
+
+/** How a server's agent looks at what runs (`GET /api/servers/{id}/discovery`). */
+export interface DiscoveryState {
+  /** Seconds between two looks: the interval of the server's site. */
+  interval_s: number;
+  /** The agent follows the interval and takes "Scan now"; false for older agents. */
+  takes_settings: boolean;
+  scan: DiscoveryScan | null;
+}
+
+export type ConfigOwner = { kind: "sites" | "servers" | "tags"; id: string };
 
 /** Body of a sensor row create or update (ADR-0016); an update replaces every field. */
 export interface SensorConfigRequest {
@@ -2276,6 +2472,9 @@ export interface Silence {
   checks?: SilencedCheck[] | null;
   /** The maintenance window it is an occurrence of; null for a one-off silence. */
   window_id?: string | null;
+  /** Only the servers with this tag, of its customer or everything (ADR-0240); its name, null once removed. */
+  tag_id?: string | null;
+  tag_name?: string | null;
   /** Whether this user may end it. */
   can_end: boolean;
 }
@@ -2296,6 +2495,8 @@ export interface SilenceRequest {
   reason: string;
   /** Only these checks of a server or site. */
   checks?: SilencedCheck[];
+  /** Only the servers with this tag, for a customer or everything (ADR-0240). */
+  tag_id?: string;
 }
 
 /** How a maintenance window comes back (ADR-0151). */
@@ -2760,12 +2961,14 @@ export type ImportCreate =
       members: { server: string; check?: SilencedCheck }[];
     }
   /** A dependency (ADR-0152): the server, or one of its checks, behind the parent or one of its checks. */
-  | { object: "dependency"; server: string; check?: SilencedCheck; parent: string; parent_check?: SilencedCheck };
+  | { object: "dependency"; server: string; check?: SilencedCheck; parent: string; parent_check?: SilencedCheck }
+  /** A tag put by hand on the servers (ADR-0240): the customer's or a global one of that name, else a new one. */
+  | { object: "tag"; name: string; servers: string[] };
 
 /** One line of an import's preview. */
 export interface ImportItem {
   id: string;
-  /** `server`, `check`, `threshold`, `silence`, `channel`, `builtin` or `other`. */
+  /** `server`, `check`, `threshold`, `silence`, `window`, `network_scan`, `channel`, `service`, `dependency`, `tag`, `builtin` or `other`. */
   kind: string;
   list: ImportList;
   note?: ImportNote;
@@ -3606,6 +3809,8 @@ export interface UpdateSpec {
   classifications?: string[];
   /** Windows updates never installed: KB numbers or update IDs (ADR-0188). Absent from older servers. */
   hold?: string[];
+  /** Packages and apps left out of the update (ADR-0237), with the site's and server's own. Absent from older servers. */
+  exclude?: PackageExclusion[];
 }
 
 /** A third-party package manager (ADR-0138): winget on Windows, Flatpak and Snap on Linux. */
@@ -3734,6 +3939,8 @@ export interface Campaign {
   customer_name: string;
   name: string;
   site_id: string | null;
+  /** The tag it plans from (ADR-0240); absent without one. */
+  tag_id?: string | null;
   state: CampaignState;
   /** Why it ended, for final states. */
   error: string | null;
@@ -3925,11 +4132,13 @@ export interface CampaignList {
   next_cursor: string | null;
 }
 
-/** Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`; a `site_id` or `server_ids` is required. */
+/** Body of `POST /api/campaigns` and `PUT /api/campaigns/{id}`; a `site_id`, `tag_id` or `server_ids` is required. */
 export interface CampaignRequest {
   customer_id: string;
   name: string;
   site_id?: string;
+  /** Every server of the customer with this tag when saved (ADR-0240). */
+  tag_id?: string;
   server_ids: string[];
   waves: WaveSpec[];
   packages: string[];
@@ -3952,6 +4161,8 @@ export interface CampaignRequest {
   classifications?: string[];
   /** Windows updates never installed: KB numbers or update IDs (ADR-0188). */
   hold?: string[];
+  /** Packages and apps left out of the update (ADR-0237), on top of the site's and server's exclusions. */
+  exclude?: PackageExclusion[];
   /** A software campaign (ADR-0188): each server takes the entries of its manager; no packages nor apps. */
   software?: SoftwareSelection;
   /** Run again by itself at each window (ADR-0188): needs a weekly, monthly or yearly window. */
@@ -3974,6 +4185,10 @@ export interface Package {
   size_bytes: number | null;
   /** A Windows update that may need a restart, or waits for one. */
   reboot_required: boolean;
+  /** Held by the host itself (`apt-mark hold`, a dnf version lock): never upgraded (ADR-0237). */
+  held: boolean;
+  /** An exclusion of the server or its site leaves it alone (ADR-0237). */
+  excluded: boolean;
 }
 
 /** `GET /api/servers/{id}/packages`: the latest report, by name and architecture. */
@@ -4009,6 +4224,31 @@ export interface ThirdPartyPackage {
   /** Updates touch `machine` installs only. */
   scope: "machine" | "user";
   origin: string | null;
+  /** An exclusion of the server or its site leaves it alone (ADR-0237). */
+  excluded: boolean;
+}
+
+/**
+ * What updates leave alone (ADR-0237). `os`: a distribution's package, by name or with `*`
+ * (`linux-image-*`), or a Windows update by KB number; `winget`, `flatpak`, `snap`: an app ID,
+ * `*` allowed for Flatpak and snap.
+ */
+export type ExclusionManager = "os" | ThirdPartyManagerName;
+
+export interface PackageExclusion {
+  manager: ExclusionManager;
+  pattern: string;
+}
+
+/** `GET /api/sites/{id}/update-exclusions`. */
+export interface SiteUpdateExclusions {
+  exclusions: PackageExclusion[];
+}
+
+/** `GET /api/servers/{id}/update-exclusions`: its own, and its site's, which apply too. */
+export interface ServerUpdateExclusions {
+  exclusions: PackageExclusion[];
+  site_exclusions: PackageExclusion[];
 }
 
 /** `GET /api/servers/{id}/third-party`. */
@@ -4419,6 +4659,9 @@ export type NotificationChannel = (
   last_error_at: string | null;
   /** Hears only follow-up steps that name it, and their resolution (ADR-0082). */
   follow_up_only?: boolean;
+  /** Hears only of servers with this tag (ADR-0240). */
+  tag_id?: string | null;
+  tag_name?: string | null;
 };
 
 export interface NotificationChannelList {
@@ -4441,6 +4684,8 @@ export type NotificationChannelRequest = (
   site_id: string | null;
   /** Only follow-up steps that name it, not every event it covers. */
   follow_up_only?: boolean;
+  /** Only of servers with this tag: a global tag or one of the customer it covers. */
+  tag_id?: string | null;
 };
 
 /** One integration of `GET /api/integrations`: where signed events go (ADR-0102). Never its secret. */
@@ -5113,6 +5358,9 @@ export interface AvailabilityMaintenance {
 export interface AvailabilityReport {
   customer_id: string | null;
   customer_name: string | null;
+  /** The tag it reads the servers of (ADR-0240); absent without one. */
+  tag_id?: string | null;
+  tag_name?: string | null;
   from: string;
   to: string;
   generated_at: string;
@@ -5145,6 +5393,60 @@ export interface BusinessService {
   created_at: string;
   updated_at: string;
   can_change: boolean;
+}
+
+/** The colours a tag may have (ADR-0240). */
+export const TAG_COLORS = ["gray", "blue", "teal", "green", "yellow", "orange", "red", "purple"] as const;
+export type TagColor = (typeof TAG_COLORS)[number];
+
+/** One rule of a tag: a server matches when it meets every field given. */
+export interface TagRule {
+  /** `linux`, `debian`, `rhel`, `windows` or `device`. */
+  system?: string | null;
+  /** A pattern on the system and version, like `Ubuntu 24.04*`. */
+  version?: string | null;
+  site_id?: string | null;
+  /** A pattern on the server's name, like `web-*`. */
+  hostname?: string | null;
+  /** A pattern on a package or program, like `postgresql*`. */
+  software?: string | null;
+  /** A pattern on a service, like `nginx`. */
+  service?: string | null;
+}
+
+export interface Tag {
+  id: string;
+  /** `null` for a global tag. */
+  customer_id: string | null;
+  customer_name: string | null;
+  name: string;
+  color: TagColor;
+  description: string;
+  /** 0 to 100: when two tags of a server set the same value, the higher wins, then the first name. */
+  priority: number;
+  /** For those who manage it; `null` for others. */
+  rules: TagRule[] | null;
+  /** Servers and devices carrying it, among those the user reads. */
+  server_count: number;
+  can_change: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** The servers rules match now, among those the user reads: how many, and the first 100. */
+export interface TagPreview {
+  total: number;
+  servers: { id: string; hostname: string; site_id: string; site_name: string }[];
+}
+
+/** Body of a new tag or a change; a change keeps the customer and replaces the rest. */
+export interface TagRequest {
+  customer_id?: string | null;
+  name: string;
+  color: TagColor;
+  description: string;
+  priority: number;
+  rules: TagRule[];
 }
 
 export interface BusinessServiceRequest {
@@ -5180,6 +5482,9 @@ export interface ReportSchedule {
   next_to: string;
   next_send_at: string;
   created_at: string;
+  /** Only the servers with this tag at each send (ADR-0240). */
+  tag_id?: string | null;
+  tag_name?: string | null;
 }
 
 export interface ReportScheduleRequest {
@@ -5192,6 +5497,8 @@ export interface ReportScheduleRequest {
   channel_id: string;
   recipients: string[];
   enabled: boolean;
+  /** Absent or null: every server it covers. */
+  tag_id?: string | null;
 }
 
 /** Answer of sending a scheduled report now. */
@@ -5239,10 +5546,18 @@ export interface AvailabilityQuery {
   from: string;
   to: string;
   customer_id?: string | null;
+  /** Only the servers with this tag (ADR-0240). */
+  tag_id?: string | null;
 }
 
 function availabilityPath(path: string, query: AvailabilityQuery, extra: Record<string, string> = {}): string {
-  return withQuery(path, { from: query.from, to: query.to, ...extra, customer_id: query.customer_id || undefined });
+  return withQuery(path, {
+    from: query.from,
+    to: query.to,
+    ...extra,
+    customer_id: query.customer_id || undefined,
+    tag_id: query.tag_id || undefined,
+  });
 }
 
 /** Where the report's file is downloaded from, in `language` and `zone`. */
@@ -5454,7 +5769,9 @@ export interface ScriptRequest {
 export type ScriptTarget =
   | { kind: "servers"; server_ids: string[] }
   | { kind: "site"; site_id: string }
-  | { kind: "business_service"; business_service_id: string };
+  | { kind: "business_service"; business_service_id: string }
+  /** The customer's servers with the tag when the run is made (ADR-0240); a global tag needs `customer_id`. */
+  | { kind: "tag"; tag_id: string; customer_id?: string };
 
 export interface ScriptRunRequest {
   target: ScriptTarget;
@@ -5546,6 +5863,8 @@ export interface AutomationRule {
   parameters: Record<string, string>;
   enabled: boolean;
   cooldown_minutes: number;
+  /** Only servers of its place with this tag, at each event (ADR-0240). */
+  tag_id?: string | null;
   created_at: string;
   updated_at: string;
   can_manage: boolean;
@@ -5575,6 +5894,7 @@ export interface AutomationRuleRequest {
   parameters: Record<string, string>;
   enabled: boolean;
   cooldown_minutes: number;
+  tag_id?: string | null;
 }
 
 export const api = {
@@ -5675,6 +5995,28 @@ export const api = {
   /** The server's third-party managers and apps (ADR-0138), following `next_cursor` across pages. */
   serverThirdParty: (serverId: string, signal?: AbortSignal) =>
     allPages<ThirdPartyList>(`/api/servers/${encodeURIComponent(serverId)}/third-party?limit=5000`, "packages", signal),
+
+  /** What updates leave alone on every server of the site (ADR-0237). */
+  siteUpdateExclusions: (siteId: string, signal?: AbortSignal) =>
+    request<SiteUpdateExclusions>(`/api/sites/${encodeURIComponent(siteId)}/update-exclusions`, { signal }),
+
+  /** Replaces the site's exclusions; customer administrators only. */
+  setSiteUpdateExclusions: (siteId: string, exclusions: PackageExclusion[]) =>
+    request<SiteUpdateExclusions>(`/api/sites/${encodeURIComponent(siteId)}/update-exclusions`, {
+      method: "PUT",
+      body: { exclusions },
+    }),
+
+  /** What updates leave alone on the server: its own exclusions and its site's. */
+  serverUpdateExclusions: (serverId: string, signal?: AbortSignal) =>
+    request<ServerUpdateExclusions>(`/api/servers/${encodeURIComponent(serverId)}/update-exclusions`, { signal }),
+
+  /** Replaces the server's own exclusions; customer administrators only. */
+  setServerUpdateExclusions: (serverId: string, exclusions: PackageExclusion[]) =>
+    request<ServerUpdateExclusions>(`/api/servers/${encodeURIComponent(serverId)}/update-exclusions`, {
+      method: "PUT",
+      body: { exclusions },
+    }),
 
   sites: (signal?: AbortSignal) => request<SiteList>("/api/sites", { signal }),
 
@@ -5848,9 +6190,13 @@ export const api = {
     request<AvailabilityReport>(availabilityPath("/api/availability", query), { signal }),
 
   /** The last 24 hours, 7, 30 and 90 days and 90 daily bars, days cut in `time_zone` (ADR-0180). */
-  uptime: (query: { customer_id?: string | null; time_zone: string }, signal?: AbortSignal) =>
+  uptime: (query: { customer_id?: string | null; tag_id?: string | null; time_zone: string }, signal?: AbortSignal) =>
     request<Uptime>(
-      withQuery("/api/availability/uptime", { time_zone: query.time_zone, customer_id: query.customer_id || undefined }),
+      withQuery("/api/availability/uptime", {
+        time_zone: query.time_zone,
+        customer_id: query.customer_id || undefined,
+        tag_id: query.tag_id || undefined,
+      }),
       { signal },
     ),
 
@@ -5865,6 +6211,34 @@ export const api = {
 
   removeBusinessService: (id: string) =>
     request<void>(`/api/business-services/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  /** Tags the user sees: the global ones, then those of its customers; with `customerId`, those its servers may carry. */
+  tags: (signal?: AbortSignal, customerId?: string) =>
+    request<{ tags: Tag[] }>(withQuery("/api/tags", { customer_id: customerId }), { signal }),
+
+  tag: (id: string, signal?: AbortSignal) => request<Tag>(`/api/tags/${encodeURIComponent(id)}`, { signal }),
+
+  createTag: (body: TagRequest) => request<Tag>("/api/tags", { method: "POST", body }),
+
+  /** What a tag brings (ADR-0240), as a server with only this tag gets it. */
+  tagSensors: (id: string, signal?: AbortSignal) => request<TagSensors>(`/api/tags/${encodeURIComponent(id)}/sensors`, { signal }),
+
+  tagThresholds: (id: string, signal?: AbortSignal) =>
+    request<TagThresholds>(`/api/tags/${encodeURIComponent(id)}/thresholds/effective`, { signal }),
+
+  /** What `rules` would match for a tag of `customer_id` (`null`: global), without saving. */
+  previewTag: (body: { customer_id: string | null; rules: TagRule[] }) =>
+    request<TagPreview>("/api/tags/preview", { method: "POST", body }),
+
+  updateTag: (id: string, body: TagRequest) =>
+    request<Tag>(`/api/tags/${encodeURIComponent(id)}`, { method: "PUT", body }),
+
+  /** Refused (409) while a rule, campaign, silence, channel or report follows it. */
+  removeTag: (id: string) => request<void>(`/api/tags/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  /** The tags put on a server by hand, all of them; those its rules put stay. */
+  setServerTags: (id: string, tagIds: string[]) =>
+    request<{ tags: ServerTag[] }>(`/api/servers/${encodeURIComponent(id)}/tags`, { method: "PUT", body: { tag_ids: tagIds } }),
 
   /** Report schedules the user manages: administrators only. */
   reportSchedules: (signal?: AbortSignal) => request<{ schedules: ReportSchedule[] }>("/api/report-schedules", { signal }),
@@ -6555,6 +6929,23 @@ export const api = {
       body: { interval_ms },
     }),
 
+  /** How often the site's agents look at what runs, in seconds (ADR-0232). */
+  discoveryInterval: (siteId: string, signal?: AbortSignal) =>
+    request<{ interval_s: number }>(`/api/sites/${encodeURIComponent(siteId)}/discovery-interval`, { signal }),
+
+  setDiscoveryInterval: (siteId: string, interval_s: number) =>
+    request<{ interval_s: number }>(`/api/sites/${encodeURIComponent(siteId)}/discovery-interval`, {
+      method: "PUT",
+      body: { interval_s },
+    }),
+
+  serverDiscovery: (serverId: string, signal?: AbortSignal) =>
+    request<DiscoveryState>(`/api/servers/${encodeURIComponent(serverId)}/discovery`, { signal }),
+
+  /** Asks the agent to look now ("Scan now"); 409 when it cannot. */
+  scanNow: (serverId: string) =>
+    request<DiscoveryState>(`/api/servers/${encodeURIComponent(serverId)}/discovery/scan`, { method: "POST" }),
+
   recommendations: (serverId: string, signal?: AbortSignal) =>
     request<RecommendationList>(`/api/servers/${encodeURIComponent(serverId)}/recommendations`, { signal }),
 
@@ -7012,6 +7403,54 @@ export const api = {
   deleteFile: (serverId: string, path: string, recursive: boolean) =>
     request<FilesDone>(withQuery(`/api/servers/${encodeURIComponent(serverId)}/files`, { path, recursive }), {
       method: "DELETE",
+    }),
+
+  /** A server's processes (ADR-0241); reading is not audited. */
+  processes: (serverId: string, signal?: AbortSignal) =>
+    request<ProcessList>(`/api/servers/${encodeURIComponent(serverId)}/processes`, { signal }),
+
+  /** A server's services (ADR-0241); reading is not audited. */
+  services: (serverId: string, signal?: AbortSignal) =>
+    request<ServiceList>(`/api/servers/${encodeURIComponent(serverId)}/services`, { signal }),
+
+  /** Starts, stops, restarts a service or changes whether it starts at boot; audited. */
+  serviceAction: (serverId: string, name: string, action: ServiceAction) =>
+    request<ServiceChanged>(`/api/servers/${encodeURIComponent(serverId)}/services/actions`, {
+      method: "POST",
+      body: { name, action },
+    }),
+
+  /** A registry key of a Windows server, or the roots for "" (ADR-0241). */
+  registry: (serverId: string, key: string, signal?: AbortSignal) =>
+    request<RegistryKey>(`/api/servers/${encodeURIComponent(serverId)}/registry?key=${encodeURIComponent(key)}`, { signal }),
+
+  /** Creates or replaces a value; audited with what was there. */
+  setRegistryValue: (serverId: string, body: { key: string; name: string; type: RegistryType; data: string }) =>
+    request<RegistryChanged>(`/api/servers/${encodeURIComponent(serverId)}/registry/values`, { method: "PUT", body }),
+
+  /** Deletes a value ("" for the default value); audited. */
+  deleteRegistryValue: (serverId: string, key: string, name: string) =>
+    request<RegistryChanged>(
+      `/api/servers/${encodeURIComponent(serverId)}/registry/values?key=${encodeURIComponent(key)}&name=${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    ),
+
+  /** Creates a key under one that exists; audited. */
+  createRegistryKey: (serverId: string, key: string) =>
+    request<RegistryChanged>(`/api/servers/${encodeURIComponent(serverId)}/registry/keys`, { method: "POST", body: { key } }),
+
+  /** Deletes a key, with what it holds when `recursive`; audited. */
+  deleteRegistryKey: (serverId: string, key: string, recursive: boolean) =>
+    request<RegistryChanged>(
+      `/api/servers/${encodeURIComponent(serverId)}/registry/keys?key=${encodeURIComponent(key)}&recursive=${recursive}`,
+      { method: "DELETE" },
+    ),
+
+  /** Ends a process and what it started, named by its ID and start; audited. */
+  endProcess: (serverId: string, pid: number, startedAtMs: number) =>
+    request<ProcessEnded>(`/api/servers/${encodeURIComponent(serverId)}/processes/end`, {
+      method: "POST",
+      body: { pid, started_at_ms: startedAtMs },
     }),
 
   remoteAccessSettings: (signal?: AbortSignal) =>
