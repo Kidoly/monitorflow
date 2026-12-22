@@ -1,17 +1,33 @@
+# SQL Server on Linux, from its service or by its port alone. Its own
+# check signs in with a SQL Server login a person creates, so it asks for
+# that login's password; it connects to the port, which is then evidence
+# only. On Windows: `mssql-windows` and `mssql-instances`.
 key = "mssql"
 name = { en = "SQL Server", fr = "SQL Server" }
 systems = ["linux"]
+port_checks = false
 
 [detect]
 units = ["mssql-server"]
 ports = [1433]
 port_alone = true
 
+# Its recommended alerts: down, connections, page life expectancy, the
+# buffer cache, blocked processes, deadlocks, log use and Always On replicas.
+[[check]]
+kind = "mssql"
+params = { host = "127.0.0.1", port = 1433, user = "monitorflow" }
+asks = ["password"]
+
+[note]
+en = "The SQL Server check signs in with a login that only reads the server's state. Create it as an administrator with `CREATE LOGIN monitorflow WITH PASSWORD = 'choose-a-long-password';` and `GRANT VIEW SERVER STATE TO monitorflow;`, then give its password in the form. The guide \"How to monitor SQL Server\" says more."
+fr = "Le contrôle SQL Server se connecte avec une connexion qui ne lit que l’état du serveur. Créez-la en administrateur avec `CREATE LOGIN monitorflow WITH PASSWORD = 'un-long-mot-de-passe';` et `GRANT VIEW SERVER STATE TO monitorflow;`, puis donnez son mot de passe dans le formulaire. Le guide « Comment surveiller SQL Server » en dit plus."
+
 [[example]]
 units = ["mssql-server.service"]
 ports = [1433]
-proposes = ["systemd units=mssql-server.service", "port host=127.0.0.1 port=1433"]
+proposes = ["systemd units=mssql-server.service", "mssql host=127.0.0.1 port=1433 user=monitorflow"]
 
 [[example]]
 ports = [1433]
-proposes = ["port host=127.0.0.1 port=1433"]
+proposes = ["mssql host=127.0.0.1 port=1433 user=monitorflow"]

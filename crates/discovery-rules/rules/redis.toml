@@ -1,17 +1,31 @@
+# Redis, from its service or by its port alone. Its own check needs no
+# account by default, so it is added in one click; it connects to the
+# port, which is then evidence only.
 key = "redis"
 name = { en = "Redis", fr = "Redis" }
 systems = ["linux"]
+port_checks = false
 
 [detect]
 units = ["redis", "redis-server"]
 ports = [6379]
 port_alone = true
 
+# Its recommended alerts: down, memory, evictions, refused clients,
+# persistence and replication.
+[[check]]
+kind = "redis"
+params = { host = "127.0.0.1", port = 6379 }
+
+[note]
+en = "If Redis asks for a password (`requirepass`, or ACL users), use Edit to give it before adding, or the check says it is refused. The guide \"How to monitor Redis\" shows a user that may only run `INFO`."
+fr = "Si Redis demande un mot de passe (`requirepass`, ou des utilisateurs ACL), utilisez Modifier pour le donner avant d’ajouter, sinon le contrôle indique qu’il est refusé. Le guide « Comment surveiller Redis » montre un utilisateur qui ne peut lancer que `INFO`."
+
 [[example]]
 units = ["redis-server.service"]
 ports = [6379]
-proposes = ["systemd units=redis-server.service", "port host=127.0.0.1 port=6379"]
+proposes = ["systemd units=redis-server.service", "redis host=127.0.0.1 port=6379"]
 
 [[example]]
 ports = [6379]
-proposes = ["port host=127.0.0.1 port=6379"]
+proposes = ["redis host=127.0.0.1 port=6379"]

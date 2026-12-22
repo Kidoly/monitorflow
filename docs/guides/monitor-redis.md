@@ -76,6 +76,8 @@ On older Redis, or without ACL users, leave **"User name"** empty and enter the 
 
 ## Set it up
 
+On Linux, the agent may have seen Redis already: **"Recommended checks"**, at the top of the server's **Sensors** tab, then says "Redis is running" and adds in one click the check of its service and this check on `127.0.0.1`, port 6379, each with its alerts. If Redis asks for a password, click **"Edit…"** first and enter it, with the ACL user above in **"User name"** if you made one. Otherwise:
+
 1. Open **Fleet**, click the server, and stay on its **Sensors** tab.
 2. Click **"Add a check"** and type `Redis` in **"Find a check"**.
 3. Pick **"Redis"**, the **"Application check"**.

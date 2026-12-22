@@ -29,6 +29,8 @@ What ADR-0134 refused still holds: a rule decides what a recommendation proposes
 
 **What covers a proposal.** As before, a service check covers its unit and a port check its host and port, any name of the machine counting as 127.0.0.1. A `windows_service` check covers each service it names, regardless of case. A check of any other kind covers a proposed one of the same kind that watches the same thing: the same `host`, `port`, `instance`, `engine` and `url`, each with its kind's template default when absent (ADR-0183), so a `postgresql` check on `localhost` covers one proposed on 127.0.0.1 and port 5432, and any `docker` check of the default engine covers a proposed one.
 
+**Databases.** PostgreSQL, MySQL and MariaDB, and SQL Server on Linux propose their application check (ADR-0183) with its alerts rather than a port check, signed in as `monitorflow` on 127.0.0.1: it asks for that account's password, and the note gives the statements that create the account with read-only rights. Redis proposes its check without asking, as it has no password by default; its note says to give one with **Edit** when it does. A server that had a port check for one of these gets the recommendation back, now for the application check, which it can add or dismiss.
+
 ## Consequences
 
 - A new piece of software is a file and its examples, reviewed in a pull request; no Rust, no table to keep in order.

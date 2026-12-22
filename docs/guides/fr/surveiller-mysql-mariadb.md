@@ -78,6 +78,8 @@ La taille des schémas ne couvre que ceux que le compte voit. Pour en inclure un
 
 ## Mise en place
 
+Sous Linux, l’agent a peut-être déjà vu MySQL ou MariaDB : en haut de l’onglet « Capteurs » du serveur, « Contrôles recommandés » indique alors « MySQL or MariaDB is running », avec les instructions ci-dessus. « Ajouter 2 contrôles… » (« Ajouter le contrôle… » quand seul le port a été vu) ouvre ce qu’il propose, déjà rempli : le contrôle de son service et ce contrôle sur `127.0.0.1`, port 3306, en tant que `monitorflow`, chacun avec ses alertes. Saisissez le mot de passe du compte dans « Mot de passe », puis cliquez sur « Ajouter 2 contrôles » : rien n’est ajouté tant que le mot de passe manque. Sinon :
+
 1. Ouvrez « Parc », cliquez sur le serveur de base de données et restez sur l’onglet « Capteurs ».
 2. Cliquez sur « Ajouter un contrôle » et tapez `MariaDB` ou `MySQL` dans « Trouver un contrôle ».
 3. Choisissez « MySQL ou MariaDB », le « Contrôle d’application ».

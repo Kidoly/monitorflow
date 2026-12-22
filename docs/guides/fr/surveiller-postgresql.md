@@ -79,6 +79,8 @@ Le compte doit aussi être autorisé dans `pg_hba.conf` depuis l’endroit où t
 
 ## Mise en place
 
+Sous Linux, l’agent a peut-être déjà vu PostgreSQL : en haut de l’onglet « Capteurs » du serveur, « Contrôles recommandés » indique alors « PostgreSQL is running », avec les instructions ci-dessus. « Ajouter 2 contrôles… » (« Ajouter le contrôle… » quand seul le port a été vu) ouvre ce qu’il propose, déjà rempli : le contrôle de son service et ce contrôle sur `127.0.0.1`, port 5432, en tant que `monitorflow`, chacun avec ses alertes. Saisissez le mot de passe du compte dans « Mot de passe », puis cliquez sur « Ajouter 2 contrôles » : rien n’est ajouté tant que le mot de passe manque. Sinon :
+
 1. Ouvrez « Parc », cliquez sur le serveur de base de données et restez sur l’onglet « Capteurs ».
 2. Cliquez sur « Ajouter un contrôle » et tapez `PostgreSQL` dans « Trouver un contrôle ».
 3. Choisissez « PostgreSQL », le « Contrôle d’application ».

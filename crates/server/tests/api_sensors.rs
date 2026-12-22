@@ -427,33 +427,29 @@ db_tests! {
         let (status, body) = send(&pool, "GET", &uri, &viewer, None).await;
         assert_eq!(status, StatusCode::OK);
         assert!(body["reported_at"].is_string());
+        let recommendation = &body["recommendations"][0];
+        assert_eq!(body["recommendations"].as_array().unwrap().len(), 1);
+        assert_eq!(recommendation["key"], "postgresql");
+        assert_eq!(recommendation["title"], "PostgreSQL is running");
+        assert_eq!(recommendation["evidence"], json!(["postgresql@16-main.service is running", "port 5432 is listening"]));
         assert_eq!(
-            body["recommendations"],
-            json!([{
-                "key": "postgresql",
-                "title": "PostgreSQL is running",
-                "evidence": ["postgresql@16-main.service is running", "port 5432 is listening"],
-                "checks": [
-                    {
-                        "kind": "systemd",
-                        "params": { "units": "postgresql@16-main.service" },
-                        "interval_ms": null,
-                        "alerts": [{ "metric": "active", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60 }],
-                        "asks": [],
-                    },
-                    {
-                        "kind": "port",
-                        "params": { "port": "5432", "host": "127.0.0.1" },
-                        "interval_ms": null,
-                        "alerts": [{ "metric": "up", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60 }],
-                        "asks": [],
-                    },
-                ],
-                "note": null,
-                "dismissed_by": null,
-                "dismissed_at": null,
-            }])
+            recommendation["checks"][0],
+            json!({
+                "kind": "systemd",
+                "params": { "units": "postgresql@16-main.service" },
+                "interval_ms": null,
+                "alerts": [{ "metric": "active", "comparison": "<", "warning": null, "critical": 1.0, "duration_s": 60 }],
+                "asks": [],
+            })
         );
+        // Its own check instead of the port's, with the password to give.
+        let check = &recommendation["checks"][1];
+        assert_eq!(check["kind"], "postgresql");
+        assert_eq!(check["params"], json!({ "host": "127.0.0.1", "port": "5432", "user": "monitorflow" }));
+        assert_eq!(check["asks"], json!(["password"]));
+        assert_eq!(check["alerts"][0]["metric"], "up");
+        assert!(recommendation["note"]["en"].as_str().unwrap().contains("pg_monitor"));
+        assert_eq!(recommendation["dismissed_at"], Value::Null);
         // The rules of a server's system only: none of these on Windows.
         let set_family = |family: &'static str| {
             sqlx::query("UPDATE servers SET os_family = $1 WHERE id = $2")
@@ -501,9 +497,12 @@ db_tests! {
             ]
         );
 
-        // The site checks the port and the server the service: nothing left.
+        // The site checks PostgreSQL and the server the service: nothing left.
         for (owner, row) in [
-            (format!("/api/sites/{}/sensor_configs", f.paris), json!({ "kind": "port", "name": "port_5432", "interval_ms": 60_000, "params": { "port": 5432 } })),
+            (
+                format!("/api/sites/{}/sensor_configs", f.paris),
+                json!({ "kind": "postgresql", "interval_ms": 60_000, "params": { "host": "localhost" } }),
+            ),
             (
                 format!("/api/servers/{}/sensor_configs", f.paris_server),
                 json!({ "kind": "systemd", "name": "service_pg", "interval_ms": 60_000, "params": { "units": "postgresql@16-main.service" } }),

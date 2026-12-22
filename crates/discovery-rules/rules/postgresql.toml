@@ -1,22 +1,39 @@
 # PostgreSQL, from its packages (`postgresql@16-main` on Debian) or by its
-# port alone, as in a container.
+# port alone, as in a container. Its own check signs in with a read-only
+# account a person creates, so it asks for that account's password; it
+# connects to the port, which is then evidence only.
 key = "postgresql"
 name = { en = "PostgreSQL", fr = "PostgreSQL" }
 systems = ["linux"]
+port_checks = false
 
 [detect]
 units = ["postgresql"]
 ports = [5432]
 port_alone = true
 
+# Its recommended alerts: down, connections, long transactions, lock waits,
+# deadlocks, cache and replication.
+[[check]]
+kind = "postgresql"
+params = { host = "127.0.0.1", port = 5432, user = "monitorflow" }
+asks = ["password"]
+
+[note]
+en = "The PostgreSQL check signs in with a read-only account. Create it as a superuser with `CREATE ROLE monitorflow LOGIN PASSWORD 'choose-a-long-password';` and `GRANT pg_monitor TO monitorflow;`, then give its password in the form. The guide \"How to monitor PostgreSQL\" says more."
+fr = "Le contrôle PostgreSQL se connecte avec un compte en lecture seule. Créez-le en superutilisateur avec `CREATE ROLE monitorflow LOGIN PASSWORD 'un-long-mot-de-passe';` et `GRANT pg_monitor TO monitorflow;`, puis donnez son mot de passe dans le formulaire. Le guide « Comment surveiller PostgreSQL » en dit plus."
+
 [[example]]
 units = ["postgresql@16-main.service"]
 ports = [5432]
-proposes = ["systemd units=postgresql@16-main.service", "port host=127.0.0.1 port=5432"]
+proposes = [
+    "systemd units=postgresql@16-main.service",
+    "postgresql host=127.0.0.1 port=5432 user=monitorflow",
+]
 
 [[example]]
 ports = [5432]
-proposes = ["port host=127.0.0.1 port=5432"]
+proposes = ["postgresql host=127.0.0.1 port=5432 user=monitorflow"]
 
 [[example]]
 units = ["postgresql-backup.service"]

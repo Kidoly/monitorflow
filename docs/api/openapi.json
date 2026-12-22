@@ -48041,17 +48041,27 @@
                             {
                               "comparison": "<",
                               "critical": 1.0,
-                              "duration_s": 60,
+                              "duration_s": 120,
                               "metric": "up",
                               "warning": null
+                            },
+                            {
+                              "comparison": ">",
+                              "critical": 0.95,
+                              "duration_s": 300,
+                              "metric": "connections_ratio",
+                              "warning": 0.8
                             }
                           ],
-                          "asks": [],
+                          "asks": [
+                            "password"
+                          ],
                           "interval_ms": null,
-                          "kind": "port",
+                          "kind": "postgresql",
                           "params": {
                             "host": "127.0.0.1",
-                            "port": "5432"
+                            "port": "5432",
+                            "user": "monitorflow"
                           }
                         }
                       ],
@@ -48062,7 +48072,10 @@
                         "port 5432 is listening"
                       ],
                       "key": "postgresql",
-                      "note": null,
+                      "note": {
+                        "en": "The PostgreSQL check signs in with a read-only account. Create it as a superuser with `CREATE ROLE monitorflow LOGIN PASSWORD 'choose-a-long-password';` and `GRANT pg_monitor TO monitorflow;`, then give its password in the form.",
+                        "fr": "Le contrôle PostgreSQL se connecte avec un compte en lecture seule. Créez-le en superutilisateur avec `CREATE ROLE monitorflow LOGIN PASSWORD 'un-long-mot-de-passe';` et `GRANT pg_monitor TO monitorflow;`, puis donnez son mot de passe dans le formulaire."
+                      },
                       "title": "PostgreSQL is running"
                     },
                     {
