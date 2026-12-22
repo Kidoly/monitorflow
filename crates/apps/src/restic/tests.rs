@@ -244,14 +244,15 @@ mod running {
     use std::time::Duration;
 
     use super::*;
+    use crate::tests::{another_password, password};
 
     /// A restic that answers like the real one when given the expected
     /// arguments and password.
-    fn fake(dir: &std::path::Path, answer: &str) -> std::path::PathBuf {
+    fn fake(dir: &std::path::Path, answer: &str, password: &str) -> std::path::PathBuf {
         let path = dir.join("restic");
         let body = format!(
             "#!/bin/sh\n\
-             [ \"$RESTIC_PASSWORD\" = 'pw secret' ] || {{ echo '{{\"message_type\":\"exit_error\",\"code\":12,\"message\":\"Fatal: wrong password or no key found\"}}' >&2; exit 12; }}\n\
+             [ \"$RESTIC_PASSWORD\" = '{password}' ] || {{ echo '{{\"message_type\":\"exit_error\",\"code\":12,\"message\":\"Fatal: wrong password or no key found\"}}' >&2; exit 12; }}\n\
              [ \"$*\" = 'snapshots --json --no-lock --no-cache --latest 1 --group-by host,paths' ] || {{ echo \"Fatal: bad arguments $*\" >&2; exit 1; }}\n\
              [ \"$RESTIC_REPOSITORY\" = 's3:s3.amazonaws.com/b' ] && [ \"$AWS_ACCESS_KEY_ID\" = AKIA ] && [ \"$AWS_SECRET_ACCESS_KEY\" = k3y ] || {{ echo \"Fatal: unexpected $RESTIC_REPOSITORY\" >&2; exit 1; }}\n\
              cat <<'EOF'\n{answer}\nEOF\n"
@@ -285,7 +286,7 @@ mod running {
     #[tokio::test]
     async fn a_repository_reads_as_one_job_per_group() {
         let dir = folder();
-        let samples = collect(fake(dir.path(), GROUPED), "pw secret").await;
+        let samples = collect(fake(dir.path(), GROUPED, password()), password()).await;
         let up = samples.iter().find(|s| s.sensor == "up").unwrap();
         assert_eq!(up.value, 1.0);
         let jobs = samples.iter().find(|s| s.sensor == "jobs").unwrap();
@@ -312,7 +313,7 @@ mod running {
     #[tokio::test]
     async fn a_wrong_password_is_a_login_failure_without_the_password() {
         let dir = folder();
-        let samples = collect(fake(dir.path(), GROUPED), "pw wrong").await;
+        let samples = collect(fake(dir.path(), GROUPED, password()), &another_password()).await;
         assert_eq!(samples.len(), 1);
         let up = &samples[0];
         assert_eq!((up.sensor.as_str(), up.value), ("up", 0.0));
@@ -329,7 +330,7 @@ mod running {
             "#!/bin/sh\necho \"Fatal: cannot use $RESTIC_PASSWORD and $AWS_SECRET_ACCESS_KEY\" >&2\nexit 1\n",
             0o755,
         );
-        let samples = collect(path, "pw secret").await;
+        let samples = collect(path, password()).await;
         assert_eq!(samples[0].labels["error"], "Fatal: cannot use *** and ***");
     }
 

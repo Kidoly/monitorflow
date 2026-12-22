@@ -259,10 +259,11 @@ mod running {
     use std::time::Duration;
 
     use super::*;
+    use crate::tests::{another_password, password};
 
     /// A borg that answers `list` and `info` like the real one, when given
     /// the expected passphrase, variables and arguments.
-    fn fake(dir: &std::path::Path) -> std::path::PathBuf {
+    fn fake(dir: &std::path::Path, password: &str) -> std::path::PathBuf {
         // Without the checkpoint, whose age depends on the clock.
         let mut list: serde_json::Value = serde_json::from_str(LIST).unwrap();
         list["archives"].as_array_mut().unwrap().pop();
@@ -273,7 +274,7 @@ mod running {
         let body = format!(
             "#!/bin/sh\n\
              d={}\n\
-             [ \"$BORG_PASSPHRASE\" = 'pw secret' ] || {{ cat $d/wrong.err >&2; exit 2; }}\n\
+             [ \"$BORG_PASSPHRASE\" = '{password}' ] || {{ cat $d/wrong.err >&2; exit 2; }}\n\
              [ \"$TZ\" = UTC ] && [ \"$BORG_REPO\" = /srv/borg ] && [ \"$BORG_RSH\" = 'ssh -o BatchMode=yes' ] || {{ echo \"unexpected $BORG_REPO\" >&2; exit 2; }}\n\
              case \"$*\" in\n\
              '--log-json list --json --bypass-lock --consider-checkpoints --last 50 --format {{name}}{{start}}{{end}}{{hostname}} --glob-archives web-1-*') cat $d/list.json ;;\n\
@@ -314,7 +315,7 @@ mod running {
     #[tokio::test]
     async fn a_series_reads_as_one_job() {
         let dir = folder();
-        let samples = collect(fake(dir.path()), "pw secret").await;
+        let samples = collect(fake(dir.path(), password()), password()).await;
         assert_eq!(value(&samples, "up"), 1.0);
         assert_eq!(value(&samples, "jobs"), 1.0);
         let status = samples.iter().find(|s| s.sensor == "job_status").unwrap();
@@ -329,7 +330,7 @@ mod running {
     #[tokio::test]
     async fn a_wrong_passphrase_is_a_login_failure() {
         let dir = folder();
-        let samples = collect(fake(dir.path()), "not it").await;
+        let samples = collect(fake(dir.path(), password()), &another_password()).await;
         assert_eq!(samples.len(), 1);
         assert_eq!(value(&samples, "up"), 0.0);
         assert_eq!(samples[0].labels["reason"], "login");
@@ -345,7 +346,7 @@ mod running {
             "#!/bin/sh\necho \"cannot use $BORG_PASSPHRASE\" >&2\nexit 2\n",
             0o755,
         );
-        let samples = collect(path, "pw secret").await;
+        let samples = collect(path, password()).await;
         assert_eq!(samples[0].labels["error"], "cannot use ***");
     }
 

@@ -6,6 +6,20 @@ use serde_json::{json, Value};
 use super::*;
 use crate::rates::Rates;
 
+/// The passphrase of a test binary's fake backup programs: drawn at
+/// random once, so that none is written in the tests.
+pub(crate) fn password() -> &'static str {
+    static PASSWORD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PASSWORD.get_or_init(another_password)
+}
+
+/// A random passphrase, different from [`password`]: a wrong one.
+pub(crate) fn another_password() -> String {
+    use std::hash::BuildHasher;
+    let state = std::collections::hash_map::RandomState::new();
+    format!("{:016x}{:016x}", state.hash_one(1u8), state.hash_one(2u8))
+}
+
 fn params(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs
         .iter()
