@@ -560,6 +560,7 @@ const ROUTES: [RegExp, Handler][] = [
     tags: [],
   })],
   [/^\/api\/server-update$/, () => SERVER_UPDATE],
+  [/^\/api\/server-update\/automatic$/, (_, __, body) => ({ ...SERVER_UPDATE.automatic, ...(body as object) })],
   [/^\/api\/server-update\/history$/, () => ({
     updates: [{
       id: SERVER_UPDATE.update!.id, from: PREVIOUS_AGENT_VERSION, to: SERVER_VERSION, requested_by: "alex", started_at: ago(10 * DAY + 10),
@@ -925,6 +926,7 @@ const SERVER_UPDATE: ServerUpdateView = {
   ],
   requested: false,
   database: null,
+  automatic: { enabled: false, time: "03:00", time_zone: "UTC", next_at: null },
   available: null,
 };
 

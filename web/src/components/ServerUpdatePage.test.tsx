@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -37,6 +37,7 @@ function view(overrides: Partial<ServerUpdateView> = {}): ServerUpdateView {
     requested: false,
     database: null,
     available: null,
+    automatic: { enabled: false, time: "03:00", time_zone: "UTC", next_at: null },
     ...overrides,
   };
 }
@@ -123,6 +124,50 @@ describe("ServerUpdatePage", () => {
       ...HISTORY,});
     renderPage(customerAdmin);
     expect(screen.getByText("Server updates need a global administrator")).toBeInTheDocument();
+  });
+
+  it("turns automatic updates on at a chosen time, and names them in the history", async () => {
+    const user = userEvent.setup();
+    const entry: ServerUpdateHistoryEntry = {
+      id: "r9", from: "0.0.9", to: "0.1.0", requested_by: "automatic-update", started_at: "2026-10-27T03:00:00Z",
+      finished_at: "2026-10-27T03:03:00Z", result: "succeeded", error: null, inferred: false,
+    };
+    const saved = { enabled: true, time: "04:30", time_zone: "Europe/Paris", next_at: "2026-10-28T12:00:00Z" };
+    const fetchMock = stubFetch({
+      "GET /api/server-update/history": { status: 200, body: { updates: [entry] } },
+      "GET /api/server-update": { status: 200, body: view() },
+      "GET /api/agent-releases": { status: 200, body: { versions: [] } },
+      "PUT /api/server-update/automatic": [{ status: 409, body: { error: "the server is busy" } }, { status: 200, body: saved }],
+    });
+    renderPage();
+    const card = within(await screen.findByRole("form", { name: "Automatic update" }));
+    const toggle = card.getByRole("switch", { name: "Install new versions automatically" });
+    expect(toggle).not.toBeChecked();
+    expect(card.queryByLabelText("Time")).not.toBeInTheDocument();
+    expect(card.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(await screen.findByText("automatic update")).toBeInTheDocument();
+
+    await user.click(toggle);
+    fireEvent.change(card.getByLabelText("Time"), { target: { value: "04:30" } });
+    await user.selectOptions(card.getByLabelText("Time zone"), "Europe/Paris");
+    await user.click(card.getByRole("button", { name: "Save" }));
+    expect(await card.findByText(/Not saved\./)).toBeInTheDocument();
+    await user.click(card.getByRole("button", { name: "Save" }));
+    expect(await card.findByText("Next: 28 Oct")).toBeInTheDocument();
+    expect(card.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(JSON.parse(String(put![1]!.body))).toEqual({ enabled: true, time: "04:30", time_zone: "Europe/Paris" });
+  });
+
+  it("offers no automatic update without an updater", async () => {
+    stubFetch({
+      ...HISTORY,
+      "GET /api/server-update": { status: 200, body: view({ enabled: false, updater: null }) },
+      "GET /api/agent-releases": { status: 200, body: { versions: [] } },
+    });
+    renderPage();
+    expect(await screen.findByText("not configured")).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Automatic update" })).not.toBeInTheDocument();
   });
 
   it("speaks French", async () => {
