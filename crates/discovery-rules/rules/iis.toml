@@ -1,0 +1,37 @@
+# IIS, by the World Wide Web Publishing Service. The website check asks
+# for the default site on this server: an answer below 500 passes, so a
+# 404 for a site bound to a host name does not alert, while IIS's 503 for
+# a stopped application pool does. A redirect to HTTPS is an answer too.
+key = "iis"
+name = { en = "IIS", fr = "IIS" }
+systems = ["windows"]
+
+[detect]
+windows_services = ["W3SVC"]
+ports = [80, 443]
+
+[[check]]
+kind = "http"
+params = { url = "http://127.0.0.1/", status = "200-499", follow_redirects = false }
+
+[[check.alert]]
+metric = "up"
+comparison = "<"
+critical = 1
+duration_s = 120
+
+[[example]]
+system = "windows"
+windows_services = ["W3SVC"]
+ports = [80, 443]
+proposes = [
+    "windows_service services=W3SVC",
+    "port host=127.0.0.1 port=80",
+    "port host=127.0.0.1 port=443",
+    "http follow_redirects=false status=200-499 url=http://127.0.0.1/",
+]
+
+[[example]]
+system = "windows"
+ports = [80]
+proposes = []

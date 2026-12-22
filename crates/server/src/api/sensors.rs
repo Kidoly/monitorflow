@@ -826,7 +826,7 @@ pub async fn list_server(
 
 /// What the audit log keeps of a row. Parameter values are left out:
 /// future sensors may take credentials as parameters.
-fn audit_summary(entry: &Entry) -> Value {
+pub(super) fn audit_summary(entry: &Entry) -> Value {
     let param_names: Vec<&String> = entry
         .params
         .as_object()
@@ -1107,7 +1107,7 @@ pub fn probe_kind(kind: &str) -> bool {
 }
 
 const PROBE_KINDS_TEXT: &str =
-    "`ping`, `port`, `snmp`, `snmp_custom`, `vmware`, `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `kubernetes`, `aws`, `azure` and `gcp`";
+    "`ping`, `port`, `snmp`, `snmp_custom`, `vmware`, `http`, `postgresql`, `mysql`, `mssql`, `redis`, `jmx`, `kubernetes`, `proxmox`, `aws`, `azure` and `gcp`";
 
 async fn create(
     state: &ApiState,
@@ -1116,15 +1116,41 @@ async fn create(
     request: Result<Json<EntryRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Entry>), ApiError> {
     let request = body(request)?;
-    let default_alerts = request.default_alerts;
     let mut tx = state.pool.begin().await?;
     let place = owner.authorize(&mut tx, user, true).await?;
-    let by = run_by(&mut tx, owner, request.probe.as_deref()).await?;
+    let (entry, details) = insert(&mut tx, owner, place, request).await?;
+    record(&mut tx, user, "sensor_config.create", &entry, details).await?;
+    tx.commit().await?;
+    tracing::info!(user = %user.id, entry = %entry.id, name = %entry.name, "sensor config created");
+    Ok((StatusCode::CREATED, Json(entry)))
+}
+
+/// Adds the row `request` to `owner` at `place` in `tx`, checked as the
+/// create routes check it, with its template's alerts when it asks for
+/// them. Returns the row and what the audit log keeps of it; the caller
+/// records it.
+pub(super) async fn insert(
+    tx: &mut PgConnection,
+    owner: Owner,
+    place: Place,
+    request: EntryRequest,
+) -> Result<(Entry, Value), ApiError> {
+    let default_alerts = request.default_alerts;
+    let by = run_by(&mut *tx, owner, request.probe.as_deref()).await?;
     let mut valid =
         validate_with_host(request, by.address.as_deref()).map_err(ApiError::Invalid)?;
     check_run_by(&mut valid, &by)?;
     check_plugin(&mut *tx, &valid, place).await?;
-    check_lookups(&mut tx, &valid, place.site).await?;
+    check_lookups(&mut *tx, &valid, place.site).await?;
+    // Without its token a Proxmox VE check can only fail, and nothing can
+    // propose one: a recommended check is accepted with it (ADR-0233).
+    if valid.kind == monitorflow_apps::PROXMOX && !matches!(valid.secret, SecretChange::Set(_)) {
+        return Err(ApiError::Invalid(
+            "a Proxmox VE check needs `token`: the secret of the read-only token made on the node, \
+             which Proxmox shows once"
+                .into(),
+        ));
+    }
     let (site_id, server_id, tag_id) = owner.columns();
     let secret = valid.sealed_secret()?;
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
@@ -1155,7 +1181,7 @@ async fn create(
     if default_alerts && monitorflow_apps::is_kind(&entry.kind) {
         // The template's alerts, in the same transaction (ADR-0183).
         let added = super::check_templates::add_alerts(
-            &mut tx,
+            &mut *tx,
             (site_id, server_id, tag_id),
             &entry.kind,
             &entry.name,
@@ -1163,10 +1189,7 @@ async fn create(
         .await?;
         details["alerts_added"] = json!(added);
     }
-    record(&mut tx, user, "sensor_config.create", &entry, details).await?;
-    tx.commit().await?;
-    tracing::info!(user = %user.id, entry = %entry.id, name = %entry.name, "sensor config created");
-    Ok((StatusCode::CREATED, Json(entry)))
+    Ok((entry, details))
 }
 
 /// `POST /api/sites/{id}/sensor_configs`: 201 with the new [`Entry`].

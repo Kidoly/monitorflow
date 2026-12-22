@@ -15,6 +15,7 @@ import * as dependencies from "./dependencies";
 import * as devices from "./devices";
 import * as discovery from "./discovery";
 import * as display from "./display";
+import * as exclusions from "./exclusions";
 import * as fleet from "./fleet";
 import * as flows from "./flows";
 import * as followUp from "./followUp";
@@ -74,6 +75,7 @@ export const en = {
   devices: devices.en,
   discovery: discovery.en,
   display: display.en,
+  exclusions: exclusions.en,
   fleet: fleet.en,
   flows: flows.en,
   followUp: followUp.en,
@@ -132,6 +134,7 @@ export const fr: { [A in keyof typeof en]: Record<string, Message> } = {
   devices: devices.fr,
   discovery: discovery.fr,
   display: display.fr,
+  exclusions: exclusions.fr,
   fleet: fleet.fr,
   flows: flows.fr,
   followUp: followUp.fr,

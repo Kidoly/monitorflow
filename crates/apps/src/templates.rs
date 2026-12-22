@@ -2,7 +2,7 @@
 //! the template the server applies when a check is added with its
 //! default alerts, and lists in its API.
 
-use crate::{DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, POSTGRESQL, REDIS};
+use crate::{DOCKER, JMX, KUBERNETES, MSSQL, MYSQL, POSTGRESQL, PROXMOX, REDIS};
 
 /// One metric of a kind, by its suffix: the check's name, `_`, then this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1275,8 +1275,146 @@ pub const KUBERNETES_TEMPLATE: Template = Template {
     primary: "node_ready",
 };
 
+pub const PROXMOX_TEMPLATE: Template = Template {
+    kind: PROXMOX,
+    title: "Proxmox VE",
+    runs: "agent_or_probe",
+    default_port: Some(crate::proxmox::DEFAULT_PORT),
+    params: &[
+        HOST,
+        p("port", Some("8006"), "Port of the API"),
+        p(
+            "token_id",
+            Some(crate::proxmox::DEFAULT_TOKEN_ID),
+            "The API token's full ID, `user@realm!tokenid`; the token needs the `PVEAuditor` role on `/`, as its user does",
+        ),
+        p(
+            "token",
+            None,
+            "The token's secret, kept sealed by the server, never returned; absent from an update, the stored one is kept",
+        ),
+        p(
+            "fingerprint",
+            None,
+            "The SHA-256 fingerprint of the API's certificate, to trust it when the machine's roots and the name do not: Proxmox's own certificate is signed by the cluster's CA",
+        ),
+    ],
+    metrics: &[
+        m(
+            "up",
+            "",
+            None,
+            "1 when the API answered and took the token, labels `version`, `cluster` and `unread` (what could not be read); 0 with labels `reason` and `error`",
+        ),
+        m(
+            "response_seconds",
+            "seconds",
+            None,
+            "Time to read the version",
+        ),
+        m(
+            "quorate",
+            "",
+            None,
+            "1 while the cluster has quorum; absent for a node alone",
+        ),
+        m("nodes", "count", None, "Nodes of the cluster"),
+        m("nodes_online", "count", None, "Nodes the cluster sees online"),
+        m("node_online", "", Some("node"), "1 while the node is online"),
+        m(
+            "node_cpu_usage_ratio",
+            "ratio",
+            Some("node"),
+            "Processor use of the node",
+        ),
+        m(
+            "node_memory_used_bytes",
+            "bytes",
+            Some("node"),
+            "Memory the node uses",
+        ),
+        m(
+            "node_memory_total_bytes",
+            "bytes",
+            Some("node"),
+            "Memory of the node",
+        ),
+        m(
+            "node_memory_usage_ratio",
+            "ratio",
+            Some("node"),
+            "Memory used against the node's memory",
+        ),
+        m(
+            "storage_active",
+            "",
+            Some("storage"),
+            "1 when the storage is available; per `node/storage`, or by its name alone when shared, then 0 when a node cannot reach it, named in label `unreachable_from`; labels `type` and `shared`",
+        ),
+        m(
+            "storage_used_bytes",
+            "bytes",
+            Some("storage"),
+            "Space used on the storage",
+        ),
+        m(
+            "storage_total_bytes",
+            "bytes",
+            Some("storage"),
+            "Size of the storage",
+        ),
+        m(
+            "storage_usage_ratio",
+            "ratio",
+            Some("storage"),
+            "Space used against the storage's size",
+        ),
+        m(
+            "ha_resources",
+            "count",
+            None,
+            "Resources managed by high availability",
+        ),
+        m(
+            "ha_resources_error",
+            "count",
+            None,
+            "High availability resources in the `error` state, which a person must clear, named in label `resources`",
+        ),
+        m(
+            "guests",
+            "count",
+            None,
+            "Virtual machines and containers, templates left out",
+        ),
+        m(
+            "guests_running",
+            "count",
+            None,
+            "Virtual machines and containers that run",
+        ),
+        m(
+            "guests_onboot_stopped",
+            "count",
+            None,
+            "VMs and containers set to start at boot that are stopped, on online nodes, named in label `guests` (`100 (web-01)`)",
+        ),
+    ],
+    alerts: &[
+        a("up", "<", None, Some(1.0), 2),
+        a("quorate", "<", None, Some(1.0), 2),
+        a("node_online", "<", None, Some(1.0), 5),
+        a("node_memory_usage_ratio", ">", Some(0.9), Some(0.95), 10),
+        a("storage_usage_ratio", ">", Some(0.85), Some(0.95), 5),
+        a("ha_resources_error", ">", None, Some(0.0), 0),
+        a("guests_onboot_stopped", ">", Some(0.0), None, 10),
+    ],
+    // One row per node under the check, as for Kubernetes (ADR-0235).
+    primary: "node_online",
+};
+
 /// Every template, in the order they are offered.
-pub const TEMPLATES: [Template; 7] = [
+pub const TEMPLATES: [Template; 8] = [
     POSTGRESQL_TEMPLATE,
     MYSQL_TEMPLATE,
     MSSQL_TEMPLATE,
@@ -1284,6 +1422,7 @@ pub const TEMPLATES: [Template; 7] = [
     JMX_TEMPLATE,
     DOCKER_TEMPLATE,
     KUBERNETES_TEMPLATE,
+    PROXMOX_TEMPLATE,
 ];
 
 /// The template of `kind`.
@@ -1339,6 +1478,8 @@ mod tests {
         );
         let kubernetes = of("kubernetes").and_then(Template::primary_metric).unwrap();
         assert_eq!(kubernetes.per, Some("node"));
+        let proxmox = of("proxmox").and_then(Template::primary_metric).unwrap();
+        assert_eq!((proxmox.suffix, proxmox.per), ("node_online", Some("node")));
         assert_eq!(
             of("postgresql")
                 .and_then(Template::primary_metric)

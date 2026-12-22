@@ -29,6 +29,19 @@ use super::{ApiError, ApiState};
 use crate::import::store::{self, Outcome, Run, StoreError};
 use crate::import::{self, Item, List, PREVIEW_HOURS};
 
+/// Longest file name an upload may have, in characters.
+const MAX_FILE_NAME: usize = 255;
+/// Longest `input` a run keeps, and its audit entry shows, in characters.
+const MAX_SHOWN: usize = 1024;
+
+/// `text` cut to `max` characters, never inside one.
+fn clip(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((end, _)) => text[..end].to_owned(),
+        None => text.to_owned(),
+    }
+}
+
 /// Largest request body of a preview: files up to 32 MB, in base64.
 pub const MAX_BODY: usize = 48 * 1024 * 1024;
 
@@ -315,12 +328,22 @@ async fn site_of(
 fn input_of(request: PreviewRequest) -> Result<(Input, String), ApiError> {
     match (request.files.is_empty(), request.connection) {
         (false, None) => {
+            if request
+                .files
+                .iter()
+                .any(|f| f.name.chars().count() > MAX_FILE_NAME)
+            {
+                return Err(ApiError::Invalid(format!(
+                    "A file name is longer than {MAX_FILE_NAME} characters."
+                )));
+            }
             let names = request
                 .files
                 .iter()
                 .map(|f| f.name.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
+            let names = clip(&names, MAX_SHOWN);
             let files = request
                 .files
                 .into_iter()
@@ -347,11 +370,10 @@ fn input_of(request: PreviewRequest) -> Result<(Input, String), ApiError> {
             let shown = fields
                 .get("url")
                 .map(|u| {
-                    u.trim()
-                        .split(['?', '#'])
-                        .next()
-                        .unwrap_or_default()
-                        .to_owned()
+                    clip(
+                        u.trim().split(['?', '#']).next().unwrap_or_default(),
+                        MAX_SHOWN,
+                    )
                 })
                 .unwrap_or_default();
             Ok((Input::Connect(Connection(fields)), shown))
@@ -394,8 +416,15 @@ pub async fn preview(
         )));
     }
     let administered = user.sites_with(Role::Administrator);
-    let mut existing =
-        store::existing(&state.pool, &inventory, site, |s| administered.contains(s)).await?;
+    let modifiable = user.modifiable_customers();
+    let mut existing = store::existing(
+        &state.pool,
+        &inventory,
+        site,
+        |s| administered.contains(s),
+        |c| modifiable.contains(c),
+    )
+    .await?;
     existing.make_tags = makes_tags(&state, &user, site).await?;
     let hosts = inventory.hosts.len();
     let everywhere = is_global_admin(&user);
@@ -516,6 +545,7 @@ pub async fn confirm(
     let skip: HashSet<String> = request.skip.into_iter().collect();
     let administered = user.sites_with(Role::Administrator);
     let make_tags = makes_tags(&state, &user, run.site_id).await?;
+    let modifiable = user.modifiable_customers();
     let (run, outcome) = store::confirm(
         &state.pool,
         run.id,
@@ -525,6 +555,7 @@ pub async fn confirm(
         make_tags,
         Timestamp::now(),
         |site| administered.contains(site),
+        |customer| modifiable.contains(customer),
     )
     .await?;
     tracing::info!(user = %user.id, import = %run.id, created = ?outcome.created, failed = outcome.failed.len(), "import confirmed");
@@ -539,7 +570,68 @@ pub async fn undo(
 ) -> Result<Json<RunView>, ApiError> {
     let run = run_for(&state, &user, &id).await?;
     let (all, sites) = user.sites_with(Role::Administrator).bind();
-    let (run, outcome) = store::undo(&state.pool, run.id, user.id, all, &sites).await?;
+    let customers = user.modifiable_customers();
+    let (run, outcome) = store::undo(&state.pool, run.id, user.id, all, &sites, &customers).await?;
     tracing::info!(user = %user.id, import = %run.id, removed = ?outcome.removed, "import undone");
     Ok(Json(view(&state, run, true).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(
+        files: Vec<FileRequest>,
+        connection: Option<BTreeMap<String, String>>,
+    ) -> PreviewRequest {
+        PreviewRequest {
+            source: "zabbix".into(),
+            site_id: None,
+            files,
+            connection,
+            time_zone: None,
+        }
+    }
+
+    fn file(name: &str) -> FileRequest {
+        FileRequest {
+            name: name.into(),
+            content: "x".into(),
+            base64: false,
+        }
+    }
+
+    #[test]
+    fn clip_cuts_between_characters() {
+        assert_eq!(clip("abc", 3), "abc");
+        assert_eq!(clip("abcd", 3), "abc");
+        // Two-byte characters: a cut by bytes would split one.
+        assert_eq!(clip("ééééé", 3), "ééé");
+        assert_eq!(clip("", 3), "");
+    }
+
+    #[test]
+    fn a_long_file_name_is_refused() {
+        let long = "a".repeat(MAX_FILE_NAME + 1);
+        assert!(input_of(request(vec![file(&long)], None)).is_err());
+        let fits = "é".repeat(MAX_FILE_NAME);
+        assert!(input_of(request(vec![file(&fits)], None)).is_ok());
+    }
+
+    #[test]
+    fn what_a_run_shows_of_its_input_is_bounded() {
+        let files: Vec<FileRequest> = (0..64)
+            .map(|i| file(&format!("{i}{}", "n".repeat(MAX_FILE_NAME - 2))))
+            .collect();
+        let (_, shown) = input_of(request(files, None)).unwrap();
+        assert_eq!(shown.chars().count(), MAX_SHOWN);
+        let url = format!(
+            "https://zabbix.example.com/{}?token=secret",
+            "p".repeat(5000)
+        );
+        let fields = BTreeMap::from([("url".to_owned(), url)]);
+        let (_, shown) = input_of(request(vec![], Some(fields))).unwrap();
+        assert_eq!(shown.chars().count(), MAX_SHOWN);
+        assert!(!shown.contains("secret"));
+    }
 }

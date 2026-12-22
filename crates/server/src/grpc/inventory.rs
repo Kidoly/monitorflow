@@ -122,7 +122,16 @@ impl Inventory for DbInventory {
             PeerRole::Relay => {
                 relay_hello(&mut tx, &hello.hello.agent_id, &hello.hello.agent_version).await?
             }
-            _ => agent_hello(&mut tx, hello).await?,
+            _ => {
+                let site = agent_hello(&mut tx, hello).await?;
+                crate::discovery_settings::record_hello(&mut tx, hello.hello).await?;
+                let (id, applies) = (
+                    hello.hello.agent_id.as_str(),
+                    hello.hello.applies_exclusions,
+                );
+                crate::exclusions::store_hello(&mut *tx, id, applies).await?;
+                site
+            }
         };
         tx.commit().await?;
         Ok(site)
@@ -179,6 +188,10 @@ impl Inventory for DbInventory {
             );
         }
         crate::discovery::record(&self.pool, id, received_at, &discovered, dropped).await?;
+        // The answer to "Scan now" (ADR-0232).
+        if !report.scan_id.is_empty() {
+            crate::discovery_settings::answered(&self.pool, id, &report.scan_id).await?;
+        }
         Ok(())
     }
 

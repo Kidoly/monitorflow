@@ -212,7 +212,7 @@ fn inventory() -> Inventory {
 /// Plans `inventory` into `site` as a global administrator would, and
 /// stores the preview.
 async fn preview(pool: &PgPool, site: Uuid, user: Uuid, inventory: &Inventory) -> Uuid {
-    let existing = store::existing(pool, inventory, site, |_| true)
+    let existing = store::existing(pool, inventory, site, |_| true, |_| true)
         .await
         .unwrap();
     let planned = import::plan(inventory, site, true, &existing, Timestamp::now());
@@ -594,7 +594,7 @@ db_tests! {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(count(&pool, "SELECT count(*) FROM servers").await, 0);
         let skip: HashSet<String> = HashSet::new();
-        assert!(store::confirm(&pool, id, &skip, admin, false, true, Timestamp::now(), |_| true).await.is_err());
+        assert!(store::confirm(&pool, id, &skip, admin, false, true, Timestamp::now(), |_| true, |_| true).await.is_err());
     }
 
     #[sqlx::test]
@@ -1014,7 +1014,10 @@ db_tests! {
 
         monitorflow_server::secrets::install_for_tests();
         let paris = site(&pool, "paris").await;
-        let (cookie, user) = login(&pool, "bob", Role::Administrator, GrantScope::Site(paris)).await;
+        // Of the customer as a whole: a business service is the customer's.
+        let own: Uuid = sqlx::query_scalar("SELECT customer_id FROM sites WHERE id = $1")
+            .bind(paris).fetch_one(&pool).await.unwrap();
+        let (cookie, user) = login(&pool, "bob", Role::Administrator, GrantScope::Customer(own)).await;
         let other: Uuid = sqlx::query_scalar("INSERT INTO customers (name) VALUES ('other') RETURNING id")
             .fetch_one(&pool).await.unwrap();
         let lyon: Uuid = sqlx::query_scalar("INSERT INTO sites (name, customer_id) VALUES ('lyon', $1) RETURNING id")
@@ -1048,7 +1051,7 @@ db_tests! {
             origin: origin("service", "Shop"),
             fidelity: Fidelity::Exact,
         }];
-        let existing = store::existing(&pool, &inventory, paris, |s| s == paris).await.unwrap();
+        let existing = store::existing(&pool, &inventory, paris, |s| s == paris, |_| true).await.unwrap();
         let planned = import::plan(&inventory, paris, false, &existing, Timestamp::now());
         let channel = planned.items.iter().find(|i| i.kind == "channel").unwrap();
         assert!(!channel.present, "another customer's channel is not this site's");
@@ -1071,6 +1074,51 @@ db_tests! {
                 .await
                 .unwrap();
         assert_eq!(channels, [(Some(other), None), (None, Some(paris))]);
+    }
+
+    /// A business service belongs to the whole customer: an administrator
+    /// of one site neither makes one through a preview a global
+    /// administrator planned, nor removes one by undoing an import.
+    #[sqlx::test]
+    async fn a_site_administrator_does_not_make_or_remove_business_services(pool: PgPool) {
+        use monitorflow_import::model::{Member, Service};
+        monitorflow_server::secrets::install_for_tests();
+        let paris = site(&pool, "paris").await;
+        let (_, admin) = login(&pool, "alice", Role::Administrator, GrantScope::Global).await;
+        let (global, _) = login(&pool, "root", Role::Administrator, GrantScope::Global).await;
+        let (bob, _) = login(&pool, "bob", Role::Administrator, GrantScope::Site(paris)).await;
+        let mut inventory = inventory();
+        inventory.services.push(Service {
+            name: "Shop".into(),
+            members: vec![Member { host: "1".into(), check: None }],
+            at_least: None,
+            target: None,
+            origin: origin("service", "Shop"),
+            fidelity: Fidelity::Exact,
+        });
+        // A site administrator's preview does not plan it.
+        let existing = store::existing(&pool, &inventory, paris, |s| s == paris, |_| false).await.unwrap();
+        let planned = import::plan(&inventory, paris, false, &existing, Timestamp::now());
+        let shop = planned.items.iter().find(|i| i.origin.name == "Shop").unwrap();
+        assert!(shop.create.is_none(), "{shop:?}");
+
+        // Nor does their confirmation make one a global administrator planned.
+        let id = preview(&pool, paris, admin, &inventory).await;
+        let (status, body) = call(&pool, "POST", &format!("/api/imports/{id}/confirm"), &bob, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let failed = body["result"]["failed"].to_string();
+        assert!(failed.contains("whole customer"), "{body}");
+        assert_eq!(count(&pool, "SELECT count(*) FROM business_services").await, 0);
+
+        // Nor does their undo remove one.
+        let id = preview(&pool, paris, admin, &inventory).await;
+        let (status, body) = call(&pool, "POST", &format!("/api/imports/{id}/confirm"), &global, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(count(&pool, "SELECT count(*) FROM business_services").await, 1);
+        let (status, body) = call(&pool, "POST", &format!("/api/imports/{id}/undo"), &bob, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["result"]["removed"]["service"], 0, "{body}");
+        assert_eq!(count(&pool, "SELECT count(*) FROM business_services").await, 1);
     }
 
     /// A preview a global administrator made, confirmed by an
@@ -1192,7 +1240,7 @@ db_tests! {
             ..Inventory::default()
         };
         let preview = |pool: PgPool, inventory: Inventory| async move {
-            let mut existing = store::existing(&pool, &inventory, paris, |_| true).await.unwrap();
+            let mut existing = store::existing(&pool, &inventory, paris, |_| true, |_| true).await.unwrap();
             existing.make_tags = true;
             let planned = import::plan(&inventory, paris, true, &existing, Timestamp::now());
             store::create(&pool, "test", paris, "export.yaml", &planned.items, &planned.secrets, admin)
@@ -1242,7 +1290,7 @@ db_tests! {
         // Who does not manage the customer's tags cannot make one, even
         // from a preview made by someone who does.
         let id = preview(pool.clone(), inventory).await;
-        let (_, outcome) = store::confirm(&pool, id, &HashSet::new(), admin, false, false, Timestamp::now(), |_| true)
+        let (_, outcome) = store::confirm(&pool, id, &HashSet::new(), admin, false, false, Timestamp::now(), |_| true, |_| true)
             .await
             .unwrap();
         let failed: Vec<&str> = outcome.failed.iter().map(|f| f.item.as_str()).collect();

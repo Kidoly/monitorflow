@@ -42,7 +42,11 @@ under `/campaigns/{id}/runs`. It is deleted as a draft or once finished. Every s
 agent update campaign, or `software` for a software campaign), queued behind any other command of \
 that server and checked by its agent, which runs package updates only when its administrator \
 allowed them. On Windows servers an update approves Windows Update classifications \
-(`classifications`) and holds updates (`hold`) and apps (`third_party[].hold`). A software campaign \
+(`classifications`) and holds updates (`hold`) and apps (`third_party[].hold`). Packages, Windows \
+updates and apps are left alone by the exclusions of each server and its site \
+(`/sites/{id}/update-exclusions`, `/servers/{id}/update-exclusions`) and by the campaign's own \
+(`exclude`, the same rules), read when the server's batch is queued (ADR-0237); a server whose \
+agent does not apply them gets no update while one concerns it, with why. A software campaign \
 (`software`) installs or removes software of the catalogue (`/software`): each server gets the \
 packages of its own manager (winget on Windows, apt on Debian and Ubuntu, dnf on RHEL and its \
 derivatives), where its administrator allowed it (`monitorflow-agent software on`); the others are \
@@ -137,7 +141,8 @@ fn campaign_in(state: &str) -> serde_json::Value {
         "state": state,
         "error": done.then_some("stopped by user"),
         "spec": {"packages": [], "security_only": true, "allow_reboot": false,
-                 "include_os": true, "third_party": [], "classifications": [], "hold": []},
+                 "include_os": true, "third_party": [], "classifications": [], "hold": [],
+                 "exclude": []},
         "command_ttl_s": 3600,
         "failure_threshold": {"value": 0, "unit": "count"},
         "windows": [{
@@ -321,7 +326,9 @@ expected JSON, no `site_id`, `tag_id` nor `server_ids`, `unknown site <id>`, `un
 `unknown server <id>` (not of the customer), `server <id> is revoked`, a bad name, `command_ttl_s` \
 outside 60 to 604800, a bad package name, batch, window, time zone, failure threshold or pinned \
 snapshot, `agent_version` not like `0.2.0`, package options with `agent_version` or `software`, an \
-unknown classification, a bad held update, `unknown catalogue entry <id>`, a software campaign whose \
+unknown classification, a bad held update, a bad exclusion or one that matches a package the \
+campaign names, `exclude` with `agent_version`, `major_upgrade` or `software`, \
+`unknown catalogue entry <id>`, a software campaign whose \
 `sources` replace the servers' own, a mirror of its software without a published snapshot, or \
 `recurring` without a weekly, monthly or yearly window or for a major upgrade, `retry_offline` for \
 a major upgrade"),

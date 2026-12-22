@@ -22,6 +22,7 @@ use super::model::{
 use crate::api::audit::{self, Event};
 use crate::api::commands::unfit_message;
 use crate::commands::sources::os_family;
+use crate::exclusions::Rule;
 use crate::mirror::Family;
 use monitorflow_common::release::Version;
 
@@ -30,7 +31,7 @@ pub(super) const COLUMNS: &str =
      command_ttl_s, failure_threshold, failure_threshold_unit, state, current_wave, error,
      created_by, created_at, started_at, finished_at, sources_mode, agent_version, include_os,
      third_party, requested_server_ids, requested_waves, major_upgrade, classifications, hold,
-     software, recurring, retry_offline, tag_id";
+     software, recurring, retry_offline, tag_id, exclude";
 
 /// Who acts, as `(actor_kind, actor_id)` of the audit log.
 pub type Actor<'a> = (&'a str, &'a str);
@@ -133,6 +134,8 @@ pub struct CampaignRow {
     pub retry_offline: bool,
     /// The tag whose servers it plans from (ADR-0240).
     pub tag_id: Option<Uuid>,
+    /// The campaign's own package exclusions (ADR-0237).
+    pub exclude: sqlx::types::Json<Vec<Rule>>,
 }
 
 impl CampaignRow {
@@ -145,6 +148,7 @@ impl CampaignRow {
             third_party: self.third_party.0.clone(),
             classifications: self.classifications.clone(),
             hold: self.hold.clone(),
+            exclude: self.exclude.0.clone(),
         }
     }
 
@@ -240,9 +244,9 @@ impl CampaignStore {
                      allow_reboot, command_ttl_s, failure_threshold, failure_threshold_unit,
                      sources_mode, agent_version, include_os, third_party, requested_server_ids,
                      requested_waves, major_upgrade, classifications, hold, software, recurring,
-                     retry_offline, tag_id, created_by)
+                     retry_offline, tag_id, exclude, created_by)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17, $18, $19, $20, $21, $22, $23)
+                         $17, $18, $19, $20, $21, $22, $23, $24)
                  RETURNING {COLUMNS}"
             ))),
             new,
@@ -573,13 +577,15 @@ fn check(new: &NewCampaign) -> Result<Vec<Window>, CampaignError> {
         || !spec.include_os
         || spec.has_third_party()
         || new.sources.is_some();
-    let approvals = !spec.classifications.is_empty() || !spec.hold.is_empty();
+    // Held updates and exclusions are for updates only.
+    let approvals =
+        !spec.classifications.is_empty() || !spec.hold.is_empty() || !spec.exclude.is_empty();
     if let Some(major) = &new.major_upgrade {
         major.validate().map_err(CampaignError::Invalid)?;
         if package_options || approvals || new.agent_version.is_some() || new.software.is_some() {
             return Err(CampaignError::Invalid(
                 "a major upgrade campaign takes no packages, security_only, allow_reboot, \
-                 include_os, third_party, classifications, hold, software, sources or \
+                 include_os, third_party, classifications, hold, exclude, software, sources or \
                  agent_version"
                     .into(),
             ));
@@ -588,7 +594,7 @@ fn check(new: &NewCampaign) -> Result<Vec<Window>, CampaignError> {
     if new.agent_version.is_some() && (package_options || approvals || new.software.is_some()) {
         return Err(CampaignError::Invalid(
             "an agent update campaign takes no packages, security_only, allow_reboot, \
-             include_os, third_party, classifications, hold, software or sources"
+             include_os, third_party, classifications, hold, exclude, software or sources"
                 .into(),
         ));
     }
@@ -599,7 +605,7 @@ fn check(new: &NewCampaign) -> Result<Vec<Window>, CampaignError> {
         if update_options {
             return Err(CampaignError::Invalid(
                 "a software campaign takes no packages, security_only, third_party, \
-                 classifications or hold"
+                 classifications, hold or exclude"
                     .into(),
             ));
         }
@@ -668,7 +674,7 @@ async fn plan(
 type RowQuery<'q> =
     sqlx::query::QueryAs<'q, sqlx::Postgres, CampaignRow, sqlx::postgres::PgArguments>;
 
-/// Binds `$1` to `$22` of an insert or update of `campaigns` from `new`.
+/// Binds `$1` to `$23` of an insert or update of `campaigns` from `new`.
 fn bind_fields<'q>(query: RowQuery<'q>, new: &'q NewCampaign) -> RowQuery<'q> {
     query
         .bind(new.customer_id)
@@ -693,6 +699,7 @@ fn bind_fields<'q>(query: RowQuery<'q>, new: &'q NewCampaign) -> RowQuery<'q> {
         .bind(new.recurring)
         .bind(new.retry_offline)
         .bind(new.tag_id)
+        .bind(sqlx::types::Json(&new.spec.exclude))
 }
 
 /// Stores the pins, waves, targets and windows of the campaign `id`.
@@ -1109,8 +1116,8 @@ async fn replace(
                  agent_version = $11, include_os = $12, third_party = $13,
                  requested_server_ids = $14, requested_waves = $15, major_upgrade = $16,
                  classifications = $17, hold = $18, software = $19, recurring = $20,
-                 retry_offline = $21, tag_id = $22
-             WHERE id = $23
+                 retry_offline = $21, tag_id = $22, exclude = $23
+             WHERE id = $24
              RETURNING {COLUMNS}"
         ))),
         new,

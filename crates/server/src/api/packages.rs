@@ -52,6 +52,13 @@ pub struct PackageView {
     /// A Windows update that may need a restart (pending) or waits for one
     /// (installed); always false for Linux packages.
     pub reboot_required: bool,
+    /// The host holds the package (`apt-mark hold`, `dnf versionlock`):
+    /// apt and dnf leave it as it is (ADR-0237). Linux only.
+    pub held: bool,
+    /// An exclusion of the server or its site leaves it alone: updates do
+    /// not install it (ADR-0237). A campaign may exclude more.
+    #[sqlx(skip)]
+    pub excluded: bool,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -74,14 +81,15 @@ pub async fn list(
     params: Result<Query<ListParams>, QueryRejection>,
 ) -> Result<Json<PackageList>, ApiError> {
     let id = parse_id(&id)?;
-    let row: Option<(uuid::Uuid, Option<bool>, Option<Timestamp>)> = sqlx::query_as(
-        "SELECT site_id, reboot_required, packages_reported_at FROM servers WHERE id = $1",
+    let row: Option<(uuid::Uuid, Option<bool>, Option<Timestamp>, String)> = sqlx::query_as(
+        "SELECT site_id, reboot_required, packages_reported_at, os_family
+         FROM servers WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(&state.pool)
     .await?;
-    authorize(&user, row.map(|r| r.0), false)?;
-    let (_, reboot_required, reported_at) = row.ok_or(ApiError::NotFound)?;
+    authorize(&user, row.as_ref().map(|r| r.0), false)?;
+    let (_, reboot_required, reported_at, os_family) = row.ok_or(ApiError::NotFound)?;
     let Query(params) = params.map_err(|e| ApiError::Invalid(e.body_text()))?;
     let limit = page_limit(params.limit, DEFAULT_LIMIT, MAX_LIMIT)?;
     let after: Option<(String, String)> =
@@ -89,7 +97,7 @@ pub async fn list(
     let (after_name, after_arch) = after.unzip();
     let mut packages: Vec<PackageView> = sqlx::query_as(
         "SELECT name, arch, version, upgradable_version, title, classification, severity,
-             size_bytes, reboot_required
+             size_bytes, reboot_required, held
          FROM server_packages
          WHERE server_id = $1
            AND (NOT $2 OR upgradable_version IS NOT NULL)
@@ -110,6 +118,10 @@ pub async fn list(
     } else {
         None
     };
+    let rules = crate::exclusions::for_server(&state.pool, id).await?;
+    for package in &mut packages {
+        package.excluded = crate::exclusions::excludes_package(&rules, &os_family, &package.name);
+    }
     Ok(Json(PackageList {
         reboot_required,
         reported_at,

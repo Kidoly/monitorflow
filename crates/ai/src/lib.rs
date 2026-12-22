@@ -36,8 +36,6 @@ pub mod claude;
 mod http;
 pub mod openai;
 pub mod subscription;
-// The adapters that read these checks come in the next changes.
-#[cfg_attr(not(test), allow(dead_code))]
 mod suggest;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -56,14 +54,7 @@ pub trait AiProvider: Send + Sync + std::fmt::Debug {
     /// The checks the server described in `request` lacks, each with its
     /// alert (ADR-0239). One request, asked for by a person; the answer
     /// is untrusted text the server checks like a check added by hand.
-    /// A provider that cannot suggest checks answers [`AiError::Setup`].
-    async fn suggest_checks(&self, request: &SuggestRequest) -> Result<Suggestions, AiError> {
-        let _ = request;
-        Err(AiError::Setup(format!(
-            "{} cannot suggest checks",
-            self.name()
-        )))
-    }
+    async fn suggest_checks(&self, request: &SuggestRequest) -> Result<Suggestions, AiError>;
 }
 
 /// Everything a provider sees to suggest checks. `context` comes from the

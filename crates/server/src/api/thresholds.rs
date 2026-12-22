@@ -645,7 +645,7 @@ pub async fn list_server(
 }
 
 /// What the audit log keeps of a row: all of it but the timestamps.
-fn audit_summary(entry: &Entry) -> Value {
+pub(super) fn audit_summary(entry: &Entry) -> Value {
     json!({
         "site_id": entry.site_id,
         "server_id": entry.server_id,
@@ -715,9 +715,29 @@ async fn create(
     let mut tx = state.pool.begin().await?;
     owner.authorize(&mut tx, user, true).await?;
     let valid = validate_entry(body(request)?).map_err(ApiError::Invalid)?;
+    let entry = insert(&mut tx, owner, &valid).await?;
+    record(
+        &mut tx,
+        user,
+        "threshold.create",
+        &entry,
+        audit_summary(&entry),
+    )
+    .await?;
+    tx.commit().await?;
+    tracing::info!(user = %user.id, threshold = %entry.id, metric = %entry.metric, "threshold created");
+    Ok((StatusCode::CREATED, Json(entry)))
+}
+
+/// Adds `valid` as a row of `owner`; not audited, the caller records it.
+pub(super) async fn insert(
+    db: &mut PgConnection,
+    owner: Owner,
+    valid: &ValidEntry,
+) -> Result<Entry, ApiError> {
     let (site_id, server_id, tag_id) = owner.columns();
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
-    let entry: Entry = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO thresholds
              (site_id, server_id, tag_id, metric, instance, comparison, warning, critical,
               duration_s, hysteresis, enabled, kind, function, window_s, offset_s, target,
@@ -742,20 +762,9 @@ async fn create(
     .bind(valid.target)
     .bind(valid.conditions_json())
     .bind(tag_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(db)
     .await
-    .map_err(|e| write_error(e, &valid))?;
-    record(
-        &mut tx,
-        user,
-        "threshold.create",
-        &entry,
-        audit_summary(&entry),
-    )
-    .await?;
-    tx.commit().await?;
-    tracing::info!(user = %user.id, threshold = %entry.id, metric = %entry.metric, "threshold created");
-    Ok((StatusCode::CREATED, Json(entry)))
+    .map_err(|e| write_error(e, valid))
 }
 
 /// `POST /api/sites/{id}/thresholds`: 201 with the new [`Entry`].
@@ -825,8 +834,23 @@ pub async fn update(
     let mut tx = state.pool.begin().await?;
     let before = lock_entry(&mut tx, &user, id).await?;
     let valid = validate_entry(body(request)?).map_err(ApiError::Invalid)?;
+    let entry = replace(&mut tx, id, &valid).await?;
+    let details = json!({ "before": audit_summary(&before), "after": audit_summary(&entry) });
+    record(&mut tx, &user, "threshold.update", &entry, details).await?;
+    tx.commit().await?;
+    tracing::info!(user = %user.id, threshold = %entry.id, "threshold updated");
+    Ok(Json(entry))
+}
+
+/// Replaces every field of the row `id` with `valid`; not audited, the
+/// caller records it.
+pub(super) async fn replace(
+    db: &mut PgConnection,
+    id: Uuid,
+    valid: &ValidEntry,
+) -> Result<Entry, ApiError> {
     // SQL-safe: interpolates only the constant ENTRY_COLUMNS.
-    let entry: Entry = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE thresholds
          SET metric = $2, instance = $3, comparison = $4, warning = $5, critical = $6,
              duration_s = $7, hysteresis = $8, enabled = $9, kind = $10, function = $11,
@@ -850,14 +874,9 @@ pub async fn update(
     .bind(valid.offset_s)
     .bind(valid.target)
     .bind(valid.conditions_json())
-    .fetch_one(&mut *tx)
+    .fetch_one(db)
     .await
-    .map_err(|e| write_error(e, &valid))?;
-    let details = json!({ "before": audit_summary(&before), "after": audit_summary(&entry) });
-    record(&mut tx, &user, "threshold.update", &entry, details).await?;
-    tx.commit().await?;
-    tracing::info!(user = %user.id, threshold = %entry.id, "threshold updated");
-    Ok(Json(entry))
+    .map_err(|e| write_error(e, valid))
 }
 
 /// `DELETE /api/thresholds/{id}`: 204.

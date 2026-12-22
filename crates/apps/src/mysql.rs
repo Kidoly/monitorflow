@@ -69,6 +69,7 @@ impl Mysql {
 
     async fn read(&self, round: &mut Round) -> Result<Vec<Sample>, Failure> {
         let started = Instant::now();
+        self.target.guard().await?;
         let mut conn = MySqlConnection::connect_with(&self.options())
             .await
             .map_err(|e| failure(&e))?;

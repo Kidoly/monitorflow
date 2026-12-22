@@ -189,7 +189,7 @@ pub fn bound(report: &DiscoveryReport) -> (Discovered, usize) {
 }
 
 /// Stores `discovered` for the agent `peer_id`, unless it is removed;
-/// false when no server row took it.
+/// false when no server row took it, or a later report came first.
 pub async fn record(
     pool: &PgPool,
     peer_id: &str,
@@ -203,7 +203,9 @@ pub async fn record(
          SELECT id, $2, $3, $4 FROM servers WHERE peer_id = $1 AND revoked_at IS NULL
          ON CONFLICT (server_id) DO UPDATE
              SET report = EXCLUDED.report, reported_at = EXCLUDED.reported_at,
-                 dropped = EXCLUDED.dropped",
+                 dropped = EXCLUDED.dropped
+             -- Writes run concurrently: a later report must win (ADR-0232).
+             WHERE server_discovery.reported_at <= EXCLUDED.reported_at",
     )
     .bind(peer_id)
     .bind(report)
@@ -250,6 +252,7 @@ mod tests {
     fn keeps_what_is_well_formed_and_counts_the_rest() {
         let report = DiscoveryReport {
             collected_at_unix_ms: 1,
+            scan_id: String::new(),
             services: [
                 "ssh.service",
                 "postgresql@16-main.service",

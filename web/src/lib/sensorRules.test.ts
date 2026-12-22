@@ -58,6 +58,20 @@ describe("sensor rules", () => {
     expect(perInstance(sensor({ instance: "/data", name: "disk_data" }), "/data")).toBe(false);
   });
 
+  it("singles out one container or node, even of a check run from a probe (ADR-0235)", () => {
+    const nodes = sensor({ kind: "kubernetes", name: "k8s", instance: "central", primary: { suffix: "node_ready", per: "node" } });
+    expect(perInstance(nodes, "worker-1")).toBe(true);
+    expect(perInstance(nodes, "")).toBe(false);
+    const docker = sensor({ kind: "docker", name: "docker", primary: { suffix: "container_running", per: "container" } });
+    expect(applyToChoices(docker, "web", "app-01", "paris").map((c) => c.label)).toEqual([
+      "this sensor only (web)",
+      "every container on app-01",
+      "every server of paris (site default)",
+    ]);
+    const pg = sensor({ kind: "postgresql", name: "pg", instance: "central", primary: { suffix: "connections_ratio", per: null } });
+    expect(perInstance(pg, "central")).toBe(false);
+  });
+
   it("finds the exact instance's threshold first, muted or not", () => {
     const all = rule({ threshold_id: "a" });
     const muted = rule({ threshold_id: "b", instance: "/boot", enabled: false });

@@ -331,6 +331,29 @@ describe("CampaignForm", () => {
     });
   });
 
+  it("leaves out the Linux packages and apps typed in the Linux settings", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch({ ...inventory, "POST /api/campaigns": { status: 201, body: detail() } });
+    render(<CampaignForm me={customerAdmin} />);
+    const form = await screen.findByRole("form", { name: "New campaign" });
+    await user.type(within(form).getByLabelText("Name"), "Kernel later");
+    await user.selectOptions(within(form).getByLabelText("Site"), "site-1");
+    const linux = within(form).getByText("Linux settings").closest("details")!;
+    expect(linux).toHaveTextContent("Linux settings · 2 servers concerned");
+    expect(within(linux).queryByLabelText(/^Excluded snaps/)).not.toBeInTheDocument();
+    await user.type(within(linux).getByLabelText(/^Excluded packages/), "linux-image-* postgresql-16");
+    expect(linux).toHaveTextContent("2 exclusions");
+    await user.click(screen.getByRole("switch", { name: "And third-party apps" }));
+    await user.type(within(linux).getByLabelText(/^Excluded snaps/), "lxd");
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
+    const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(call?.[1]?.body as string).exclude).toEqual([
+      { manager: "os", pattern: "linux-image-*" },
+      { manager: "os", pattern: "postgresql-16" },
+      { manager: "snap", pattern: "lxd" },
+    ]);
+  });
+
   it("folds the Windows settings and makes a major upgrade an option of OS updates", async () => {
     const user = userEvent.setup();
     stubFetch({

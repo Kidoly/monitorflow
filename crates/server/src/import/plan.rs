@@ -77,6 +77,9 @@ pub struct Existing {
     /// Whether the person importing manages the tags of the site's
     /// customer, and so may make the tags it does not have.
     pub make_tags: bool,
+    /// Whether the person importing may change the whole customer of the
+    /// site, which a business service belongs to (not a single site).
+    pub may_change_customer: bool,
 }
 
 /// What identifies a maintenance window of the import's site: its
@@ -1968,6 +1971,20 @@ impl Planner<'_> {
     fn services(&mut self) {
         for service in &self.inventory.services {
             let origin: OriginView = (&service.origin).into();
+            // A service is the customer's, not the site's: an administrator
+            // of one site would otherwise create it for the others.
+            if !self.existing.may_change_customer {
+                self.not_movable(
+                    "service",
+                    origin,
+                    vec![],
+                    note(
+                        "refused",
+                        args! {"reason" => "business services belong to the whole customer, which you do not administer"},
+                    ),
+                );
+                continue;
+            }
             let (list, why) = list_of(&service.fidelity);
             let mut members: Vec<ServiceMember> = Vec::new();
             let mut servers: Vec<Server> = Vec::new();

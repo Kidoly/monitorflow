@@ -31,7 +31,7 @@ const MAX_KEYS: usize = 10_000;
 /// (ADR-0143). Everything else the web interface does is in v1 and in
 /// the OpenAPI document; a test fails otherwise. Add here only what is
 /// for a person in a browser, never to skip documenting a route.
-const LEFT_OUT: [(&str, &str); 8] = [
+const LEFT_OUT: [(&str, &str); 9] = [
     ("auth", "signing in and out: a key is already signed in"),
     (
         "me",
@@ -58,6 +58,10 @@ const LEFT_OUT: [(&str, &str); 8] = [
         "a link reads as its maker with all their roles and outlives the key",
     ),
     ("api-keys", "a key never makes, lists or turns off keys"),
+    (
+        "identity-providers",
+        "a provider maps its groups to roles, a way in that outlives the key (ADR-0245)",
+    ),
 ];
 
 /// Marks a request that came through `/api/v1`.
@@ -301,6 +305,10 @@ mod tests {
             ("GET", "/api/v1/display"),
             ("POST", "/api/v1/display/data"),
             ("GET", "/api/v1/api-keys"),
+            ("GET", "/api/v1/identity-providers"),
+            ("POST", "/api/v1/identity-providers"),
+            ("PUT", "/api/v1/identity-providers/x/groups"),
+            ("POST", "/api/v1/identity-providers/test"),
             ("DELETE", "/api/v1/api-keys/x"),
             ("POST", "/api/v1/display-links"),
             ("DELETE", "/api/v1/display-links/x"),

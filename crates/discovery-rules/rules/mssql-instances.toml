@@ -1,0 +1,28 @@
+# Named instances of SQL Server on Windows (`MSSQL$SQLEXPRESS`), each with
+# a port of its own that SQL Server Browser gives: their services are
+# checked, and the note says how to add the SQL Server check of one.
+key = "mssql-instances"
+name = { en = "A named SQL Server instance", fr = "Une instance nommée de SQL Server" }
+systems = ["windows"]
+
+[detect]
+windows_services = ["MSSQL$"]
+
+[note]
+en = "To check an instance from inside, create the login [NT SERVICE\\MonitorFlowAgent] with VIEW SERVER STATE on it, then add the SQL Server check with its name in Named instance (SQLEXPRESS for MSSQL$SQLEXPRESS), Sign in with A Windows account, and no user."
+fr = "Pour contrôler une instance de l’intérieur, créez la connexion [NT SERVICE\\MonitorFlowAgent] avec VIEW SERVER STATE sur l’instance, puis ajoutez le contrôle SQL Server avec son nom dans Instance nommée (SQLEXPRESS pour MSSQL$SQLEXPRESS), Se connecter avec Un compte Windows, et sans utilisateur."
+
+[[example]]
+system = "windows"
+windows_services = ["MSSQL$SQLEXPRESS", "MSSQL$REPORTS"]
+proposes = [
+    "windows_service services=MSSQL$SQLEXPRESS",
+    "windows_service services=MSSQL$REPORTS",
+]
+
+# The default instance, SQL Server Agent of an instance, and a name that
+# only starts like one are not named instances.
+[[example]]
+system = "windows"
+windows_services = ["MSSQLSERVER", "SQLAgent$SQLEXPRESS", "MSSQLFDLauncher$SQLEXPRESS", "MSSQL$"]
+proposes = []

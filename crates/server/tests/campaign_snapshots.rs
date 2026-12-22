@@ -11,7 +11,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use monitorflow_common::command::{APPLY_UPDATES, CONFIGURE_SOURCES, REVERT_SOURCES};
 use monitorflow_common::mirror::read_pinned;
-use monitorflow_common::proto::v1::configure_sources::Mode;
+use monitorflow_common::proto::v1::configure_sources::{AptRepository, Mode};
 use monitorflow_common::proto::v1::{CommandResult, CommandStatus, ConfigureSources};
 use monitorflow_common::redact::Secret;
 use monitorflow_common::time::Timestamp;
@@ -404,11 +404,18 @@ db_tests! {
     #[sqlx::test]
     async fn servers_are_pinned_updated_then_restored(pool: PgPool) {
         let f = Fleet::new(&pool).await;
-        // web-2 was configured by hand before: that is what it gets back.
+        // web-2 was configured by hand before ADR-0228: that is what it
+        // gets back, with the addresses its mirror stands in for.
+        let previous = ConfigureSources {
+            mirror_base_url: "http://before.example:7480".into(),
+            mode: Mode::Replace as i32,
+            apt: vec![AptRepository { mirror: "debian-12".into(), snapshot: "current".into(), ..Default::default() }],
+            ..Default::default()
+        };
         let manual = f.commands.enqueue(&NewCommand {
             server_id: f.servers[1].0,
             kind: CONFIGURE_SOURCES.into(),
-            payload: b"previous".to_vec(),
+            payload: previous.encode_to_vec(),
             ttl: Duration::from_secs(600),
             requested_by: None,
             campaign_id: None,
@@ -430,6 +437,8 @@ db_tests! {
         assert_eq!(spec.mode, Mode::Replace as i32);
         assert_eq!((spec.apt.len(), spec.apt[0].mirror.as_str(), spec.apt[0].snapshot.as_str()), (1, "debian-12", "s1"));
         assert_eq!(spec.keys[0].fingerprint, "FPR1");
+        // Debian's entries alone are switched off (ADR-0228).
+        assert!(spec.replaces.contains(&"https://*.debian.org/debian".to_owned()), "{:?}", spec.replaces);
         assert_eq!(runner.advance(id, now).await.unwrap(), Step::Idle);
 
         // 2. The update once the sources are in place.
@@ -446,7 +455,10 @@ db_tests! {
         let (_, kind, _) = f.last(id, 0).await;
         assert_eq!(kind, REVERT_SOURCES);
         let (_, kind, payload) = f.last(id, 1).await;
-        assert_eq!((kind.as_str(), payload.as_slice()), (CONFIGURE_SOURCES, b"previous".as_slice()));
+        assert_eq!(kind, CONFIGURE_SOURCES);
+        let restored = ConfigureSources::decode(payload.as_slice()).unwrap();
+        assert_eq!(restored.replaces, spec.replaces);
+        assert_eq!(ConfigureSources { replaces: Vec::new(), ..restored }, previous);
         assert_eq!(f.state(id).await, CampaignState::Running);
         // Restores are not cancelled by a pause.
         f.store.act(id, Action::Pause, USER).await.unwrap();

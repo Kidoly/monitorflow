@@ -90,6 +90,13 @@ export const en = {
   "siteAi.noneOn": "No server needed turning on, or none could be.",
   "siteAi.noneOff": "No server needed turning off, or none could be.",
   "siteAi.skipped": "{hostname}: {reason}",
+  "siteDiscovery.title": "Recommended checks",
+  "siteDiscovery.run": "Agents look for software to check {every} on every server of this site.",
+  "siteDiscovery.howOften": "How often agents look for software to check",
+  "siteDiscovery.note": "Each server's recommended checks follow what its agent finds. Agents that are not up to date keep looking every 5 minutes.",
+  "siteDiscovery.what": "how often agents look",
+  "siteDiscovery.loading": "Loading how often agents look",
+  "siteDiscovery.failed": "Nothing changed. {error}",
 } as const satisfies Catalog;
 
 export const fr: Translation<typeof en> = {
@@ -184,4 +191,11 @@ export const fr: Translation<typeof en> = {
   "siteAi.noneOn": "Aucun serveur n’avait besoin d’être activé, ou aucun ne pouvait l’être.",
   "siteAi.noneOff": "Aucun serveur n’avait besoin d’être désactivé, ou aucun ne pouvait l’être.",
   "siteAi.skipped": "{hostname} : {reason}",
+  "siteDiscovery.title": "Contrôles recommandés",
+  "siteDiscovery.run": "Les agents cherchent les logiciels à surveiller {every} sur chaque serveur de ce site.",
+  "siteDiscovery.howOften": "Fréquence à laquelle les agents cherchent les logiciels à surveiller",
+  "siteDiscovery.note": "Les contrôles recommandés de chaque serveur suivent ce que son agent trouve. Les agents qui ne sont pas à jour continuent de chercher toutes les 5 minutes.",
+  "siteDiscovery.what": "la fréquence de recherche des agents",
+  "siteDiscovery.loading": "Chargement de la fréquence de recherche des agents",
+  "siteDiscovery.failed": "Rien n’a changé. {error}",
 };
