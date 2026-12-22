@@ -188,7 +188,16 @@ fn replace_file(path: &Path, content: &[u8]) -> std::io::Result<()> {
         file.sync_all()?;
         drop(file);
         #[cfg(windows)]
-        monitorflow_common::winacl::set_dacl(&temporary, &monitorflow_common::winacl::dacl(path)?)?;
+        {
+            // A file with access of its own keeps it. One that follows its
+            // folder's, like agent.toml under ProgramData, keeps following
+            // it: the sibling already inherits the same entries, and
+            // setting them would cut it from its folder.
+            let access = monitorflow_common::winacl::dacl(path)?;
+            if protected(&access) {
+                monitorflow_common::winacl::set_dacl(&temporary, &access)?;
+            }
+        }
         std::fs::rename(&temporary, path)
     })();
     if result.is_err() {
@@ -200,6 +209,17 @@ fn replace_file(path: &Path, content: &[u8]) -> std::io::Result<()> {
         std::fs::File::open(parent)?.sync_all()?;
     }
     Ok(())
+}
+
+/// Whether a DACL in SDDL, like `D:PAI(A;;FA;;;SY)`, is protected from
+/// its folder's: a `P` among the flags before the first entry.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn protected(sddl: &str) -> bool {
+    let Some(start) = sddl.find("D:") else {
+        return false;
+    };
+    let flags = &sddl[start + 2..];
+    flags[..flags.find('(').unwrap_or(flags.len())].contains('P')
 }
 
 #[cfg(test)]
@@ -337,6 +357,37 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(left, ["agent.toml"], "no temporary file is left");
+    }
+
+    #[test]
+    fn reads_whether_a_dacl_is_protected() {
+        assert!(protected("D:P(A;;FA;;;SY)(A;;FA;;;BA)"));
+        assert!(protected("D:PAI(A;OICI;FA;;;SY)"));
+        assert!(!protected("D:AI(A;ID;FA;;;SY)(A;ID;0x1200a9;;;BU)"));
+        assert!(!protected("D:(A;;FA;;;SY)"));
+        // An entry's own letters are not flags.
+        assert!(!protected("D:AI(A;ID;FA;;;PU)"));
+        assert!(!protected(""));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_rewritten_file_keeps_following_its_folder_or_its_own_access() {
+        use monitorflow_common::winacl;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent.toml");
+        std::fs::write(&path, WRITTEN).unwrap();
+        assert!(!protected(&winacl::dacl(&path).unwrap()));
+        assert_eq!(set(&path, Key::Shell, true).unwrap().0, Outcome::Changed);
+        assert!(
+            !protected(&winacl::dacl(&path).unwrap()),
+            "it still inherits"
+        );
+
+        winacl::set_dacl(&path, winacl::PRIVATE_FILE).unwrap();
+        let own = winacl::dacl(&path).unwrap();
+        assert_eq!(set(&path, Key::Shell, false).unwrap().0, Outcome::Changed);
+        assert_eq!(winacl::dacl(&path).unwrap(), own, "it keeps its own access");
     }
 
     #[cfg(unix)]
