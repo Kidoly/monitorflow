@@ -12,7 +12,7 @@ Servers change: someone installs Redis, mounts a backup share, starts nginx on a
 
 ## What the agent looks at
 
-On Linux, the agent lists the running systemd services, the TCP ports that listen, and the mounted file systems that hold data, network shares included. It sends what it saw to the central server at its first look, a few seconds after it starts, then whenever it changes, and again every hour even when nothing changed (at each look when the site's interval is longer). A look runs one `systemctl` and reads three files of `/proc`, so it costs nothing you would notice. Windows agents do not report what runs yet.
+On Linux, the agent lists the running systemd services, the TCP ports that listen, and the mounted file systems that hold data, network shares included. It sends what it saw to the central server at its first look, a few seconds after it starts, then whenever it changes, and again every hour even when nothing changed (at each look when the site's interval is longer). A look runs one `systemctl`, reads three files of `/proc` and checks whether a few sockets the discovery rules name exist, like Docker's, so it costs nothing you would notice. Windows agents do not report what runs yet.
 
 The central server turns what it saw into recommendations: "PostgreSQL is running" proposes a check of its service and of port 5432, a share mounted from `nas.example.com` proposes a check that the file server answers. Software that already has its checks is left out.
 
@@ -21,6 +21,8 @@ The central server turns what it saw into recommendations: "PostgreSQL is runnin
 1. Open **Fleet** and click the server.
 2. On its **Sensors** tab, **"Recommended checks"** lists each recommendation with what the agent saw and the checks it adds.
 3. **"Add 2 checks"** (or **"Add check"**) adds those checks, with their alerts, like adding them by hand. **"Edit…"** shows them first in the fields of **"Add a check"**, to change a service, an address, how often or an alert. **"Dismiss"** hides a recommendation for this server for good; **"Show dismissed"** lists it again with **"Bring back"**.
+
+A check that needs something only you have, like a database password or a Proxmox VE token, is not added in one click: its button reads **"Add check…"** and opens those fields, and nothing is added until they are filled in. A recommendation may also say what to do by hand, like making that token or letting the agent use Docker's socket.
 
 Viewers see the recommendations; operators and administrators of the site add and dismiss them.
 

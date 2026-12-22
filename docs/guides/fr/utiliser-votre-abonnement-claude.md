@@ -50,6 +50,8 @@ Dès lors, chaque nouvelle alerte reçoit un diagnostic, et vous pouvez écrire 
 
 Chaque étape d’un incident est une requête à Claude : un diagnostic, la commande suivante et ce qu’a donné la précédente, ou une réponse à votre message. Ces requêtes sont prises sur les limites d’usage de votre abonnement, les mêmes que pour votre propre usage de Claude. Quand l’abonnement atteint sa limite, l’IA attend qu’elle se réinitialise : en attendant, l’incident passe à une personne, et **Tester** indique que la limite est atteinte. Pour consommer moins, choisissez Sonnet 5.5 ou Haiku 5.5.
 
+Les contrôles suggérés par l’IA ne coûtent rien tant que personne ne les demande. Un administrateur global active **Suggestions de contrôles** sur la page IA, sous la langue des diagnostics, désactivé par défaut. Dès lors, chaque clic sur **Demander à l’IA** dans l’onglet **Capteurs** d’un serveur est une requête, faite à ce moment-là seulement et jamais de façon planifiée. Les contrôles que l’IA suggère attendent une personne, qui ajoute, modifie ou refuse chacun d’eux.
+
 ## Changer de compte ou se déconnecter
 
 ```sh

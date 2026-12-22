@@ -19,7 +19,7 @@ const redis: CheckRecommendation = {
   key: "redis",
   title: "Redis is running",
   evidence: ["redis-server.service is running"],
-  checks: [{ kind: "systemd", params: { units: "redis-server.service" }, interval_ms: null, alerts: [] }],
+  checks: [{ kind: "systemd", params: { units: "redis-server.service" }, interval_ms: null, alerts: [], asks: [] }],
   note: null,
   dismissed_by: null,
   dismissed_at: null,
@@ -82,7 +82,7 @@ describe("Scan now", () => {
     expect(screen.queryByRole("button", { name: "Scan now" })).not.toBeInTheDocument();
     unmount();
 
-    // A Windows agent that reported nothing yet: the box already says so.
+    // An older Windows agent, which updates by itself: the box already says so.
     stubFetch({ [RECOMMENDATIONS]: ok({ reported_at: null, recommendations: [] }), [DISCOVERY]: ok(old) });
     render(<CheckRecommendations {...props} osFamily="windows" canEdit />);
     expect(

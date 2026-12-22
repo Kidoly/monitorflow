@@ -50,6 +50,8 @@ From then on, every new alert gets a diagnosis, and you can write to the AI from
 
 Each step of an incident is one request to Claude: a diagnosis, the next command and what came of the last one, or an answer to your message. These requests count against your plan's usage limits, the same limits as your own use of Claude. When the plan reaches its limit, the AI waits until it resets: meanwhile the incident goes to a person, and **Test** says the limit is reached. To use less, pick Sonnet 5.5 or Haiku 5.5.
 
+Checks suggested by the AI cost nothing until someone asks. A global administrator turns **Check suggestions** on in the AI page, under the language of diagnoses, off by default; from then on, each press of **Ask the AI** on a server's **Sensors** tab is one request, made only then and never on a schedule. The checks the AI suggests wait for a person, who adds, changes or refuses each one.
+
 ## Change account or sign out
 
 ```sh

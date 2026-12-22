@@ -31,6 +31,18 @@ pub struct Words {
     pub fr: String,
 }
 
+/// A step a person takes by hand, in each language of the interface.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Note {
+    pub en: String,
+    pub fr: String,
+    /// Sockets of `detect.sockets`: the note shows only when one of them
+    /// exists and the agent may not use it. Always shown when empty.
+    #[serde(default)]
+    pub if_unusable: Vec<String>,
+}
+
 /// One piece of software, from its file.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -45,13 +57,17 @@ pub struct Rule {
     /// left: a web server none of them recognised.
     #[serde(default)]
     pub fallback: bool,
+    /// Whether each port found gets a port check; `false` when a check of
+    /// the rule's own connects to it already, like a database's.
+    #[serde(default = "yes")]
+    pub port_checks: bool,
     pub detect: Detect,
     /// Checks proposed besides the services and ports found.
     #[serde(default, rename = "check")]
     pub checks: Vec<Check>,
     /// A step a person takes by hand, shown with the recommendation.
     #[serde(default)]
-    pub note: Option<Words>,
+    pub note: Option<Note>,
     #[serde(default, rename = "example")]
     pub examples: Vec<Example>,
 }
@@ -75,6 +91,54 @@ pub struct Detect {
     /// ports nothing else uses, like a database's in a container.
     #[serde(default)]
     pub port_alone: bool,
+    /// Absolute paths, found when they exist: `/etc/pve`.
+    #[serde(default)]
+    pub files: Vec<String>,
+    /// Unix sockets, found when they exist, usable by the agent or not:
+    /// `/run/docker.sock`.
+    #[serde(default)]
+    pub sockets: Vec<String>,
+    /// Commands of [`COMMANDS`], found when they exit with 0.
+    #[serde(default)]
+    pub commands: Vec<Vec<String>>,
+}
+
+/// The only commands a rule may run, word for word (ADR-0229): read-only,
+/// run by the agent without a shell, as its own unprivileged user, with
+/// `LC_ALL=C` and a time limit. One is added here, with a review of what
+/// it does, before a rule can name it.
+pub const COMMANDS: &[&[&str]] = &[
+    // Succeeds when the agent's user can read Docker's containers.
+    &["docker", "ps", "--quiet"],
+];
+
+/// A system's probes: what the agent looks at for the rules of its
+/// system besides services and ports.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Probes {
+    pub files: BTreeSet<String>,
+    pub sockets: BTreeSet<String>,
+    pub commands: BTreeSet<Vec<String>>,
+}
+
+/// What `rules` ask an agent of `system` to probe; `None` for every
+/// system, as the server bounds a report with.
+pub fn probes(rules: &[Rule], system: Option<System>) -> Probes {
+    let mut out = Probes::default();
+    for rule in rules {
+        if system.is_some_and(|s| !rule.systems.contains(&s)) {
+            continue;
+        }
+        out.files.extend(rule.detect.files.iter().cloned());
+        out.sockets.extend(rule.detect.sockets.iter().cloned());
+        out.commands.extend(rule.detect.commands.iter().cloned());
+    }
+    out
+}
+
+/// A command as facts and reports write it: its words joined by spaces.
+pub fn command_line(words: &[String]) -> String {
+    words.join(" ")
 }
 
 /// A check a rule proposes besides the services and ports it found.
@@ -93,6 +157,13 @@ pub struct Check {
     /// there are none.
     #[serde(default, rename = "alert")]
     pub alerts: Vec<Alert>,
+    /// Parameters a person gives before it works, like `password`.
+    #[serde(default)]
+    pub asks: Vec<String>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// An alert on one metric of a check.
@@ -127,9 +198,23 @@ pub struct Example {
     /// Listening ports that a check on 127.0.0.1 reaches.
     #[serde(default)]
     pub ports: Vec<u16>,
+    /// Paths that exist.
+    #[serde(default)]
+    pub files: Vec<String>,
+    /// Unix sockets that exist, and those of them the agent may use.
+    #[serde(default)]
+    pub sockets: Vec<String>,
+    #[serde(default)]
+    pub usable_sockets: Vec<String>,
+    /// Commands that exited with 0, as `docker ps --quiet`.
+    #[serde(default)]
+    pub commands: Vec<String>,
     /// The checks proposed, as `kind name=value …`; empty when the rule
     /// finds nothing.
     pub proposes: Vec<String>,
+    /// Whether the rule's note shows; not looked at when absent.
+    #[serde(default)]
+    pub note: Option<bool>,
 }
 
 /// A parameter value: a string, or a number or boolean written as one.
@@ -172,6 +257,47 @@ pub struct Facts<'a> {
     pub windows_services: &'a [String],
     /// Listening TCP ports that a check on 127.0.0.1 reaches.
     pub ports: &'a [u16],
+    /// Paths that exist, among those the rules name.
+    pub files: &'a [String],
+    /// Unix sockets that exist, among those the rules name, and those of
+    /// them the agent may use.
+    pub sockets: &'a [String],
+    pub usable_sockets: &'a [String],
+    /// Commands of the rules that exited with 0, as [`command_line`]
+    /// writes them.
+    pub commands: &'a [String],
+}
+
+impl<'a> Facts<'a> {
+    /// Running services and listening ports of `system`, and nothing else.
+    pub fn new(system: System, units: &'a [String], ports: &'a [u16]) -> Self {
+        Self {
+            system,
+            units,
+            windows_services: &[],
+            ports,
+            files: &[],
+            sockets: &[],
+            usable_sockets: &[],
+            commands: &[],
+        }
+    }
+}
+
+impl Example {
+    /// The facts of this example of `rule`.
+    pub fn facts<'a>(&'a self, rule: &Rule) -> Facts<'a> {
+        Facts {
+            system: self.system.unwrap_or(rule.systems[0]),
+            units: &self.units,
+            windows_services: &self.windows_services,
+            ports: &self.ports,
+            files: &self.files,
+            sockets: &self.sockets,
+            usable_sockets: &self.usable_sockets,
+            commands: &self.commands,
+        }
+    }
 }
 
 /// What a rule found on a machine.
@@ -184,6 +310,13 @@ pub struct Finding<'r> {
     pub windows_services: Vec<String>,
     /// Its listening ports, without those an earlier rule took.
     pub ports: Vec<u16>,
+    /// Its paths and sockets that exist.
+    pub files: Vec<String>,
+    pub sockets: Vec<String>,
+    /// Those of its sockets the agent may not use.
+    pub unusable_sockets: Vec<String>,
+    /// Its commands that succeeded.
+    pub commands: Vec<String>,
 }
 
 /// A check a finding proposes, with its alerts.
@@ -195,6 +328,8 @@ pub struct Proposal {
     pub interval_s: Option<u32>,
     /// Empty for the kind's recommended alerts.
     pub alerts: Vec<Alert>,
+    /// Parameters a person gives before it works.
+    pub asks: Vec<String>,
 }
 
 /// The alert of a found service or port: critical once it is down for a
@@ -215,6 +350,22 @@ impl Finding<'_> {
         !self.units.is_empty() || !self.windows_services.is_empty()
     }
 
+    /// A file, socket or command was found.
+    pub fn installed(&self) -> bool {
+        !self.files.is_empty() || !self.sockets.is_empty() || !self.commands.is_empty()
+    }
+
+    /// The rule's note, unless it is for sockets the agent may use.
+    pub fn note(&self) -> Option<&Note> {
+        self.rule.note.as_ref().filter(|note| {
+            note.if_unusable.is_empty()
+                || note
+                    .if_unusable
+                    .iter()
+                    .any(|path| self.unusable_sockets.contains(path))
+        })
+    }
+
     /// A check per service and port found, then the rule's own checks.
     pub fn proposals(&self) -> Vec<Proposal> {
         let presence = |kind: &str, params: &[(&str, &str)], metric: &str| Proposal {
@@ -225,6 +376,7 @@ impl Finding<'_> {
                 .collect(),
             interval_s: None,
             alerts: vec![down_alert(metric)],
+            asks: Vec::new(),
         };
         let mut out: Vec<Proposal> = Vec::new();
         for unit in &self.units {
@@ -237,7 +389,7 @@ impl Finding<'_> {
                 "active",
             ));
         }
-        for port in &self.ports {
+        for port in self.ports.iter().filter(|_| self.rule.port_checks) {
             let port = port.to_string();
             out.push(presence(
                 "port",
@@ -250,6 +402,7 @@ impl Finding<'_> {
             params: c.params.clone(),
             interval_s: c.interval_s,
             alerts: c.alerts.clone(),
+            asks: c.asks.clone(),
         }));
         out
     }
@@ -278,6 +431,15 @@ fn windows_service_matches(name: &str, pattern: &str) -> bool {
     } else {
         name.eq_ignore_ascii_case(pattern)
     }
+}
+
+/// The `wanted` paths that are among `found`.
+fn present(wanted: &[String], found: &[String]) -> Vec<String> {
+    wanted
+        .iter()
+        .filter(|path| found.contains(path))
+        .cloned()
+        .collect()
 }
 
 fn unit_matches(unit: &str, stems: &[String]) -> bool {
@@ -322,8 +484,23 @@ impl Rule {
                 .copied()
                 .filter(|p| facts.ports.contains(p) && !taken.contains(p))
                 .collect(),
+            files: present(&self.detect.files, facts.files),
+            sockets: present(&self.detect.sockets, facts.sockets),
+            unusable_sockets: present(&self.detect.sockets, facts.sockets)
+                .into_iter()
+                .filter(|path| !facts.usable_sockets.contains(path))
+                .collect(),
+            commands: self
+                .detect
+                .commands
+                .iter()
+                .map(|words| command_line(words))
+                .filter(|line| facts.commands.contains(line))
+                .collect(),
         };
-        let enough = found.running() || (self.detect.port_alone && !found.ports.is_empty());
+        let enough = found.running()
+            || found.installed()
+            || (self.detect.port_alone && !found.ports.is_empty());
         enough.then_some(found)
     }
 }
@@ -382,6 +559,19 @@ pub fn parse(file: &str, text: &str) -> Result<Rule, RuleError> {
 const MAX_NAME: usize = 64;
 const MAX_NOTE: usize = 600;
 const MAX_VALUE: usize = 1024;
+const MAX_PATH: usize = 256;
+
+/// An absolute path without `.` or `..` parts, as a probe takes it.
+pub fn valid_path(path: &str) -> bool {
+    path.starts_with('/')
+        && path.len() > 1
+        && path.len() <= MAX_PATH
+        && !path.ends_with('/')
+        && !path.chars().any(char::is_control)
+        && path[1..]
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | ".."))
+}
 
 fn identifier(text: &str) -> bool {
     text.len() <= 64
@@ -413,12 +603,14 @@ fn valid_windows_service(name: &str) -> bool {
 }
 
 fn valid_words(words: &Words, max: usize) -> bool {
-    [&words.en, &words.fr].iter().all(|text| {
-        !text.trim().is_empty()
-            && text.trim() == text.as_str()
-            && text.chars().count() <= max
-            && !text.chars().any(char::is_control)
-    })
+    valid_text(&words.en, max) && valid_text(&words.fr, max)
+}
+
+fn valid_text(text: &str, max: usize) -> bool {
+    !text.trim().is_empty()
+        && text.trim() == text
+        && text.chars().count() <= max
+        && !text.chars().any(char::is_control)
 }
 
 impl Rule {
@@ -439,9 +631,17 @@ impl Rule {
             )
         });
         if let Some(note) = &self.note {
-            problem(valid_words(note, MAX_NOTE), &|| {
-                format!("note: en and fr must each be 1 to {MAX_NOTE} characters, without spaces around")
-            });
+            problem(
+                valid_text(&note.en, MAX_NOTE) && valid_text(&note.fr, MAX_NOTE),
+                &|| {
+                    format!("note: en and fr must each be 1 to {MAX_NOTE} characters, without spaces around")
+                },
+            );
+            for path in &note.if_unusable {
+                problem(self.detect.sockets.contains(path), &|| {
+                    format!("note.if_unusable: `{path}` must be one of detect.sockets")
+                });
+            }
         }
         problem(!self.systems.is_empty(), &|| {
             "systems: name at least one, \"linux\" or \"windows\"".into()
@@ -452,8 +652,11 @@ impl Rule {
         problem(
             !(detect.units.is_empty()
                 && detect.windows_services.is_empty()
-                && detect.ports.is_empty()),
-            &|| "detect: give units, windows_services or ports".into(),
+                && detect.ports.is_empty()
+                && detect.files.is_empty()
+                && detect.sockets.is_empty()
+                && detect.commands.is_empty()),
+            &|| "detect: give units, windows_services, ports, files, sockets or commands".into(),
         );
         for unit in &detect.units {
             problem(valid_stem(unit), &|| {
@@ -479,6 +682,28 @@ impl Rule {
         problem(!detect.ports.contains(&0), &|| {
             "detect.ports: 0 is not a port (1 to 65535)".into()
         });
+        for (field, paths) in [("files", &detect.files), ("sockets", &detect.sockets)] {
+            for path in paths {
+                problem(valid_path(path), &|| {
+                    format!(
+                        "detect.{field}: `{path}` is not an absolute path of at most \
+                         {MAX_PATH} bytes without `.` or `..` parts"
+                    )
+                });
+            }
+            problem(paths.is_empty() || linux, &|| {
+                format!("detect.{field} are Linux paths: add \"linux\" to systems")
+            });
+        }
+        for words in &detect.commands {
+            problem(COMMANDS.iter().any(|allowed| allowed == words), &|| {
+                format!(
+                    "detect.commands: `{}` is not one of the commands a rule may run \
+                         (COMMANDS in crates/discovery-rules/src/lib.rs)",
+                    command_line(words)
+                )
+            });
+        }
         problem(!detect.port_alone || !detect.ports.is_empty(), &|| {
             "detect.port_alone needs detect.ports".into()
         });
@@ -494,6 +719,14 @@ impl Rule {
                         && !value.chars().any(char::is_control),
                     &|| {
                         format!("{at}: param `{key}` must be a lowercase name with a value of at most {MAX_VALUE} bytes")
+                    },
+                );
+            }
+            for asked in &check.asks {
+                problem(
+                    identifier(asked) && !check.params.contains_key(asked),
+                    &|| {
+                        format!("{at}: asks `{asked}` must be a parameter name that params does not give")
                     },
                 );
             }

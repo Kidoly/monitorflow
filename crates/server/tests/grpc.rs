@@ -13,9 +13,9 @@ use monitorflow_common::proto::v1::agent_service_client::AgentServiceClient;
 use monitorflow_common::proto::v1::envelope::Payload;
 use monitorflow_common::proto::v1::{
     Command, CommandAcceptance, CommandKindState, DeviceSamples, DiscoveredMount, DiscoveredPort,
-    DiscoveredWindowsService, DiscoveryReport, DiscoverySettings, Envelope, Heartbeat, Hello,
-    LogBatch, LogEntry, ProbeConfigAck, ProbeResults, ProbeTestResult, RelayMirrors, Sample,
-    SampleBatch, SensorConfigAck, ServedMirror,
+    DiscoveredWindowsService, DiscoveryProbes, DiscoveryReport, DiscoverySettings, Envelope,
+    Heartbeat, Hello, LogBatch, LogEntry, ProbeConfigAck, ProbeResults, ProbeTestResult,
+    RelayMirrors, Sample, SampleBatch, SensorConfigAck, ServedMirror,
 };
 use monitorflow_common::time::Timestamp;
 use monitorflow_common::tls::{self, Identity, PeerIdentity, PeerRole};
@@ -1400,6 +1400,8 @@ db_tests! {
             ports: vec![DiscoveredPort { port: 5432, loopback_only: false, local: true }],
             mounts: Vec::new(),
             windows_services: Vec::new(),
+            // No rule names this file: it is dropped (ADR-0229).
+            probes: Some(DiscoveryProbes { files: vec!["/etc/shadow".into()], ..DiscoveryProbes::default() }),
         };
         let stored = || async {
             sqlx::query_as::<_, (serde_json::Value, i32)>(
@@ -1438,7 +1440,7 @@ db_tests! {
                 "mounts": [],
             })
         );
-        assert_eq!(dropped, 1);
+        assert_eq!(dropped, 2);
 
         // Another within the minute is not stored.
         agent.send(3, Payload::Discovery(report(&["redis-server.service"]))).await;

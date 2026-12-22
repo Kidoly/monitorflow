@@ -8,6 +8,18 @@ systems = ["linux"]
 units = ["nginx"]
 ports = [80, 443]
 
+# The site as the machine serves it, from its own agent. A virtual host
+# answers only to its name: change the address to the site's.
+[[check]]
+kind = "http"
+params = { url = "http://127.0.0.1/" }
+
+[[check.alert]]
+metric = "up"
+comparison = "<"
+critical = 1.0
+duration_s = 120
+
 [[example]]
 units = ["nginx.service"]
 ports = [80, 443]
@@ -15,6 +27,7 @@ proposes = [
     "systemd units=nginx.service",
     "port host=127.0.0.1 port=80",
     "port host=127.0.0.1 port=443",
+    "http url=http://127.0.0.1/",
 ]
 
 [[example]]
